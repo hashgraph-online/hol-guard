@@ -1,5 +1,6 @@
 use super::*;
-use crate::agent_network_local::context::quarantine_context;
+use crate::agent_network_local::broker::membership_outbox::queue_configured_membership;
+use crate::agent_network_local::context::{apply_relay_context_enabled, quarantine_context};
 
 #[test]
 fn mls_material_is_bound_to_the_network_owner_and_wire_bytes() {
@@ -257,6 +258,102 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     assert_eq!(retry["deduplicated"], true);
     assert_eq!(load(recipient_home.path()).context_proposals.len(), 1);
 
+    let mut relayed = delivery.clone();
+    relayed["package"]["package_id"] = json!("relayed-context");
+    let mut sending = load(owner_home.path());
+    sending.networks[0].mls_snapshot = Some(encode(&owner.snapshot().unwrap()));
+    let epoch = owner.current_epoch();
+    reset_send_window(&mut sending, network_id, epoch);
+    save(owner_home.path(), &sending).unwrap();
+    let mut too_large = relayed.clone();
+    too_large["package"]["ciphertext"] = json!("A".repeat(64 * 1024));
+    let (status, blocked) = encrypt_enabled(
+        owner_home.path(),
+        &json!({"network_id":network_id,"context":too_large}),
+    );
+    assert_eq!(status, 400);
+    assert_eq!(
+        blocked["max_context_bytes"],
+        guard_contracts::AGENT_NETWORK_MAX_RELAY_CONTEXT_BYTES
+    );
+    assert_eq!(
+        load(owner_home.path()).mls_send_windows[network_id].prepared,
+        0
+    );
+
+    sending
+        .mls_send_windows
+        .get_mut(network_id)
+        .unwrap()
+        .prepared = APPLICATION_SENDS_PER_EPOCH;
+    save(owner_home.path(), &sending).unwrap();
+    let (status, limit) = encrypt_enabled(
+        owner_home.path(),
+        &json!({"network_id":network_id,"context":relayed}),
+    );
+    assert_eq!(status, 409);
+    assert_eq!(limit["error"], "network_mls_epoch_update_required");
+    assert_eq!(limit["mls_epoch"], epoch);
+    let rekey_request = json!({"network_id":network_id,"mls_epoch":epoch});
+    assert_eq!(
+        rotate_application_epoch_enabled(recipient_home.path(), &rekey_request).0,
+        403
+    );
+    let (status, update) = rotate_application_epoch_enabled(owner_home.path(), &rekey_request);
+    assert_eq!(status, 201, "{update}");
+    assert_eq!(update["mls_epoch"], epoch + 1);
+    assert_eq!(update["relay_queued"], false);
+    assert_eq!(
+        load(owner_home.path()).mls_send_windows[network_id].prepared,
+        0
+    );
+    assert_eq!(
+        rotate_application_epoch_enabled(owner_home.path(), &rekey_request).0,
+        409
+    );
+    let (status, updated) = apply_membership_update(recipient_home.path(), &update);
+    assert_eq!(status, 202, "{updated}");
+    assert_eq!(updated["mls_epoch"], epoch + 1);
+    let mut wrong_target = relayed.clone();
+    wrong_target["recipient_key_id"] = json!("absent-peer");
+    assert_eq!(
+        encrypt_enabled(
+            owner_home.path(),
+            &json!({"network_id":network_id,"context":wrong_target})
+        )
+        .0,
+        403
+    );
+    let (status, prepared) = encrypt_enabled(
+        owner_home.path(),
+        &json!({"network_id":network_id,"context":relayed}),
+    );
+    assert_eq!(status, 200, "{prepared}");
+    assert_eq!(prepared["plaintext"], false);
+    assert!(!prepared.to_string().contains("opaque-content"));
+    let envelope: AgentNetworkCiphertextEnvelopeV1 =
+        serde_json::from_value(prepared["envelope"].clone()).unwrap();
+    let message_id = &envelope.message_id;
+    owner = restore_group(&load(owner_home.path()), network_id).unwrap();
+    let mut altered = envelope.clone();
+    altered.message_id = "00e8fbc1-2f5c-4437-b27d-e7b03309cc3d".into();
+    let (status, blocked) = apply_relay_context_enabled(recipient_home.path(), &altered);
+    assert_eq!(status, 403);
+    assert_eq!(
+        blocked["error"],
+        "network_context_envelope_signature_invalid"
+    );
+
+    let (status, relayed_receipt) = apply_relay_context_enabled(recipient_home.path(), &envelope);
+    assert_eq!(status, 202, "{relayed_receipt}");
+    assert_eq!(relayed_receipt["message_id"], message_id.as_str());
+    assert_eq!(relayed_receipt["package_id"], "relayed-context");
+    assert_eq!(relayed_receipt["deduplicated"], false);
+    assert_eq!(
+        apply_relay_context_enabled(recipient_home.path(), &altered).0,
+        403
+    );
+
     let mut expired = load(recipient_home.path());
     expired.context_proposals[0].package.expires_at = "2000-01-01T00:00:00Z".into();
     save(recipient_home.path(), &expired).unwrap();
@@ -278,7 +375,7 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
         202
     );
     let pruned = load(recipient_home.path());
-    assert_eq!(pruned.context_proposals.len(), 1);
+    assert_eq!(pruned.context_proposals.len(), 2);
     assert_eq!(pruned.context_receipts[0].package_id, "context-example");
     assert_eq!(
         quarantine_context(recipient_home.path(), &request),
@@ -302,7 +399,7 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     assert_eq!(status, 202);
     assert_eq!(expired_retry["deduplicated"], true);
     let mut expired = load(recipient_home.path());
-    assert_eq!(expired.context_proposals.len(), 1);
+    assert_eq!(expired.context_proposals.len(), 2);
     assert_ne!(
         expired.networks[0].mls_snapshot,
         pruned.networks[0].mls_snapshot
@@ -316,4 +413,12 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     );
     request["sender_key_id"] = json!("other-member");
     assert_ne!(quarantine_context(recipient_home.path(), &request).0, 202);
+    let (status, relayed_retry) = apply_relay_context_enabled(recipient_home.path(), &envelope);
+    assert_eq!(status, 202);
+    assert_eq!(relayed_retry["package_id"], "relayed-context");
+    assert_eq!(relayed_retry["deduplicated"], true);
+    assert_ne!(
+        apply_relay_context_enabled(recipient_home.path(), &altered).0,
+        202
+    );
 }

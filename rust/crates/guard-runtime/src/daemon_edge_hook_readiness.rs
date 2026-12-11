@@ -7,6 +7,7 @@ use serde_json::{json, Map, Value};
 
 use super::admission::{truthy, Rejection};
 use super::{Hook, READINESS_WAIT};
+use crate::daemon_edge::workspace_preparation;
 
 impl Hook<'_> {
     /// `POST /v1/hooks/<harness>/readiness`: prepares the workspace's policy
@@ -95,18 +96,21 @@ impl Hook<'_> {
     }
 
     fn prepare_workspace(&self, workspace: &str, deadline: Instant) -> bool {
-        #[cfg(unix)]
         let args = json!({
             "workspace": workspace,
-            "readiness_proof_version": super::library::readiness::PROOF_VERSION,
+            "workspace_preparation_version": workspace_preparation::VERSION,
         });
-        #[cfg(not(unix))]
-        let args = json!({ "workspace": workspace });
+        #[cfg(unix)]
+        let args = {
+            let mut args = args;
+            args["readiness_proof_version"] = super::library::readiness::PROOF_VERSION.into();
+            args
+        };
         self.call_within(
             "hook.ready",
             args,
             deadline.saturating_duration_since(Instant::now()),
         )
-        .is_some_and(|ready| ready.get("prepared") == Some(&Value::Bool(true)))
+        .is_some_and(|ready| workspace_preparation::ready(&ready))
     }
 }

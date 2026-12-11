@@ -99,6 +99,7 @@ pub(super) fn respond(
                 | "/v1/agent-network/members"
                 | "/v1/agent-network/members/remove"
                 | "/v1/agent-network/commits"
+                | "/v1/agent-network/commits/rekey"
                 | "/v1/agent-network/encrypt"
                 | "/v1/agent-network/decrypt"
                 | "/v1/agent-network/broker/pair"
@@ -136,6 +137,8 @@ pub(super) fn respond(
             crate::agent_network_local::remove_member(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/commits" {
             crate::agent_network_local::apply_commit(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/commits/rekey" {
+            crate::agent_network_local::rotate_application_epoch(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/encrypt" {
             crate::agent_network_local::encrypt(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/decrypt" {

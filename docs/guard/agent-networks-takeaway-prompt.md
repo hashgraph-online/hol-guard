@@ -65,6 +65,10 @@ For a received context proposal, the existing local `POST /v1/agent-network/cont
 
 MLS confidentiality extends to the members of the group. Create a separate group for a restricted audience. [RFC 9420, cryptographic state and key evolution](https://www.rfc-editor.org/rfc/rfc9420.html#section-3.1).
 
+## Relay limits and recovery
+
+The relay accepts up to 60 KiB of serialized context before MLS encryption. The final envelope is still checked against the relay ciphertext limit. Guard persists a per-device application send window of 1,000 preparations per Network epoch to respect the [OpenMLS forward-distance limit](https://book.openmls.tech/forward_secrecy.html). At the limit, the owner refreshes the epoch through `POST /v1/agent-network/commits/rekey` using `network_id` and the current `mls_epoch`. Guard queues the signed commit for paired members and retains it in Recent membership updates for manual delivery. Prepare and approve a fresh envelope after the peer applies the update.
+
 ## Required verification commands
 
 From Guard `rust`, run `cargo fmt --all -- --check`, `cargo check -p hol-guard-runtime`, `cargo test -p guard-contracts agent_network --lib`, `cargo test -p hol-guard-runtime agent_network_local --lib`, `cargo test -p hol-guard-runtime --features agent_network_mls agent_network_mls --lib`, and `cargo test -p guard-hook-core agent_network_hook_effect --lib`. Run the dashboard `tsx` tests for Network capability, workspace, routing, settings, and shell navigation. Run the Broker Jest contract and authority analytics specs. Run the Portal focused Vitest analytics specs. From the CIGAR worktree, run `cargo test -p hol-cigar --features broker network::tests --lib` with the Xcode SDK selected when the host Command Line Tools SDK is malformed. Run `python3 scripts/verify_agent_network_release.py` assertions for canonical alpha and stable denial. Full suites may have unrelated generated-artifact or memory-pressure baselines. Record those separately instead of weakening gates.

@@ -25,6 +25,7 @@ use guard_policy_snapshot::{
     DirectLanePolicyIntegrityStateV1, DirectLaneSecretV1, DirectLaneStatV1,
 };
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
@@ -68,6 +69,7 @@ pub(crate) struct DirectLaneBinding {
     pub(crate) local_cli_block_rules: Option<bool>,
     pub(crate) evidence_drain: Option<bool>,
     evidence_consumer: Option<String>,
+    consumer_ack_settle_until: OnceLock<Instant>,
     pub(crate) contained_sink_command: Option<Vec<String>>,
     pub(crate) integrity_key: Option<DirectLaneIntegrityKey>,
     /// The daemon's process environment for exact-action proofs.
@@ -128,6 +130,7 @@ impl DirectLaneBinding {
             local_cli_block_rules: None,
             evidence_drain: None,
             evidence_consumer: None,
+            consumer_ack_settle_until: OnceLock::new(),
             contained_sink_command: None,
             integrity_key: None,
             exact_action_environment: None,
@@ -176,6 +179,8 @@ struct DirectLaneAckV1 {
     lease_expires_at_ms: u64,
     #[serde(default)]
     evidence_consumer: Option<String>,
+    #[serde(default, rename = "windows_publication")]
+    _windows_publication: Option<String>,
 }
 
 impl PolicySnapshotStore {
@@ -200,6 +205,7 @@ impl PolicySnapshotStore {
                 local_cli_block_rules: binding.local_cli_block_rules,
                 evidence_drain: binding.evidence_drain,
                 evidence_consumer: binding.evidence_consumer,
+                consumer_ack_settle_until: OnceLock::new(),
                 contained_sink_command: binding.contained_sink_command,
                 integrity_key: DirectLaneIntegrityKey::decode(
                     binding.integrity_key_b64,
@@ -475,7 +481,7 @@ impl PolicySnapshotStore {
         {
             return Err(DirectLaneDefer::Unbound);
         }
-        let (ack, waited) = self.settled_direct_lane_ack(binding.generation, deadline)?;
+        let (ack, waited) = self.settled_direct_lane_ack(binding, deadline)?;
         // The settle wait can sleep, so the lease is judged against the clock
         // after it, and after a wait the snapshot must still be the bound one.
         let now = now_ms().map_err(|_| DirectLaneDefer::SnapshotUnavailable)?;
@@ -494,8 +500,13 @@ impl PolicySnapshotStore {
             let current = self
                 .current_admitted_snapshot()
                 .map_err(|_| DirectLaneDefer::SnapshotUnavailable)?;
+            let still_bound = self.direct_lane.lock().ok().is_some_and(|lane| {
+                lane.as_deref()
+                    .is_some_and(|current| std::ptr::eq(current, binding))
+            });
             if current.generation != binding.generation
                 || current.policy_digest != binding.policy_digest
+                || !still_bound
             {
                 return Err(DirectLaneDefer::Unbound);
             }
@@ -504,41 +515,60 @@ impl PolicySnapshotStore {
         Ok(snapshot)
     }
 
-    /// The ACK file, re-read briefly while it still names a generation older
-    /// than the bound one. The publisher pushes the binding before it writes
-    /// the ACK, so a hook in that window would otherwise take the daemon
-    /// path and wait there for the same ACK. Only a live ACK from the
-    /// publisher is worth waiting on, and the first hook to see a generation
-    /// claims its wait: an ACK that never catches up delays one hook, and
-    /// hooks that arrive meanwhile defer at once.
+    /// The publisher pushes its binding before writing its ACK. An older
+    /// generation can delay only one hook. A consumer publication can change
+    /// within one policy generation; hooks share a single settle deadline for
+    /// that binding, so a missing replacement ACK cannot delay later hooks.
     fn settled_direct_lane_ack(
         &self,
-        generation: u64,
+        binding: &DirectLaneBinding,
         bound: Option<Instant>,
     ) -> Result<(DirectLaneAckV1, bool), DirectLaneDefer> {
         let mut ack = self.read_direct_lane_ack()?;
+        let generation = binding.generation;
+        let consumer_pending = |ack: &DirectLaneAckV1| {
+            binding.evidence_consumer.is_some()
+                && ack.generation == generation
+                && ack.policy_digest == binding.policy_digest
+                && ack.evidence_consumer != binding.evidence_consumer
+        };
+        let consumer_transition = consumer_pending(&ack);
+        if ack.generation >= generation && !consumer_transition {
+            return Ok((ack, false));
+        }
         // A caller that is nearly out of budget waits for whatever is left of
         // it, and claims the generation's wait only if that is worth sleeping
         // on, so a hook with time to spare still gets the claim.
+        let now = Instant::now();
+        let max_settle = self.direct_lane_ack_settle();
         let settle = match bound {
             Some(bound) => bound
-                .checked_duration_since(Instant::now())
+                .checked_duration_since(now)
                 .unwrap_or_default()
-                .min(self.direct_lane_ack_settle()),
-            None => self.direct_lane_ack_settle(),
+                .min(max_settle),
+            None => max_settle,
         };
-        if ack.generation >= generation
-            || settle.is_zero()
-            || !live_publisher_ack(&ack)
-            || self
-                .direct_lane_ack_wait
-                .claimed
-                .fetch_max(generation, Ordering::AcqRel)
-                >= generation
-        {
+        if settle.is_zero() || !live_publisher_ack(&ack) {
             return Ok((ack, false));
         }
-        let deadline = Instant::now() + settle;
+        let deadline = if consumer_transition {
+            let shared = binding
+                .consumer_ack_settle_until
+                .get_or_init(|| now + max_settle);
+            (now + settle).min(*shared)
+        } else if self
+            .direct_lane_ack_wait
+            .claimed
+            .fetch_max(generation, Ordering::AcqRel)
+            < generation
+        {
+            now + settle
+        } else {
+            return Ok((ack, false));
+        };
+        if deadline <= now {
+            return Ok((ack, false));
+        }
         loop {
             let now = Instant::now();
             if now >= deadline {
@@ -546,7 +576,7 @@ impl PolicySnapshotStore {
             }
             std::thread::sleep(DIRECT_LANE_ACK_SETTLE_POLL.min(deadline - now));
             ack = self.read_direct_lane_ack()?;
-            if ack.generation >= generation {
+            if ack.generation >= generation && !consumer_pending(&ack) {
                 return Ok((ack, true));
             }
         }

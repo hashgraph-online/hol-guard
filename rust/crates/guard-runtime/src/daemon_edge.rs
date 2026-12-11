@@ -28,6 +28,8 @@ mod reads;
 mod replay;
 #[path = "daemon_edge_serve.rs"]
 pub(crate) mod standalone;
+#[path = "daemon_edge_workspace_preparation.rs"]
+mod workspace_preparation;
 
 use reads::{NativeReads, Outcome};
 

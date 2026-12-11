@@ -1,0 +1,227 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/hashgraph-online/hol-guard/main/docs/guard/schemas/universal-scan-result.v1.schema.json",
+  "title": "Plugin Scanner universal scan result v1",
+  "description": "The universal object in Plugin Scanner JSON output. Consumers also check that evidence belongs to the expected source and has not expired.",
+  "type": "object",
+  "required": ["schemaVersion", "artifact", "evidence", "decision", "coverage", "drift", "resultHash"],
+  "properties": {
+    "schemaVersion": {"const": "universal-scan-result.v1"},
+    "artifact": {"$ref": "#/$defs/artifact"},
+    "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
+    "decision": {"$ref": "#/$defs/decision"},
+    "coverage": {"$ref": "#/$defs/coverage"},
+    "drift": {"$ref": "#/$defs/drift"},
+    "capabilitySnapshot": {"$ref": "#/$defs/capabilitySnapshot"},
+    "artifactGraph": {"$ref": "#/$defs/artifactGraph"},
+    "resultHash": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
+    "nullableString": {"type": ["string", "null"]},
+    "stringList": {"type": "array", "items": {"type": "string"}},
+    "nonNegativeInteger": {"type": "integer", "minimum": 0},
+    "percent": {"type": "integer", "minimum": 0, "maximum": 100},
+    "artifactGraph": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "nodes", "edges"],
+      "properties": {
+        "schemaVersion": {"const": "artifact-graph.v1"},
+        "truncated": {"type": "boolean"},
+        "nodes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 512,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "kind"],
+            "properties": {
+              "id": {"type": "string", "minLength": 1},
+              "kind": {"enum": ["artifact", "package", "surface", "capability"]},
+              "artifactKind": {"enum": ["plugin", "repository"]},
+              "ecosystem": {"type": "string", "minLength": 1},
+              "packageKind": {"type": "string", "minLength": 1},
+              "components": {"type": "array", "items": {"type": "string", "minLength": 1}},
+              "surfaceType": {"type": "string", "minLength": 1},
+              "value": {"type": "string", "minLength": 1},
+              "name": {"type": "string", "minLength": 1},
+              "version": {"type": "string", "minLength": 1},
+              "declaredCapabilities": {"type": "array", "items": {"type": "string", "minLength": 1}}
+            }
+          }
+        },
+        "edges": {
+          "type": "array",
+          "maxItems": 1024,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["from", "to", "type"],
+            "properties": {
+              "from": {"type": "string", "minLength": 1},
+              "to": {"type": "string", "minLength": 1},
+              "type": {"enum": ["contains", "exposes", "declares"]}
+            }
+          }
+        }
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "required": ["artifactKind", "sourceRevision", "releaseVersion", "packageDigest", "surfaces"],
+      "properties": {
+        "artifactKind": {"enum": ["plugin", "repository", "skill"]},
+        "sourceRevision": {"$ref": "#/$defs/nullableString"},
+        "releaseVersion": {"$ref": "#/$defs/nullableString"},
+        "packageDigest": {"$ref": "#/$defs/nullableString"},
+        "surfaces": {"$ref": "#/$defs/stringList"}
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "required": [
+        "applicableCheckCount", "completedCheckCount", "integrationCount", "incompleteIntegrationCount",
+        "pointsCovered", "pointsAvailable", "coveragePercent"
+      ],
+      "properties": {
+        "applicableCheckCount": {"$ref": "#/$defs/nonNegativeInteger"},
+        "completedCheckCount": {"$ref": "#/$defs/nonNegativeInteger"},
+        "integrationCount": {"$ref": "#/$defs/nonNegativeInteger"},
+        "incompleteIntegrationCount": {"$ref": "#/$defs/nonNegativeInteger"},
+        "pointsCovered": {"$ref": "#/$defs/nonNegativeInteger"},
+        "pointsAvailable": {"$ref": "#/$defs/nonNegativeInteger"},
+        "coveragePercent": {"$ref": "#/$defs/percent"},
+        "analyzerGapCount": {"$ref": "#/$defs/nonNegativeInteger"},
+        "analyzerGaps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "kind", "name", "status"],
+            "properties": {
+              "id": {"type": "string"},
+              "kind": {"type": "string"},
+              "name": {"type": "string"},
+              "status": {"type": "string"},
+              "analyzer": {"type": "string"},
+              "analyzers": {"$ref": "#/$defs/stringList"}
+            }
+          }
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "required": [
+        "type", "producer", "scannerVersion", "rulesetVersion", "sourceRevision", "packageDigest",
+        "collectedAt", "expiresAt", "redactionState", "coverage", "evidenceHash"
+      ],
+      "properties": {
+        "type": {"enum": ["static", "behavior", "remote", "runtime", "local-behavior", "remote-probe"]},
+        "producer": {"type": "string", "minLength": 1},
+        "scannerVersion": {"type": "string", "minLength": 1},
+        "rulesetVersion": {"type": "string", "minLength": 1},
+        "sourceRevision": {"$ref": "#/$defs/nullableString"},
+        "packageDigest": {"$ref": "#/$defs/nullableString"},
+        "collectedAt": {"type": "string", "format": "date-time"},
+        "expiresAt": {"type": ["string", "null"], "format": "date-time"},
+        "redactionState": {"const": "redacted"},
+        "coverage": {"$ref": "#/$defs/coverage"},
+        "evidenceHash": {"$ref": "#/$defs/sha256"},
+        "verificationPass": {"type": "boolean"},
+        "receipts": {"type": "array", "items": {"$ref": "#/$defs/receipt"}}
+      }
+    },
+    "receipt": {
+      "type": "object",
+      "required": ["transport", "protocolVersion", "capabilities", "evidenceHash", "redacted", "timedOut"],
+      "properties": {
+        "name": {"$ref": "#/$defs/nullableString"},
+        "type": {"enum": ["behavior", "remote", "runtime", "local-behavior", "remote-probe"]},
+        "transport": {"enum": ["stdio", "streamable-http", "runtime", null]},
+        "protocolVersion": {"$ref": "#/$defs/nullableString"},
+        "capabilities": {"$ref": "#/$defs/stringList"},
+        "evidenceHash": {"$ref": "#/$defs/sha256"},
+        "redacted": {"const": true},
+        "timedOut": {"type": "boolean"},
+        "statusCode": {"type": "integer", "minimum": 100, "maximum": 599},
+        "rateLimit": {
+          "description": "An HTTP rate limit at the remote endpoint or during OAuth metadata discovery.",
+          "type": "object",
+          "required": ["stage"],
+          "additionalProperties": false,
+          "properties": {
+            "stage": {"enum": ["endpoint", "resource-metadata", "issuer-metadata"]},
+            "retryAfterSeconds": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}
+          }
+        }
+      },
+      "if": {"required": ["rateLimit"]},
+      "then": {
+        "required": ["statusCode"],
+        "properties": {"transport": {"const": "streamable-http"}},
+        "if": {"properties": {"rateLimit": {"properties": {"stage": {"const": "endpoint"}}}}},
+        "then": {"properties": {"statusCode": {"const": 429}}},
+        "else": {"properties": {"statusCode": {"enum": [401, 403]}}}
+      }
+    },
+    "decision": {
+      "type": "object",
+      "required": [
+        "eligibility", "safetyGate", "securityScore", "rawSecurityScore", "weightedScore", "scoreVersion",
+        "scoreDimensions", "confidence", "freshness", "tier", "reasonCodes", "profile"
+      ],
+      "properties": {
+        "eligibility": {"enum": ["eligible", "unassessed"]},
+        "safetyGate": {"enum": ["pass", "review", "blocked"]},
+        "securityScore": {"$ref": "#/$defs/percent"},
+        "rawSecurityScore": {"$ref": "#/$defs/percent"},
+        "weightedScore": {"$ref": "#/$defs/percent"},
+        "scoreVersion": {"type": "string", "minLength": 1},
+        "scoreDimensions": {
+          "type": "object",
+          "required": [
+            "securityBehavior", "packageProtocolConformance", "sourceDependencyProvenance", "runtimeBehavior",
+            "maintenanceReliability", "transparency"
+          ],
+          "additionalProperties": {"$ref": "#/$defs/dimension"}
+        },
+        "confidence": {"enum": ["low", "medium", "high"]},
+        "freshness": {"enum": ["fresh", "stale", "unknown"]},
+        "tier": {"enum": ["unassessed", "reviewed", "verified", "monitored", "guarded", "blocked"]},
+        "reasonCodes": {"$ref": "#/$defs/stringList"},
+        "profile": {"type": "string", "minLength": 1}
+      }
+    },
+    "dimension": {
+      "type": "object",
+      "required": ["score", "weight", "evidence"],
+      "properties": {
+        "score": {"$ref": "#/$defs/percent"},
+        "weight": {"$ref": "#/$defs/percent"},
+        "evidence": {"type": "string"}
+      }
+    },
+    "capabilitySnapshot": {
+      "type": "object",
+      "required": ["declared", "observed", "digest"],
+      "properties": {
+        "declared": {"$ref": "#/$defs/stringList"},
+        "observed": {"$ref": "#/$defs/stringList"},
+        "digest": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "drift": {
+      "type": "object",
+      "required": ["status", "changedCapabilities"],
+      "properties": {
+        "status": {"enum": ["unknown", "observed", "unchanged", "changed"]},
+        "changedCapabilities": {"$ref": "#/$defs/stringList"},
+        "observedCapabilities": {"$ref": "#/$defs/stringList"},
+        "observedCapabilityDigest": {"anyOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]},
+        "baselineCapabilityDigest": {"anyOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]}
+      }
+    }
+  }
+}

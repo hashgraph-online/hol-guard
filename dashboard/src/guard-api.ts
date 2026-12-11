@@ -2519,7 +2519,13 @@ export type AgentNetworkLocalStatus = {
   enabled: boolean;
   device_key_id: string | null;
   networks: number;
-  local_networks?: { network_id: string; display_name: string; can_invite: boolean }[];
+  local_networks?: {
+    network_id: string;
+    display_name: string;
+    can_invite: boolean;
+    mls_epoch?: number | null;
+    mls_epoch_update_required?: boolean;
+  }[];
   pending_envelopes: number;
   agents?: number;
   work?: number;
@@ -2630,6 +2636,16 @@ export async function applyAgentNetworkMembershipUpdate(update: AgentNetworkMemb
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(update),
   });
+}
+
+export function refreshAgentNetworkKeys(networkId: string, epoch: number) {
+  return readJson<AgentNetworkMembershipUpdate & { mls_epoch: number; relay_queued: boolean }>(
+    "/v1/agent-network/commits/rekey", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ network_id: networkId, mls_epoch: epoch }),
+    },
+  );
 }
 
 export async function listAgentNetworkMembershipUpdates(networkId: string): Promise<{

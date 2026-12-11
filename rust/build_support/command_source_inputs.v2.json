@@ -115,6 +115,7 @@
       "src/command_tokens.rs",
       "src/command_tokens_escaped_words.rs",
       "src/contained_argv.rs",
+      "src/contained_argv_preflight.rs",
       "src/contained_argv_runner_calls.rs",
       "src/contained_argv_single_pass_runners.rs",
       "src/contained_argv_transform.rs",

@@ -454,6 +454,7 @@ class NativePolicySnapshotPublicationMixin:
                             evidence_drain=evidence_drain,
                             readiness_lease=readiness_lease,
                             consumer=consumer,
+                            runtime_features=features,
                         ):
                             readiness_lease = None
                     else:

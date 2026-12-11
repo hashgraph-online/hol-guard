@@ -198,7 +198,7 @@ Runtimes: `claude-code`, `codex`, `gemini-cli`, `cursor`, `vscode`, `opencode`, 
 
 ### GitHub Actions
 
-Add the scanner to a plugin repository:
+Add the scanner to a repository that ships an MCP server, plugin, or Agent Skill. The workflow uses read-only permissions and writes the results to the job summary. It fails on high or critical findings. Set `min_score` if your team also wants a numeric score threshold.
 
 ```yaml
 name: Plugin security
@@ -212,14 +212,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
-      - uses: hashgraph-online/ai-plugin-scanner-action@fdb49f9d85321a2ced2933301b395dd3c1ce9c8f # v1.2.631
+      - uses: hashgraph-online/ai-plugin-scanner-action@66a786b6ae4d10838e8e019102e2313e59909e28 # v1.2.824
         with:
           plugin_dir: "."
-          min_score: 80
           fail_on_severity: high
+          pr_comment: "off"
 ```
 
-See the [action documentation](https://github.com/hashgraph-online/ai-plugin-scanner-action) for SARIF uploads, submission workflows, and machine-readable outputs. The action source is maintained in [`action/`](action/).
+See the [action documentation](https://github.com/hashgraph-online/ai-plugin-scanner-action) for pull request comments, SARIF uploads, submission workflows, and machine-readable outputs. The action source is maintained in [`action/`](action/).
 
 <a id="install-the-package-you-need"></a>
 <a id="resolver-safe-cisco-extra"></a>
@@ -309,6 +309,9 @@ plugin-scanner doctor ./my-plugin --component mcp --bundle dist/doctor.zip
 
 For a repository marketplace, `scan`, `lint`, `verify`, and `doctor` can target the root. `submit` targets one plugin package.
 
+Use the [universal scan result schema](docs/guard/schemas/universal-scan-result.v1.schema.json) to validate the
+`universal` object in `plugin-scanner scan --format json` output.
+
 ## Codex Spec Alignment
 
 The scanner recognizes Codex plugin manifests, interface metadata, declared assets, and marketplace packages:
@@ -316,7 +319,11 @@ The scanner recognizes Codex plugin manifests, interface metadata, declared asse
 - Local manifest paths use `./` prefixes; `lint --fix` preserves or adds them.
 - `.agents/plugins/marketplace.json` is the preferred marketplace location, with root `marketplace.json` supported for compatibility.
 - Interface validation checks declared links and assets without requiring an undocumented `type` field.
-- `verify --online` checks HTTP remote reachability. Stdio server execution is skipped for manual review.
+- `verify --online` checks HTTP remote reachability and advertised OAuth metadata with credential-free requests.
+  The report summarizes HTTPS endpoints, supported bearer methods, and published scope counts.
+  On HTTP 429, verification reports the rate limit and any valid `Retry-After` delay. It stops probing that origin for the rest of the run.
+  See [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
+- `verify` skips stdio server execution by default. Run `verify --behavior` to opt in to bounded stdio discovery.
 
 See the [Codex plugin documentation](https://developers.openai.com/codex/plugins) and [Model Context Protocol specification](https://modelcontextprotocol.io) for upstream formats.
 

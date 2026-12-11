@@ -65,6 +65,17 @@ pub(crate) struct State {
     #[cfg(feature = "agent_network_mls")]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     mls_invite_receipts: Vec<MlsInviteReceipt>,
+    #[cfg(feature = "agent_network_mls")]
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    mls_send_windows: std::collections::BTreeMap<String, MlsSendWindow>,
+}
+
+#[cfg(feature = "agent_network_mls")]
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MlsSendWindow {
+    epoch: u64,
+    prepared: u16,
 }
 
 #[cfg(feature = "agent_network_mls")]
@@ -102,6 +113,8 @@ struct VerifiedContextSource {
     network_id: String,
     sender_key_id: String,
     ciphertext_digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    relay_envelope_digest: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -255,6 +268,7 @@ mod core;
 mod delivery;
 #[cfg(feature = "agent_network_mls")]
 mod mls_lifecycle;
+mod network_status;
 
 pub(crate) use agents::{
     context_action, list_agents, list_audit, recovery, register_agent, review_agent,
@@ -265,7 +279,7 @@ pub(crate) use broker::{
     broker_membership_queue, broker_pair, broker_quote, broker_register, kick_membership_relay,
 };
 pub(crate) use context::{list_context, propose_context};
-pub(crate) use core::{capability, create, join, status};
+pub(crate) use core::{capability, create, join};
 pub(crate) use delivery::{
     admit, effect_digest, hook_effect, hook_effect_action, list, list_work, work_action,
     work_request,
@@ -273,8 +287,9 @@ pub(crate) use delivery::{
 #[cfg(feature = "agent_network_mls")]
 pub(crate) use mls_lifecycle::{
     add_member, apply_commit, decrypt_message, encrypt, join_material, key_package,
-    membership_updates, remove_member,
+    membership_updates, remove_member, rotate_application_epoch,
 };
+pub(crate) use network_status::status;
 
 #[cfg(not(feature = "agent_network_mls"))]
 pub(crate) fn broker_pair(_home: &Path, _body: &Value) -> (u16, Value) {
@@ -322,6 +337,10 @@ pub(crate) fn membership_updates(_home: &Path, _network_id: &str) -> (u16, Value
 }
 #[cfg(not(feature = "agent_network_mls"))]
 pub(crate) fn apply_commit(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn rotate_application_epoch(_home: &Path, _body: &Value) -> (u16, Value) {
     (404, json!({"error":"not_found"}))
 }
 #[cfg(not(feature = "agent_network_mls"))]

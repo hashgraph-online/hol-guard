@@ -20,12 +20,25 @@ def test_corpus_reports_labeled_outcomes_without_fixture_contents(report):
         "mcp-http": "true_positive",
         "plugin-docs-only-mcp": "true_negative",
         "plugin-http-mcp": "true_positive",
+        "plugin-read-only-workflow": "true_negative",
+        "plugin-write-all-workflow": "true_positive",
+        "skill-with-description": "true_negative",
+        "skill-missing-description": "true_positive",
         "read-only-notes": "ambiguous",
         "mcp-missing-identity": "incomplete",
     }
     assert cases["mcp-missing-identity"]["confidence"] == "low"
     assert report["metrics"]["reproducibleCases"] == len(cases)
-    assert report["metrics"]["correctnessByConfidence"]["medium"] == {"correct": 4, "labeled": 4}
+    assert report["metrics"]["correctnessByConfidence"]["medium"] == {"correct": 8, "labeled": 8}
+    target_outcomes = [
+        (item["rule"], item["surface"], item["outcomes"]) for item in report["metrics"]["byRuleAndSurface"]
+    ]
+    assert target_outcomes == [
+        ("GITHUB_ACTIONS_WRITE_ALL", "codex", {"true_negative": 1, "true_positive": 1}),
+        ("MCP_REMOTE_URL_INSECURE", "codex", {"true_negative": 1, "true_positive": 1}),
+        ("MCP_REMOTE_URL_INSECURE", "mcp", {"true_negative": 1, "true_positive": 1}),
+        ("SKILL_FRONTMATTER_INVALID", "skill", {"true_negative": 1, "true_positive": 1}),
+    ]
     serialized = json.dumps(report)
     assert "scanner-fixture.invalid" not in serialized
     assert "/scanner-calibration-" not in serialized

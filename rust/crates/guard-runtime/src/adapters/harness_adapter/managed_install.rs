@@ -257,6 +257,7 @@ pub(super) fn adapter(op: &str, spec: &Spec, ctx: &Ctx, fields: &Map<String, Val
 pub(super) fn route(op: &str, ctx: &Ctx, fields: &Map<String, Value>) -> Option<KindResult> {
     Some(match op {
         "managed_install" => managed(ctx, fields),
+        "hook_removal_target" => super::managed_hook_removal::run(ctx, fields),
         "managed_update" => managed_update::dispatch(ctx, fields),
         "managed_install_record" => answer(record(ctx, fields)),
         "managed_install_guidance" => answer(guidance_after(ctx, fields)),

@@ -128,10 +128,17 @@ def hook_ready(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
         return {"prepared": False}
     proof_version = args.get("readiness_proof_version")
     supports_proof = type(proof_version) is int and proof_version == 1
+    preparation_version = args.get("workspace_preparation_version")
+    native_preparation = type(preparation_version) is int and preparation_version == 1
+    deadline = time.monotonic() + WORKSPACE_POLICY_READINESS_TIMEOUT_SECONDS
     try:
+        if native_preparation:
+            return server.hook_worker.workspace_readiness_facts(
+                Path(workspace), deadline=deadline, include_proof=supports_proof
+            )
         prepared = server.hook_worker.prepare_workspace_policy(
             Path(workspace),
-            deadline=time.monotonic() + WORKSPACE_POLICY_READINESS_TIMEOUT_SECONDS,
+            deadline=deadline,
             **({"for_readiness": True} if supports_proof else {}),
         )
     except Exception:
@@ -259,13 +266,19 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
     if not isinstance(request_id, str) or not request_id or not isinstance(payload, dict):
         raise LibraryCallError("invalid_arguments")
     now = datetime.now(timezone.utc).isoformat()
-    request = store.get_approval_request(request_id)
-    previous = store.get_request_resume(request_id)
-    authority_resolved = False
-    if isinstance(request, Mapping) and request.get("resolution_action") == "allow":
+    prepared = store.prepare_codex_live_decision(request_id=request_id, now=now)
+    if prepared is None:
+        request = store.get_approval_request(request_id)
+        previous = store.get_request_resume(request_id)
         authority_resolved = (
-            resolve_codex_live_allow_authority(store, request=request, request_id=request_id, now=now) is not None
+            isinstance(request, Mapping)
+            and request.get("resolution_action") == "allow"
+            and resolve_codex_live_allow_authority(store, request=request, request_id=request_id, now=now) is not None
         )
+    else:
+        request = prepared.get("request")
+        previous = prepared.get("previous")
+        authority_resolved = prepared["authority_resolved"] is True
     server = _server(store, args)
     reviewed_payload: dict[str, object] | None = None
     reviewed_response: dict[str, object] | None = None

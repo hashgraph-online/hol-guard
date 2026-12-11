@@ -1739,14 +1739,6 @@
    "body": "c3c5b0aec95d"
   },
   {
-   "verdict": "windows-equivalent",
-   "note": "The Windows route sends the settled workspace to hook.ready and consumes its preparation status. The optional receipt is negotiated on POSIX.",
-   "file": "rust/crates/guard-runtime/src/daemon_edge_hook_readiness.rs",
-   "item": "fn prepare_workspace -- non-Unix block",
-   "cfg": "not(unix)",
-   "body": "ec27ec250d5e"
-  },
-  {
    "verdict": "windows-permissive",
    "note": "The lifecycle journal is private on Unix by file mode; on Windows the files inherit the Guard home's ACL, as the Python journal's files did. Nothing reads the mode back, so the record and its readers behave the same.",
    "file": "rust/crates/guard-runtime/src/daemon_edge_lifecycle.rs",
@@ -2209,6 +2201,14 @@
    "note": "The parent-liveness pipe is a Unix descriptor. On Windows the child sits in a kill-on-close Job Object, and a caller that holds the launcher through its stdin pipe is contained by `hold_job`, so the type is unit there and the pipe is never made. Proven off Unix by the Windows job tests in guard-runtime-windows-process and the hold_job request tests.",
    "cfg": "not(unix)",
    "body": "4928f1f2006e"
+  },
+  {
+   "verdict": "posix-primitive",
+   "note": "The backup and recovery record are both flushed with sync_all before uninstall on all platforms. Directory fsync is POSIX-only and is skipped on Windows, matching the removal evidence writer. The platform-neutral managed_target_skips_failed_backups_and_sweeps_after_adapter_failure test reopens both files before uninstall.",
+   "file": "rust/crates/guard-runtime/src/hook_removal_backup.rs",
+   "item": "fn sync_directory -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "4792471c9913"
   },
   {
    "verdict": "other-platform",

@@ -11,12 +11,12 @@ from pathlib import Path
 
 import pytest
 
+from codex_plugin_scanner.mcp_oauth_metadata import _metadata_url_from_challenge
 from codex_plugin_scanner.pinned_https import PinnedHTTPSResponse, probe_pinned_https
 from codex_plugin_scanner.verification import (
     MAX_VALIDATED_HTTPS_ADDRESSES,
     RuntimeTrace,
     _check_mcp_http,
-    _metadata_url_from_challenge,
     _parse_mcp_messages,
     _prefixed_traces,
     _probe_remote_authorization_metadata,
@@ -143,6 +143,7 @@ def test_remote_auth_metadata_verifies_same_origin_issuer_and_pkce(monkeypatch):
                     "issuer": "https://example.com",
                     "authorization_endpoint": "https://example.com/authorize",
                     "token_endpoint": "https://example.com/token",
+                    "response_types_supported": ["code"],
                     "code_challenge_methods_supported": ["S256"],
                 }
             ).encode()
@@ -186,7 +187,7 @@ def test_remote_auth_metadata_rejects_a_document_for_another_resource(monkeypatc
         body = json.dumps(
             {"resource": "https://example.com/other", "authorization_servers": ["https://example.com"]}
         ).encode()
-        return PinnedHTTPSResponse(200, (), body, False)
+        return PinnedHTTPSResponse(200, (("content-type", "application/json"),), body, False)
 
     monkeypatch.setattr("codex_plugin_scanner.verification.probe_pinned_https_response", _response)
 
@@ -309,6 +310,7 @@ def test_pinned_https_uses_one_deadline_across_addresses(monkeypatch):
 
 def test_pinned_https_response_enforces_total_body_deadline(monkeypatch):
     class SlowResponse:
+        status = 200
         length = None
 
         def getheaders(self):

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { readNetworkJoinRequest } from "./network-pairing";
+import { NetworkMembershipUpdateHistory, readNetworkJoinRequest } from "./network-pairing";
 import { NetworkWorkspace } from "./network-workspace";
 
 function assert(condition: boolean, message: string): void {
@@ -37,6 +37,10 @@ assert(join.includes("One-time relay pairing code"), "the enabled join route off
 assert(join.includes('type="password"'), "the code input masks the credential");
 assert(!stable.includes("One-time relay pairing code"), "stable never shows relay pairing");
 assert(!disabled.includes("One-time relay pairing code"), "alpha defaults to hidden relay pairing");
+
+const ownerRecovery = renderToStaticMarkup(<NetworkMembershipUpdateHistory networkId="fixture" rekeyEpoch={7} />);
+assert(ownerRecovery.includes("Refresh Network keys"), "owners can refresh keys if another member exhausts its send window");
+assert(!ownerRecovery.includes("to keep sending context"), "only an exhausted owner gets a send-window warning");
 
 const address = "uaid:aid:member-example";
 assert(readNetworkJoinRequest(" abc123-_ ")?.key_package === "abc123-_",

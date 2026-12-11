@@ -1,6 +1,36 @@
 use super::*;
+use crate::agent_network_local::context::apply_relay_context;
 use crate::agent_network_local::mls_lifecycle::apply_relay_membership;
-use guard_command::agent_network_transport::{MEMBERSHIP_CONVERSATION_ID, MEMBERSHIP_INBOX_LIMIT};
+use guard_command::agent_network_transport::{
+    CONTEXT_CONVERSATION_ID, MEMBERSHIP_CONVERSATION_ID, MEMBERSHIP_INBOX_LIMIT,
+};
+
+#[derive(Clone, Copy)]
+pub(super) enum InboxLane {
+    Membership,
+    Context,
+}
+
+impl InboxLane {
+    fn conversation_id(self) -> &'static str {
+        match self {
+            Self::Membership => MEMBERSHIP_CONVERSATION_ID,
+            Self::Context => CONTEXT_CONVERSATION_ID,
+        }
+    }
+
+    fn verifies(self, envelope: &AgentNetworkCiphertextEnvelopeV1, receipt: &Value) -> bool {
+        match self {
+            Self::Membership => {
+                receipt.get("mls_epoch").and_then(Value::as_u64) == Some(envelope.epoch)
+            }
+            Self::Context => {
+                receipt.get("message_id").and_then(Value::as_str)
+                    == Some(envelope.message_id.as_str())
+            }
+        }
+    }
+}
 
 #[derive(Deserialize)]
 struct Inbox {
@@ -24,6 +54,7 @@ struct Acknowledgment {
 
 fn process_batch(
     raw: &[u8],
+    lane: InboxLane,
     mut apply: impl FnMut(&AgentNetworkCiphertextEnvelopeV1) -> (u16, Value),
     mut acknowledge: impl FnMut(&str) -> Result<(), (u16, Value)>,
 ) -> Reply {
@@ -40,7 +71,7 @@ fn process_batch(
     for item in items {
         if item.message_id != item.envelope.message_id
             || !is_uuid(&item.message_id)
-            || item.envelope.conversation_id.as_deref() != Some(MEMBERSHIP_CONVERSATION_ID)
+            || item.envelope.conversation_id.as_deref() != Some(lane.conversation_id())
         {
             deferred += 1;
             continue;
@@ -49,9 +80,7 @@ fn process_batch(
         if status >= 500 {
             return Err((status, receipt));
         }
-        if status != 202
-            || receipt.get("mls_epoch").and_then(Value::as_u64) != Some(item.envelope.epoch)
-        {
+        if status != 202 || !lane.verifies(&item.envelope, &receipt) {
             deferred += 1;
             continue;
         }
@@ -61,19 +90,22 @@ fn process_batch(
     Ok(json!({"acknowledged":acknowledged,"deferred":deferred}))
 }
 
-fn poll(home: &Path, body: &Value) -> Reply {
+pub(super) fn poll(home: &Path, body: &Value, lane: InboxLane) -> Reply {
     gate(home)?;
     let grant = load_grant(home, body)?;
-    let raw = exchange(
-        home,
-        BrokerOperation::MembershipInbox {
-            token: &grant.token,
-        },
-        &Value::Null,
-    )?;
+    let token = &grant.token;
+    let operation = match lane {
+        InboxLane::Membership => BrokerOperation::MembershipInbox { token },
+        InboxLane::Context => BrokerOperation::ContextInbox { token },
+    };
+    let raw = exchange(home, operation, &Value::Null)?;
     process_batch(
         &raw,
-        |envelope| apply_relay_membership(home, envelope),
+        lane,
+        |envelope| match lane {
+            InboxLane::Membership => apply_relay_membership(home, envelope),
+            InboxLane::Context => apply_relay_context(home, envelope),
+        },
         |message_id| {
             gate(home)?;
             let raw = exchange(
@@ -93,7 +125,7 @@ fn poll(home: &Path, body: &Value) -> Reply {
 }
 
 pub(crate) fn broker_membership_poll(home: &Path, body: &Value) -> (u16, Value) {
-    poll(home, body)
+    poll(home, body, InboxLane::Membership)
         .map(|body| (200, body))
         .unwrap_or_else(|error| error)
 }
@@ -132,6 +164,7 @@ mod tests {
         let mut acknowledged = Vec::new();
         let result = process_batch(
             &raw,
+            InboxLane::Membership,
             |envelope| {
                 applied.push(envelope.epoch);
                 match envelope.epoch {
