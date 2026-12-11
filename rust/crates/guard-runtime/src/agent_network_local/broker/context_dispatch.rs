@@ -1,0 +1,300 @@
+//! Persist a human-approved ciphertext effect before a hook may submit it.
+use super::*;
+use crate::agent_network_local::context::context_envelope_signing_bytes;
+use crate::agent_network_local::core::{load, save};
+use crate::agent_network_local::mls_lifecycle::{encode, restore_group};
+use guard_contracts::AgentNetworkApprovalBindingV1;
+
+pub(in crate::agent_network_local) const MAX_CONTEXT_DISPATCHES: usize = 256;
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Phase {
+    Approved,
+    Accepted,
+    Acknowledged,
+    Expired,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ContextDispatch {
+    workspace_id: String,
+    runtime_id: String,
+    recipient_uaid: String,
+    binding: AgentNetworkApprovalBindingV1,
+    envelope: AgentNetworkCiphertextEnvelopeV1,
+    phase: Phase,
+}
+
+fn dispatch_status(entry: &ContextDispatch) -> Value {
+    json!({"message_id":entry.envelope.message_id,"state":entry.phase})
+}
+
+fn current_routing<'a>(
+    state: &'a State,
+    envelope: &AgentNetworkCiphertextEnvelopeV1,
+) -> Option<(&'a str, &'a str)> {
+    state
+        .networks
+        .iter()
+        .find(|network| network.network_id == envelope.network_id)?
+        .membership_routing
+        .as_ref()?
+        .context_address(&envelope.recipient_key_id)
+}
+
+pub(crate) fn approve_context_envelope(
+    home: &Path,
+    workspace_id: &str,
+    policy_generation: u64,
+    envelope: AgentNetworkCiphertextEnvelopeV1,
+) -> Result<Value, &'static str> {
+    gate(home).map_err(|_| "network_disabled")?;
+    approve_context_envelope_enabled(home, workspace_id, policy_generation, envelope)
+}
+
+fn approve_context_envelope_enabled(
+    home: &Path,
+    workspace_id: &str,
+    policy_generation: u64,
+    envelope: AgentNetworkCiphertextEnvelopeV1,
+) -> Result<Value, &'static str> {
+    if envelope.validate().is_err()
+        || !is_uuid(&envelope.message_id)
+        || envelope.conversation_id.as_deref()
+            != Some(agent_network_transport::CONTEXT_CONVERSATION_ID)
+        || !guard_contracts::envelope_lifetime_valid(&envelope, std::time::SystemTime::now())
+    {
+        return Err("network_context_envelope_invalid");
+    }
+    let _lock = NETWORK_STATE_LOCK
+        .lock()
+        .map_err(|_| "network_state_unavailable")?;
+    let mut state = load(home);
+    let group =
+        restore_group(&state, &envelope.network_id).map_err(|_| "network_group_unavailable")?;
+    if envelope.sender_key_id != state.device_key_id
+        || envelope.epoch != group.current_epoch()
+        || !group.contains_peer(envelope.recipient_key_id.as_bytes())
+        || group
+            .sign_context_envelope(&context_envelope_signing_bytes(&envelope))
+            .ok()
+            .is_none_or(|signature| encode(&signature) != envelope.signature)
+    {
+        return Err("network_context_envelope_unverified");
+    }
+    let (runtime_id, recipient_uaid) =
+        current_routing(&state, &envelope).ok_or("network_context_recipient_route_unavailable")?;
+    let grant = load_grant(home, &json!({"runtime_id":runtime_id}))
+        .map_err(|_| "network_context_grant_unavailable")?;
+    let mut effect = Sha256::new();
+    effect.update(b"hol-network-context-dispatch/v1\0");
+    effect.update(workspace_id.as_bytes());
+    effect.update([0]);
+    effect.update(serde_json::to_vec(&envelope).map_err(|_| "network_context_envelope_invalid")?);
+    let binding = AgentNetworkApprovalBindingV1 {
+        schema_version: guard_contracts::AGENT_NETWORK_HOOK_SCHEMA_V1.into(),
+        network_id: envelope.network_id.clone(),
+        recipient_key_id: envelope.recipient_key_id.clone(),
+        capability_digest: hex::encode(Sha256::digest(grant.grant_id.as_bytes())),
+        content_class: "encrypted_context".into(),
+        policy_generation,
+        effect_digest: hex::encode(effect.finalize()),
+    };
+    if let Some(existing) = state
+        .context_dispatches
+        .iter()
+        .find(|entry| entry.envelope.message_id == envelope.message_id)
+    {
+        if existing.workspace_id != workspace_id
+            || existing.binding != binding
+            || existing.runtime_id != runtime_id
+            || existing.recipient_uaid != recipient_uaid
+        {
+            return Err("network_context_approval_conflict");
+        }
+        return Ok(json!({"binding":binding,"status":dispatch_status(existing)}));
+    }
+    let entry = ContextDispatch {
+        workspace_id: workspace_id.into(),
+        runtime_id: runtime_id.into(),
+        recipient_uaid: recipient_uaid.into(),
+        binding,
+        envelope,
+        phase: Phase::Approved,
+    };
+    let now = chrono::Utc::now();
+    state.context_dispatches.retain(|entry| {
+        chrono::DateTime::parse_from_rfc3339(&entry.envelope.expires_at)
+            .is_ok_and(|until| until > now)
+    });
+    if state.context_dispatches.len() >= MAX_CONTEXT_DISPATCHES {
+        return Err("network_context_dispatch_quota");
+    }
+    let response = json!({"binding":entry.binding,"status":dispatch_status(&entry)});
+    state.context_dispatches.push(entry);
+    save(home, &state)?;
+    Ok(response)
+}
+
+pub(crate) fn dispatch_context(
+    home: &Path,
+    policy_generation: u64,
+    binding: &AgentNetworkApprovalBindingV1,
+) -> Result<Value, &'static str> {
+    gate(home).map_err(|_| "network_disabled")?;
+    dispatch_context_enabled(home, policy_generation, binding, |grant, entry| {
+        super::membership_outbox::submit_retained_ciphertext(
+            home,
+            grant,
+            &entry.recipient_uaid,
+            &entry.envelope,
+        )
+        .map_err(|_| "network_context_delivery_pending")
+    })
+}
+
+fn dispatch_context_enabled(
+    home: &Path,
+    policy_generation: u64,
+    binding: &AgentNetworkApprovalBindingV1,
+    submit: impl FnOnce(&PairedGrant, &ContextDispatch) -> Result<String, &'static str>,
+) -> Result<Value, &'static str> {
+    if policy_generation != binding.policy_generation {
+        return Err("network_context_approval_stale");
+    }
+    let lock = NETWORK_STATE_LOCK
+        .lock()
+        .map_err(|_| "network_state_unavailable")?;
+    let state = load(home);
+    let entry = state
+        .context_dispatches
+        .iter()
+        .find(|entry| &entry.binding == binding)
+        .ok_or("network_context_approval_required")?;
+    if matches!(entry.phase, Phase::Acknowledged | Phase::Expired) {
+        return Ok(dispatch_status(entry));
+    }
+    let group = restore_group(&state, &entry.envelope.network_id)
+        .map_err(|_| "network_group_unavailable")?;
+    if group.require_active().is_err()
+        || group.current_epoch() != entry.envelope.epoch
+        || !group.contains_peer(entry.envelope.recipient_key_id.as_bytes())
+        || current_routing(&state, &entry.envelope)
+            != Some((entry.runtime_id.as_str(), entry.recipient_uaid.as_str()))
+    {
+        return Err("network_context_approval_stale");
+    }
+    let grant = load_grant(home, &json!({"runtime_id":entry.runtime_id}))
+        .map_err(|_| "network_context_grant_unavailable")?;
+    if binding.capability_digest != hex::encode(Sha256::digest(grant.grant_id.as_bytes())) {
+        return Err("network_context_grant_changed");
+    }
+    drop(lock);
+    let phase = match submit(&grant, entry)?.as_str() {
+        "acknowledged" => Phase::Acknowledged,
+        "expired" => Phase::Expired,
+        _ => Phase::Accepted,
+    };
+    let _lock = NETWORK_STATE_LOCK
+        .lock()
+        .map_err(|_| "network_state_unavailable")?;
+    let mut latest = load(home);
+    let entry = latest
+        .context_dispatches
+        .iter_mut()
+        .find(|entry| &entry.binding == binding)
+        .ok_or("network_context_approval_required")?;
+    if phase == Phase::Acknowledged || !matches!(entry.phase, Phase::Acknowledged | Phase::Expired)
+    {
+        entry.phase = phase;
+    }
+    let response = dispatch_status(entry);
+    save(home, &latest)?;
+    Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent_network_local::context::prepare_context_envelope;
+    use crate::agent_network_local::core::create_enabled;
+    use crate::agent_network_mls::LocalMlsMember;
+
+    #[test]
+    fn context_hooks_spend_only_the_exact_current_policy_approval() {
+        let home = tempfile::tempdir().unwrap();
+        let (_, created) = create_enabled(home.path(), &json!({"display_name":"Relay"}));
+        let network = created["network_id"].as_str().unwrap();
+        let mut state = load(home.path());
+        let mut group = restore_group(&state, network).unwrap();
+        let peer = LocalMlsMember::new(b"relay-peer").unwrap();
+        group
+            .add_member(peer.key_package().unwrap().key_package())
+            .unwrap();
+        state.networks[0].mls_snapshot = Some(encode(&group.snapshot().unwrap()));
+        let runtime_id = "368d96d2-ae26-44f9-a97d-18948313609d";
+        state.networks[0].membership_routing = Some(
+            serde_json::from_value(json!({
+                "runtime_id":runtime_id,
+                "recipients":[{"recipient_key_id":"relay-peer","recipient_uaid":"uaid:aid:peer"}],
+            }))
+            .unwrap(),
+        );
+        save(home.path(), &state).unwrap();
+        super::super::store_grant(
+            &mut EncryptedFileSecretStore::new(home.path()),
+            &PairedGrant {
+                grant_id: "31b9e8e1-f40d-465e-be33-503820b987c1".into(),
+                runtime_id: runtime_id.into(),
+                token: format!("hol_agt_{}", "A".repeat(43)),
+                scopes: vec!["network:relay".into()],
+                expires_at: "2099-01-01T00:00:00Z".into(),
+                relay_uaid: None,
+            },
+        )
+        .unwrap();
+        let ciphertext = group.encrypt(b"opaque-data").unwrap();
+        let envelope = prepare_context_envelope(
+            network,
+            &state.device_key_id,
+            "relay-peer".into(),
+            &group,
+            &ciphertext,
+        )
+        .unwrap();
+        let approved =
+            approve_context_envelope_enabled(home.path(), "workspace-1", 4, envelope.clone())
+                .unwrap();
+        let binding: AgentNetworkApprovalBindingV1 =
+            serde_json::from_value(approved["binding"].clone()).unwrap();
+        let no_send = |_: &PairedGrant, _: &ContextDispatch| panic!("approval should not be used");
+        assert_eq!(
+            dispatch_context_enabled(home.path(), 5, &binding, no_send),
+            Err("network_context_approval_stale")
+        );
+        let mut changed = binding.clone();
+        changed.effect_digest = "a".repeat(64);
+        assert_eq!(
+            dispatch_context_enabled(home.path(), 4, &changed, no_send),
+            Err("network_context_approval_required")
+        );
+        let accepted = dispatch_context_enabled(home.path(), 4, &binding, |_, entry| {
+            assert_eq!(entry.envelope, envelope);
+            Ok("accepted".into())
+        })
+        .unwrap();
+        assert_eq!(accepted["state"], "accepted");
+        let acknowledged = dispatch_context_enabled(home.path(), 4, &binding, |_, entry| {
+            assert_eq!(entry.envelope, envelope);
+            Ok("acknowledged".into())
+        })
+        .unwrap();
+        assert_eq!(acknowledged["state"], "acknowledged");
+        assert_eq!(
+            dispatch_context_enabled(home.path(), 4, &binding, no_send).unwrap(),
+            acknowledged
+        );
+    }
+}

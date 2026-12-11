@@ -13,8 +13,9 @@ pub enum BrokerOperation<'a> {
     Pair,
     MembershipInbox { token: &'a str },
     ContextInbox { token: &'a str },
-    SendMembership { token: &'a str },
+    SendCiphertext { token: &'a str },
     MembershipReceipt { token: &'a str, message_id: &'a str },
+    ContextReceipt { token: &'a str, message_id: &'a str },
     Acknowledge { token: &'a str, message_id: &'a str },
 }
 
@@ -71,17 +72,24 @@ pub fn request(operation: BrokerOperation<'_>, capability: &str, body: Vec<u8>) 
                 768 * 1024,
             );
         }
-        BrokerOperation::SendMembership { token } => {
+        BrokerOperation::SendCiphertext { token } => {
             headers.insert("Authorization".to_owned(), format!("Bearer {token}"));
             "https://hol.org/registry/api/v1/agent-network/envelopes"
         }
-        BrokerOperation::MembershipReceipt { token, message_id } => {
+        BrokerOperation::MembershipReceipt { token, message_id }
+        | BrokerOperation::ContextReceipt { token, message_id } => {
             if !is_uuid(message_id) {
                 return BrokerResponse::Unavailable;
             }
             headers.insert("Authorization".to_owned(), format!("Bearer {token}"));
+            let suffix = match operation {
+                BrokerOperation::ContextReceipt { .. } => "context-receipt",
+                _ => "membership-receipt",
+            };
             return exchange(
-                format!("https://hol.org/registry/api/v1/agent-network/envelopes/{message_id}/membership-receipt"),
+                format!(
+                    "https://hol.org/registry/api/v1/agent-network/envelopes/{message_id}/{suffix}"
+                ),
                 "GET",
                 headers,
                 None,

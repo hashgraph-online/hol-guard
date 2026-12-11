@@ -22,6 +22,16 @@ struct MembershipDestination {
     recipient_uaid: String,
 }
 
+impl MembershipRouting {
+    pub(super) fn context_address(&self, recipient_key_id: &str) -> Option<(&str, &str)> {
+        let recipient = self
+            .recipients
+            .iter()
+            .find(|recipient| recipient.recipient_key_id == recipient_key_id)?;
+        Some((&self.runtime_id, &recipient.recipient_uaid))
+    }
+}
+
 struct RetainedCommit<'a> {
     network_id: &'a str,
     epoch: u64,
@@ -433,7 +443,7 @@ fn read_receipt(raw: &[u8], message_id: &str) -> Result<DeliveryReceipt, (u16, V
                 && receipt.message_id == message_id
                 && matches!(
                     receipt.state.as_str(),
-                    "accepted" | "decrypted" | "displayed" | "acknowledged"
+                    "accepted" | "decrypted" | "displayed" | "acknowledged" | "expired"
                 )
         })
         .ok_or_else(|| failure(502, "broker_membership_receipt_invalid"))
@@ -507,6 +517,37 @@ fn prepare_attempt(
     Ok(Some(entry))
 }
 
+pub(super) fn submit_retained_ciphertext(
+    home: &Path,
+    grant: &PairedGrant,
+    recipient_uaid: &str,
+    envelope: &AgentNetworkCiphertextEnvelopeV1,
+) -> Result<String, (u16, Value)> {
+    let message_id = &envelope.message_id;
+    let token = &grant.token;
+    let operation = if envelope.conversation_id.as_deref()
+        == Some(agent_network_transport::CONTEXT_CONVERSATION_ID)
+    {
+        BrokerOperation::ContextReceipt { token, message_id }
+    } else {
+        BrokerOperation::MembershipReceipt { token, message_id }
+    };
+    let raw = match exchange(home, operation, &Value::Null) {
+        Ok(raw) => raw,
+        Err((404, _)) if not_expired(&envelope.expires_at) => {
+            gate(home)?;
+            exchange(
+                home,
+                BrokerOperation::SendCiphertext { token },
+                &json!({"recipient_uaid":recipient_uaid,"envelope":envelope}),
+            )?
+        }
+        Err((404, _)) => return Ok("expired".into()),
+        Err(error) => return Err(error),
+    };
+    Ok(read_receipt(&raw, message_id)?.state)
+}
+
 fn flush(home: &Path, body: &Value) -> Reply {
     gate(home)?;
     let grant = load_grant(home, body)?;
@@ -518,30 +559,8 @@ fn flush(home: &Path, body: &Value) -> Reply {
             continue;
         };
         let message_id = &entry.envelope.message_id;
-        let response = exchange(
-            home,
-            BrokerOperation::MembershipReceipt {
-                token: &grant.token,
-                message_id,
-            },
-            &Value::Null,
-        );
-        let state = match response {
-            Ok(raw) => read_receipt(&raw, message_id)?.state,
-            Err((404, _)) => {
-                let body =
-                    json!({"recipient_uaid": entry.recipient_uaid,"envelope":entry.envelope});
-                let raw = exchange(
-                    home,
-                    BrokerOperation::SendMembership {
-                        token: &grant.token,
-                    },
-                    &body,
-                )?;
-                read_receipt(&raw, message_id)?.state
-            }
-            Err(error) => return Err(error),
-        };
+        let state =
+            submit_retained_ciphertext(home, &grant, &entry.recipient_uaid, &entry.envelope)?;
         if state == "acknowledged" {
             let _lock = NETWORK_STATE_LOCK
                 .lock()

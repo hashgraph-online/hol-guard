@@ -185,12 +185,28 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
                 if !crate::guard_config_load::network_alpha_eligible() {
                     return Err("native_request_schema_unsupported".to_owned());
                 }
-                let home = require_policy_store()?.guard_home();
+                let store = require_policy_store()?;
+                let home = store.guard_home();
                 if !crate::guard_config_load::agent_networks_enabled(home) {
                     return Err("native_agent_network_disabled".to_owned());
                 }
                 let review = guard_hook_core::review_agent_network_effect(&effect);
                 let effect_digest = crate::agent_network_local::effect_digest(&effect);
+                #[cfg(feature = "agent_network_mls")]
+                if let guard_contracts::AgentNetworkHookEffectV1::Submit(binding) = &effect {
+                    if binding.content_class == "encrypted_context" && review.decision == "allow" {
+                        let generation = store.network_dispatch_generation().map_err(str::to_owned)?;
+                        let status = crate::agent_network_local::dispatch_context(home, generation, binding)
+                            .map_err(str::to_owned)?;
+                        return crate::resident_protocol::encode_response(&serde_json::json!({
+                            "schema_version": guard_contracts::AGENT_NETWORK_HOOK_SCHEMA_V1,
+                            "effect": effect,
+                            "effect_digest": effect_digest,
+                            "review": review,
+                            "dispatch": status,
+                        }));
+                    }
+                }
                 crate::resident_protocol::encode_response(&serde_json::json!({
                     "schema_version": guard_contracts::AGENT_NETWORK_HOOK_SCHEMA_V1,
                     "effect": effect,
