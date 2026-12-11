@@ -244,6 +244,60 @@ fn a_full_evidence_queue_leaves_the_approval_unspent() {
     assert!(matches!(second, Err(HookDirectDefer::ReviewQueue)));
 }
 
+/// A record larger than any the queue takes defers before the spend, so the
+/// approval stays for the daemon's retry.
+#[cfg(unix)]
+#[test]
+fn an_oversized_record_leaves_the_approval_unspent() {
+    let (first, second) = consume_with("consume-oversized", true, false, |_ledger| {
+        let queue = crate::hook_direct_evidence::DirectEvidenceQueue::default();
+        let guard_home = PENDING
+            .with(|pending| pending.borrow().clone())
+            .unwrap()
+            .guard_home;
+        let padding = "x".repeat(crate::hook_direct_evidence::MAX_RECORD_BYTES);
+        let record = json!({"event": "PreToolUse", "padding": padding});
+        let oversized = spend_and_offer(&queue, Path::new(&guard_home), record, false, None);
+        assert!(matches!(oversized, Err(HookDirectDefer::EvidenceFull)));
+        assert!(PENDING.with(|pending| pending.borrow().is_some()));
+    });
+    assert!(first.is_ok());
+    assert!(second.is_ok());
+}
+
+/// What an answer may do only once its approval is spent runs after the spend
+/// that answer made, and never after one the daemon won.
+#[cfg(unix)]
+#[test]
+fn a_staged_step_runs_only_after_this_answer_spends() {
+    use std::{cell::Cell, rc::Rc};
+    let ran = Rc::new(Cell::new(false));
+    let staged = Rc::clone(&ran);
+    let (first, _) = consume_with("consume-staged", true, false, move |_ledger| {
+        let flag = Rc::clone(&staged);
+        after_spend(move || flag.set(true));
+        assert!(!staged.get(), "the step ran before the spend");
+        assert!(commit(None));
+        assert!(staged.get(), "the step did not run after the spend");
+    });
+    assert!(first.is_ok());
+    assert!(ran.get());
+
+    let ran = Rc::new(Cell::new(false));
+    let staged = Rc::clone(&ran);
+    let (first, _) = consume_with("consume-staged-raced", true, false, move |ledger| {
+        let flag = Rc::clone(&staged);
+        after_spend(move || flag.set(true));
+        let mut daemon = PENDING.with(|pending| pending.borrow().clone()).unwrap();
+        daemon.request_id = "daemon-settle".to_owned();
+        assert!(crate::guard_store_op::evaluate(&daemon).is_ok());
+        assert!(!commit(None));
+        drop(ledger);
+    });
+    assert!(first.is_ok());
+    assert!(!ran.get(), "a daemon-answered call was handed over");
+}
+
 /// Building an answer only looks at the approval: one that then defers to the
 /// daemon leaves it unspent, so the retry the daemon settles is still allowed
 /// instead of being asked about again.

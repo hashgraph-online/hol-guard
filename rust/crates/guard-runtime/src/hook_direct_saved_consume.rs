@@ -111,6 +111,24 @@ pub(super) fn answer(
 thread_local! {
     /// The spend of the Allow once the answer this thread is building rests on.
     static PENDING: RefCell<Option<GuardStoreRequestV1>> = const { RefCell::new(None) };
+    /// What an answer resting on that Allow once may do only once it is spent:
+    /// recording the admitted call and handing it to the relay.
+    static AFTER_SPEND: RefCell<Vec<Box<dyn FnOnce()>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Run `step` once the Allow once this answer rests on is spent, or now when
+/// it rests on none. A spend the daemon wins, or an answer that defers, drops
+/// it unrun, so a call the daemon answers is never handed over twice.
+pub(crate) fn after_spend(step: impl FnOnce() + 'static) {
+    if PENDING.with(|pending| pending.borrow().is_none()) {
+        step();
+    } else {
+        AFTER_SPEND.with(|staged| staged.borrow_mut().push(Box::new(step)));
+    }
+}
+
+fn forget_staged() {
+    AFTER_SPEND.with(|staged| staged.borrow_mut().clear());
 }
 
 /// The Allow once a direct answer rests on, spent only once that answer is
@@ -132,6 +150,7 @@ pub(crate) struct SpendLedger(());
 impl SpendLedger {
     pub(crate) fn begin() -> Self {
         PENDING.with(|pending| pending.borrow_mut().take());
+        forget_staged();
         Self(())
     }
 }
@@ -139,6 +158,7 @@ impl SpendLedger {
 impl Drop for SpendLedger {
     fn drop(&mut self) {
         PENDING.with(|pending| pending.borrow_mut().take());
+        forget_staged();
     }
 }
 
@@ -148,17 +168,28 @@ impl Drop for SpendLedger {
 /// whose write lock came after it, so an answer the bridge can no longer read
 /// leaves the approval for the daemon's retry.
 pub(crate) fn commit(answer_by: Option<std::time::Instant>) -> bool {
-    let Some(mut request) = PENDING.with(|pending| pending.borrow_mut().take()) else {
+    let Some(request) = PENDING.with(|pending| pending.borrow_mut().take()) else {
         return true;
     };
+    let spent = spend(request, answer_by);
+    let staged = AFTER_SPEND.with(|staged| std::mem::take(&mut *staged.borrow_mut()));
+    if spent {
+        staged.into_iter().for_each(|step| step());
+    }
+    spent
+}
+
+fn spend(mut request: GuardStoreRequestV1, answer_by: Option<std::time::Instant>) -> bool {
     let Some(now) = super::super::lifecycle::utc_now_isoformat() else {
         return false;
     };
     request.args.insert("now".to_owned(), json!(now));
     if let Some(answer_by) = answer_by {
+        // The wall clock is read first, so the time spent reading it counts
+        // against the budget instead of extending it.
+        let now_ms = crate::guard_store_native_review_consume::unix_millis();
         let left = answer_by.saturating_duration_since(std::time::Instant::now());
         let left = i64::try_from(left.as_millis()).unwrap_or(i64::MAX);
-        let now_ms = crate::guard_store_native_review_consume::unix_millis();
         request.args.insert(
             "spend_before_ms".to_owned(),
             json!(now_ms.saturating_add(left)),
@@ -191,12 +222,18 @@ pub(crate) fn spend_and_offer(
             .then_some(())
             .ok_or(HookDirectDefer::EvidenceFull);
     }
+    // A record no queue takes defers before the spend, not after it.
+    let fits = serde_json::to_vec(&evidence)
+        .is_ok_and(|encoded| encoded.len() <= crate::hook_direct_evidence::MAX_RECORD_BYTES);
+    if !fits {
+        return Err(HookDirectDefer::EvidenceFull);
+    }
     let room = queue.reserve().ok_or(HookDirectDefer::EvidenceFull)?;
     if !commit(answer_by) {
         return Err(HookDirectDefer::SavedDecision);
     }
     // The promised room takes the record when the shared offer cannot.
-    if offer(evidence.clone()) || room.offer(evidence) {
+    if offer(evidence.clone()) || room.offer(evidence, record_activity) {
         Ok(())
     } else {
         Err(HookDirectDefer::EvidenceFull)
