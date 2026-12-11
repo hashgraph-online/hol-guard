@@ -317,6 +317,7 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         previous=previous,
         request_id=request_id,
         authority_resolved=authority_resolved,
+        prepared=prepared,
     )
     result = complete_codex_live_decision(
         store,
