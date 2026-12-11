@@ -323,7 +323,7 @@ fn foreign_workspace_readiness_payload(payload: &[u8]) -> Result<Cow<'_, [u8]>, 
     }
     serde_json::to_vec(&envelope)
         .map(Cow::Owned)
-        .map_err(|_| "native_client_request_invalid".to_owned())
+        .map_err(|_| "native_policy_snapshot_push_invalid".to_owned())
 }
 
 /// What holds the home-wide owner lock, as far as discovery can tell.
