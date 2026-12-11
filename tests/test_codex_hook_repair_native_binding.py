@@ -233,10 +233,20 @@ def test_real_configured_hook_native_protection_commits_repair(
                 class CleanupCrash(BaseException):
                     pass
 
+                native_publication = recovery._publication
+
+                def commit_without_cleanup(op, home, **fields):
+                    # Model the durable commit boundary that older peers expose
+                    # through the separate retirement operation.
+                    if op == "commit_repair":
+                        assert fields.pop("retire_committed") is True
+                    return native_publication(op, home, **fields)
+
                 def crash_cleanup(_home):
                     raise CleanupCrash
 
                 with monkeypatch.context() as crash_patch:
+                    crash_patch.setattr(recovery, "_publication", commit_without_cleanup)
                     crash_patch.setattr(recovery, "_remove_record", crash_cleanup)
                     with pytest.raises(CleanupCrash):
                         repair.verify_and_commit_codex_hook_repair(pending, receipt_store=store)
@@ -291,6 +301,11 @@ def test_real_configured_hook_native_protection_commits_repair(
                     if boundary == "tampered-proof":
                         assert tampered_proof_observed
             else:
+
+                def unexpected_cleanup(_home):
+                    pytest.fail("the current runtime must retire its own committed record")
+
+                monkeypatch.setattr(recovery, "_remove_record", unexpected_cleanup)
                 proof = repair.verify_and_commit_codex_hook_repair(pending, receipt_store=store)
                 observation = verified_admission_payload(proof)
                 assert observation["allow_receipt"]["decision"] == "allow"

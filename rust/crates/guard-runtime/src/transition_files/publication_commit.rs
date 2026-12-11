@@ -215,9 +215,14 @@ fn commit(call: &mut Call<'_>) -> Step<Value> {
     commit_record(call, &home, payload)
 }
 
-/// The record half of `_commit_verified_hook_repair_publication`: the caller
-/// checked the live authorization and timing; the sealed proof must match.
+/// Commit and retire a verified repair. Persist the committed phase before
+/// removing the inverse, so an interrupted cleanup cannot undo the repair.
 fn commit_repair(call: &mut Call<'_>) -> Step<Value> {
+    let retire = match call.args.get("retire_committed") {
+        None => false,
+        Some(Value::Bool(retire)) => *retire,
+        Some(_) => return Err(Fault::Transition("files_invalid")),
+    };
     let home = call.home()?;
     let mut payload = call.load(&home, false)?;
     let observation = field(call.args, "observation").clone();
@@ -228,7 +233,13 @@ fn commit_repair(call: &mut Call<'_>) -> Step<Value> {
         return Err(recovery("repair_native_verification_invalid"));
     }
     payload.insert("native_verification".to_owned(), observation);
-    commit_record(call, &home, payload)
+    commit_record(call, &home, payload)?;
+    if retire {
+        remove_record(&home)?;
+        return Ok(json!({ "retired": true }));
+    }
+    // Older callers retire a successfully committed record separately.
+    Ok(Value::Null)
 }
 
 /// `_commit_record`: the commit is durable before the caller's cleanup
