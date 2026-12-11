@@ -71,6 +71,7 @@ def _private_state_answer(
         body,
         output_limit=output_limit,
         timeout_seconds=_PRIVATE_STATE_TIMEOUT_SECONDS,
+        deadline=deadline_monotonic,
     )
 
 

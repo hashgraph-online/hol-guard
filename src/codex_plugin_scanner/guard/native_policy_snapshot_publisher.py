@@ -210,16 +210,15 @@ class NativePolicySnapshotPublisher(
     def quiesce_direct_evidence(self, stop: Callable[..., bool], *, deadline_monotonic: float) -> bool:
         """Withdraw the lane and let the last admitted publication finish before draining."""
 
-        if os.name == "nt" and self.direct_evidence_consumer() is not None:
-            self.enable_direct_evidence_drain(False, deadline_monotonic=deadline_monotonic)
-        else:
+        windows = os.name == "nt"
+        if not windows:
             self.enable_direct_evidence_drain(False)
         remaining = max(0.0, deadline_monotonic - time.monotonic())
         if not self._direct_evidence_publish_lock.acquire(timeout=remaining):
             return False
         try:
-            if os.name == "nt" and self.direct_evidence_consumer() is not None:
-                self._close_direct_lane_ack(deadline_monotonic=deadline_monotonic)
+            if windows and not self._quiesce_windows_evidence_ack(deadline_monotonic=deadline_monotonic):
+                return False
             return stop(timeout_seconds=max(0.0, deadline_monotonic - time.monotonic()))
         finally:
             self._direct_evidence_publish_lock.release()

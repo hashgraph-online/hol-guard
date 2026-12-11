@@ -2684,17 +2684,9 @@
   },
   {
    "verdict": "windows-equivalent",
-   "note": "Both managed runtimes can own the evidence consumer. Unix requires the workspace readiness lease and Windows validates its process-bound private ACK.",
-   "file": "rust/crates/guard-runtime/src/policy_store_push.rs",
-   "item": "fn push_locked_with_admission -- cfg! expression",
-   "cfg": "any(unix, windows)",
-   "body": "67a6fb8445f7"
-  },
-  {
-   "verdict": "windows-equivalent",
    "note": "Only Unix issues a workspace readiness receipt. Windows acknowledges evidence ownership separately, without claiming a POSIX lock.",
    "file": "rust/crates/guard-runtime/src/policy_store_push.rs",
-   "item": "fn push_locked_with_admission -- cfg! expression #2",
+   "item": "fn push_locked_with_admission -- cfg! expression",
    "cfg": "unix",
    "body": "3f741de7a7c7"
   },

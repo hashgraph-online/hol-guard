@@ -453,18 +453,31 @@ class NativePolicySnapshotDirectLaneAck:
         self._close_direct_lane_ack()
         return isinstance(revision, int) and revision >= 0
 
-    def _close_direct_lane_ack(self, *, deadline_monotonic: float | None = None) -> None:
+    def _close_direct_lane_ack(self) -> None:
         """Stop direct hooks without withdrawing the daemon's own ACK."""
 
         with _ACK_LOCK:
-            self._direct_lane_ack_target = None
-            self._direct_lane_lease_expires_at_ms = 0
-            self._direct_lane_evidence_bound = False
-            self._unlink_direct_lane_ack(deadline_monotonic=deadline_monotonic)
+            self._close_direct_lane_ack_locked()
 
-    def enable_direct_evidence_drain(
-        self, enabled: bool, *, native_consumer: bool = False, deadline_monotonic: float | None = None
-    ) -> None:
+    def _close_direct_lane_ack_locked(self, *, deadline_monotonic: float | None = None) -> None:
+        self._direct_lane_ack_target = None
+        self._direct_lane_lease_expires_at_ms = 0
+        self._direct_lane_evidence_bound = False
+        self._unlink_direct_lane_ack(deadline_monotonic=deadline_monotonic)
+
+    def _quiesce_windows_evidence_ack(self, *, deadline_monotonic: float) -> bool:
+        remaining = max(0.0, deadline_monotonic - time.monotonic())
+        if not _ACK_LOCK.acquire(timeout=remaining):
+            return False
+        try:
+            self._direct_evidence_drain_enabled = False
+            self._native_evidence_consumer_enabled = False
+            self._close_direct_lane_ack_locked(deadline_monotonic=deadline_monotonic)
+            return True
+        finally:
+            _ACK_LOCK.release()
+
+    def enable_direct_evidence_drain(self, enabled: bool, *, native_consumer: bool = False) -> None:
         """Advertise the evidence drain in the next binding, or stop direct hooks."""
 
         with _ACK_LOCK:
@@ -473,7 +486,7 @@ class NativePolicySnapshotDirectLaneAck:
             target = self._direct_lane_ack_target
             withdraw_consumer = target is not None and len(target) == 3 and not native_consumer
         if not enabled or withdraw_consumer:
-            self._close_direct_lane_ack(deadline_monotonic=deadline_monotonic)
+            self._close_direct_lane_ack()
 
     def direct_evidence_bound(self) -> bool:
         """Whether the next push may bind the drain."""
@@ -574,16 +587,13 @@ class NativePolicySnapshotDirectLaneAck:
                     windows_ack = WindowsAckPublication()
                 if windows_ack is not None:
                     target = (owned[0], owned[1]) if owned is not None else None
-                    if windows_consumer is None:
-                        windows_ack.withdraw(self.guard_home, path, target)
-                    else:
-                        windows_ack.withdraw(
-                            self.guard_home,
-                            path,
-                            target,
-                            publication=windows_consumer[1],
-                            deadline_monotonic=deadline_monotonic,
-                        )
+                    windows_ack.withdraw(
+                        self.guard_home,
+                        path,
+                        target,
+                        publication=windows_consumer[1] if windows_consumer is not None else None,
+                        deadline_monotonic=deadline_monotonic,
+                    )
                 return
             with ack_file_lock(path):
                 if owned is not None and names_target(path, owned):

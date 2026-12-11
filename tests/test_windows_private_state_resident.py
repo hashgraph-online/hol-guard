@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import time
 from collections import OrderedDict
 from pathlib import Path
 from types import SimpleNamespace
@@ -208,6 +209,21 @@ def test_a_resident_that_cannot_answer_falls_back_to_the_command(
     with pytest.raises(NativePolicySnapshotError, match="native_windows_private_state_unavailable"):
         write_windows_ack(home, home / "native-runtime" / "direct-lane" / "ack.json", b"{}")
     assert process_starts == ["write"]
+
+
+def test_evidence_ack_mutations_never_fall_back_to_the_command(
+    worker: _Resident, process_starts: list[str], home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(native_resident_client, "native_resident_client_request", lambda **_kwargs: None)
+    ack = home / "native-runtime" / "direct-lane" / "ack.json"
+    deadline = time.monotonic() + 1
+
+    with pytest.raises(NativePolicySnapshotError, match="native_windows_private_state_unavailable"):
+        write_windows_ack(home, ack, b"{}", resident_only=True)
+    with pytest.raises(NativePolicySnapshotError, match="native_windows_private_state_unavailable"):
+        private_state.withdraw_windows_evidence_ack(home, ack, "a" * 32, b"{}", deadline_monotonic=deadline)
+
+    assert process_starts == []
 
 
 def test_paths_outside_every_resident_home_use_the_command(

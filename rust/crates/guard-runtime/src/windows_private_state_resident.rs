@@ -99,9 +99,9 @@ fn mutate_ack(
         if state.schema != super::SCHEMA
             || state.private_root.as_deref().map(super::fold) != Some(super::fold(home))
             || match state.content_b64 {
-                Some(_) => {
-                    bytes.is_none() || state.maximum_bytes != Some(DIRECT_LANE_ACK_MAX_BYTES)
-                }
+                Some(_) => !bytes
+                    .as_ref()
+                    .is_some_and(|expected| state.maximum_bytes == Some(expected.len() as u64)),
                 None => state.maximum_bytes.is_some(),
             }
         {

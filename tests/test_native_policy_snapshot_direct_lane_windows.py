@@ -84,7 +84,12 @@ def test_windows_ack_withdrawal_failure_closes_the_lease(tmp_path: Path, monkeyp
     assert publisher._direct_lane_lease_expires_at_ms > 0
 
     def refuse(
-        _guard_home: Path, _path: Path, *, expected: bytes | None = None, target: tuple[int, str] | None = None
+        _guard_home: Path,
+        _path: Path,
+        *,
+        expected: bytes | None = None,
+        target: tuple[int, str] | None = None,
+        deadline_monotonic: float | None = None,
     ) -> None:
         raise NativePolicySnapshotError("native_resident_windows_access_denied")
 

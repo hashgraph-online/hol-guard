@@ -67,14 +67,14 @@ class WindowsAckPublication:
             return
         if self._attempted is None and self._written is None:
             if target is not None:
-                unlink_windows_ack(guard_home, path, target=target)
+                unlink_windows_ack(guard_home, path, target=target, deadline_monotonic=deadline_monotonic)
             return
         try:
             if self._attempted is not None:
-                unlink_windows_ack(guard_home, path, expected=self._attempted[0])
+                unlink_windows_ack(guard_home, path, expected=self._attempted[0], deadline_monotonic=deadline_monotonic)
         finally:
             if self._written is not None:
-                unlink_windows_ack(guard_home, path, expected=self._written[0])
+                unlink_windows_ack(guard_home, path, expected=self._written[0], deadline_monotonic=deadline_monotonic)
 
     def _withdraw_evidence(
         self, guard_home: Path, path: Path, publication: str, *, deadline_monotonic: float | None

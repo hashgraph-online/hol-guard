@@ -291,6 +291,20 @@ def test_windows_consumer_uses_its_own_receipt(
     assert consumer_receipts == ([publication] if windows_supported else [])
 
 
+def test_windows_evidence_shutdown_respects_the_ack_lock_deadline(tmp_path: Path) -> None:
+    import time
+
+    from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane as lane
+
+    publisher = _Publisher(tmp_path, 3)
+    publisher.enable_direct_evidence_drain(True, native_consumer=True)
+    with lane._ACK_LOCK:
+        assert not publisher._quiesce_windows_evidence_ack(deadline_monotonic=time.monotonic())
+    assert publisher.direct_evidence_bound()
+    assert publisher._quiesce_windows_evidence_ack(deadline_monotonic=time.monotonic() + 1)
+    assert not publisher.direct_evidence_bound()
+
+
 def test_readiness_lease_requires_its_own_receipt_and_revokes_if_the_file_remains(
     tmp_path: Path, clock: list[int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
