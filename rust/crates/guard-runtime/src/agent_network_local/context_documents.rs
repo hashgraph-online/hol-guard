@@ -48,6 +48,13 @@ fn source_digest(documents: &[ContextDocument]) -> Result<String, &'static str> 
     {
         return Err("network_context_documents_invalid");
     }
+    let ids = documents
+        .iter()
+        .map(|document| &document.id)
+        .collect::<std::collections::BTreeSet<_>>();
+    if ids.len() != documents.len() {
+        return Err("network_context_documents_invalid");
+    }
     let exact = documents
         .iter()
         .map(|d| (&d.id, &d.text, d.start_line))
@@ -59,6 +66,11 @@ fn source_digest(documents: &[ContextDocument]) -> Result<String, &'static str> 
     hash.update(b"guard-agent-network-context-source/v1\0");
     hash.update(&*canonical);
     Ok(hex::encode(hash.finalize()))
+}
+
+pub(super) fn workspace_source(network: &str, package_id: &str) -> String {
+    let digest = Sha256::digest([network.as_bytes(), b"\0", package_id.as_bytes()].concat());
+    format!("network:{}", hex::encode(digest))
 }
 
 fn aad(
@@ -92,9 +104,26 @@ fn signable(
 
 pub(super) fn prepare(
     network: &str,
-    draft: ContextDocumentDraft,
+    mut draft: ContextDocumentDraft,
     group: &LocalMlsGroup,
 ) -> Result<AgentNetworkContextDeliveryV1, &'static str> {
+    source_digest(&draft.documents)?;
+    let source = workspace_source(network, &draft.package_id);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(100);
+    for document in &mut draft.documents {
+        let scan =
+            guard_scanner::scan_text(&document.text, true, false, DOCUMENT_BYTES, Some(deadline));
+        if scan.budget_exhausted
+            || scan.bytes_scanned != document.text.len()
+            || !scan.matches.is_empty()
+        {
+            return Err("network_context_disclosure_blocked");
+        }
+        document.id = format!(
+            "{source}:{}",
+            hex::encode(&Sha256::digest(document.id.as_bytes())[..16])
+        );
+    }
     let mut key = Zeroizing::new([0; 32]);
     let mut nonce = [0; NONCE_BYTES];
     getrandom::fill(&mut *key).map_err(|_| "network_random_unavailable")?;
@@ -161,7 +190,7 @@ pub(super) fn verify(
     Ok(())
 }
 
-fn open_documents(
+pub(super) fn open_documents(
     network: &str,
     recipient: &str,
     package: &AgentNetworkContextPackageV1,
@@ -189,7 +218,16 @@ fn open_documents(
     let plaintext = open(&key, ciphertext, &aad(network, recipient, package)?, nonce)?;
     let mut documents: Vec<ContextDocument> =
         serde_json::from_slice(&plaintext).map_err(|_| "network_context_documents_invalid")?;
-    if source_digest(&documents).as_deref() != Ok(package.source_digest.as_str()) {
+    let namespace = format!("{}:", workspace_source(network, &package.package_id));
+    if documents.iter().any(|document| {
+        document.id.strip_prefix(&namespace).is_none_or(|id| {
+            id.len() != 32
+                || !id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        })
+    }) || source_digest(&documents).as_deref() != Ok(package.source_digest.as_str())
+    {
         for document in &mut documents {
             document.text.zeroize();
         }

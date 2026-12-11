@@ -84,10 +84,19 @@ impl VerifiedRuntime {
                 return Err(error);
             }
         };
-        self.brokers.domains.get_mut(&handle.id).ok_or(RuntimeError::ScopeDenied)?
-            .sources.insert(source.into(), Source {
-                revision:current.clone(), documents:docs, basis:BTreeMap::new(),
-            });
+        self.brokers
+            .domains
+            .get_mut(&handle.id)
+            .ok_or(RuntimeError::ScopeDenied)?
+            .sources
+            .insert(
+                source.into(),
+                Source {
+                    revision: current.clone(),
+                    documents: docs,
+                    basis: BTreeMap::new(),
+                },
+            );
         Ok(current)
     }
 
@@ -98,6 +107,14 @@ impl VerifiedRuntime {
     ) -> Result<bool, RuntimeError> {
         let domain = self.brokers.domain(handle)?;
         Ok(domain.storage.is_some() && domain.network_context_quarantine)
+    }
+
+    pub fn can_install_network_context_source(
+        &self,
+        handle: &BrokerDomainHandle,
+    ) -> Result<bool, RuntimeError> {
+        let domain = self.brokers.domain(handle)?;
+        Ok(domain.storage.is_some() && domain.network_context_source_admission)
     }
 
     fn require_network_context(

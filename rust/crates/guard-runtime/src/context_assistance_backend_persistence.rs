@@ -40,19 +40,30 @@ impl Backend {
             home,
             package_id,
             scope_id,
-            |package, eligible| {
-                let state = runtime.quarantine_network_context(domain, package)?;
-                if state == guard_context_assistance::BrokerNetworkContextReview::Admitted {
-                    return Ok(());
+            |admission| {
+                use guard_context_assistance::{
+                    BrokerNetworkContextDecision, BrokerNetworkContextReview,
+                };
+                if admission.documents.is_some()
+                    && !runtime.can_install_network_context_source(domain)?
+                {
+                    return Err(RuntimeError::HandshakeFailed);
                 }
-                if !eligible {
-                    return Err(RuntimeError::ContextStale);
+                let state = runtime.quarantine_network_context(domain, admission.package)?;
+                if state != BrokerNetworkContextReview::Admitted {
+                    if !admission.eligible {
+                        return Err(RuntimeError::ContextStale);
+                    }
+                    runtime.review_network_context(
+                        domain,
+                        package_id,
+                        BrokerNetworkContextDecision::Admit,
+                    )?;
                 }
-                runtime.review_network_context(
-                    domain,
-                    package_id,
-                    guard_context_assistance::BrokerNetworkContextDecision::Admit,
-                )?;
+                if let Some((source, documents)) = admission.documents {
+                    runtime
+                        .install_network_context_source(domain, package_id, &source, documents)?;
+                }
                 Ok(())
             },
         )

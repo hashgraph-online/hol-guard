@@ -1,7 +1,7 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ActionButton, Badge } from "./approval-center-primitives";
 import { listContextWorkspaces, requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
-import { fetchSettings, updateAgentNetworkContextProposal, type AgentNetworkContextProposal } from "./guard-api";
+import { fetchSettings, previewAgentNetworkContext, updateAgentNetworkContextProposal, type AgentNetworkContextProposal } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 
@@ -19,9 +19,13 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
   const [confirm, setConfirm] = useState<{ packageId: string; scopeId: string } | null>(null);
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ networkId: string; packageId: string; documents: { id: string; text: string }[] } | null>(null);
+  const previewRequest = useRef<AbortController | null>(null);
   const selectId = useId();
   const visible = proposals.filter((proposal) => proposal.verified_source?.network_id === networkId);
   const hasQuarantine = visible.some((proposal) => proposal.state === "quarantined");
+
+  useEffect(() => () => previewRequest.current?.abort(), [networkId]);
 
   useEffect(() => {
     if (!hasQuarantine) return;
@@ -49,6 +53,7 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
         throw new Error("CIGAR did not confirm admission. Try again in the same project.");
       }
       onUpdate(packageId, "admitted");
+      setPreview(null);
       setConfirm(null);
     } catch (failure) {
       onRefresh();
@@ -64,10 +69,30 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
     try {
       await updateAgentNetworkContextProposal(packageId, action);
       onUpdate(packageId, action === "reject" ? "rejected" : "reported");
+      setPreview(null);
     } catch {
       setError("Guard could not save the review. Refresh the Network and try again.");
     } finally {
       setBusy(null);
+    }
+  }
+
+  async function showPreview(packageId: string) {
+    previewRequest.current?.abort();
+    const controller = new AbortController();
+    previewRequest.current = controller;
+    setPreview(null);
+    setBusy(packageId);
+    setError(null);
+    try {
+      const result = await previewAgentNetworkContext(packageId, controller.signal);
+      if (!controller.signal.aborted && result.package_id === packageId) {
+        setPreview({ networkId, packageId, documents: result.documents });
+      }
+    } catch {
+      if (!controller.signal.aborted) setError("This package is no longer available to preview.");
+    } finally {
+      if (previewRequest.current === controller) setBusy(null);
     }
   }
 
@@ -90,6 +115,8 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
       const destination = proposal.cigar_scope_id ?? scopeId;
       const canAdmit = destination !== "" && scopes.some((scope) => scope.scope_id === destination);
       const expired = Date.parse(proposal.package.expires_at) <= Date.now();
+      const shown = preview?.networkId === networkId && preview.packageId === id && !expired
+        && proposal.state === "quarantined";
       return <div key={id} className="rounded-xl border border-slate-200 p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
@@ -101,7 +128,11 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
           </Badge>
         </div>
         {proposal.state === "quarantined" ? <div className="mt-3 flex flex-wrap gap-2">
-          <ActionButton disabled={busy !== null || !canAdmit || (expired && !proposal.cigar_scope_id)}
+          {proposal.contains_local_evidence && <ActionButton variant="quiet" disabled={busy !== null || expired}
+            onClick={() => { if (shown) setPreview(null); else void showPreview(id); }}>
+            {shown ? "Hide preview" : "Preview evidence"}
+          </ActionButton>}
+          <ActionButton disabled={busy !== null || !canAdmit || (expired && (!proposal.cigar_scope_id || proposal.contains_local_evidence))}
             onClick={() => {
               if (gate?.enabled) setConfirm({ packageId: id, scopeId: destination });
               else void admit(id, destination);
@@ -109,10 +140,14 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
           <ActionButton variant="quiet" disabled={busy !== null || !!proposal.cigar_scope_id} onClick={() => void dismiss(id, "reject")}>Reject</ActionButton>
           <ActionButton variant="quiet" disabled={busy !== null || !!proposal.cigar_scope_id} onClick={() => void dismiss(id, "report")}>Report</ActionButton>
         </div> : null}
+        {shown && <div className="mt-3 rounded-lg bg-slate-50 p-3">
+          <p className="mb-2 text-sm font-medium">Evidence provided by this agent</p>
+          {preview.documents.map((document) => <pre key={document.id} className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm">{document.text}</pre>)}
+        </div>}
       </div>;
     })}
     <SettingsSaveProofModal open={confirm !== null} mode="verify-save" gate={gate} title="Confirm context admission"
-      detail="Keep this encrypted package and its review receipt in the selected local CIGAR project."
+      detail="Import the approved evidence and keep its review receipt in the selected local CIGAR project."
       confirmLabel="Admit to CIGAR" pending={busy !== null} error={error}
       onCancel={() => { if (!busy) setConfirm(null); }}
       onConfirm={(proof) => { if (confirm) void admit(confirm.packageId, confirm.scopeId, proof); }} />

@@ -2681,11 +2681,19 @@ export type AgentNetworkContextProposal = {
   };
   state: "quarantined" | "admitted" | "rejected" | "reported";
   verified_source?: { network_id: string; sender_key_id: string };
-  cigar_scope_id?: string;
+  cigar_scope_id?: string | null;
+  contains_local_evidence?: boolean;
 };
 
 export async function fetchAgentNetworkContextProposals(): Promise<{ items: AgentNetworkContextProposal[] }> {
   return readJson<{ items: AgentNetworkContextProposal[] }>("/v1/agent-network/context/proposals");
+}
+
+export function previewAgentNetworkContext(packageId: string, signal: AbortSignal) {
+  return readJson<{ package_id: string; documents: { id: string; text: string }[] }>(
+    `/v1/agent-network/context/proposals/${encodeURIComponent(packageId)}/preview`,
+    { method: "POST", body: "{}", signal, cache: "no-store" },
+  );
 }
 
 export async function updateAgentNetworkContextProposal(

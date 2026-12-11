@@ -165,10 +165,51 @@ pub(super) fn proposal_metadata(proposal: &ContextProposal) -> Value {
             "expires_at":package.expires_at,
         },
         "state":proposal.state,
+        "cigar_scope_id":proposal.cigar_scope_id,
+        "contains_local_evidence":proposal.content_key.is_some(),
         "verified_source":proposal.verified_source.as_ref().map(|source| json!({
             "network_id":source.network_id,"sender_key_id":source.sender_key_id,
         })),
     })
+}
+
+#[cfg(feature = "agent_network_mls")]
+fn context_source_is_current(
+    state: &State,
+    proposal: &ContextProposal,
+    source: &VerifiedContextSource,
+) -> bool {
+    !state.recovery.required
+        && context_is_current(&proposal.package, chrono::Utc::now())
+        && restore_group(state, &source.network_id).is_ok_and(|group| {
+            group.require_active().is_ok() && group.contains_peer(source.sender_key_id.as_bytes())
+        })
+}
+
+#[cfg(feature = "agent_network_mls")]
+pub(super) fn preview_verified_context(state: &State, package_id: &str) -> (u16, Value) {
+    let Some(proposal) = state
+        .context_proposals
+        .iter()
+        .find(|proposal| proposal.package.package_id == package_id)
+    else {
+        return (404, json!({"error":"not_found"}));
+    };
+    let (Some(source), Some(key)) = (&proposal.verified_source, &proposal.content_key) else {
+        return (404, json!({"error":"not_found"}));
+    };
+    if proposal.state != "quarantined" || !context_source_is_current(state, proposal, source) {
+        return (409, json!({"error":"context_not_current"}));
+    }
+    match super::context_documents::open_documents(
+        &source.network_id,
+        &state.device_key_id,
+        &proposal.package,
+        key,
+    ) {
+        Ok(documents) => (200, json!({"package_id":package_id,"documents":documents})),
+        Err(_) => (409, json!({"error":"context_not_current"})),
+    }
 }
 
 /// Stage one authenticated peer proposal and its MLS receive state together.
@@ -422,11 +463,20 @@ pub(super) fn prepare_context_envelope(
 
 /// The authenticated workspace actor supplies the persistent CIGAR sink.
 #[cfg(feature = "agent_network_mls")]
+pub(crate) struct CigarNetworkContextAdmission {
+    pub(crate) package: Value,
+    pub(crate) eligible: bool,
+    pub(crate) documents: Option<(String, Vec<guard_context_assistance::ContextDocument>)>,
+}
+
+#[cfg(feature = "agent_network_mls")]
 pub(crate) fn admit_verified_context(
     home: &Path,
     package_id: &str,
     scope_id: &str,
-    admit: impl FnOnce(Value, bool) -> Result<(), guard_context_assistance::RuntimeError>,
+    admit: impl FnOnce(
+        CigarNetworkContextAdmission,
+    ) -> Result<(), guard_context_assistance::RuntimeError>,
 ) -> Result<Value, guard_context_assistance::RuntimeError> {
     gate(home).map_err(|_| guard_context_assistance::RuntimeError::ScopeDenied)?;
     admit_verified_context_enabled(home, package_id, scope_id, admit)
@@ -437,7 +487,9 @@ pub(super) fn admit_verified_context_enabled(
     home: &Path,
     package_id: &str,
     scope_id: &str,
-    admit: impl FnOnce(Value, bool) -> Result<(), guard_context_assistance::RuntimeError>,
+    admit: impl FnOnce(
+        CigarNetworkContextAdmission,
+    ) -> Result<(), guard_context_assistance::RuntimeError>,
 ) -> Result<Value, guard_context_assistance::RuntimeError> {
     use guard_context_assistance::RuntimeError;
 
@@ -467,13 +519,27 @@ pub(super) fn admit_verified_context_enabled(
     if proposal.state != "quarantined" || state.recovery.required {
         return Err(RuntimeError::ContextConflict);
     }
-    let eligible = context_is_current(&proposal.package, chrono::Utc::now())
-        && restore_group(&state, &source.network_id).is_ok_and(|group| {
-            group.require_active().is_ok() && group.contains_peer(source.sender_key_id.as_bytes())
-        });
-    if !eligible && proposal.cigar_scope_id.is_none() {
+    let eligible = context_source_is_current(&state, proposal, source);
+    if !eligible && (proposal.cigar_scope_id.is_none() || proposal.content_key.is_some()) {
         return Err(RuntimeError::ContextStale);
     }
+    let documents = proposal
+        .content_key
+        .as_ref()
+        .map(|key| {
+            let documents = super::context_documents::open_documents(
+                &source.network_id,
+                &state.device_key_id,
+                &proposal.package,
+                key,
+            )
+            .map_err(|_| RuntimeError::RequestInvalid)?;
+            Ok::<_, RuntimeError>((
+                super::context_documents::workspace_source(&source.network_id, package_id),
+                documents,
+            ))
+        })
+        .transpose()?;
     let mut package =
         serde_json::to_value(&proposal.package).map_err(|_| RuntimeError::RequestInvalid)?;
     package["network_id"] = json!(source.network_id);
@@ -481,8 +547,13 @@ pub(super) fn admit_verified_context_enabled(
     // the retry can only reconcile this package in the same workspace.
     state.context_proposals[index].cigar_scope_id = Some(scope_id.into());
     save(home, &state).map_err(|_| RuntimeError::StorageOutcomeUnknown)?;
-    admit(package, eligible)?;
+    admit(CigarNetworkContextAdmission {
+        package,
+        eligible,
+        documents,
+    })?;
     state.context_proposals[index].state = "admitted".into();
+    state.context_proposals[index].content_key = None;
     save(home, &state).map_err(|_| RuntimeError::StorageOutcomeUnknown)?;
     Ok(response())
 }

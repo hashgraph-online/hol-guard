@@ -386,17 +386,57 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     assert!(metadata.get("content_key").is_none());
     assert!(metadata["package"].get("ciphertext").is_none());
     assert!(!metadata.to_string().contains("Private source example"));
-    owner = restore_group(&load(owner_home.path()), network_id).unwrap();
+    let (status, preview) =
+        super::super::context::preview_verified_context(&received, "sealed-context");
+    assert_eq!(status, 200);
+    assert_eq!(preview["documents"][0]["text"], "Private source example");
 
     use guard_context_assistance::RuntimeError;
+    let admission = admit_verified_context_enabled(
+        recipient_home.path(),
+        "sealed-context",
+        "reviewed-workspace",
+        |admission| {
+            assert!(admission.eligible);
+            assert!(!admission
+                .package
+                .to_string()
+                .contains("Private source example"));
+            let (source, documents) = admission.documents.unwrap();
+            assert_eq!(documents[0].text, "Private source example");
+            assert!(documents[0].id.starts_with(&format!("{source}:")));
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(admission["state"], "admitted");
+    assert!(load(recipient_home.path())
+        .context_proposals
+        .iter()
+        .any(|proposal| {
+            proposal.package.package_id == "sealed-context"
+                && proposal.state == "admitted"
+                && proposal.content_key.is_none()
+        }));
+    assert_eq!(
+        super::super::context::preview_verified_context(
+            &load(recipient_home.path()),
+            "sealed-context"
+        )
+        .0,
+        404,
+    );
+    owner = restore_group(&load(owner_home.path()), network_id).unwrap();
+
     let result = admit_verified_context_enabled(
         recipient_home.path(),
         "context-example",
         "one-workspace",
-        |package, eligible| {
-            assert!(eligible);
-            assert_eq!(package["network_id"], network_id);
-            assert_eq!(package["ciphertext"], "opaque-content");
+        |admission| {
+            assert!(admission.eligible);
+            assert_eq!(admission.package["network_id"], network_id);
+            assert_eq!(admission.package["ciphertext"], "opaque-content");
+            assert!(admission.documents.is_none());
             Err(RuntimeError::StorageOutcomeUnknown)
         },
     );
@@ -405,7 +445,7 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
         recipient_home.path(),
         "context-example",
         "another-workspace",
-        |_, _| panic!("a retry must not reach another workspace"),
+        |_| panic!("a retry must not reach another workspace"),
     );
     assert_eq!(result, Err(RuntimeError::ContextConflict));
 
@@ -484,8 +524,8 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
         recipient_home.path(),
         "context-example",
         "one-workspace",
-        |_, eligible| {
-            assert!(!eligible);
+        |admission| {
+            assert!(!admission.eligible);
             Ok(())
         },
     );

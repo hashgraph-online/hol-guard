@@ -242,6 +242,10 @@ pub(crate) fn context_action(
     let _state_lock = NETWORK_STATE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    #[cfg(feature = "agent_network_mls")]
+    if action == "preview" {
+        return super::context::preview_verified_context(&load(home), package_id);
+    }
     let next_state = match action {
         "admit" => "admitted",
         "reject" => "rejected",
@@ -295,5 +299,6 @@ pub(crate) fn transition_context(
         return Err((409, json!({"error":"context_expired"})));
     }
     proposal.state = next_state.into();
+    proposal.content_key = None;
     Ok(())
 }
