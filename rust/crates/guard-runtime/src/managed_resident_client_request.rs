@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 #[path = "managed_resident_store_fallback.rs"]
 mod fallback;
+#[path = "managed_resident_client_restart_wait.rs"]
+mod restart_wait;
 #[path = "managed_resident_start_wait.rs"]
 mod start_wait;
 
@@ -439,14 +441,28 @@ pub(super) fn client_request_with_deadline(
     client_lease: &lease::ClientLease,
 ) -> Result<Vec<u8>, String> {
     let mut last_failure = None;
-    client_request_with_deadline_inner(
+    let mut result = client_request_with_deadline_inner(
         state_base,
         payload,
         overall_deadline,
         client_lease,
         &mut last_failure,
-    )
-    .inspect_err(|_| {
+    );
+    let retry_deadline = result
+        .as_ref()
+        .err()
+        .filter(|error| error.as_str() == restart_budget::CIRCUIT_OPEN)
+        .and_then(|_| restart_wait::wait_if_budgeted(state_base, payload, overall_deadline));
+    if let Some(deadline) = retry_deadline {
+        result = client_request_with_deadline_inner(
+            state_base,
+            payload,
+            deadline,
+            client_lease,
+            &mut last_failure,
+        );
+    }
+    result.inspect_err(|_| {
         if let Some(cause) = last_failure.as_deref() {
             // Keep the finite wire error vocabulary unchanged. The native CLI
             // exposes this bounded diagnostic separately on stderr, followed

@@ -8,10 +8,13 @@ binding, typed rejection mapping, bounded sizes, and fail-closed unavailability.
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from codex_plugin_scanner.guard import native_execution
 from codex_plugin_scanner.guard import native_hook_adapter as adapter
 from codex_plugin_scanner.guard import native_resident_revival as revival
 from codex_plugin_scanner.guard.runtime.actions import normalize_harness_payload
@@ -443,30 +446,68 @@ def test_another_runtimes_longer_hold_does_not_spend_this_hooks_budget(monkeypat
     assert slept and slept[0] == pytest.approx(0.2, abs=0.05)
 
 
-def test_a_refusal_without_a_recorded_hold_waits_for_nobody(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Only the pool that armed a hold records its key. Without one there is no
-    # hold this request can be said to be inside, so the retry is the ordinary
-    # dropped-round-trip one and borrows no time from another runtime's pacing.
+def test_a_native_restart_refusal_is_final(monkeypatch: pytest.MonkeyPatch) -> None:
     revival._HOLDS.clear()
     revival.arm_restart_hold(("other-runtime", "other-state"))
     slept: list[float] = []
     monkeypatch.setattr(adapter.time, "sleep", slept.append)
     seen = _refusing_once(monkeypatch, revival.RESTART_BLOCKED_CODE)
 
-    envelope = adapter.native_action_envelope(
-        "codex", "PreToolUse", {}, workspace=None, home_dir=None, deadline=adapter.time.monotonic() + 5
-    )
-
-    assert envelope is not None
-    assert len(seen) == 2
+    with pytest.raises(adapter.NativeHookAdapterError) as error:
+        adapter.native_action_envelope(
+            "codex", "PreToolUse", {}, workspace=None, home_dir=None, deadline=adapter.time.monotonic() + 5
+        )
+    assert error.value.code == "native_hook_adapter_unavailable"
+    assert len(seen) == 1
     assert slept == []
 
 
-def test_a_client_timeout_spends_the_budget_and_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("native_wait", [False, True])
+def test_transport_opts_into_restart_wait_only_for_a_capable_runtime(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, native_wait: bool
+) -> None:
+    features = ["resident-protocol-v2", adapter.HOOK_ADAPTER_FEATURE]
+    if native_wait:
+        features.append("hook-adapter-restart-wait-v1")
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(path=tmp_path / "runtime"),
+        capabilities=SimpleNamespace(features=features),
+    )
+    monkeypatch.setattr(native_execution, "native_runtime_status", lambda: status)
+    monkeypatch.setattr(native_execution, "_isolated_environment", dict)
+
+    seen = []
+    monkeypatch.setattr(native_execution, "native_resident_client_request", lambda **kwargs: seen.append(kwargs))
+    deadline = adapter.time.monotonic() + 0.5
+    native_execution._resident_request(
+        operation="hook_adapter",
+        request={},
+        guard_home=tmp_path,
+        required_feature=adapter.HOOK_ADAPTER_FEATURE,
+        timeout_seconds=5.0,
+        deadline_monotonic=deadline,
+        record_resilience=False,
+    )
+    (call,) = seen
+    envelope = json.loads(call["payload"])
+    if native_wait:
+        assert call["native_restart_wait"] is True
+        assert call["deadline_monotonic"] == deadline
+        assert envelope["deadline_at_unix_micros"] <= adapter.time.time_ns() // 1_000 + 500_000
+    else:
+        assert "native_restart_wait" not in call
+        assert "deadline_monotonic" not in call
+        assert "deadline_at_unix_micros" not in envelope
+
+
+@pytest.mark.parametrize("code", ["native_client_timed_out", "native_client_deadline_exceeded"])
+def test_a_client_timeout_spends_the_budget_and_is_not_retried(monkeypatch: pytest.MonkeyPatch, code: str) -> None:
     revival._HOLDS.clear()
     slept: list[float] = []
     monkeypatch.setattr(adapter.time, "sleep", slept.append)
-    seen = _refusing_once(monkeypatch, "native_client_timed_out")
+    seen = _refusing_once(monkeypatch, code)
 
     with pytest.raises(adapter.NativeHookAdapterError):
         adapter.native_action_envelope(
