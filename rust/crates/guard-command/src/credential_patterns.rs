@@ -86,12 +86,21 @@ const SOURCE_EXTENSIONS: &[&str] = &[
 /// over what remains of the words sharing it (or by nothing, when no word ends
 /// there).
 fn other_than(words: &[&str]) -> String {
-    let mut firsts: Vec<char> = words.iter().filter_map(|word| word.chars().next()).collect();
+    let mut firsts: Vec<char> = words
+        .iter()
+        .filter_map(|word| word.chars().next())
+        .collect();
     firsts.sort_unstable();
     firsts.dedup();
     let excluded: String = firsts
         .iter()
-        .map(|first| format!("{}{}", first.to_ascii_lowercase(), first.to_ascii_uppercase()))
+        .map(|first| {
+            format!(
+                "{}{}",
+                first.to_ascii_lowercase(),
+                first.to_ascii_uppercase()
+            )
+        })
         .collect();
     let mut choices = vec![format!("[^./{excluded}][^./]*")];
     for first in firsts {
@@ -171,7 +180,10 @@ mod tests {
                     || matches!(*extension, "pyc" | "pyo"),
                 "{extension}"
             );
-            assert!(!withheld(&format!("src/private_key.{extension}")), "{extension}");
+            assert!(
+                !withheld(&format!("src/private_key.{extension}")),
+                "{extension}"
+            );
         }
     }
 }
