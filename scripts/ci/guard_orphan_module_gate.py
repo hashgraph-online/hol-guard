@@ -42,9 +42,12 @@ FIXTURE_SOURCES = (
     "tests/test_guard_orphan_module_gate.py",
 )
 
-# Modules that are deliberately unreferenced. Each entry needs a reason; an entry
-# without one is residue wearing an exemption.
-ALLOWLIST: tuple[str, ...] = ()
+# Modules deliberately unreferenced by the sources scanned here. Each entry
+# needs a reason to remain packaged.
+ALLOWLIST: tuple[str, ...] = (
+    # Rust includes this file in installed Codex manifests and checks its digest for launch trust.
+    f"{PACKAGE}/runtime_transition_hook_probe.py",
+)
 
 
 def _scan_files(root: Path) -> list[Path]:
