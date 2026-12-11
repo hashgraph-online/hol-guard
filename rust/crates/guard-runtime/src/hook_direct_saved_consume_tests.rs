@@ -298,6 +298,36 @@ fn a_staged_step_runs_only_after_this_answer_spends() {
     assert!(!ran.get(), "a daemon-answered call was handed over");
 }
 
+/// A staged write may wait out its busy timeout after the spend. With less
+/// time left than that, the spend is refused and the step dropped, so the
+/// approval stays for the daemon instead of being spent on an answer the
+/// bridge stops waiting for.
+#[cfg(unix)]
+#[test]
+fn a_spend_leaves_room_for_its_staged_writes() {
+    use std::time::{Duration, Instant};
+    let answer_by = Instant::now() + Duration::from_secs(5);
+    assert_eq!(spend_deadline(Some(answer_by), 0), Some(answer_by));
+    assert_eq!(
+        spend_deadline(Some(answer_by), 2),
+        Some(answer_by - STAGED_STEP_RESERVE * 2)
+    );
+    assert_eq!(spend_deadline(None, 3), None);
+
+    use std::{cell::Cell, rc::Rc};
+    let ran = Rc::new(Cell::new(false));
+    let staged = Rc::clone(&ran);
+    let (first, second) = consume_with("consume-staged-late", true, false, move |_ledger| {
+        let flag = Rc::clone(&staged);
+        after_spend(move || flag.set(true));
+        let close = Instant::now() + STAGED_STEP_RESERVE / 2;
+        assert!(!commit(Some(close)), "spent with no room for its write");
+    });
+    assert!(!ran.get(), "a refused spend ran its staged write");
+    assert!(first.is_ok());
+    assert!(second.is_ok(), "the refused spend lost the approval");
+}
+
 /// Building an answer only looks at the approval: one that then defers to the
 /// daemon leaves it unspent, so the retry the daemon settles is still allowed
 /// instead of being asked about again.
