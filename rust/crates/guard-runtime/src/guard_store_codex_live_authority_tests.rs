@@ -224,7 +224,8 @@ fn preparation_projects_review_facts_and_requests_evidence_only_for_an_allow() {
     let resolution = |action: &str| {
         connection
             .execute(
-                "update approval_requests set status = 'resolved', resolution_action = ?1 where request_id = ?2",
+                "update approval_requests set status = 'resolved', policy_action = 'review',
+                    resolution_action = ?1 where request_id = ?2",
                 rusqlite::params![action, request_id],
             )
             .unwrap();
@@ -310,5 +311,31 @@ fn preparation_projects_review_facts_and_requests_evidence_only_for_an_allow() {
         let reply = prepare(projected);
         assert_eq!(reply["status"], "error", "{reply}");
         assert_eq!(reply["payload"]["message"], NATIVE_EVIDENCE_REQUIRED);
+    }
+
+    for (fresh_review, expected) in [
+        ("{}", EVIDENCE_REQUIRED),
+        (
+            r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"}}"#,
+            "fresh_policy_revalidation_failed",
+        ),
+        ("{", "fresh_policy_revalidation_failed"),
+    ] {
+        let reply = run_step(
+            home.path(),
+            source,
+            &json!({
+                "method": "complete_codex_live_review",
+                "wire_args": {
+                    "request_id": request_id,
+                    "now": NOW,
+                    "fresh_review_json": fresh_review,
+                    "fresh_allow_authorized": true,
+                },
+            }),
+        );
+        assert_eq!(reply["status"], "ok", "{reply}");
+        assert_eq!(reply["payload"]["completed"], false, "{reply}");
+        assert_eq!(reply["payload"]["error"], expected, "{reply}");
     }
 }
