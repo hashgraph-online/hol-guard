@@ -459,11 +459,11 @@ class NativePolicySnapshotDirectLaneAck:
         with _ACK_LOCK:
             self._close_direct_lane_ack_locked()
 
-    def _close_direct_lane_ack_locked(self, *, deadline_monotonic: float | None = None) -> None:
+    def _close_direct_lane_ack_locked(self, *, deadline_monotonic: float | None = None) -> bool:
         self._direct_lane_ack_target = None
         self._direct_lane_lease_expires_at_ms = 0
         self._direct_lane_evidence_bound = False
-        self._unlink_direct_lane_ack(deadline_monotonic=deadline_monotonic)
+        return self._unlink_direct_lane_ack(deadline_monotonic=deadline_monotonic)
 
     def _quiesce_windows_evidence_ack(self, *, deadline_monotonic: float) -> bool:
         remaining = max(0.0, deadline_monotonic - time.monotonic())
@@ -472,8 +472,7 @@ class NativePolicySnapshotDirectLaneAck:
         try:
             self._direct_evidence_drain_enabled = False
             self._native_evidence_consumer_enabled = False
-            self._close_direct_lane_ack_locked(deadline_monotonic=deadline_monotonic)
-            return True
+            return self._close_direct_lane_ack_locked(deadline_monotonic=deadline_monotonic)
         finally:
             _ACK_LOCK.release()
 
@@ -562,8 +561,8 @@ class NativePolicySnapshotDirectLaneAck:
     def _direct_lane_ack_path(self) -> Path:
         return self.guard_home / NATIVE_RUNTIME_STATE_DIRECTORY / DIRECT_LANE_ACK_DIRECTORY / DIRECT_LANE_ACK_FILE_NAME
 
-    def _unlink_direct_lane_ack(self, *, deadline_monotonic: float | None = None) -> None:
-        """Withdraw the ACK this publisher wrote, leaving a peer's in place.
+    def _unlink_direct_lane_ack(self, *, deadline_monotonic: float | None = None) -> bool:
+        """Confirm withdrawal of this publisher's ACK, leaving a peer's in place.
 
         Request and hook processes build publishers that share the daemon's
         ACK path. One that withdrew whatever file it found would close the
@@ -587,7 +586,7 @@ class NativePolicySnapshotDirectLaneAck:
         self._release_workspace_readiness_lease()
         if owned is None and windows_ack is None and windows_publication is None:
             self._release_direct_lane_liveness()
-            return
+            return True
         path = self._direct_lane_ack_path()
         try:
             if os.name == "nt":
@@ -602,13 +601,13 @@ class NativePolicySnapshotDirectLaneAck:
                         publication=windows_publication,
                         deadline_monotonic=deadline_monotonic,
                     )
-                return
+                return True
             with ack_file_lock(path):
                 if owned is not None and names_target(path, owned):
                     path.unlink()
-        except FileNotFoundError:
-            pass
-        except (OSError, RuntimeError):
+        except (OSError, RuntimeError) as error:
+            if isinstance(error, FileNotFoundError) and windows_publication is None:
+                return True
             # A failed Windows binding or delete raises NativePolicySnapshotError.
             # The lease still bounds how long the resident can trust it.
             self._direct_lane_lease_expires_at_ms = 0
@@ -616,12 +615,14 @@ class NativePolicySnapshotDirectLaneAck:
                 # Keep the ownership proof until a retry can verify the file
                 # is gone or belongs to a peer.
                 self._direct_lane_written_target = owned
-            if windows_publication is not None:
+            if windows_ack is not None:
                 self._direct_lane_written_target = owned
                 self._windows_ack = windows_ack
+            return False
         finally:
             if self._direct_lane_written_target is None:
                 self._release_direct_lane_liveness()
+        return True
 
     def _withdraw_abandoned_direct_lane_ack(self) -> None:
         """Remove an ACK whose publisher is gone, never a live peer's.

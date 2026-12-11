@@ -231,6 +231,11 @@ impl PolicySnapshotStore {
                 resident_activity: binding.resident_activity,
             })
         });
+        #[cfg(windows)]
+        let _publication = self
+            .windows_ack_publication
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if next.is_none() {
             self.forget_direct_lane_admission();
         }

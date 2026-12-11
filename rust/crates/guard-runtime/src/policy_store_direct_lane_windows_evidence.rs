@@ -36,6 +36,11 @@ impl PolicySnapshotStore {
         publication: &str,
         after_withdrawal: bool,
     ) -> Option<Arc<DirectLaneBinding>> {
+        let _publication = if after_withdrawal {
+            Some(self.windows_ack_publication.try_lock().ok()?)
+        } else {
+            None
+        };
         let binding = self.direct_lane.lock().ok()?.as_ref()?.clone();
         if binding.evidence_consumer.as_deref() != Some(publication) {
             return None;
@@ -69,6 +74,10 @@ impl PolicySnapshotStore {
         withdraw: Option<&str>,
         mutate: impl FnOnce() -> Result<Value, String>,
     ) -> Result<Value, String> {
+        let _publication = self
+            .windows_ack_publication
+            .lock()
+            .map_err(|_| STALE.to_owned())?;
         let binding = self
             .direct_lane
             .lock()

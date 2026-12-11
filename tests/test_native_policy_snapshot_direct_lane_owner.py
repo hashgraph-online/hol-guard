@@ -342,6 +342,40 @@ def test_windows_evidence_shutdown_respects_the_ack_lock_deadline(tmp_path: Path
     assert not publisher.direct_evidence_bound()
 
 
+def test_windows_evidence_shutdown_retries_before_stopping_after_withdrawal_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard import native_policy_snapshot_publisher as publisher_module
+
+    publisher = NativePolicySnapshotPublisher(store=GuardStore(tmp_path / "guard-home"))
+    publisher.enable_direct_evidence_drain(True, native_consumer=True)
+    publication = "a" * 32
+    publisher._record_direct_evidence_consumer((17, publication))
+    attempts: list[str] = []
+    stopped: list[bool] = []
+
+    def withdraw(_home, _path, _target, *, publication, deadline_monotonic):
+        attempts.append(publication)
+        if len(attempts) == 1:
+            raise RuntimeError("fixture resident refused withdrawal")
+
+    def stop(**_kwargs: object) -> bool:
+        stopped.append(True)
+        return True
+
+    ack = SimpleNamespace(withdraw=withdraw)
+    monkeypatch.setattr(publisher, "_windows_ack", ack)
+    monkeypatch.setattr(direct_lane, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(publisher_module, "os", SimpleNamespace(name="nt"))
+
+    assert not publisher.quiesce_direct_evidence(stop, deadline_monotonic=time.monotonic() + 1)
+    assert not stopped
+    assert publisher._windows_ack is ack
+    assert publisher.quiesce_direct_evidence(stop, deadline_monotonic=time.monotonic() + 1)
+    assert attempts == [publication, publication]
+    assert stopped == [True]
+
+
 def test_readiness_lease_requires_its_own_receipt_and_revokes_if_the_file_remains(
     tmp_path: Path, clock: list[int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
