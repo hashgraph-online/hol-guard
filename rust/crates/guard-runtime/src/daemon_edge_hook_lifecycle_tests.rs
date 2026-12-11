@@ -2,11 +2,121 @@ use serde_json::{json, Map, Value};
 
 use super::{
     claude_op, fallback, passthrough_permission_response, question, request, settled, Settled,
-    PERMISSION_REQUEST, TURN_STOP,
+    PERMISSION_PROMPT, PERMISSION_REQUEST, TURN_STOP,
 };
 
 fn object(value: Value) -> Map<String, Value> {
     value.as_object().unwrap().clone()
+}
+
+#[test]
+fn keyless_lifecycle_requires_an_uncontested_absence_of_session_state() {
+    use crate::hook_authority_state_op::evaluate_keyless_claude_lifecycle;
+
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().join("guard.db");
+    let run = |op, session_id| {
+        let payload = object(json!({
+            "session_id": session_id,
+            "tool_name": "Bash",
+            "notification_type": "permission_prompt",
+        }));
+        let request = request(
+            path.to_str().unwrap(),
+            home.path().to_str().unwrap(),
+            op,
+            "2026-12-11T19:00:00+00:00",
+            None,
+            &payload,
+        )
+        .unwrap();
+        evaluate_keyless_claude_lifecycle(&request)
+    };
+    assert!(run(PERMISSION_REQUEST, "session").is_none());
+
+    let writer = rusqlite::Connection::open(&path).unwrap();
+    writer.execute_batch(LIFECYCLE_STORE_SCHEMA).unwrap();
+    assert!(run(PERMISSION_REQUEST, "session").is_some());
+
+    writer
+        .execute_batch(
+            "BEGIN IMMEDIATE;
+             insert into sync_state (state_key) values ('claude_permission_notice:session:tool');
+             insert into sync_state (state_key) values ('claude_pending_permissions:session');",
+        )
+        .unwrap();
+    for op in [PERMISSION_REQUEST, PERMISSION_PROMPT, TURN_STOP] {
+        assert!(run(op, "another").is_none());
+    }
+    writer.execute_batch("COMMIT").unwrap();
+    for op in [PERMISSION_REQUEST, PERMISSION_PROMPT, TURN_STOP] {
+        assert!(run(op, "session").is_none());
+        assert!(run(op, "another").is_some());
+    }
+}
+
+const LIFECYCLE_STORE_SCHEMA: &str = "
+    create table sync_state (state_key text primary key, state_value text);
+    create table guard_events (event_name text, payload_json text, occurred_at text);";
+
+#[cfg(unix)]
+#[test]
+fn claude_lifecycle_without_session_state_does_not_start_the_library_worker() {
+    use crate::daemon_edge::reads::{NativeReads, ReadConfig, HANDSHAKE_SCHEMA};
+
+    let home = tempfile::tempdir().unwrap();
+    let store = home.path().join("guard.db");
+    let connection = rusqlite::Connection::open(&store).unwrap();
+    connection.execute_batch(LIFECYCLE_STORE_SCHEMA).unwrap();
+    let marker = home.path().join("worker-started");
+    let config = ReadConfig::from_line(
+        &serde_json::to_vec(&json!({
+            "schema": HANDSHAKE_SCHEMA,
+            "auth_token": "lifecycle-test",
+            "guard_home": home.path(),
+            "store_path": store,
+            "source": "default",
+            "busy_timeout_ms": 1000,
+            "cli_command": ["/bin/sh", "-c", "touch \"$1\"", "sh", marker],
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let reads = NativeReads::new(None);
+    let hook = super::Hook {
+        config: &config,
+        reads: &reads,
+        port: 4781,
+        daemon_pid: 0,
+        path: "/v1/hooks/claude-code",
+        query: "",
+        harness: "claude-code",
+    };
+    let expires = super::super::hook_scheduler::shared().now() + 5.0;
+    let payload = object(json!({
+        "session_id": "session",
+        "tool_name": "Bash",
+        "notification_type": "permission_prompt",
+    }));
+    assert_eq!(
+        hook.lifecycle("claude-code", "PermissionRequest", &payload, expires),
+        fallback(PERMISSION_REQUEST)
+    );
+    for event in ["Notification", "Stop"] {
+        assert!(hook
+            .lifecycle("claude-code", event, &payload, expires)
+            .is_some_and(|reply| reply.is_object()));
+    }
+    let mut events = connection
+        .prepare("select event_name from guard_events order by rowid")
+        .unwrap();
+    let names = events
+        .query_map([], |row| row.get::<_, String>(0))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(names, ["claude/permission_prompt", "claude/turn_stop"]);
+    assert!(!marker.exists());
 }
 
 #[test]
