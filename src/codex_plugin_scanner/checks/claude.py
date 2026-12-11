@@ -6,7 +6,17 @@ import json
 
 from ..ecosystems.types import NormalizedPackage
 from ..models import CheckResult, Finding, Severity
-from .ecosystem_common import SEMVER_RE, has_frontmatter
+from .ecosystem_common import has_frontmatter
+
+
+def _manifest_label(package: NormalizedPackage) -> str:
+    if package.manifest_path is not None:
+        # A local marketplace declaration can be outside its plugin directory.
+        path = package.manifest_path
+        return str(path.relative_to(package.root_path)) if path.is_relative_to(package.root_path) else str(path)
+    if package.package_kind == "marketplace":
+        return ".claude-plugin/marketplace.json"
+    return ".claude-plugin/plugin.json"
 
 
 def _finding(
@@ -30,9 +40,7 @@ def _finding(
 
 def check_manifest_exists(package: NormalizedPackage) -> CheckResult:
     exists = package.manifest_path is not None and package.manifest_path.exists()
-    file_path = (
-        ".claude-plugin/plugin.json" if package.package_kind == "single-plugin" else ".claude-plugin/marketplace.json"
-    )
+    file_path = _manifest_label(package)
     return CheckResult(
         name="Claude manifest exists",
         passed=exists,
@@ -45,7 +53,7 @@ def check_manifest_exists(package: NormalizedPackage) -> CheckResult:
             _finding(
                 "CLAUDE_MANIFEST_MISSING",
                 "Claude manifest is missing",
-                "Claude plugin packages require a .claude-plugin manifest.",
+                "The scanner could not find a plugin manifest or a local marketplace declaration.",
                 "Add .claude-plugin/plugin.json or .claude-plugin/marketplace.json.",
                 file_path=file_path,
             ),
@@ -56,41 +64,36 @@ def check_manifest_exists(package: NormalizedPackage) -> CheckResult:
 def check_required_fields(package: NormalizedPackage) -> CheckResult:
     manifest = package.raw_manifest
     name = manifest.get("name")
-    version = manifest.get("version")
     missing: list[str] = []
     if not isinstance(name, str) or not name.strip():
         missing.append("name")
-    if package.package_kind == "single-plugin":
-        if not isinstance(version, str) or not version.strip():
-            missing.append("version")
-        elif not SEMVER_RE.match(version):
-            return CheckResult(
-                name="Claude required fields and semver",
-                passed=False,
-                points=0,
-                max_points=5,
-                message=f'Claude plugin version "{version}" is not semver.',
-                findings=(
-                    _finding(
-                        "CLAUDE_VERSION_BAD_SEMVER",
-                        "Claude plugin version is not semver",
-                        f'The version "{version}" does not match X.Y.Z.',
-                        "Use semver in .claude-plugin/plugin.json.",
-                        file_path=".claude-plugin/plugin.json",
-                        severity=Severity.LOW,
-                    ),
+    if "version" in manifest and not isinstance(manifest["version"], str):
+        return CheckResult(
+            name="Claude manifest fields",
+            passed=False,
+            points=0,
+            max_points=5,
+            message="The optional Claude version must be a string.",
+            findings=(
+                _finding(
+                    "CLAUDE_VERSION_INVALID_TYPE",
+                    "Claude plugin version must be a string",
+                    "Claude Code expects a string when a manifest sets a version.",
+                    "Use a string version or omit the version field.",
+                    file_path=_manifest_label(package),
                 ),
-            )
+            ),
+        )
     if not missing:
         return CheckResult(
-            name="Claude required fields and semver",
+            name="Claude manifest fields",
             passed=True,
             points=5,
             max_points=5,
             message="Claude required fields are present.",
         )
     return CheckResult(
-        name="Claude required fields and semver",
+        name="Claude manifest fields",
         passed=False,
         points=0,
         max_points=5,
@@ -101,11 +104,7 @@ def check_required_fields(package: NormalizedPackage) -> CheckResult:
                 f'Claude field "{field}" is missing',
                 f'The Claude manifest requires a non-empty "{field}" string.',
                 f'Add "{field}" to the Claude manifest.',
-                file_path=(
-                    ".claude-plugin/plugin.json"
-                    if package.package_kind == "single-plugin"
-                    else ".claude-plugin/marketplace.json"
-                ),
+                file_path=_manifest_label(package),
             )
             for field in missing
         ),
@@ -224,11 +223,7 @@ def check_relative_paths(package: NormalizedPackage) -> CheckResult:
                 "Claude path is not relative",
                 f'The path "{entry}" does not start with "./".',
                 'Use "./" relative paths for Claude plugin components.',
-                file_path=(
-                    ".claude-plugin/marketplace.json"
-                    if package.package_kind == "marketplace"
-                    else ".claude-plugin/plugin.json"
-                ),
+                file_path=_manifest_label(package),
                 severity=Severity.LOW,
             )
             for entry in invalid_paths
@@ -239,13 +234,13 @@ def check_relative_paths(package: NormalizedPackage) -> CheckResult:
 def check_hooks_and_skills(package: NormalizedPackage) -> CheckResult:
     root = package.root_path
     issues: list[Finding] = []
-    hooks_file = root / "hooks" / "hooks.json"
-    if hooks_file.exists():
+    for hook_path in package.components.get("hooks", ()):
+        hooks_file = root / hook_path
         try:
             payload = json.loads(hooks_file.read_text(encoding="utf-8"))
             if not isinstance(payload, dict):
                 raise ValueError("hooks payload is not an object")
-        except (json.JSONDecodeError, OSError, ValueError):
+        except (OSError, ValueError):
             issues.append(
                 _finding(
                     "CLAUDE_HOOKS_INVALID",
@@ -256,10 +251,11 @@ def check_hooks_and_skills(package: NormalizedPackage) -> CheckResult:
                 )
             )
 
-    for skill_path in (root / "skills").rglob("SKILL.md") if (root / "skills").is_dir() else []:
+    for skill in package.components.get("skills", ()):
+        skill_path = root / skill
         try:
             content = skill_path.read_text(encoding="utf-8")
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             continue
         if not has_frontmatter(content):
             issues.append(
@@ -291,13 +287,13 @@ def check_hooks_and_skills(package: NormalizedPackage) -> CheckResult:
     )
 
 
-def run_claude_checks(package: NormalizedPackage) -> tuple[CheckResult, ...]:
+def run_claude_checks(package: NormalizedPackage, *, include_components: bool = True) -> tuple[CheckResult, ...]:
     """Run Claude ecosystem checks."""
 
-    return (
+    manifest_checks = (
         check_manifest_exists(package),
         check_required_fields(package),
         check_marketplace_structure(package),
         check_relative_paths(package),
-        check_hooks_and_skills(package),
     )
+    return (*manifest_checks, check_hooks_and_skills(package)) if include_components else manifest_checks

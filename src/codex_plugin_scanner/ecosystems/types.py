@@ -30,6 +30,7 @@ class PackageCandidate:
     root_path: Path
     manifest_path: Path | None = None
     detection_reason: str = ""
+    manifest_entry: dict[str, object] | None = None
 
 
 @dataclass(frozen=True, slots=True)

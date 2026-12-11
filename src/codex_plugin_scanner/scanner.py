@@ -322,6 +322,11 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
         for package in packages
         if package.ecosystem == Ecosystem.CODEX and package.package_kind == "marketplace"
     )
+    claude_plugin_roots = {
+        package.root_path.resolve()
+        for package in packages
+        if package.ecosystem == Ecosystem.CLAUDE and package.package_kind == "single-plugin"
+    }
 
     for package_index, package in enumerate(packages, start=1):
         package_root = package.root_path.resolve()
@@ -402,12 +407,17 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
             continue
 
         if package.ecosystem == Ecosystem.CLAUDE:
+            catalog_shares_root = package.package_kind == "marketplace" and package_root in claude_plugin_roots
             claude_checks = _maybe_rebase_checks(
-                run_claude_checks(package),
+                run_claude_checks(package, include_components=not catalog_shares_root),
                 package_root,
                 scan_root_resolved,
                 needs_rebase,
             )
+            if catalog_shares_root:
+                categories.append(CategoryResult(name=f"{prefix}Claude Marketplace", checks=claude_checks))
+                processed_packages.append(package)
+                continue
             security_checks = _maybe_rebase_checks(
                 run_security_checks(package_root, instruction_files=_declared_instruction_files(package_root, package)),
                 package_root,

@@ -25,6 +25,11 @@ def _covered_by_portable_package(
 
 def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandidate]:
     unique: dict[tuple[str, str], PackageCandidate] = {}
+    claude_marketplace_plugin_roots = {
+        candidate.root_path.resolve()
+        for candidate in candidates
+        if candidate.ecosystem is Ecosystem.CLAUDE and candidate.manifest_entry is not None
+    }
     priority = {
         "single-plugin": 0,
         "extension": 0,
@@ -32,13 +37,15 @@ def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandid
         "marketplace": 2,
     }
     for candidate in candidates:
+        root = candidate.root_path.resolve()
+        use_manifest_key = candidate.ecosystem is Ecosystem.MCP or (
+            candidate.ecosystem is Ecosystem.CLAUDE
+            and candidate.package_kind == "marketplace"
+            and root in claude_marketplace_plugin_roots
+        )
         key = (
             candidate.ecosystem.value,
-            str(
-                candidate.manifest_path.resolve()
-                if candidate.ecosystem is Ecosystem.MCP and candidate.manifest_path
-                else candidate.root_path.resolve()
-            ),
+            str(candidate.manifest_path.resolve() if use_manifest_key and candidate.manifest_path else root),
         )
         existing = unique.get(key)
         if existing is None:
@@ -53,6 +60,7 @@ def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandid
         candidate.root_path.resolve()
         for candidate in values
         if candidate.ecosystem not in {Ecosystem.AGENT_PLUGINS, Ecosystem.MCP, Ecosystem.SKILL}
+        and not (candidate.ecosystem is Ecosystem.CLAUDE and candidate.package_kind == "marketplace")
     )
     portable_roots = {
         candidate.root_path.resolve() for candidate in values if candidate.ecosystem is Ecosystem.AGENT_PLUGINS
