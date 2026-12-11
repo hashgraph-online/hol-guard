@@ -68,7 +68,7 @@ function pathsOf(value: unknown): string[] {
 }
 
 /** A Cline MCP call (any server and tool field spelling core reads) wraps the browser tool's own arguments in `arguments`, as core reads it. */
-function driverArguments(input: Record<string, unknown> | null): Record<string, unknown> | null {
+export function driverArguments(input: Record<string, unknown> | null): Record<string, unknown> | null {
   const inner = recordOf(input?.arguments);
   const named = (keys: readonly string[]) => keys.some((key) => typeof input?.[key] === "string" && input[key] !== "");
   return inner !== null && named(CLINE_SERVER_KEYS) && named(CLINE_TOOL_KEYS) ? inner : input;

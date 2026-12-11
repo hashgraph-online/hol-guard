@@ -2998,34 +2998,34 @@ function requireReactDomClient_production() {
     var fiber = workInProgress2.child;
     null !== fiber && (fiber.return = workInProgress2);
     for (; null !== fiber; ) {
-      var list = fiber.dependencies;
-      if (null !== list) {
+      var list2 = fiber.dependencies;
+      if (null !== list2) {
         var nextFiber = fiber.child;
-        list = list.firstContext;
-        a: for (; null !== list; ) {
-          var dependency = list;
-          list = fiber;
+        list2 = list2.firstContext;
+        a: for (; null !== list2; ) {
+          var dependency = list2;
+          list2 = fiber;
           for (var i = 0; i < contexts.length; i++)
             if (dependency.context === contexts[i]) {
-              list.lanes |= renderLanes2;
-              dependency = list.alternate;
+              list2.lanes |= renderLanes2;
+              dependency = list2.alternate;
               null !== dependency && (dependency.lanes |= renderLanes2);
               scheduleContextWorkOnParentPath(
-                list.return,
+                list2.return,
                 renderLanes2,
                 workInProgress2
               );
               forcePropagateEntireTree || (nextFiber = null);
               break a;
             }
-          list = dependency.next;
+          list2 = dependency.next;
         }
       } else if (18 === fiber.tag) {
         nextFiber = fiber.return;
         if (null === nextFiber) throw Error(formatProdErrorMessage(341));
         nextFiber.lanes |= renderLanes2;
-        list = nextFiber.alternate;
-        null !== list && (list.lanes |= renderLanes2);
+        list2 = nextFiber.alternate;
+        null !== list2 && (list2.lanes |= renderLanes2);
         scheduleContextWorkOnParentPath(nextFiber, renderLanes2, workInProgress2);
         nextFiber = null;
       } else nextFiber = fiber.child;
@@ -13526,7 +13526,7 @@ const STATES = ["not_connected", "connected", "key_invalid", "disabled"];
 const EFFECTS = ["observe", "tighten", "enforce"];
 const PROVIDER_ID$1 = /^provider\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const REASON_CODE = /^[a-z][a-z0-9_]{0,63}$/;
-function isRecord$g(value) {
+function isRecord$h(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function strings(value) {
@@ -13559,7 +13559,7 @@ function isReasonCode(value) {
   return REASON_CODE.test(value);
 }
 function normalizeProviderSummary(value) {
-  if (!isRecord$g(value)) throw new Error("Invalid provider summary");
+  if (!isRecord$h(value)) throw new Error("Invalid provider summary");
   const id2 = text$6(value.id);
   if (!isProviderId(id2)) throw new Error("Invalid provider id");
   const state = text$6(value.state);
@@ -13579,11 +13579,11 @@ function normalizeProviderSummary(value) {
   };
 }
 function normalizeProviderList(value) {
-  if (!isRecord$g(value) || !Array.isArray(value.providers)) throw new Error("Invalid provider list");
+  if (!isRecord$h(value) || !Array.isArray(value.providers)) throw new Error("Invalid provider list");
   return value.providers.map(normalizeProviderSummary);
 }
 function normalizeSetting(value) {
-  if (!isRecord$g(value)) throw new Error("Invalid provider setting");
+  if (!isRecord$h(value)) throw new Error("Invalid provider setting");
   const effect = text$6(value.effect);
   if (!EFFECTS.includes(effect)) throw new Error("Invalid provider effect");
   if (typeof value.require_fresh_check !== "boolean") throw new Error("Invalid fresh-check setting");
@@ -13593,8 +13593,8 @@ function count$3(value) {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 function normalizeProviderNoise(value) {
-  const noise = isRecord$g(value) ? value : {};
-  const codes = isRecord$g(noise.quieted_reason_codes) ? noise.quieted_reason_codes : {};
+  const noise = isRecord$h(value) ? value : {};
+  const codes = isRecord$h(noise.quieted_reason_codes) ? noise.quieted_reason_codes : {};
   return {
     windowDays: count$3(noise.window_days) || 7,
     reviews: count$3(noise.reviews),
@@ -13605,7 +13605,7 @@ function normalizeProviderNoise(value) {
   };
 }
 function normalizeProviderDetail(value) {
-  if (!isRecord$g(value)) throw new Error("Invalid provider detail");
+  if (!isRecord$h(value)) throw new Error("Invalid provider detail");
   if (!Array.isArray(value.settings)) throw new Error("Invalid provider settings");
   const verifiedAt = value.last_verified_at_ms;
   return {
@@ -13628,7 +13628,7 @@ function normalizeProviderDetail(value) {
 function quietedReasons(settings) {
   const codes = /* @__PURE__ */ new Set();
   for (const setting of settings) {
-    const listed = isRecord$g(setting) && Array.isArray(setting.quieted_reason_codes) ? setting.quieted_reason_codes : [];
+    const listed = isRecord$h(setting) && Array.isArray(setting.quieted_reason_codes) ? setting.quieted_reason_codes : [];
     for (const code of listed) {
       if (typeof code === "string" && isReasonCode(code)) codes.add(code);
     }
@@ -13638,7 +13638,7 @@ function quietedReasons(settings) {
 async function readProviderJson(response) {
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
-    const code = isRecord$g(payload) && typeof payload.error === "string" ? payload.error : "provider_request_failed";
+    const code = isRecord$h(payload) && typeof payload.error === "string" ? payload.error : "provider_request_failed";
     throw new ProviderIntegrationApiError(code, response.status);
   }
   return payload;
@@ -13652,7 +13652,7 @@ async function fetchProviderDetail(providerId) {
   return normalizeProviderDetail(await readProviderJson(response));
 }
 function normalizeConnectPreview(value) {
-  if (!isRecord$g(value)) throw new Error("Invalid connect preview");
+  if (!isRecord$h(value)) throw new Error("Invalid connect preview");
   const challenge = text$6(value.challenge);
   const expiresAtMs = value.expires_at_ms;
   if (!challenge || typeof expiresAtMs !== "number" || !Number.isFinite(expiresAtMs)) {
@@ -13693,17 +13693,17 @@ async function quietProviderReason(providerId, reasonCode) {
   if (!isReasonCode(reasonCode)) throw new ProviderIntegrationApiError("invalid_request", 400);
   const base = `/v1/integrations/providers/${providerId}/quiet`;
   const preview = await readProviderJson(await postJson(`${base}/preview`, { reason_code: reasonCode }));
-  const challenge = isRecord$g(preview) ? text$6(preview.challenge) : "";
+  const challenge = isRecord$h(preview) ? text$6(preview.challenge) : "";
   if (!challenge) throw new ProviderIntegrationApiError("provider_request_failed", 502);
   const payload = await readProviderJson(await postJson(base, { reason_code: reasonCode, proof: challenge }));
-  return isRecord$g(payload) && payload.quieted === true;
+  return isRecord$h(payload) && payload.quieted === true;
 }
 async function undoProviderQuiet(providerId, reasonCode) {
   if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
   if (!isReasonCode(reasonCode)) throw new ProviderIntegrationApiError("invalid_request", 400);
   const response = await postJson(`/v1/integrations/providers/${providerId}/quiet/undo`, { reason_code: reasonCode });
   const payload = await readProviderJson(response);
-  return isRecord$g(payload) && payload.undone === true;
+  return isRecord$h(payload) && payload.undone === true;
 }
 const PROVIDER_ID = /^provider\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const MAX_REASON_LABELS = 3;
@@ -13728,7 +13728,7 @@ const CAPABILITY_TEXT = {
   "browser.download-reputation": "Download reputation",
   "browser.site-policy": "Site policy"
 };
-function isRecord$f(value) {
+function isRecord$g(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function plainText(value) {
@@ -13738,7 +13738,7 @@ function plainText(value) {
   return text2;
 }
 function parseRow(value) {
-  if (!isRecord$f(value)) return null;
+  if (!isRecord$g(value)) return null;
   const id2 = value.provider_id;
   const name = plainText(value.provider_name);
   const capability = value.capability;
@@ -13768,7 +13768,7 @@ function parseQuietOffers(value) {
   if (!Array.isArray(value)) return [];
   const offers = [];
   for (const item of value) {
-    if (!isRecord$f(item)) continue;
+    if (!isRecord$g(item)) continue;
     const code = item.reason_code;
     const label = plainText(item.reason_label);
     if (typeof code !== "string" || !isReasonCode(code) || label === null) continue;
@@ -14349,8 +14349,8 @@ function unique(values) {
 function joinList(values, limit = 3) {
   const shown = values.slice(0, limit);
   const rest = values.length - shown.length;
-  const list = shown.length <= 2 ? shown.join(" and ") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
-  return rest > 0 ? `${shown.join(", ")} and ${rest} more` : list;
+  const list2 = shown.length <= 2 ? shown.join(" and ") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
+  return rest > 0 ? `${shown.join(", ")} and ${rest} more` : list2;
 }
 const LINE_BREAKS = /\r\n?|[\u2028\u2029]/g;
 function codeOf(value) {
@@ -14965,6 +14965,155 @@ function maskScriptSecrets(code) {
   }
   return shown + maskWords(code.slice(last));
 }
+const FILE_KEYS = ["paths", "filePath", "filePaths", "filename", "files", "path"];
+const SHOWN$1 = 5;
+const MAX_SHOWN_PART = 240;
+const CLINE_SERVER_KEYS = ["server", "serverName", "server_name", "mcpServer"];
+const CLINE_TOOL_KEYS = ["tool", "toolName", "tool_name", "resource"];
+const SENSITIVE_FOLDER = /(^|[\\/])(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.azure|\.config[\\/]gcloud)([\\/]|$)/i;
+const SENSITIVE_NAME = /^(id_(rsa|dsa|ecdsa|ed25519)(_sk)?|\.env(\.(?!example$|sample$|template$)[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|credentials(\.json)?|.*\.(pem|key|p12|pfx|kdbx|keychain(-db)?|ovpn))$/i;
+function tail(text2) {
+  return text2.length > MAX_SHOWN_PART ? `…${text2.slice(text2.length - MAX_SHOWN_PART + 1)}` : text2;
+}
+function mayBeCut(path) {
+  return path.endsWith("…") && Array.from(path).length >= CORE_STRING_LIMIT;
+}
+function split(path) {
+  const trimmed = path.replace(/[\\/]+$/, "");
+  const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  const name = cut >= 0 ? trimmed.slice(cut + 1) : trimmed;
+  const folder = cut > 0 ? trimmed.slice(0, cut) : cut === 0 ? trimmed.slice(0, 1) : null;
+  return {
+    name: tail(name || trimmed),
+    folder: folder === null ? null : tail(folder),
+    looksSensitive: SENSITIVE_NAME.test(name) || SENSITIVE_FOLDER.test(trimmed),
+    cut: mayBeCut(path)
+  };
+}
+function pathsOf(value) {
+  const list2 = Array.isArray(value) ? value : [value];
+  return list2.filter((entry) => typeof entry === "string" && entry.trim().length > 0);
+}
+function driverArguments(input) {
+  const inner = recordOf(input?.arguments);
+  const named = (keys2) => keys2.some((key) => typeof input?.[key] === "string" && input[key] !== "");
+  return inner !== null && named(CLINE_SERVER_KEYS) && named(CLINE_TOOL_KEYS) ? inner : input;
+}
+function browserFiles(item, card) {
+  if (card.verb !== "upload" && card.verb !== "download" || card.detail.input_masked) return null;
+  const input = driverArguments(selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record);
+  if (input === null) return null;
+  const paths = FILE_KEYS.flatMap((key) => pathsOf(input[key]));
+  if (paths.length === 0) return null;
+  const all = paths.map(split);
+  return {
+    direction: card.verb === "upload" ? "sends" : "saves",
+    files: all.slice(0, SHOWN$1),
+    more: Math.max(0, all.length - SHOWN$1),
+    moreSensitive: all.slice(SHOWN$1).filter((file) => file.looksSensitive).length,
+    moreCut: all.slice(SHOWN$1).filter((file) => file.cut).length
+  };
+}
+const COOKIE_VERBS = /* @__PURE__ */ new Set(["cookie_read", "cookie_write"]);
+const COOKIE_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,64}$/;
+const HOST = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/;
+const SHOWN = 3;
+const WIDE_SUFFIX = " and its subdomains";
+const NO_COOKIE_SITE = "None named, so it may cover every site";
+const UNREAD_COOKIE_SITE = "Guard could not read which sites, so treat it as every site";
+const UNUSUAL_COOKIE_NAME = "a cookie with an unusual name";
+function isRecord$f(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function list(value) {
+  if (Array.isArray(value)) return value;
+  return value === void 0 || value === null ? [] : [value];
+}
+function cookieName(value) {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+function nameText(names) {
+  const unique2 = [...new Set(names)];
+  if (unique2.length === 0) return null;
+  const plain = unique2.filter((name) => COOKIE_NAME.test(name));
+  const unusual = unique2.length - plain.length;
+  const odd = unusual === 1 ? UNUSUAL_COOKIE_NAME : `${unusual} cookies with unusual names`;
+  if (plain.length === 0) return { text: odd, count: unique2.length };
+  if (plain.length > SHOWN) {
+    return { text: `${plain.slice(0, SHOWN).join(", ")} and ${unique2.length - SHOWN} more`, count: unique2.length };
+  }
+  const shown = plain.join(", ");
+  return { text: unusual > 0 ? `${shown} and ${odd}` : shown, count: unique2.length };
+}
+function domainSite(value) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim().toLowerCase();
+  const wide = trimmed.startsWith(".");
+  const host = wide ? trimmed.slice(1) : trimmed;
+  if (host.length === 0 || host.length > 253 || !HOST.test(host)) return null;
+  return wide ? `${host}${WIDE_SUFFIX}` : host;
+}
+function urlSite(value) {
+  if (typeof value !== "string") return null;
+  try {
+    const host = new URL(value).hostname.toLowerCase();
+    return host.length > 0 && host.length <= 253 ? host : null;
+  } catch {
+    return null;
+  }
+}
+function joined(values) {
+  const unique2 = [...new Set(values)];
+  const more = unique2.length - SHOWN;
+  const shown = unique2.slice(0, SHOWN).join(", ");
+  return more > 0 ? `${shown} and ${more} more` : shown;
+}
+function pageHost(origin) {
+  return origin === null ? null : urlSite(origin);
+}
+function cookieInput(input) {
+  const inner = driverArguments(input) ?? input;
+  return typeof inner.method === "string" && isRecord$f(inner.params) ? inner.params : inner;
+}
+function cookieFacts(verb, record2, origin, unread = false) {
+  if (!COOKIE_VERBS.has(verb)) return [];
+  if (unread || record2 === null) return [{ label: "Cookie site", value: UNREAD_COOKIE_SITE, key: "browser_cookie_sites" }];
+  const input = cookieInput(record2);
+  const entries = [input, ...list(input.cookies).filter(isRecord$f)];
+  const names = [];
+  const sites = [];
+  for (const entry of entries) {
+    for (const name of [...list(entry.name), ...list(entry.names)]) {
+      const shown = cookieName(name);
+      if (shown !== null) names.push(shown);
+    }
+    for (const domain of list(entry.domain)) {
+      const site = domainSite(domain);
+      if (site !== null) sites.push(site);
+    }
+    for (const url of [...list(entry.url), ...list(entry.urls)]) {
+      const site = urlSite(url);
+      if (site !== null) sites.push(site);
+    }
+  }
+  const facts = [];
+  const named = nameText(names);
+  if (named !== null) {
+    facts.push({ label: named.count > 1 ? "Cookies" : "Cookie", value: named.text, key: "browser_cookie_names" });
+  }
+  facts.push({ label: "Cookie site", value: siteText(sites, pageHost(origin)), key: "browser_cookie_sites" });
+  return facts;
+}
+function covers(site, page) {
+  const host = site.split(" ")[0];
+  return host === page || site.endsWith(WIDE_SUFFIX) && page.endsWith(`.${host}`);
+}
+function siteText(sites, page) {
+  if (sites.length === 0) return NO_COOKIE_SITE;
+  const text2 = joined(sites);
+  const elsewhere = page !== null && sites.some((site) => !covers(site, page));
+  return elsewhere ? `${text2}, not the open page's site` : text2;
+}
 const VERBS = {
   navigate: { title: "Open a web page", effect: "act-as-you" },
   read: { title: "Read the page", effect: "read" },
@@ -15145,6 +15294,7 @@ function explainBrowserCard(card, context) {
   const facts = [
     ...fact$1("Web page", card.site.origin, "browser_site", "url"),
     ...fact$1("On", card.detail.element_preview, "browser_element"),
+    ...cookieFacts(card.verb, input, card.site.origin, context.inputUnread === true),
     ...fact$1(INPUT_FACT_LABELS[card.detail.input_kind ?? "text"], browserInputSummary(card), "browser_input"),
     ...fact$1("Browser", PROFILES[card.profile_line], "browser_profile"),
     ...fact$1("Touches", card.risk_chips.map((chip) => SURFACES[chip]).join(", "), "browser_surfaces")
@@ -15306,7 +15456,7 @@ function explainMcpCall(item) {
   const harness = host?.requester ?? harnessDisplayName(item.harness);
   const connector = host?.app ?? (ref.server.length > 0 ? serviceDisplayName(ref.server) : UNKNOWN_SERVER);
   const browserCard = parseBrowserCard(item.browser_card);
-  const body = (browserCard !== null ? explainBrowserCard(browserCard, { connector, input }) : null) ?? (host !== null ? explainHostAppTool(host, input) : null) ?? (ref.server.toLowerCase() === "composio" ? explainComposioTool(shortTool, { harness, input }) : null) ?? explainGenericTool({ harness, connector, shortTool, input });
+  const body = (browserCard !== null ? explainBrowserCard(browserCard, { connector, input, inputUnread: input === null && selected.text !== null }) : null) ?? (host !== null ? explainHostAppTool(host, input) : null) ?? (ref.server.toLowerCase() === "composio" ? explainComposioTool(shortTool, { harness, input }) : null) ?? explainGenericTool({ harness, connector, shortTool, input });
   return {
     ...body,
     consequence: body.consequence ?? consequenceFor(body.effect, whereItActs(body, connector)),
@@ -27470,7 +27620,7 @@ function SelectMenu(props) {
   const listId = id2 + "-listbox";
   const optionId = (index) => id2 + "-option-" + index;
   const button2 = reactExports.useRef(null);
-  const list = reactExports.useRef(null);
+  const list2 = reactExports.useRef(null);
   const typed = reactExports.useRef({ text: "", at: 0 });
   const [open, setOpen] = reactExports.useState(false);
   const [active, setActive] = reactExports.useState(-1);
@@ -27509,7 +27659,7 @@ function SelectMenu(props) {
     if (!open) return;
     const close = (event) => {
       const target2 = event.target;
-      if (!button2.current?.contains(target2) && !list.current?.contains(target2)) hide();
+      if (!button2.current?.contains(target2) && !list2.current?.contains(target2)) hide();
     };
     document.addEventListener("pointerdown", close);
     return () => document.removeEventListener("pointerdown", close);
@@ -27605,7 +27755,7 @@ function SelectMenu(props) {
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       "ul",
       {
-        ref: list,
+        ref: list2,
         id: listId,
         role: "listbox",
         tabIndex: -1,
@@ -36518,6 +36668,26 @@ function BrowserBurstSteps({ requestId }) {
     }
   );
 }
+function CardRow(props) {
+  const Icon = props.icon;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid grid-cols-[auto_minmax(4.5rem,auto)_minmax(0,1fr)] items-start gap-x-2.5 py-1.5 text-sm", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { className: "mt-0.5 h-4 w-4 shrink-0 text-brand-dark/50", "aria-hidden": "true" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "pt-px text-brand-dark/60", children: props.label }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "flex min-w-0 flex-col items-start", children: props.children })
+  ] });
+}
+const FLAG_TONES = {
+  note: "border-slate-200 bg-slate-50 text-brand-dark/80",
+  attention: "border-brand-attention/30 bg-brand-attention/[0.08] text-brand-dark"
+};
+function Flag({ tone, children }) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${FLAG_TONES[tone]}`, children });
+}
+const COOKIE_KEYS = /* @__PURE__ */ new Set(["browser_cookie_names", "browser_cookie_sites"]);
+function BrowserCookieRows({ facts }) {
+  const rows = facts.filter((fact2) => fact2.key !== void 0 && COOKIE_KEYS.has(fact2.key));
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children: rows.map((fact2) => /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-browser-fact": fact2.key, children: /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: HiMiniCircleStack, label: fact2.label, children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-words text-brand-dark", children: fact2.value }) }) }, fact2.key)) });
+}
 function approvalSetupHref() {
   const href = "/settings?section=approval";
   return typeof window === "undefined" ? href : guardAwareHref(href);
@@ -36552,70 +36722,6 @@ function BrowserGatePrompt() {
       ]
     }
   );
-}
-const FILE_KEYS = ["paths", "filePath", "filePaths", "filename", "files", "path"];
-const SHOWN = 5;
-const MAX_SHOWN_PART = 240;
-const CLINE_SERVER_KEYS = ["server", "serverName", "server_name", "mcpServer"];
-const CLINE_TOOL_KEYS = ["tool", "toolName", "tool_name", "resource"];
-const SENSITIVE_FOLDER = /(^|[\\/])(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.azure|\.config[\\/]gcloud)([\\/]|$)/i;
-const SENSITIVE_NAME = /^(id_(rsa|dsa|ecdsa|ed25519)(_sk)?|\.env(\.(?!example$|sample$|template$)[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|credentials(\.json)?|.*\.(pem|key|p12|pfx|kdbx|keychain(-db)?|ovpn))$/i;
-function tail(text2) {
-  return text2.length > MAX_SHOWN_PART ? `…${text2.slice(text2.length - MAX_SHOWN_PART + 1)}` : text2;
-}
-function mayBeCut(path) {
-  return path.endsWith("…") && Array.from(path).length >= CORE_STRING_LIMIT;
-}
-function split(path) {
-  const trimmed = path.replace(/[\\/]+$/, "");
-  const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
-  const name = cut >= 0 ? trimmed.slice(cut + 1) : trimmed;
-  const folder = cut > 0 ? trimmed.slice(0, cut) : cut === 0 ? trimmed.slice(0, 1) : null;
-  return {
-    name: tail(name || trimmed),
-    folder: folder === null ? null : tail(folder),
-    looksSensitive: SENSITIVE_NAME.test(name) || SENSITIVE_FOLDER.test(trimmed),
-    cut: mayBeCut(path)
-  };
-}
-function pathsOf(value) {
-  const list = Array.isArray(value) ? value : [value];
-  return list.filter((entry) => typeof entry === "string" && entry.trim().length > 0);
-}
-function driverArguments(input) {
-  const inner = recordOf(input?.arguments);
-  const named = (keys2) => keys2.some((key) => typeof input?.[key] === "string" && input[key] !== "");
-  return inner !== null && named(CLINE_SERVER_KEYS) && named(CLINE_TOOL_KEYS) ? inner : input;
-}
-function browserFiles(item, card) {
-  if (card.verb !== "upload" && card.verb !== "download" || card.detail.input_masked) return null;
-  const input = driverArguments(selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record);
-  if (input === null) return null;
-  const paths = FILE_KEYS.flatMap((key) => pathsOf(input[key]));
-  if (paths.length === 0) return null;
-  const all = paths.map(split);
-  return {
-    direction: card.verb === "upload" ? "sends" : "saves",
-    files: all.slice(0, SHOWN),
-    more: Math.max(0, all.length - SHOWN),
-    moreSensitive: all.slice(SHOWN).filter((file) => file.looksSensitive).length,
-    moreCut: all.slice(SHOWN).filter((file) => file.cut).length
-  };
-}
-function CardRow(props) {
-  const Icon = props.icon;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid grid-cols-[auto_minmax(4.5rem,auto)_minmax(0,1fr)] items-start gap-x-2.5 py-1.5 text-sm", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { className: "mt-0.5 h-4 w-4 shrink-0 text-brand-dark/50", "aria-hidden": "true" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "pt-px text-brand-dark/60", children: props.label }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "flex min-w-0 flex-col items-start", children: props.children })
-  ] });
-}
-const FLAG_TONES = {
-  note: "border-slate-200 bg-slate-50 text-brand-dark/80",
-  attention: "border-brand-attention/30 bg-brand-attention/[0.08] text-brand-dark"
-};
-function Flag({ tone, children }) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${FLAG_TONES[tone]}`, children });
 }
 const INPUT_LABELS = { text: "Types", key: "Presses", file: "Sends", script: "Runs" };
 const FILE_LABELS = { sends: "Sends", saves: "Saves to" };
@@ -36861,7 +36967,7 @@ function useProviderPlacements(placements) {
     if (!wanted) return;
     let live = true;
     fetchProviderList().then(
-      (list) => live && setProviders(list),
+      (list2) => live && setProviders(list2),
       () => live && setProviders([])
     );
     return () => {
@@ -37161,6 +37267,7 @@ function BrowserCallCard(props) {
         /* @__PURE__ */ jsxRuntimeExports.jsx(ConsequenceNote, { explanation }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-slate-100 px-4 py-2.5 sm:px-5", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSiteLine, { site: card.site }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserCookieRows, { facts: explanation.facts }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserProfileLine, { profile: card.profile_line }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserInputPreview, { card, files }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserRiskChips, { chips })
@@ -41634,7 +41741,7 @@ function normalizeMcpClassification(value) {
   if (!isRecord$2(value) || value.schema_version !== "guard.mcp-classification.v1" || value.advisory_only !== true || !["reviewed-mapping", "limited"].includes(String(value.confidence))) return void 0;
   const labels = [value.effect, value.data, value.destination, value.reversibility];
   if (!labels.every((label) => typeof label === "string" && /^[a-z-]{1,40}$/.test(label))) return void 0;
-  const codes = (list) => Array.isArray(list) && list.length <= 16 && list.every((code) => typeof code === "string" && /^[a-z0-9:-]{1,80}$/.test(code));
+  const codes = (list2) => Array.isArray(list2) && list2.length <= 16 && list2.every((code) => typeof code === "string" && /^[a-z0-9:-]{1,80}$/.test(code));
   if (!codes(value.evidence) || !codes(value.warnings)) return void 0;
   return {
     effect: value.effect,
@@ -42592,8 +42699,8 @@ function useConnectorSetupClis(identityKey) {
     let cancelled = false;
     let timer = null;
     const load = (attempt) => {
-      fetchLocalCliList().then((list) => {
-        if (!cancelled) setItems([...list.items, ...list.seeded_items]);
+      fetchLocalCliList().then((list2) => {
+        if (!cancelled) setItems([...list2.items, ...list2.seeded_items]);
       }).catch(() => {
         if (cancelled || attempt >= CLI_LIST_RETRY_DELAYS_MS.length) return;
         timer = setTimeout(() => load(attempt + 1), CLI_LIST_RETRY_DELAYS_MS[attempt]);
