@@ -3,6 +3,8 @@
 //! fails, it says where each failing test is and which project code it
 //! calls. The pointer is a line or two of `path:start-end`, never code, and
 //! each one is given once per session.
+#[path = "context_assistance_prompt_covering.rs"]
+mod covering;
 use super::sections::{opening, sections, written_name, Section};
 use super::seen::{self, Session, Span};
 use crate::context_assistance_engine::screened_texts;
@@ -137,6 +139,11 @@ pub(super) fn note(
             if !earlier.contains(&span) {
                 lines.push((Some(span), line));
             }
+        }
+    }
+    if let Some((span, line)) = covering::covering(tool, input, place.root, until) {
+        if !earlier.contains(&span) {
+            lines.push((Some(span), line));
         }
     }
     let kept = fit(&lines);
