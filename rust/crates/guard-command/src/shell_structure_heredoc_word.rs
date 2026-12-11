@@ -18,10 +18,11 @@ pub(super) fn word_tail(line: &[char], mut cursor: usize) -> Option<(String, boo
             // here; leaving it undeclared keeps the body visible.
             '$' if matches!(line.get(cursor + 1), Some('\'' | '"')) => return None,
             // A line continuation joins the next line into the word, which a
-            // scan of this line cannot read. The word stops before it, as it
-            // did before the tail was read, so the trailing backslash still
-            // leaves the command's quoting malformed and reviewed.
-            '\\' if matches!(line.get(cursor + 1), None | Some('\n')) => break,
+            // scan of this line cannot read: `<<'EOF'\` then `foo` declares
+            // `EOFfoo`. Stopping at `EOF` would close the body early and hide
+            // the commands bash runs after it, so the word stays unread and
+            // every later body stays visible.
+            '\\' if matches!(line.get(cursor + 1), None | Some('\n')) => return None,
             '\'' => {
                 let close = cursor + 1 + line[cursor + 1..].iter().position(|ch| *ch == '\'')?;
                 text.extend(&line[cursor + 1..close]);
