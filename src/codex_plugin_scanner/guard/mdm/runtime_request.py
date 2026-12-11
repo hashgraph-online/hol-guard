@@ -6,15 +6,23 @@ import json
 import threading
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Any, cast
 
 _STATUS_TIMEOUT_SECONDS = 10.0
 
 
+@dataclass(frozen=True, slots=True)
+class RequestWithFeatures:
+    """Build a wire request using the selected runtime's capabilities."""
+
+    build: Callable[[tuple[str, ...]], Mapping[str, object] | None]
+
+
 def runtime_answer(
     feature: str,
     command: str,
-    request: Mapping[str, object] | str | Callable[[], Mapping[str, object] | None],
+    request: Mapping[str, object] | str | Callable[[], Mapping[str, object] | None] | RequestWithFeatures,
     *,
     output_limit: int,
     timeout_seconds: float | None = None,
@@ -31,8 +39,10 @@ def runtime_answer(
     JSON object. A caller that maps an unencodable request to its own error
     passes the encoded text, so runtime faults never read as bad input. A
     `deadline` bounds the status check and the command together; without one
-    the command gets `timeout_seconds` of its own. The status check alone
-    never takes longer than `status_timeout_seconds`. A callable request is
+    the command gets `timeout_seconds` of its own. `RequestWithFeatures`
+    lets a caller select a wire format for the same runtime that will receive
+    it. The status check alone never takes longer than `status_timeout_seconds`.
+    A callable request is
     built after the status check, so it can size itself to what is left of
     the deadline; it returns `None` to send nothing. Setting `stop_event`
     kills the command and answers `None`. `environment_keys` names variables
@@ -56,12 +66,15 @@ def runtime_answer(
         or any(name not in status.capabilities.features for name in (feature, *extra_features))
     ):
         return None
-    if callable(request):
+    if isinstance(request, RequestWithFeatures):
+        built = request.build(status.capabilities.features)
+    elif callable(request):
         built = request()
-        if built is None:
-            return None
-        request = built
-    input_text = request if isinstance(request, str) else json.dumps(request, sort_keys=True)
+    else:
+        built = request
+    if built is None:
+        return None
+    input_text = built if isinstance(built, str) else json.dumps(built, sort_keys=True)
     if deadline is not None:
         timeout_seconds = deadline - time.monotonic()
     if timeout_seconds is None or timeout_seconds <= 0:

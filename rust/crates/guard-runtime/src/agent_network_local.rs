@@ -21,6 +21,8 @@ const MAX_CONTEXT_PROPOSALS: usize = 1000;
 const MAX_REPLAY_RECORDS: usize = 4096;
 const MAX_HOOK_EFFECTS: usize = 4096;
 const MAX_AUDIT_RECORDS: usize = 4096;
+#[cfg(feature = "agent_network_mls")]
+const MAX_NETWORK_INVITE_RECEIPTS: usize = 32;
 
 pub(crate) static NETWORK_STATE_LOCK: Mutex<()> = Mutex::new(());
 
@@ -51,6 +53,28 @@ pub(crate) struct State {
     #[cfg(feature = "agent_network_mls")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mls_member_snapshot: Option<String>,
+    #[cfg(feature = "agent_network_mls")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    membership_outbox: Vec<broker::membership_outbox::PendingMembership>,
+    #[cfg(feature = "agent_network_mls")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    membership_runtimes: Vec<String>,
+    #[cfg(feature = "agent_network_mls")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    mls_invite_receipts: Vec<MlsInviteReceipt>,
+}
+
+#[cfg(feature = "agent_network_mls")]
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MlsInviteReceipt {
+    request_digest: String,
+    expires_at: String,
+    #[serde(default)]
+    network_id: String,
+    #[serde(default)]
+    recipient_key_id: Vec<u8>,
+    response: Option<Value>,
 }
 
 #[cfg(feature = "agent_network_mls")]
@@ -79,6 +103,18 @@ struct Network {
     #[cfg(feature = "agent_network_mls")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mls_snapshot: Option<String>,
+    #[cfg(feature = "agent_network_mls")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    mls_removal_receipts: Vec<MlsRemovalReceipt>,
+    #[cfg(feature = "agent_network_mls")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    mls_add_updates: Vec<MlsMembershipUpdate>,
+    #[cfg(feature = "agent_network_mls")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    mls_received_updates: Vec<MlsReceivedUpdate>,
+    #[cfg(feature = "agent_network_mls")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    membership_routing: Option<broker::membership_outbox::MembershipRouting>,
 }
 
 #[cfg(feature = "agent_network_mls")]
@@ -88,6 +124,37 @@ impl Drop for Network {
     }
 }
 
+#[cfg(feature = "agent_network_mls")]
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MlsRemovalReceipt {
+    pub(crate) request_id: String,
+    pub(crate) member_index: u32,
+    pub(crate) epoch: u64,
+    pub(crate) committed_epoch: u64,
+    pub(crate) commit: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) relay_queued: Option<bool>,
+}
+
+#[cfg(feature = "agent_network_mls")]
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MlsMembershipUpdate {
+    network_id: String,
+    commit: String,
+    mls_commit_signature: String,
+    mls_epoch: u64,
+}
+
+#[cfg(feature = "agent_network_mls")]
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MlsReceivedUpdate {
+    commit_sha256: String,
+    epoch: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ReplayRecord {
@@ -95,6 +162,8 @@ struct ReplayRecord {
     message_id: String,
     idempotency_key: String,
     epoch: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    envelope_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -158,6 +227,9 @@ struct RecoveryState {
 }
 
 mod agents;
+#[cfg(feature = "agent_network_mls")]
+mod broker;
+mod context;
 mod core;
 mod delivery;
 #[cfg(feature = "agent_network_mls")]
@@ -166,22 +238,65 @@ mod mls_lifecycle;
 pub(crate) use agents::{
     context_action, list_agents, list_audit, recovery, register_agent, review_agent,
 };
+#[cfg(feature = "agent_network_mls")]
+pub(crate) use broker::{
+    broker_membership_configure, broker_membership_flush, broker_membership_poll,
+    broker_membership_queue, broker_pair, broker_quote, broker_register, kick_membership_relay,
+};
+pub(crate) use context::{list_context, propose_context};
 pub(crate) use core::{capability, create, join, status};
 pub(crate) use delivery::{
-    admit, effect_digest, hook_effect, hook_effect_action, list, list_context, list_work,
-    propose_context, work_action, work_request,
+    admit, effect_digest, hook_effect, hook_effect_action, list, list_work, work_action,
+    work_request,
 };
 #[cfg(feature = "agent_network_mls")]
 pub(crate) use mls_lifecycle::{
     add_member, apply_commit, decrypt_message, encrypt, join_material, key_package,
+    membership_updates, remove_member,
 };
 
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn broker_pair(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn broker_quote(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn broker_register(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn broker_membership_poll(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn broker_membership_flush(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn broker_membership_queue(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn broker_membership_configure(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
 #[cfg(not(feature = "agent_network_mls"))]
 pub(crate) fn key_package(_home: &Path) -> (u16, Value) {
     (404, json!({"error":"not_found"}))
 }
 #[cfg(not(feature = "agent_network_mls"))]
 pub(crate) fn add_member(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn remove_member(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn membership_updates(_home: &Path, _network_id: &str) -> (u16, Value) {
     (404, json!({"error":"not_found"}))
 }
 #[cfg(not(feature = "agent_network_mls"))]

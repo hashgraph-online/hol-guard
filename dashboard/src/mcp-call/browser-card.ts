@@ -11,6 +11,7 @@ import { THOUGHT_CAPTION } from "./composio-calls";
 import type { McpFact } from "./mcp-call-types";
 import type { McpEffectKind } from "./mcp-effects";
 import { codeOf, textOf } from "./mcp-input";
+import { MASKED_VALUE, maskScriptSecrets } from "./script-mask";
 
 /**
  * A browser review drawn from Core's native card (`BrowserCardV1`). Core built
@@ -149,9 +150,28 @@ export function browserInputSummary(card: GuardBrowserCardV1): string | null {
   const { input_kind: kind, input_length: length, input_masked: masked } = card.detail;
   if (kind === null) return null;
   const size = length === null ? null : `${length} ${length === 1 ? "character" : "characters"}`;
+  if (masked && kind === "script") return size === null ? "Code · secret values hidden" : `${size} of code · secret values hidden`;
   if (masked) return size === null ? "Hidden" : `Hidden · ${size}`;
   return size === null ? INPUT_NOUNS[kind] : `${size} of ${INPUT_NOUNS[kind]}`;
 }
+
+/**
+ * Every code field the call carries. The driver may run any of them, so a
+ * harmless decoy in one field must not hide the code in another: when more
+ * than one holds code, each is shown under its field name.
+ */
+function scriptText(input: Record<string, unknown> | null): string | null {
+  if (input === null) return null;
+  const fields = CODE_KEYS.flatMap((key) => {
+    const text = codeOf(input[key]);
+    return text === null ? [] : [{ key, text }];
+  });
+  if (fields.length === 0) return null;
+  if (fields.length === 1) return fields[0].text;
+  return fields.map(({ key, text }) => `// ${key}\n${text}`).join("\n\n");
+}
+
+export { MASKED_VALUE, maskScriptSecrets };
 
 function fact(label: string, value: string | null, key: string, kind: McpFact["kind"] = "text"): McpFact[] {
   return value !== null && value.length > 0 ? [{ label, value, key, kind }] : [];
@@ -177,10 +197,8 @@ export function explainBrowserCard(
     ...fact("Browser", PROFILES[card.profile_line], "browser_profile"),
     ...fact("Touches", card.risk_chips.map((chip) => SURFACES[chip]).join(", "), "browser_surfaces"),
   ];
-  const codeKey = card.verb === "evaluate" && input !== null && card.detail.input_masked !== true
-    ? (CODE_KEYS.find((key) => typeof input[key] === "string" && (input[key] as string).trim().length > 0) ?? null)
-    : null;
-  const code = codeKey !== null ? codeOf(input?.[codeKey]) : null;
+  const script = card.verb === "evaluate" ? scriptText(input) : null;
+  const code = script !== null && card.detail.input_masked ? maskScriptSecrets(script) : script;
   const thought = textOf(input?.thought, 300);
   const site = browserSiteLabel(card.site.origin);
   const rowTitle = card.verb === "navigate" && site !== null ? `Open ${site}` : title;

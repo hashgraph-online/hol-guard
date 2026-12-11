@@ -87,7 +87,11 @@ pub(super) fn no_follow(
 
 /// `prepare_cursor_hooks`: the complete native rebind against existing
 /// authority, or the transition error that stops it.
-pub(super) fn prepare(ask: &Ask, facts: &Facts) -> Step<Result<Prepared, &'static str>> {
+pub(super) fn prepare(
+    ask: &Ask,
+    facts: &Facts,
+    require_managed_scripts: bool,
+) -> Step<Result<Prepared, &'static str>> {
     let ctx = ask.ctx;
     if facts.require_bridge().is_err() {
         return Ok(Err("adapter_preparation_native_cursor_bridge_missing"));
@@ -117,6 +121,19 @@ pub(super) fn prepare(ask: &Ask, facts: &Facts) -> Step<Result<Prepared, &'stati
         .iter()
         .map(|path| files::snapshot(ctx, path))
         .collect::<Step<Vec<_>>>()?;
+    if require_managed_scripts {
+        let is_managed = |bytes: &[u8]| {
+            std::str::from_utf8(bytes).is_ok_and(crate::cursor_hook_config::is_managed_script)
+        };
+        // The publisher compares against these same bytes. An ownership
+        // check on an earlier read would allow a replacement to become the
+        // accepted baseline.
+        if !before[1].as_deref().is_some_and(is_managed)
+            || !before[2].as_deref().is_none_or(is_managed)
+        {
+            return Ok(Err("cursor_hook_script_changed_during_rebind"));
+        }
+    }
     let original = before[0].as_deref();
     let payload = match original {
         None => Vec::new(),

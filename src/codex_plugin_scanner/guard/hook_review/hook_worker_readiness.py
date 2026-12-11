@@ -151,6 +151,7 @@ def prepare_workspace_policy(
     *,
     deadline: float | None = None,
     now: float,
+    for_readiness: bool = False,
 ) -> dict[str, object] | None:
     """Prepare an ACKed workspace policy before admitting a native hook.
 
@@ -241,7 +242,16 @@ def prepare_workspace_policy(
             # Never admit a new workspace on a snapshot without its overlay.
             return None
     current_snapshot_binding = getattr(worker.policy_snapshot_publisher, "current_snapshot_binding", None)
-    if callable(current_snapshot_binding):
+    current_readiness_binding = (
+        getattr(worker.policy_snapshot_publisher, "current_workspace_readiness_binding", None)
+        if for_readiness and worker._publish_native_policy
+        else None
+    )
+    if callable(current_readiness_binding):
+        snapshot = current_readiness_binding(workspace)
+        if isinstance(snapshot, dict):
+            return snapshot
+    elif callable(current_snapshot_binding):
         snapshot = current_snapshot_binding()
         if isinstance(snapshot, dict):
             return snapshot

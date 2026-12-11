@@ -3,7 +3,9 @@ use super::{
     OTHER_HARNESS, OUTCOMES, OUTCOME_SLOTS,
 };
 use crate::hook_direct::{HookDirectDefer, DIRECT_HARNESSES};
-use crate::hook_direct_evidence::{drain, DirectEvidenceQueue, HookDirectEvidenceDrainRequestV1};
+use crate::hook_direct_evidence::{
+    commit_test_batch, drain, DirectEvidenceQueue, HookDirectEvidenceDrainRequestV1,
+};
 use crate::policy_store::policy_store_direct_lane::DirectLaneDefer;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -98,4 +100,25 @@ fn a_drain_page_carries_the_counters_beside_the_records() {
     assert!(page["epoch"]
         .as_str()
         .is_some_and(|epoch| !epoch.is_empty()));
+}
+
+#[test]
+fn an_evidence_batch_identifies_the_bounded_counter_projection() {
+    let queue = DirectEvidenceQueue::default();
+    queue.counters().record(HarnessSlot::of("codex"), None);
+    queue.counters().record(
+        HarnessSlot::of("unrecognized"),
+        Some(HookDirectDefer::NotAllow),
+    );
+    let home = tempfile::tempdir().unwrap();
+    let bytes = commit_test_batch(home.path().to_str().unwrap(), &queue, None).unwrap();
+    let batch: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(batch["record_count"], 0);
+    assert_eq!(
+        batch["counters"],
+        json!({
+            "schema": "guard-hook-direct-route-counters.v1",
+            "by_harness": {"codex": {"answer": 1}, "other": {"direct_hook_not_allow": 1}},
+        })
+    );
 }

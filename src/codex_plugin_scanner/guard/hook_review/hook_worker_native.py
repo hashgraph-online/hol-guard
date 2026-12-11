@@ -26,6 +26,7 @@ from .hook_worker_native_evidence import (
     _record_unavailable_native,
     final_pre_tool_handoff_supported,
     submit_edge_receipt,
+    submit_post_tool_edge,
 )
 from .hook_worker_native_review import (
     CONTROL_BINDING_REFRESH_ERRORS,
@@ -135,6 +136,7 @@ class HookWorkerNativeMixin:
         guard_home: Path,
         workspace: Path | None,
         deadline: float | None = None,
+        projection: object = None,
     ) -> dict[str, object]:
         """Withhold a managed structured destination when native proof is absent.
 
@@ -149,6 +151,7 @@ class HookWorkerNativeMixin:
             guard_home=guard_home,
             deadline=deadline,
             load_config=lambda: self._load_config(guard_home, workspace),
+            projection=projection,
         )
         return {**response, **overlay} if overlay else response
 
@@ -301,6 +304,17 @@ class HookWorkerNativeMixin:
         native_result = cast("Mapping[str, object]", edge["result"])
         receipt_recorded = edge.get("receipt_recorded") is True
 
+        if native_event == "PostToolUse":
+            submit_post_tool_edge(
+                self,
+                harness=native_harness,
+                payload=payload,
+                receipt=accepted_receipt,
+                receipt_recorded=receipt_recorded or defer_accepted_recording,
+                activity_recorded=edge.get("activity_recorded") is True,
+            )
+            return (_edge_harness_response(edge), True)
+
         def submit_receipt() -> None:
             if not defer_accepted_recording:
                 submit_edge_receipt(self, accepted_receipt, recorded=receipt_recorded)
@@ -450,12 +464,6 @@ class HookWorkerNativeMixin:
                 submit_receipt()
                 return _containment_outage(self, payload, native_harness, error, guard_home, deadline)
             return finish(rendered, activity_recorded=recorded)
-        if edge.get("activity_recorded") is not True:
-            self._record_post_tool_activity(
-                harness=native_harness,
-                payload=payload,
-                event=native_event,
-            )
         return (_edge_harness_response(edge), True)
 
     def _record_native_decision_receipt(self: _HookWorkerNativeHost, receipt: object) -> Mapping[str, object] | None:

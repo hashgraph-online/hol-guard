@@ -607,6 +607,7 @@ mod contained_inline_target;
 pub fn git_read_only_invocation(argv: &[String]) -> bool {
     contained_git::read_only_invocation(argv).is_some()
 }
+pub mod agent_network_transport;
 mod contained_node_tool;
 mod contained_package_test;
 mod contained_prefix;

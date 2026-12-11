@@ -29,7 +29,9 @@ export function BrowserInputPreview({ card, files = null }: { card: GuardBrowser
         <CardRow icon={masked ? HiMiniLockClosed : HiMiniPencilSquare} label={INPUT_LABELS[kind]}>
           <span className="text-brand-dark">{summary}</span>
           {masked && (
-            <span className="mt-0.5 text-xs text-muted-foreground">Guard does not show what it types here.</span>
+            <span className="mt-0.5 text-xs text-muted-foreground">
+              {kind === "script" ? "Values that look like keys are hidden in the code below." : "Guard does not show what it types here."}
+            </span>
           )}
         </CardRow>
       )}

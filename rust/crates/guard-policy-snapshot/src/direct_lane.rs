@@ -63,6 +63,9 @@ pub const DIRECT_LANE_MAX_INTEGRITY_DEGRADED_REASONS: usize = 16;
 pub struct DirectLaneBindingV1 {
     pub workspaces: Vec<String>,
     pub inputs: Vec<DirectLaneInputV1>,
+    /// Exact private file held by the publisher of this accepted binding.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_readiness_lease: Option<WorkspaceReadinessLease>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home_dir: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -107,6 +110,23 @@ pub struct DirectLaneBindingV1 {
     /// resident queued it. Without it the drain records every activity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resident_activity: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceReadinessLease {
+    pub publication: String,
+    pub device: u64,
+    pub inode: u64,
+}
+
+impl WorkspaceReadinessLease {
+    pub fn valid_publication(publication: &str) -> bool {
+        publication.len() == 32
+            && publication
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    }
 }
 
 /// A process environment whose `Debug` output never shows the values.
@@ -204,6 +224,15 @@ pub struct DirectLaneStatV1 {
 
 impl DirectLaneBindingV1 {
     pub fn is_valid(&self) -> bool {
+        if self
+            .workspace_readiness_lease
+            .as_ref()
+            .is_some_and(|lease| {
+                !WorkspaceReadinessLease::valid_publication(&lease.publication) || lease.inode == 0
+            })
+        {
+            return false;
+        }
         if self.workspaces.len() > DIRECT_LANE_MAX_WORKSPACES
             || self.inputs.len() > DIRECT_LANE_MAX_INPUTS
         {
