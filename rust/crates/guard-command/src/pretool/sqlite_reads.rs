@@ -97,8 +97,8 @@ fn admitted(
 }
 
 /// Leave the database and SQL identifiers visible to the sensitive-text
-/// screen. Single-quoted data in a proven read-only statement is neither a
-/// file operand nor a reference to a column.
+/// screen. SQLite also accepts single quotes around identifiers, so only
+/// exempt literals in unambiguous comparison positions.
 pub(super) fn segment_without_query_literals(segment: &crate::CommandSegmentV1) -> Option<String> {
     let executable = segment.executable.as_deref()?;
     if super::executable_basename(executable) != "sqlite3"
@@ -113,7 +113,7 @@ pub(super) fn segment_without_query_literals(segment: &crate::CommandSegmentV1) 
     if statement.contains(['$', '`']) || !statement.contains('\'') {
         return None;
     }
-    let masked = checked_statement_mask(statement)?.join(";");
+    let masked = checked_statement_mask(statement, true)?.join(";");
     Some(
         std::iter::once(executable)
             .chain(segment.arguments.iter().map(|argument| {
@@ -206,14 +206,14 @@ const OBSCURING: &[&str] = &["--", "/*", "*/", "\"", "`", "[", "]"];
 /// compares against, so `like '%delete%'` is not a `DELETE`, and a `;` inside
 /// one does not start a statement.
 fn read_only_statement(statement: &str) -> bool {
-    checked_statement_mask(statement).is_some()
+    checked_statement_mask(statement, false).is_some()
 }
 
-fn checked_statement_mask(statement: &str) -> Option<Vec<String>> {
+fn checked_statement_mask(statement: &str, comparisons_only: bool) -> Option<Vec<String>> {
     if statement.contains('\0') {
         return None;
     }
-    let mut statements = masked_statements(statement)?;
+    let mut statements = masked_statements(statement, comparisons_only)?;
     // One `;` may close the last statement; any other empty statement is
     // refused rather than read.
     if statements.len() > 1 && statements.last().is_some_and(|last| last.trim().is_empty()) {
@@ -225,18 +225,53 @@ fn checked_statement_mask(statement: &str) -> Option<Vec<String>> {
         .then_some(statements)
 }
 
+fn comparison_operand(prefix: &str) -> bool {
+    let prefix = prefix.trim_ascii_end();
+    if prefix.ends_with(['=', '<', '>']) {
+        return true;
+    }
+    // LIKE can itself be an identifier. Require a simple predicate so
+    // FROM like 'alias' and SELECT like 'alias' stay visible.
+    let mut tokens = prefix.split_ascii_whitespace().rev();
+    if !tokens
+        .next()
+        .is_some_and(|op| op.eq_ignore_ascii_case("like"))
+    {
+        return false;
+    }
+    let mut column = tokens.next();
+    if column.is_some_and(|word| word.eq_ignore_ascii_case("not")) {
+        column = tokens.next();
+    }
+    column.is_some_and(|name| {
+        name.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.')
+    }) && tokens.next().is_some_and(|word| {
+        ["where", "and", "or", "on", "having"]
+            .iter()
+            .any(|keyword| word.eq_ignore_ascii_case(keyword))
+    })
+}
+
 /// The statement text with the inside of every single-quoted literal blanked,
 /// split at each `;` outside a literal. A doubled `''` closes and reopens the
 /// literal, which leaves the same text blanked. `None` when a literal never
 /// closes, or when one stands where a call's name would: SQLite does not call
 /// a quoted name, so that shape is refused rather than reasoned about.
-fn masked_statements(text: &str) -> Option<Vec<String>> {
+fn masked_statements(text: &str, comparisons_only: bool) -> Option<Vec<String>> {
     let mut statements = Vec::new();
     let mut current = String::new();
     let mut quoted = false;
     let mut letters = text.chars();
     while let Some(letter) = letters.next() {
         if letter == '\'' {
+            if comparisons_only
+                && !quoted
+                && !current.ends_with('\'')
+                && !comparison_operand(&current)
+            {
+                return None;
+            }
             quoted = !quoted;
             current.push('\'');
             if !quoted && letters.clone().find(|next| !next.is_whitespace()) == Some('(') {
