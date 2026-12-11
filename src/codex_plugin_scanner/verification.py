@@ -27,9 +27,10 @@ from .marketplace_support import (
     marketplace_label,
     validate_marketplace_path_requirements,
 )
+from .mcp_oauth_metadata import advertised_bearer_methods, advertised_scope_count, https_metadata_url
 from .models import ScanSkipTarget
 from .path_support import is_safe_relative_path, path_entry_exists, read_text_file_within_root
-from .pinned_https import probe_pinned_https_response, resolve_host_addresses
+from .pinned_https import PinnedHTTPSResponse, probe_pinned_https_response, resolve_host_addresses
 from .repo_detect import discover_scan_targets
 
 MARKDOWN_LINK_RE = re.compile(r"\[[^]]+\]\(([^)]+)\)")
@@ -564,7 +565,7 @@ def _same_remote_origin(left: urllib.parse.ParseResult, right: urllib.parse.Pars
 
 
 def _well_known_paths(issuer: urllib.parse.ParseResult, *, authorization_server: bool) -> tuple[str, ...]:
-    path = issuer.path.rstrip("/")
+    path = (issuer.path + (f";{issuer.params}" if issuer.params else "")).rstrip("/")
     if authorization_server:
         if not path:
             return ("/.well-known/oauth-authorization-server", "/.well-known/openid-configuration")
@@ -583,14 +584,19 @@ def _same_origin_url(parsed: urllib.parse.ParseResult, path: str) -> urllib.pars
     return parsed._replace(path=path, params="", query="", fragment="")
 
 
-def _metadata_document(response: object) -> dict[str, object] | None:
-    if getattr(response, "body_truncated", True) or not getattr(response, "body_complete", False):
+def _metadata_media_types(response: PinnedHTTPSResponse) -> list[str]:
+    return [
+        value.partition(";")[0].strip().lower() for name, value in response.headers if name.lower() == "content-type"
+    ]
+
+
+def _metadata_document(response: PinnedHTTPSResponse) -> dict[str, object] | None:
+    if response.body_truncated or not response.body_complete:
         return None
-    body = getattr(response, "body", b"")
-    if not isinstance(body, bytes) or not body:
+    if _metadata_media_types(response) != ["application/json"]:
         return None
     try:
-        payload = json.loads(body.decode("utf-8"))
+        payload = json.loads(response.body.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
         return None
     return payload if isinstance(payload, dict) else None
@@ -639,7 +645,7 @@ def _probe_authorization_server_metadata(
             )
         except Exception:
             continue
-        if not 200 <= response.status < 300:
+        if response.status != 200:
             continue
         document = _metadata_document(response)
         if document is None:
@@ -647,35 +653,77 @@ def _probe_authorization_server_metadata(
         issuer = document.get("issuer")
         details["issuerMatched"] = isinstance(issuer, str) and issuer == authorization_server_identifier
         pkce_methods = document.get("code_challenge_methods_supported")
-        details["pkceS256"] = isinstance(pkce_methods, list) and any(item == "S256" for item in pkce_methods)
+        details["pkceS256"] = (
+            isinstance(pkce_methods, list)
+            and all(isinstance(item, str) for item in pkce_methods)
+            and "S256" in pkce_methods
+        )
+        details["authorizationEndpointHttps"] = https_metadata_url(document.get("authorization_endpoint")) is not None
+        details["tokenEndpointHttps"] = https_metadata_url(document.get("token_endpoint")) is not None
+        response_types = document.get("response_types_supported")
+        grant_types = document.get("grant_types_supported", ["authorization_code"])
+        valid_grant_types = isinstance(grant_types, list) and all(isinstance(item, str) for item in grant_types)
+        client_credentials = valid_grant_types and "client_credentials" in grant_types
+        details["clientCredentialsAdvertised"] = client_credentials
+        details["authorizationCodeAdvertised"] = (
+            isinstance(response_types, list)
+            and all(isinstance(item, str) for item in response_types)
+            and "code" in response_types
+            and valid_grant_types
+            and "authorization_code" in grant_types
+        )
+        scope_error = None
+        try:
+            scope_count = advertised_scope_count(document)
+        except ValueError as exc:
+            scope_error = str(exc)
+        else:
+            if scope_count is not None:
+                details["authorizationScopeCount"] = scope_count
+        failure: tuple[str, str] | None = None
         if not details["issuerMatched"]:
+            failure = ("Authorization server issuer does not match the discovered issuer", "issuer-mismatch")
+        elif scope_error:
+            failure = (scope_error, "authorization-metadata")
+        elif not details["tokenEndpointHttps"]:
+            failure = (
+                "Authorization server metadata must advertise a valid HTTPS token endpoint",
+                "authorization-metadata",
+            )
+        elif client_credentials and "authorization_code" not in grant_types:
             cases.append(
                 VerificationCase(
                     "mcp",
                     "authorization server metadata",
-                    False,
-                    "Authorization server issuer does not match the discovered issuer",
-                    "issuer-mismatch",
+                    True,
+                    "Client credentials were advertised; credentialed access is unverified",
+                    "unverified-authorization-metadata",
                 )
             )
             return cases, details
-        if not details["pkceS256"]:
-            cases.append(
-                VerificationCase(
-                    "mcp",
-                    "authorization server metadata",
-                    False,
-                    "Authorization server metadata does not advertise S256 PKCE",
-                    "pkce-required",
-                )
+        elif not details["pkceS256"]:
+            failure = ("Authorization server metadata does not advertise S256 PKCE", "pkce-required")
+        elif not details["authorizationEndpointHttps"]:
+            failure = (
+                "Authorization server metadata must advertise a valid HTTPS authorization endpoint",
+                "authorization-metadata",
             )
+        elif not details["authorizationCodeAdvertised"]:
+            failure = (
+                "Authorization server metadata does not advertise the authorization code flow",
+                "authorization-metadata",
+            )
+        if failure is not None:
+            message, classification = failure
+            cases.append(VerificationCase("mcp", "authorization server metadata", False, message, classification))
+            details["status"] = "invalid"
             return cases, details
         cases.append(
             VerificationCase(
                 "mcp",
                 "authorization server metadata",
                 True,
-                "Authorization server issuer and S256 PKCE metadata verified",
+                "Authorization server issuer, HTTPS endpoints, and authorization code with S256 PKCE advertised",
                 "authorization-metadata",
             )
         )
@@ -690,6 +738,7 @@ def _probe_authorization_server_metadata(
             "authorization-metadata",
         )
     )
+    details["status"] = "unavailable"
     return cases, details
 
 
@@ -703,11 +752,8 @@ def _probe_remote_authorization_metadata(
     metadata_url = _metadata_url_from_challenge(headers)
     candidates: list[urllib.parse.ParseResult] = []
     if metadata_url:
-        try:
-            candidate = urllib.parse.urlparse(metadata_url)
-        except ValueError:
-            candidate = urllib.parse.urlparse("")
-        if candidate.scheme != "https" or not _same_remote_origin(endpoint, candidate):
+        candidate = https_metadata_url(metadata_url)
+        if candidate is None or not _same_remote_origin(endpoint, candidate):
             return [
                 VerificationCase(
                     "mcp",
@@ -718,10 +764,22 @@ def _probe_remote_authorization_metadata(
                 )
             ], {"metadataStatus": "unsafe"}
         candidates.append(candidate)
+    elif endpoint.query:
+        # Deriving a different path must not forward a query from the configured endpoint.
+        return [
+            VerificationCase(
+                "mcp",
+                "remote auth metadata",
+                True,
+                "A query-specific endpoint did not advertise a metadata URL; OAuth compatibility is unverified",
+                "unverified-authorization-metadata",
+            )
+        ], {"metadataStatus": "not-probed"}
     else:
         candidates.extend(
             _same_origin_url(endpoint, path) for path in _well_known_paths(endpoint, authorization_server=False)
         )
+    invalid_document = False
     for candidate in candidates:
         if time.monotonic() >= deadline:
             break
@@ -734,13 +792,15 @@ def _probe_remote_authorization_metadata(
             )
         except Exception:
             continue
-        if not 200 <= response.status < 300:
+        if response.status != 200:
             continue
         document = _metadata_document(response)
         if document is None:
+            if metadata_url is not None or "application/json" in _metadata_media_types(response):
+                invalid_document = True
             continue
         resource = document.get("resource")
-        if not isinstance(resource, str) or resource != _display_remote_url(endpoint):
+        if not isinstance(resource, str) or resource != endpoint.geturl():
             return [
                 VerificationCase(
                     "mcp",
@@ -763,26 +823,17 @@ def _probe_remote_authorization_metadata(
             ], {"metadataStatus": "invalid"}
         parsed_servers: list[tuple[str, urllib.parse.ParseResult]] = []
         for raw_server in authorization_servers:
-            if not isinstance(raw_server, str):
-                continue
-            try:
-                server = urllib.parse.urlparse(raw_server)
-            except ValueError:
-                continue
-            if server.scheme != "https" or not server.hostname or server.username or server.password:
-                continue
-            try:
-                _ = server.port
-            except ValueError:
-                continue
+            server = https_metadata_url(raw_server, allow_query=False)
+            if server is None:
+                break
             parsed_servers.append((raw_server, server))
-        if not parsed_servers:
+        if len(parsed_servers) != len(authorization_servers):
             return [
                 VerificationCase(
                     "mcp",
                     "remote auth metadata",
                     False,
-                    "Protected resource metadata contained no valid HTTPS authorization server",
+                    "Protected resource metadata declared an invalid HTTPS authorization server issuer",
                     "authorization-metadata",
                 )
             ], {"metadataStatus": "invalid"}
@@ -791,6 +842,29 @@ def _probe_remote_authorization_metadata(
             "authorizationServerCount": len(parsed_servers),
             "authorizationServerSameOrigin": _same_remote_origin(endpoint, parsed_servers[0][1]),
         }
+        try:
+            bearer_methods = advertised_bearer_methods(document)
+            scope_count = advertised_scope_count(document)
+        except ValueError as exc:
+            return [VerificationCase("mcp", "remote auth metadata", False, str(exc), "authorization-metadata")], {
+                "metadataStatus": "invalid"
+            }
+        if bearer_methods is not None:
+            metadata_details["bearerHeaderAdvertised"] = "header" in bearer_methods
+            metadata_details["bearerQueryAdvertised"] = "query" in bearer_methods
+            if "header" not in bearer_methods:
+                metadata_details["metadataStatus"] = "invalid"
+                return [
+                    VerificationCase(
+                        "mcp",
+                        "remote auth metadata",
+                        False,
+                        "Protected resource metadata excludes the Authorization header bearer method",
+                        "authorization-metadata",
+                    )
+                ], metadata_details
+        if scope_count is not None:
+            metadata_details["resourceScopeCount"] = scope_count
         authorization_server_identifier, authorization_server = parsed_servers[0]
         auth_cases, auth_details = _probe_authorization_server_metadata(
             endpoint,
@@ -810,6 +884,16 @@ def _probe_remote_authorization_metadata(
             ),
             *auth_cases,
         ], metadata_details
+    if invalid_document:
+        return [
+            VerificationCase(
+                "mcp",
+                "remote auth metadata",
+                False,
+                "Protected resource metadata was not a complete JSON document",
+                "authorization-metadata",
+            )
+        ], {"metadataStatus": "invalid"}
     return [
         VerificationCase(
             "mcp",
