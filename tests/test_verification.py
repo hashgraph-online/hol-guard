@@ -11,12 +11,12 @@ from pathlib import Path
 
 import pytest
 
+from codex_plugin_scanner.mcp_oauth_metadata import _metadata_url_from_challenge
 from codex_plugin_scanner.pinned_https import PinnedHTTPSResponse, probe_pinned_https
 from codex_plugin_scanner.verification import (
     MAX_VALIDATED_HTTPS_ADDRESSES,
     RuntimeTrace,
     _check_mcp_http,
-    _metadata_url_from_challenge,
     _parse_mcp_messages,
     _prefixed_traces,
     _probe_remote_authorization_metadata,
