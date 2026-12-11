@@ -1,0 +1,151 @@
+import { expect, test, type Page } from "@playwright/test";
+import { defaultSettingsPayload, emptyInventoryPayload, emptyPoliciesPayload, emptyReceiptsPayload, freeStateSnapshot } from "./fixture-states";
+
+const ownerKey = "fixture-owner-token";
+const runtimeId = "68294d43-217b-4e5b-8fac-1ef6759653a8";
+const uaid = "uaid:aid:fixture;uid=fixture;registry=hol;proto=a2a;nativeId=runtime%3Afixture";
+const storageKey = "guard-network-enrollment-confirmation-v1";
+const confirmation = {
+  display_name: "Research agent",
+  declared_provider: "other",
+  quote_id: "6a370b6e-842b-40fe-9b76-2f1fa66c4132",
+  accepted_fee_credits: 7,
+};
+
+async function enrollFixture(page: Page, refuseRetry = false) {
+  const calls: Array<{ action: string; body: unknown }> = [];
+  const expiresAt = new Date(Date.now() + 60_000).toISOString();
+  let registrationRequests = 0;
+  let statusRequests = 0;
+  await page.route("**/v1/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    let json: unknown = {};
+    if (path.endsWith("/initialize")) json = { auth_token: "test-session" };
+    else if (path === "/v1/runtime") json = freeStateSnapshot;
+    else if (path === "/v1/requests") json = { items: [], next_cursor: null, total_pending_count: 0, total_count: 0 };
+    else if (path === "/v1/receipts") json = emptyReceiptsPayload;
+    else if (path === "/v1/policy") json = emptyPoliciesPayload;
+    else if (path === "/v1/inventory") json = emptyInventoryPayload;
+    else if (path === "/v1/settings") json = {
+      ...defaultSettingsPayload,
+      settings: { ...defaultSettingsPayload.settings, network_alpha_eligible: true, experimental_agent_networks_enabled: true },
+    };
+    else if (path === "/v1/agent-network/status") json = { enabled: true, networks: 0, local_networks: [] };
+    else if (path === "/v1/agent-network/agents") json = { items: [], recovery_required: false };
+    else if (path.startsWith("/v1/agent-network/broker/")) {
+      const action = path.slice("/v1/agent-network/broker/".length);
+      calls.push({ action, body: request.postDataJSON() });
+      if (action === "quote") {
+        json = { quote_id: confirmation.quote_id, expires_at: expiresAt, registration_fee_credits: 7 };
+      } else if (action === "register") {
+        registrationRequests += 1;
+        if (registrationRequests === 1) return route.fulfill({ status: 503, json: { error: "unavailable" } });
+        if (refuseRetry) return route.fulfill({ status: 409, json: { error: "broker_enrollment_conflict" } });
+        return route.fulfill({ status: 202, json: { runtime_id: runtimeId, registration: "pending", uaid: null, awaiting_credits: false } });
+      } else if (action === "registration") {
+        statusRequests += 1;
+        if (statusRequests === 1) json = { runtime_id: runtimeId, registration: "pending", uaid: null, awaiting_credits: true };
+        else json = { runtime_id: runtimeId, registration: "registered", uaid, awaiting_credits: false };
+      } else if (action === "pair") {
+        return route.fulfill({ status: 201, json: { runtime_id: runtimeId, state: "paired", relay_uaid: uaid } });
+      } else {
+        return route.fulfill({ status: 404 });
+      }
+    }
+    await route.fulfill({ json });
+  });
+  await page.goto("/networks?guardDaemon=http://127.0.0.1:4175");
+
+  const openAgents = async () => {
+    await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Agents", exact: true }).click();
+    return page.getByRole("region", { name: "Register an agent with Broker" });
+  };
+  const readSaved = () => page.evaluate((key) => {
+    const saved = sessionStorage.getItem(key);
+    return saved === null ? null : JSON.parse(saved);
+  }, storageKey);
+  const panel = await openAgents();
+  await expect(panel.getByLabel("Broker API key")).toHaveAttribute("type", "password");
+  await panel.getByLabel("Broker API key").fill(ownerKey);
+  const name = panel.getByRole("textbox", { name: "Agent name" });
+  const quote = panel.getByRole("button", { name: "Get registration quote" });
+  await name.fill("Research\u0085agent");
+  await expect(name).toHaveAttribute("aria-invalid", "true");
+  await expect(name).toHaveAccessibleDescription("Use up to 120 characters and remove any control characters.");
+  await expect(quote).toBeDisabled();
+  expect(calls).toEqual([]);
+  expect(await readSaved()).toBeNull();
+  await name.fill(confirmation.display_name);
+  await quote.click();
+  const accept = panel.getByRole("button", { name: "Register for 7 credits" });
+  await expect(accept).toBeEnabled();
+  expect(calls).toEqual([{ action: "quote", body: { owner_key: ownerKey } }]);
+  await accept.click();
+  await expect(panel.getByRole("alert")).toContainText("Guard could not confirm the outcome");
+  expect(await readSaved()).toEqual(confirmation);
+
+  await page.addInitScript(() => {
+    const originalNow = Date.now;
+    Date.now = () => originalNow() + 120_000;
+  });
+  await page.reload();
+  await openAgents();
+  const retry = panel.getByRole("button", { name: "Retry saved registration" });
+  await expect(retry).toBeDisabled();
+  await expect(panel.getByLabel("Broker API key")).toHaveValue("");
+  expect(calls).toHaveLength(2);
+  await panel.getByLabel("Broker API key").fill(ownerKey);
+  await retry.click();
+  return { calls, openAgents, panel, readSaved };
+}
+
+test("paid agent enrollment resumes an expired confirmation and its pending identity after reload", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { calls, openAgents, panel, readSaved } = await enrollFixture(page);
+  await expect(panel.getByText("Registration is pending.", { exact: false })).toBeVisible();
+  expect(await readSaved()).toEqual({ ...confirmation, runtime_id: runtimeId });
+  await page.reload();
+  await openAgents();
+  await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
+  await expect(panel.getByLabel("Broker API key")).toHaveValue("");
+  const check = panel.getByRole("button", { name: "Check registration", exact: true });
+  await expect(check).toBeDisabled();
+  await panel.getByLabel("Broker API key").fill(ownerKey);
+  await check.click();
+  await expect(panel.getByText("Add credits to your Broker account.", { exact: false })).toBeVisible();
+  await check.click();
+  await expect(panel.getByText(uaid, { exact: true })).toBeVisible();
+  expect(await readSaved()).toBeNull();
+  await panel.getByRole("button", { name: "Connect agent" }).click();
+  await expect(panel.getByText("Agent connected.", { exact: false })).toBeVisible();
+  await panel.getByRole("button", { name: "Register another agent" }).click();
+  await expect(panel.getByRole("button", { name: "Get registration quote" })).toBeDisabled();
+  await expect(panel.getByLabel("Broker API key")).toHaveValue("");
+  const exactRequest = { ...confirmation, owner_key: ownerKey };
+  const runtimeRequest = { runtime_id: runtimeId, owner_key: ownerKey };
+  expect(calls).toEqual([
+    { action: "quote", body: { owner_key: ownerKey } },
+    { action: "register", body: exactRequest },
+    { action: "register", body: exactRequest },
+    { action: "registration", body: runtimeRequest },
+    { action: "registration", body: runtimeRequest },
+    { action: "pair", body: runtimeRequest },
+  ]);
+});
+
+test("a refused receipt keeps the exact confirmation until the user clears it", async ({ page }) => {
+  const { calls, panel, readSaved } = await enrollFixture(page, true);
+  await expect(panel.getByRole("alert")).toContainText("Broker rejected this confirmation");
+  await expect(panel.getByRole("button", { name: "Get registration quote" })).toHaveCount(0);
+  expect(await readSaved()).toEqual(confirmation);
+  await panel.getByRole("button", { name: "Clear rejected confirmation" }).click();
+  await expect(panel.getByRole("button", { name: "Get registration quote" })).toBeVisible();
+  expect(await readSaved()).toBeNull();
+  const exactRequest = { ...confirmation, owner_key: ownerKey };
+  expect(calls).toEqual([
+    { action: "quote", body: { owner_key: ownerKey } },
+    { action: "register", body: exactRequest },
+    { action: "register", body: exactRequest },
+  ]);
+});

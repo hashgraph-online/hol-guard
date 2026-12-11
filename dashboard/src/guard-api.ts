@@ -2585,11 +2585,11 @@ export function quoteAgentNetworkEnrollment(ownerKey: string): Promise<AgentNetw
 }
 
 export async function confirmAgentNetworkEnrollment(
-  ownerKey: string, confirmation: AgentNetworkEnrollmentConfirmation,
+  ownerKey: string, { display_name, declared_provider, quote_id, accepted_fee_credits }: AgentNetworkEnrollmentConfirmation,
 ): Promise<AgentNetworkEnrollment> {
   const response = await fetchWithGuardAuth("/v1/agent-network/broker/register", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...confirmation, owner_key: ownerKey }),
+    body: JSON.stringify({ display_name, declared_provider, quote_id, accepted_fee_credits, owner_key: ownerKey }),
   });
   if (response.status === 409) throw new AgentNetworkEnrollmentConflictError();
   if (!response.ok) throw new Error("Guard could not confirm registration.");

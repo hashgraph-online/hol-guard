@@ -497,13 +497,18 @@ const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2
 const label = "block text-sm font-medium text-brand-dark";
 const runtimeIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const confirmationKey = "guard-network-enrollment-confirmation-v1";
+function validEnrollmentName(name) {
+  return name.length >= 1 && name.length <= 120 && !new RegExp("\\p{Cc}", "u").test(name);
+}
 function loadConfirmation() {
   try {
-    const { display_name, declared_provider, quote_id, accepted_fee_credits } = JSON.parse(
+    const { display_name, declared_provider, quote_id, accepted_fee_credits, runtime_id } = JSON.parse(
       window.sessionStorage.getItem(confirmationKey) ?? "{}"
     );
-    if (typeof display_name === "string" && display_name.trim() && display_name.length <= 120 && typeof declared_provider === "string" && /^[a-z][a-z0-9_-]{0,31}$/.test(declared_provider) && typeof quote_id === "string" && runtimeIdPattern.test(quote_id) && Number.isInteger(accepted_fee_credits) && accepted_fee_credits >= 0 && accepted_fee_credits <= 2147483647) {
-      return { display_name, declared_provider, quote_id, accepted_fee_credits };
+    if (typeof display_name === "string" && validEnrollmentName(display_name.trim()) && typeof declared_provider === "string" && /^[a-z][a-z0-9_-]{0,31}$/.test(declared_provider) && typeof quote_id === "string" && runtimeIdPattern.test(quote_id) && Number.isInteger(accepted_fee_credits) && accepted_fee_credits >= 0 && accepted_fee_credits <= 2147483647) {
+      const confirmation = { display_name, declared_provider, quote_id, accepted_fee_credits };
+      if (typeof runtime_id === "string" && runtimeIdPattern.test(runtime_id)) confirmation.runtime_id = runtime_id;
+      return confirmation;
     }
   } catch {
   }
@@ -523,22 +528,23 @@ function NetworkEnrollmentPanel() {
   const [quote, setQuote] = reactExports.useState();
   const [confirmation, setConfirmation] = reactExports.useState(loadConfirmation);
   const [confirmationRejected, setConfirmationRejected] = reactExports.useState(false);
-  const [confirmationRuntime, setConfirmationRuntime] = reactExports.useState();
   const [runtime, setRuntime] = reactExports.useState();
-  const [runtimeId, setRuntimeId] = reactExports.useState("");
-  const [checking, setChecking] = reactExports.useState(false);
+  const [runtimeId, setRuntimeId] = reactExports.useState(confirmation?.runtime_id ?? "");
+  const [checking, setChecking] = reactExports.useState(confirmation?.runtime_id !== void 0);
   const [busy, setBusy] = reactExports.useState(false);
   const [connected, setConnected] = reactExports.useState(false);
   const [error, setError] = reactExports.useState("");
   const fee = quote?.registration_fee_credits;
   const keyValid = /^[!-~]{1,512}$/.test(ownerKey);
+  const trimmedName = name.trim();
+  const nameValid = validEnrollmentName(trimmedName);
+  const invalidName = trimmedName.length > 0 && !nameValid;
   const pending = runtime?.registration === "pending";
   const statusMode = checking || pending;
   function clearConfirmation() {
     saveConfirmation();
     setConfirmation(void 0);
     setConfirmationRejected(false);
-    setConfirmationRuntime(void 0);
   }
   function showRegistration(next) {
     setRuntime(next);
@@ -564,7 +570,7 @@ function NetworkEnrollmentPanel() {
     setBusy(true);
     setError("");
     const exact = confirmation ?? (quote && fee != null ? {
-      display_name: name.trim(),
+      display_name: trimmedName,
       declared_provider: provider,
       quote_id: quote.quote_id,
       accepted_fee_credits: fee
@@ -572,7 +578,7 @@ function NetworkEnrollmentPanel() {
     try {
       if (statusMode) {
         const current = await checkAgentNetworkEnrollment(ownerKey, runtimeId);
-        if (current.runtime_id === confirmationRuntime && current.registration !== "pending") clearConfirmation();
+        if (current.runtime_id === confirmation?.runtime_id && current.registration !== "pending") clearConfirmation();
         showRegistration(current);
       } else if (exact) {
         if (!confirmation && quote && Date.parse(quote.expires_at) <= Date.now()) {
@@ -584,10 +590,15 @@ function NetworkEnrollmentPanel() {
         setConfirmation(exact);
         setConfirmationRejected(false);
         setQuote(void 0);
-        const registered = await confirmAgentNetworkEnrollment(ownerKey, exact);
-        if (registered.registration === "pending") setConfirmationRuntime(registered.runtime_id);
-        else clearConfirmation();
-        showRegistration(registered);
+        const registered2 = await confirmAgentNetworkEnrollment(ownerKey, exact);
+        if (registered2.registration === "pending") {
+          const pendingConfirmation = { ...exact, runtime_id: registered2.runtime_id };
+          saveConfirmation(pendingConfirmation);
+          setConfirmation(pendingConfirmation);
+        } else {
+          clearConfirmation();
+        }
+        showRegistration(registered2);
       } else {
         const next = await quoteAgentNetworkEnrollment(ownerKey);
         if (next.registration_fee_credits == null) setError("New registration is unavailable for this account right now.");
@@ -606,11 +617,20 @@ function NetworkEnrollmentPanel() {
       setBusy(false);
     }
   }
-  const action = statusMode ? "Check registration" : confirmation ? "Retry saved registration" : fee == null ? "Get registration quote" : `Register for ${fee} ${fee === 1 ? "credit" : "credits"}`;
-  const ready = keyValid && (statusMode ? runtimeIdPattern.test(runtimeId) : !!confirmation || !!name.trim());
+  let action = "Get registration quote";
+  if (statusMode) action = "Check registration";
+  else if (confirmation) action = "Retry saved registration";
+  else if (fee != null) action = `Register for ${fee} ${fee === 1 ? "credit" : "credits"}`;
+  let secondaryAction = "Check an existing registration";
+  if (quote) secondaryAction = "Edit details";
+  else if (statusMode && confirmation) secondaryAction = "Back to saved registration";
+  else if (statusMode) secondaryAction = "New registration";
+  const afterRegistration = confirmation ? "Back to saved registration" : "Register another agent";
+  const registered = runtime?.registration === "registered";
+  const ready = keyValid && (statusMode ? runtimeIdPattern.test(runtimeId) : !!confirmation || nameValid);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-slate-200 bg-white p-5", "aria-labelledby": `${id}-heading`, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { id: `${id}-heading`, className: "font-semibold text-brand-dark", children: "Register an agent with Broker" }),
-    runtime?.registration === "registered" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", children: [
+    registered && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-slate-600", children: connected ? "Agent connected. It can use the relay when it joins a Network." : "Agent registered. Connect it to Guard to use the relay." }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 break-all select-all font-mono text-sm text-brand-dark", children: runtime.uaid }),
       error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-sm text-amber-900", role: "alert", children: error }),
@@ -618,13 +638,15 @@ function NetworkEnrollmentPanel() {
         !connected && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: busy || !keyValid, onClick: () => void connect(), children: busy ? "Connecting…" : "Connect agent" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => {
           setRuntime(void 0);
-          setChecking(false);
+          setRuntimeId(confirmation?.runtime_id ?? "");
+          setChecking(confirmation?.runtime_id !== void 0);
           setConnected(false);
           setOwnerKey("");
           setError("");
-        }, children: "Register another agent" })
+        }, children: afterRegistration })
       ] })
-    ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { className: "mt-4", "aria-busy": busy, onSubmit: (event) => {
+    ] }),
+    !registered && /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { className: "mt-4", "aria-busy": busy, onSubmit: (event) => {
       event.preventDefault();
       if (ready && !busy) void submit();
     }, children: [
@@ -645,19 +667,34 @@ function NetworkEnrollmentPanel() {
             }
           )
         ] }),
-        statusMode ? /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: `${label} sm:col-span-2`, htmlFor: `${id}-runtime`, children: [
+        statusMode && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: `${label} sm:col-span-2`, htmlFor: `${id}-runtime`, children: [
           "Registration ID",
           /* @__PURE__ */ jsxRuntimeExports.jsx("input", { id: `${id}-runtime`, className: field, value: runtimeId, disabled: busy, maxLength: 36, onChange: (event) => setRuntimeId(event.target.value) })
-        ] }) : confirmation ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-600 sm:col-span-2", children: [
+        ] }),
+        !statusMode && confirmation && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-600 sm:col-span-2", children: [
           "Retry the saved quote for ",
           /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { children: confirmation.display_name }),
           " (",
           confirmation.accepted_fee_credits,
           " credits) with the same Broker account."
-        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: label, htmlFor: `${id}-name`, children: [
-            "Agent name",
-            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { id: `${id}-name`, className: field, value: name, disabled: busy || !!quote, maxLength: 120, onChange: (event) => setName(event.target.value) })
+        ] }),
+        !statusMode && !confirmation && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("label", { className: label, htmlFor: `${id}-name`, children: "Agent name" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "input",
+              {
+                id: `${id}-name`,
+                className: field,
+                value: name,
+                disabled: busy || !!quote,
+                maxLength: 120,
+                "aria-invalid": invalidName || void 0,
+                "aria-describedby": invalidName ? `${id}-name-error` : void 0,
+                onChange: (event) => setName(event.target.value)
+              }
+            ),
+            invalidName && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { id: `${id}-name-error`, className: "mt-1 block text-sm text-amber-900", children: "Use up to 120 characters and remove any control characters." })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: label, htmlFor: `${id}-provider`, children: [
             "Agent app",
@@ -685,7 +722,7 @@ function NetworkEnrollmentPanel() {
             setRuntime(void 0);
           }
           setError("");
-        }, children: quote ? "Edit details" : statusMode ? confirmation ? "Back to saved registration" : "New registration" : "Check an existing registration" }),
+        }, children: secondaryAction }),
         confirmationRejected && !statusMode && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: busy, onClick: () => {
           clearConfirmation();
           setError("");

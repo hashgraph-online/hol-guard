@@ -79,3 +79,7 @@ jobs:
       - name: Verify provider pages, the connect dialog and browser card findings
         working-directory: dashboard
         run: bunx playwright test e2e/provider-integrations.spec.ts --project chromium
+
+      - name: Verify paid Agent Network enrollment and recovery
+        working-directory: dashboard
+        run: bunx playwright test e2e/network-enrollment.spec.ts --project chromium

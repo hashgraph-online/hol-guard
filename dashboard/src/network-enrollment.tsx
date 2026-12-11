@@ -7,23 +7,31 @@ const label = "block text-sm font-medium text-brand-dark";
 const runtimeIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const confirmationKey = "guard-network-enrollment-confirmation-v1";
 
-function loadConfirmation(): AgentNetworkEnrollmentConfirmation | undefined {
+type SavedConfirmation = AgentNetworkEnrollmentConfirmation & { runtime_id?: string };
+
+function validEnrollmentName(name: string): boolean {
+  return name.length >= 1 && name.length <= 120 && !/\p{Cc}/u.test(name);
+}
+
+function loadConfirmation(): SavedConfirmation | undefined {
   try {
-    const { display_name, declared_provider, quote_id, accepted_fee_credits } = JSON.parse(
+    const { display_name, declared_provider, quote_id, accepted_fee_credits, runtime_id } = JSON.parse(
       window.sessionStorage.getItem(confirmationKey) ?? "{}",
     );
-    if (typeof display_name === "string" && display_name.trim() && display_name.length <= 120
+    if (typeof display_name === "string" && validEnrollmentName(display_name.trim())
       && typeof declared_provider === "string" && /^[a-z][a-z0-9_-]{0,31}$/.test(declared_provider)
       && typeof quote_id === "string" && runtimeIdPattern.test(quote_id)
       && Number.isInteger(accepted_fee_credits) && accepted_fee_credits >= 0 && accepted_fee_credits <= 2147483647) {
-      return { display_name, declared_provider, quote_id, accepted_fee_credits };
+      const confirmation: SavedConfirmation = { display_name, declared_provider, quote_id, accepted_fee_credits };
+      if (typeof runtime_id === "string" && runtimeIdPattern.test(runtime_id)) confirmation.runtime_id = runtime_id;
+      return confirmation;
     }
   } catch {
     // A tab without storage can still recover while the form remains open.
   }
 }
 
-function saveConfirmation(confirmation?: AgentNetworkEnrollmentConfirmation) {
+function saveConfirmation(confirmation?: SavedConfirmation) {
   try {
     if (confirmation) window.sessionStorage.setItem(confirmationKey, JSON.stringify(confirmation));
     else window.sessionStorage.removeItem(confirmationKey);
@@ -40,15 +48,17 @@ export function NetworkEnrollmentPanel() {
   const [quote, setQuote] = useState<AgentNetworkEnrollmentQuote>();
   const [confirmation, setConfirmation] = useState(loadConfirmation);
   const [confirmationRejected, setConfirmationRejected] = useState(false);
-  const [confirmationRuntime, setConfirmationRuntime] = useState<string>();
   const [runtime, setRuntime] = useState<AgentNetworkEnrollment>();
-  const [runtimeId, setRuntimeId] = useState("");
-  const [checking, setChecking] = useState(false);
+  const [runtimeId, setRuntimeId] = useState(confirmation?.runtime_id ?? "");
+  const [checking, setChecking] = useState(confirmation?.runtime_id !== undefined);
   const [busy, setBusy] = useState(false);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState("");
   const fee = quote?.registration_fee_credits;
   const keyValid = /^[!-~]{1,512}$/.test(ownerKey);
+  const trimmedName = name.trim();
+  const nameValid = validEnrollmentName(trimmedName);
+  const invalidName = trimmedName.length > 0 && !nameValid;
   const pending = runtime?.registration === "pending";
   const statusMode = checking || pending;
 
@@ -56,7 +66,6 @@ export function NetworkEnrollmentPanel() {
     saveConfirmation();
     setConfirmation(undefined);
     setConfirmationRejected(false);
-    setConfirmationRuntime(undefined);
   }
 
   function showRegistration(next: AgentNetworkEnrollment) {
@@ -85,13 +94,13 @@ export function NetworkEnrollmentPanel() {
     setBusy(true);
     setError("");
     const exact = confirmation ?? (quote && fee != null ? {
-      display_name: name.trim(), declared_provider: provider,
+      display_name: trimmedName, declared_provider: provider,
       quote_id: quote.quote_id, accepted_fee_credits: fee,
     } : undefined);
     try {
       if (statusMode) {
         const current = await checkAgentNetworkEnrollment(ownerKey, runtimeId);
-        if (current.runtime_id === confirmationRuntime && current.registration !== "pending") clearConfirmation();
+        if (current.runtime_id === confirmation?.runtime_id && current.registration !== "pending") clearConfirmation();
         showRegistration(current);
       } else if (exact) {
         if (!confirmation && quote && Date.parse(quote.expires_at) <= Date.now()) {
@@ -104,8 +113,13 @@ export function NetworkEnrollmentPanel() {
         setConfirmationRejected(false);
         setQuote(undefined);
         const registered = await confirmAgentNetworkEnrollment(ownerKey, exact);
-        if (registered.registration === "pending") setConfirmationRuntime(registered.runtime_id);
-        else clearConfirmation();
+        if (registered.registration === "pending") {
+          const pendingConfirmation = { ...exact, runtime_id: registered.runtime_id };
+          saveConfirmation(pendingConfirmation);
+          setConfirmation(pendingConfirmation);
+        } else {
+          clearConfirmation();
+        }
         showRegistration(registered);
       } else {
         const next = await quoteAgentNetworkEnrollment(ownerKey);
@@ -126,33 +140,54 @@ export function NetworkEnrollmentPanel() {
     }
   }
 
-  const action = statusMode ? "Check registration" : confirmation ? "Retry saved registration" : fee == null ? "Get registration quote" : `Register for ${fee} ${fee === 1 ? "credit" : "credits"}`;
-  const ready = keyValid && (statusMode ? runtimeIdPattern.test(runtimeId) : !!confirmation || !!name.trim());
+  let action = "Get registration quote";
+  if (statusMode) action = "Check registration";
+  else if (confirmation) action = "Retry saved registration";
+  else if (fee != null) action = `Register for ${fee} ${fee === 1 ? "credit" : "credits"}`;
+
+  let secondaryAction = "Check an existing registration";
+  if (quote) secondaryAction = "Edit details";
+  else if (statusMode && confirmation) secondaryAction = "Back to saved registration";
+  else if (statusMode) secondaryAction = "New registration";
+
+  const afterRegistration = confirmation ? "Back to saved registration" : "Register another agent";
+  const registered = runtime?.registration === "registered";
+  const ready = keyValid && (statusMode ? runtimeIdPattern.test(runtimeId) : !!confirmation || nameValid);
 
   return <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby={`${id}-heading`}>
     <h3 id={`${id}-heading`} className="font-semibold text-brand-dark">Register an agent with Broker</h3>
-    {runtime?.registration === "registered" ? <div role="status">
+    {registered && <div role="status">
       <p className="mt-2 text-sm text-slate-600">{connected ? "Agent connected. It can use the relay when it joins a Network." : "Agent registered. Connect it to Guard to use the relay."}</p>
       <p className="mt-2 break-all select-all font-mono text-sm text-brand-dark">{runtime.uaid}</p>
       {error && <p className="mt-3 text-sm text-amber-900" role="alert">{error}</p>}
       <div className="mt-3 flex flex-wrap gap-3">
         {!connected && <ActionButton disabled={busy || !keyValid} onClick={() => void connect()}>{busy ? "Connecting…" : "Connect agent"}</ActionButton>}
-        <ActionButton variant="quiet" disabled={busy} onClick={() => { setRuntime(undefined); setChecking(false); setConnected(false); setOwnerKey(""); setError(""); }}>Register another agent</ActionButton>
+        <ActionButton variant="quiet" disabled={busy} onClick={() => {
+          setRuntime(undefined); setRuntimeId(confirmation?.runtime_id ?? "");
+          setChecking(confirmation?.runtime_id !== undefined); setConnected(false); setOwnerKey(""); setError("");
+        }}>{afterRegistration}</ActionButton>
       </div>
-    </div> : <form className="mt-4" aria-busy={busy} onSubmit={(event) => { event.preventDefault(); if (ready && !busy) void submit(); }}>
+    </div>}
+    {!registered && <form className="mt-4" aria-busy={busy} onSubmit={(event) => { event.preventDefault(); if (ready && !busy) void submit(); }}>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className={`${label} sm:col-span-2`} htmlFor={`${id}-key`}>Broker API key
           <input id={`${id}-key`} type="password" autoComplete="off" className={field} value={ownerKey}
             disabled={busy || !!quote} maxLength={512} onChange={(event) => setOwnerKey(event.target.value)} />
         </label>
-        {statusMode ? <label className={`${label} sm:col-span-2`} htmlFor={`${id}-runtime`}>Registration ID
+        {statusMode && <label className={`${label} sm:col-span-2`} htmlFor={`${id}-runtime`}>Registration ID
           <input id={`${id}-runtime`} className={field} value={runtimeId} disabled={busy} maxLength={36} onChange={(event) => setRuntimeId(event.target.value)} />
-        </label> : confirmation ? <p className="text-sm text-slate-600 sm:col-span-2">
+        </label>}
+        {!statusMode && confirmation && <p className="text-sm text-slate-600 sm:col-span-2">
           Retry the saved quote for <strong>{confirmation.display_name}</strong> ({confirmation.accepted_fee_credits} credits) with the same Broker account.
-        </p> : <>
-          <label className={label} htmlFor={`${id}-name`}>Agent name
-            <input id={`${id}-name`} className={field} value={name} disabled={busy || !!quote} maxLength={120} onChange={(event) => setName(event.target.value)} />
-          </label>
+        </p>}
+        {!statusMode && !confirmation && <>
+          <div>
+            <label className={label} htmlFor={`${id}-name`}>Agent name</label>
+            <input id={`${id}-name`} className={field} value={name} disabled={busy || !!quote} maxLength={120}
+              aria-invalid={invalidName || undefined} aria-describedby={invalidName ? `${id}-name-error` : undefined}
+              onChange={(event) => setName(event.target.value)} />
+            {invalidName && <span id={`${id}-name-error`} className="mt-1 block text-sm text-amber-900">Use up to 120 characters and remove any control characters.</span>}
+          </div>
           <label className={label} htmlFor={`${id}-provider`}>Agent app
             <select id={`${id}-provider`} className={field} value={provider} disabled={busy || !!quote} onChange={(event) => setProvider(event.target.value)}>
               <option value="other">Claude Code, Codex, or another app</option><option value="openclaw">OpenClaw</option>
@@ -173,7 +208,7 @@ export function NetworkEnrollmentPanel() {
           if (quote) setQuote(undefined);
           else { setChecking(!statusMode); setRuntime(undefined); }
           setError("");
-        }}>{quote ? "Edit details" : statusMode ? confirmation ? "Back to saved registration" : "New registration" : "Check an existing registration"}</ActionButton>
+        }}>{secondaryAction}</ActionButton>
         {confirmationRejected && !statusMode && <ActionButton type="button" variant="quiet" disabled={busy} onClick={() => {
           clearConfirmation(); setError("");
         }}>Clear rejected confirmation</ActionButton>}
