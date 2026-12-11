@@ -17,8 +17,11 @@ pub(super) fn word_tail(line: &[char], mut cursor: usize) -> Option<(String, boo
             // `$'…'` and `$"…"` translate their text, so the word is not known
             // here; leaving it undeclared keeps the body visible.
             '$' if matches!(line.get(cursor + 1), Some('\'' | '"')) => return None,
-            // A line continuation inside the word is left to bash.
-            '\\' if line.get(cursor + 1) == Some(&'\n') => return None,
+            // A line continuation joins the next line into the word, which a
+            // scan of this line cannot read. The word stops before it, as it
+            // did before the tail was read, so the trailing backslash still
+            // leaves the command's quoting malformed and reviewed.
+            '\\' if matches!(line.get(cursor + 1), None | Some('\n')) => break,
             '\'' => {
                 let close = cursor + 1 + line[cursor + 1..].iter().position(|ch| *ch == '\'')?;
                 text.extend(&line[cursor + 1..close]);

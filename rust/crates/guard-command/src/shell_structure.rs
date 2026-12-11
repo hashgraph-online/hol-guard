@@ -47,9 +47,14 @@ pub fn extract_heredocs(command: &str) -> Vec<ShellHeredoc> {
     let mut word_start = true;
     while scan_cursor < n {
         let mut line_end = find_newline(&chars, scan_cursor).unwrap_or(n);
-        let pending =
-            heredoc_declarations(&chars[scan_cursor..line_end], &mut state, &mut word_start);
-        if pending.is_empty() {
+        let mut unread = false;
+        let pending = heredoc_declarations(
+            &chars[scan_cursor..line_end],
+            &mut state,
+            &mut word_start,
+            &mut unread,
+        );
+        if pending.is_empty() && !unread {
             if line_end == n {
                 break;
             }
@@ -78,6 +83,13 @@ pub fn extract_heredocs(command: &str) -> Vec<ShellHeredoc> {
                 strip_tabs,
             });
             body_cursor = closing_end;
+        }
+        // A heredoc whose delimiter this scan cannot read has a body that
+        // ends where nothing here can tell, so no later line is known to be
+        // a command or a body. Stopping leaves every later body visible to
+        // the command readers rather than masking a line bash runs.
+        if unread {
+            break;
         }
         scan_cursor = body_cursor;
         // The line after a closing delimiter starts a fresh command.
@@ -132,6 +144,7 @@ fn heredoc_declarations(
     line: &[char],
     state: &mut ShellScanState,
     carried_word_start: &mut bool,
+    unread: &mut bool,
 ) -> Vec<HeredocDecl> {
     let mut matches = Vec::new();
     let mut index = 0usize;
@@ -194,6 +207,11 @@ fn heredoc_declarations(
                 word_start = false;
                 matches.push(declaration);
                 continue;
+            }
+            // `<<<` is a here-string and opens no body.
+            if line.get(operator_end) != Some(&'<') {
+                *unread = true;
+                return matches;
             }
         }
         word_start = next_word_start;

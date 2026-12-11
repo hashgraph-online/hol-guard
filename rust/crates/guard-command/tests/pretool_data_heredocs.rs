@@ -78,7 +78,10 @@ fn chained_cat_heredocs_naming_environment_variables_are_not_sensitive_access() 
     ] {
         for harness in ["claude-code", "omp"] {
             let (_, reason_code) = reason(&root, harness, &command);
-            assert_ne!(reason_code, "native_sensitive_access_review", "{harness}: {command}");
+            assert_ne!(
+                reason_code, "native_sensitive_access_review",
+                "{harness}: {command}"
+            );
         }
     }
 }
