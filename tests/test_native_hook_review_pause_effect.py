@@ -95,6 +95,8 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
         review_evidence=_review_evidence(receipt_only=case == "disappeared"),
     )
     assert verdict["decision"] == ("allow" if case == "reuse" else "deny")
+    if case == "saved_deny":
+        assert verdict["status"] == "saved"
     assert lookups[0]["peek"] is True and lookups[0]["spend"] is False
     assert ("pause_plan" in lookups[0]) is (case != "expired_pending")
     if case in {"reuse", "disappeared"}:
@@ -191,6 +193,8 @@ def test_terminal_reuse_owns_the_spend_and_receipt_without_retry(
 
     assert response["decision"] == ("allow" if allowed else "deny")
     assert len(calls) == 2
+    if outcome == "blocked":
+        assert response["approval_reuse_status"] == "blocked"
     if outcome == "lost":
         assert response["reason_code"] == "native_review_reuse_completion_unavailable"
     if outcome == "pending":
