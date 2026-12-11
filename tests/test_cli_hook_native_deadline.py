@@ -103,8 +103,9 @@ def test_cli_projects_lookup_fields_without_forwarding_the_full_environment(monk
     expected = collect_hook_execution_environment()
     identity_names = {"environment_digest", "environment_names"}
 
-    def answer(_feature, _command, request, **_kwargs):
+    def answer(_feature, _command, request, **kwargs):
         assert isinstance(request, RequestWithFeatures)
+        assert kwargs["output_limit"] > 512 * 1024
         legacy = request.build(())
         assert legacy == {"hook_event_name": "PreToolUse"}
         current = request.build(("native-hook-cli-environment-v1",))

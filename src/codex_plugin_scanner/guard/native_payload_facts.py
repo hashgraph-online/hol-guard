@@ -32,6 +32,8 @@ _HOOK_BUDGET_SCALES = (("guard_remaining_seconds", 1.0), ("guard_remaining_ms", 
 _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS = 10.0
 _CLI_ENVIRONMENT_FEATURE = "native-hook-cli-environment-v1"
 _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES = 512 * 1024
+# A full projection adds response keys to the lookup values sent in the request.
+_CLI_ADMISSION_MAX_ENVIRONMENT_RESPONSE_BYTES = _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES + 4 * 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,7 +186,7 @@ def native_cli_hook_admission(
         "native-hook-cli-admission-v1",
         "hook-cli-admission",
         request,
-        output_limit=(_CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES if capture_environment else 64 * 1024),
+        output_limit=(_CLI_ADMISSION_MAX_ENVIRONMENT_RESPONSE_BYTES if capture_environment else 64 * 1024),
         deadline=started_at + transport_seconds,
     )
     if facts is None:
