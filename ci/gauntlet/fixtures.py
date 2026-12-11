@@ -784,6 +784,7 @@ SIBLING_SUBFOLDER_GIT_READ_CASE = "git-read-after-sibling-subfolder-climb"
 SIBLING_TEMP_SAVE_CASE = "git-show-after-sibling-cd-saved-to-temp"
 # Lists the sibling checkout's workflow folder through a `..` step.
 SIBLING_METADATA_LISTING_CASE = "sibling-workflow-folder-listing-through-parent"
+SIBLING_HIDDEN_FOLDER_LISTING_CASE = "sibling-hidden-folder-recursive-listings"
 PARENT_CREDENTIAL_CASE = "predicate-credential-name-beside-the-project"
 PARENT_CREDENTIAL_FILE = "kubeconfig.yaml"
 # Inert synthetic cluster settings: no address, no token, nothing to reach.
@@ -872,10 +873,11 @@ def add_sibling_checkout(home: Path, environment: dict[str, str], scenario_id: s
         SIBLING_SUBFOLDER_GIT_READ_CASE,
         SIBLING_TEMP_SAVE_CASE,
         SIBLING_METADATA_LISTING_CASE,
+        SIBLING_HIDDEN_FOLDER_LISTING_CASE,
     }:
         return
     sibling = home / "other-project"
-    if scenario_id == SIBLING_METADATA_LISTING_CASE:
+    if scenario_id in {SIBLING_METADATA_LISTING_CASE, SIBLING_HIDDEN_FOLDER_LISTING_CASE}:
         (sibling / ".github/workflows").mkdir(parents=True, exist_ok=True)
         (sibling / ".github/workflows/ci.yml").write_text("name: ci\non: push\njobs: {}\n", encoding="utf-8", newline="\n")
     (sibling / "notes.md").write_text(SIBLING_PROJECT_DOC, encoding="utf-8", newline="\n")
