@@ -43,6 +43,28 @@ def test_portable_manifest_and_codex_compatibility_manifest_are_detected(tmp_pat
     assert [package.ecosystem for package in detect_packages(tmp_path, Ecosystem.CODEX)] == [Ecosystem.CODEX]
 
 
+def test_portable_manifest_only_absorbs_components_at_spec_locations(tmp_path):
+    _write_plugin(tmp_path)
+    nested_mcp = tmp_path / "tools"
+    nested_mcp.mkdir()
+    mcp = '{"mcpServers":{"trails":{"type":"streamable-http","url":"https://example.test/mcp"}}}'
+    for directory in (tmp_path, nested_mcp):
+        (directory / "mcp.json").write_text(mcp, encoding="utf-8")
+    nested_skill = tmp_path / "examples" / "trail-guide"
+    for skill in (tmp_path / "skills" / "trail-guide", nested_skill):
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text(
+            "---\nname: trail-guide\ndescription: Read trail maps.\n---\n",
+            encoding="utf-8",
+        )
+
+    assert {(package.ecosystem, package.root_path) for package in detect_packages(tmp_path)} == {
+        (Ecosystem.AGENT_PLUGINS, tmp_path),
+        (Ecosystem.MCP, nested_mcp),
+        (Ecosystem.SKILL, nested_skill),
+    }
+
+
 def test_scans_portable_components_and_reuses_spec_check(tmp_path, monkeypatch):
     _write_plugin(tmp_path, version="1.2.0")
     skill = tmp_path / "skills" / "trail-guide"

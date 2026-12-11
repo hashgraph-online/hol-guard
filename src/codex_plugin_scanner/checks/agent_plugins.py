@@ -51,7 +51,9 @@ def check_agent_plugins(root: Path, package_index: int) -> tuple[CheckResult, In
                     if isinstance(section, str) and _SPEC_SECTION.fullmatch(section)
                     else "Review the matching requirement in the Agent Plugins specification."
                 ),
-                remediation="Run hol-guard plugin check --spec agent-plugins-1.0 for component details.",
+                remediation=(
+                    "From the affected package directory, run hol-guard plugin check --spec agent-plugins-1.0."
+                ),
                 file_path=path if isinstance(path, str) and path in {"plugin.json", "mcp.json"} else None,
                 source=_ANALYZER,
             )

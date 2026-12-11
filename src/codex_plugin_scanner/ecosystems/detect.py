@@ -8,6 +8,19 @@ from .registry import get_default_adapters
 from .types import Ecosystem, PackageCandidate
 
 
+def _covered_by_portable_package(candidate: PackageCandidate, portable_roots: set[Path]) -> bool:
+    if candidate.ecosystem is Ecosystem.MCP:
+        return (
+            candidate.manifest_path is not None
+            and candidate.manifest_path.name == "mcp.json"
+            and candidate.root_path.resolve() in portable_roots
+        )
+    if candidate.ecosystem is Ecosystem.SKILL:
+        parent = candidate.root_path.resolve().parent
+        return parent.name == "skills" and parent.parent in portable_roots
+    return False
+
+
 def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandidate]:
     unique: dict[tuple[str, str], PackageCandidate] = {}
     priority = {
@@ -37,15 +50,21 @@ def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandid
     host_roots = tuple(
         candidate.root_path.resolve()
         for candidate in values
-        if candidate.ecosystem not in {Ecosystem.MCP, Ecosystem.SKILL}
+        if candidate.ecosystem not in {Ecosystem.AGENT_PLUGINS, Ecosystem.MCP, Ecosystem.SKILL}
     )
+    portable_roots = {
+        candidate.root_path.resolve() for candidate in values if candidate.ecosystem is Ecosystem.AGENT_PLUGINS
+    }
     values = [
         candidate
         for candidate in values
         if candidate.ecosystem not in {Ecosystem.MCP, Ecosystem.SKILL}
-        or not any(
-            candidate.root_path.resolve() == host_root or host_root in candidate.root_path.resolve().parents
-            for host_root in host_roots
+        or (
+            not _covered_by_portable_package(candidate, portable_roots)
+            and not any(
+                candidate.root_path.resolve() == host_root or host_root in candidate.root_path.resolve().parents
+                for host_root in host_roots
+            )
         )
     ]
     return sorted(
