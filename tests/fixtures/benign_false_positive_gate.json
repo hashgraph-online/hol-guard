@@ -17364,6 +17364,40 @@
       "expect": "allow"
     },
     {
+      "id": "for-loop-brace-list-reads-each-source",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for f in src/{one,report-window}.ts; do echo \"--- $f\"; wc -l \"$f\"; rg -n '^(export |const )' \"$f\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "runner-vitest-log-into-created-cache-dir",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p node_modules/.cache/run && ./node_modules/.bin/vitest run --maxWorkers=1 src/a.test.ts > node_modules/.cache/run/vitest-1.log 2>&1; echo \"exit=$?\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "gauntlet-node-jest-entry-ci",
       "fix_area": "shell",
       "harnesses": [
