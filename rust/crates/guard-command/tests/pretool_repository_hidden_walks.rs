@@ -180,3 +180,45 @@ fn a_guarded_or_linked_hidden_root_keeps_its_review() {
         );
     }
 }
+
+/// A `.git` pointer below the root can name a visible folder beside it as its
+/// administrative folder. The walk skips the hidden pointer, so it has to be
+/// read before the folder's `HEAD`, `config` and `refs` are listed as plain
+/// names. A pointer that names a folder outside the listed tree changes
+/// nothing.
+#[test]
+fn a_nested_git_pointer_into_the_listed_tree_keeps_its_review() {
+    let (_fixture, home, project) = checkout();
+    write(project.join(".github/vendored/.git"), "gitdir: ../../src\n");
+    write(project.join(".github/vendored/index.js"), "0;\n");
+    // A submodule-style pointer into a hidden folder the listing skips.
+    write(
+        project.join(".github/module/.git"),
+        "gitdir: ../.modules/module\n",
+    );
+    write(
+        project.join(".github/.modules/module/HEAD"),
+        "ref: refs/heads/main\n",
+    );
+    for command in ["ls -R .github", "ls -R ../storefront/.github"] {
+        for (harness, action) in shell(&home, &project, command) {
+            assert_eq!(action, "allow", "{harness}: {command}");
+        }
+    }
+    write(project.join(".next/project/.git"), "gitdir: ../admin\n");
+    write(project.join(".next/admin/HEAD"), "ref: refs/heads/main\n");
+    write(project.join(".next/admin/config"), "[core]\n");
+    std::fs::create_dir_all(project.join(".next/admin/objects")).unwrap();
+    std::fs::create_dir_all(project.join(".next/admin/refs")).unwrap();
+    for command in [
+        "ls -R .next",
+        "ls -R ../storefront/.next",
+        "tree .next",
+        "find .next -type f",
+    ] {
+        for (harness, action) in shell(&home, &project, command) {
+            assert_ne!(action, "allow", "{harness}: {command}");
+        }
+    }
+    assert_ne!(listing_tool(&home, &project, ".next"), "allow");
+}
