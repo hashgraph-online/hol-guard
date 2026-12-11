@@ -400,3 +400,27 @@ def test_a_resident_load_failure_fails_closed_like_the_command(tmp_path: Path, m
     with pytest.raises(ConfigFileTrustError, match="config_malformed"):
         load_native_guard_config(tmp_path, None, require_canonical_workspace=False, managed=None)
     assert spawned == []
+
+
+@pytest.mark.parametrize("budget", [0.2, 10.0])
+def test_a_silent_resident_leaves_time_for_the_config_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, budget: float
+) -> None:
+    from codex_plugin_scanner.guard import native_resident_client, native_resident_command
+
+    _sent, spawned = _resident_double(monkeypatch, None)
+    now = [100.0]
+    clock = SimpleNamespace(monotonic=lambda: now[0])
+    deadline = now[0] + budget
+    monkeypatch.setattr(native_guard_config, "time", clock)
+    monkeypatch.setattr(native_resident_command, "time", clock)
+
+    def silent(*, deadline_monotonic: float, **_kwargs: object) -> None:
+        now[0] = deadline_monotonic
+
+    monkeypatch.setattr(native_resident_client, "native_resident_client_request", silent)
+    config = native_guard_config._spawn("{}", Path("/runtime"), "a" * 64, deadline, tmp_path)
+
+    assert config == {"mode": "spawned"}
+    assert spawned == [native_guard_config.GUARD_CONFIG_LOAD_COMMAND]
+    assert now[0] == pytest.approx(100.0 + min(0.25, budget / 4))

@@ -24,6 +24,9 @@ from typing import Any
 # A borrowed stream waits this long for another caller to release one; past
 # it, spawning the command is the faster answer.
 _IDLE_WAIT_SECONDS = 0.05
+# The command must retain most of the deadline when a resident accepts a
+# request but stops responding.
+_RESIDENT_ATTEMPT_SECONDS = 0.25
 
 
 def resident_command_answer(
@@ -39,12 +42,15 @@ def resident_command_answer(
 ) -> dict[str, Any] | None:
     """Borrow a resident matching the caller's selected runtime, if idle."""
 
-    if not guard_home.is_absolute() or deadline_monotonic - time.monotonic() <= 0:
+    now = time.monotonic()
+    remaining = deadline_monotonic - now
+    if not guard_home.is_absolute() or remaining <= 0:
         return None
+    attempt_deadline = now + min(_RESIDENT_ATTEMPT_SECONDS, remaining / 4)
     from .native_resident_client import native_resident_client_request
     from .native_runtime import _isolated_environment, native_runtime_status
 
-    status = native_runtime_status(deadline_monotonic=deadline_monotonic)
+    status = native_runtime_status(deadline_monotonic=attempt_deadline)
     if (
         not status.available
         or not status.compatible
@@ -59,12 +65,14 @@ def resident_command_answer(
         payload = json.dumps({"operation": operation, "request": dict(request)}, separators=(",", ":"))
     except (TypeError, ValueError):
         return None
+    if time.monotonic() >= attempt_deadline:
+        return None
     response = native_resident_client_request(
         executable=executable,
         guard_home=Path(os.path.abspath(guard_home)),
         environment=_isolated_environment(),
         payload=payload.encode("utf-8"),
-        deadline_monotonic=deadline_monotonic,
+        deadline_monotonic=attempt_deadline,
         idle_only=True,
         idle_wait_seconds=_IDLE_WAIT_SECONDS,
     )
