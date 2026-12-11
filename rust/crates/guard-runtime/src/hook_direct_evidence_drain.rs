@@ -128,20 +128,21 @@ pub(crate) fn commit_page(
     if batch.store_fatal_ack.is_some() {
         store.require_guard_home(&request.guard_home)?;
     }
-    // A relay can still request its synchronous response-to-inbox barrier.
-    // It runs the current native owner's commit under the same exclusive gate.
-    let mut consumer = queue.consumer.exclusive_until(deadline)?;
-    if let Some(publication) = store.evidence_consumer_publication() {
-        if batch.shutdown {
-            return Err("direct_hook_evidence_native_consumer".to_owned());
-        }
-        return queue
-            .consumer
-            .flush_relay(store, &mut consumer, &publication, deadline);
+    let _consumer = queue.consumer.exclusive_until(deadline)?;
+    let native = store.evidence_consumer_publication().is_some();
+    if native && batch.shutdown {
+        return Err("direct_hook_evidence_native_consumer".to_owned());
     }
-    let acknowledged = acknowledge(store, batch);
+    let acknowledged = if native {
+        None
+    } else {
+        acknowledge(store, batch)
+    };
+    // A relay's response-to-inbox barrier settles already queued evidence
+    // even if a refresh has withdrawn the publication. It shares the gate
+    // with the scheduler and final flush.
     let result = commit_while(batch.shutdown, deadline, || {
-        if store.evidence_consumer_publication().is_some() {
+        if batch.shutdown && store.evidence_consumer_publication().is_some() {
             return Ok(None);
         }
         commit_queued(

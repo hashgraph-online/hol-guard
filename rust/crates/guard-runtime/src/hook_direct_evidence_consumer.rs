@@ -116,21 +116,6 @@ impl NativeEvidenceConsumer {
         outcome.into_wire_with_consumer(queue, acknowledged, Some(self.status(quiesced)))
     }
 
-    pub(super) fn flush_relay(
-        &self,
-        store: &PolicySnapshotStore,
-        state: &mut ConsumerState,
-        publication: &str,
-        deadline: Instant,
-    ) -> Result<Vec<u8>, String> {
-        if state.retired.as_deref() == Some(publication) {
-            return Err(STALE.to_owned());
-        }
-        let outcome = self.commit(store, publication, false, deadline)?;
-        note_counters(store.guard_home(), store.direct_evidence());
-        outcome.into_wire(store.direct_evidence(), None)
-    }
-
     fn status(&self, quiesced: bool) -> Value {
         let totals = self
             .totals

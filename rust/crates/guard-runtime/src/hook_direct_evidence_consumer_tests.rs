@@ -217,3 +217,41 @@ fn same_snapshot_replacement_cannot_use_the_old_ack_or_retire_the_new_owner() {
     assert!(queue.consumer.tick(&fixture.store));
     assert_eq!(queue.pending_len(), 0);
 }
+
+#[test]
+fn relay_settles_its_queued_receipt_after_the_publication_is_withdrawn() {
+    use crate::guard_store_tool_call_evidence_tests::{build_database, count, vectors};
+
+    let fixture = managed_fixture("native-evidence-relay-barrier");
+    let home = fixture.store.guard_home();
+    let (receipts, inventory) = vectors();
+    build_database(&home.join("guard.db"), &receipts, &inventory);
+    let before = count(home, "runtime_receipts");
+    let lease = bind(&fixture, FIRST);
+    write_ack(&fixture, FIRST);
+    let queue = fixture.store.direct_evidence();
+    let queued = crate::mcp_relay_receipt::tests::record("block", "inline-denied", "review");
+    assert!(queue.offer(queued));
+
+    fs::remove_file(ack_path(&fixture)).unwrap();
+    fs2::FileExt::unlock(&lease).unwrap();
+    assert!(!queue.consumer.tick(&fixture.store));
+    assert_eq!(queue.pending_len(), 1);
+    assert_eq!(count(home, "runtime_receipts"), before);
+
+    let relay_request = serde_json::from_value(json!({
+        "guard_home": home,
+        "batch": {"budget_ms": 250, "shutdown": false},
+    }))
+    .unwrap();
+    let bytes = commit_page(&relay_request, &fixture.store).unwrap();
+    let response: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(response["record_count"], 1);
+    assert_eq!(queue.pending_len(), 0);
+    assert_eq!(count(home, "runtime_receipts"), before + 1);
+
+    let flush = request(&fixture, GENERATION, FIRST, true).unwrap();
+    assert_eq!(flush["consumer"]["quiesced"], true);
+    assert_eq!(flush["record_count"], 0);
+    assert_eq!(count(home, "runtime_receipts"), before + 1);
+}

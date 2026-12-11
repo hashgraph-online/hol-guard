@@ -398,9 +398,13 @@ class NativePolicySnapshotDirectLaneAck:
     def _workspace_readiness_publication(self, target: tuple[object, object]) -> str | None:
         with _ACK_LOCK:
             lease = self._workspace_readiness_lease
+            written = self._direct_lane_written_target
             if (
                 lease is not None
-                and target == self._direct_lane_ack_target == self._direct_lane_written_target
+                and written is not None
+                and written == self._direct_lane_ack_target
+                and written[:2] == target
+                and (len(written) == 2 or written[2] == lease.publication)
                 and self._direct_lane_lease_expires_at_ms > _now_ms()
             ):
                 return lease.publication

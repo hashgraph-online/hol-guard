@@ -56,6 +56,28 @@ def test_evidence_consumer_cannot_renew_or_withdraw_same_generation_replacement(
     assert not second._direct_lane_ack_path().exists()
 
 
+def test_consumer_publication_yields_the_existing_workspace_readiness_proof(tmp_path: Path, clock: list[int]) -> None:
+    publisher = _Publisher(tmp_path, 3)
+    digest = "3" * 64
+    lease = publisher._new_workspace_readiness_lease()
+    assert lease is not None
+    try:
+        lease.confirm(lease.publication)
+        publisher.enable_direct_evidence_drain(True)
+        assert publisher._publish_direct_lane_ack(
+            {"generation": 3, "policy_digest": digest},
+            evidence_drain=True,
+            readiness_lease=lease,
+            consumer=(17, lease.publication),
+        )
+        assert publisher._workspace_readiness_publication((3, digest)) == lease.publication
+        assert publisher._workspace_readiness_publication((4, digest)) is None
+        publisher.enable_direct_evidence_drain(False)
+        assert publisher._workspace_readiness_publication((3, digest)) is None
+    finally:
+        lease.close()
+
+
 @pytest.mark.parametrize("readiness,consumer", [(False, False), (True, False), (True, True)])
 def test_evidence_consumer_requires_selected_compiler_capability_and_publication_receipt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, readiness: bool, consumer: bool
