@@ -170,6 +170,7 @@ class HookWorkerNativeMixin:
         claimed_saved_allow_hash: str | None = None,
         claimed_approval_request_id: str | None = None,
         policy_snapshot: Mapping[str, object] | None = None,
+        workspace_policy_observed: bool = False,
     ) -> dict[str, object]:
         return review_native_edge(
             self,
@@ -185,6 +186,7 @@ class HookWorkerNativeMixin:
             claimed_saved_allow_hash=claimed_saved_allow_hash,
             claimed_approval_request_id=claimed_approval_request_id,
             policy_snapshot=policy_snapshot,
+            workspace_policy_observed=workspace_policy_observed,
         )
 
     # Rust owns transition request identity validation before this edge runs.
