@@ -17,25 +17,51 @@ use super::*;
 
 impl PolicySnapshotStore {
     /// Record what a rebind replaces. Called with the binding lock held.
+    ///
+    /// Several publishers can push before the next direct read. The record
+    /// keeps the binding the live ACK attests, so a third push cannot evict
+    /// the owner's binding in favor of another one-shot publisher's.
     pub(super) fn keep_replaced_consumer(
         &self,
         current: Option<&Arc<DirectLaneBinding>>,
         next: Option<&Arc<DirectLaneBinding>>,
     ) {
-        let kept = match (current, next) {
-            (Some(current), Some(next))
-                if current.generation == next.generation
-                    && current.policy_digest == next.policy_digest
-                    && current.evidence_consumer.is_some()
-                    && current.evidence_consumer != next.evidence_consumer =>
-            {
-                Some(Arc::clone(current))
+        let mut slot = match self.direct_lane_replaced.lock() {
+            Ok(slot) => slot,
+            Err(poisoned) => {
+                *poisoned.into_inner() = None;
+                return;
             }
-            _ => None,
         };
-        match self.direct_lane_replaced.lock() {
-            Ok(mut slot) => *slot = kept,
-            Err(poisoned) => *poisoned.into_inner() = None,
+        let (Some(current), Some(next)) = (current, next) else {
+            *slot = None;
+            return;
+        };
+        if current.generation != next.generation
+            || current.policy_digest != next.policy_digest
+            || current.evidence_consumer.is_none()
+            || current.evidence_consumer == next.evidence_consumer
+        {
+            *slot = None;
+            return;
+        }
+        let ack = self.read_direct_lane_ack().ok();
+        let attests = |binding: &DirectLaneBinding| {
+            ack.as_ref().is_some_and(|ack| {
+                live_publisher_ack(ack)
+                    && ack.generation == binding.generation
+                    && ack.policy_digest == binding.policy_digest
+                    && ack.evidence_consumer == binding.evidence_consumer
+            })
+        };
+        let previous_attested = slot.as_ref().is_some_and(|previous| {
+            previous.generation == current.generation
+                && previous.policy_digest == current.policy_digest
+                && previous.evidence_consumer != next.evidence_consumer
+                && attests(previous)
+        });
+        if attests(current) || !previous_attested {
+            *slot = Some(Arc::clone(current));
         }
     }
 

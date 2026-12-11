@@ -6,6 +6,7 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 
 const DAEMON: &str = "11111111111111111111111111111111";
 const ONE_SHOT: &str = "22222222222222222222222222222222";
+const SECOND_SHOT: &str = "33333333333333333333333333333333";
 
 fn managed_fixture(label: &str) -> Fixture {
     let mut fixture = fixture(label);
@@ -136,4 +137,18 @@ fn a_released_consumer_is_never_restored() {
         Err(DirectLaneDefer::AckMismatch)
     );
     assert_eq!(structured_view(&fixture), None);
+}
+
+#[test]
+fn repeated_one_shot_pushes_keep_the_attested_binding() {
+    let fixture = managed_fixture("attested-repeated");
+    let _daemon = bind(&fixture, DAEMON);
+    write_ack(&fixture, DAEMON);
+    let _one_shot = bind(&fixture, ONE_SHOT);
+    let _second_shot = bind(&fixture, SECOND_SHOT);
+    assert_eq!(admitted_consumer(&fixture), Ok(Some(DAEMON.into())));
+    assert_eq!(
+        structured_view(&fixture),
+        Some(Some(json!({"publication": DAEMON})))
+    );
 }
