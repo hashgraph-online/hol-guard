@@ -42,7 +42,7 @@ pub(super) fn record_context(
     package: AgentNetworkContextPackageV1,
     verified_source: Option<VerifiedContextSource>,
 ) -> (u16, Value, bool) {
-    record_local_context(state, package, verified_source, None)
+    record_local_context(state, package, verified_source, None, None)
 }
 
 fn record_local_context(
@@ -50,6 +50,7 @@ fn record_local_context(
     package: AgentNetworkContextPackageV1,
     verified_source: Option<VerifiedContextSource>,
     content_key: Option<ContextContentKey>,
+    relay_receipt: Option<ContextRelayReceipt>,
 ) -> (u16, Value, bool) {
     let now = chrono::Utc::now();
     if !context_is_current(&package, now) {
@@ -101,6 +102,7 @@ fn record_local_context(
         content_key,
         cigar_scope_id: None,
         cigar_source_installed: false,
+        relay_receipt,
     });
     (
         202,
@@ -222,24 +224,26 @@ pub(super) fn quarantine_context(home: &Path, body: &Value) -> (u16, Value) {
         ciphertext_digest: hex::encode(Sha256::digest(&ciphertext)),
         relay_envelope_digest: None,
     };
-    stage_context(home, source, &ciphertext, None)
+    stage_context(home, source, &ciphertext, None, None)
 }
 
 #[cfg(feature = "agent_network_mls")]
 pub(super) fn apply_relay_context(
     home: &Path,
     envelope: &AgentNetworkCiphertextEnvelopeV1,
+    runtime_id: &str,
 ) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
-    apply_relay_context_enabled(home, envelope)
+    apply_relay_context_enabled(home, envelope, Some(runtime_id))
 }
 
 #[cfg(feature = "agent_network_mls")]
 pub(super) fn apply_relay_context_enabled(
     home: &Path,
     envelope: &AgentNetworkCiphertextEnvelopeV1,
+    runtime_id: Option<&str>,
 ) -> (u16, Value) {
     if envelope.conversation_id.as_deref()
         != Some(guard_command::agent_network_transport::CONTEXT_CONVERSATION_ID)
@@ -267,7 +271,13 @@ pub(super) fn apply_relay_context_enabled(
         ciphertext_digest: hex::encode(Sha256::digest(&ciphertext)),
         relay_envelope_digest: Some(hex::encode(Sha256::digest(encoded))),
     };
-    let (status, mut receipt) = stage_context(home, source, &ciphertext, Some(envelope));
+    let relay_receipt = runtime_id.map(|runtime_id| ContextRelayReceipt {
+        runtime_id: runtime_id.to_owned(),
+        message_id: envelope.message_id.clone(),
+        displayed: false,
+    });
+    let (status, mut receipt) =
+        stage_context(home, source, &ciphertext, Some(envelope), relay_receipt);
     if status == 202 {
         receipt["message_id"] = json!(envelope.message_id);
     }
@@ -280,6 +290,7 @@ fn stage_context(
     source: VerifiedContextSource,
     ciphertext: &[u8],
     envelope: Option<&AgentNetworkCiphertextEnvelopeV1>,
+    relay_receipt: Option<ContextRelayReceipt>,
 ) -> (u16, Value) {
     let invalid = || (400, json!({"error":"validation_failed"}));
     let _state_lock = NETWORK_STATE_LOCK
@@ -379,8 +390,13 @@ fn stage_context(
         }
     }
     let network_id = source.network_id.clone();
-    let (status, response, changed) =
-        record_local_context(&mut state, delivery.package, Some(source), content_key);
+    let (status, response, changed) = record_local_context(
+        &mut state,
+        delivery.package,
+        Some(source),
+        content_key,
+        relay_receipt,
+    );
     if !changed {
         return (status, response);
     }

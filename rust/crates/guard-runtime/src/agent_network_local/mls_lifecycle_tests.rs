@@ -339,20 +339,21 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     let message_id = &envelope.message_id;
     let mut altered = envelope.clone();
     altered.message_id = "00e8fbc1-2f5c-4437-b27d-e7b03309cc3d".into();
-    let (status, blocked) = apply_relay_context_enabled(recipient_home.path(), &altered);
+    let (status, blocked) = apply_relay_context_enabled(recipient_home.path(), &altered, None);
     assert_eq!(status, 403);
     assert_eq!(
         blocked["error"],
         "network_context_envelope_signature_invalid"
     );
 
-    let (status, relayed_receipt) = apply_relay_context_enabled(recipient_home.path(), &envelope);
+    let (status, relayed_receipt) =
+        apply_relay_context_enabled(recipient_home.path(), &envelope, None);
     assert_eq!(status, 202, "{relayed_receipt}");
     assert_eq!(relayed_receipt["message_id"], message_id.as_str());
     assert_eq!(relayed_receipt["package_id"], "relayed-context");
     assert_eq!(relayed_receipt["deduplicated"], false);
     assert_eq!(
-        apply_relay_context_enabled(recipient_home.path(), &altered).0,
+        apply_relay_context_enabled(recipient_home.path(), &altered, None).0,
         403
     );
 
@@ -373,7 +374,9 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     assert!(!prepared.to_string().contains("Private source example"));
     let sealed: AgentNetworkCiphertextEnvelopeV1 =
         serde_json::from_value(prepared["envelope"].clone()).unwrap();
-    let (status, receipt) = apply_relay_context_enabled(recipient_home.path(), &sealed);
+    let receiving_runtime = "368d96d2-ae26-44f9-a97d-18948313609d";
+    let (status, receipt) =
+        apply_relay_context_enabled(recipient_home.path(), &sealed, Some(receiving_runtime));
     assert_eq!(status, 202, "{receipt}");
     let received = load(recipient_home.path());
     let proposal = received
@@ -382,8 +385,13 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
         .find(|record| record.package.package_id == "sealed-context")
         .unwrap();
     assert!(proposal.content_key.is_some());
+    let relay_receipt = proposal.relay_receipt.as_ref().unwrap();
+    assert_eq!(relay_receipt.runtime_id, receiving_runtime);
+    assert_eq!(relay_receipt.message_id, sealed.message_id);
+    assert!(!relay_receipt.displayed);
     let metadata = super::super::context::proposal_metadata(proposal);
     assert!(metadata.get("content_key").is_none());
+    assert!(metadata.get("relay_receipt").is_none());
     assert!(metadata["package"].get("ciphertext").is_none());
     assert!(!metadata.to_string().contains("Private source example"));
     let (status, preview) = preview_verified_context(&received, "sealed-context");
@@ -589,12 +597,13 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     );
     request["sender_key_id"] = json!("other-member");
     assert_ne!(quarantine_context(recipient_home.path(), &request).0, 202);
-    let (status, relayed_retry) = apply_relay_context_enabled(recipient_home.path(), &envelope);
+    let (status, relayed_retry) =
+        apply_relay_context_enabled(recipient_home.path(), &envelope, None);
     assert_eq!(status, 202);
     assert_eq!(relayed_retry["package_id"], "relayed-context");
     assert_eq!(relayed_retry["deduplicated"], true);
     assert_ne!(
-        apply_relay_context_enabled(recipient_home.path(), &altered).0,
+        apply_relay_context_enabled(recipient_home.path(), &altered, None).0,
         202
     );
 }

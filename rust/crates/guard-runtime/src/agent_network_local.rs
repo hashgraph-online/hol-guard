@@ -111,6 +111,16 @@ struct ContextProposal {
     cigar_scope_id: Option<String>,
     #[serde(default)]
     cigar_source_installed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    relay_receipt: Option<ContextRelayReceipt>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ContextRelayReceipt {
+    runtime_id: String,
+    message_id: String,
+    displayed: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
