@@ -112,13 +112,14 @@ def test_reports_include_rule_remediation(rule_id, file_path, snippet, slug):
     assert f"`{file_path}:12`" in output
     assert explanation["safeExample"] in output
     assert f"[Rule guidance]({explanation['docsUrl']})" in output
-    assert "Rerun `plugin-scanner scan .` from the same scan root" in output
+    rerun_guidance = "Rerun the original plugin-scanner command from the directory where you ran it."
+    assert rerun_guidance in output
 
     run = json.loads(format_sarif(result))["runs"][0]
     rule = run["tool"]["driver"]["rules"][0]
     assert rule["helpUri"] == explanation["docsUrl"]
     assert explanation["safeExample"] in rule["help"]["text"]
-    assert "Rerun plugin-scanner scan . from the same scan root" in rule["help"]["text"]
+    assert rerun_guidance in rule["help"]["text"]
     assert run["results"][0]["locations"][0]["physicalLocation"] == {
         "artifactLocation": {"uri": file_path},
         "region": {"startLine": 12},

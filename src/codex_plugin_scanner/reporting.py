@@ -15,7 +15,7 @@ from .universal_result import build_universal_result
 from .verification import VerificationResult, build_verification_payload
 from .version import __version__
 
-_RERUN_COMMAND = "plugin-scanner scan ."
+_RERUN_GUIDANCE = "Rerun the original plugin-scanner command from the directory where you ran it."
 
 
 def _sorted_findings(findings: tuple[Finding, ...]) -> list[Finding]:
@@ -377,7 +377,7 @@ def format_markdown(result: ScanResult) -> str:
             lines.append(f"  - Rule: `{escape_markdown_text(str(explanation['stableId']))}`")
             lines.append(f"  - Confidence: `{escape_markdown_text(str(explanation['confidence']))}`")
             lines.append(f"  - [Rule guidance]({explanation['docsUrl']})")
-        lines += ["", f"Rerun `{_RERUN_COMMAND}` from the same scan root with the same scanner options."]
+        lines += ["", _RERUN_GUIDANCE]
 
     if result.trust_report and result.trust_report.domains:
         lines += ["", "## Trust Provenance", ""]
@@ -419,7 +419,7 @@ def format_sarif(result: ScanResult) -> str:
         help_lines = [finding.remediation or "Review and remediate this finding."]
         if example := get_rule_safe_example(finding.rule_id):
             help_lines.append(example)
-        help_lines.append(f"Rerun {_RERUN_COMMAND} from the same scan root with the same scanner options.")
+        help_lines.append(_RERUN_GUIDANCE)
         rules.append(
             {
                 "id": finding.rule_id,
