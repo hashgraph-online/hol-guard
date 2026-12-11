@@ -763,8 +763,9 @@ jobs:
       (github.event_name != 'pull_request' ||
        (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
-    # Includes checkout, setup, the shard, and runner cleanup.
-    timeout-minutes: 10
+    # Shard zero also runs the native contract checks. On a slow runner,
+    # setup and collection can take more than four minutes before replay.
+    timeout-minutes: ${{ matrix.shard-index == 0 && 15 || 10 }}
     strategy:
       fail-fast: false
       matrix:
