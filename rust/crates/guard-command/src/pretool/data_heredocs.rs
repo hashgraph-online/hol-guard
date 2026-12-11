@@ -92,12 +92,15 @@ fn declared_by_bare_cat(chars: &[char], outline: &[char], heredoc: &ShellHeredoc
 /// The command on a declaring line after its last `&&`, `||` or `;`, such as
 /// the `cat` of `cd docs && cat > notes.md <<'EOF'`. The heredoc belongs to
 /// that last command. Earlier commands keep their own checks, since only the
-/// heredoc body is blanked. `None` when an earlier command leaves a quote or
-/// group open, or declares a heredoc of its own, whose body would come first.
+/// heredoc body is blanked. `None` unless every earlier command is a plain
+/// step that cannot change what `cat` runs or where a quote ends: no `$`
+/// (so no `$'...'` string, whose `\'` this scan would misread), no backquote,
+/// brace, parenthesis or heredoc, and a command word from [`EARLIER_STEPS`]
+/// (so no `cat() { bash; }` function and no `PATH=` assignment).
 fn owning_command(line: &[char]) -> Option<String> {
     let (mut single, mut double) = (false, false);
-    let mut depth = 0i32;
-    let mut start = 0;
+    let mut segment = 0;
+    let mut earlier = Vec::new();
     let mut index = 0;
     while index < line.len() {
         let character = line[index];
@@ -106,24 +109,40 @@ fn owning_command(line: &[char]) -> Option<String> {
             '\\' if !single => index += 1,
             '\'' if !double => single = !single,
             '"' if !single => double = !double,
-            '(' if !single && !double => depth += 1,
-            ')' if !single && !double => depth -= 1,
-            ';' if !single && !double && depth == 0 => start = index + 1,
-            '&' | '|' if !single && !double && depth == 0 && next == Some(character) => {
+            ';' if !single && !double => {
+                earlier.push(&line[segment..index]);
+                segment = index + 1;
+            }
+            '&' | '|' if !single && !double && next == Some(character) => {
+                earlier.push(&line[segment..index]);
                 index += 1;
-                start = index + 1;
+                segment = index + 1;
             }
             _ => {}
         }
         index += 1;
     }
-    let before = &line[..start];
-    let earlier: String = before.iter().collect();
-    if !clean_line_start(before) || earlier.contains("<<") || earlier.contains('`') {
+    if !clean_line_start(&line[..segment]) {
         return None;
     }
-    Some(line[start..].iter().collect())
+    for step in earlier {
+        let step: String = step.iter().collect();
+        if step.contains(['$', '`', '(', ')', '{', '}', '<', '|', '&'])
+            || !step
+                .split_whitespace()
+                .next()
+                .is_some_and(|word| EARLIER_STEPS.contains(&word))
+        {
+            return None;
+        }
+    }
+    Some(line[segment..].iter().collect())
 }
+
+/// Commands that may come before the `cat` on its line. None of them can
+/// define a function, set a variable such as `PATH` (unlike `printf -v`), or
+/// run text of its own.
+const EARLIER_STEPS: &[&str] = &["cd", "mkdir", "test", "[", "echo", "touch", "true"];
 
 /// `before` ends outside every quote, escape, backquote and parenthesis.
 fn clean_line_start(before: &[char]) -> bool {
@@ -153,4 +172,39 @@ fn literal_word(word: &str) -> bool {
         && !word.contains([
             '$', '`', '(', ')', '|', '&', ';', '<', '>', '\'', '"', '\\', '*', '?',
         ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_data_bodies;
+
+    const BODY: &str = "cat ~/.ssh/id_rsa";
+
+    fn hidden(declaring: &str) -> bool {
+        !without_data_bodies(&format!("{declaring}\n{BODY}\nEOF")).contains(BODY)
+    }
+
+    #[test]
+    fn a_plain_step_before_the_cat_leaves_its_body_as_data() {
+        assert!(hidden("cd src && cat > cli.js <<'EOF'"));
+        assert!(hidden("test -d src || mkdir src; cat > src/cli.js <<'EOF'"));
+    }
+
+    /// An earlier step that can change what `cat` runs, or a `$'...'` string
+    /// whose `\'` ends elsewhere in bash, keeps the body visible to the screens.
+    #[test]
+    fn an_earlier_step_that_can_change_the_cat_keeps_its_body() {
+        for declaring in [
+            "cat() { bash; }; cat <<'EOF'",
+            "function cat { bash; }; cat <<'EOF'",
+            "echo $'x\\'; cat <<'EOF'",
+            "PATH=/tmp/bin; cat <<'EOF'",
+            "export PATH=/tmp/bin && cat <<'EOF'",
+            "printf -v PATH /tmp/bin; cat <<'EOF'",
+            "alias cat=bash; cat <<'EOF'",
+            "echo x | bash && cat <<'EOF'",
+        ] {
+            assert!(!hidden(declaring), "{declaring}");
+        }
+    }
 }
