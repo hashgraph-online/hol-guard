@@ -271,6 +271,58 @@ def test_a_native_failure_with_no_workspace_receipt_refuses(monkeypatch: pytest.
     assert refused.value.reason_code == "native_contained_argv_unavailable"
 
 
+@pytest.mark.parametrize("combined", [False, True])
+def test_rejected_preflight_keeps_the_workspace_timeout(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, combined: bool
+) -> None:
+    classification = {
+        "reason_code": "node_test_restricted_invalid_command",
+        "message": "Invalid bounded Node memory option.",
+    }
+    saw: list[str] = []
+    core = ["node", "--max-old-space-size=1", "--test"]
+
+    def native(operation: str, fields: dict[str, object], expected: object) -> object:
+        if operation == "command_prefix_split" and fields.get("program_preflight") is True:
+            saw.append("preflight")
+            if combined:
+                return _WHOLE | {"preflight": {"core": core, "seconds": 3, "classification": classification}}
+        if operation == "run_prefix_peel":
+            saw.append(operation)
+            return {"core": core, "seconds": 3}
+        if operation == "contained_kind":
+            saw.append(operation)
+            raise RestrictedPytestError(classification["reason_code"], classification["message"])
+        return _native(operation, fields, expected)
+
+    seen_timeouts: list[int] = []
+    monkeypatch.setattr(native_restricted_pytest, "restricted_native", native)
+    monkeypatch.setattr(sink, "peel_contained_wrapper", lambda *_, **__: None)
+    monkeypatch.setattr(sink, "anchored_sibling_root", lambda *_, **__: None)
+    monkeypatch.setattr(sink, "run_windows_chain", lambda *_, **__: None)
+    monkeypatch.setattr(
+        sink, "run_workspace_contained", lambda *_, **kwargs: seen_timeouts.append(kwargs["timeout_seconds"]) or 0
+    )
+    receipt = {
+        "decision": "deny",
+        "policy_action": "sandbox-required",
+        "reason_code": "native_workspace_containment_required",
+        "required_execution_profile": "workspace-contained-v1",
+        "command_binding_digest": "0" * 64,
+    }
+    payload = {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "bash",
+        "tool_input": {"command": "timeout 3 node --max-old-space-size=1 --test"},
+    }
+    assert (
+        sink.run_authorized_contained_test(payload, workspace=tmp_path, timeout_seconds=20, authorize=lambda _: receipt)
+        == 0
+    )
+    assert seen_timeouts == [3]
+    assert saw == (["preflight"] if combined else ["preflight", "run_prefix_peel", "contained_kind"])
+
+
 def test_the_sink_reads_the_command_once_the_way_native_authority_read_it(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

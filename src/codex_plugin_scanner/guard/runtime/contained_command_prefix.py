@@ -76,6 +76,12 @@ def _read_command_prefix(command: list[str], *, drop_data: bool = False) -> tupl
         {"command": command, "drop_data": drop_data},
         (dict,),
     )
+    return _decode_command_prefix(command, reply)
+
+
+def _decode_command_prefix(
+    command: list[str], reply: Mapping[str, object]
+) -> tuple[list[str], dict[str, str], bool]:
     index = reply.get("core_index")
     carried = reply.get("assignments")
     dropped = reply.get("dropped_data")
@@ -150,6 +156,10 @@ def peel_run_prefixes(command: list[str]) -> tuple[list[str], int | None]:
     from ..native_restricted_pytest import restricted_native
 
     reply = restricted_native("run_prefix_peel", {"command": command}, (dict,))
+    return _decode_run_prefix(reply) or (command, None)
+
+
+def _decode_run_prefix(reply: Mapping[str, object]) -> tuple[list[str], int | None] | None:
     core = reply.get("core")
     seconds = reply.get("seconds")
     if (
@@ -157,5 +167,47 @@ def peel_run_prefixes(command: list[str]) -> tuple[list[str], int | None]:
         or not all(type(word) is str for word in core)
         or (seconds is not None and type(seconds) is not int)
     ):
-        return command, None
+        return None
     return core, seconds
+
+
+def read_program_preflight(command: list[str]) -> tuple[list[str], int | None, dict[str, object] | None]:
+    """Read the program, deadline and classification from the answering resident."""
+    from ..native_restricted_pytest import restricted_native
+    from .contained_test_request import _reject
+
+    reply = restricted_native(
+        "command_prefix_split",
+        {"command": command, "drop_data": False, "program_preflight": True},
+        (dict,),
+    )
+    if "preflight" not in reply:
+        # Older residents ignore the optional field and return the original split.
+        core, _, _ = _decode_command_prefix(command, reply)
+        core, clock = peel_run_prefixes(core)
+        return core, clock, None
+    preflight = reply["preflight"]
+    if type(preflight) is not dict or set(preflight) != {"core", "seconds", "classification"}:
+        raise _reject()
+    peeled = _decode_run_prefix(preflight)
+    if peeled is None:
+        raise _reject()
+    core, clock = peeled
+    classification = preflight["classification"]
+    # The sink needs the clock before it handles an invalid classification.
+    return core, clock, classification if type(classification) is dict else {}
+
+
+def read_program_kind(command: list[str], answer: dict[str, object] | None = None) -> dict[str, bool]:
+    from ..native_restricted_pytest import restricted_error, restricted_native
+    from .contained_test_request import _reject
+    from .restricted_package_test import KIND_NAMES
+
+    if answer is None:
+        answer = restricted_native("contained_kind", {"command": command}, dict)
+    failure = restricted_error(answer)
+    if failure is not None:
+        raise failure
+    if set(answer) != KIND_NAMES or any(type(value) is not bool for value in answer.values()):
+        raise _reject()
+    return {name: value is True for name, value in answer.items()}
