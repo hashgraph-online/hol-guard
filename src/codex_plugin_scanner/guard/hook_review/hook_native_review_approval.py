@@ -28,7 +28,11 @@ from ..native_hook_review_binding import (
     relay_launch,
 )
 from ..native_hook_review_input import native_review_input
-from ..native_hook_review_pause import NativeHookReviewPauseError, native_hook_review_pause
+from ..native_hook_review_pause import (
+    NativeHookReviewPauseError,
+    NativeHookReviewReuseCompletionError,
+    native_hook_review_pause,
+)
 from ..native_package_review_plan import native_package_review_response
 from ..store_approval_queries import hook_approval_center_url as native_review_approval_center_url
 from .hook_fail_closed import (
@@ -148,7 +152,7 @@ def pause_native_pre_tool_for_approval(
         home_dir=home_dir,
     )
     try:
-        disposition, reuse = select_review_pause(
+        disposition, reuse, response = select_review_pause(
             store,
             harness=harness,
             facts=facts,
@@ -161,13 +165,27 @@ def pause_native_pre_tool_for_approval(
             claimed_approval_request_id=claimed_approval_request_id,
             saved=saved is not None,
             custom=custom is not None,
+            verdict=native_result,
+            payload=payload,
+            relay_launch=launch,
             settle=native_review_settle,
             standalone_plan=native_hook_review_pause,
+        )
+    except NativeHookReviewReuseCompletionError:
+        require_review_time(deadline)
+        return fail_closed_pre_tool(
+            harness,
+            reason="HOL Guard could not confirm the native approval completion.",
+            reason_code="native_review_reuse_completion_unavailable",
+            guard_home=guard_home,
+            deadline=deadline,
         )
     except NativeHookReviewPauseError:
         require_review_time(deadline)
         return _policy_binding_failed(harness, native_result, guard_home)
 
+    if response is not None:
+        return response
     if disposition == "saved_decision" and saved is not None:
         # A claimed saved approval must be spent before its witness is
         # admitted. The worker settles that claim after this function returns.

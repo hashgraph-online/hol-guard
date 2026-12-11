@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import TypedDict
+from typing import NamedTuple, TypedDict
 
-from ..native_hook_review_pause import PausePlan, native_hook_review_pause_preview
+from ..native_hook_review_pause import PausePlan, complete_native_hook_review_reuse, native_hook_review_pause_preview
 from ..native_review_payload_facts import ReviewPayloadFacts
 
 
@@ -18,6 +18,12 @@ class _ReuseIdentity(TypedDict):
     launch_target: str
     workspace: Path | None
     identity: str | None
+
+
+class PauseSelection(NamedTuple):
+    disposition: str
+    reuse: str | None = None
+    response: dict[str, object] | None = None
 
 
 def require_review_time(deadline: float | None) -> None:
@@ -39,9 +45,12 @@ def select_review_pause(
     claimed_approval_request_id: str | None,
     saved: bool,
     custom: bool,
+    verdict: Mapping[str, object],
+    payload: Mapping[str, object],
+    relay_launch: Mapping[str, object] | None,
     settle: Callable[..., str | None],
     standalone_plan: Callable[..., PausePlan],
-) -> tuple[str, str | None]:
+) -> PauseSelection:
     reuse_identity: _ReuseIdentity = {
         "harness": harness,
         "tool_name": facts["tool_name"],
@@ -85,13 +94,13 @@ def select_review_pause(
         )
         plan = None
     else:
-        reuse_hint, plan = preview
+        reuse_hint, plan = preview.reuse, preview.plan
     if reuse_hint == "pending" and expired:
         if saved:
-            return "saved_decision", None
+            return PauseSelection("saved_decision")
         if custom:
-            return "custom_response", None
-        return "reuse", "pending"
+            return PauseSelection("custom_response")
+        return PauseSelection("reuse", "pending")
 
     plan_inputs: dict[str, object] = {
         "custom_blocked": False,
@@ -106,24 +115,37 @@ def select_review_pause(
     else:
         require_review_time(deadline)
     if plan.action != "reuse":
-        return plan.action, None
-    reuse = settle(
-        store,
-        **reuse_identity,
-        spend=claim_saved_approval and not peek,
-        claimed_saved_allow_hash=claimed_saved_allow_hash,
-        claimed_approval_request_id=claimed_approval_request_id,
-        peek=peek,
-        spend_before_ms=spend_before_ms,
-    )
+        return PauseSelection(plan.action)
+    completion = None
+    if preview is not None and preview.terminal_reuse and claim_saved_approval and not peek:
+        completion = complete_native_hook_review_reuse(
+            store,
+            **reuse_identity,
+            spend_before_ms=spend_before_ms,
+            verdict=verdict,
+            payload=payload,
+            relay_launch=relay_launch,
+        )
+    if completion is None:
+        reuse = settle(
+            store,
+            **reuse_identity,
+            spend=claim_saved_approval and not peek,
+            claimed_saved_allow_hash=claimed_saved_allow_hash,
+            claimed_approval_request_id=claimed_approval_request_id,
+            peek=peek,
+            spend_before_ms=spend_before_ms,
+        )
+    else:
+        reuse = completion.reuse
     if reuse is not None:
-        return "reuse", reuse
+        return PauseSelection("reuse", reuse, completion.response if completion is not None else None)
 
     # Another retry may have consumed the approval after the peek.
     require_review_time(deadline)
     if plan.without_reuse is not None:
-        return plan.without_reuse, None
+        return PauseSelection(plan.without_reuse)
     fallback = standalone_plan(
         {**plan_inputs, "reuse": None, "retry_peek": False}, guard_home=guard_home, deadline=deadline
     )
-    return fallback.action, None
+    return PauseSelection(fallback.action)

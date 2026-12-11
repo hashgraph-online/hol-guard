@@ -76,6 +76,12 @@ fn a_store_peek_can_choose_the_pause_without_spending_or_taking_the_write_lock()
             reply["payload"],
             json!({"reuse": reuse, "action": action, "without_reuse": (!saved).then_some("queue")})
         );
+        args["include_terminal_reuse"] = json!(true);
+        let advertised = effect(&args);
+        assert_eq!(advertised["status"], "ok", "{advertised}");
+        let mut expected = reply["payload"].clone();
+        expected["terminal_reuse"] = json!(true);
+        assert_eq!(advertised["payload"], expected);
         writer.execute_batch("ROLLBACK").unwrap();
         drop(writer);
 

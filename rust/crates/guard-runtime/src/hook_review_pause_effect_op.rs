@@ -57,6 +57,7 @@ pub(crate) fn validate_store_method(action: &str, method: &str) -> Result<(), &'
         "reuse" => matches!(
             method,
             "settle_native_review_reuse"
+                | crate::hook_review_reuse_completion::METHOD
                 | "settle_claimed_native_review"
                 | "record_native_review_admission"
                 | "record_native_admitted_call"

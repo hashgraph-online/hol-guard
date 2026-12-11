@@ -77,11 +77,15 @@ pub(crate) fn settle_reuse(connection: &Connection, args: &Args<'_>) -> StoreRes
     let plan = PauseContinuation::deserialize(raw_plan).map_err(|_| invalid())?;
     let reuse = guard_store_native_review_consume::settle(connection, args)?;
     let action = plan.action(!reuse.is_null());
-    Ok(json!({
+    let mut reply = json!({
         "reuse": reuse,
         "action": action,
         "without_reuse": (action == "reuse").then(|| plan.action(false)),
-    }))
+    });
+    if args.flag("include_terminal_reuse")? {
+        reply["terminal_reuse"] = json!(true);
+    }
+    Ok(reply)
 }
 
 pub(crate) fn evaluate(request: &Request) -> Result<Vec<u8>, String> {

@@ -347,6 +347,10 @@ def relay_launch(workspace: Path | None, home_dir: Path | None, *, final: bool) 
     return {"workspace": workspace and str(workspace), "home_dir": str(home_dir)}
 
 
+def admitted_call_payload(payload: Mapping[str, object]) -> dict[str, object]:
+    return {key: payload[key] for key in ("tool_name", "tool_use_id", "tool_call_id", "toolUseId") if key in payload}
+
+
 @overload
 def admit_accepted_call(
     store: object,
@@ -398,9 +402,7 @@ def admit_accepted_call(
         relay_call = {} if relay_launch is None else {"relay_call": {**relay_launch, "payload": dict(payload)}}
         record_args = {
             "harness": harness,
-            "payload": {
-                key: payload[key] for key in ("tool_name", "tool_use_id", "tool_call_id", "toolUseId") if key in payload
-            },
+            "payload": admitted_call_payload(payload),
             "now": datetime.now(tz=timezone.utc).isoformat(),
             "approval_reuse_status": response["approval_reuse_status"],
             **relay_call,
@@ -435,11 +437,7 @@ def admit_accepted_call(
                 with contextlib.suppress(OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
                     legacy_record(
                         harness=harness,
-                        payload={
-                            key: payload[key]
-                            for key in ("tool_name", "tool_use_id", "tool_call_id", "toolUseId")
-                            if key in payload
-                        },
+                        payload=admitted_call_payload(payload),
                         now=datetime.now(tz=timezone.utc).isoformat(),
                     )
     return response
