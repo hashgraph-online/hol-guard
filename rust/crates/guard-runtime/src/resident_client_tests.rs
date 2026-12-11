@@ -139,7 +139,8 @@ fn rejects_response_bound_to_another_request() {
         server.write_all(&header).unwrap();
         server.write_all(response).unwrap();
     });
-    let error = read_response(&mut client, &expected_request_id).unwrap_err();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let error = read_response(&mut client, &expected_request_id, deadline).unwrap_err();
     assert_eq!(error.code, "native_client_response_binding_failed");
     assert!(!error.retryable_teardown);
 }
@@ -162,7 +163,8 @@ fn rejects_response_digest_mismatch() {
         server.write_all(&header).unwrap();
         server.write_all(response).unwrap();
     });
-    let error = read_response(&mut client, &request_id).unwrap_err();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let error = read_response(&mut client, &request_id, deadline).unwrap_err();
     assert_eq!(error.code, "native_client_response_digest_mismatch");
     assert!(!error.retryable_teardown);
 }
@@ -225,7 +227,8 @@ fn response_teardown_after_flushed_request_is_never_retryable() {
         b"{}",
     )
     .unwrap();
-    let error = read_committed_response(&mut client, &request_id).unwrap_err();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let error = read_committed_response(&mut client, &request_id, deadline).unwrap_err();
     assert_eq!(error.code, "native_client_frame_read_failed");
     assert!(!error.retryable_teardown);
 }
@@ -340,10 +343,42 @@ fn response_eof_and_reset_are_never_retryable() {
         TestStream::eof(),
         TestStream::read_error(io::ErrorKind::ConnectionReset),
     ] {
-        let error = read_response(&mut client, &[0u8; FRAME_REQUEST_ID_BYTES]).unwrap_err();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let error =
+            read_response(&mut client, &[0u8; FRAME_REQUEST_ID_BYTES], deadline).unwrap_err();
         assert_eq!(error.code, "native_client_frame_read_failed");
         assert!(!error.retryable_teardown);
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn committed_response_header_and_body_share_the_deadline() {
+    use std::os::unix::net::UnixStream;
+    use std::thread;
+
+    let (mut client, mut server) = UnixStream::pair().unwrap();
+    let request_id = [6u8; FRAME_REQUEST_ID_BYTES];
+    let body = b"{}";
+    let mut header = Vec::new();
+    header.extend_from_slice(RESPONSE_MAGIC);
+    header.extend_from_slice(&request_id);
+    header.extend_from_slice(&Sha256::digest(body));
+    header.extend_from_slice(&(body.len() as u32).to_be_bytes());
+
+    let budget = Duration::from_millis(100);
+    client.set_read_timeout(Some(budget)).unwrap();
+    let deadline = Instant::now() + budget;
+    let peer = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(65));
+        server.write_all(&header).unwrap();
+        thread::sleep(Duration::from_millis(65));
+        server.write_all(body).unwrap();
+    });
+    let error = read_committed_response(&mut client, &request_id, deadline).unwrap_err();
+    assert_eq!(error.code, "native_client_frame_read_failed");
+    assert!(!error.retryable_teardown);
+    peer.join().unwrap();
 }
 
 #[test]
