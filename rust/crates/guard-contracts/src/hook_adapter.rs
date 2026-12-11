@@ -22,6 +22,7 @@ pub const HOOK_ADAPTER_RESULT_SCHEMA: &str = "guard-hook-adapter-result.v1";
 /// Capability advertised by the runtime when this operation is available.
 pub const HOOK_ADAPTER_FEATURE: &str = "hook-adapter-v1";
 pub const HOOK_ADAPTER_CODEX_LIVE_PRECHECK_FEATURE: &str = "hook-adapter-codex-live-precheck-v1";
+pub const HOOK_ADAPTER_CODEX_LIVE_INPUT_FEATURE: &str = "hook-adapter-codex-live-input-v1";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -81,6 +82,9 @@ pub enum HookAdapterQueryV1 {
 pub struct CodexLivePrecheckAdapterQueryV1 {
     pub adapter: ActionEnvelopeQueryV1,
     pub facts: CodexLiveAllowPrecheckQueryV1,
+    /// The original Codex hook JSON. When present, the adapter payload is empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hook_input: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

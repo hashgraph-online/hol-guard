@@ -47,6 +47,12 @@ def native_live_allow(
         return precheck(facts, hook_payload, workspace=workspace, home_dir=home_dir, guard_home=_native_context_home)
 
     monkeypatch.setattr(revalidation_module, "_native_precheck", session_precheck)
+    native_input = revalidation_module._native_input
+
+    def session_input(facts, hook_input, *, workspace, home_dir, guard_home):
+        return native_input(facts, hook_input, workspace=workspace, home_dir=home_dir, guard_home=_native_context_home)
+
+    monkeypatch.setattr(revalidation_module, "_native_input", session_input)
     return _native_context_home
 
 
@@ -92,6 +98,44 @@ def test_fresh_allow_requires_the_exact_original_action(tmp_path: Path, native_l
     assert authorized is False
 
 
+def test_fresh_review_receives_the_payload_decoded_by_the_resident(monkeypatch, tmp_path: Path) -> None:
+    hook_input = '{"hook_event_name":"PreToolUse","tool_input":{"command":"git status"}}'
+    hook_payload = {"hook_event_name": "PreToolUse", "tool_input": {"command": "git status"}}
+
+    def precheck(build, **_kwargs):
+        query, tagger = build(False)
+        assert query["hook_input"] == hook_input
+        return {
+            "hook_payload": tagger.tag(hook_payload),
+            "precheck": {
+                "review_required": True,
+                "claimed_saved_allow_hash": "fixture-approval-hash",
+                "claimed_approval_request_id": "fixture-request",
+            },
+        }
+
+    def reviewer(payload, workspace, claimed_hash, request_id):
+        assert payload == hook_payload
+        assert workspace == tmp_path
+        assert (claimed_hash, request_id) == ("fixture-approval-hash", "fixture-request")
+        return {}
+
+    def no_legacy_decode(_payload):
+        pytest.fail("The Python payload decoder ran after native decoding")
+
+    monkeypatch.setattr(
+        revalidation_module, "runtime_offers", lambda feature: feature == revalidation_module._INPUT_FEATURE
+    )
+    monkeypatch.setattr(revalidation_module, "_call", precheck)
+    monkeypatch.setattr(revalidation_module, "_hook_payload", no_legacy_decode)
+    monkeypatch.setattr(
+        revalidation_module, "native_hook_compose", lambda *_args, **_kwargs: {"fresh_allow_authorized": True}
+    )
+    assert revalidate_codex_live_allow(
+        {"workspace": str(tmp_path)}, {"hook_input": hook_input}, home_dir=tmp_path, reviewer=reviewer
+    )
+
+
 @pytest.mark.parametrize("projected", [False, True])
 def test_oversized_combined_precheck_keeps_the_saved_allow(
     tmp_path: Path, native_live_allow: Path, monkeypatch: pytest.MonkeyPatch, projected: bool
@@ -117,8 +161,9 @@ def test_oversized_combined_precheck_keeps_the_saved_allow(
     monkeypatch.setattr(revalidation_module, "runtime_offers", lambda _feature: True)
     attempts: list[str] = []
 
-    def oversized(_build, *, guard_home, deadline, shape):
-        attempts.append(shape)
+    def oversized(build, *, guard_home, deadline, shape):
+        query, _tagger = build(False)
+        attempts.append("raw" if "hook_input" in query else shape)
         raise NativeHookAdapterError(revalidation_module._REQUEST_TOO_LARGE)
 
     monkeypatch.setattr(revalidation_module, "_call", oversized)
@@ -141,7 +186,7 @@ def test_oversized_combined_precheck_keeps_the_saved_allow(
         prepared=prepared if projected else None,
         reviewer=reviewer,
     )
-    assert attempts == ["json"]
+    assert attempts == ["raw", "json"]
     assert claims == [("approval-context-hash", "request-replay")]
 
 

@@ -188,6 +188,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     guard_contracts::HOOK_ADAPTER_FEATURE,
     "hook-adapter-restart-wait-v1",
     guard_contracts::HOOK_ADAPTER_CODEX_LIVE_PRECHECK_FEATURE,
+    guard_contracts::HOOK_ADAPTER_CODEX_LIVE_INPUT_FEATURE,
     guard_contracts::MCP_TOOL_EVIDENCE_FEATURE,
     guard_contracts::LOCAL_MCP_GRANT_FEATURE,
     guard_contracts::MCP_PROXY_DECISION_FEATURE,

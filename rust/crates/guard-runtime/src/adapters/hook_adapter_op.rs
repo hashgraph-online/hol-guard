@@ -190,7 +190,21 @@ fn codex_live_precheck(query: &CodexLivePrecheckAdapterQueryV1) -> Result<Value,
     if query.adapter.harness != "codex" || query.adapter.event_name != "PreToolUse" {
         return Err(Failure::code("native_hook_adapter_payload_invalid"));
     }
-    let (envelope, payload) = envelope_map(&query.adapter)?;
+    let payload = ordered_map(&query.adapter.payload)?;
+    if let Some(input) = &query.hook_input {
+        if !payload.is_empty() {
+            return Err(Failure::code("native_hook_adapter_payload_invalid"));
+        }
+        return codex_live_input::precheck(query, input);
+    }
+    codex_live_precheck_for(query, &payload)
+}
+
+fn codex_live_precheck_for(
+    query: &CodexLivePrecheckAdapterQueryV1,
+    payload: &OMap,
+) -> Result<Value, Failure> {
+    let envelope = envelope_for(&query.adapter, payload)?;
     let mut facts = query.facts.clone();
     facts.hook_event_name = json!(payload.get("hook_event_name").and_then(OValue::as_str));
     facts.fresh_envelope = serde_json::from_str(&OValue::Map(envelope).compact_json())
@@ -201,6 +215,11 @@ fn codex_live_precheck(query: &CodexLivePrecheckAdapterQueryV1) -> Result<Value,
 /// The typed action envelope for `query`, with the decoded payload it read.
 fn envelope_map(query: &ActionEnvelopeQueryV1) -> Result<(OMap, OMap), Failure> {
     let payload = ordered_map(&query.payload)?;
+    let envelope = envelope_for(query, &payload)?;
+    Ok((envelope, payload))
+}
+
+fn envelope_for(query: &ActionEnvelopeQueryV1, payload: &OMap) -> Result<OMap, Failure> {
     let environment: Option<BTreeMap<String, String>> = query
         .path_env
         .as_ref()
@@ -221,15 +240,17 @@ fn envelope_map(query: &ActionEnvelopeQueryV1) -> Result<(OMap, OMap), Failure> 
     let request = EnvelopeRequest {
         harness: &query.harness,
         event_name: &query.event_name,
-        payload: &payload,
+        payload,
         workspace: query.workspace.as_deref(),
         home_dir: query.home_dir.as_deref(),
         devin_project_dir: query.devin_project_dir.as_deref(),
         env: path_env(&query.host),
     };
-    let envelope = normalize_harness_envelope(&request, &mut provider)?;
-    Ok((envelope, payload))
+    normalize_harness_envelope(&request, &mut provider).map_err(Failure::from)
 }
+
+#[path = "hook_adapter_codex_live_input.rs"]
+mod codex_live_input;
 
 #[path = "hook_adapter_review_request.rs"]
 pub(crate) mod review_request;

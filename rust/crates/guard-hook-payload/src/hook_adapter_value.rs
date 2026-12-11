@@ -48,6 +48,11 @@ impl OMap {
         Self::default()
     }
 
+    /// Wrap ordered entries from a parser that has already resolved duplicate keys.
+    pub fn from_unique_entries(entries: Vec<(String, OValue)>) -> Self {
+        Self { entries }
+    }
+
     pub fn get(&self, key: &str) -> Option<&OValue> {
         self.entries
             .iter()

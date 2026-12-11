@@ -49,6 +49,37 @@ fn codex_live_precheck_uses_the_adapter_payload_and_rebuilds_the_envelope() {
             .unwrap()
     };
     assert!(check(query.clone()));
+
+    let mut raw_query = query.clone();
+    raw_query["adapter"]["payload"] = json!(["d"]);
+    let raw_input = |command: &str| {
+        format!(
+            r#"{{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{{"command":"echo shadowed","command":"{command}"}}}}"#
+        )
+    };
+    raw_query["hook_input"] = json!(raw_input("echo original"));
+    let raw_check = |query| resident(envelope(HOOK_ADAPTER_REQUEST_SCHEMA, query)).unwrap();
+    let matching = raw_check(raw_query.clone());
+    assert_eq!(matching["payload"]["precheck"]["review_required"], true);
+    assert_eq!(
+        matching["payload"]["hook_payload"],
+        query["adapter"]["payload"]
+    );
+    raw_query["hook_input"] = json!(raw_input("echo changed"));
+    let changed = raw_check(raw_query.clone());
+    assert_eq!(changed["payload"]["precheck"]["review_required"], false);
+    assert_eq!(changed["payload"]["hook_payload"], Value::Null);
+    raw_query["hook_input"] = json!("[1, 2]");
+    assert_eq!(
+        raw_check(raw_query.clone())["payload"],
+        json!({"hook_payload": null})
+    );
+    raw_query["hook_input"] = json!(r#"{"tool_name":"\ud800"}"#);
+    assert_eq!(
+        raw_check(raw_query)["code"],
+        "native_hook_adapter_raw_input_unrepresentable"
+    );
+
     query["adapter"]["payload"][6][2] = json!("echo changed");
     assert!(!check(query.clone()));
     query["adapter"]["payload"][6][2] = json!("echo original");
