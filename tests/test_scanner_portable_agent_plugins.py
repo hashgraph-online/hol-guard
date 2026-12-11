@@ -82,6 +82,27 @@ def test_skills_beyond_the_portable_limit_keep_independent_candidates(tmp_path, 
     assert {package.root_path for package in detect_packages(tmp_path)} == {tmp_path, second}
 
 
+def test_portable_skill_symlink_does_not_hide_its_independent_target(tmp_path, monkeypatch):
+    monkeypatch.setattr(agent_plugins, "_MAX_PORTABLE_SKILLS", 1)
+    _write_plugin(tmp_path)
+    alias = tmp_path / "skills" / "alias"
+    bundled = tmp_path / "skills" / "tour"
+    independent = tmp_path / "guide"
+    for directory in (alias, bundled, independent):
+        directory.mkdir(parents=True)
+    for skill in (bundled, independent):
+        (skill / "SKILL.md").write_text(
+            f"---\nname: {skill.name}\ndescription: Read example maps.\nallowed-tools: Read\n---\n",
+            encoding="utf-8",
+        )
+    try:
+        (alias / "SKILL.md").symlink_to(independent / "SKILL.md")
+    except (NotImplementedError, OSError):
+        pytest.skip("symlinks are not supported in this environment")
+
+    assert {package.root_path for package in detect_packages(tmp_path)} == {tmp_path, independent}
+
+
 def test_portable_skill_with_unsafe_sibling_keeps_its_local_review(tmp_path, monkeypatch):
     root = tmp_path / "trail-guide"
     _write_plugin(root)
