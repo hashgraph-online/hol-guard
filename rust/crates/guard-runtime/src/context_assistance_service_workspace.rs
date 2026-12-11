@@ -13,6 +13,8 @@ impl Service {
         let request: WorkspaceRequest = crate::strict_json::from_value(input)
             .map_err(|_| "native_context_assistance_workspace_input_invalid")?;
         let permitted = match &request {
+            #[cfg(feature = "agent_network_mls")]
+            WorkspaceRequest::AdmitNetworkContext { .. } => grant_write,
             WorkspaceRequest::Grant { .. }
             | WorkspaceRequest::AuthorizeAgent { .. }
             | WorkspaceRequest::AdmitProposal { .. } => grant_write,
