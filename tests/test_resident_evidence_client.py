@@ -350,6 +350,33 @@ def test_a_reported_fatal_store_runs_the_store_recovery_once(
     assert len(writer._store.recovered) == 1
 
 
+@pytest.mark.parametrize("raises", [False, True])
+def test_drain_store_recovery_retries_locally_until_it_can_return_an_ack(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch, raises: bool
+) -> None:
+    recovered: list[BaseException] = []
+
+    def recover(error: BaseException, *, accept_healthy: bool) -> bool:
+        assert accept_healthy
+        recovered.append(error)
+        if len(recovered) == 1:
+            if raises:
+                raise RuntimeError("rebuild is busy")
+            return False
+        return True
+
+    def unexpected_transport(**_kwargs: object) -> None:
+        pytest.fail("the direct-drain recovery must not request a resident")
+
+    monkeypatch.setattr(writer._store, "_recover_fatal_sqlite_store", recover)
+    _install(monkeypatch, unexpected_transport)
+    assert writer.recover_drain_store_fatal(_FATAL) is None
+    assert writer.recover_drain_store_fatal(_FATAL) == "fatal-1"
+    assert writer._fatal_ack is None
+    assert len(recovered) == 2
+    assert all(isinstance(error, sqlite3.DatabaseError) for error in recovered)
+
+
 def test_an_ordinary_counter_read_never_recovers_the_store(
     writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

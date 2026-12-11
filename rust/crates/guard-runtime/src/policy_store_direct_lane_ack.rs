@@ -22,6 +22,8 @@ pub(super) struct DirectLaneAckV1 {
     pub(super) policy_digest: String,
     pub(super) lease_expires_at_ms: u64,
     #[serde(default)]
+    pub(super) evidence_consumer: Option<String>,
+    #[serde(default)]
     windows_publication: Option<String>,
     #[serde(default)]
     windows_owner: Option<WindowsAckOwner>,
@@ -37,19 +39,49 @@ struct WindowsAckOwner {
 /// Extract the Windows process generation from an ACK with owner tracking.
 pub(crate) fn windows_ack_owner(bytes: &[u8]) -> Option<(u32, String)> {
     let ack: DirectLaneAckV1 = serde_json::from_slice(bytes).ok()?;
-    let owner = ack.windows_owner?;
-    let creation = owner.start_token.strip_prefix("windows:")?;
-    if ack.schema != DIRECT_LANE_ACK_SCHEMA
-        || !ack.windows_publication.is_some_and(|publication| {
-            publication.len() == 32 && publication.bytes().all(|byte| byte.is_ascii_hexdigit())
-        })
-        || owner.pid == 0
-        || !creation.bytes().all(|byte| byte.is_ascii_digit())
-        || creation.parse::<u64>().is_err()
-    {
-        return None;
+    let (pid, token) = ack.windows_owner_identity()?;
+    Some((pid, token.to_owned()))
+}
+
+impl DirectLaneAckV1 {
+    fn windows_owner_identity(&self) -> Option<(u32, &str)> {
+        let owner = self.windows_owner.as_ref()?;
+        let creation = owner.start_token.strip_prefix("windows:")?;
+        if self.schema != DIRECT_LANE_ACK_SCHEMA
+            || !self
+                .windows_publication
+                .as_ref()
+                .is_some_and(|publication| {
+                    publication.len() == 32
+                        && publication.bytes().all(|byte| byte.is_ascii_hexdigit())
+                })
+            || owner.pid == 0
+            || !creation.bytes().all(|byte| byte.is_ascii_digit())
+            || (creation.len() > 1 && creation.starts_with('0'))
+            || creation.parse::<u64>().is_err()
+        {
+            return None;
+        }
+        Some((owner.pid, &owner.start_token))
     }
-    Some((owner.pid, owner.start_token))
+
+    #[cfg(any(test, windows))]
+    fn check_windows_owner(
+        &self,
+        owner_is_gone: impl FnOnce(u32, &str) -> bool,
+    ) -> Result<(), DirectLaneDefer> {
+        // An ACK created by an older publisher still has its bounded lease.
+        if self.windows_owner.is_none() {
+            return Ok(());
+        }
+        let (pid, token) = self
+            .windows_owner_identity()
+            .ok_or(DirectLaneDefer::AckMismatch)?;
+        if owner_is_gone(pid, token) {
+            return Err(DirectLaneDefer::AckExpired);
+        }
+        Ok(())
+    }
 }
 
 /// Whether the publisher wrote this ACK and still renews it.
@@ -82,6 +114,58 @@ impl PolicySnapshotStore {
         )
         .map_err(|_| DirectLaneDefer::AckMismatch)?
         .ok_or(DirectLaneDefer::AckMissing)?;
-        serde_json::from_value(value).map_err(|_| DirectLaneDefer::AckMismatch)
+        let ack: DirectLaneAckV1 =
+            serde_json::from_value(value).map_err(|_| DirectLaneDefer::AckMismatch)?;
+        #[cfg(windows)]
+        ack.check_windows_owner(crate::windows_private_state::windows_owner_is_gone)?;
+        Ok(ack)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn windows_owner_rejection_uses_the_exact_process_generation() {
+        let mut record = json!({
+            "schema": DIRECT_LANE_ACK_SCHEMA,
+            "generation": 1,
+            "policy_digest": "a".repeat(64),
+            "lease_expires_at_ms": now_ms().unwrap() + 1_000,
+            "windows_publication": "b".repeat(32),
+        });
+        let legacy: DirectLaneAckV1 = serde_json::from_value(record.clone()).unwrap();
+        assert!(legacy
+            .check_windows_owner(|_, _| panic!("owner missing"))
+            .is_ok());
+
+        record["windows_owner"] = json!({"pid": 42, "startToken": "windows:101"});
+        let current: DirectLaneAckV1 = serde_json::from_value(record.clone()).unwrap();
+        assert!(current
+            .check_windows_owner(|pid, token| {
+                assert_eq!((pid, token), (42, "windows:101"));
+                false
+            })
+            .is_ok());
+        assert!(matches!(
+            current.check_windows_owner(|_, _| true),
+            Err(DirectLaneDefer::AckExpired)
+        ));
+
+        record["windows_owner"]["startToken"] = json!("windows:0101");
+        let noncanonical: DirectLaneAckV1 = serde_json::from_value(record.clone()).unwrap();
+        assert!(matches!(
+            noncanonical.check_windows_owner(|_, _| panic!("owner proof invalid")),
+            Err(DirectLaneDefer::AckMismatch)
+        ));
+        record["windows_owner"]["startToken"] = json!("windows:101");
+        record["windows_publication"] = json!(null);
+        let incomplete: DirectLaneAckV1 = serde_json::from_value(record).unwrap();
+        assert!(matches!(
+            incomplete.check_windows_owner(|_, _| panic!("owner proof invalid")),
+            Err(DirectLaneDefer::AckMismatch)
+        ));
     }
 }

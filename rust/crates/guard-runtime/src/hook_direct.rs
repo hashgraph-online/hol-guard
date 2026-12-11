@@ -291,6 +291,7 @@ fn answer(
     let candidate = workspace_candidate(&payload, request.workspace.as_deref(), &request_home)?
         .ok_or(HookDirectDefer::WorkspaceMissing)?;
     let workspace = settled_directory(&candidate)?;
+    let _producer = policy_store.direct_evidence().track_producer();
     // A bridge that has seen the daemon fail asks only about the ratified
     // emergency-safe profile; nothing else is answered on that pass. The
     // home and workspace are settled first so a call the profile continues
@@ -367,7 +368,7 @@ fn answer(
     // apply, ahead of the edge's allow and any saved allow; Watch only
     // records it.
     let exact_command_block = store.exact_command_block && !recording_only;
-    if binding.evidence_drain != Some(true) {
+    if !binding.accepts_evidence() {
         return Err(HookDirectDefer::EvidenceUndrained);
     }
     // The resident owns the direct evidence write. A binding that advertises

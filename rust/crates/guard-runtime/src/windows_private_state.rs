@@ -290,9 +290,14 @@ fn prune_direct_lane_ack(
 }
 
 #[cfg(windows)]
-fn windows_owner_is_gone(pid: u32, token: &str) -> bool {
-    crate::codex_hook_identity::process_start_token(pid).is_some_and(|current| current != token)
-        || crate::resident_process_identity::process_is_definitively_gone(pid).unwrap_or(false)
+pub(crate) fn windows_owner_is_gone(pid: u32, token: &str) -> bool {
+    token
+        .strip_prefix("windows:")
+        .and_then(|creation_time| creation_time.parse::<u64>().ok())
+        .is_some_and(|creation_time| {
+            guard_runtime_windows_process::process_is_gone_or_replaced(pid, creation_time)
+                .unwrap_or(false)
+        })
 }
 
 #[cfg(not(windows))]
