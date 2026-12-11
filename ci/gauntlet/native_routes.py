@@ -265,11 +265,13 @@ def await_native_routes(
     """
 
     deadline = time.monotonic() + timeout_seconds
+    last_observation = None
     while True:
         tallied = tally.snapshot() if tally is not None else None
         routes = worker.metrics.snapshot().get("routes", {})
         direct = resident_direct_answers(worker, deadline_monotonic=deadline)
         if direct is not None:
+            last_observation = (routes, direct) if tallied is None else (routes, direct, tallied)
             answers = _native_answers(routes, direct, tallied["routes"] if tallied is not None else None)
             if isinstance(answers, str) or answers >= observed:
                 break
@@ -277,5 +279,6 @@ def await_native_routes(
         if observed == 0 or remaining <= 0:
             break
         time.sleep(min(_DRAIN_POLL, remaining))
-    direct = -1 if direct is None else direct
-    return (routes, direct) if tallied is None else (routes, direct, tallied)
+    if last_observation is not None:
+        return last_observation
+    return (routes, -1) if tallied is None else (routes, -1, tallied)

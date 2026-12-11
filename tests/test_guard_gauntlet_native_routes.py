@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -96,6 +97,23 @@ def test_an_unanswered_native_diagnostic_is_retried(monkeypatch: pytest.MonkeyPa
     worker = _Worker(_Snapshot({"routes": {"native_resident": 1}}), _Snapshot({}))
 
     assert await_native_routes(worker, 3) == ({"native_resident": 1}, 2)
+
+
+@pytest.mark.parametrize(
+    ("first_read", "expected"),
+    [(_counters(0), ({"native_resident": 1}, 0)), (None, ({"native_resident": 2}, -1))],
+)
+def test_a_missed_final_read_preserves_the_last_complete_observation(
+    monkeypatch: pytest.MonkeyPatch, first_read: object, expected: tuple[dict[str, int], int]
+) -> None:
+    readings = iter([first_read, None])
+    ticks = iter([0.0, 0.99, 1.0])
+    clock = SimpleNamespace(monotonic=lambda: next(ticks), sleep=lambda _: None)
+    monkeypatch.setattr("ci.gauntlet.native_routes.time", clock)
+    monkeypatch.setattr("ci.gauntlet.native_routes.resident_counter_snapshot", lambda _, **_kwargs: next(readings))
+    metrics = _Snapshot({"routes": {"native_resident": 1}}, {"routes": {"native_resident": 2}})
+
+    assert await_native_routes(_Worker(metrics, _Snapshot({})), 3, timeout_seconds=1.0) == expected
 
 
 def test_a_malformed_resident_answer_is_not_treated_as_zero() -> None:
