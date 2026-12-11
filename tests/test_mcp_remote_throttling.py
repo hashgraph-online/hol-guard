@@ -67,6 +67,7 @@ def test_rate_limit_stops_metadata_fallback_and_same_origin_probes(monkeypatch, 
         [
             {"url": "https://scanner.example/mcp"},
             {"url": "https://SCANNER.example.:443/another"},
+            {"url": "https://scanner.example\u3002/unicode-dot"},
             {"url": "https://alternate.example/mcp"},
         ],
         online=True,
@@ -77,7 +78,7 @@ def test_rate_limit_stops_metadata_fallback_and_same_origin_probes(monkeypatch, 
     assert requests == [("scanner.example", path, addresses) for path in expected_paths] + [
         ("alternate.example", "/mcp", addresses)
     ]
-    assert [case.passed for case in cases if case.classification == "rate-limited"] == [False, False]
+    assert [case.passed for case in cases if case.classification == "rate-limited"] == [False] * 3
     assert len(traces) == 2
     report = json.loads(traces[0].stdout)
     if limited_path == "/mcp":

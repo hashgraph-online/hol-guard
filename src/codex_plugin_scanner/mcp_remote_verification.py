@@ -29,7 +29,7 @@ def _remote_origin(parsed: urllib.parse.ParseResult) -> tuple[str, int]:
         host = str(ipaddress.ip_address(host))
     except ValueError:
         with suppress(UnicodeError):
-            host = host.encode("idna").decode("ascii")
+            host = host.encode("idna").decode("ascii").rstrip(".")
     return host, parsed.port or 443
 
 
