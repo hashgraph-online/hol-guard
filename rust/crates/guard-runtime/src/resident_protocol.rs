@@ -168,6 +168,7 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
     features.push(crate::mcp_relay::RELAY_FEATURE.into());
     features.push(crate::hook_evidence_writer_op::HOOK_EVIDENCE_WRITER_FEATURE.into());
     features.push(crate::hook_evidence_writer_op::HOOK_EVIDENCE_POST_TOOL_FEATURE.into());
+    features.push(crate::hook_evidence_writer_op::HOOK_POST_TOOL_EDGE_EVIDENCE_FEATURE.into());
     features.push(crate::hook_evidence_writer_op::HOOK_EVIDENCE_PRE_TOOL_FEATURE.into());
     features.push(crate::hook_evidence_writer_op::HOOK_EVIDENCE_FINAL_PRE_TOOL_FEATURE.into());
     features.push(crate::hook_evidence_writer_op::HOOK_EDGE_EVIDENCE_FEATURE.into());

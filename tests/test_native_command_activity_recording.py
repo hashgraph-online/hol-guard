@@ -154,8 +154,9 @@ def test_the_daemon_submits_the_receipt_only_when_the_edge_did_not_queue_it(
 
 
 @pytest.mark.parametrize("recorded", [True, False, None])
+@pytest.mark.parametrize("receipt_recorded", [True, False])
 def test_the_daemon_records_a_post_tool_activity_only_when_the_edge_did_not_queue_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recorded: bool | None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recorded: bool | None, receipt_recorded: bool
 ) -> None:
     from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 
@@ -163,6 +164,8 @@ def test_the_daemon_records_a_post_tool_activity_only_when_the_edge_did_not_queu
     guard_home.mkdir()
     (guard_home / "config.toml").write_text('mode = "observe"\nprotection_posture = "watch"\n', encoding="utf-8")
     asked: dict[str, object] = {}
+    receipt = _valid_native_receipt()
+    payload = {"hook_event_name": "PostToolUse", "tool_input": {"command": "pwd"}}
 
     def edge(*_args: object, **kwargs: object) -> dict[str, object]:
         asked.update(kwargs)
@@ -179,21 +182,24 @@ def test_the_daemon_records_a_post_tool_activity_only_when_the_edge_did_not_queu
                 "explicitly_benign": False,
             },
             "harness_response": {"decision": "allow", "policy_action": "allow"},
-            "receipt": _valid_native_receipt(),
-            "receipt_recorded": True,
+            "receipt": receipt,
+            "receipt_recorded": receipt_recorded,
         }
         if recorded is not None:
             answer["activity_recorded"] = recorded
         return answer
 
     monkeypatch.setattr("codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native", edge)
-    worker = HookWorker(store=GuardStore(guard_home), activity_writer=_ReceiptWriter())  # pyright: ignore[reportArgumentType]
+    writer = _ReceiptWriter()
+    handoffs: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        writer, "submit_post_tool_edge_evidence", lambda **kwargs: handoffs.append(kwargs), raising=False
+    )
+    worker = HookWorker(store=GuardStore(guard_home), activity_writer=writer)  # pyright: ignore[reportArgumentType]
     monkeypatch.setattr(worker, "_native_policy_snapshot", lambda _workspace, **_kwargs: {"mode": "observe"})
-    activities: list[object] = []
-    monkeypatch.setattr(worker, "_record_post_tool_activity", lambda **kwargs: activities.append(kwargs["harness"]))
     try:
         worker.review_http_payload(
-            payload={"hook_event_name": "PostToolUse", "tool_input": {"command": "pwd"}},
+            payload=payload,
             params={},
             default_harness="codex",
             home_dir=tmp_path / "home",
@@ -203,9 +209,17 @@ def test_the_daemon_records_a_post_tool_activity_only_when_the_edge_did_not_queu
     finally:
         worker.close()
     assert asked["record_activity"] is True
-    # An edge that queued the activity behind its receipt says so; the daemon
-    # records it otherwise, including for an older resident that never says.
-    assert activities == ([] if recorded else ["codex"])
+    if recorded and receipt_recorded:
+        assert handoffs == []
+    else:
+        assert handoffs == [
+            {
+                "harness": "codex",
+                "payload": None if recorded else asked["payload"],
+                "receipt": None if receipt_recorded else receipt,
+            }
+        ]
+    assert writer.receipts == []
 
 
 @pytest.mark.parametrize("recorded", [True, False, None])
