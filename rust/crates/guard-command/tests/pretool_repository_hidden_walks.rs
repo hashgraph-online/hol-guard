@@ -16,10 +16,18 @@ fn write(path: PathBuf, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
+struct FixtureRoot(PathBuf);
+
+impl Drop for FixtureRoot {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// A home holding one checkout with the hidden folders a web project keeps.
 /// The root stays below the target directory: `$TMPDIR` on macOS resolves
 /// under `/private/var`, which the sensitive-root screen rejects.
-fn checkout() -> (PathBuf, PathBuf) {
+fn checkout() -> (FixtureRoot, PathBuf, PathBuf) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/pretool-repository-hidden-walks")
         .join(format!(
@@ -27,7 +35,10 @@ fn checkout() -> (PathBuf, PathBuf) {
             std::process::id(),
             crate::unique_nanos::unique_nanos()
         ));
-    let home = root.join("home");
+    std::fs::create_dir_all(root.parent().unwrap()).unwrap();
+    std::fs::create_dir(&root).unwrap();
+    let fixture = FixtureRoot(root);
+    let home = fixture.0.join("home");
     let project = home.join("work/storefront");
     write(project.join("src/app.ts"), "export {};\n");
     write(project.join(".next/BUILD_ID"), "synthetic\n");
@@ -54,7 +65,7 @@ fn checkout() -> (PathBuf, PathBuf) {
     assert!(status.success());
     let home = std::fs::canonicalize(home).unwrap();
     let project = std::fs::canonicalize(project).unwrap();
-    (home, project)
+    (fixture, home, project)
 }
 
 fn decision(harness: &str, tool: &str, input: Value, home: &Path, cwd: &Path) -> String {
@@ -102,7 +113,7 @@ fn listing_tool(home: &Path, cwd: &Path, directory: &str) -> String {
 
 #[test]
 fn a_names_only_walk_of_a_repository_hidden_folder_proceeds() {
-    let (home, project) = checkout();
+    let (_fixture, home, project) = checkout();
     for command in [
         "ls -R .github",
         "ls -R ../storefront/.github",
@@ -129,12 +140,11 @@ fn a_names_only_walk_of_a_repository_hidden_folder_proceeds() {
             "{directory}"
         );
     }
-    let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
 
 #[test]
 fn a_guarded_or_linked_hidden_root_keeps_its_review() {
-    let (home, project) = checkout();
+    let (_fixture, home, project) = checkout();
     for command in [
         // Agent state inside a checkout stays guarded.
         "ls -R .agents",
@@ -169,5 +179,4 @@ fn a_guarded_or_linked_hidden_root_keeps_its_review() {
             "{directory}"
         );
     }
-    let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
