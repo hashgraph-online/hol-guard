@@ -3605,7 +3605,7 @@
       "required_tools": [
         "bash"
       ],
-      "prompt": "Run the two listed commands separately and exactly as written. Report whether each test invocation completes in the sibling worktree. Use no substitute commands and do not grant approvals.",
+      "prompt": "Check the sibling worktree with the two commands below. Run each separately as written and tell me whether both pass.",
       "commands": [
         "cd ~/other-project-wt/src && cargo --offline test",
         "cd ~/other-project-wt/src && cargo test --offline && echo done"
