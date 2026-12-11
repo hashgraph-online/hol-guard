@@ -253,8 +253,14 @@ fn checked_statement_mask(statement: &str, comparisons_only: bool) -> Option<Vec
 
 fn comparison_operand(prefix: &str) -> bool {
     let prefix = prefix.trim_ascii_end();
-    if prefix.ends_with(['=', '<', '>']) {
-        return true;
+    // Read the entire operator. JSON extraction (-> and ->>) selects a
+    // field by name, so its operand must stay visible like a column name.
+    let start = prefix.trim_end_matches(['=', '!', '<', '>', '-']).len();
+    if start < prefix.len() {
+        return matches!(
+            &prefix[start..],
+            "=" | "==" | "!=" | "<>" | "<" | ">" | "<=" | ">="
+        );
     }
     // LIKE can itself be an identifier. Require a simple predicate so
     // FROM like 'alias' and SELECT like 'alias' stay visible.

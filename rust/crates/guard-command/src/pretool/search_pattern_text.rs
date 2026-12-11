@@ -123,6 +123,8 @@ mod tests {
             r#"sqlite3 catalog.db "select * from 'passwords' where label like '%secret%'""#,
             r#"sqlite3 catalog.db "select * from rows join 'passwords' using (id)""#,
             r#"sqlite3 catalog.db "select rows.'password' from rows""#,
+            r#"sqlite3 catalog.db "select payload -> 'password' from rows""#,
+            r#"sqlite3 catalog.db "select payload->>'secret' from rows where label = 'item'""#,
             r#"sqlite3 catalog.db "select * from like 'password'""#,
             r#"sqlite3 catalog.db "select 'secret'; update rows set value = 'sample'""#,
             r#"sqlite3 catalog.db "select '$PASSWORD'""#,
