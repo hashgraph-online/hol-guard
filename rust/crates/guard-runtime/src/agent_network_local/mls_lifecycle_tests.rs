@@ -337,7 +337,6 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     let envelope: AgentNetworkCiphertextEnvelopeV1 =
         serde_json::from_value(prepared["envelope"].clone()).unwrap();
     let message_id = &envelope.message_id;
-    owner = restore_group(&load(owner_home.path()), network_id).unwrap();
     let mut altered = envelope.clone();
     altered.message_id = "00e8fbc1-2f5c-4437-b27d-e7b03309cc3d".into();
     let (status, blocked) = apply_relay_context_enabled(recipient_home.path(), &altered);
@@ -391,6 +390,33 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     assert_eq!(status, 200);
     assert_eq!(preview["documents"][0]["text"], "Private source example");
 
+    let mut expired_sealed = received.clone();
+    let failed = expired_sealed
+        .context_proposals
+        .iter_mut()
+        .find(|proposal| proposal.package.package_id == "sealed-context")
+        .unwrap();
+    let delivery_source = failed.verified_source.clone().unwrap();
+    failed.package.expires_at = "2000-01-01T00:00:00Z".into();
+    failed.cigar_scope_id = Some("reviewed-workspace".into());
+    assert!(super::super::context::retire_expired_context(
+        &mut expired_sealed,
+        chrono::Utc::now()
+    ));
+    assert!(!expired_sealed
+        .context_proposals
+        .iter()
+        .any(|proposal| proposal.package.package_id == "sealed-context"));
+    assert!(expired_sealed.context_receipts.iter().any(|receipt| {
+        receipt.package_id == "sealed-context"
+            && receipt.state == "expired"
+            && receipt.source == delivery_source
+    }));
+    assert_eq!(
+        preview_verified_context(&expired_sealed, "sealed-context").0,
+        404
+    );
+
     use guard_context_assistance::RuntimeError;
     let admission = admit_verified_context_enabled(
         recipient_home.path(),
@@ -427,6 +453,36 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
         preview_verified_context(&load(recipient_home.path()), "sealed-context").0,
         404,
     );
+    let mut archived = admitted;
+    archived
+        .context_proposals
+        .iter_mut()
+        .find(|proposal| proposal.package.package_id == "sealed-context")
+        .unwrap()
+        .package
+        .expires_at = "2000-01-01T00:00:00Z".into();
+    super::super::context::retire_expired_context(&mut archived, chrono::Utc::now());
+    let archive_home = tempfile::tempdir().unwrap();
+    save(archive_home.path(), &archived).unwrap();
+    assert_eq!(
+        admit_verified_context_enabled(
+            archive_home.path(),
+            "sealed-context",
+            "reviewed-workspace",
+            |_| panic!("an archived receipt must not reopen evidence"),
+        )
+        .unwrap()["state"],
+        "admitted"
+    );
+    assert_eq!(
+        admit_verified_context_enabled(
+            archive_home.path(),
+            "sealed-context",
+            "different-workspace",
+            |_| panic!("a different workspace must not receive archived evidence"),
+        ),
+        Err(RuntimeError::ScopeDenied)
+    );
     owner = restore_group(&load(owner_home.path()), network_id).unwrap();
 
     let result = admit_verified_context_enabled(
@@ -454,6 +510,15 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     expired.context_proposals[0].package.expires_at = "2000-01-01T00:00:00Z".into();
     save(recipient_home.path(), &expired).unwrap();
     assert_eq!(
+        admit_verified_context_enabled(
+            recipient_home.path(),
+            "context-example",
+            "one-workspace",
+            |_| panic!("an expired retry must not reach CIGAR"),
+        ),
+        Err(RuntimeError::ContextStale),
+    );
+    assert_eq!(
         quarantine_context(recipient_home.path(), &request),
         (202, retry.clone())
     );
@@ -471,14 +536,12 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
         202
     );
     let pruned = load(recipient_home.path());
-    assert_eq!(pruned.context_proposals.len(), 4);
-    assert_eq!(
-        pruned.context_proposals[0].cigar_scope_id.as_deref(),
-        Some("one-workspace")
-    );
+    assert_eq!(pruned.context_proposals.len(), 3);
+    let expired_context_retry =
+        json!({"package_id":"context-example","state":"expired","deduplicated":true});
     assert_eq!(
         quarantine_context(recipient_home.path(), &request),
-        (202, retry.clone())
+        (202, expired_context_retry.clone())
     );
 
     incoming["package"]["package_id"] = json!("expired-in-transit");
@@ -498,7 +561,7 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     assert_eq!(status, 202);
     assert_eq!(expired_retry["deduplicated"], true);
     let mut expired = load(recipient_home.path());
-    assert_eq!(expired.context_proposals.len(), 4);
+    assert_eq!(expired.context_proposals.len(), 3);
     assert_ne!(
         expired.networks[0].mls_snapshot,
         pruned.networks[0].mls_snapshot
@@ -509,7 +572,7 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     save(recipient_home.path(), &expired).unwrap();
     assert_eq!(
         quarantine_context(recipient_home.path(), &request),
-        (202, retry)
+        (202, expired_context_retry)
     );
     request["sender_key_id"] = json!("other-member");
     assert_ne!(quarantine_context(recipient_home.path(), &request).0, 202);
@@ -521,15 +584,4 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
         apply_relay_context_enabled(recipient_home.path(), &altered).0,
         202
     );
-
-    let result = admit_verified_context_enabled(
-        recipient_home.path(),
-        "context-example",
-        "one-workspace",
-        |admission| {
-            assert!(!admission.eligible);
-            Ok(())
-        },
-    );
-    assert_eq!(result.unwrap()["state"], "admitted");
 }

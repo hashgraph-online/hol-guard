@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ActionButton, Badge } from "./approval-center-primitives";
 import { listContextWorkspaces, requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { fetchSettings, previewAgentNetworkContext, updateAgentNetworkContextProposal, type AgentNetworkContextProposal } from "./guard-api";
@@ -19,26 +19,55 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
   const [confirm, setConfirm] = useState<{ packageId: string; scopeId: string } | null>(null);
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [projectStatus, setProjectStatus] = useState<"loading" | "ready" | "unavailable">("loading");
   const [preview, setPreview] = useState<{ networkId: string; packageId: string; documents: { id: string; text: string }[] } | null>(null);
   const previewRequest = useRef<AbortController | null>(null);
+  const projectsRequest = useRef<AbortController | null>(null);
   const selectId = useId();
   const visible = proposals.filter((proposal) => proposal.verified_source?.network_id === networkId);
   const hasQuarantine = visible.some((proposal) => proposal.state === "quarantined");
 
   useEffect(() => () => previewRequest.current?.abort(), [networkId]);
 
-  useEffect(() => {
-    if (!hasQuarantine) return;
+  const refreshProjects = useCallback(() => {
+    projectsRequest.current?.abort();
     const controller = new AbortController();
+    projectsRequest.current = controller;
+    setProjectStatus("loading");
     void Promise.all([listContextWorkspaces(controller.signal), fetchSettings()]).then(([workspaces, settings]) => {
       if (controller.signal.aborted) return;
-      setScopes(workspaces.filter((scope) => !scope.revoked && scope.network_context_admission === true));
+      const activeScopes = workspaces.filter((scope) => !scope.revoked && scope.network_context_admission === true);
+      setScopes(activeScopes);
+      setScopeId((selected) => activeScopes.some((scope) => scope.scope_id === selected) ? selected : "");
+      setConfirm((pending) => {
+        if (!pending || !activeScopes.some((scope) => scope.scope_id === pending.scopeId)) return null;
+        return pending;
+      });
       setGate(settings.settings.approval_gate ?? null);
+      setProjectStatus("ready");
     }).catch(() => {
-      if (!controller.signal.aborted) setError("Start CIGAR and open a saved project to admit a package.");
+      if (controller.signal.aborted) return;
+      setScopes([]);
+      setScopeId("");
+      setConfirm(null);
+      setProjectStatus("unavailable");
     });
-    return () => controller.abort();
-  }, [hasQuarantine]);
+  }, []);
+
+  useEffect(() => {
+    if (!hasQuarantine) return;
+    refreshProjects();
+    function onFocus() {
+      if (document.visibilityState === "visible") refreshProjects();
+    }
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+      projectsRequest.current?.abort();
+    };
+  }, [hasQuarantine, refreshProjects]);
 
   async function admit(packageId: string, destination: string, proof?: ContextProof) {
     setBusy(packageId);
@@ -57,6 +86,8 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
       setConfirm(null);
     } catch (failure) {
       onRefresh();
+      refreshProjects();
+      setConfirm(null);
       setError(failure instanceof Error ? failure.message : "CIGAR could not admit the package.");
     } finally {
       setBusy(null);
@@ -99,16 +130,23 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
   if (visible.length === 0) {
     return <p className="mt-5 text-sm text-slate-500">No context packages have arrived in this Network.</p>;
   }
+  let projectHint = "Open a saved CIGAR project to admit a package.";
+  if (projectStatus === "loading") projectHint = "Checking for saved CIGAR projects…";
+  if (projectStatus === "unavailable") projectHint = "Start CIGAR and open a saved project to admit a package.";
   return <div className="mt-5 space-y-3">
-    {hasQuarantine && scopes.length > 0 ? <div>
+    {hasQuarantine && scopes.length > 0 && <div>
       <label htmlFor={selectId} className="block text-sm font-medium text-brand-dark">CIGAR project</label>
       <select id={selectId} value={scopeId} onChange={(event) => setScopeId(event.target.value)}
-        disabled={busy !== null || confirm !== null}
+        disabled={busy !== null || confirm !== null || projectStatus !== "ready"}
         className="mt-1 min-h-11 w-full max-w-lg rounded-lg border border-slate-300 bg-white px-3 text-sm text-brand-dark">
         <option value="">Choose a saved project</option>
         {scopes.map((scope) => <option key={scope.scope_id} value={scope.scope_id}>{scope.workspace} · {scope.app}</option>)}
       </select>
-    </div> : hasQuarantine && !error ? <p className="text-sm text-slate-600">Open a saved CIGAR project to admit a package.</p> : null}
+    </div>}
+    {hasQuarantine && scopes.length === 0 && <div className="flex flex-wrap items-center gap-2">
+      <p role="status" className="text-sm text-slate-600">{projectHint}</p>
+      <ActionButton variant="quiet" onClick={refreshProjects} disabled={projectStatus === "loading"}>Refresh projects</ActionButton>
+    </div>}
     {error ? <p role="alert" className="text-sm text-amber-800">{error}</p> : null}
     {visible.map((proposal) => {
       const id = proposal.package.package_id;
@@ -116,17 +154,20 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
         ? scopes.find((scope) => scope.network_context_workspace_id === proposal.cigar_scope_id)
         : null;
       const destination = proposal.cigar_scope_id ? restoredScope?.scope_id ?? "" : scopeId;
-      const canAdmit = destination !== "" && scopes.some((scope) => scope.scope_id === destination);
+      const canAdmit = projectStatus === "ready" && destination !== "" && scopes.some((scope) => scope.scope_id === destination);
       const expired = Date.parse(proposal.package.expires_at) <= Date.now();
       const shown = preview?.networkId === networkId && preview.packageId === id && !expired
         && proposal.state === "quarantined";
+      let tone: "success" | "warning" | "info" = "info";
+      if (proposal.state === "admitted") tone = "success";
+      if (proposal.state === "quarantined") tone = "warning";
       return <div key={id} className="rounded-xl border border-slate-200 p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="break-words font-medium text-brand-dark">{id}</p>
             <p className="mt-1 text-sm text-slate-600">{proposal.package.disclosure_class} · revision {proposal.package.revision}</p>
           </div>
-          <Badge tone={proposal.state === "admitted" ? "success" : proposal.state === "quarantined" ? "warning" : "info"}>
+          <Badge tone={tone}>
             {expired && proposal.state === "quarantined" ? "Expired" : proposal.state}
           </Badge>
         </div>
@@ -135,7 +176,7 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
             onClick={() => { if (shown) setPreview(null); else void showPreview(id); }}>
             {shown ? "Hide preview" : "Preview evidence"}
           </ActionButton>}
-          <ActionButton disabled={busy !== null || !canAdmit || (expired && (!proposal.cigar_scope_id || proposal.contains_local_evidence))}
+          <ActionButton disabled={busy !== null || !canAdmit || expired}
             onClick={() => {
               if (gate?.enabled) setConfirm({ packageId: id, scopeId: destination });
               else void admit(id, destination);

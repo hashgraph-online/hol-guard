@@ -63,6 +63,7 @@ fn record_local_context(
                 source,
                 package_id: package.package_id,
                 state: "expired".into(),
+                cigar_scope_id: None,
             },
         );
         return (202, receipt, true);
@@ -88,25 +89,7 @@ fn record_local_context(
     {
         return (409, json!({"error":"context_package_conflict"}), false);
     }
-    let receipts = &mut state.context_receipts;
-    state.context_proposals.retain_mut(|proposal| {
-        if context_is_current(&proposal.package, now)
-            || (proposal.cigar_scope_id.is_some() && proposal.state == "quarantined")
-        {
-            return true;
-        }
-        if let Some(source) = proposal.verified_source.take() {
-            push_retired_receipt(
-                receipts,
-                RetiredContextReceipt {
-                    source,
-                    package_id: std::mem::take(&mut proposal.package.package_id),
-                    state: std::mem::take(&mut proposal.state),
-                },
-            );
-        }
-        false
-    });
+    retire_expired_context(state, now);
     if state.context_proposals.len() >= MAX_CONTEXT_PROPOSALS {
         return (429, json!({"error":"context_quota"}), false);
     }
@@ -137,6 +120,39 @@ fn push_retired_receipt(receipts: &mut Vec<RetiredContextReceipt>, receipt: Reti
     receipts.push(receipt);
 }
 
+pub(super) fn retire_expired_context(
+    state: &mut State,
+    now: chrono::DateTime<chrono::Utc>,
+) -> bool {
+    let original_len = state.context_proposals.len();
+    let receipts = &mut state.context_receipts;
+    state.context_proposals.retain_mut(|proposal| {
+        if context_is_current(&proposal.package, now) {
+            return true;
+        }
+        if let Some(source) = proposal.verified_source.take() {
+            let terminal_state = if proposal.state == "quarantined" {
+                "expired".into()
+            } else {
+                std::mem::take(&mut proposal.state)
+            };
+            // Keep exact retry metadata. CIGAR owns its independent journal,
+            // and Guard never reopens expired evidence into a project.
+            push_retired_receipt(
+                receipts,
+                RetiredContextReceipt {
+                    source,
+                    package_id: std::mem::take(&mut proposal.package.package_id),
+                    state: terminal_state,
+                    cigar_scope_id: proposal.cigar_scope_id.take(),
+                },
+            );
+        }
+        false
+    });
+    state.context_proposals.len() != original_len
+}
+
 pub(super) fn context_is_current(
     package: &AgentNetworkContextPackageV1,
     now: chrono::DateTime<chrono::Utc>,
@@ -148,7 +164,15 @@ pub(crate) fn list_context(home: &Path) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
-    let state = load(home);
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut state = load(home);
+    if retire_expired_context(&mut state, chrono::Utc::now()) {
+        if let Err(error) = save(home, &state) {
+            return (500, json!({"error":error}));
+        }
+    }
     let items: Vec<_> = state
         .context_proposals
         .iter()

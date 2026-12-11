@@ -122,17 +122,26 @@ pub(super) fn admit_verified_context_enabled(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
-    let index = state
+    let response = || json!({"package_id":package_id,"state":"admitted"});
+    let Some(index) = state
         .context_proposals
         .iter()
         .position(|proposal| proposal.package.package_id == package_id)
-        .ok_or(RuntimeError::ScopeDenied)?;
+    else {
+        if state.context_receipts.iter().any(|receipt| {
+            receipt.package_id == package_id
+                && receipt.state == "admitted"
+                && receipt.cigar_scope_id.as_deref() == Some(scope_id)
+        }) {
+            return Ok(response());
+        }
+        return Err(RuntimeError::ScopeDenied);
+    };
     let proposal = &state.context_proposals[index];
     let source = proposal
         .verified_source
         .as_ref()
         .ok_or(RuntimeError::ScopeDenied)?;
-    let response = || json!({"package_id":package_id,"state":"admitted"});
     if let Some(bound) = proposal.cigar_scope_id.as_deref() {
         if bound != scope_id {
             return Err(RuntimeError::ContextConflict);
@@ -145,7 +154,9 @@ pub(super) fn admit_verified_context_enabled(
         return Err(RuntimeError::ContextConflict);
     }
     let eligible = context_source_is_current(&state, proposal, source);
-    if !eligible && (proposal.cigar_scope_id.is_none() || proposal.content_key.is_some()) {
+    if !context_is_current(&proposal.package, chrono::Utc::now())
+        || (!eligible && (proposal.cigar_scope_id.is_none() || proposal.content_key.is_some()))
+    {
         return Err(RuntimeError::ContextStale);
     }
     let documents = proposal

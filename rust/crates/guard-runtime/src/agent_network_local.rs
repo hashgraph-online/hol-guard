@@ -146,6 +146,8 @@ struct RetiredContextReceipt {
     source: VerifiedContextSource,
     package_id: String,
     state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cigar_scope_id: Option<String>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

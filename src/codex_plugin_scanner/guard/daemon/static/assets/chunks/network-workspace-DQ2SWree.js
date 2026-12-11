@@ -1,4 +1,4 @@
-import { r as reactExports, l as listContextWorkspaces, o as fetchSettings, j as jsxRuntimeExports, B as Badge, A as ActionButton, S as SettingsSaveProofModal, p as previewAgentNetworkContext, q as ask, u as updateAgentNetworkContextProposal, s as createAgentNetworkJoinRequest, t as joinAgentNetwork, v as prepareAgentNetworkInvite, w as refreshAgentNetworkKeys, x as listAgentNetworkMembershipUpdates, y as applyAgentNetworkMembershipUpdate, z as connectAgentNetworkRelay, C as fetchAgentNetworkStatus, D as fetchAgentNetworkContextProposals, E as fetchAgentNetworkAgents, F as fetchAgentNetworkAudit, G as fetchAgentNetworkRecovery, I as fetchAgentNetworkWork, J as EmptyState, W as WorkspacePageHeader, K as HiMiniBeaker, L as HiMiniLockClosed, M as HiMiniShieldCheck, N as SectionLabel, O as updateAgentNetworkWork, P as registerAgentNetworkAgent, Q as updateAgentNetworkAgent, R as acknowledgeAgentNetworkRecovery, T as createAgentNetwork } from "../guard-dashboard.js";
+import { r as reactExports, l as listContextWorkspaces, o as fetchSettings, j as jsxRuntimeExports, A as ActionButton, B as Badge, S as SettingsSaveProofModal, p as previewAgentNetworkContext, q as ask, u as updateAgentNetworkContextProposal, s as createAgentNetworkJoinRequest, t as joinAgentNetwork, v as prepareAgentNetworkInvite, w as refreshAgentNetworkKeys, x as listAgentNetworkMembershipUpdates, y as applyAgentNetworkMembershipUpdate, z as connectAgentNetworkRelay, C as fetchAgentNetworkStatus, D as fetchAgentNetworkContextProposals, E as fetchAgentNetworkAgents, F as fetchAgentNetworkAudit, G as fetchAgentNetworkRecovery, I as fetchAgentNetworkWork, J as EmptyState, W as WorkspacePageHeader, K as HiMiniBeaker, L as HiMiniLockClosed, M as HiMiniShieldCheck, N as SectionLabel, O as updateAgentNetworkWork, P as registerAgentNetworkAgent, Q as updateAgentNetworkAgent, R as acknowledgeAgentNetworkRecovery, T as createAgentNetwork } from "../guard-dashboard.js";
 import { Q as QRCode } from "./index-Ccp6erBZ.js";
 function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh }) {
   const [scopes, setScopes] = reactExports.useState([]);
@@ -7,24 +7,52 @@ function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh }) {
   const [confirm, setConfirm] = reactExports.useState(null);
   const [gate, setGate] = reactExports.useState(null);
   const [error, setError] = reactExports.useState(null);
+  const [projectStatus, setProjectStatus] = reactExports.useState("loading");
   const [preview, setPreview] = reactExports.useState(null);
   const previewRequest = reactExports.useRef(null);
+  const projectsRequest = reactExports.useRef(null);
   const selectId = reactExports.useId();
   const visible = proposals.filter((proposal) => proposal.verified_source?.network_id === networkId);
   const hasQuarantine = visible.some((proposal) => proposal.state === "quarantined");
   reactExports.useEffect(() => () => previewRequest.current?.abort(), [networkId]);
-  reactExports.useEffect(() => {
-    if (!hasQuarantine) return;
+  const refreshProjects = reactExports.useCallback(() => {
+    projectsRequest.current?.abort();
     const controller = new AbortController();
+    projectsRequest.current = controller;
+    setProjectStatus("loading");
     void Promise.all([listContextWorkspaces(controller.signal), fetchSettings()]).then(([workspaces, settings]) => {
       if (controller.signal.aborted) return;
-      setScopes(workspaces.filter((scope) => !scope.revoked && scope.network_context_admission === true));
+      const activeScopes = workspaces.filter((scope) => !scope.revoked && scope.network_context_admission === true);
+      setScopes(activeScopes);
+      setScopeId((selected) => activeScopes.some((scope) => scope.scope_id === selected) ? selected : "");
+      setConfirm((pending) => {
+        if (!pending || !activeScopes.some((scope) => scope.scope_id === pending.scopeId)) return null;
+        return pending;
+      });
       setGate(settings.settings.approval_gate ?? null);
+      setProjectStatus("ready");
     }).catch(() => {
-      if (!controller.signal.aborted) setError("Start CIGAR and open a saved project to admit a package.");
+      if (controller.signal.aborted) return;
+      setScopes([]);
+      setScopeId("");
+      setConfirm(null);
+      setProjectStatus("unavailable");
     });
-    return () => controller.abort();
-  }, [hasQuarantine]);
+  }, []);
+  reactExports.useEffect(() => {
+    if (!hasQuarantine) return;
+    refreshProjects();
+    function onFocus() {
+      if (document.visibilityState === "visible") refreshProjects();
+    }
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+      projectsRequest.current?.abort();
+    };
+  }, [hasQuarantine, refreshProjects]);
   async function admit(packageId, destination, proof) {
     setBusy(packageId);
     setError(null);
@@ -42,6 +70,8 @@ function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh }) {
       setConfirm(null);
     } catch (failure) {
       onRefresh();
+      refreshProjects();
+      setConfirm(null);
       setError(failure instanceof Error ? failure.message : "CIGAR could not admit the package.");
     } finally {
       setBusy(null);
@@ -81,8 +111,11 @@ function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh }) {
   if (visible.length === 0) {
     return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-5 text-sm text-slate-500", children: "No context packages have arrived in this Network." });
   }
+  let projectHint = "Open a saved CIGAR project to admit a package.";
+  if (projectStatus === "loading") projectHint = "Checking for saved CIGAR projects…";
+  if (projectStatus === "unavailable") projectHint = "Start CIGAR and open a saved project to admit a package.";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-5 space-y-3", children: [
-    hasQuarantine && scopes.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+    hasQuarantine && scopes.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("label", { htmlFor: selectId, className: "block text-sm font-medium text-brand-dark", children: "CIGAR project" }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs(
         "select",
@@ -90,7 +123,7 @@ function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh }) {
           id: selectId,
           value: scopeId,
           onChange: (event) => setScopeId(event.target.value),
-          disabled: busy !== null || confirm !== null,
+          disabled: busy !== null || confirm !== null || projectStatus !== "ready",
           className: "mt-1 min-h-11 w-full max-w-lg rounded-lg border border-slate-300 bg-white px-3 text-sm text-brand-dark",
           children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Choose a saved project" }),
@@ -102,15 +135,22 @@ function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh }) {
           ]
         }
       )
-    ] }) : hasQuarantine && !error ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-600", children: "Open a saved CIGAR project to admit a package." }) : null,
+    ] }),
+    hasQuarantine && scopes.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "text-sm text-slate-600", children: projectHint }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: refreshProjects, disabled: projectStatus === "loading", children: "Refresh projects" })
+    ] }),
     error ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-sm text-amber-800", children: error }) : null,
     visible.map((proposal) => {
       const id = proposal.package.package_id;
       const restoredScope = proposal.cigar_scope_id ? scopes.find((scope) => scope.network_context_workspace_id === proposal.cigar_scope_id) : null;
       const destination = proposal.cigar_scope_id ? restoredScope?.scope_id ?? "" : scopeId;
-      const canAdmit = destination !== "" && scopes.some((scope) => scope.scope_id === destination);
+      const canAdmit = projectStatus === "ready" && destination !== "" && scopes.some((scope) => scope.scope_id === destination);
       const expired = Date.parse(proposal.package.expires_at) <= Date.now();
       const shown = preview?.networkId === networkId && preview.packageId === id && !expired && proposal.state === "quarantined";
+      let tone = "info";
+      if (proposal.state === "admitted") tone = "success";
+      if (proposal.state === "quarantined") tone = "warning";
       return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-slate-200 p-4", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-start justify-between gap-3", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
@@ -121,7 +161,7 @@ function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh }) {
               proposal.package.revision
             ] })
           ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: proposal.state === "admitted" ? "success" : proposal.state === "quarantined" ? "warning" : "info", children: expired && proposal.state === "quarantined" ? "Expired" : proposal.state })
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone, children: expired && proposal.state === "quarantined" ? "Expired" : proposal.state })
         ] }),
         proposal.state === "quarantined" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 flex flex-wrap gap-2", children: [
           proposal.contains_local_evidence && /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -139,7 +179,7 @@ function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh }) {
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             ActionButton,
             {
-              disabled: busy !== null || !canAdmit || expired && (!proposal.cigar_scope_id || proposal.contains_local_evidence),
+              disabled: busy !== null || !canAdmit || expired,
               onClick: () => {
                 if (gate?.enabled) setConfirm({ packageId: id, scopeId: destination });
                 else void admit(id, destination);
