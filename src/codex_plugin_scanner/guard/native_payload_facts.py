@@ -15,8 +15,9 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
-from .mdm.runtime_request import runtime_answer
+from .mdm.runtime_request import RequestWithFeatures, runtime_answer
 from .native_execution import _resident_request
 from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
@@ -28,6 +29,7 @@ _PAYLOAD_FACTS_MAX_REQUEST_BYTES = 6 * 1024 * 1024
 _HOOK_EVENT_KEYS = ("event", "eventName", "hook_event_name", "hookEventName", "hook_name", "hookName")
 _HOOK_BUDGET_SCALES = (("guard_remaining_seconds", 1.0), ("guard_remaining_ms", 1000.0))
 _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS = 10.0
+_CLI_ENVIRONMENT_FEATURE = "native-hook-cli-environment-v1"
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,7 +136,9 @@ def native_hook_facts(
     return NativePayloadFacts(event, command_only, command, tool_name, launch_target, artifact_id)
 
 
-def native_cli_hook_admission(payload: Mapping[str, object], *, started_at: float) -> tuple[str | None, float]:
+def native_cli_hook_admission(
+    payload: Mapping[str, object], *, started_at: float, capture_environment: bool = False
+) -> tuple[str | None, float, dict[str, object] | None]:
     """Read CLI admission facts before a resident is necessarily available."""
     wire: dict[str, object] = {key: value for key in _HOOK_EVENT_KEYS if isinstance(value := payload.get(key), str)}
     transport_seconds = None
@@ -152,15 +156,32 @@ def native_cli_hook_admission(payload: Mapping[str, object], *, started_at: floa
             transport_seconds = min(scale * _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS, value) / scale
     if transport_seconds is None:
         transport_seconds = _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS
+    from .hook_execution_environment import cli_hook_environment_inputs
+
+    environment_identity: dict[str, object] = {}
+
+    def with_environment(features: tuple[str, ...]) -> Mapping[str, object]:
+        if _CLI_ENVIRONMENT_FEATURE not in features:
+            return wire
+        capture = cli_hook_environment_inputs()
+        if capture is None:
+            return wire
+        environment_inputs, identity = capture
+        environment_identity.update(identity)
+        return {**wire, "execution_environment_inputs": environment_inputs}
+
+    request: Mapping[str, object] | RequestWithFeatures = (
+        RequestWithFeatures(with_environment) if capture_environment and transport_seconds > 0 else wire
+    )
     facts = runtime_answer(
         "native-hook-cli-admission-v1",
         "hook-cli-admission",
-        wire,
-        output_limit=64 * 1024,
+        request,
+        output_limit=(512 if capture_environment else 64) * 1024,
         deadline=started_at + transport_seconds,
     )
     if facts is None:
-        return None, started_at
+        return None, started_at, None
     event, budget = facts.get("event_name"), facts.get("budget_seconds")
     if (
         isinstance(event, str)
@@ -168,8 +189,12 @@ def native_cli_hook_admission(payload: Mapping[str, object], *, started_at: floa
         and not isinstance(budget, bool)
         and 0 < budget <= 10
     ):
-        return event, started_at + budget
-    return None, started_at
+        projected = facts.get("execution_environment")
+        environment = None
+        if environment_identity and isinstance(projected, dict):
+            environment = {**cast("dict[str, object]", projected), **environment_identity}
+        return event, started_at + budget, environment
+    return None, started_at, None
 
 
 __all__ = [

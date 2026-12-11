@@ -183,6 +183,8 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
                 guard_home=Path(guard_home) if guard_home else store.guard_home,
                 workspace=Path(workspace) if workspace else None,
                 deadline=deadline,
+                # The current Rust daemon already projected this event.
+                event_name=_text(args.get("event_name")),
             )
         except Exception as error:
             server.hook_worker.metrics.record_failure(stage="server", exception_type=type(error).__name__)

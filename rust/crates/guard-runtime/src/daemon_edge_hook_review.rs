@@ -522,6 +522,7 @@ impl Hook<'_> {
             "hook.review",
             json!({
                 "payload": payload,
+                "event_name": event,
                 "runtime_harness": runtime_harness,
                 "workspace": workspace,
                 "home_dir_effective": home_dir,

@@ -15,6 +15,7 @@ import os
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -24,6 +25,25 @@ from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.routes import hook_calls
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.test_guard_observe_mode_liveness import _review_request
+
+
+@pytest.mark.parametrize("event", [None, "copilotPermissionRequest"])
+def test_hook_review_passes_the_daemons_projected_event_to_the_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str | None
+) -> None:
+    store = GuardStore(tmp_path / "guard-home")
+
+    def review(**kwargs: object) -> dict[str, object]:
+        return {"event": kwargs["event_name"]}
+
+    worker = SimpleNamespace(review_http_payload=review)
+    server = SimpleNamespace(hook_worker=worker, home_dir=tmp_path)
+    monkeypatch.setattr(hook_calls, "_server", lambda _store, _args: server)
+    args: dict[str, object] = {"harness": "copilot", "payload": {"event": "PreToolUse"}}
+    if event is not None:
+        args["event_name"] = event
+
+    assert hook_calls.hook_review(store, args) == {"answer": {"event": event}}
 
 
 @pytest.mark.usefixtures("native_hook_force")

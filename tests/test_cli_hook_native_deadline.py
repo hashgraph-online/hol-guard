@@ -7,7 +7,9 @@ import time
 import pytest
 
 from codex_plugin_scanner.guard import native_payload_facts
+from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
+from codex_plugin_scanner.guard.mdm.runtime_request import RequestWithFeatures
 from codex_plugin_scanner.guard.native_payload_facts import native_cli_hook_admission
 from codex_plugin_scanner.guard.store import GuardStore
 
@@ -37,7 +39,7 @@ def test_hinted_deadline_bounds_blocked_policy_readiness(tmp_path):
     worker.policy_snapshot_publisher = BlockedPublisher()  # type: ignore[assignment]
     started = time.monotonic()
     try:
-        event, deadline = native_cli_hook_admission({**_PAYLOAD, "guard_remaining_ms": 1500}, started_at=started)
+        event, deadline, _ = native_cli_hook_admission({**_PAYLOAD, "guard_remaining_ms": 1500}, started_at=started)
         assert event == "PreToolUse"
         snapshot = worker._native_policy_snapshot(tmp_path / "workspace", deadline=deadline)
     finally:
@@ -48,7 +50,7 @@ def test_hinted_deadline_bounds_blocked_policy_readiness(tmp_path):
 
 def test_non_finite_seconds_leave_the_ms_hint_available():
     started = time.monotonic()
-    event, deadline = native_cli_hook_admission(
+    event, deadline, _ = native_cli_hook_admission(
         {**_PAYLOAD, "guard_remaining_seconds": float("nan"), "guard_remaining_ms": 2000},
         started_at=started,
     )
@@ -58,7 +60,7 @@ def test_non_finite_seconds_leave_the_ms_hint_available():
 
 def test_cli_hook_without_a_hint_reviews_under_the_explicit_maximum():
     before = time.monotonic()
-    event, deadline = native_cli_hook_admission(_PAYLOAD, started_at=before)
+    event, deadline, _ = native_cli_hook_admission(_PAYLOAD, started_at=before)
     # The edge's own default is 0.75 s; a one-shot CLI hook gets the full budget.
     assert event == "PreToolUse"
     assert deadline - before == pytest.approx(9.75)
@@ -86,4 +88,38 @@ def test_cold_cli_lookup_deadline_stays_within_the_harness_budget(monkeypatch, h
     monkeypatch.setattr(native_payload_facts, "runtime_answer", unavailable)
     result = native_cli_hook_admission({**_PAYLOAD, **hints}, started_at=started)
     assert deadlines == [pytest.approx(started + expected_seconds)]
-    assert result == (None, started)
+    assert result == (None, started, None)
+
+
+def test_cli_projects_lookup_fields_without_forwarding_the_full_environment(monkeypatch):
+    monkeypatch.setenv("HOOK_FIXTURE_PRIVATE", "fixture-value")
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.quotePath")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "fixture-configuration")
+    monkeypatch.setenv("NODE_OPTIONS", "--max-old-space-size=256")
+    expected = collect_hook_execution_environment()
+    identity_names = {"environment_digest", "environment_names"}
+
+    def answer(_feature, _command, request, **_kwargs):
+        assert isinstance(request, RequestWithFeatures)
+        legacy = request.build(())
+        assert legacy == {"hook_event_name": "PreToolUse"}
+        current = request.build(("native-hook-cli-environment-v1",))
+        assert current is not None
+        inputs = current["execution_environment_inputs"]
+        assert isinstance(inputs, dict)
+        assert "HOOK_FIXTURE_PRIVATE" not in inputs
+        assert inputs["GIT_CONFIG_VALUE_0"] == ""
+        assert inputs["NODE_OPTIONS"] == "--max-old-space-size=256"
+        return {
+            "event_name": "PreToolUse",
+            "budget_seconds": 2.0,
+            "execution_environment": {key: value for key, value in expected.items() if key not in identity_names},
+        }
+
+    monkeypatch.setattr(native_payload_facts, "runtime_answer", answer)
+    assert native_cli_hook_admission(_PAYLOAD, started_at=100.0, capture_environment=True) == (
+        "PreToolUse",
+        102.0,
+        expected,
+    )
