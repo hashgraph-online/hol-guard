@@ -8,10 +8,6 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from codex_plugin_scanner.guard.native_resident_client import native_resident_client_request
-from codex_plugin_scanner.guard.native_runtime import _isolated_environment, native_runtime_status
-from codex_plugin_scanner.guard.strict_json_pairs import unique_json_object
-
 _TIMEOUT_SECONDS = 0.5
 
 
@@ -34,6 +30,11 @@ def resident_counter_snapshot(
     if deadline <= started:
         return None
     try:
+        # The offline judge imports this module without an installed runtime.
+        from codex_plugin_scanner.guard.native_resident_client import native_resident_client_request
+        from codex_plugin_scanner.guard.native_runtime import _isolated_environment, native_runtime_status
+        from codex_plugin_scanner.guard.strict_json_pairs import unique_json_object
+
         status = native_runtime_status(deadline_monotonic=deadline)
         remaining = deadline - time.monotonic()
         if not status.available or not status.compatible or status.identity is None or remaining <= 0:
@@ -59,7 +60,7 @@ def resident_counter_snapshot(
         if not reply:
             return None
         page = json.loads(reply, object_pairs_hook=unique_json_object)
-    except (OSError, RuntimeError, ValueError):
+    except (ImportError, OSError, RuntimeError, ValueError):
         return None
     if not isinstance(page, dict) or page.get("schema") != "guard-hook-direct-evidence-batch.v1":
         return None

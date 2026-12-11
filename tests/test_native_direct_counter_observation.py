@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from ci.native_runtime import direct_counter_observation
+from codex_plugin_scanner.guard import native_resident_client, native_runtime
 
 
 @pytest.mark.parametrize("count", [3, -1, True, "3"])
@@ -20,7 +21,7 @@ def test_observe_live_route_counters_without_draining(
         compatible=True,
         identity=SimpleNamespace(path=tmp_path / "hol-guard-runtime"),
     )
-    monkeypatch.setattr(direct_counter_observation, "native_runtime_status", lambda **_: status)
+    monkeypatch.setattr(native_runtime, "native_runtime_status", lambda **_: status)
     resident = {"omp": {"answer": count}}
 
     def request(**kwargs: object) -> bytes:
@@ -44,7 +45,7 @@ def test_observe_live_route_counters_without_draining(
             }
         ).encode("utf-8")
 
-    monkeypatch.setattr(direct_counter_observation, "native_resident_client_request", request)
+    monkeypatch.setattr(native_resident_client, "native_resident_client_request", request)
     snapshot = direct_counter_observation.resident_counter_snapshot(SimpleNamespace(guard_home=tmp_path))
     if type(count) is int and count >= 0:
         assert snapshot == {"epoch": "resident-generation", "resident": resident}
@@ -70,11 +71,11 @@ def test_counter_read_inherits_the_caller_deadline(tmp_path: Path, monkeypatch: 
     def request(**kwargs: object) -> None:
         requests.append(kwargs["deadline_monotonic"])
 
-    monkeypatch.setattr(direct_counter_observation, "native_runtime_status", discover)
-    monkeypatch.setattr(direct_counter_observation, "native_resident_client_request", request)
+    monkeypatch.setattr(native_runtime, "native_runtime_status", discover)
+    monkeypatch.setattr(native_resident_client, "native_resident_client_request", request)
     assert direct_counter_observation.resident_counter_snapshot(worker, deadline_monotonic=deadline) is None
     assert requests == [deadline]
     monkeypatch.setattr(
-        direct_counter_observation, "native_runtime_status", lambda **_: pytest.fail("started an expired read")
+        native_runtime, "native_runtime_status", lambda **_: pytest.fail("started an expired read")
     )
     assert direct_counter_observation.resident_counter_snapshot(worker, deadline_monotonic=0.0) is None
