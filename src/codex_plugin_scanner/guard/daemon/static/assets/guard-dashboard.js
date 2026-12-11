@@ -15032,12 +15032,18 @@ function list(value) {
 function cookieName(value) {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
-function nameItems(names) {
+function nameText(names) {
   const unique2 = [...new Set(names)];
+  if (unique2.length === 0) return null;
   const plain = unique2.filter((name) => COOKIE_NAME.test(name));
   const unusual = unique2.length - plain.length;
-  if (unusual === 0) return plain;
-  return [...plain, unusual === 1 ? UNUSUAL_COOKIE_NAME : `${unusual} cookies with unusual names`];
+  const odd = unusual === 1 ? UNUSUAL_COOKIE_NAME : `${unusual} cookies with unusual names`;
+  if (plain.length === 0) return { text: odd, count: unique2.length };
+  if (plain.length > SHOWN) {
+    return { text: `${plain.slice(0, SHOWN).join(", ")} and ${unique2.length - SHOWN} more`, count: unique2.length };
+  }
+  const shown = plain.join(", ");
+  return { text: unusual > 0 ? `${shown} and ${odd}` : shown, count: unique2.length };
 }
 function domainSite(value) {
   if (typeof value !== "string") return null;
@@ -15056,7 +15062,8 @@ function urlSite(value) {
     return null;
   }
 }
-function joined(values, unique2 = [...new Set(values)]) {
+function joined(values) {
+  const unique2 = [...new Set(values)];
   const more = unique2.length - SHOWN;
   const shown = unique2.slice(0, SHOWN).join(", ");
   return more > 0 ? `${shown} and ${more} more` : shown;
@@ -15070,8 +15077,8 @@ function cookieInput(input) {
 }
 function cookieFacts(verb, record2, origin, unread = false) {
   if (!COOKIE_VERBS.has(verb)) return [];
-  if (unread) return [{ label: "Cookie site", value: UNREAD_COOKIE_SITE, key: "browser_cookie_sites" }];
-  const input = cookieInput(record2 ?? {});
+  if (unread || record2 === null) return [{ label: "Cookie site", value: UNREAD_COOKIE_SITE, key: "browser_cookie_sites" }];
+  const input = cookieInput(record2);
   const entries = [input, ...list(input.cookies).filter(isRecord$f)];
   const names = [];
   const sites = [];
@@ -15090,10 +15097,9 @@ function cookieFacts(verb, record2, origin, unread = false) {
     }
   }
   const facts = [];
-  const items = nameItems(names);
-  if (items.length > 0) {
-    const many = items.length > 1 || /^\d+ cookies/.test(items[0]);
-    facts.push({ label: many ? "Cookies" : "Cookie", value: joined(items, items), key: "browser_cookie_names" });
+  const named = nameText(names);
+  if (named !== null) {
+    facts.push({ label: named.count > 1 ? "Cookies" : "Cookie", value: named.text, key: "browser_cookie_names" });
   }
   facts.push({ label: "Cookie site", value: siteText(sites, pageHost(origin)), key: "browser_cookie_sites" });
   return facts;
