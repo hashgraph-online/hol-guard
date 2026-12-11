@@ -24,6 +24,12 @@ Critical findings and a failed policy set the weighted score to zero and block t
 - Confidence describes how much the scanner could substantiate. Read the incomplete integration and analyzer gap counts before comparing a partial result with a complete scan.
 - Use the score to prioritize review and compare like-for-like runs. Treat installation approval as a separate decision. Read [the scanner's test corpus and known gaps](scanner-evasion-corpus.md) for examples of behavior outside its static coverage.
 
+## Ask for a score or finding review
+
+Check that the report matches the public revision or package digest you meant to scan. If the finding or score still looks wrong, use the [False positive form](https://github.com/hashgraph-online/hol-guard/issues/new?template=false-positive.yml). Include the rule ID or score dimension, the scanner and score versions, and what you expected. Include the result hash if you have it so the reviewer can identify the report.
+
+Share a public example or a redacted reproduction. Follow the [private reporting instructions](../../SECURITY.md#reporting-a-vulnerability) if the details would expose a vulnerability. After a correction, scan the same revision or package again and compare the affected finding or score dimension.
+
 ## Measure changes against the offline fixture set
 
 From a repository checkout with test dependencies installed, run `uv run --no-sync python -m scripts.scanner_calibration`. Save its JSON and pass `--baseline path/to/report.json` on the next run to see which fields changed for each fixture. Comparisons require the same fixture set and report schema. Check `scoreVersion` before interpreting a score change.
