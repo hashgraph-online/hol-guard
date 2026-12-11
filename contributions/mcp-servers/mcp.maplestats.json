@@ -44,6 +44,6 @@
   ],
   "saferAlternatives": [
     "Every tool only reads public data and changes nothing; check figures that matter against the cited source before you publish them.",
-    "To keep calls off the shared hosted server, run it locally with uvx maplestats-mcp. Guard uses the hosted URL when the harness reports endpoint identity and can use the configured server name when an HTTP harness omits it. Local stdio connections keep Guard's usual handling."
+    "Guard uses the hosted URL when available and can fall back to the configured name for HTTP clients without endpoint identity. For local stdio with uvx maplestats-mcp, Guard applies its usual policy."
   ]
 }
