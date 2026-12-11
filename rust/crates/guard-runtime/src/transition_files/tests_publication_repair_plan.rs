@@ -19,7 +19,7 @@ impl Home {
         ));
         fs::create_dir_all(root.join("guard/managed/codex")).unwrap();
         fs::create_dir_all(root.join("home/.codex")).unwrap();
-        Self(fs::canonicalize(root).unwrap())
+        Self(super::inspect::resolve_lenient(&root))
     }
 
     pub(super) fn guard(&self) -> PathBuf {
@@ -108,6 +108,25 @@ fn a_restore_of_the_missing_manifest_answers_its_subject() {
     assert!(payload.get("native_runtime").is_none());
     let subject = answer["subject"].as_str().unwrap();
     assert!(subject.starts_with(&format!("codex-authority-repair:{OPERATION}:")));
+}
+
+#[test]
+fn a_verified_plan_refuses_a_replaced_manifest_before_reading_the_receipt() {
+    let home = Home::new();
+    let change = home.change();
+    fs::write(change["path"].as_str().unwrap(), b"replacement").unwrap();
+
+    let answer = dispatch(&json!({
+        "op": "publication_repair_plan",
+        "home": home.guard().to_string_lossy(),
+        "config": home.config().to_string_lossy(),
+        "operation_id": OPERATION,
+        "change": change,
+        "files": home.files(),
+        "verify_before": true,
+    }))
+    .unwrap();
+    assert_eq!(answer["error"]["transition"], "generation_changed");
 }
 
 #[test]

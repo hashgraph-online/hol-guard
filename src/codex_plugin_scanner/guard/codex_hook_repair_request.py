@@ -109,13 +109,16 @@ def _compare(plan: RepairPlan, deadline: float) -> None:
             plan.compare_before()
             require_deadline(deadline)
             return
-        RuntimeTransition._compare(plan.payload(), "before")
-        load_hook_authority_receipt(
-            plan.guard_home,
-            plan.config_path,
-            require_manifest=(plan.manifest_change.after, "authority_repair_request_plan_invalid"),
-        )
-        RuntimeTransition._compare(plan.payload(), "before")
+        payload, verified = plan.checked_before()
+        if not verified:
+            # Older runtimes understand the plan but leave verification to the caller.
+            RuntimeTransition._compare(payload, "before")
+            load_hook_authority_receipt(
+                plan.guard_home,
+                plan.config_path,
+                require_manifest=(plan.manifest_change.after, "authority_repair_request_plan_invalid"),
+            )
+            RuntimeTransition._compare(plan.payload(), "before")
     require_deadline(deadline)
 
 

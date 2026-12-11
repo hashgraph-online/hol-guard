@@ -14,7 +14,7 @@ use serde_json::{json, Map, Value};
 
 use super::inspect::{resolve_lenient, sha256_hex};
 use super::publication::Call;
-use super::{Fault, Step};
+use super::{Ask, Fault, Step};
 use crate::codex_hook_authority_record::python_json::python_canonical_json;
 use crate::runtime_transition_record::check_change;
 
@@ -37,6 +37,30 @@ pub(super) fn plan(call: &mut Call<'_>) -> Step<Value> {
         sha256_hex(canonical.as_bytes())
     );
     Ok(json!({ "payload": payload, "subject": subject }))
+}
+
+/// Bind the retained authority receipt to the plan while the before
+/// generation still holds. Return only the checked plan and the check result.
+pub(super) fn verify_before(call: &mut Call<'_>, ask: &Ask) -> Step<Value> {
+    let mut answer = plan(call)?;
+    let payload = &answer["payload"];
+    let files = payload["files"].as_array().ok_or(INVALID)?;
+    super::compare(files, "before", false, ask)?;
+    let receipt = json!({
+        "home": call.args["home"],
+        "config": call.args["config"],
+        "expect_manifest": call.args["change"]["after"],
+        "mismatch": "authority_repair_request_plan_invalid",
+    });
+    let mut receipt_call = Call {
+        args: receipt.as_object().ok_or(INVALID)?,
+        budget: call.budget,
+        events: Vec::new(),
+    };
+    super::publication_receipt::load(&mut receipt_call)?;
+    super::compare(files, "before", false, ask)?;
+    answer["before_verified"] = Value::Bool(true);
+    Ok(answer)
 }
 
 fn text<'a>(args: &'a Map<String, Value>, key: &str) -> Step<&'a str> {
