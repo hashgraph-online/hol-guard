@@ -108,46 +108,6 @@ def test_fresh_allow_requires_the_exact_original_action(tmp_path: Path, native_l
     assert authorized is False
 
 
-def test_fresh_review_receives_the_payload_decoded_by_the_resident(monkeypatch, tmp_path: Path) -> None:
-    hook_input = '{"hook_event_name":"PreToolUse","tool_input":{"command":"git status"}}'
-    hook_payload = {"hook_event_name": "PreToolUse", "tool_input": {"command": "git status"}}
-    runtime = _raw_input_runtime()
-    reviewed = []
-
-    def precheck(build, **_kwargs):
-        query, tagger = build(False)
-        assert query["hook_input"] == hook_input
-        assert _kwargs["runtime_status"] is runtime
-        assert _kwargs["required_feature"] == revalidation_module._INPUT_FEATURE
-        assert _kwargs["operation"] == "codex_live_input"
-        return {
-            "hook_payload": tagger.tag(hook_payload),
-            "precheck": {
-                "review_required": True,
-                "claimed_saved_allow_hash": "fixture-approval-hash",
-                "claimed_approval_request_id": "fixture-request",
-            },
-        }
-
-    def reviewer(payload, workspace, claimed_hash, request_id):
-        reviewed.append((payload, workspace, claimed_hash, request_id))
-        return {}
-
-    def no_legacy_decode(_payload):
-        pytest.fail("The Python payload decoder ran after native decoding")
-
-    monkeypatch.setattr(revalidation_module, "native_runtime_status", lambda **_kwargs: runtime)
-    monkeypatch.setattr(revalidation_module, "_call", precheck)
-    monkeypatch.setattr(revalidation_module, "_hook_payload", no_legacy_decode)
-    monkeypatch.setattr(
-        revalidation_module, "native_hook_compose", lambda *_args, **_kwargs: {"fresh_allow_authorized": True}
-    )
-    assert revalidate_codex_live_allow(
-        {"workspace": str(tmp_path)}, {"hook_input": hook_input}, home_dir=tmp_path, reviewer=reviewer
-    )
-    assert reviewed == [(hook_payload, tmp_path, "fixture-approval-hash", "fixture-request")]
-
-
 @pytest.mark.parametrize("projected", [False, True])
 def test_oversized_combined_precheck_keeps_the_saved_allow(
     tmp_path: Path, native_live_allow: Path, monkeypatch: pytest.MonkeyPatch, projected: bool

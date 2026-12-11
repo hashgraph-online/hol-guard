@@ -4,12 +4,15 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
 from codex_plugin_scanner.guard.hook_review import hook_worker_native_review as review
+from codex_plugin_scanner.guard.hook_review import hook_worker_readiness
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
+from codex_plugin_scanner.guard.routes import hook_calls
 from codex_plugin_scanner.guard.store import GuardStore
 
 
@@ -37,6 +40,26 @@ def _review_prompt(worker: HookWorker, workspace: Path, deadline: float) -> dict
         deadline=deadline,
         workspace_policy_observed=True,
     )
+
+
+@pytest.mark.parametrize(("version", "include_proof"), [(1, True), (True, False), (None, False)])
+def test_hook_prepare_negotiates_the_workspace_proof(
+    worker: HookWorker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: object, include_proof: bool
+) -> None:
+    monkeypatch.setattr(hook_calls, "_server", lambda *_: SimpleNamespace(hook_worker=worker))
+    publish = Mock(return_value={"workspace_preparation": {"acknowledged": True}})
+    monkeypatch.setattr(hook_worker_readiness, "workspace_readiness_step", publish)
+    hook_calls.hook_prepare(
+        worker.store,
+        {
+            "workspace": str(tmp_path),
+            "remaining_seconds": 1,
+            "workspace_preparation_version": 2,
+            "workspace_convergence": {"action": "begin"},
+            "readiness_proof_version": version,
+        },
+    )
+    assert publish.call_args.kwargs["include_proof"] is include_proof
 
 
 def test_initial_observation_keeps_the_existing_refresh(

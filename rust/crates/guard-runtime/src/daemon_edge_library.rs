@@ -246,7 +246,7 @@ fn call_resident_once(
     };
     let answer = answer.as_deref().map(decode);
     #[cfg(unix)]
-    if name == "hook.ready"
+    if matches!(name, "hook.ready" | "hook.prepare")
         && args.get("readiness_proof_version").and_then(Value::as_u64)
             == Some(readiness::PROOF_VERSION)
     {
