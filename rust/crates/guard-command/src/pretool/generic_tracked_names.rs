@@ -74,7 +74,7 @@ impl GenericSignals {
                 None,
             );
             let listing = crate::pretool::search_scope_tracked::listing::listing_only(model);
-            let words: Vec<&String> = command_words(model).collect();
+            let mut words: Vec<&String> = command_words(model).collect();
             let mut command = crate::pretool::source_file_words::without_source_file_names(
                 command.to_owned(),
                 &words,
@@ -89,6 +89,9 @@ impl GenericSignals {
                         {
                             if let Some(at) = names::standalone(&command, word) {
                                 command.replace_range(at..at + word.len(), " ");
+                                // Only this argument was proven. A duplicate in
+                                // another segment still needs its own proof.
+                                words.retain(|other| !std::ptr::eq(*other, word));
                             }
                         }
                     }
@@ -160,3 +163,44 @@ fn writes_unproven_body(map: &serde_json::Map<String, Value>) -> bool {
 
 /// The destination keys of the whole-file writes hosts send.
 const WRITE_PATH_KEYS: [&str; 4] = ["file_path", "filePath", "path", "target_file"];
+
+#[cfg(all(test, unix))]
+#[test]
+fn checked_globs_leave_only_unproven_words_for_the_tracked_document_screen() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().canonicalize().unwrap();
+    let cwd = home.join("project");
+    std::fs::create_dir_all(cwd.join(".git")).unwrap();
+    std::fs::write(cwd.join("password_form.ts"), "export {};").unwrap();
+    let context = PathContext {
+        home_dir: home.to_str(),
+        cwd: cwd.to_str(),
+        ..Default::default()
+    };
+    for (command, cleared) in [
+        ("wc -l password_*.ts", true),
+        ("wc -l password_*.ts && cat password_*.ts", true),
+        ("wc -l password_*.ts && echo password_*.ts", false),
+        ("wc -l password_*.ts && cat .env", false),
+    ] {
+        let model = crate::parse_command(&crate::CommandModelRequestV1 {
+            command: command.into(),
+            dialect: "posix".into(),
+            transport: "shell_string".into(),
+            extraction_provenance: "guard-shell".into(),
+        })
+        .unwrap();
+        let decision = Ok(crate::pretool::pretool_decision(
+            model, "allow", "test", "test",
+        ));
+        let signals = GenericSignals {
+            command: Some(command.into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            signals.names_only_tracked_documents(Some(&decision), context),
+            cleared,
+            "{command}"
+        );
+    }
+}
