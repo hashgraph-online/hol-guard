@@ -25,6 +25,12 @@ pub(crate) fn fresh() -> State {
         recovery: RecoveryState::default(),
         #[cfg(feature = "agent_network_mls")]
         mls_member_snapshot: None,
+        #[cfg(feature = "agent_network_mls")]
+        membership_outbox: Vec::new(),
+        #[cfg(feature = "agent_network_mls")]
+        membership_runtimes: Vec::new(),
+        #[cfg(feature = "agent_network_mls")]
+        mls_invite_receipts: Vec::new(),
     }
 }
 fn recovery_state(reason: &str) -> State {
@@ -96,9 +102,17 @@ pub(crate) fn status(home: &Path) -> (u16, Value) {
         );
     }
     let state = load(home);
+    let local_public_key = invite_public_key(&state.device_secret);
+    let local_networks: Vec<_> = state.networks.iter().map(|network| {
+        json!({
+            "network_id": network.network_id,
+            "display_name": network.display_name,
+            "can_invite": network.owner_public_key.is_some() && network.owner_public_key == local_public_key,
+        })
+    }).collect();
     (
         200,
-        json!({"schema_version":AGENT_NETWORK_ENVELOPE_SCHEMA_V1,"alpha_eligible":true,"enabled":true,"device_key_id":state.device_key_id,"networks":state.networks.len(),"pending_envelopes":state.pending.len(),"agents":state.agents.len(),"work":state.work.len(),"hook_effects":state.hook_effects.len(),"audit":state.audit.len(),"recovery_required":state.recovery.required,"secure_storage":"encrypted_local_state","capability":"alpha","broker":"ciphertext-only"}),
+        json!({"schema_version":AGENT_NETWORK_ENVELOPE_SCHEMA_V1,"alpha_eligible":true,"enabled":true,"device_key_id":state.device_key_id,"networks":state.networks.len(),"local_networks":local_networks,"pending_envelopes":state.pending.len(),"agents":state.agents.len(),"work":state.work.len(),"hook_effects":state.hook_effects.len(),"audit":state.audit.len(),"recovery_required":state.recovery.required,"secure_storage":"encrypted_local_state","capability":"alpha","broker":"ciphertext-only"}),
     )
 }
 
@@ -173,6 +187,7 @@ pub(crate) fn create_enabled(home: &Path, body: &Value) -> (u16, Value) {
     let Some(owner_public_key) = invite_public_key(&state.device_secret) else {
         return (409, json!({"error":"network_recovery_required"}));
     };
+    let (_, invite) = make_invite(&state.device_secret, &id, name, &owner_public_key);
     let owner_fingerprint_sha256 = invite_public_key_fingerprint(&owner_public_key);
     #[cfg(feature = "agent_network_mls")]
     let (mls_snapshot, mls_epoch) = {
@@ -203,19 +218,18 @@ pub(crate) fn create_enabled(home: &Path, body: &Value) -> (u16, Value) {
         mls_snapshot,
         #[cfg(feature = "agent_network_mls")]
         mls_removal_receipts: Vec::new(),
+        #[cfg(feature = "agent_network_mls")]
+        mls_add_updates: Vec::new(),
+        #[cfg(feature = "agent_network_mls")]
+        mls_received_updates: Vec::new(),
+        #[cfg(feature = "agent_network_mls")]
+        membership_routing: None,
     });
     if let Err(error) = save(home, &state) {
         return (500, json!({"error":error}));
     }
     let mut fingerprint = Sha256::new();
     fingerprint.update(state.device_key_id.as_bytes());
-    let invite_id = format!(
-        "invite-{}",
-        hex::encode(crate::encrypted_secret_store::random_bytes(8))
-    );
-    let expires_at = (chrono::Utc::now() + chrono::Duration::minutes(10))
-        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    let signature = invite_signature(&state.device_secret, &id, name, &invite_id, &expires_at);
     (
         201,
         json!({
@@ -224,9 +238,40 @@ pub(crate) fn create_enabled(home: &Path, body: &Value) -> (u16, Value) {
             "device_fingerprint": hex::encode(fingerprint.finalize()),
             "mls_epoch": mls_epoch,
             "join_uri": "hol-guard-desktop://networks/join",
-            "invite": {"network_id": id, "display_name": name, "invite_id": invite_id, "expires_at": expires_at, "owner_public_key": owner_public_key, "owner_fingerprint_sha256": owner_fingerprint_sha256, "signature": signature}
+            "invite": invite
         }),
     )
+}
+
+pub(crate) fn make_invite(
+    device_secret: &str,
+    network_id: &str,
+    display_name: &str,
+    owner_public_key: &str,
+) -> (String, Value) {
+    let invite_id = format!(
+        "invite-{}",
+        hex::encode(crate::encrypted_secret_store::random_bytes(16))
+    );
+    let expires_at = (chrono::Utc::now() + chrono::Duration::minutes(10))
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let signature = invite_signature(
+        device_secret,
+        network_id,
+        display_name,
+        &invite_id,
+        &expires_at,
+    );
+    let invite = json!({
+        "network_id": network_id,
+        "display_name": display_name,
+        "invite_id": invite_id,
+        "expires_at": expires_at,
+        "owner_public_key": owner_public_key,
+        "owner_fingerprint_sha256": invite_public_key_fingerprint(owner_public_key),
+        "signature": signature,
+    });
+    (invite_id, invite)
 }
 
 pub(crate) fn join(home: &Path, body: &Value) -> (u16, Value) {
@@ -340,6 +385,19 @@ pub(crate) fn join(home: &Path, body: &Value) -> (u16, Value) {
     let (Some(mls_welcome), Some(mls_ratchet_tree)) = (mls_welcome, mls_ratchet_tree) else {
         return (400, json!({"error":"network_mls_welcome_required"}));
     };
+    #[cfg(feature = "agent_network_mls")]
+    let Some(mls_material_signature) = bounded_ascii(body.get("mls_material_signature"), 128)
+        .and_then(|value| {
+            base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(value)
+                .ok()
+        })
+    else {
+        return (
+            400,
+            json!({"error":"network_mls_material_signature_required"}),
+        );
+    };
     state.networks.push(Network {
         network_id: network_id.clone(),
         display_name,
@@ -350,13 +408,21 @@ pub(crate) fn join(home: &Path, body: &Value) -> (u16, Value) {
         mls_snapshot: None,
         #[cfg(feature = "agent_network_mls")]
         mls_removal_receipts: Vec::new(),
+        #[cfg(feature = "agent_network_mls")]
+        mls_add_updates: Vec::new(),
+        #[cfg(feature = "agent_network_mls")]
+        mls_received_updates: Vec::new(),
+        #[cfg(feature = "agent_network_mls")]
+        membership_routing: None,
     });
     #[cfg(feature = "agent_network_mls")]
     if let Err(answer) = crate::agent_network_local::join_material(
         &mut state,
         &network_id,
+        &invite_id,
         &mls_welcome,
         &mls_ratchet_tree,
+        &mls_material_signature,
     ) {
         return answer;
     }
