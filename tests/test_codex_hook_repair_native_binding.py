@@ -136,7 +136,7 @@ def test_unpinned_native_identity_is_not_a_valid_repair_plan(native_binding):
     "boundary",
     [
         "commit",
-        "commit-cleanup-crash",
+        "legacy-commit-cleanup-crash",
         "wrong-native",
         "tampered-proof",
         "record-cap",
@@ -228,7 +228,7 @@ def test_real_configured_hook_native_protection_commits_repair(
                 monkeypatch.setattr(recovery, "_publication", capped)
             if boundary == "stale-proof":
                 pass
-            elif boundary == "commit-cleanup-crash":
+            elif boundary == "legacy-commit-cleanup-crash":
 
                 class CleanupCrash(BaseException):
                     pass
@@ -312,7 +312,7 @@ def test_real_configured_hook_native_protection_commits_repair(
                 assert observation["deny_receipt"]["decision"] == "deny"
                 assert observation["runtime_identity"]["sha256"] == identity.sha256
                 assert observation["installed_hook_evidence"]["harness"] == "codex"
-        if boundary == "commit-cleanup-crash":
+        if boundary == "legacy-commit-cleanup-crash":
             with codex_install_transaction(context.guard_home, config, actor="isolated-commit-recovery"):
                 assert recovery.recover_hook_publication(context.guard_home) is False
         if boundary in {"wrong-native", "tampered-proof", "record-cap", "revoked-proof", "stale-proof"}:

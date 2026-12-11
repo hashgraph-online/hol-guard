@@ -218,6 +218,13 @@ fn commit(call: &mut Call<'_>) -> Step<Value> {
 /// Commit and retire a verified repair. Persist the committed phase before
 /// removing the inverse, so an interrupted cleanup cannot undo the repair.
 fn commit_repair(call: &mut Call<'_>) -> Step<Value> {
+    commit_repair_with_cleanup(call, remove_record)
+}
+
+fn commit_repair_with_cleanup(
+    call: &mut Call<'_>,
+    cleanup: impl FnOnce(&Path) -> Step<()>,
+) -> Step<Value> {
     let retire = match call.args.get("retire_committed") {
         None => false,
         Some(Value::Bool(retire)) => *retire,
@@ -235,7 +242,7 @@ fn commit_repair(call: &mut Call<'_>) -> Step<Value> {
     payload.insert("native_verification".to_owned(), observation);
     commit_record(call, &home, payload)?;
     if retire {
-        remove_record(&home)?;
+        cleanup(&home)?;
         return Ok(json!({ "retired": true }));
     }
     // Older callers retire a successfully committed record separately.
@@ -378,3 +385,7 @@ pub(super) fn dispatch(op: &str, args: &Map<String, Value>, budget: &Budget) -> 
         Err(fault) => json!({ "error": fault.to_json(), "events": call.events }),
     })
 }
+
+#[cfg(test)]
+#[path = "tests_publication_commit_repair.rs"]
+mod tests;
