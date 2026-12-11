@@ -21,7 +21,10 @@ _MANIFEST = Path(__file__).resolve().parents[1] / "contributions/mcp-servers/mcp
 _CATALOG_ID = "command.mcp-spechatch"
 
 
-def test_spechatch_tool_review_requires_local_opt_in(mcp_policy_delivery, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("review_tool", ("spechatch_verify", "spechatch_healthcheck"))
+def test_spechatch_tool_review_requires_local_opt_in(
+    mcp_policy_delivery, monkeypatch: pytest.MonkeyPatch, review_tool: str
+) -> None:
     monkeypatch.setattr(mcp_policy_catalog_fixture, "_DELIVERY", [mcp_policy_delivery])
     monkeypatch.setattr(mcp_policy_catalog_fixture, "_CATALOG_HOMES", {})
 
@@ -30,7 +33,7 @@ def test_spechatch_tool_review_requires_local_opt_in(mcp_policy_delivery, monkey
     assert payload["trustClass"] == "external"
     assert payload["activation"] == "opt-in"
     assert all(row["state"] != "allow" for row in payload["tools"])
-    for tool in ("spechatch_verify", "spechatch_security_scan", "spechatch_test_run", "unlisted_future_tool"):
+    for tool in (review_tool, "spechatch_security_scan", "spechatch_test_run", "unlisted_future_tool"):
         assert mcp_tool_state(payload, tool) == "review"
     for tool in ("spechatch_context", "spechatch_list_specs"):
         assert mcp_tool_state(payload, tool) == "inherit"
@@ -44,7 +47,7 @@ def test_spechatch_tool_review_requires_local_opt_in(mcp_policy_delivery, monkey
     artifact = build_tool_call_artifact(
         harness="codex",
         server_name="spechatch",
-        tool_name="spechatch_verify",
+        tool_name=review_tool,
         source_scope="project",
         config_path=".mcp.json",
         transport="stdio",
