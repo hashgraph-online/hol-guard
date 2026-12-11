@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from .artifact_graph import build_artifact_graph
 from .models import ScanResult, Severity
 from .score_registry import SCORE_DIMENSION_WEIGHTS, SECURITY_SCORE_VERSION
 from .version import __version__
@@ -451,6 +452,7 @@ def build_universal_result(
         },
         "drift": _capability_drift(capability_snapshot, previous_capability_snapshot),
         "coverage": coverage,
+        "artifactGraph": build_artifact_graph(result),
     }
     if capability_snapshot is not None:
         payload["capabilitySnapshot"] = capability_snapshot
