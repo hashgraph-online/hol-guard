@@ -371,8 +371,7 @@ def format_markdown(result: ScanResult) -> str:
             lines.append(f"  - {escape_markdown_text(finding.description)}")
             if finding.remediation:
                 lines.append(f"  - Remediation: {escape_markdown_text(finding.remediation)}")
-            example = get_rule_safe_example(finding.rule_id)
-            if example:
+            if example := get_rule_safe_example(finding.rule_id):
                 lines.append(f"  - {escape_markdown_text(example)}")
             explanation = _finding_explanation(finding, surface=result.scope)
             lines.append(f"  - Rule: `{escape_markdown_text(str(explanation['stableId']))}`")
@@ -417,9 +416,8 @@ def format_sarif(result: ScanResult) -> str:
         if finding.rule_id in seen_rules:
             continue
         explanation = _finding_explanation(finding, surface=result.scope)
-        example = get_rule_safe_example(finding.rule_id)
         help_lines = [finding.remediation or "Review and remediate this finding."]
-        if example:
+        if example := get_rule_safe_example(finding.rule_id):
             help_lines.append(example)
         help_lines.append(f"Rerun {_RERUN_COMMAND} from the same scan root with the same scanner options.")
         rules.append(

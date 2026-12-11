@@ -26,7 +26,8 @@ _PUBLISHED_RULE_LINKS_BY_ID = {
 }
 _SAFE_EXAMPLES = {
     "SKILL_FRONTMATTER_INVALID": (
-        "In the YAML frontmatter of skills/summarize/SKILL.md, use name: summarize and a nonempty description."
+        "Edit the reported SKILL.md. Use a name that matches its directory and provide a nonempty description. "
+        "For example, use name: summarize for a skill in a summarize directory."
     ),
     "MCP_REMOTE_URL_INSECURE": (
         "Set the MCP server URL to its verified HTTPS endpoint, such as https://mcp.example/mcp."

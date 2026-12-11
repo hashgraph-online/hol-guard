@@ -73,7 +73,12 @@ def test_sarif_output_contains_results():
     ("rule_id", "file_path", "snippet", "slug"),
     [
         ("MCP_REMOTE_URL_INSECURE", "mcp.json", "https://mcp.example/mcp", "mcp-remote-url-insecure"),
-        ("SKILL_FRONTMATTER_INVALID", "skills/summarize/SKILL.md", "name: summarize", "skill-frontmatter-invalid"),
+        (
+            "SKILL_FRONTMATTER_INVALID",
+            "review/SKILL.md",
+            "name that matches its directory",
+            "skill-frontmatter-invalid",
+        ),
         ("GITHUB_ACTIONS_WRITE_ALL", ".github/workflows/scan.yml", "contents: read", "github-actions-write-all"),
     ],
 )
