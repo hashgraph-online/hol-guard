@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ActionButton, Badge } from "./approval-center-primitives";
 import { listContextWorkspaces, requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
-import { fetchSettings, previewAgentNetworkContext, updateAgentNetworkContextProposal, type AgentNetworkContextProposal } from "./guard-api";
+import { fetchSettings, previewAgentNetworkContext, updateAgentNetworkContextProposal, type AgentNetworkContextProposal, type AgentNetworkContextRecipient } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
+import { NetworkContextComposer } from "./network-context-composer";
 
 type Action = "admitted" | "rejected" | "reported";
 
@@ -13,13 +14,14 @@ function isReviewable(proposal?: AgentNetworkContextProposal): boolean {
     && Date.parse(proposal.package.expires_at) > Date.now();
 }
 
-export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh }: {
+export function NetworkContextPanel({ proposals, networkId, recipients, onUpdate, onRefresh }: {
   proposals: AgentNetworkContextProposal[];
   networkId: string;
+  recipients: AgentNetworkContextRecipient[];
   onUpdate: (id: string, state: Action) => void;
   onRefresh: () => void;
 }) {
-  const [scopes, setScopes] = useState<ContextWorkspaceScope[]>([]);
+  const [workspaces, setWorkspaces] = useState<ContextWorkspaceScope[]>([]);
   const [scopeId, setScopeId] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ packageId: string; scopeId: string } | null>(null);
@@ -30,6 +32,8 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
   const previewRequest = useRef<AbortController | null>(null);
   const projectsRequest = useRef<AbortController | null>(null);
   const selectId = useId();
+  const hasRecipients = recipients.length > 0;
+  const scopes = workspaces.filter((scope) => scope.network_context_admission === true);
   const visible = proposals.filter((proposal) => !proposal.verified_source || proposal.verified_source.network_id === networkId);
   const hasQuarantine = visible.some(isReviewable);
   const previewProposal = visible.find((proposal) => proposal.package.package_id === preview?.packageId);
@@ -78,8 +82,9 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]);
     void Promise.all([listContextWorkspaces(signal), fetchSettings({ signal })]).then(([workspaces, settings]) => {
       if (controller.signal.aborted) return;
-      const activeScopes = workspaces.filter((scope) => !scope.revoked && scope.network_context_admission === true);
-      setScopes(activeScopes);
+      const activeWorkspaces = workspaces.filter((scope) => !scope.revoked);
+      const activeScopes = activeWorkspaces.filter((scope) => scope.network_context_admission === true);
+      setWorkspaces(activeWorkspaces);
       setScopeId((selected) => activeScopes.some((scope) => scope.scope_id === selected) ? selected : "");
       setConfirm((pending) => {
         if (!pending || !activeScopes.some((scope) => scope.scope_id === pending.scopeId)) return null;
@@ -89,7 +94,7 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
       setProjectStatus("ready");
     }).catch(() => {
       if (controller.signal.aborted) return;
-      setScopes([]);
+      setWorkspaces([]);
       setScopeId("");
       setConfirm(null);
       setProjectStatus("unavailable");
@@ -97,7 +102,7 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
   }, []);
 
   useEffect(() => {
-    if (!hasQuarantine) return;
+    if (!hasQuarantine && !hasRecipients) return;
     refreshProjects();
     function onFocus() {
       if (document.visibilityState === "visible") refreshProjects();
@@ -109,7 +114,7 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
       document.removeEventListener("visibilitychange", onFocus);
       projectsRequest.current?.abort();
     };
-  }, [hasQuarantine, refreshProjects]);
+  }, [hasQuarantine, hasRecipients, refreshProjects]);
 
   async function admit(packageId: string, destination: string, proof?: ContextProof) {
     setBusy(packageId);
@@ -169,13 +174,16 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
     }
   }
 
-  if (visible.length === 0) {
-    return <p className="mt-5 text-sm text-slate-500">No context packages have arrived in this Network.</p>;
-  }
   let projectHint = "Open a saved CIGAR project to admit a package.";
+  if (workspaces.some((scope) => scope.network_context_workspace_id)) {
+    projectHint = "Update CIGAR and reopen the project to admit Network evidence.";
+  }
   if (projectStatus === "loading") projectHint = "Checking for saved CIGAR projects…";
   if (projectStatus === "unavailable") projectHint = "Saved CIGAR projects are unavailable.";
   return <div className="mt-5 space-y-3">
+    <NetworkContextComposer networkId={networkId} recipients={recipients}
+      workspaces={workspaces.filter((scope) => scope.app === "dashboard")} gate={gate} />
+    {visible.length === 0 && <p className="text-sm text-slate-500">No context packages have arrived in this Network.</p>}
     {hasQuarantine && scopes.length > 0 && <div>
       <label htmlFor={selectId} className="block text-sm font-medium text-brand-dark">CIGAR project</label>
       <select id={selectId} value={scopeId} onChange={(event) => setScopeId(event.target.value)}

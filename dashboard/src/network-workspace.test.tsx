@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { NetworkMembershipUpdateHistory, readNetworkJoinRequest } from "./network-pairing";
 import { NetworkWorkspace } from "./network-workspace";
+import { NetworkContextComposer } from "./network-context-composer";
 
 function assert(condition: boolean, message: string): void {
   if (!condition) throw new Error(message);
@@ -41,6 +42,16 @@ assert(!disabled.includes("One-time relay pairing code"), "alpha defaults to hid
 const ownerRecovery = renderToStaticMarkup(<NetworkMembershipUpdateHistory networkId="fixture" rekeyEpoch={7} />);
 assert(ownerRecovery.includes("Refresh Network keys"), "owners can refresh keys if another member exhausts its send window");
 assert(!ownerRecovery.includes("to keep sending context"), "only an exhausted owner gets a send-window warning");
+
+const unpairedContext = renderToStaticMarkup(
+  <NetworkContextComposer networkId="fixture-network" recipients={[]} workspaces={[]} gate={null} />,
+);
+assert(unpairedContext === "", "context sharing is hidden until a recipient has a verified relay address");
+const pairedContext = renderToStaticMarkup(
+  <NetworkContextComposer networkId="fixture-network" recipients={[{ key_id: "fixture-peer", uaid: "uaid:aid:fixture-peer" }]} workspaces={[]} gate={null} />,
+);
+assert(pairedContext.includes("Open a CIGAR project to approve a send"), "context sharing requires a CIGAR project");
+assert(pairedContext.includes("uaid:aid:fixture-peer"), "the recipient address is visible for review");
 
 const address = "uaid:aid:member-example";
 assert(readNetworkJoinRequest(" abc123-_ ")?.key_package === "abc123-_",

@@ -23,6 +23,12 @@ struct MembershipDestination {
 }
 
 impl MembershipRouting {
+    pub(in crate::agent_network_local) fn context_recipients(&self) -> Vec<Value> {
+        self.recipients.iter().map(|recipient| {
+            json!({"key_id":recipient.recipient_key_id,"uaid":recipient.recipient_uaid})
+        }).collect()
+    }
+
     pub(super) fn context_address(&self, recipient_key_id: &str) -> Option<(&str, &str)> {
         let recipient = self
             .recipients

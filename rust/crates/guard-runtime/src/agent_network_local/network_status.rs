@@ -16,10 +16,16 @@ pub(crate) fn status(home: &Path) -> (u16, Value) {
     let state = load(home);
     let local_public_key = invite_public_key(&state.device_secret);
     let local_networks: Vec<_> = state.networks.iter().map(|network| {
+        #[cfg(feature = "agent_network_mls")]
+        let recipients = network.membership_routing.as_ref().filter(|_| !state.recovery.required)
+            .map(|routing| routing.context_recipients()).unwrap_or_default();
+        #[cfg(not(feature = "agent_network_mls"))]
+        let recipients: Vec<Value> = Vec::new();
         let item = json!({
             "network_id": network.network_id,
             "display_name": network.display_name,
             "can_invite": network.owner_public_key.is_some() && network.owner_public_key == local_public_key,
+            "context_recipients": recipients,
         });
         #[cfg(feature = "agent_network_mls")]
         {
