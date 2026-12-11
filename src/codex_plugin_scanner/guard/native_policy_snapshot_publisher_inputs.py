@@ -12,7 +12,7 @@ from .native_business_source_store import ANCHOR_FILE_NAME, SOURCE_FILE_NAME
 from .native_command_control_authority import AUTHORITY_FILE_NAME
 from .native_command_control_binding import read_native_command_control_binding
 from .native_guard_config import WORKSPACE_CONFIG_FILENAMES
-from .native_policy_effective import compose_native_publication
+from .native_policy_effective import compose_native_publication_with_settings
 from .native_policy_snapshot_codec import _digest_v3
 from .native_policy_snapshot_constants import (
     NATIVE_POLICY_VERIFIER_KEY_NAME,
@@ -297,9 +297,6 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
         """
 
         from .config import load_guard_config
-        from .config_file_io import ConfigFileTrustError
-        from .harness_posture import compose_watch_revert_deadlines
-        from .native_policy_snapshot_direct_lane_structured import uniform_structured_output_view
 
         with self._condition:
             selected = self._workspace_paths if workspaces is None else self._workspace_paths & workspaces
@@ -326,20 +323,14 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
             provider_hash = provider_authority_reader()
             if provider_hash is not None:
                 observed["mcp_provider_catalog_hash"] = provider_hash
-        # Rust derives the blocked-request mode and the MCP relay harness views
-        # from the same request that composes the policy.
-        policy, blocked_request_mode, harnesses = compose_native_publication(
+        # Rust derives the publication settings from the same configs it composes into policy.
+        policy, blocked_request_mode, harnesses, settings = compose_native_publication_with_settings(
             tuple(configs), observed=observed, guard_home=self.guard_home
         )
         self._compiled_blocked_request_mode = blocked_request_mode
-        self._compiled_structured_output_view = uniform_structured_output_view(configs)
         self._compiled_mcp_relay_harnesses = harnesses
-        # The sidecar signs these beside the postures compiled here, so a
-        # bridge whose daemon is down ends Watch when the daemon would have.
-        try:
-            self._compiled_watch_ends = compose_watch_revert_deadlines(configs)
-        except (ConfigFileTrustError, OSError, RuntimeError, ValueError):
-            self._compiled_watch_ends = None
+        self._compiled_structured_output_view = settings.structured_output
+        self._compiled_watch_ends = settings.watch_ends
         return policy
 
     def warm_first_publication(self) -> None:
