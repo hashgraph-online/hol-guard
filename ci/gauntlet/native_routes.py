@@ -228,10 +228,12 @@ class SinkReceiptTally:
             return {"routes": dict(self._routes), "calls": dict(self._calls)}
 
 
-def resident_direct_answers(worker: Any, harness: str = OMP_HARNESS) -> int | None:
+def resident_direct_answers(
+    worker: Any, harness: str = OMP_HARNESS, *, deadline_monotonic: float | None = None
+) -> int | None:
     """Hooks a live resident answered for ``harness`` without the daemon deciding."""
 
-    counters = resident_counter_snapshot(worker)
+    counters = resident_counter_snapshot(worker, deadline_monotonic=deadline_monotonic)
     if counters is None:
         return None
     resident = counters.get("resident")
@@ -266,13 +268,14 @@ def await_native_routes(
     while True:
         tallied = tally.snapshot() if tally is not None else None
         routes = worker.metrics.snapshot().get("routes", {})
-        direct = resident_direct_answers(worker)
+        direct = resident_direct_answers(worker, deadline_monotonic=deadline)
         if direct is not None:
             answers = _native_answers(routes, direct, tallied["routes"] if tallied is not None else None)
             if isinstance(answers, str) or answers >= observed:
                 break
-        if observed == 0 or time.monotonic() >= deadline:
+        remaining = deadline - time.monotonic()
+        if observed == 0 or remaining <= 0:
             break
-        time.sleep(_DRAIN_POLL)
+        time.sleep(min(_DRAIN_POLL, remaining))
     direct = -1 if direct is None else direct
     return (routes, direct) if tallied is None else (routes, direct, tallied)

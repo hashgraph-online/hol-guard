@@ -50,3 +50,31 @@ def test_observe_live_route_counters_without_draining(
         assert snapshot == {"epoch": "resident-generation", "resident": resident}
     else:
         assert snapshot is None
+
+
+def test_counter_read_inherits_the_caller_deadline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(direct_counter_observation, "time", SimpleNamespace(monotonic=lambda: 10.0))
+    deadline = 10.25
+    requests: list[object] = []
+    worker = SimpleNamespace(guard_home=tmp_path)
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(path=tmp_path / "hol-guard-runtime"),
+    )
+
+    def discover(**kwargs: object) -> object:
+        assert kwargs["deadline_monotonic"] == deadline
+        return status
+
+    def request(**kwargs: object) -> None:
+        requests.append(kwargs["deadline_monotonic"])
+
+    monkeypatch.setattr(direct_counter_observation, "native_runtime_status", discover)
+    monkeypatch.setattr(direct_counter_observation, "native_resident_client_request", request)
+    assert direct_counter_observation.resident_counter_snapshot(worker, deadline_monotonic=deadline) is None
+    assert requests == [deadline]
+    monkeypatch.setattr(
+        direct_counter_observation, "native_runtime_status", lambda **_: pytest.fail("started an expired read")
+    )
+    assert direct_counter_observation.resident_counter_snapshot(worker, deadline_monotonic=0.0) is None

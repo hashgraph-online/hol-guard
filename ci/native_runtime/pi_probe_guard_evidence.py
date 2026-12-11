@@ -231,12 +231,14 @@ def wait_for_bridge_native_routes(daemon: Any, expected: int, *, timeout_seconds
     deadline = time.monotonic() + timeout_seconds
     last: dict[str, int] = {}
     while time.monotonic() < deadline:
-        counters = resident_counter_snapshot(worker)
+        counters = resident_counter_snapshot(worker, deadline_monotonic=deadline)
         if counters is not None:
             last = bridge_route_counts(metrics(), counters)
             if last["daemon_other"] or last["resident_direct"] + last["native_resident"] >= expected:
                 return assert_bridge_routes(last, expected)
-        time.sleep(0.02)
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            time.sleep(min(0.02, remaining))
     raise ProbeError(f"timed out waiting for native bridge route evidence: {last}")
 
 

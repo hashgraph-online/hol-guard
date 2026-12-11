@@ -15,7 +15,9 @@ from codex_plugin_scanner.guard.strict_json_pairs import unique_json_object
 _TIMEOUT_SECONDS = 0.5
 
 
-def resident_counter_snapshot(worker: Any) -> Mapping[str, object] | None:
+def resident_counter_snapshot(
+    worker: Any, *, deadline_monotonic: float | None = None
+) -> Mapping[str, object] | None:
     # Installed qualification can also drive a prior release of the Python worker.
     legacy = getattr(getattr(worker, "hook_counters", None), "snapshot", None)
     if callable(legacy):
@@ -25,7 +27,12 @@ def resident_counter_snapshot(worker: Any) -> Mapping[str, object] | None:
     guard_home = getattr(worker, "guard_home", None)
     if not isinstance(guard_home, Path):
         return None
-    deadline = time.monotonic() + _TIMEOUT_SECONDS
+    started = time.monotonic()
+    deadline = started + _TIMEOUT_SECONDS
+    if deadline_monotonic is not None:
+        deadline = min(deadline, deadline_monotonic)
+    if deadline <= started:
+        return None
     try:
         status = native_runtime_status(deadline_monotonic=deadline)
         remaining = deadline - time.monotonic()

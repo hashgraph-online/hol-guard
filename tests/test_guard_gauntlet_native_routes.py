@@ -92,7 +92,7 @@ def test_a_missing_observation_is_distinct_from_zero_direct_answers() -> None:
 
 def test_an_unanswered_native_diagnostic_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
     readings = iter([None, _counters(2)])
-    monkeypatch.setattr("ci.gauntlet.native_routes.resident_counter_snapshot", lambda _: next(readings))
+    monkeypatch.setattr("ci.gauntlet.native_routes.resident_counter_snapshot", lambda _, **_kwargs: next(readings))
     worker = _Worker(_Snapshot({"routes": {"native_resident": 1}}), _Snapshot({}))
 
     assert await_native_routes(worker, 3) == ({"native_resident": 1}, 2)
