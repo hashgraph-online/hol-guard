@@ -81,8 +81,7 @@ fn a_cleanup_failure_preserves_the_committed_repair_until_recovery() {
     let failure = commit_repair_with_cleanup(&mut call, |_| {
         Err(io::Error::other("injected cleanup failure").into())
     })
-    .err()
-    .expect("the failed cleanup is reported");
+    .expect_err("the failed cleanup is reported");
     assert_eq!(failure.to_json()["os"], "injected cleanup failure");
     assert_eq!(call.load(&home, false).unwrap()["phase"], "committed");
 
