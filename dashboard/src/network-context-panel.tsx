@@ -75,7 +75,8 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
     const controller = new AbortController();
     projectsRequest.current = controller;
     setProjectStatus("loading");
-    void Promise.all([listContextWorkspaces(controller.signal), fetchSettings()]).then(([workspaces, settings]) => {
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]);
+    void Promise.all([listContextWorkspaces(signal), fetchSettings({ signal })]).then(([workspaces, settings]) => {
       if (controller.signal.aborted) return;
       const activeScopes = workspaces.filter((scope) => !scope.revoked && scope.network_context_admission === true);
       setScopes(activeScopes);
@@ -173,7 +174,7 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
   }
   let projectHint = "Open a saved CIGAR project to admit a package.";
   if (projectStatus === "loading") projectHint = "Checking for saved CIGAR projects…";
-  if (projectStatus === "unavailable") projectHint = "Start CIGAR and open a saved project to admit a package.";
+  if (projectStatus === "unavailable") projectHint = "Saved CIGAR projects are unavailable.";
   return <div className="mt-5 space-y-3">
     {hasQuarantine && scopes.length > 0 && <div>
       <label htmlFor={selectId} className="block text-sm font-medium text-brand-dark">CIGAR project</label>

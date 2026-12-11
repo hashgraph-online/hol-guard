@@ -2474,7 +2474,7 @@ export async function fetchInventory(): Promise<GuardInventoryItem[]> {
   return normalizeInventory(payload.items);
 }
 
-export async function fetchSettings(): Promise<GuardSettingsPayload> {
+export async function fetchSettings(init?: Pick<RequestInit, "signal">): Promise<GuardSettingsPayload> {
   if (isGuardDemoMode()) {
     return {
       guard_home: "~/.hol-guard",
@@ -2510,7 +2510,7 @@ export async function fetchSettings(): Promise<GuardSettingsPayload> {
       }
     };
   }
-  return readJson<GuardSettingsPayload>("/v1/settings");
+  return readJson<GuardSettingsPayload>("/v1/settings", init);
 }
 
 export type AgentNetworkLocalStatus = {
