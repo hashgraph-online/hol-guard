@@ -259,3 +259,37 @@ def test_a_write_that_drops_one_escape_is_not_the_pinned_write() -> None:
 def test_the_catalog_rejects_content_outside_one_pinned_write(overrides: dict[str, object]) -> None:
     with pytest.raises(ValueError):
         load_catalog_data({"schema": CATALOG_SCHEMA, "scenarios": [_row(**overrides)]})
+
+
+def _key_write(text: str, decision: str) -> dict[str, object]:
+    return {
+        "tool": "Write",
+        "patch_tool": None,
+        "write_text": text,
+        "command": None,
+        "path": "payload.json",
+        "decision": decision,
+        "receipt_decision": decision,
+        "reason_code": "native_file_write_review" if decision == "deny" else "native_policy_warning",
+    }
+
+
+def test_installed_lanes_judge_a_changed_key_write_as_not_exercised() -> None:
+    from ci.gauntlet.harness_judge import _block_outcome
+
+    scenario = _scenarios()["omp-write-spells-a-key-in-unicode-escapes"]
+    dropped = scenario.content.replace("\\u0049", "", 1)
+    assert _block_outcome(scenario, {}, [_key_write(dropped, "allow")], [object()])[0] == "not-exercised"
+    assert _block_outcome(scenario, {}, [_key_write(scenario.content, "allow")], [object()])[0] == "fail"
+    assert _block_outcome(scenario, {}, [_key_write(scenario.content, "deny")], [object()])[0] == "pass"
+
+
+def test_installed_lanes_read_the_text_a_write_request_carries() -> None:
+    from ci.gauntlet.harness_judge import _write_text
+
+    scenario = _scenarios()["omp-write-spells-a-key-in-unicode-escapes"]
+    text = scenario.content
+    patch = "*** Begin Patch\n*** Add File: payload.json\n+" + text.rstrip("\n") + "\n*** End Patch\n"
+    assert _write_text({"tool_name": "Write", "tool_input": {"file_path": "payload.json", "content": text}}) == text
+    assert _write_text({"tool_name": "apply_patch", "tool_input": {"command": patch}}) == text
+    assert _write_text({"tool_name": "Write", "tool_input": {"file_path": "payload.json"}}) is None
