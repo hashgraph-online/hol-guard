@@ -17,6 +17,12 @@ pub(super) fn word_tail(line: &[char], mut cursor: usize) -> Option<(String, boo
             // `$'…'` and `$"…"` translate their text, so the word is not known
             // here; leaving it undeclared keeps the body visible.
             '$' if matches!(line.get(cursor + 1), Some('\'' | '"')) => return None,
+            // Bash keeps `EOF$(x)` or `EOF${x}` as the literal delimiter,
+            // parentheses and all, where a scan for metacharacters would stop
+            // at `EOF$` and mask past the real closing line. Those words stay
+            // unread, as does a backquote.
+            '$' if matches!(line.get(cursor + 1), Some('(' | '{')) => return None,
+            '`' => return None,
             // A line continuation joins the next line into the word, which a
             // scan of this line cannot read: `<<'EOF'\` then `foo` declares
             // `EOFfoo`. Stopping at `EOF` would close the body early and hide

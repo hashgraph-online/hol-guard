@@ -59,6 +59,9 @@ fn sensitive_targets_and_executed_heredocs_keep_review() {
         "cat > notes.txt <<EOF\n$(cat .env)\nEOF",
         // The continuation makes the delimiter `EOFfoo`, so `cat .env` runs.
         "true && cat <<'EOF'\\\nfoo\nEOFfoo\ncat .env\nEOF",
+        // Bash keeps `EOF$(x)` whole as the delimiter, so `cat .env` runs.
+        "cat <<'EOF'$(x)\nEOF\nEOF$(x)\ncat .env",
+        "cat <<'EOF'${x}\nEOF\nEOF${x}\ncat .env",
     ] {
         let (action, _) = reason(&root, "claude-code", command);
         assert_ne!(action, "allow", "{command}");
