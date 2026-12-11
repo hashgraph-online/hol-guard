@@ -827,6 +827,8 @@
         "pointsCovered": {"type": "integer", "minimum": 0},
         "pointsAvailable": {"type": "integer", "minimum": 0},
         "coveragePercent": {"type": "integer", "minimum": 0, "maximum": 100},
+        "checkCoveragePercent": {"type": "integer", "minimum": 0, "maximum": 100},
+        "coverageFingerprint": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
         "analyzerGapCount": {"type": "integer", "minimum": 0},
         "analyzerGaps": {
           "type": "array",

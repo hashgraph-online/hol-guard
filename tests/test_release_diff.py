@@ -4,7 +4,10 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
+from codex_plugin_scanner.models import ScanOptions
 from codex_plugin_scanner.release_diff import build_release_diff
+from codex_plugin_scanner.reporting import build_json_payload
+from codex_plugin_scanner.scanner import scan_plugin
 
 
 def _payload(
@@ -227,12 +230,23 @@ def test_release_diff_rejects_an_incomplete_universal_result() -> None:
 
 
 def test_release_diff_matches_the_published_schema() -> None:
-    baseline = _payload(revision="old", score=80, findings=[], capabilities=["transport:stdio"])
-    current = _payload(revision="new", score=81, findings=[], capabilities=["transport:stdio"])
+    fixture = Path(__file__).parent / "fixtures" / "good-plugin"
+    result = scan_plugin(fixture, ScanOptions(cisco_skill_scan="off", cisco_mcp_scan="off"))
+    baseline = build_json_payload(result, effective_score=80)
+    current = build_json_payload(result, effective_score=81)
+    for report in (baseline, current):
+        report["universal"]["coverage"].update(checkCoveragePercent=100, coverageFingerprint="a" * 64)
     diff = build_release_diff(current, baseline)
-    schema_path = Path(__file__).parents[1] / "schemas" / "scan-result.v1.json"
-    schema = json.loads(schema_path.read_text(encoding="utf-8"))
-    Draft202012Validator({"$defs": schema["$defs"], "$ref": "#/$defs/releaseDiff"}).validate(diff)
+    assert diff["scoreChange"] == 1
+    current["releaseDiff"] = diff
+
+    root = Path(__file__).parents[1]
+    report_schema = json.loads((root / "schemas" / "scan-result.v1.json").read_text(encoding="utf-8"))
+    universal_path = root / "docs" / "guard" / "schemas" / "universal-scan-result.v1.schema.json"
+    universal_schema = json.loads(universal_path.read_text(encoding="utf-8"))
+    for report in (baseline, current):
+        Draft202012Validator(report_schema).validate(report)
+        Draft202012Validator(universal_schema).validate(report["universal"])
 
 
 def test_release_diff_rejects_an_invalid_baseline_without_guessing() -> None:
