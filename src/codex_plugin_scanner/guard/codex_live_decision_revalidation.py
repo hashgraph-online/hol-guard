@@ -196,7 +196,7 @@ def _prior_native_precheck(
     )
 
 
-def revalidate_codex_live_allow(
+def review_codex_live_allow(
     request: object,
     payload: Mapping[str, object],
     *,
@@ -207,33 +207,31 @@ def revalidate_codex_live_allow(
     request_id: str | None = None,
     authority_resolved: bool = False,
     prepared: Mapping[str, object] | None = None,
-) -> bool:
-    """Return true only when the exact original action is freshly allowed.
+) -> dict[str, object] | None:
+    """Run a fresh review after the resident binds the original action.
 
-    Whether the payload still names the approved action, what saved allow the
-    fresh review may claim, and whether that review authorizes the completion
-    are all answered by the resident. Python invokes the hook reviewer
-    between the resident's precheck and settlement.
+    The resident supplies any claim for the exact approved action. The
+    returned worker response goes to the resident for settlement.
     """
 
     hook_input = payload.get("hook_input")
     if not isinstance(hook_input, str):
-        return False
+        return None
     facts: dict[str, object] | None
     if prepared is not None and "precheck" in prepared:
         projection = _mapping(prepared["precheck"])
         if projection is None:
-            return False
+            return None
         facts = _mapping(projection.get("facts"))
         if (
             facts is None
             or facts.get("request_id") != request_id
             or facts.get("authority_resolved") is not authority_resolved
         ):
-            return False
+            return None
         workspace_value = projection.get("workspace")
         if workspace_value is not None and not isinstance(workspace_value, str):
-            return False
+            return None
     else:
         request_mapping = _mapping(request) or {}
         previous_mapping = _mapping(previous) or {}
@@ -261,7 +259,7 @@ def revalidate_codex_live_allow(
         if native_input is None:
             hook_payload = _hook_payload(payload)
             if hook_payload is None:
-                return False
+                return None
             precheck = _native_precheck(
                 facts, hook_payload, workspace=workspace, home_dir=home_dir, guard_home=guard_home
             )
@@ -272,24 +270,24 @@ def revalidate_codex_live_allow(
         else:
             hook_payload, precheck = native_input
     except (NativeHookAdapterError, NativeHookComposeError, ValueError):
-        return False
+        return None
     if hook_payload is None or precheck is None or precheck.get("review_required") is not True:
-        return False
+        return None
     if not _answer_valid("codex_live_allow_precheck", precheck):
-        return False
+        return None
 
     claimed_saved_allow_hash = _text(precheck.get("claimed_saved_allow_hash"))
     claimed_approval_request_id = _text(precheck.get("claimed_approval_request_id"))
     try:
-        fresh_review = reviewer(
-            hook_payload,
-            workspace,
-            claimed_saved_allow_hash,
-            claimed_approval_request_id,
-        )
+        return _mapping(reviewer(hook_payload, workspace, claimed_saved_allow_hash, claimed_approval_request_id))
     except Exception:
-        fresh_review = None
+        return None
 
+
+def legacy_live_allow_authorized(fresh_review: Mapping[str, object] | None, guard_home: Path | None) -> bool:
+    """Settle a fresh review on a resident that cannot complete it in one call."""
+    if fresh_review is None:
+        return False
     try:
         settled = native_hook_compose(
             "codex_live_allow_settle",
@@ -301,4 +299,4 @@ def revalidate_codex_live_allow(
     return settled.get("fresh_allow_authorized") is True
 
 
-__all__ = ["FreshHookReviewer", "codex_live_store_input", "revalidate_codex_live_allow"]
+__all__ = ["FreshHookReviewer", "codex_live_store_input", "legacy_live_allow_authorized", "review_codex_live_allow"]

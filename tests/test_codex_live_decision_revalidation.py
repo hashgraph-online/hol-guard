@@ -15,12 +15,16 @@ from codex_plugin_scanner.guard.cli.commands_support_hook_payload import (
     _action_envelope_json,
     _hook_action_envelope,
 )
-from codex_plugin_scanner.guard.codex_live_decision_revalidation import revalidate_codex_live_allow
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.native_hook_adapter import NativeHookAdapterError
 from codex_plugin_scanner.guard.store import GuardStore
 
 pytestmark = pytest.mark.usefixtures("approval_questionnaire_mode")
+
+
+def revalidate_codex_live_allow(*args, **kwargs) -> bool:
+    review = revalidation_module.review_codex_live_allow(*args, **kwargs)
+    return revalidation_module.legacy_live_allow_authorized(review, kwargs.get("guard_home"))
 
 
 def _raw_input_runtime() -> SimpleNamespace:

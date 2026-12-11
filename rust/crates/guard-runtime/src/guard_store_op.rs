@@ -332,7 +332,11 @@ fn evaluate_mode(
     // Codex completion owns an inner transaction. Its resume or outbox read
     // can fail after that transaction commits. A change count can also include
     // a rollback, so treat a changed connection as unsafe to retry.
-    if method == "complete_codex_live_decision" && connection.total_changes() > initial_changes {
+    if matches!(
+        method,
+        "complete_codex_live_decision" | "complete_codex_live_review"
+    ) && connection.total_changes() > initial_changes
+    {
         *committed_write = true;
     }
     let mut payload = match outcome {
