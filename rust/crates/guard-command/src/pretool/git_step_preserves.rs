@@ -107,9 +107,15 @@ pub(super) fn preserves_configuration(arguments: &[String]) -> bool {
 /// the review as well. Git accepts a unique prefix of a long option and
 /// bundles short ones, so every spelling that could reach those options keeps
 /// the review.
+///
+/// `git checkout-index` writes index content into the work tree, the same
+/// work `git restore` does, and qualifies only when no `--prefix` or unknown
+/// option can move that output elsewhere.
 pub(super) fn config_stable_step(operation: &str, rest: &[String]) -> bool {
     CONFIG_STABLE_STEPS.contains(&operation)
         || (operation == "rebase" && !rest.iter().any(|word| rebase_runs_commands(word)))
+        || (operation == "checkout-index"
+            && crate::command_compatibility::git_checkout_index_writes_work_tree_only(rest))
 }
 
 /// Whether a `git rebase` word may spell an option that can run a command.

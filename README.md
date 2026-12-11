@@ -177,7 +177,7 @@ plugin-scanner scan . --format sarif --output plugin-scanner.sarif
 plugin-scanner scan . --fail-on-severity high
 ```
 
-Quality grades use the checks applicable to each package. Trust scoring has separate provenance and weights; see the [skill](docs/trust/skill-trust-local.md), [MCP](docs/trust/mcp-trust-draft.md), and [plugin](docs/trust/plugin-trust-draft.md) scoring references.
+Quality grades use the checks applicable to each package. See [how to read the scanner's security score](docs/trust/scanner-score-methodology.md) and the separate [skill](docs/trust/skill-trust-local.md), [MCP](docs/trust/mcp-trust-draft.md), and [plugin](docs/trust/plugin-trust-draft.md) trust scores.
 
 <a id="ci-and-automation"></a>
 
@@ -309,6 +309,9 @@ plugin-scanner doctor ./my-plugin --component mcp --bundle dist/doctor.zip
 
 For a repository marketplace, `scan`, `lint`, `verify`, and `doctor` can target the root. `submit` targets one plugin package.
 
+Use the [universal scan result schema](docs/guard/schemas/universal-scan-result.v1.schema.json) to validate the
+`universal` object in `plugin-scanner scan --format json` output.
+
 ## Codex Spec Alignment
 
 The scanner recognizes Codex plugin manifests, interface metadata, declared assets, and marketplace packages:
@@ -316,7 +319,10 @@ The scanner recognizes Codex plugin manifests, interface metadata, declared asse
 - Local manifest paths use `./` prefixes; `lint --fix` preserves or adds them.
 - `.agents/plugins/marketplace.json` is the preferred marketplace location, with root `marketplace.json` supported for compatibility.
 - Interface validation checks declared links and assets without requiring an undocumented `type` field.
-- `verify --online` checks HTTP remote reachability. Stdio server execution is skipped for manual review.
+- `verify --online` checks HTTP remote reachability and advertised OAuth metadata with credential-free requests.
+  The report summarizes HTTPS endpoints, supported bearer methods, and published scope counts.
+  See [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
+- `verify` skips stdio server execution by default. Run `verify --behavior` to opt in to bounded stdio discovery.
 
 See the [Codex plugin documentation](https://developers.openai.com/codex/plugins) and [Model Context Protocol specification](https://modelcontextprotocol.io) for upstream formats.
 

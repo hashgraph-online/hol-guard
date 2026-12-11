@@ -82,10 +82,12 @@ static SIGNAL_NAME: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Whether `code` names a signal method anywhere, whatever it is called on.
 pub(super) fn names_a_signal(code: &str) -> bool {
-    SIGNAL_NAME.is_match(code)
+    SIGNAL_NAME.is_match(&super::fold::ascii(code))
 }
 
 pub(super) fn signals_processes(code: &str) -> bool {
+    let folded = super::fold::ascii(code);
+    let code: &str = &folded;
     if SIGNAL_IMPORT.is_match(code)
         || (SIGNAL_STAR_IMPORT.is_match(code) && BARE_SIGNAL_CALL.is_match(code))
     {

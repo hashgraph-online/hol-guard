@@ -50,6 +50,10 @@ document the permission boundary.
 ### dangerous-mcp-command
 An MCP command can execute a risky operation. Make the command read-only or require an explicit, bounded approval.
 
+### mcp-credential-path-access
+An MCP server's arguments, working directory or environment name a credential file or directory, such as
+`~/.aws/credentials` or `~/.ssh`. Grant a narrower directory, or pass a scoped token through a secret manager.
+
 ### mcp-config-invalid-json
 The MCP configuration is not valid JSON. Correct it and rerun protocol discovery.
 

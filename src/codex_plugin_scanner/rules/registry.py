@@ -69,6 +69,7 @@ RULE_SPECS: tuple[RuleSpec, ...] = (
         "GCLOUD_SERVICE_ACCOUNT_IMPERSONATION", "security", Severity.MEDIUM, 0, "gcloud-service-account-impersonation"
     ),
     _rule("DANGEROUS_MCP_COMMAND", "security", Severity.HIGH, 4, "dangerous-mcp-command"),
+    _rule("MCP_CREDENTIAL_PATH_ACCESS", "security", Severity.HIGH, 0, "mcp-credential-path-access"),
     _rule("MCP_CONFIG_INVALID_JSON", "security", Severity.HIGH, 4, "mcp-config-invalid-json"),
     _rule("MCP_REMOTE_URL_INSECURE", "security", Severity.HIGH, 4, "mcp-remote-url-insecure"),
     _rule("RISKY_APPROVAL_DEFAULT", "security", Severity.MEDIUM, 2, "risky-approval-default"),

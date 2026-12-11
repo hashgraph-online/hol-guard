@@ -295,6 +295,9 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
             }
             Ok(publish(files()?, flag("removals"), flag("rollback"), &ask))
         }
+        "publication_repair_plan" if flag("verify_before") => {
+            Ok(publication_repair_plan::verify_before(args, &ask))
+        }
         "journal" => journal::dispatch(args),
         op if op.starts_with("owned_") => owned_ops::dispatch(op, args, &ask.budget),
         op @ ("lease_acquire" | "lease_release" | "lease_check") => lease::dispatch(op, args),

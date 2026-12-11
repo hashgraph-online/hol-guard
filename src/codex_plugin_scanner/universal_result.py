@@ -30,12 +30,11 @@ def _parse_timestamp(value: str) -> datetime | None:
     return timestamp if timestamp.tzinfo is not None else timestamp.replace(tzinfo=timezone.utc)
 
 
-def _evidence_expiry(collected_at: str, evidence_type: str) -> str | None:
-    timestamp = _parse_timestamp(collected_at)
-    ttl_days = EVIDENCE_TTL_DAYS.get(evidence_type)
-    if timestamp is None or ttl_days is None:
+def _evidence_expiry(collected_at: datetime | None, evidence_type: str) -> str | None:
+    if collected_at is None:
         return None
-    return (timestamp + timedelta(days=ttl_days)).astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    expiry = collected_at + timedelta(days=EVIDENCE_TTL_DAYS[evidence_type])
+    return expiry.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _evidence_freshness(expires_at: str | None, *, now: datetime) -> str:
@@ -256,30 +255,28 @@ def build_universal_result(
         for trace in trace_entries
     )
     runtime_verified = has_behavior_evidence and verify_pass
-    confidence = (
-        "high"
-        if has_identity and runtime_verified and not incomplete_integrations and coverage["analyzerGapCount"] == 0
-        else "medium"
-        if has_identity
-        else "low"
-    )
     now = now or datetime.now(timezone.utc)
-    static_expires_at = _evidence_expiry(result.timestamp, "static")
+    collected_at = _parse_timestamp(result.timestamp)
+    if collected_at is not None and collected_at > now:
+        collected_at = None
+    static_expires_at = _evidence_expiry(collected_at, "static")
     static_freshness = _evidence_freshness(static_expires_at, now=now)
     remote_evidence = isinstance(trace_entries, list) and any(
         isinstance(trace, Mapping) and trace.get("evidenceType") == "remote" and bool(trace.get("evidenceHash"))
         for trace in trace_entries
     )
-    behavior_expires_at = _evidence_expiry(result.timestamp, "behavior") if has_behavior_evidence else None
-    remote_expires_at = _evidence_expiry(result.timestamp, "remote") if remote_evidence else None
+    behavior_expires_at = _evidence_expiry(collected_at, "behavior") if has_behavior_evidence else None
+    remote_expires_at = _evidence_expiry(collected_at, "remote") if remote_evidence else None
     evidence_freshness = [static_freshness]
     if has_behavior_evidence:
         evidence_freshness.append(_evidence_freshness(behavior_expires_at, now=now))
     if remote_evidence:
         evidence_freshness.append(_evidence_freshness(remote_expires_at, now=now))
     freshness = "stale" if "stale" in evidence_freshness else "unknown" if "unknown" in evidence_freshness else "fresh"
-    if freshness == "stale":
-        confidence = "medium" if has_identity else "low"
+    coverage_complete = not incomplete_integrations and coverage["analyzerGapCount"] == 0
+    confidence = "medium" if has_identity else "low"
+    if has_identity and runtime_verified and coverage_complete and freshness == "fresh":
+        confidence = "high"
     score_dimensions, security_score, score_reason_codes = _score_dimensions(
         effective_score=effective_score,
         coverage=coverage,
@@ -297,7 +294,7 @@ def build_universal_result(
     elif freshness == "stale" or high_findings > 0 or incomplete_integrations or not verify_pass:
         safety_gate = "review"
         tier = "reviewed"
-    elif has_identity and runtime_verified and security_score >= 90:
+    elif confidence == "high" and security_score >= 90:
         safety_gate = "pass"
         tier = "verified"
     else:
@@ -313,6 +310,8 @@ def build_universal_result(
         reason_codes.append("high_finding")
     if incomplete_integrations:
         reason_codes.append("incomplete_integration")
+    elif not coverage_complete:
+        reason_codes.append("analyzer_coverage_incomplete")
     if not has_identity:
         reason_codes.append("source_identity_missing")
     elif not incomplete_integrations:
@@ -323,6 +322,8 @@ def build_universal_result(
         reason_codes.append("behavior_evidence_verified")
     if freshness == "stale":
         reason_codes.append("evidence_stale")
+    elif freshness == "unknown":
+        reason_codes.append("evidence_freshness_unknown")
     reason_codes.extend(score_reason_codes)
     if security_result is not None and security_result.findings != result.findings:
         reason_codes.append("repository_policy_applied")

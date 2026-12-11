@@ -10,7 +10,6 @@ import string
 from collections.abc import Mapping
 
 HOOK_EXECUTION_ENVIRONMENT_KEY = "guard_execution_environment"
-MAX_STAMPED_HOOK_INPUT_BYTES = 1_000_000
 # Present-but-empty pager variables still select Git's pager (empty disables it).
 _PAGER_NAMES = ("GIT_PAGER", "PAGER")
 _GIT_TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
@@ -173,16 +172,3 @@ def collect_hook_execution_environment() -> dict[str, object]:
     if git_config_environment_inert(os.environ):
         stamp["git_config_environment_inert"] = True
     return stamp
-
-
-def stamp_hook_input_text(text: str) -> str:
-    try:
-        payload = json.loads(text)
-    except (ValueError, TypeError):
-        return text
-    if not isinstance(payload, dict):
-        return text
-    payload[HOOK_EXECUTION_ENVIRONMENT_KEY] = collect_hook_execution_environment()
-    stamped = json.dumps(payload, ensure_ascii=True, separators=(",", ":"))
-    # A near-limit input stays forwardable; the edge then treats context as unavailable.
-    return text if len(stamped) > MAX_STAMPED_HOOK_INPUT_BYTES else stamped

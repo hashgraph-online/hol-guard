@@ -58,6 +58,8 @@ use serde_json::{json, Map, Value};
 
 #[path = "hook_evidence_final_pre_tool.rs"]
 mod final_pre_tool;
+#[path = "hook_evidence_post_tool.rs"]
+mod post_tool;
 #[path = "hook_evidence_pre_tool.rs"]
 mod pre_tool;
 #[path = "hook_evidence_writer_registry.rs"]
@@ -76,6 +78,8 @@ pub(crate) const HOOK_EVIDENCE_WRITER_RESULT_SCHEMA: &str = "guard-hook-evidence
 /// The feature advertised to callers that route evidence here.
 pub(crate) const HOOK_EVIDENCE_WRITER_FEATURE: &str = "hook-evidence-writer-v1";
 pub(crate) const HOOK_EVIDENCE_POST_TOOL_FEATURE: &str = "hook-evidence-post-tool-v1";
+pub(crate) const HOOK_POST_TOOL_EDGE_EVIDENCE_FEATURE: &str = "hook-post-tool-edge-evidence-v1";
+pub(crate) const HOOK_POST_TOOL_EDGE_EVIDENCE_V2_FEATURE: &str = "hook-post-tool-edge-evidence-v2";
 pub(crate) const HOOK_EVIDENCE_PRE_TOOL_FEATURE: &str = "hook-evidence-pre-tool-v1";
 pub(crate) const HOOK_EVIDENCE_FINAL_PRE_TOOL_FEATURE: &str = "hook-evidence-final-pre-tool-v1";
 pub(crate) const HOOK_EDGE_EVIDENCE_FEATURE: &str = "hook-edge-evidence-v1";
@@ -132,12 +136,7 @@ pub(crate) enum HookEvidenceWriterActionV1 {
         payload: Map<String, Value>,
         succeeded: bool,
     },
-    /// Classify the tool result and queue discovery before command activity.
-    SubmitPostToolActivity {
-        harness: String,
-        event: String,
-        payload: Map<String, Value>,
-    },
+    SubmitPostToolActivity(post_tool::PostToolActivity),
     /// `submit_native_decision_receipt` (:243).
     SubmitNativeDecisionReceipt {
         receipt: Map<String, Value>,
@@ -439,22 +438,8 @@ fn evaluate(request: &HookEvidenceWriterRequestV1) -> Result<Value, WriterError>
             .map_err(started)?;
             Ok(queued_payload(queued, reported))
         }
-        HookEvidenceWriterActionV1::SubmitPostToolActivity {
-            harness,
-            event,
-            payload,
-        } => {
-            let (queued, reported) = with_writer(&guard_home, &request.source, |resident| {
-                let queued = crate::edge_receipt::queue_post_tool_activity(
-                    &resident.writer,
-                    harness,
-                    event,
-                    payload,
-                );
-                (queued, signals(resident))
-            })
-            .map_err(started)?;
-            Ok(queued_payload(queued, reported))
+        HookEvidenceWriterActionV1::SubmitPostToolActivity(activity) => {
+            activity.submit(&guard_home, &request.source)
         }
         HookEvidenceWriterActionV1::Start => {
             with_writer(&guard_home, &request.source, stats_payload).map_err(started)

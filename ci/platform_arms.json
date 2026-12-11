@@ -323,11 +323,11 @@
    "body": "0d23cfc69082"
   },
   {
-   "verdict": "windows-unsupported",
-   "note": "A sticky shared temporary root and Unix owner and mode bits have no Windows counterpart, so no body file there is admitted. Fails closed: the gh post stays reviewed.",
+   "verdict": "other-platform",
+   "note": "Neither Unix nor Windows: no shared temporary root is modelled, so no body file there is admitted. Windows has its own arm for a closed <drive>:\\tmp. Fails closed: the gh post stays reviewed.",
    "file": "rust/crates/guard-command/src/pretool/git_routes_temporary.rs",
    "item": "pub(in crate::pretool) fn owned_file_in_shared_root( _file: &std::path::Path, _context: super::super::PathContext<'_>, ) -> bool",
-   "cfg": "not(unix)",
+   "cfg": "not(any(unix, windows))",
    "body": "5f2cbf681cb9"
   },
   {
@@ -1334,9 +1334,9 @@
    "verdict": "windows-equivalent",
    "note": "Reports what CPython's `os.stat` reported on Windows: `0o444` or `0o666` from the read-only attribute. The mode is only recorded in the backup record and given back to a restored file, where `set_mode` turns it into the same attribute, so a file Guard restores is as writable as it was.",
    "file": "rust/crates/guard-runtime/src/cloud_actions_host_apply_files.rs",
-   "item": "pub(super) fn file_mode(path: &Path) -> io::Result<u32>",
+   "item": "pub(crate) fn file_mode(path: &Path) -> io::Result<u32>",
    "cfg": "not(unix)",
-   "body": "dc8c03491ee8"
+   "body": "0c21cf5cedd6"
   },
   {
    "verdict": "windows-equivalent",
@@ -1729,6 +1729,14 @@
    "item": "pub(super) fn record_termination(_home: PathBuf)",
    "cfg": "not(unix)",
    "body": "65b14e7d9154"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "The warm probe requires a POSIX file lock. The Windows route awaits the worker's workspace preparation response before acknowledging readiness.",
+   "file": "rust/crates/guard-runtime/src/daemon_edge_hook_readiness.rs",
+   "item": "fn readiness -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "c3c5b0aec95d"
   },
   {
    "verdict": "windows-permissive",
@@ -2195,6 +2203,14 @@
    "body": "4928f1f2006e"
   },
   {
+   "verdict": "posix-primitive",
+   "note": "The backup and recovery record are both flushed with sync_all before uninstall on all platforms. Directory fsync is POSIX-only and is skipped on Windows, matching the removal evidence writer. The platform-neutral managed_target_skips_failed_backups_and_sweeps_after_adapter_failure test reopens both files before uninstall.",
+   "file": "rust/crates/guard-runtime/src/hook_removal_backup.rs",
+   "item": "fn sync_directory -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "4792471c9913"
+  },
+  {
    "verdict": "other-platform",
    "note": "Unix turns echo off with termios and Windows clears the console echo flag in their own arms; a platform Guard does not ship for refuses to read a key rather than echo it.",
    "file": "rust/crates/guard-runtime/src/integrations_providers_cli_hidden.rs",
@@ -2641,6 +2657,14 @@
    "note": "Opens the snapshot read-only without the POSIX open flags; the file is under the account's own private state root.",
    "cfg": "not(unix)",
    "body": "5dfaf7ec07bc"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Windows acknowledges the published snapshot with the legacy wire fields. A publication receipt requires the POSIX lock path.",
+   "file": "rust/crates/guard-runtime/src/policy_store_push.rs",
+   "item": "fn push_locked_with_admission -- cfg! expression",
+   "cfg": "unix",
+   "body": "3f741de7a7c7"
   },
   {
    "verdict": "posix-primitive",

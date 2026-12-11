@@ -335,6 +335,10 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> PreToolResultV1 {
     let _cursor = super::cursor_session_outputs::scope(harness, context.cwd);
+    let _claude = super::claude_session_outputs::scope(harness, payload);
+    // Every reading below, and the containment that follows, screens the
+    // same imported modules; each is screened once.
+    let _screens = super::script_content::screen_cache::session();
     // A browser call on Guard's own approval center is read against the call's Guard home.
     #[cfg(not(guard_source_bootstrap))]
     let _guard_home = crate::browser_guard_origin::scope_call_guard_home(context.guard_home);
@@ -494,6 +498,7 @@ fn evaluate_envelope(
     project_redirects: bool,
 ) -> PreToolResultV1 {
     let _git_sources = super::removal_git_sources::session_scope(execution_environment);
+    let _which_path = super::which_on_path::session_scope(execution_environment);
     let context = super::PathContext {
         guard_home: context.guard_home,
         ..super::PathContext::for_session(context.home_dir, context.cwd, execution_environment)

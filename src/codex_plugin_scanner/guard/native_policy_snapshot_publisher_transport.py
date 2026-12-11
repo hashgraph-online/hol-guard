@@ -21,6 +21,7 @@ from .native_policy_snapshot_constants import (
     POLICY_SNAPSHOT_MAX_BYTES,
     NativePolicySnapshotError,
 )
+from .native_policy_snapshot_direct_lane_owner import WORKSPACE_READINESS_LEASE_FEATURE
 from .native_policy_snapshot_generation import _clear_request_key, native_policy_snapshot_publish_request_v3
 
 _PUBLISH_FEATURE = "native-policy-snapshot-publish-v1"
@@ -70,6 +71,7 @@ def _publish_snapshot_v3(
     renew_after_generation: int | None,
     business_policy: Mapping[str, object] | None = None,
     direct_lane: Mapping[str, object] | None = None,
+    readiness_receipt: Callable[[object], None] | None = None,
 ) -> tuple[dict[str, object], int]:
     """Have the native publisher materialize, push and authenticate a snapshot."""
 
@@ -110,7 +112,7 @@ def _publish_snapshot_v3(
     )
     master_key = b""
 
-    def make_head() -> tuple[bytearray, float]:
+    def make_head(supports_readiness: bool) -> tuple[bytearray, float]:
         # Count runtime selection and process startup against the shared
         # deadline: Rust starts the budget it is given only after launch.
         build_budget_ms = int((build_deadline - time.monotonic()) * 1_000)
@@ -124,7 +126,11 @@ def _publish_snapshot_v3(
             "startup_timeout_ms": int(_PUBLISH_STARTUP_TIMEOUT_SECONDS * 1_000),
         }
         if direct_lane is not None:
-            settings["direct_lane"] = direct_lane
+            settings["direct_lane"] = (
+                direct_lane
+                if supports_readiness
+                else {key: value for key, value in direct_lane.items() if key != "workspace_readiness_lease"}
+            )
         lifetime = build_budget_ms / 1_000 + publish_timeout + 2 * _PUBLISH_STARTUP_TIMEOUT_SECONDS
         return _publish_head(settings, request), lifetime
 
@@ -138,7 +144,7 @@ def _publish_snapshot_v3(
         )
 
     try:
-        return _run_publish(make_head, relay, business=business_policy is not None)
+        return _run_publish(make_head, relay, business=business_policy is not None, readiness_receipt=readiness_receipt)
     finally:
         _clear_request_key(request)
 
@@ -155,10 +161,11 @@ def _publish_head(settings: Mapping[str, object], request: Mapping[str, object])
 
 
 def _run_publish(
-    make_head: Callable[[], tuple[bytearray, float]],
+    make_head: Callable[[bool], tuple[bytearray, float]],
     relay: Callable[[bytes, int], bytes | None],
     *,
     business: bool,
+    readiness_receipt: Callable[[object], None] | None = None,
 ) -> tuple[dict[str, object], int]:
     from .native_policy_snapshot_business_bridge import _selected_runtime
     from .native_policy_snapshot_windows_key import _reported_code
@@ -207,7 +214,7 @@ def _run_publish(
 
     assert process.stdin is not None and process.stdout is not None and process.stderr is not None
     try:
-        head, lifetime = make_head()
+        head, lifetime = make_head(WORKSPACE_READINESS_LEASE_FEATURE in status.capabilities.features)
         watchdog = threading.Thread(target=watch, args=(lifetime,), daemon=True)
         watchdog.start()
         try:
@@ -249,7 +256,11 @@ def _run_publish(
             error = message.get("error")
             if isinstance(error, str) and error:
                 raise NativePolicySnapshotError(error)
-            return _published(message.get("published"))
+            published = message.get("published")
+            result = _published(published)
+            if readiness_receipt is not None and isinstance(published, dict):
+                readiness_receipt(published.get("workspace_readiness_publication"))
+            return result
         if stopped.is_set():
             raise NativePolicySnapshotError("native_policy_snapshot_runtime_unavailable")
         if expired.is_set():

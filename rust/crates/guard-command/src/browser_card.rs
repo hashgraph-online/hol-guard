@@ -17,6 +17,8 @@ use guard_contracts::{
     PROVIDER_CARD_MAX_ROWS,
 };
 
+use crate::browser_card_site;
+
 const AGENT_MAX_CHARS: usize = 48;
 const FALLBACK_AGENT: &str = "The agent";
 
@@ -204,6 +206,7 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
     let agent = agent_name(&request.agent);
     let origin = action.target.origin.as_deref().and_then(display_origin);
     let site = origin.as_deref().and_then(site_label);
+    let host = origin.as_deref().and_then(browser_card_site::origin_host);
     let mut risk_chips = Vec::with_capacity(action.sensitive_surface_flags.len());
     for flag in &action.sensitive_surface_flags {
         if !risk_chips.contains(flag) {
@@ -218,6 +221,13 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
             origin,
             first_visit_in_task: request.first_visit_in_task,
             left_granted_site: request.left_granted_site,
+            registrable_domain: host
+                .as_deref()
+                .and_then(browser_card_site::registrable_domain),
+            address_flags: host
+                .as_deref()
+                .map(browser_card_site::address_flags)
+                .unwrap_or_default(),
         },
         profile_line: action.session.profile_mode.into(),
         detail: detail(action),

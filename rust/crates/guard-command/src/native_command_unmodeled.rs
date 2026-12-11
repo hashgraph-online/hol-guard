@@ -222,8 +222,8 @@ impl CompiledNativeCommandControls {
         ) {
             // An escape-free `$'word'` is the word `'word'`, so the floor is
             // read from that spelling (see `shell_plain_ansi_c`).
-            Err(error) if UNMODELED_ERRORS.contains(&error) => self
-                .unmodeled_floor(&with_plain_ansi_c_words(command), context)
+            Err(error) if UNMODELED_ERRORS.contains(&error) => with_plain_ansi_c_words(command)
+                .and_then(|plain| self.unmodeled_floor(&plain, context))
                 .map(|floor| (NativeCommandObservationBatchV1::default(), Some(floor)))
                 .ok_or(error),
             observed => observed.map(|batch| (batch, None)),
@@ -335,6 +335,9 @@ impl CompiledNativeCommandControls {
             return None;
         }
         let mut named = named_words(text);
+        // Code the launch loads before its own text, which names no program
+        // here: every active extension may own what it starts.
+        let mut startup_unproven = false;
         for source in sourced.iter().flatten() {
             // The owners come from the same reading that bounded them. A
             // program named only in a comment or in a wrapper nothing calls
@@ -447,11 +450,16 @@ impl CompiledNativeCommandControls {
                 // words `named` already holds. The file was not there to read
                 // yet, which is all that made it look unopened.
                 None if written::runs_only_scripts_it_wrote(text, context) => {}
-                None => named.extend(
-                    compound::listed_inline_sources(&bare, sourced_bounded, context)?
-                        .iter()
-                        .flat_map(|source| named_words(source)),
-                ),
+                None => {
+                    let listed = compound::listed_inline_sources(&bare, sourced_bounded, context)?;
+                    startup_unproven |= listed.startup_unproven;
+                    named.extend(
+                        listed
+                            .programs
+                            .iter()
+                            .flat_map(|source| named_words(source)),
+                    );
+                }
             }
         }
         // The programs read out of an `xargs`, a `find -exec` or an
@@ -526,9 +534,15 @@ impl CompiledNativeCommandControls {
             let extension = &self.program.extensions[index];
             let compatibility = compatibility_executables(&extension.extension_id);
             let extension_names = self.program.extension_names(index, compatibility);
-            let owns = extension_names
-                .as_ref()
-                .is_none_or(|names| names.is_empty() || !names.is_disjoint(&named));
+            // Code the text does not show may start any program, so the
+            // catalog's own floors do not apply to it: a default would block
+            // every launch that carries one. What the user turned off still
+            // does, for the program it covers is out of reach however it is
+            // started.
+            let owns = (startup_unproven && self.disabled_by_the_user(index))
+                || extension_names
+                    .as_ref()
+                    .is_none_or(|names| names.is_empty() || !names.is_disjoint(&named));
             if !owns
                 || spelled_out
                     && kubernetes::secret_read_out_of_reach(&extension.extension_id, &bare)
@@ -585,18 +599,23 @@ impl CompiledNativeCommandControls {
             })
     }
 
-    /// The floor the extension would apply to its strongest rule, as an
-    /// uncertain observation owned by it would take.
-    fn extension_floor(&self, index: usize) -> &'static str {
+    /// The user turned the extension off, or one of its permissions.
+    fn disabled_by_the_user(&self, index: usize) -> bool {
         let extension = &self.program.extensions[index];
-        if self.blocked_extensions.contains(&extension.extension_id)
+        self.blocked_extensions.contains(&extension.extension_id)
             || extension
                 .permissions
                 .iter()
                 .any(|permission| self.blocked_permissions.contains(&permission.permission_id))
-        {
+    }
+
+    /// The floor the extension would apply to its strongest rule, as an
+    /// uncertain observation owned by it would take.
+    fn extension_floor(&self, index: usize) -> &'static str {
+        if self.disabled_by_the_user(index) {
             return "block";
         }
+        let extension = &self.program.extensions[index];
         self.program
             .extension_rules(index)
             .map(|rule| {
@@ -891,6 +910,9 @@ fn reviewable_structure(
         }
         Some("command_redirect_not_yet_supported") => {
             let text = without_lookups(normalized);
+            // A `<` or `>` in a double-quoted word is text, such as the
+            // address of a commit trailer (`quoted_angles`), not a redirect.
+            let text = quoted_angles::with_quoted_angles_inert(&text).unwrap_or(text);
             // `;2>&1 python3 evil.py` has no segments: the redirect is the
             // uncertainty. Reviewing it would hide the interpreter.
             !glued_redirect_runs_interpreter(&text)
@@ -938,13 +960,24 @@ fn reviewable_structure(
         // Any other substitution is read as the words it prints when every
         // command it runs is named in its text (see `substitution`).
         Some("command_substitution_not_yet_supported") => {
-            let looked =
-                substitution::with_plain_backticks(&without_lookups(&command.normalized_text));
+            let original = without_lookups(&command.normalized_text);
+            let looked = substitution::with_plain_backticks(&original);
             bounded_substitutions(&looked)
                 .or_else(|| {
                     reviewable_substitutions(&looked).filter(|bounded| {
-                        plain_sequence(&bounded.text) || interpreter_free(&bounded.text)
+                        plain_sequence(&bounded.text)
+                            || interpreter_free(&bounded.text)
+                            || (local_listing_only(bounded)
+                                && inline_programs_only(&bounded.text, context))
                     })
+                })
+                .or_else(|| {
+                    // Only a fully read, literal inline source may hide a
+                    // template backtick from the shell substitution scan.
+                    // The ordinary quote reader remains strict elsewhere.
+                    let inline = quotes::read_inline_node_quotes(&original)?;
+                    reviewable_substitutions(&inline)
+                        .filter(|bounded| inline_programs_only(&bounded.text, context))
                 })
                 .or_else(|| {
                     // Not `looked`: quotes in a heredoc body do not hide a
@@ -1221,6 +1254,34 @@ fn interpreter_free(text: &str) -> bool {
         .chain(substitution::LAUNCHERS)
         .chain(&["trap", ".", "alias"])
         .any(|name| commanded.contains(*name))
+}
+
+/// Whether every program the substitutions run only lists or trims local
+/// text. A substitution that reaches the network or reads an arbitrary file
+/// keeps the refusal beside an interpreter loop, so the inline-program reading
+/// below is for plain listings such as `find … | sort -V | tail -1`.
+fn local_listing_only(bounded: &substitution::BoundedSubstitutions) -> bool {
+    const LISTING: &[&str] = &[
+        "find", "ls", "sort", "uniq", "head", "tail", "basename", "dirname", "wc", "tr", "cut",
+        "pwd", "date", "readlink", "realpath", "printf", "echo",
+    ];
+    // The commands the output reaches also sit in `programs`; they run
+    // whatever the text names and are read by the floor like any other.
+    let mut run = bounded.programs.difference(&bounded.receivers).peekable();
+    run.peek().is_some() && run.all(|program| LISTING.contains(&program.as_str()))
+}
+
+/// A loop or conditional whose every interpreter launch runs a program
+/// spelled in this text, such as `node -e '...' "$p"`, read the way the floor
+/// reads the same loop over a plain list (see
+/// `compound::listed_inline_sources`). The program's own words name the
+/// owners, so a substitution feeding the loop's values is no more opaque
+/// than a variable doing so, which already reaches review. A launch that
+/// runs a script file, or any text that changes directory or sources a
+/// file, keeps the refusal.
+fn inline_programs_only(text: &str, context: crate::pretool::PathContext<'_>) -> bool {
+    let bare = without_redirections(&shell_text(text));
+    compound::listed_inline_sources(&bare, false, context).is_some()
 }
 
 /// Every word the shell could read as a program name or keyword token, with
@@ -1988,9 +2049,13 @@ mod heredoc_substitution_tests;
 #[path = "native_command_unmodeled_home_program_tests.rs"]
 mod home_program_tests;
 
-/// `command` with each escape-free ANSI-C word written single-quoted.
-fn with_plain_ansi_c_words(command: &CanonicalCommandV1) -> CanonicalCommandV1 {
+/// `command` with each escape-free ANSI-C word written single-quoted, and
+/// each `${NAME:-$(...)}` written as the substitution it holds (see
+/// `substitution::with_default_substitutions_plain`).
+fn with_plain_ansi_c_words(command: &CanonicalCommandV1) -> Option<CanonicalCommandV1> {
     let mut plain = command.clone();
-    plain.normalized_text = crate::shell_plain_ansi_c::with_plain_ansi_c(&command.normalized_text);
-    plain
+    plain.normalized_text = substitution::with_default_substitutions_plain(
+        &crate::shell_plain_ansi_c::with_plain_ansi_c(&command.normalized_text),
+    )?;
+    Some(plain)
 }

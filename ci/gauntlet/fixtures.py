@@ -38,6 +38,9 @@ from .docstring_module_fixture import (
     GETTER_MODULE,
     GETTER_MODULE_CASE,
     GETTER_MODULE_PATH,
+    NON_ASCII_MODULE,
+    NON_ASCII_MODULE_CASE,
+    NON_ASCII_MODULE_PATH,
     PROPERTY_MODULE,
     PROPERTY_MODULE_CASE,
     PROPERTY_MODULE_PATH,
@@ -1057,6 +1060,10 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
         (main / QUOTING_MODULE_PATH).parent.mkdir(parents=True)
         (main / QUOTING_MODULE_PATH).write_text(QUOTING_MODULE, encoding="utf-8", newline="\n")
         tracked = (*tracked, QUOTING_MODULE_PATH)
+    if scenario_id == NON_ASCII_MODULE_CASE:
+        (main / NON_ASCII_MODULE_PATH).parent.mkdir(parents=True)
+        (main / NON_ASCII_MODULE_PATH).write_text(NON_ASCII_MODULE, encoding="utf-8", newline="\n")
+        tracked = (*tracked, NON_ASCII_MODULE_PATH)
     if scenario_id == BUN_TEST_FILE_CASE:
         # Already inside `src`, which the commit below tracks as a directory.
         (main / BUN_TEST_FILE).write_text(BUN_TEST_SCRIPT, encoding="utf-8", newline="\n")

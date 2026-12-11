@@ -118,6 +118,7 @@ def native_unavailable_event_response(
     deadline: float | None = None,
     record_post_tool_activity: bool = False,
     record_pre_tool_activity: bool = False,
+    include_structured_outage: bool = False,
     reason_code: str | None = None,
     reason: str | None = None,
     prompt_reason: str | None = None,
@@ -135,6 +136,8 @@ def native_unavailable_event_response(
     }
     if record_pre_tool_activity:
         params["record_pre_tool_activity"] = True
+    if include_structured_outage:
+        params["include_structured_outage"] = True
     if reason_code is not None:
         params["reason_code"] = reason_code
     if reason is not None:
@@ -164,6 +167,8 @@ def native_unavailable_event_response(
     }
     if document.get("watch_continue") is True:
         result["watch_continue"] = True
+    if include_structured_outage and isinstance(outage := document.get("structured_outage"), dict):
+        result["structured_outage"] = outage
     return result
 
 
@@ -401,12 +406,10 @@ def native_render_pre_tool(
     return _render({"kind": "pre_tool", "harness": harness, "verdict": dict(verdict)}, guard_home, deadline)
 
 
-def native_render_accepted_allow(
-    harness: str, verdict: Mapping[str, object], *, guard_home: Path | None = None, deadline: float | None = None
+def native_render_containment_review(
+    harness: str, verdict: Mapping[str, object], *, guard_home: Path, deadline: float | None
 ) -> dict[str, object] | None:
-    """Render an accepted saved-approval allow with its reuse status in Rust."""
-
-    return _render({"kind": "accepted_allow", "harness": harness, "verdict": dict(verdict)}, guard_home, deadline)
+    return _render({"kind": "containment_review", "harness": harness, "verdict": dict(verdict)}, guard_home, deadline)
 
 
 def native_render_recording_only_pre_tool(
@@ -480,7 +483,6 @@ __all__ = [
     "native_exact_command_block_response",
     "native_hook_availability",
     "native_recording_only_for_binding",
-    "native_render_accepted_allow",
     "native_render_cli",
     "native_render_fail_closed_response",
     "native_render_fail_closed_verdict",

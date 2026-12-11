@@ -142,6 +142,10 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::HookDirect(request) => {
                 crate::hook_direct::evaluate(request, require_policy_store()?)
             }
+            #[cfg(unix)]
+            ResidentOperationV1::HookDirectReadiness(request) => {
+                crate::hook_direct_readiness::evaluate(&request, require_policy_store()?)
+            }
             ResidentOperationV1::HookDirectEvidenceDrain(request) => {
                 let policy_store = require_policy_store()?;
                 let source = policy_store.direct_lane_writer_source();
@@ -178,6 +182,13 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
                 crate::hook_policy_fence_window_op::evaluate(&request)
             }
             ResidentOperationV1::AgentNetworkHook(effect) => {
+                if !crate::guard_config_load::network_alpha_eligible() {
+                    return Err("native_request_schema_unsupported".to_owned());
+                }
+                let home = require_policy_store()?.guard_home();
+                if !crate::guard_config_load::agent_networks_enabled(home) {
+                    return Err("native_agent_network_disabled".to_owned());
+                }
                 let review = guard_hook_core::review_agent_network_effect(&effect);
                 let effect_digest = crate::agent_network_local::effect_digest(&effect);
                 crate::resident_protocol::encode_response(&serde_json::json!({

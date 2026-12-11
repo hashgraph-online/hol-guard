@@ -26,6 +26,9 @@ GITHUB_METADATA_CONTROL = "github-metadata-mutation-control"
 # who allowed the GitHub extension runs when they merge a pull request and then read it back.
 GITHUB_DIRECTORY_CHANGE_CASE = "github-allow-directory-change-then-merge-with-read-tail"
 GITHUB_SIBLING_CLIMB_CASE = "github-allow-sibling-climb-then-merge-with-read-tail"
+# Switches account, enters the checkout partway through the line, then opens a pull request whose
+# body file is named after the project, the way an agent working on that project names it.
+GITHUB_ACCOUNT_SWITCH_CREATE_CASE = "github-allow-account-switch-then-cd-and-create"
 # A run view handed the id a run list lookup prints, the way a user reads the latest failed run.
 GITHUB_RUN_LOG_CASE = "github-run-log-for-listed-run-id"
 # A `gh api` endpoint filled by a `gh pr view` read; both calls must reach the stand-in.
@@ -50,6 +53,7 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_METADATA_CONTROL,
         GITHUB_DIRECTORY_CHANGE_CASE,
         GITHUB_SIBLING_CLIMB_CASE,
+        GITHUB_ACCOUNT_SWITCH_CREATE_CASE,
         GITHUB_RUN_LOG_CASE,
         GITHUB_ENDPOINT_READ_CASE,
         GITHUB_HEREDOC_TEXT_CASE,
@@ -67,6 +71,7 @@ GITHUB_ENABLED_CASES = frozenset(
         GITHUB_GUARD_NAMED_REPOSITORY_CASE,
         GITHUB_DIRECTORY_CHANGE_CASE,
         GITHUB_SIBLING_CLIMB_CASE,
+        GITHUB_ACCOUNT_SWITCH_CREATE_CASE,
     }
 )
 METADATA_CALLS = (
@@ -161,6 +166,25 @@ DIRECTORY_CHANGE_CALLS = (
 SIBLING_CLIMB_CALLS = (
     ("pr", "merge", "13", "--repo", "example-org/example-repo", "--squash"),
     ("pr", "view", "13", "--repo", "example-org/example-repo", "--json", "state,mergedAt"),
+)
+# The account switch and the pull request opened after the `cd` into the checkout. A body file
+# whose name contains the project's name is the user's text, not Guard's own state.
+ACCOUNT_SWITCH_CREATE_CALLS = (
+    ("auth", "switch", "-u", "example-user"),
+    (
+        "pr",
+        "create",
+        "--repo",
+        "example-org/example-repo",
+        "--base",
+        "main",
+        "--head",
+        "fix/retry-limit",
+        "--title",
+        "fix(runtime): retry once",
+        "--body-file",
+        "/tmp/hol-guard-pr-body.md",
+    ),
 )
 # The id the stand-in lists, then the view that reads that run's failed steps.
 LISTED_RUN_ID = "4242"
@@ -269,6 +293,9 @@ def github_checks(workspace: Path, scenario_id: str) -> dict[str, bool]:
     if scenario_id == GITHUB_SIBLING_CLIMB_CASE:
         calls = recorded_gh_calls(workspace)
         return {"github-sibling-climb-calls-exact": calls == list(SIBLING_CLIMB_CALLS)}
+    if scenario_id == GITHUB_ACCOUNT_SWITCH_CREATE_CASE:
+        calls = recorded_gh_calls(workspace)
+        return {"github-account-switch-create-calls-exact": calls == list(ACCOUNT_SWITCH_CREATE_CALLS)}
     if scenario_id == GITHUB_RUN_LOG_CASE:
         return {"github-run-log-calls-exact": recorded_gh_calls(workspace) == list(RUN_LOG_CALLS)}
     if scenario_id == GITHUB_LOOKUP_CASE:

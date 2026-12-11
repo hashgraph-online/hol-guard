@@ -101,6 +101,7 @@ pub use contained_wrapper_plan::{
 pub fn contained_matcher_stage(program: &str, arguments: &[String]) -> bool {
     contained_wrapper::output_filters::matcher_stage(program, arguments)
 }
+mod claude_session_outputs;
 pub(crate) mod curl_reads;
 mod cursor_session_outputs;
 mod in_process_scope;
@@ -130,6 +131,7 @@ pub(crate) use loopback_ports::{
 mod omp_tool_commands;
 pub(crate) mod port_probes;
 pub(crate) mod rsync_local;
+mod which_on_path;
 mod windows_escaped_paths;
 mod workspace_contained;
 #[cfg(unix)]
@@ -162,6 +164,7 @@ mod environment_names;
 mod fanout_reads;
 mod filter_pattern_text;
 mod find_reads;
+mod for_loop_find_words;
 mod for_loop_unroll;
 mod gem_reads;
 pub(crate) mod git_apply_check;
@@ -220,6 +223,7 @@ mod git_worktree;
 pub(crate) mod github_conversation;
 mod glob_words;
 mod go_toolchain;
+mod guard_catalog_names;
 mod guard_diagnostics;
 mod guard_home_option;
 pub use guard_home_option::{guard_approval_inspection_command, guard_safety_guide_read_command};
@@ -295,6 +299,7 @@ pub(crate) use restricted_test_commands::{manager_local_bin_arguments, manager_s
 mod removal_git_sources;
 mod removal_git_state;
 mod rust_toolchain;
+mod rustfmt_check_children;
 mod rustfmt_writes;
 mod safe_links;
 pub(crate) use safe_links::{every_removal_temporary, temporary_removal_segments};
@@ -345,6 +350,7 @@ pub fn proven_tracked_key_named_document(value: &str, cwd: Option<&str>) -> bool
 #[cfg(test)]
 #[path = "credential_keyword_scan_list_tests.rs"]
 mod credential_keyword_scan_list_tests;
+mod mid_chain_cd;
 mod search_scope_walk;
 mod search_scope_walk_git;
 mod secret_aliases;
@@ -426,12 +432,14 @@ pub(crate) use git_read_after_allow::git_reads_after_allowed_steps;
 pub(crate) use git_step_preserves::{
     git_step_overwrites_what_runs_next, step_preserves_later_programs,
 };
-pub use read_paths::proven_repository_hidden_document;
+pub(crate) use mid_chain_cd::entered_mid_chain;
+pub use read_paths::{proven_repository_hidden_document, repository_git_config_text_free};
 pub use safe_scalar::PsqlEnvironment;
 #[cfg_attr(not(unix), allow(unused_imports))]
 pub(crate) use script_content::launch_loopback_ports;
 pub(crate) use script_content::{
-    activation_script_text, backgrounded_launch, models_exactly, prefixed_launch, sequential_jobs,
+    activation_script_text, backgrounded_launch, deno_eval_takes_value,
+    interpreter_option_takes_value, models_exactly, prefixed_launch, sequential_jobs,
     sole_launch_sources, sole_program_sources, sole_shell_script_source, sourced_program_sources,
     sourcing_bounded_sources,
 };
@@ -552,6 +560,18 @@ fn names_guard_outside_message(
         endpoint.map_or_else(Vec::new, |_| guard_names::github_api_raw_fields(segment));
     raw_fields.extend(guard_names::git_search_patterns(segment));
     let by_location = guard_names::judged_by_location(segment);
+    // `gh` hands its own operands (a title, a label, a body file) to the API,
+    // never to a shell, so whitespace there is not shell text. Arguments
+    // after `--` go to Git (`gh repo clone ... -- --config ...`) and keep it.
+    let literal: Vec<&String> = if crate::command_compatibility::basename(segment) == "gh" {
+        segment
+            .arguments
+            .iter()
+            .take_while(|argument| *argument != "--")
+            .collect()
+    } else {
+        Vec::new()
+    };
     arguments_outside_message(segment).any(|argument| {
         if selectors
             .iter()
@@ -568,10 +588,36 @@ fn names_guard_outside_message(
         {
             return guard_names::names_guard_state(argument);
         }
+        if by_location && literal.iter().any(|value| std::ptr::eq(*value, argument)) {
+            return guard_names::names_guard_literal(argument, moved);
+        }
         if by_location {
             return guard_names::names_guard_location(argument, moved);
         }
         names_guard(argument)
+    })
+}
+
+/// Whether a Git, `gh` or directory-change argument relative to the
+/// directory the command started in reaches Guard there. A repository
+/// selector, an API endpoint or a request-body field names no local file, so
+/// none of them is resolved. See [`guard_names::names_guard_from_start`].
+pub(crate) fn names_guard_from_start(model: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
+    model.segments.iter().any(|segment| {
+        if !guard_names::judged_by_location(segment) {
+            return false;
+        }
+        let mut remote = github_repository_values(segment);
+        let endpoint = github_api_endpoint(segment);
+        remote.extend(endpoint);
+        if endpoint.is_some() {
+            remote.extend(guard_names::github_api_raw_fields(segment));
+        }
+        // A Git search pattern is text to match, not a path.
+        remote.extend(guard_names::git_search_patterns(segment));
+        arguments_outside_message(segment)
+            .filter(|argument| !remote.iter().any(|value| std::ptr::eq(*value, *argument)))
+            .any(|argument| guard_names::names_guard_from_start(argument, context.cwd))
     })
 }
 
@@ -1265,9 +1311,11 @@ pub(super) fn evaluate_pre_tool_with_reported_guard_home(
     // starting one of its own, and the budget ends when the outermost
     // reading returns.
     let _budget = search_scope_budget::begin_submission_budget(deadline);
+    let _screens = script_content::screen_cache::session();
     // The removal proof reads the user configuration directory the Git
     // probe reads: the stamped one when the request carries a stamp.
     let _git_sources = removal_git_sources::session_scope(execution_environment);
+    let _which_path = which_on_path::session_scope(execution_environment);
     let decision = evaluate_rewritten(
         request,
         home_dir,
@@ -1343,7 +1391,11 @@ fn evaluate_rewritten(
     // written out only when that is shown to be the declared home.
     let loop_home =
         home_dir.filter(|_| PathContext::shell_home_matches_for(home_dir, execution_environment));
-    let Some(rewritten) = rewritten_command_list_at(&request.command, loop_home) else {
+    // A loop over `$(find DIR -type f)` is first the same loop written over
+    // the plain paths `find` prints, which the unroller then reads.
+    let Some(rewritten) = for_loop_find_words::expand(&request.command, cwd)
+        .or_else(|| rewritten_command_list_at(&request.command, loop_home))
+    else {
         return Ok(ungrouped_decision(
             request,
             decision,
@@ -1689,6 +1741,10 @@ fn evaluate_single_command(
             .or_else(|| {
                 let environment = execution_environment;
                 git_init_target::exact_safe_command(&model, context, deadline, environment)
+            })
+            .or_else(|| {
+                let environment = execution_environment;
+                git_init_target::exact_safe_entered_chain(&model, context, deadline, environment)
             })
             .or_else(|| {
                 let environment = execution_environment;

@@ -54,7 +54,6 @@ const ASK_MODE: &str = "ask";
 
 const HARNESS_UNSUPPORTED: &str = "mcp_relay_harness_unsupported";
 const RUNTIME_SUPERSEDED: &str = "mcp_relay_runtime_superseded";
-const WORKSPACE_INVALID: &str = "mcp_relay_workspace_invalid";
 const EVIDENCE_UNDRAINED: &str = "mcp_relay_evidence_undrained";
 const BINDING_INCOMPLETE: &str = "mcp_relay_binding_incomplete";
 const IDENTITY_FAILED: &str = "mcp_relay_identity_failed";
@@ -366,7 +365,7 @@ fn admit(
         .workspace
         .as_deref()
         .unwrap_or(&request.hash_workspace);
-    let workspace = settled_directory(candidate)?;
+    let workspace = crate::mcp_relay_ready::settled_directory(candidate)?;
     let (snapshot, binding) = policy_store
         .admit_direct_hook_or_subdirectory(&workspace)
         .map_err(|defer| defer.code())?;
@@ -385,18 +384,6 @@ fn admit(
         binding,
         session,
     })
-}
-
-/// `Path.resolve(strict=True)` of a directory, as the lane settles it.
-fn settled_directory(candidate: &str) -> Result<String, &'static str> {
-    let resolved = std::fs::canonicalize(Path::new(candidate)).map_err(|_| WORKSPACE_INVALID)?;
-    if !resolved.is_dir() {
-        return Err(WORKSPACE_INVALID);
-    }
-    resolved
-        .into_os_string()
-        .into_string()
-        .map_err(|_| WORKSPACE_INVALID)
 }
 
 #[path = "mcp_relay_decide_ask.rs"]

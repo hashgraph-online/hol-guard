@@ -52,3 +52,65 @@ fn pattern_tools_keep_their_single_quoted_programs() {
     assert!(expands_variable("grep -E \"$PATTERN\" a.go", "grep"));
     assert!(expands_variable("grep -E $PATTERN a.go", "grep"));
 }
+
+#[test]
+fn only_the_first_stage_status_is_a_number_the_sink_reads() {
+    use super::{pipestatus_first_stage, sh_reads_pipestatus};
+    let after_dollar = |text: &str| text.chars().collect::<Vec<char>>();
+    for text in [
+        "{PIPESTATUS[1]}\"",
+        "{PIPESTATUS[@]}\"",
+        "{PIPESTATUS}\"",
+        "{PIPESTATUS[0",
+        "{pipestatus[0]}",
+        "PIPESTATUS[0]",
+        "{HOME}",
+        "",
+    ] {
+        assert_eq!(pipestatus_first_stage(&after_dollar(text)), None, "{text}");
+    }
+    // The spelling is only as good as the shell that reads it.
+    let first = pipestatus_first_stage(&after_dollar("{PIPESTATUS[0]}\""));
+    assert_eq!(first, sh_reads_pipestatus().then_some(15));
+}
+
+/// Git records a message as the bytes it receives, so a regular expression
+/// quoted in a commit message (`^\S+$ to ^[^\s@]+$`) or a price (`5$.`) is
+/// text. No shell reads a name after a `$` followed by white space or that
+/// punctuation, so the word Git receives is the word that was typed.
+#[test]
+fn a_dollar_no_shell_expands_is_literal_in_a_git_message() {
+    for text in [
+        "git commit -m \"Change ^\\S+@\\w+$ to ^[^\\s@]+@\\w+$\nto skip it\"",
+        "git commit -m 'Fix a$ b'",
+        "git commit -m \"costs 5$.\"",
+        "git tag -a v1 -m \"a$, b$: c$/d\"",
+        "git add -A && git commit -m \"Fix a$ b\"",
+        "git commit -m \"costs 5\\$.\"",
+        "git commit -m costs\\$ -q",
+    ] {
+        assert!(!expands_variable(text, "git"), "{text}");
+    }
+}
+
+/// The literal reading is Git's alone and covers only a `$` that starts no
+/// expansion: a name, a parameter, a substitution or a quoting form after it
+/// still counts, and another program keeps the stricter reading.
+#[test]
+fn a_git_message_dollar_that_could_expand_still_counts() {
+    for text in [
+        "git commit -m \"Fix $HOME\"",
+        "git commit -m \"Fix ${HOME}\"",
+        "git commit -m \"Fix $(id)\"",
+        "git commit -m \"Fix $1 b\"",
+        "git commit -m \"Fix $@ b\"",
+        "git commit -m Fix$'\\x2f'",
+        "git commit -m Fix$\"x\"",
+        "git commit -m \"a$ b $HOME\"",
+        "git commit -m \"Fix \\$HOME\"",
+    ] {
+        assert!(expands_variable(text, "git"), "{text}");
+    }
+    assert!(expands_variable("go test -run \"a$ b\" ./...", "go"));
+    assert!(expands_variable("perl -e \"print 'a$ b'\"", "perl"));
+}

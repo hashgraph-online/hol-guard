@@ -31,6 +31,7 @@ rather than reporting evidence as queued when nothing was.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import sqlite3
@@ -51,6 +52,8 @@ if TYPE_CHECKING:
 
 HOOK_EVIDENCE_WRITER_FEATURE: Final = "hook-evidence-writer-v1"
 _POST_TOOL_FEATURE: Final = "hook-evidence-post-tool-v1"
+_POST_TOOL_EDGE_FEATURE: Final = "hook-post-tool-edge-evidence-v1"
+_POST_TOOL_EDGE_V2_FEATURE: Final = "hook-post-tool-edge-evidence-v2"
 _PRE_TOOL_FEATURE: Final = "hook-evidence-pre-tool-v1"
 _FINAL_PRE_TOOL_FEATURE: Final = "hook-evidence-final-pre-tool-v1"
 _EDGE_EVIDENCE_FEATURE: Final = "hook-edge-evidence-v1"
@@ -158,6 +161,13 @@ class ResidentEvidenceClient:
             raise _unavailable(
                 prerequisite_unavailable_code("resident_evidence_client_prerequisite_unavailable", self._guard_home)
             )
+        edge_status = None
+        post_tool_edge = required_feature in (_POST_TOOL_EDGE_FEATURE, _POST_TOOL_EDGE_V2_FEATURE)
+        if post_tool_edge:
+            edge_status = native_runtime_status()
+            capabilities = edge_status.capabilities
+            if capabilities is not None and required_feature not in capabilities.features:
+                raise _unavailable("resident_evidence_client_post_tool_edge_feature_missing")
         request: dict[str, object] = {
             "schema": _REQUEST_SCHEMA,
             "request_id": f"hook-evidence-writer-{uuid4().hex}",
@@ -171,6 +181,14 @@ class ResidentEvidenceClient:
         }
         try:
             digest = "sha256:" + _canonical_request_sha256(request)
+            if post_tool_edge:
+                envelope = {
+                    "operation": "hook_evidence_writer",
+                    "request": request,
+                    "deadline_budget_ms": max(1, int(timeout_seconds * 1_000)),
+                }
+                if len(json.dumps(envelope).encode("utf-8")) > _MAX_REQUEST_BYTES:
+                    raise _unavailable("resident_evidence_client_post_tool_edge_request_too_large")
         except (TypeError, ValueError):
             raise _unavailable("resident_evidence_client_request_invalid") from None
         response = _resident_request(
@@ -182,8 +200,9 @@ class ResidentEvidenceClient:
             response_schema=_RESULT_SCHEMA,
             max_request_bytes=_MAX_REQUEST_BYTES,
             record_success=False,
+            status=edge_status,
         )
-        runtime = native_runtime_status()
+        runtime = edge_status or native_runtime_status()
         identity = runtime.identity
         activity_kind = {
             _PRE_TOOL_FEATURE: "pre_tool",
@@ -380,6 +399,17 @@ class ResidentEvidenceClient:
             {"action": "submit_post_tool_activity", "harness": harness, "event": event, "payload": dict(payload)},
             required_feature=_POST_TOOL_FEATURE,
         )
+
+    def submit_post_tool_edge_evidence(
+        self,
+        *,
+        harness: str,
+        payload: Mapping[str, object] | None,
+        receipt: Mapping[str, object] | None,
+    ) -> bool:
+        from .resident_evidence_edge import submit_post_tool_edge_evidence
+
+        return submit_post_tool_edge_evidence(self, harness=harness, payload=payload, receipt=receipt)
 
     def stats(self) -> dict[str, Any]:
         """The writer's counters, with the two signals the resident hands back.

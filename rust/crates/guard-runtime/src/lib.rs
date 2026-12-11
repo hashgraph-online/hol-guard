@@ -110,8 +110,12 @@ mod bounded_hook_bridge_hermes;
 mod bounded_hook_bridge_remediation;
 mod bounded_hook_bridge_render;
 mod browser_cli;
+mod browser_connect_cli;
+mod browser_connect_guidance;
 mod browser_debug_ports;
 mod browser_driver_builder_command;
+mod browser_driver_connect;
+mod browser_driver_connect_routes;
 mod browser_driver_gate_rows;
 pub mod browser_driver_ledger;
 mod browser_drivers_route;
@@ -351,6 +355,7 @@ mod contained_op;
 mod contained_output_match;
 #[cfg(windows)]
 mod contained_output_match_windows;
+mod contained_quiet_pytest;
 mod contained_test_request;
 #[cfg(unix)]
 mod contained_workspace_grant_plan;
@@ -513,6 +518,7 @@ mod edge_exact_command_allow;
 mod edge_exact_command_review;
 mod edge_exact_command_spelling;
 mod edge_git_push;
+mod edge_payload_reference;
 mod edge_post_tool_delivery;
 mod edge_receipt;
 mod edge_review_evidence;
@@ -544,6 +550,8 @@ mod git_execution_safety_checks;
 mod git_execution_safety_config;
 mod git_execution_safety_op;
 mod git_execution_safety_probe;
+#[cfg(all(test, unix))]
+mod git_execution_safety_push_repo_tests;
 #[cfg(all(test, unix))]
 mod git_execution_safety_repo_tests;
 #[cfg(test)]
@@ -802,6 +810,8 @@ mod harness_setup_contract;
 mod harness_shell_command;
 #[path = "adapters/harness_shim_refresh.rs"]
 mod harness_shim_refresh;
+#[path = "adapters/harness_signer.rs"]
+mod harness_signer;
 mod harness_version_compat;
 mod health_lease_contract;
 mod health_lease_state;
@@ -874,6 +884,8 @@ mod hook_decision_settle;
 mod hook_direct;
 mod hook_direct_counters;
 mod hook_direct_evidence;
+#[cfg(unix)]
+mod hook_direct_readiness;
 mod hook_env_stamp;
 mod hook_exit_code_op;
 mod hook_fail_closed_envelopes;
@@ -1292,6 +1304,8 @@ mod qoder_detect;
 #[path = "adapters/qoder_hook_config.rs"]
 mod qoder_hook_config;
 mod receipt_embedded_scripts;
+#[cfg(test)]
+mod registry_popularity_tests;
 mod registry_trust;
 #[cfg(test)]
 mod registry_vectors_tests;

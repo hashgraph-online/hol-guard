@@ -97,9 +97,18 @@ pub(super) fn respond(
                 | "/v1/agent-network/recovery"
                 | "/v1/agent-network/key-package"
                 | "/v1/agent-network/members"
+                | "/v1/agent-network/members/remove"
                 | "/v1/agent-network/commits"
                 | "/v1/agent-network/encrypt"
                 | "/v1/agent-network/decrypt"
+                | "/v1/agent-network/broker/pair"
+                | "/v1/agent-network/connect-relay"
+                | "/v1/agent-network/broker/quote"
+                | "/v1/agent-network/broker/register"
+                | "/v1/agent-network/broker/membership/poll"
+                | "/v1/agent-network/broker/membership/queue"
+                | "/v1/agent-network/broker/membership/flush"
+                | "/v1/agent-network/broker/membership/configure"
         ) || request
             .path
             .strip_prefix("/v1/agent-network/context/proposals/")
@@ -123,12 +132,31 @@ pub(super) fn respond(
             crate::agent_network_local::key_package(config.guard_home())
         } else if request.path == "/v1/agent-network/members" {
             crate::agent_network_local::add_member(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/members/remove" {
+            crate::agent_network_local::remove_member(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/commits" {
             crate::agent_network_local::apply_commit(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/encrypt" {
             crate::agent_network_local::encrypt(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/decrypt" {
             crate::agent_network_local::decrypt_message(config.guard_home(), &payload)
+        } else if matches!(
+            request.path,
+            "/v1/agent-network/broker/pair" | "/v1/agent-network/connect-relay"
+        ) {
+            crate::agent_network_local::broker_pair(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/broker/quote" {
+            crate::agent_network_local::broker_quote(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/broker/register" {
+            crate::agent_network_local::broker_register(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/broker/membership/poll" {
+            crate::agent_network_local::broker_membership_poll(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/broker/membership/queue" {
+            crate::agent_network_local::broker_membership_queue(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/broker/membership/flush" {
+            crate::agent_network_local::broker_membership_flush(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/broker/membership/configure" {
+            crate::agent_network_local::broker_membership_configure(config.guard_home(), &payload)
         } else if request.path.ends_with("/join") {
             crate::agent_network_local::join(config.guard_home(), &payload)
         } else if request.path.ends_with("/agents") {

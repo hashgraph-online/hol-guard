@@ -19,8 +19,9 @@ impl PackageEvalResult {
     /// `{"action": ..., "reason": ...}` for this verdict:
     ///
     /// - `block`: the evaluator blocked; `reason` is its first message.
-    /// - `allow`: the command may continue. That is an allow, or a watch that
-    ///   holds only because no package code runs.
+    /// - `allow`: the command may continue. That is an allow, or a watch in
+    ///   which every package either runs no package code or is widely used
+    ///   with no risk finding.
     /// - `guide`: stop the command with the evaluator's guidance for running
     ///   it without lifecycle scripts.
     /// - `review`: the native review stands.
@@ -34,7 +35,7 @@ impl PackageEvalResult {
                 ),
             ),
             "allow" => ("allow", None),
-            "monitor" if self.script_free_watch() => ("allow", None),
+            "monitor" if self.watch_may_continue() => ("allow", None),
             "ask" => match first_message(&self.reasons, |reason| {
                 reason.get("code").and_then(Value::as_str) == Some(LIFECYCLE_SCRIPTS_ENABLED_CODE)
             }) {
@@ -46,13 +47,14 @@ impl PackageEvalResult {
         json!({"action": action, "reason": reason})
     }
 
-    /// Whether every package is watched only because no package code runs.
-    fn script_free_watch(&self) -> bool {
+    /// Whether every package is watched only because no package code runs,
+    /// or because it is a widely used package Guard holds no risk finding for.
+    fn watch_may_continue(&self) -> bool {
         !self.packages.is_empty()
-            && self
-                .packages
-                .iter()
-                .all(|package| package.get("scriptFreeRegistryInstall") == Some(&Value::Bool(true)))
+            && self.packages.iter().all(|package| {
+                package.get("scriptFreeRegistryInstall") == Some(&Value::Bool(true))
+                    || package.get(POPULAR_REGISTRY_PACKAGE_FIELD) == Some(&Value::Bool(true))
+            })
     }
 }
 

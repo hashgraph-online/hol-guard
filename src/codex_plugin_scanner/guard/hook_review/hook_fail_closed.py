@@ -22,11 +22,9 @@ from typing import Any, Final
 
 from ..native_hook_decision import NativeHookDecisionError, native_review_response
 from ..native_hook_render import (
-    native_render_accepted_allow,
     native_render_fail_closed_response,
     native_render_fail_closed_verdict,
     native_render_pre_tool,
-    native_render_recording_only_pre_tool,
 )
 
 ENVELOPES_CONTRACT_PATH: Final = (
@@ -208,22 +206,6 @@ def render_pre_tool(
     return rendered or _verdict_deny(harness, verdict, guard_home=guard_home, deadline=deadline)
 
 
-def render_accepted_allow(
-    harness: str, allowed: Mapping[str, object], *, guard_home: Path | None = None, deadline: float | None = None
-) -> dict[str, object]:
-    """Render an allow that rests on a saved or local approval.
-
-    Only a reply the resident actually rendered is marked as an accepted reuse.
-    When the resident cannot render, the fixed deny carries no reuse status, so
-    the activity record never says an approval was accepted for a blocked action.
-    """
-
-    rendered = native_render_accepted_allow(harness, allowed, guard_home=guard_home, **_deadline_kwargs(deadline))
-    if rendered is None:
-        return fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline)
-    return rendered
-
-
 def render_pre_tool_review(
     harness: str,
     verdict: Mapping[str, object],
@@ -261,45 +243,6 @@ def render_pre_tool_review(
         guard_home=guard_home,
         deadline=deadline,
     )
-
-
-def render_silent_review_block(
-    harness: str, inputs: Mapping[str, Any], *, guard_home: Path, deadline: float | None = None
-) -> dict[str, object]:
-    """Resident-composed silent review block, or the fixed deny ``render_pre_tool`` gives it.
-
-    The fixed deny keeps the never-prompted mode and the resume handle a bound retry watches.
-    """
-
-    with suppress(NativeHookDecisionError):
-        return native_review_response("silent_review_block", inputs, guard_home=guard_home, deadline=deadline)
-    response = fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline)
-    response.update(prompted=False, blocked_request_mode="safe-alternative")
-    request_id = inputs.get("request_id")
-    if inputs.get("retry_reuses_approval") and isinstance(request_id, str) and request_id:
-        response["approval_resume"] = {"request_id": request_id, "poll_path": f"/v1/requests/{request_id}"}
-    return response
-
-
-def render_recording_only_pre_tool(
-    harness: str,
-    *,
-    reason_code: str,
-    reason: str,
-    guard_home: Path | None = None,
-    deadline: float | None = None,
-    fallback: dict[str, object] | None = None,
-) -> dict[str, object]:
-    """Resident-rendered Watch continue, or a fixed deny when it cannot render."""
-
-    rendered = native_render_recording_only_pre_tool(
-        harness,
-        reason_code=reason_code,
-        reason=reason,
-        guard_home=guard_home,
-        **_deadline_kwargs(deadline),
-    )
-    return rendered or fallback or fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline)
 
 
 def fail_closed_event_kind(event_name: str) -> str:

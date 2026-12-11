@@ -30,6 +30,7 @@ const SCHEMA: &str = "hook-removal-sweep.v1";
 pub(crate) const DISCOVERY_FEATURE: &str = "native-hook-removal-discovery-v1";
 pub(crate) const PLAN_FEATURE: &str = "native-hook-removal-plan-v1";
 pub(crate) const REPORT_FEATURE: &str = "native-hook-removal-report-v1";
+pub(crate) const SCOPED_ACTIONS_FEATURE: &str = "native-hook-removal-scoped-actions-v1";
 const MAX_REQUEST_BYTES: u64 = 1024 * 1024;
 const MAX_CANDIDATES: usize = 512;
 const MAX_CONFIG_BYTES: u64 = 8 * 1024 * 1024;
@@ -64,11 +65,13 @@ struct Request {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct HarnessScope {
-    harness: String,
-    home: String,
-    workspace: Option<String>,
+pub(crate) struct HarnessScope {
+    pub(crate) harness: String,
+    pub(crate) home: String,
+    pub(crate) workspace: Option<String>,
 }
+
+pub(crate) use scoped::remove_target;
 
 impl HarnessScope {
     fn candidates(&self) -> Result<(Candidates, Vec<PathBuf>), String> {
@@ -165,13 +168,16 @@ fn answer(request: &Request) -> Result<Value, String> {
         || request.plan.is_some() != (request.op == "plan")
         || request.report.is_some() != (request.op == "report")
         || (request.scope.is_some()
-            && (!matches!(request.op.as_str(), "files" | "sweep")
-                || !request.candidates.is_empty()
+            && (!matches!(
+                request.op.as_str(),
+                "files" | "sweep" | "prepare-backup" | "sweep-summary"
+            ) || !request.candidates.is_empty()
                 || !request.roots.is_empty()))
     {
         return Err(invalid());
     }
     match request.op.as_str() {
+        "prepare-backup" => scoped::backup(request),
         "backup" if request.path.is_none() && request.roots.is_empty() && !request.dry_run => {
             backup::backup(request)
         }
@@ -197,6 +203,7 @@ fn answer(request: &Request) -> Result<Value, String> {
             let text = request.path.clone().unwrap_or_default();
             Ok(json!({ "file": sweep_config_file(&text, &path, request.dry_run).to_json() }))
         }
+        "sweep-summary" if request.path.is_none() => scoped::summarize(request),
         "files" | "sweep" if request.path.is_none() => {
             if request.candidates.len() > MAX_CANDIDATES || request.roots.len() > 2 {
                 return Err(invalid());
@@ -473,6 +480,8 @@ fn write_temporary(
 mod backup;
 #[path = "hook_removal_plan.rs"]
 mod plan;
+#[path = "hook_removal_scoped.rs"]
+mod scoped;
 
 #[cfg(test)]
 #[path = "hook_removal_sweep_tests.rs"]

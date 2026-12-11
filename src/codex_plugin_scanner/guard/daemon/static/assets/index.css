@@ -1432,10 +1432,6 @@
     min-height: calc(var(--spacing) * 24);
   }
 
-  .min-h-28 {
-    min-height: calc(var(--spacing) * 28);
-  }
-
   .min-h-40 {
     min-height: calc(var(--spacing) * 40);
   }
@@ -1947,6 +1943,10 @@
     resize: both;
   }
 
+  .resize-y {
+    resize: vertical;
+  }
+
   .scroll-mt-4 {
     scroll-margin-top: calc(var(--spacing) * 4);
   }
@@ -2303,6 +2303,16 @@
   @supports (color: color-mix(in lab, red, red)) {
     :where(.divide-brand-dark\/10 > :not(:last-child)) {
       border-color: color-mix(in oklab, var(--brand-dark) 10%, transparent);
+    }
+  }
+
+  :where(.divide-brand-dark\/15 > :not(:last-child)) {
+    border-color: var(--brand-dark);
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    :where(.divide-brand-dark\/15 > :not(:last-child)) {
+      border-color: color-mix(in oklab, var(--brand-dark) 15%, transparent);
     }
   }
 
@@ -8277,6 +8287,10 @@
 
     .sm\:grid-cols-\[8rem_minmax\(0\,1fr\)\] {
       grid-template-columns: 8rem minmax(0, 1fr);
+    }
+
+    .sm\:grid-cols-\[10rem_1fr\] {
+      grid-template-columns: 10rem 1fr;
     }
 
     .sm\:grid-cols-\[auto_minmax\(0\,1fr\)_auto\] {

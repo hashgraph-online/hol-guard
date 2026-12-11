@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 from codex_plugin_scanner.guard.hook_review import hook_native_review_approval
+from codex_plugin_scanner.guard.native_hook_review_pause import PausePlan
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.native_review_evidence_support import resident_review_evidence
 from tests.test_native_review_exact_action_always import _HARNESS, _verdict, _wrangler_workspace
@@ -43,7 +44,11 @@ def _pause(
     monkeypatch.setattr(hook_native_review_approval, "native_review_settle", _settle)
     # The plan transport is covered separately. Keep this timing test focused
     # on the non-spending peek and the later deadline-aware settle.
-    monkeypatch.setattr(hook_native_review_approval, "native_hook_review_pause", lambda *_a, **_k: "reuse")
+    monkeypatch.setattr(
+        hook_native_review_approval,
+        "native_hook_review_pause",
+        lambda inputs, **_k: PausePlan("reuse", "queue") if inputs["reuse"] else PausePlan("queue"),
+    )
     result, receipt = _verdict()
     review = {
         "harness": _HARNESS,

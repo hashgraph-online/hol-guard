@@ -65,56 +65,18 @@ impl EncryptedFileSecretStore {
             use std::os::unix::fs::PermissionsExt;
             let _ = fs::set_permissions(&self.base_dir, fs::Permissions::from_mode(0o700));
         }
-        let key = self.load_or_create_fernet_key()?;
+        let key = load_or_create_fernet_key(&self.key_path)?;
         self.fernet_key = Some(key);
         Ok(())
     }
 
-    /// `_load_fernet_key` — read `key.bin`; if absent, generate + persist a new
-    /// 32-byte key (b64-encoded on disk). Raw 32-byte keys upgrade to b64.
-    fn load_or_create_fernet_key(&self) -> std::io::Result<Vec<u8>> {
-        let existing = match fs::read(&self.key_path) {
-            Ok(b) => b,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-            Err(e) => return Err(e),
-        };
-        let existing: Vec<u8> = existing.iter().take(4096).copied().collect();
-        let stripped: Vec<u8> = existing
-            .iter()
-            .copied()
-            .skip_while(|b| b.is_ascii_whitespace())
-            .collect();
-        let stripped: Vec<u8> = {
-            let mut v = stripped;
-            while matches!(v.last(), Some(b) if b.is_ascii_whitespace()) {
-                v.pop();
-            }
-            v
-        };
-        if !stripped.is_empty() {
-            if let Ok(decoded) = b64url_decode(&stripped) {
-                if decoded.len() == FERNET_KEY_LEN {
-                    // Already-b64 key: Fernet uses the *encoded* string as the
-                    // b64-decoded 32 bytes; Python returns `existing` (the b64
-                    // bytes) which it b64-decodes at use. Store decoded form.
-                    return Ok(decoded);
-                }
-            }
-            if stripped.len() == FERNET_KEY_LEN {
-                let upgraded = b64url_encode(&stripped);
-                let _ = self.atomic_write_bytes(&self.key_path, upgraded.as_bytes(), 0o600);
-                return Ok(stripped);
-            }
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "encrypted Guard secret key is invalid",
-            ));
+    /// The policy-integrity mint already holds the vault's key-init lock
+    /// across its corruption check and initialization.
+    pub(crate) fn ensure_ready_with_key_init_lock(&mut self) -> std::io::Result<()> {
+        if self.fernet_key.is_none() {
+            self.fernet_key = Some(load_or_create_fernet_key_locked(&self.key_path)?);
         }
-        // Missing/empty → generate (b64 on disk, decoded in memory).
-        let raw = random_bytes(FERNET_KEY_LEN);
-        let encoded = b64url_encode(&raw);
-        self.atomic_write_bytes(&self.key_path, encoded.as_bytes(), 0o600)?;
-        Ok(raw)
+        Ok(())
     }
 
     /// `_path_for` — `/` and `:` → `_`, suffix `.enc`.
@@ -270,6 +232,30 @@ pub(crate) fn atomic_write_bytes(path: &Path, payload: &[u8], _mode: u32) -> std
 /// 32-byte key (b64 on disk, decoded in memory). Raw 32-byte keys upgrade.
 /// Shared by `EncryptedFileSecretStore` and `TotpSecretStore`.
 pub(crate) fn load_or_create_fernet_key(key_path: &Path) -> std::io::Result<Vec<u8>> {
+    if let Ok(encoded) = fs::read(key_path) {
+        if encoded.len() == 44 {
+            if let Ok(decoded) = b64url_decode(&encoded) {
+                if decoded.len() == FERNET_KEY_LEN {
+                    return Ok(decoded);
+                }
+            }
+        }
+    }
+    // Use the legacy store's lock so first use and raw-key upgrades cannot
+    // race with another native or Python process using this Guard home.
+    if let Some(parent) = key_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let mut options = fs::OpenOptions::new();
+    options.append(true).create(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let lock = options.open(key_path.with_file_name(".key-init.lock"))?;
+    crate::resident_state::try_lock_exclusive_briefly(&lock)?;
+    load_or_create_fernet_key_locked(key_path)
+}
+
+fn load_or_create_fernet_key_locked(key_path: &Path) -> std::io::Result<Vec<u8>> {
     let existing = match fs::read(key_path) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
@@ -429,6 +415,29 @@ pub(crate) fn fernet_decrypt(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parallel_secret_initialization_uses_the_same_key() {
+        let home = tempfile::tempdir().unwrap();
+        let key_path = home.path().join("key.bin");
+        let ready = std::sync::Barrier::new(4);
+        std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..4)
+                .map(|_| {
+                    scope.spawn(|| {
+                        ready.wait();
+                        load_or_create_fernet_key(&key_path).unwrap()
+                    })
+                })
+                .collect();
+            let keys: Vec<_> = workers
+                .into_iter()
+                .map(|worker| worker.join().unwrap())
+                .collect();
+            assert!(keys.iter().all(|key| key == &keys[0]));
+            assert_eq!(keys[0], load_or_create_fernet_key(&key_path).unwrap());
+        });
+    }
 
     const ORACLE: &str = include_str!("../testdata/secret_store_oracle.json");
 

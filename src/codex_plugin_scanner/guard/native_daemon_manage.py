@@ -25,6 +25,8 @@ from .live_process_identity import process_start_token as _process_start_marker
 from .mdm.file_lock import release_file_lock
 from .native_daemon_failure import NATIVE_RUNTIME_UNAVAILABLE
 from .native_daemon_failure import with_failure_code as coded
+from .native_daemon_launch_environment import DESKTOP_ENV_KEYS as _DESKTOP_ENV_KEYS
+from .native_daemon_launch_environment import LAUNCHER_ENV_KEYS, SOURCE_COMPILER_ENV_KEYS, launch_environment_fields
 from .private_file_io import read_private_regular_text
 
 GUARD_DAEMON_COMPATIBILITY_VERSION = 2
@@ -47,34 +49,6 @@ _MANAGE_OUTPUT_LIMIT = 64 * 1024
 _EPHEMERAL_REAP_INTERVAL_SECONDS = 30.0
 _LAUNCH_NONCE_ENV = "HOL_GUARD_DAEMON_LAUNCH_NONCE"
 _SHIM_TOOL_DIRS_ENV = "HOL_GUARD_SHIM_TOOL_DIRS"
-_DESKTOP_ENV_KEYS = ("HOL_GUARD_DESKTOP", "HOL_GUARD_DESKTOP_RUNTIME_OWNER", "HOL_GUARD_DESKTOP_VERSION")
-_LAUNCHER_ENV_KEYS = frozenset(
-    {
-        "APPDATA",
-        "COMSPEC",
-        "GUARD_DAEMON_IDLE_TIMEOUT_SECONDS",
-        "HOME",
-        *_DESKTOP_ENV_KEYS,
-        "LANG",
-        "LC_ALL",
-        "LC_CTYPE",
-        "LOCALAPPDATA",
-        "LOGNAME",
-        "PATH",
-        "PATHEXT",
-        "SHELL",
-        "SYSTEMDRIVE",
-        "SYSTEMROOT",
-        "TEMP",
-        "TMP",
-        "TMPDIR",
-        "TZ",
-        "USER",
-        "USERNAME",
-        "USERPROFILE",
-        "WINDIR",
-    }
-)
 _ORPHAN_REAP_TIMEOUT_SECONDS = 15.0
 _ORPHAN_REAP_LAUNCH_RESERVE_SECONDS = 0.25
 _ORPHAN_REAP_MAX_BUDGET_MS = 60_000
@@ -121,13 +95,24 @@ def _daemon_manage(
 ) -> dict[str, object] | None:
     """One `daemon-manage` answer from the native runtime, or `None`."""
 
-    from .mdm.runtime_request import runtime_answer
+    from .mdm.runtime_request import RequestWithFeatures, runtime_answer
 
     manage_deadline = time.monotonic() + _MANAGE_DEFAULT_SECONDS if deadline is None else deadline
     frozen = bool(getattr(sys, "frozen", False))
     parent_trusted = frozen and frozen_check and _trusted_frozen_bootloader_parent_pid(guard_home) == os.getppid()
 
-    def request() -> dict[str, object] | None:
+    launch = (
+        extra is not None and "launch" in extra and op in {"ensure", "recover", "schedule_ensure", "schedule_recovery"}
+    )
+
+    def request(features: tuple[str, ...] = ()) -> dict[str, object] | None:
+        if launch and time.monotonic() >= manage_deadline:
+            return None
+        launch_environment = (
+            launch_environment_fields(op, guard_home, extra or {}, features, legacy_environment=_daemon_launcher_env)
+            if launch
+            else {}
+        )
         budget = manage_deadline - time.monotonic()
         if budget <= 0:
             return None
@@ -147,6 +132,7 @@ def _daemon_manage(
             payload["keep_port"] = keep_port
         if extra:
             payload.update({key: value for key, value in extra.items() if value is not None})
+        payload.update(launch_environment)
         if args:
             payload["args"] = {key: value for key, value in args.items() if value is not None}
         return payload
@@ -154,7 +140,7 @@ def _daemon_manage(
     return runtime_answer(
         "daemon-manage-v1",
         "daemon-manage",
-        request,
+        RequestWithFeatures(request) if launch else request,
         output_limit=_MANAGE_OUTPUT_LIMIT,
         deadline=manage_deadline + 1.0,
         allow_windows_breakaway=allow_windows_breakaway,
@@ -327,14 +313,11 @@ def _guard_home_is_ephemeral(guard_home: Path) -> bool:
 
 
 def _daemon_launcher_env(
-    *,
-    home_dir: Path | None = None,
-    guard_home: Path | None = None,
-    executable: Path | None = None,
+    *, home_dir: Path | None = None, guard_home: Path | None = None, executable: Path | None = None
 ) -> dict[str, str]:
-    """A minimal detached-daemon environment without Python startup hooks."""
+    """Shape the launch request accepted by older native daemon managers."""
 
-    env = {key: value for key, value in os.environ.items() if key.upper() in _LAUNCHER_ENV_KEYS}
+    env = {key: value for key, value in os.environ.items() if key.upper() in LAUNCHER_ENV_KEYS}
     trusted_home = _trusted_daemon_home(home_dir)
     # Package-manager detection must find what the user's shell reaches even
     # when a desktop launcher reduced PATH, so it searches well-known dirs too.
@@ -372,7 +355,7 @@ def _bind_native_runtime_override(env: dict[str, str]) -> None:
     if binary and Path(binary).is_absolute() and mode in {"shadow", "force"}:
         env["HOL_GUARD_NATIVE"] = mode
         env["HOL_GUARD_NATIVE_BINARY"] = binary
-    for key in ("HOL_GUARD_NATIVE_SOURCE_COMPILER", "HOL_GUARD_NATIVE_TEST_SOURCE_COMPILER"):
+    for key in SOURCE_COMPILER_ENV_KEYS:
         if (compiler := os.environ.get(key)) and Path(compiler).is_absolute():
             env[key] = compiler
 
@@ -418,7 +401,6 @@ def _ensure_request_extra(
         "background_maintenance": background_maintenance,
         "allow_windows_job_breakaway": (os.name == "nt") if recovery else allow_windows_job_breakaway,
         "start_lock_held": _start_lock_held(guard_home),
-        "launcher_env": _daemon_launcher_env(home_dir=home_dir, guard_home=guard_home, executable=executable),
         "env_port": os.environ.get("GUARD_DAEMON_PORT"),
     }
 
@@ -439,6 +421,7 @@ def recovery_host_payload(guard_home: Path, *, home_dir: Path | None) -> dict[st
         "executable_name": ntpath.basename(sys.executable).strip().lower() or None,
     }
     extra = _ensure_request_extra(guard_home, home_dir=home_dir, recovery=True, background_maintenance=False)
+    extra["launcher_env"] = _daemon_launcher_env(home_dir=home_dir, guard_home=guard_home)
     payload.update({key: value for key, value in extra.items() if value is not None})
     return payload
 
@@ -580,7 +563,6 @@ def schedule_guard_daemon_recovery(
             allow_windows_breakaway=True,
             extra={
                 "failure_kind": failure_kind,
-                "worker_env": extra["launcher_env"],
                 "worker_cwd": str(trusted_home),
                 **extra,
             },
@@ -601,16 +583,16 @@ def schedule_guard_daemon_ensure(guard_home: Path, *, home_dir: Path | None = No
     try:
         trusted_home = _trusted_daemon_home(home_dir)
         extra = _ensure_request_extra(guard_home, home_dir=home_dir)
+        answer = _daemon_manage(
+            "schedule_ensure",
+            guard_home,
+            deadline=time.monotonic() + _RECOVERY_WORKER_TIMEOUT_SECONDS,
+            allow_windows_breakaway=True,
+            extra={"worker_cwd": str(trusted_home), **extra},
+            args={"predicted_url": predicted_url},
+        )
     except (OSError, RuntimeError, ValueError):
         return load_guard_daemon_url(guard_home) or predicted_url
-    answer = _daemon_manage(
-        "schedule_ensure",
-        guard_home,
-        deadline=time.monotonic() + _RECOVERY_WORKER_TIMEOUT_SECONDS,
-        allow_windows_breakaway=True,
-        extra={"worker_env": extra["launcher_env"], "worker_cwd": str(trusted_home), **extra},
-        args={"predicted_url": predicted_url},
-    )
     url = None if answer is None else answer.get("url")
     return url if isinstance(url, str) and url else predicted_url
 

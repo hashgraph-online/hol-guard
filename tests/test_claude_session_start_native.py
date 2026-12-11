@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -222,3 +223,94 @@ def test_python_refresh_moves_an_upgraded_install_back_onto_the_native_lane(
     assert lanes == [expected] * 4
     # The runtime stamps its own build; the stale one is gone.
     assert json.loads(lanes[0][4])["runtime_build"] != "0.0.0+" + "b" * 40
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "old_peer",
+        "registered_owner",
+        "lifecycle_lease",
+        "owned",
+        "write_failed",
+        "malformed_reply",
+        "malformed_capability",
+    ],
+)
+def test_refresh_negotiates_ownership_and_only_retries_a_facts_challenge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    from codex_plugin_scanner.guard import native_context, native_owned
+    from codex_plugin_scanner.guard import native_harness_client as client
+    from codex_plugin_scanner.guard import native_runner_authority as authority
+
+    context = HarnessContext(home_dir=tmp_path, workspace_dir=None, guard_home=tmp_path / "guard")
+    resident_home = tmp_path / "carrier"
+    monkeypatch.setattr(native_context, "_resolve_digest_home", lambda _home: resident_home)
+    adapter = {"harness": "claude-code"}
+    if mode != "old_peer":
+        adapter["owned_refresh"] = "invalid" if mode == "malformed_capability" else True
+    if mode == "registered_owner":
+        monkeypatch.setattr(native_owned, "owner_request", lambda *_args, **_kwargs: {"owner": "existing-owner"})
+    elif mode == "lifecycle_lease":
+        monkeypatch.setattr(native_owned, "owner_request", lambda *_args, **_kwargs: {"held_dirs": ["existing-lease"]})
+    description = {"adapters": [adapter]}
+    monkeypatch.setattr(client, "describe", lambda: description)
+    monkeypatch.setattr(client, "wire_context", lambda _context: {})
+    observed = []
+    transactions = []
+
+    @contextmanager
+    def legacy_transaction(guard_home, target, *, actor, check_pending):
+        transactions.append((guard_home, target, actor, check_pending))
+        yield
+
+    def answer(kind, request, **bounds):
+        assert kind == "harness_adapter"
+        op = request["op"]
+        observed.append((op, request, bounds))
+        if op == "describe":
+            assert bounds["guard_home"] == resident_home
+            return description
+        if "facts" not in request:
+            return {"reply": {"facts": None}}
+        assert json.loads(request["facts"]) == {"daemon_url": "http://127.0.0.1:43123"}
+        if mode == "write_failed":
+            raise authority.NativeRunnerAuthorityError("native_runner_authority_unbound")
+        if mode == "malformed_reply":
+            return {"reply": {"facts": None}}
+        return {"path": str(tmp_path / "settings.json"), "text": "{}"}
+
+    monkeypatch.setattr(native_owned, "codex_install_transaction", legacy_transaction)
+    monkeypatch.setattr(authority, "native_runner_authority", answer)
+    with claude_hook_entry.serving_daemon_url("http://127.0.0.1:43123"):
+        if mode == "write_failed":
+            with pytest.raises(authority.NativeRunnerAuthorityError, match="unbound"):
+                claude_hook_entry._refresh_owned(context)
+        elif mode == "malformed_capability":
+            with pytest.raises(ValueError, match="capability is malformed"):
+                claude_hook_entry._refresh_owned(context)
+        elif mode == "malformed_reply":
+            with pytest.raises(ValueError, match="answer is malformed"):
+                claude_hook_entry._refresh_owned(context)
+        else:
+            claude_hook_entry._refresh_owned(context)
+
+    ops = [op for op, _, _ in observed]
+    if mode == "malformed_capability":
+        assert ops == ["describe"]
+    elif mode in {"old_peer", "registered_owner", "lifecycle_lease"}:
+        assert ops == (["describe"] if mode == "old_peer" else []) + ["refresh", "refresh"]
+        assert transactions == [
+            (context.guard_home, context.guard_home / "managed", "adapter.claude-code.refresh_runtime_hook_urls", True)
+        ]
+    else:
+        assert ops == ["describe", "claude_refresh_owned", "claude_refresh_owned"]
+        _, first, first_bounds = observed[1]
+        _, second, second_bounds = observed[2]
+        assert 0 < second["deadline_ms"] <= first["deadline_ms"] <= 5000
+        assert first_bounds["deadline_monotonic"] == second_bounds["deadline_monotonic"]
+        assert first_bounds["guard_home"] == second_bounds["guard_home"] == resident_home
+        assert first["actor"] == second["actor"] == "adapter.claude-code.refresh_runtime_hook_urls"
+    if mode not in {"old_peer", "registered_owner", "lifecycle_lease"}:
+        assert transactions == []

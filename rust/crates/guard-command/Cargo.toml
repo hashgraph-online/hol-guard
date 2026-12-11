@@ -103,6 +103,10 @@ name = "pretool_git_publish_chain"
 path = "tests/pretool_git_publish_chain.rs"
 
 [[test]]
+name = "pretool_git_publish_existing_branch"
+path = "tests/pretool_git_publish_existing_branch.rs"
+
+[[test]]
 name = "pretool_git_push_unregistered"
 path = "tests/pretool_git_push_unregistered.rs"
 

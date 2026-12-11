@@ -16,6 +16,12 @@ pub(crate) fn admit(home: &Path, body: &Value) -> (u16, Value) {
     if !guard_contracts::envelope_lifetime_valid(&envelope, std::time::SystemTime::now()) {
         return (400, json!({"error":"message_expired_or_invalid_lifetime"}));
     }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !guard_contracts::envelope_lifetime_valid(&envelope, std::time::SystemTime::now()) {
+        return (400, json!({"error":"message_expired_or_invalid_lifetime"}));
+    }
     let mut state = load(home);
     if !state
         .networks
@@ -39,9 +45,7 @@ pub(crate) fn admit(home: &Path, body: &Value) -> (u16, Value) {
     }) else {
         return (403, json!({"error":"sender_key_invalid"}));
     };
-    let mut unsigned = envelope.clone();
-    unsigned.signature.clear();
-    let signing_bytes = serde_json::to_vec(&unsigned).unwrap_or_default();
+    let signing_bytes = envelope_signing_bytes(&envelope);
     let Some(signature) = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(&envelope.signature)
         .ok()
@@ -64,6 +68,12 @@ pub(crate) fn admit(home: &Path, body: &Value) -> (u16, Value) {
     (status, body)
 }
 
+pub(crate) fn envelope_signing_bytes(envelope: &AgentNetworkCiphertextEnvelopeV1) -> Vec<u8> {
+    let mut unsigned = envelope.clone();
+    unsigned.signature.clear();
+    serde_json::to_vec(&unsigned).unwrap_or_default()
+}
+
 pub(crate) fn record_envelope(
     state: &mut State,
     envelope: AgentNetworkCiphertextEnvelopeV1,
@@ -76,10 +86,19 @@ pub(crate) fn record_envelope(
     if current_epoch.is_some_and(|epoch| envelope.epoch < epoch) {
         return (409, json!({"error":"stale_epoch"}), false);
     }
+    let Ok(encoded) = serde_json::to_vec(&envelope) else {
+        return (400, json!({"error":"validation_failed"}), false);
+    };
+    let envelope_sha256 = hex::encode(Sha256::digest(encoded));
     if let Some(existing) = state.replay.iter().find(|item| {
         item.network_id == envelope.network_id && item.idempotency_key == envelope.idempotency_key
     }) {
-        if existing.message_id == envelope.message_id {
+        if existing.message_id == envelope.message_id
+            && existing
+                .envelope_sha256
+                .as_ref()
+                .is_none_or(|digest| digest == &envelope_sha256)
+        {
             return (
                 202,
                 json!({"message_id":existing.message_id,"deduplicated":true,"state":"accepted"}),
@@ -88,18 +107,10 @@ pub(crate) fn record_envelope(
         }
         return (409, json!({"error":"idempotency_conflict"}), false);
     }
-    if let Some(existing) = state.replay.iter().find(|item| {
+    if state.replay.iter().any(|item| {
         item.network_id == envelope.network_id && item.message_id == envelope.message_id
     }) {
-        return if existing.idempotency_key == envelope.idempotency_key {
-            (
-                202,
-                json!({"message_id":existing.message_id,"deduplicated":true,"state":"accepted"}),
-                false,
-            )
-        } else {
-            (409, json!({"error":"message_replay_conflict"}), false)
-        };
+        return (409, json!({"error":"message_replay_conflict"}), false);
     }
     if state.pending.len() >= MAX_PENDING_ENVELOPES {
         state.pending.remove(0);
@@ -125,6 +136,7 @@ pub(crate) fn record_envelope(
         message_id: envelope.message_id.clone(),
         idempotency_key: envelope.idempotency_key.clone(),
         epoch: envelope.epoch,
+        envelope_sha256: Some(envelope_sha256),
     });
     state.pending.push(envelope);
     (
@@ -138,55 +150,6 @@ pub(crate) fn list(home: &Path) -> (u16, Value) {
         return answer;
     }
     (200, json!({"items":load(home).pending,"plaintext":false}))
-}
-
-pub(crate) fn propose_context(home: &Path, body: &Value) -> (u16, Value) {
-    if let Err(answer) = gate(home) {
-        return answer;
-    }
-    let package: AgentNetworkContextPackageV1 = match serde_json::from_value(body.clone()) {
-        Ok(value) => value,
-        Err(_) => return (400, json!({"error":"validation_failed"})),
-    };
-    if package.validate().is_err() {
-        return (400, json!({"error":"validation_failed"}));
-    }
-    let mut state = load(home);
-    if state
-        .context_proposals
-        .iter()
-        .any(|item| item.package.package_id == package.package_id)
-    {
-        return (
-            202,
-            json!({"package_id":package.package_id,"state":"quarantined","deduplicated":true}),
-        );
-    }
-    if state.context_proposals.len() >= MAX_CONTEXT_PROPOSALS {
-        return (429, json!({"error":"context_quota"}));
-    }
-    let package_id = package.package_id.clone();
-    state.context_proposals.push(ContextProposal {
-        package,
-        state: "quarantined".into(),
-    });
-    if let Err(error) = save(home, &state) {
-        return (500, json!({"error":error}));
-    }
-    (
-        202,
-        json!({"package_id":package_id,"state":"quarantined","deduplicated":false}),
-    )
-}
-
-pub(crate) fn list_context(home: &Path) -> (u16, Value) {
-    if let Err(answer) = gate(home) {
-        return answer;
-    }
-    (
-        200,
-        json!({"items":load(home).context_proposals,"plaintext":false}),
-    )
 }
 
 pub(crate) fn hook_effect(home: &Path, body: &Value) -> (u16, Value) {
@@ -206,6 +169,9 @@ pub(crate) fn hook_effect(home: &Path, body: &Value) -> (u16, Value) {
     };
     let effect_digest = effect_digest(&effect);
     if response.decision == "allow" {
+        let _state_lock = NETWORK_STATE_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut state = load(home);
         if !state
             .hook_effects
@@ -252,6 +218,9 @@ pub(crate) fn hook_effect_action(home: &Path, effect_digest: &str, action: &str)
         "receive" => "received",
         _ => return (404, json!({"error":"not_found"})),
     };
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
     if let Err(error) = transition_hook_effect(&mut state, effect_digest, next_state) {
         return error;
@@ -298,6 +267,9 @@ pub(crate) fn work_request(home: &Path, body: &Value) -> (u16, Value) {
     if request.validate().is_err() {
         return (400, json!({"error":"validation_failed"}));
     }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
     if let Some(existing) = state
         .work
@@ -373,6 +345,9 @@ pub(crate) fn work_action(home: &Path, work_id: &str, action: &str, body: &Value
     if work_id.is_empty() || work_id.len() > 256 || !work_id.is_ascii() {
         return (400, json!({"error":"validation_failed"}));
     }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
     let Some(index) = state
         .work

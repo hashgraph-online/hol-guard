@@ -31,7 +31,7 @@ mod loops;
 #[path = "chain_literals_pwd_bodies.rs"]
 mod bodies;
 
-use super::lex::{items, names_variable, tokenize};
+use super::lex::{items, names_variable, tokenize_ordered};
 use super::{assignment, listed, KEYWORDS, MAX_COMMAND_CHARS, PRECOMMANDS, STATE_COMMANDS};
 
 const MAX_DIRECTORY_CHARS: usize = 1024;
@@ -206,9 +206,9 @@ fn project_found(
         || !command.is_ascii()
         || command.len() > MAX_COMMAND_CHARS
         || command.bytes().any(|b| b.is_ascii_control() && !matches!(b, b'\t' | b'\n'))
-        // A changed `IFS` splits an unquoted use where the literal is whole,
-        // and any other mention of the variable might set it.
-        || names_variable(command, |named| named == "IFS" || named == name)
+        // A changed `IFS` splits an unquoted use where the literal is whole.
+        // A mention of the variable itself is judged per step below.
+        || names_variable(command, |named| named == "IFS")
     {
         return None;
     }
@@ -221,8 +221,12 @@ fn project_found(
             word == "cd" || bodies::steers(word, stage, leading, body, &changes)
         })
     })?;
-    let tokens = tokenize(&projected_chars)?;
+    // Only the order of steps matters below, so a `||` list is read as well.
+    let tokens = tokenize_ordered(&projected_chars)?;
     let list = items(&tokens)?;
+    if bodies::some_step_may_set(&list, &projected_chars, name) {
+        return None;
+    }
     if first_step {
         let stages = &list.first()?.0;
         if stages.len() != 1 || stages[0].last().is_none_or(|&(_, end)| end < last_use) {

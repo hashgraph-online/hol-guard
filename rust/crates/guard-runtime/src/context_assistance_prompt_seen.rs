@@ -8,10 +8,38 @@
 //! restart, or a session it no longer holds, gets every excerpt again. So
 //! does a session the app compacted or cleared: its agent no longer holds
 //! what earlier prompts were shown.
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
+
+thread_local! {
+    static CAPTURE: RefCell<Option<Vec<Span>>> = const { RefCell::new(None) };
+}
+
+struct CaptureGuard;
+
+impl Drop for CaptureGuard {
+    fn drop(&mut self) {
+        CAPTURE.with(|cell| {
+            let _ = cell.borrow_mut().take();
+        });
+    }
+}
+
+/// Runs `f` while diverting `remember` and `forget` into a request-local buffer
+/// so staging a note for later delivery never mutates or evicts the shared seen
+/// cache until the note is actually delivered.
+pub(super) fn capture_for_delivery<R>(f: impl FnOnce() -> R) -> (R, Vec<Span>) {
+    CAPTURE.with(|cell| {
+        *cell.borrow_mut() = Some(Vec::new());
+    });
+    let _guard = CaptureGuard;
+    let out = f();
+    let captured = CAPTURE.with(|cell| cell.borrow_mut().take().unwrap_or_default());
+    (out, captured)
+}
 
 const MAX_SESSIONS: usize = 64;
 const MAX_SPANS: usize = 128;
@@ -92,6 +120,17 @@ pub(super) fn remember(session: &Session, shown: &[Span]) {
     if shown.is_empty() || matches!(session.app.as_str(), "pi" | "omp") {
         return;
     }
+    let diverted = CAPTURE.with(|cell| {
+        if let Some(buf) = cell.borrow_mut().as_mut() {
+            buf.extend(shown.iter().cloned());
+            true
+        } else {
+            false
+        }
+    });
+    if diverted {
+        return;
+    }
     let Ok(mut sessions) = sessions().lock() else {
         return;
     };
@@ -120,6 +159,17 @@ pub(super) fn remember(session: &Session, shown: &[Span]) {
 /// Drops from `session` the excerpts `gone` matches, such as code cut from
 /// a note before the agent saw it.
 pub(super) fn forget(session: &Session, gone: impl Fn(&Span) -> bool) {
+    let diverted = CAPTURE.with(|cell| {
+        if let Some(buf) = cell.borrow_mut().as_mut() {
+            buf.retain(|span| !gone(span));
+            true
+        } else {
+            false
+        }
+    });
+    if diverted {
+        return;
+    }
     let Ok(mut sessions) = sessions().lock() else {
         return;
     };
@@ -132,6 +182,7 @@ pub(super) fn forget(session: &Session, gone: impl Fn(&Span) -> bool) {
 /// starts a session again after compacting or clearing it, and the agent then
 /// holds only a summary: code shown before has to be sent again.
 pub(crate) fn restarted(app: &str, id: &str) {
+    super::pretool::clear(app, id);
     let Ok(mut sessions) = sessions().lock() else {
         return;
     };
