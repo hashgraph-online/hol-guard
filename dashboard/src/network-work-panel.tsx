@@ -59,18 +59,22 @@ export function NetworkWorkPanel({ active }: { active: boolean }) {
   const [items, setItems] = useState<AgentNetworkWorkItem[] | null>(null);
   const [pending, setPending] = useState(true);
   const [changing, setChanging] = useState(false);
-  const [error, setError] = useState("");
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [changeFailed, setChangeFailed] = useState(false);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     if (!active || changing) return;
     setPending(true);
     let current = true;
     void fetchAgentNetworkWork().then(response => {
-      if (current) setItems(response.items);
+      if (current) {
+        setItems(response.items);
+        setLoadFailed(false);
+      }
     }).catch(() => {
       if (current) {
         setItems(null);
-        setError("Guard could not load work. Refresh to check the latest state.");
+        setLoadFailed(true);
       }
     }).finally(() => { if (current) setPending(false); });
     return () => { current = false; };
@@ -79,11 +83,11 @@ export function NetworkWorkPanel({ active }: { active: boolean }) {
   async function change(id: string, action: Control) {
     setPending(true);
     setChanging(true);
-    setError("");
+    setChangeFailed(false);
     try {
       await updateAgentNetworkWork(id, action);
     } catch {
-      setError("Guard could not confirm the change. Check the latest state before trying again.");
+      setChangeFailed(true);
     }
     setChanging(false);
     setRevision(value => value + 1);
@@ -92,11 +96,12 @@ export function NetworkWorkPanel({ active }: { active: boolean }) {
   if (!active) return null;
   return <div className="mt-4" aria-busy={pending}>
     <ActionButton disabled={pending} variant="quiet" onClick={() => {
-      setError("");
+      setChangeFailed(false);
       setPending(true);
       setRevision(value => value + 1);
     }}>{pending ? "Checking work…" : "Refresh work"}</ActionButton>
-    {error && <p role="alert" className="mt-2 text-sm text-red-800">{error}</p>}
+    {loadFailed && <p role="alert" className="mt-2 text-sm text-red-800">Guard could not load work. Refresh to check the latest state.</p>}
+    {changeFailed && <p role="alert" className="mt-2 text-sm text-red-800">Guard could not confirm the change. Check the latest state before trying again.</p>}
     <div role="status" className="text-sm text-slate-600">
       {items?.length === 0 && "No delegated work has been requested."}
     </div>

@@ -59,18 +59,22 @@ function NetworkWorkPanel({ active }) {
   const [items, setItems] = reactExports.useState(null);
   const [pending, setPending] = reactExports.useState(true);
   const [changing, setChanging] = reactExports.useState(false);
-  const [error, setError] = reactExports.useState("");
+  const [loadFailed, setLoadFailed] = reactExports.useState(false);
+  const [changeFailed, setChangeFailed] = reactExports.useState(false);
   const [revision, setRevision] = reactExports.useState(0);
   reactExports.useEffect(() => {
     if (!active || changing) return;
     setPending(true);
     let current = true;
     void fetchAgentNetworkWork().then((response) => {
-      if (current) setItems(response.items);
+      if (current) {
+        setItems(response.items);
+        setLoadFailed(false);
+      }
     }).catch(() => {
       if (current) {
         setItems(null);
-        setError("Guard could not load work. Refresh to check the latest state.");
+        setLoadFailed(true);
       }
     }).finally(() => {
       if (current) setPending(false);
@@ -82,11 +86,11 @@ function NetworkWorkPanel({ active }) {
   async function change(id, action) {
     setPending(true);
     setChanging(true);
-    setError("");
+    setChangeFailed(false);
     try {
       await updateAgentNetworkWork(id, action);
     } catch {
-      setError("Guard could not confirm the change. Check the latest state before trying again.");
+      setChangeFailed(true);
     }
     setChanging(false);
     setRevision((value) => value + 1);
@@ -94,11 +98,12 @@ function NetworkWorkPanel({ active }) {
   if (!active) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4", "aria-busy": pending, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: pending, variant: "quiet", onClick: () => {
-      setError("");
+      setChangeFailed(false);
       setPending(true);
       setRevision((value) => value + 1);
     }, children: pending ? "Checking work…" : "Refresh work" }),
-    error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "mt-2 text-sm text-red-800", children: error }),
+    loadFailed && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "mt-2 text-sm text-red-800", children: "Guard could not load work. Refresh to check the latest state." }),
+    changeFailed && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "mt-2 text-sm text-red-800", children: "Guard could not confirm the change. Check the latest state before trying again." }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", className: "text-sm text-slate-600", children: items?.length === 0 && "No delegated work has been requested." }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "divide-y divide-slate-200", children: items?.map((work) => /* @__PURE__ */ jsxRuntimeExports.jsx(
       NetworkWorkRow,
