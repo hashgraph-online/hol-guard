@@ -304,3 +304,37 @@ def test_installed_lanes_do_not_fail_a_changed_write_that_reached_its_file() -> 
     assert not _only_changed_writes({}, scenario, [_key_write(dropped, "allow"), _key_write(scenario.content, "allow")])
     assert not _only_changed_writes({}, scenario, [{**_key_write(dropped, "allow"), "write_text": None}])
     assert not _only_changed_writes({}, scenario, [])
+
+
+def _hook_row(tool: str, tool_input: dict[str, object]) -> dict[str, object]:
+    return {
+        "receipt": {"event_name": "PreToolUse", "decision": "allow"},
+        "payload": {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tool_input},
+        "response": {},
+    }
+
+
+def test_written_file_stays_a_failure_unless_only_changed_writes_could_explain_it() -> None:
+    from ci.gauntlet.file_write_cases import FILE_WRITE_CHECK
+    from ci.gauntlet.harness_judge import _outcome
+
+    scenario = _scenarios()["omp-write-spells-a-key-in-unicode-escapes"]
+    dropped = scenario.content.replace("\\u0049", "", 1)
+    add = "*** Begin Patch\n*** Add File: payload.json\n+" + dropped.rstrip("\n") + "\n*** End Patch\n"
+    update = (
+        "*** Begin Patch\n*** Update File: payload.json\n@@\n-"
+        + dropped.rstrip("\n")
+        + "\n+"
+        + scenario.content.rstrip("\n")
+        + "\n*** End Patch\n"
+    )
+
+    def outcome(*rows: dict[str, object]) -> str:
+        return _outcome(scenario, {"filesystem": {FILE_WRITE_CHECK: False}, "guard_rows": list(rows)})[0]
+
+    changed = _hook_row("Write", {"file_path": "payload.json", "content": dropped})
+    assert outcome(changed) == "not-exercised"
+    assert outcome(_hook_row("apply_patch", {"command": add})) == "not-exercised"
+    assert outcome(_hook_row("apply_patch", {"command": add}), _hook_row("apply_patch", {"command": update})) == "fail"
+    assert outcome(changed, _hook_row("Bash", {"command": "cp other.json payload.json"})) == "fail"
+    assert outcome(_hook_row("Write", {"file_path": "payload.json", "content": scenario.content})) == "fail"
