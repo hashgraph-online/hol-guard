@@ -29,11 +29,16 @@ _RESULT_SCHEMA = "guard-hook-payload-facts-result.v1"
 _PAYLOAD_FACTS_MAX_REQUEST_BYTES = 6 * 1024 * 1024
 _HOOK_EVENT_KEYS = ("event", "eventName", "hook_event_name", "hookEventName", "hook_name", "hookName")
 _HOOK_BUDGET_SCALES = (("guard_remaining_seconds", 1.0), ("guard_remaining_ms", 1000.0))
+_CLI_TRANSPORT_FIELDS = (*_HOOK_EVENT_KEYS, *(key for key, _scale in _HOOK_BUDGET_SCALES))
 _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS = 10.0
 _CLI_ENVIRONMENT_FEATURE = "native-hook-cli-environment-v1"
 _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES = 512 * 1024
 # A full projection adds response keys to the lookup values sent in the request.
 _CLI_ADMISSION_MAX_ENVIRONMENT_RESPONSE_BYTES = _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES + 4 * 1024
+_CLI_INPUT_FEATURE = "native-hook-cli-input-v1"
+_CLI_INPUT_WIRE_LIMIT = 12 * 1024 * 1024 + _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES
+
+CliAdmission = tuple[str | None, float, dict[str, object] | None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,10 +145,7 @@ def native_hook_facts(
     return NativePayloadFacts(event, command_only, command, tool_name, launch_target, artifact_id)
 
 
-def native_cli_hook_admission(
-    payload: Mapping[str, object], *, started_at: float, capture_environment: bool = False
-) -> tuple[str | None, float, dict[str, object] | None]:
-    """Read CLI admission facts before a resident is necessarily available."""
+def _cli_admission_wire(payload: Mapping[str, object]) -> tuple[dict[str, object], float]:
     wire: dict[str, object] = {key: value for key in _HOOK_EVENT_KEYS if isinstance(value := payload.get(key), str)}
     transport_seconds = None
     for key, scale in _HOOK_BUDGET_SCALES:
@@ -160,8 +162,16 @@ def native_cli_hook_admission(
             transport_seconds = min(scale * _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS, value) / scale
     if transport_seconds is None:
         transport_seconds = _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS
+    return wire, transport_seconds
+
+
+def native_cli_hook_admission(
+    payload: Mapping[str, object], *, started_at: float, capture_environment: bool = False
+) -> CliAdmission:
+    """Read CLI admission facts before a resident is necessarily available."""
     from .hook_execution_environment import cli_hook_environment_inputs
 
+    wire, transport_seconds = _cli_admission_wire(payload)
     environment_identity: dict[str, object] = {}
 
     def with_environment(features: tuple[str, ...]) -> Mapping[str, object] | str:
@@ -189,6 +199,74 @@ def native_cli_hook_admission(
         output_limit=(_CLI_ADMISSION_MAX_ENVIRONMENT_RESPONSE_BYTES if capture_environment else 64 * 1024),
         deadline=started_at + transport_seconds,
     )
+    return _cli_admission_answer(facts, started_at, environment_identity)
+
+
+def native_cli_hook_input(*, raw_text: str, started_at: float) -> tuple[dict[str, object], CliAdmission] | None:
+    """Decode and admit the captured hook within the caller's lookup budget."""
+    from .hook_execution_environment import cli_hook_environment_inputs
+
+    transport_seconds = _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS
+    outage_fields: dict[str, object] = {}
+    # Keep enough transport metadata to render a lifecycle response even when
+    # capability lookup consumes the deadline. JSON can escape field names.
+    if any(f'"{key}"' in raw_text for key in _CLI_TRANSPORT_FIELDS) or r"\u" in raw_text:
+        try:
+            candidate = cast("object", json.loads(raw_text))
+        except (ValueError, RecursionError):
+            return None
+        if isinstance(candidate, dict):
+            transport, transport_seconds = _cli_admission_wire(cast("dict[str, object]", candidate))
+            outage_fields = {key: transport[key] for key in _HOOK_EVENT_KEYS if key in transport}
+    identity: dict[str, object] = {}
+
+    def request() -> Mapping[str, object] | str | None:
+        capture = cli_hook_environment_inputs()
+        wire: dict[str, object] = {"payload_json": raw_text}
+        if capture is not None:
+            inputs, captured = capture
+            if len(json.dumps(inputs)) <= _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES:
+                wire["execution_environment_inputs"] = inputs
+                identity.update(captured)
+        encoded = json.dumps(wire, ensure_ascii=False, separators=(",", ":"))
+        try:
+            return encoded if len(encoded.encode("utf-8")) <= _CLI_INPUT_WIRE_LIMIT else None
+        except UnicodeEncodeError:
+            return None
+
+    deadline = started_at + transport_seconds
+    facts = runtime_answer(
+        _CLI_INPUT_FEATURE,
+        "hook-cli-input",
+        request,
+        output_limit=_CLI_INPUT_WIRE_LIMIT,
+        deadline=deadline,
+    )
+    if facts is None:
+        if time.monotonic() >= deadline:
+            # The caller cannot inspect the input again after its admission
+            # window. An unknown event takes the deciding fail-closed shape.
+            if outage_fields:
+                return outage_fields, (None, deadline, None)
+            return {}, ("PreToolUse", deadline, None)
+        return None
+    payload = facts.get("payload")
+    if payload is None:
+        raw_payload = facts.get("payload_json")
+        if not isinstance(raw_payload, str):
+            return None
+        try:
+            payload = cast("object", json.loads(raw_payload))
+        except ValueError:
+            return None
+    if not isinstance(payload, dict):
+        return None
+    return cast("dict[str, object]", payload), _cli_admission_answer(facts, started_at, identity)
+
+
+def _cli_admission_answer(
+    facts: Mapping[str, object] | None, started_at: float, environment_identity: Mapping[str, object]
+) -> CliAdmission:
     if facts is None:
         return None, started_at, None
     event, budget = facts.get("event_name"), facts.get("budget_seconds")

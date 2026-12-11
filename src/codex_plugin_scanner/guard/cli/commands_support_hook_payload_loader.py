@@ -25,17 +25,24 @@ def read_stdin_text(limit: int | None = None) -> tuple[str, bool]:
     return raw.decode("utf-8-sig", errors="replace"), oversized
 
 
-def load_hook_payload(
+def read_hook_payload_text(
     event_file: str | None,
     *,
     input_text: str | None = None,
-) -> dict[str, object]:
-    """Load one bounded hook payload exactly as the harness sent it."""
+) -> str:
+    """Read the CLI input without interpreting the hook fields."""
 
     if event_file:
-        raw = Path(event_file).read_text(encoding="utf-8")
-    else:
-        raw = input_text.strip() if isinstance(input_text, str) else read_stdin_text()[0].strip()
+        return Path(event_file).read_text(encoding="utf-8")
+    return input_text.strip() if isinstance(input_text, str) else read_stdin_text()[0].strip()
+
+
+def load_hook_payload(
+    event_file: str | None, *, input_text: str | None = None, captured_text: str | None = None
+) -> dict[str, object]:
+    """Decode one hook payload for peers without native input loading."""
+
+    raw = captured_text if captured_text is not None else read_hook_payload_text(event_file, input_text=input_text)
     if not raw:
         return {}
     payload = json.loads(raw)

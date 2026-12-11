@@ -421,9 +421,11 @@ def test_supported_cli_pretool_worker_exception_points_stderr_at_the_guard_log(
     assert records[0].exc_info is None
 
 
+@pytest.mark.parametrize("native_input", [False, True])
 def test_cli_frames_raw_payload_before_harness_normalization(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    native_input: bool,
 ) -> None:
     raw_payload: dict[str, object] = {
         "event": "beforeShellExecution",
@@ -441,14 +443,20 @@ def test_cli_frames_raw_payload_before_harness_normalization(
     monkeypatch.setattr(commands_hook, "_require_guard_config", lambda _value: config)
 
     def load_payload(*_args: object, **kwargs: object) -> dict[str, object]:
+        assert not native_input
         assert kwargs["normalize"] is False
         return raw_payload
 
     def route_native(*_args: object, **kwargs: object) -> int:
         seen["payload"] = kwargs["payload"]
+        seen["admission"] = kwargs["admission"]
         return 17
 
+    admission = ("PreToolUse", 105.0, None) if native_input else None
     monkeypatch.setattr(commands_hook, "_load_hook_payload", load_payload)
+    monkeypatch.setattr(
+        commands_hook, "native_cli_hook_input", lambda **_kwargs: (raw_payload, admission) if native_input else None
+    )
     monkeypatch.setattr(commands_hook, "route_native_hook", route_native)
 
     result = commands_hook._run_guard_hook_command(
@@ -462,7 +470,7 @@ def test_cli_frames_raw_payload_before_harness_normalization(
     )
 
     assert result == 17
-    assert seen == {"payload": raw_payload}
+    assert seen == {"payload": raw_payload, "admission": admission}
 
 
 def test_cli_native_route_keeps_referenced_duplicate_bytes_opaque(

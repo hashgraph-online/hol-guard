@@ -22,7 +22,7 @@ class RequestWithFeatures:
 def runtime_answer(
     feature: str,
     command: str,
-    request: Mapping[str, object] | str | Callable[[], Mapping[str, object] | None] | RequestWithFeatures,
+    request: Mapping[str, object] | str | Callable[[], Mapping[str, object] | str | None] | RequestWithFeatures,
     *,
     output_limit: int,
     timeout_seconds: float | None = None,
