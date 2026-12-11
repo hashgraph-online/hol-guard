@@ -42,6 +42,15 @@ pub(super) fn record_context(
     package: AgentNetworkContextPackageV1,
     verified_source: Option<VerifiedContextSource>,
 ) -> (u16, Value, bool) {
+    record_local_context(state, package, verified_source, None)
+}
+
+fn record_local_context(
+    state: &mut State,
+    package: AgentNetworkContextPackageV1,
+    verified_source: Option<VerifiedContextSource>,
+    content_key: Option<ContextContentKey>,
+) -> (u16, Value, bool) {
     let now = chrono::Utc::now();
     if !context_is_current(&package, now) {
         let Some(source) = verified_source else {
@@ -104,6 +113,7 @@ pub(super) fn record_context(
         package,
         state: "quarantined".into(),
         verified_source,
+        content_key,
     });
     (
         202,
@@ -134,10 +144,28 @@ pub(crate) fn list_context(home: &Path) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
-    (
-        200,
-        json!({"items":load(home).context_proposals,"plaintext":false}),
-    )
+    let state = load(home);
+    let items: Vec<_> = state
+        .context_proposals
+        .iter()
+        .map(proposal_metadata)
+        .collect();
+    (200, json!({"items":items,"plaintext":false}))
+}
+
+pub(super) fn proposal_metadata(proposal: &ContextProposal) -> Value {
+    let package = &proposal.package;
+    json!({
+        "package":{
+            "package_id":package.package_id,"source_digest":package.source_digest,
+            "revision":package.revision,"disclosure_class":package.disclosure_class,
+            "expires_at":package.expires_at,
+        },
+        "state":proposal.state,
+        "verified_source":proposal.verified_source.as_ref().map(|source| json!({
+            "network_id":source.network_id,"sender_key_id":source.sender_key_id,
+        })),
+    })
 }
 
 /// Stage one authenticated peer proposal and its MLS receive state together.
@@ -290,11 +318,12 @@ fn stage_context(
         return (403, json!({"error":"network_mls_context_unverified"}));
     };
     let plaintext = Zeroizing::new(plaintext);
-    let Ok(delivery) =
+    let Ok(mut delivery) =
         serde_json::from_slice::<guard_contracts::AgentNetworkContextDeliveryV1>(&plaintext)
     else {
         return invalid();
     };
+    let content_key = delivery.content_key.take().map(ContextContentKey);
     if delivery.recipient_key_id != state.device_key_id {
         return (
             403,
@@ -304,8 +333,24 @@ fn stage_context(
     if delivery.package.validate().is_err() {
         return invalid();
     }
+    if context_is_current(&delivery.package, chrono::Utc::now()) {
+        if let Some(key) = &content_key {
+            if super::context_documents::verify(
+                &group,
+                &source,
+                &delivery.recipient_key_id,
+                &delivery.package,
+                key,
+            )
+            .is_err()
+            {
+                return (403, json!({"error":"network_context_package_unverified"}));
+            }
+        }
+    }
     let network_id = source.network_id.clone();
-    let (status, response, changed) = record_context(&mut state, delivery.package, Some(source));
+    let (status, response, changed) =
+        record_local_context(&mut state, delivery.package, Some(source), content_key);
     if !changed {
         return (status, response);
     }

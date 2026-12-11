@@ -354,6 +354,38 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
         403
     );
 
+    let (status, prepared) = encrypt_enabled(
+        owner_home.path(),
+        &json!({
+            "network_id": network_id,
+            "context_documents": {
+                "recipient_key_id": recipient_state.device_key_id,
+                "package_id": "sealed-context",
+                "disclosure_class": "summary",
+                "expires_at": "2099-01-01T00:00:00Z",
+                "documents": [{"id":"reviewed-source","text":"Private source example","start_line":1}],
+            },
+        }),
+    );
+    assert_eq!(status, 200, "{prepared}");
+    assert!(!prepared.to_string().contains("Private source example"));
+    let sealed: AgentNetworkCiphertextEnvelopeV1 =
+        serde_json::from_value(prepared["envelope"].clone()).unwrap();
+    let (status, receipt) = apply_relay_context_enabled(recipient_home.path(), &sealed);
+    assert_eq!(status, 202, "{receipt}");
+    let received = load(recipient_home.path());
+    let proposal = received
+        .context_proposals
+        .iter()
+        .find(|record| record.package.package_id == "sealed-context")
+        .unwrap();
+    assert!(proposal.content_key.is_some());
+    let metadata = super::super::context::proposal_metadata(proposal);
+    assert!(metadata.get("content_key").is_none());
+    assert!(metadata["package"].get("ciphertext").is_none());
+    assert!(!metadata.to_string().contains("Private source example"));
+    owner = restore_group(&load(owner_home.path()), network_id).unwrap();
+
     let mut expired = load(recipient_home.path());
     expired.context_proposals[0].package.expires_at = "2000-01-01T00:00:00Z".into();
     save(recipient_home.path(), &expired).unwrap();
@@ -375,7 +407,7 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
         202
     );
     let pruned = load(recipient_home.path());
-    assert_eq!(pruned.context_proposals.len(), 2);
+    assert_eq!(pruned.context_proposals.len(), 3);
     assert_eq!(pruned.context_receipts[0].package_id, "context-example");
     assert_eq!(
         quarantine_context(recipient_home.path(), &request),
@@ -399,7 +431,7 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     assert_eq!(status, 202);
     assert_eq!(expired_retry["deduplicated"], true);
     let mut expired = load(recipient_home.path());
-    assert_eq!(expired.context_proposals.len(), 2);
+    assert_eq!(expired.context_proposals.len(), 3);
     assert_ne!(
         expired.networks[0].mls_snapshot,
         pruned.networks[0].mls_snapshot

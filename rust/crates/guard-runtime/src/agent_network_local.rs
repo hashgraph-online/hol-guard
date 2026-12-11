@@ -105,6 +105,25 @@ struct ContextProposal {
     state: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     verified_source: Option<VerifiedContextSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    content_key: Option<ContextContentKey>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(transparent)]
+struct ContextContentKey(String);
+
+impl std::fmt::Debug for ContextContentKey {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("ContextContentKey")
+    }
+}
+
+impl Drop for ContextContentKey {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.0.zeroize();
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -264,6 +283,8 @@ mod agents;
 #[cfg(feature = "agent_network_mls")]
 mod broker;
 mod context;
+#[cfg(feature = "agent_network_mls")]
+mod context_documents;
 mod core;
 mod delivery;
 #[cfg(feature = "agent_network_mls")]
