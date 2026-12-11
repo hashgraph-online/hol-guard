@@ -8,6 +8,7 @@ import pytest
 
 from ci.gauntlet import guard_tap
 from ci.gauntlet.guard_tap import GuardTap, read_tap
+from ci.gauntlet.harness_judge import guard_decisions
 
 
 class _Worker:
@@ -119,3 +120,32 @@ def test_review_that_outlives_the_drain_removes_the_recorder_when_it_ends(
 
     assert [row["receipt"]["decision_id"] for row in read_tap(log)] == ["late"]
     assert "_record_native_decision_receipt" not in worker.__dict__
+
+
+class _CursorWorker:
+    def _record_native_decision_receipt(self, receipt: object) -> object:
+        return receipt
+
+    def review_http_payload(self, *, payload: dict[str, object], **_kwargs: object) -> dict[str, object]:
+        return {"decision": "allow"}
+
+
+def test_tap_keeps_what_names_the_server_of_a_cursor_mcp_call(tmp_path: Path) -> None:
+    log = tmp_path / "tap.jsonl"
+    payload = {
+        "hook_event_name": "PreToolUse",
+        "cursor_source_hook_event": "beforeMCPExecution",
+        "tool_name": "browser_navigate",
+        "command": "relay --arg=playwright",
+        "url": "https://example.test/server",
+        "tool_input": {"url": "https://example.test/page"},
+    }
+
+    worker = _CursorWorker()
+    with GuardTap(worker, log):
+        worker.review_http_payload(payload=payload)
+
+    [decision] = guard_decisions(read_tap(log))
+    assert decision["tool"] == "browser_navigate"
+    assert decision["mcp_server_command"] == "relay --arg=playwright"
+    assert decision["mcp_server_url"] == "https://example.test/server"

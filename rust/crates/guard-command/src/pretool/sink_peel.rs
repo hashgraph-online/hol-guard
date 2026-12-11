@@ -210,10 +210,13 @@ pub(super) fn peel(
         // (`workspace_contained::climb_cd`). The native sink passes no `cwd`:
         // the request it runs is bound to a hook `cwd` equal to its
         // workspace, so the climb is read from the directory `base` names.
+        // `canonicalize` answers in the `\\?\` verbatim form on Windows while
+        // the climb keeps the drive spelling of `base`, so the two are compared
+        // in the spelling `python_resolved` gives the directory.
         let climb = !within
             && root.is_some()
             && super::directory_targets::sibling::climbed(&target_text, base)
-                .is_some_and(|climbed| climbed == directory);
+                .is_some_and(|climbed| climbed == python_resolved(&spelled, directory.clone()));
         if !target.is_absolute()
             && !peeled_inside
             && !climb
@@ -368,18 +371,7 @@ pub(super) fn peel(
 /// outside the workspace it is in. A prefix the caller spelled is left alone,
 /// as `resolve` leaves it.
 pub(in crate::pretool) fn python_resolved(spelled: &Path, resolved: PathBuf) -> PathBuf {
-    let _ = spelled;
-    #[cfg(windows)]
-    let resolved = PathBuf::from(
-        crate::launch_identity_common::strip_generated_extended_prefix(
-            &spelled.to_string_lossy(),
-            resolved
-                .into_os_string()
-                .into_string()
-                .unwrap_or_else(|path| path.to_string_lossy().into_owned()),
-        ),
-    );
-    resolved
+    crate::windows_path_spelling::realpath_spelling(spelled, resolved)
 }
 
 /// Output passed through untouched, which a merge, a chain or a status label
@@ -438,6 +430,15 @@ pub(in crate::pretool) fn sibling_root(
 /// words.
 pub(in crate::pretool) fn lex(command: &str) -> Result<(Vec<Token>, bool), &'static str> {
     lexer::lex_marked(command).map(|lexed| (lexed.tokens, lexed.exact))
+}
+
+/// [`lex`], also reporting whether every word the shell would rewrite is an
+/// unquoted glob pattern and nothing else, so a caller that proves each such
+/// pattern matches nothing can read the words as written.
+pub(in crate::pretool) fn lex_globbed(
+    command: &str,
+) -> Result<(Vec<Token>, bool, bool), &'static str> {
+    lexer::lex_marked(command).map(|lexed| (lexed.tokens, lexed.exact, !lexed.inexact_beyond_globs))
 }
 
 /// A word as the shell would have to be given it back.
@@ -809,6 +810,27 @@ mod globs;
 pub(in crate::pretool) mod scratch_log;
 
 use report::trailing_report;
+
+/// `command` without its trailing report, and what each arm of that report
+/// prints, for a caller that plans the report itself. `None` when there is
+/// no report, or it prints the run's status (`; echo "x$?"`), which only the
+/// peel reads.
+pub(in crate::pretool) fn report_arms(command: &str) -> Option<(String, ContainedOutput)> {
+    let characters: Vec<char> = command.chars().collect();
+    let (start, report) = trailing_report(&characters)?;
+    if report.status.is_some() || (report.success.is_none() && report.failure.is_none()) {
+        return None;
+    }
+    let head: String = characters[..start].iter().collect();
+    Some((
+        head.trim_end().to_owned(),
+        ContainedOutput {
+            success_label: report.success,
+            failure_label: report.failure,
+            ..passthrough()
+        },
+    ))
+}
 
 /// `cd <dir> 2>/dev/null; …` only silences a cd this peel resolves itself
 /// first. The kept prefix ends at the first returned index, and the dropped

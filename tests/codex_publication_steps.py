@@ -22,10 +22,41 @@ from typing import Any
 
 import pytest
 
+from codex_plugin_scanner.guard import codex_hook_recovery as recovery
 from codex_plugin_scanner.guard.codex_hook_manifest import PreparedCodexHookPublication
 from codex_plugin_scanner.guard.harness_context import HarnessContext, PreparedHarnessInstall
+from codex_plugin_scanner.guard.native_transition_files import publication
 from codex_plugin_scanner.guard.runtime_transition import TransitionFile
 from tests import codex_install_flow_support as flow
+
+
+def build_hook_authority_receipt(home: Path, config: Path, *, config_bytes: bytes, manifest_bytes: bytes) -> bytes:
+    text = publication(
+        "receipt_build",
+        home,
+        config=recovery._path_text(config),
+        config_bytes=recovery._encode(config_bytes),
+        manifest_bytes=recovery._encode(manifest_bytes),
+    )
+    if not isinstance(text, str):
+        raise recovery._error("invalid")
+    return text.encode("ascii")
+
+
+def mark_owned_hook_publication_conflict(home: Path, config: Path) -> None:
+    publication("conflict", home, operation_id=recovery._owned(home), config=recovery._path_text(config))
+
+
+def record_owned_hook_config_publication(home: Path, config: Path, identity: tuple[int, int, int, int, int]) -> None:
+    publication(
+        "config", home, operation_id=recovery._owned(home), config=recovery._path_text(config), identity=list(identity)
+    )
+
+
+def commit_hook_publication(home: Path) -> None:
+    recovery._owned(home)
+    publication("commit", home)
+    recovery._remove_record(home)
 
 
 def _decoded(value: object) -> bytes | None:
@@ -47,7 +78,6 @@ def stepwise_publish_hooks(
     context: HarnessContext, request: Mapping[str, Any], files: Sequence[TransitionFile]
 ) -> dict[str, Any]:
     """``publish_hooks``, one native record op at a time."""
-    from codex_plugin_scanner.guard import codex_hook_recovery as recovery
     from codex_plugin_scanner.guard import native_transition_files
     from codex_plugin_scanner.guard.codex_hook_rollback import rollback_file_identity
     from codex_plugin_scanner.guard.runtime_transition import TransitionError
@@ -84,11 +114,11 @@ def stepwise_publish_hooks(
                 if identity is None:
                     raise RuntimeError("codex_hook_config_invalid: Codex configuration vanished after publication.")
                 written_identity = identity
-                recovery.record_owned_hook_config_publication(home, config, identity)
+                record_owned_hook_config_publication(home, config, identity)
 
         native_transition_files.publish_files(files, removals=False, rollback=False, on_write=remember)
         state = readback(context)
-        recovery.commit_hook_publication(home)
+        commit_hook_publication(home)
         return {"state": json.dumps(state)}
     except BaseException as transaction_error:
         try:

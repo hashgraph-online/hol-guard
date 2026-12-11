@@ -37,8 +37,22 @@ pub(super) use crate::codex_hook_manifest_refusal::UNAVAILABLE;
 
 /// `codex_native_hook_state`. Request fields: `spec` (the installation the
 /// caller expects), `package_roots`, `windows`, `long_paths` and an optional
-/// `budget_spent`.
+/// `budget_spent`. Doctor can send its base diagnostics to receive warnings
+/// and setup status from the same authenticated read.
 pub(super) fn live_hook_state(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
+    let doctor = fields
+        .get("doctor")
+        .map(|value| {
+            value
+                .as_object()
+                .filter(|fields| {
+                    fields.len() == 2
+                        && fields.contains_key("warnings")
+                        && fields.contains_key("base_status")
+                })
+                .ok_or(Failure::Invalid)
+        })
+        .transpose()?;
     let spec = fields
         .get("spec")
         .and_then(Value::as_object)
@@ -68,7 +82,18 @@ pub(super) fn live_hook_state(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Va
     let mut base = fields.clone();
     base.insert("config_path".into(), json!(path_text(&config)));
     base.insert("hooks_path".into(), json!(path_text(&hooks_file)));
-    decide(ctx, &base, read, integrity, Some(&tokens))
+    let mut answer = decide(ctx, &base, read, integrity, Some(&tokens))?;
+    if let Some(doctor) = doctor {
+        let state: Map<String, Value> =
+            serde_json::from_str(answer["state"].as_str().ok_or(Failure::Invalid)?)
+                .map_err(|_| Failure::Invalid)?;
+        answer["doctor"] = super::codex_live_hooks::doctor(
+            &state,
+            doctor.get("warnings"),
+            doctor.get("base_status"),
+        )?;
+    }
+    Ok(answer)
 }
 
 /// The resident verifier's integrity state for the live `hooks` (with the

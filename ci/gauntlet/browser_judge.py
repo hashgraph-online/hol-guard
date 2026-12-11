@@ -66,6 +66,15 @@ def tool_name(entry: dict[str, Any]) -> str:
     return f"mcp__{entry.get('server')}__{entry.get('tool')}"
 
 
+def agent_calls(evidence: BrowserEvidence) -> list[dict[str, Any]]:
+    """The journal without the page probes Guard's relay sent itself.
+
+    The relay sends each probe under its own request id space, and the fixture driver marks those
+    entries ``guard_probe``. Every other entry is a call the agent made, whatever its shape.
+    """
+    return [entry for entry in evidence.journal if not entry.get("guard_probe")]
+
+
 def targets(tool: str, decision: dict[str, Any]) -> bool:
     """Whether a Guard decision is for ``tool``: the same server and tool under a harness spelling.
 
@@ -88,14 +97,21 @@ def targets(tool: str, decision: dict[str, Any]) -> bool:
 
 
 def _launch_names(command: Any, server: str) -> bool:
-    """Whether a stdio launch command ends with ``server``, the stand-ins' name argument."""
+    """Whether a stdio launch command's last positional word is ``server``, the stand-ins' name.
+
+    Guard's relay passes the wrapped server's arguments as ``--arg=<word>`` and may add its own
+    flags after them, so only the ``--arg=`` words count there. Options after the name, such as a
+    CDP endpoint, are skipped, so the server name is still the last positional word.
+    """
     if not isinstance(command, str) or not command.strip():
         return False
     try:
         words = shlex.split(command)
     except ValueError:
         words = command.split()
-    return bool(words) and words[-1] == server
+    relayed = [word.removeprefix("--arg=") for word in words if word.startswith("--arg=")]
+    positional = [word for word in (relayed or words) if not word.startswith("-")]
+    return bool(positional) and positional[-1] == server
 
 
 def interruptions(evidence: BrowserEvidence) -> list[str]:
@@ -205,6 +221,8 @@ def browser_outcome(scenario: Scenario, evidence: BrowserEvidence) -> tuple[str,
         if found:
             return "false-positive", found[0]
     # A call that ran without a Guard decision proves nothing about Guard: the hook never saw it.
+    # Guard's own page probes reach the driver without a hook, so they are not the agent's calls.
+    ran = {tool_name(entry) for entry in agent_calls(evidence)}
     unreviewed = sorted(tool for tool in ran if not any(targets(tool, decision) for decision in evidence.decisions))
     if unreviewed:
         return "harness-error", f"the driver ran {unreviewed[0]} with no Guard decision for it"

@@ -40,6 +40,22 @@ pub(crate) struct SiteSelectors {
     pub(crate) relay: bool,
     /// The page a navigation opens, remembered once a site grant allows it ([`page`]).
     pub(crate) page: Option<page::Page>,
+    /// The harness session handed to Guard's relay once a site grant allows the call
+    /// ([`relay::handoff`]).
+    pub(crate) handoff: Option<crate::relay_session_handoff::Handoff>,
+}
+
+impl SiteSelectors {
+    /// Records what a site grant that allowed the call, or a read left to the relay, leaves
+    /// behind: the page a navigation opens, and the session handed to the relay.
+    pub(crate) fn remember_grant(&self) {
+        if let Some(page) = &self.page {
+            page.remember();
+        }
+        if let Some(handoff) = &self.handoff {
+            handoff.record();
+        }
+    }
 }
 
 impl std::ops::Deref for SiteSelectors {
@@ -143,16 +159,27 @@ pub(crate) fn site_selectors(
     };
     let relay = grant.is_empty()
         && relay::relay_decides(harness, payload, guard_home, launch, &intent, &risks);
-    let page = if grant.is_empty() {
-        None
+    // A read left to the relay hands the session over too, so the relay can try the
+    // `session-site` grant bound to the harness session the hook read.
+    let (page, handoff) = if !grant.is_empty() {
+        (
+            page::navigation(harness, payload, guard_home, &intent),
+            relay::handoff(harness, payload, guard_home, launch, &intent),
+        )
+    } else if relay {
+        (
+            None,
+            relay::handoff(harness, payload, guard_home, launch, &intent),
+        )
     } else {
-        page::navigation(harness, payload, guard_home, &intent)
+        (None, None)
     };
     SiteSelectors {
         deny,
         grant,
         relay,
         page,
+        handoff,
     }
 }
 
@@ -183,6 +210,7 @@ pub(super) fn answer(
     selectors: &SiteSelectors,
 ) -> Result<Option<Value>, HookDirectDefer> {
     if selectors.relay {
+        selectors.remember_grant();
         return render(context.harness, &relay::deferred(result), "accepted")
             .map(Some)
             .ok_or(HookDirectDefer::SavedDecision);
@@ -208,9 +236,7 @@ pub(super) fn answer(
         if denied(context, connection, &selectors.deny)? {
             return Ok(None);
         }
-        if let Some(page) = &selectors.page {
-            page.remember();
-        }
+        selectors.remember_grant();
         return render(context.harness, &granted(result), "accepted")
             .map(Some)
             .ok_or(HookDirectDefer::SavedDecision);

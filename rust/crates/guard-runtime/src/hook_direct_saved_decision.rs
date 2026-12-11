@@ -40,7 +40,7 @@ use crate::connector_setup::grant_lifts;
 use crate::local_store_read::{open_read_only, STORE_FILE_NAME};
 use crate::policy_store::policy_store_direct_lane::DirectLaneBinding;
 use crate::policy_store::PolicySnapshotStore;
-use guard_command::hook_responses::{pre_tool, Object};
+use guard_command::hook_responses::Object;
 use guard_contracts::{HOOK_RENDER_MAX_BYTES, NATIVE_EXACT_ACTION_MAX_BYTES};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -170,6 +170,7 @@ pub(super) fn answer(edge: &[u8], context: &Context<'_>) -> Result<Value, HookDi
                 let saved = saved_response(context, &store, &result, token)?;
                 if let Some(response) = saved {
                     admit_if_accepted(context, &response);
+                    hand_approval_to_relay(context, &response);
                     parsed["harness_response"] = response;
                     return Ok(parsed);
                 }
@@ -206,6 +207,7 @@ pub(super) fn answer(edge: &[u8], context: &Context<'_>) -> Result<Value, HookDi
     {
         Some(response) => {
             admit_if_accepted(context, &response);
+            hand_approval_to_relay(context, &response);
             (response, None)
         }
         None => {
@@ -344,16 +346,32 @@ pub(crate) fn saved_verdict(
 /// user's answer, so its `PostToolUse` honors the same approval
 /// (`native_admitted_call`).
 fn admit_if_accepted(context: &Context<'_>, response: &Value) {
-    if response
-        .get("approval_reuse_status")
-        .and_then(Value::as_str)
-        == Some("accepted")
-    {
+    if crate::native_admitted_call::accepted(response.get("approval_reuse_status")) {
         crate::native_admitted_call::record_for_hook(
             context.guard_home,
             context.harness,
             context.payload,
         );
+    }
+}
+
+/// Hands a browser call the user's approval allowed to Guard's relay for the same call, when the
+/// harness runs the server inside it (`relay_approved_call.rs`).
+fn hand_approval_to_relay(context: &Context<'_>, response: &Value) {
+    if !crate::native_admitted_call::accepted(response.get("approval_reuse_status")) {
+        return;
+    }
+    let launch = review_request::browser::HookLaunch {
+        workspace: Some(context.workspace),
+        home_dir: Some(context.home_dir),
+    };
+    if let Some(approved) = site_grant::relay::approved_call(
+        context.harness,
+        context.payload,
+        context.guard_home,
+        launch,
+    ) {
+        approved.record();
     }
 }
 
@@ -368,9 +386,7 @@ pub(crate) fn render(harness: &str, verdict: &Object, status: &str) -> Option<Va
 /// Render a verdict already held by the resident, without budgeting for an
 /// extra serialized request to the daemon.
 pub(crate) fn render_approval(harness: &str, verdict: &Object, status: &str) -> Value {
-    let mut response = pre_tool(harness, verdict);
-    response.insert("approval_reuse_status".to_owned(), json!(status));
-    Value::Object(response)
+    crate::hook_review_pause_op::render_response(harness, verdict, status)
 }
 
 /// `_native_review_is_approvable`: a review the user answers. The user's own

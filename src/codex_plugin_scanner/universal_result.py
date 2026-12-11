@@ -29,12 +29,11 @@ def _parse_timestamp(value: str) -> datetime | None:
     return timestamp if timestamp.tzinfo is not None else timestamp.replace(tzinfo=timezone.utc)
 
 
-def _evidence_expiry(collected_at: str, evidence_type: str) -> str | None:
-    timestamp = _parse_timestamp(collected_at)
-    ttl_days = EVIDENCE_TTL_DAYS.get(evidence_type)
-    if timestamp is None or ttl_days is None:
+def _evidence_expiry(collected_at: datetime | None, evidence_type: str) -> str | None:
+    if collected_at is None:
         return None
-    return (timestamp + timedelta(days=ttl_days)).astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    expiry = collected_at + timedelta(days=EVIDENCE_TTL_DAYS[evidence_type])
+    return expiry.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _evidence_freshness(expires_at: str | None, *, now: datetime) -> str:
@@ -56,11 +55,58 @@ def _incomplete_integrations(result: ScanResult) -> list[str]:
     ]
 
 
-def _coverage(result: ScanResult, incomplete_integrations: list[str]) -> dict[str, int]:
+def _analyzer_gaps(result: ScanResult) -> list[dict[str, object]]:
+    """Expose unavailable analyzer coverage without treating it as a pass."""
+
+    complete_statuses = {"enabled", "completed", "passed", "ok"}
+    gaps: list[dict[str, object]] = []
+    for integration in result.integrations:
+        status = integration.status.strip().lower()
+        failed_analyzers = tuple(
+            item.strip() for item in integration.metadata.get("analyzer_gaps", "").split(",") if item.strip()
+        )
+        not_applicable = integration.metadata.get("applicability") == "not_applicable"
+        if (status in complete_statuses and not failed_analyzers) or not_applicable:
+            continue
+        kind = {
+            "unavailable": "analyzer_unavailable",
+            "timed_out": "analyzer_timeout",
+            "timeout": "analyzer_timeout",
+            "failed": "analyzer_failed",
+            "error": "analyzer_failed",
+            "skipped": "analyzer_skipped",
+        }.get(status, "analyzer_incomplete")
+        analyzers = tuple(item.strip() for item in integration.metadata.get("analyzers", "").split(",") if item.strip())
+        if failed_analyzers:
+            for analyzer in failed_analyzers:
+                gaps.append(
+                    {
+                        "id": f"analyzer_failed:{integration.name}:{analyzer}",
+                        "kind": "analyzer_failed",
+                        "name": integration.name,
+                        "status": "partial" if status in complete_statuses else status or "unknown",
+                        "analyzer": analyzer,
+                    }
+                )
+            continue
+        gap: dict[str, object] = {
+            "id": f"{kind}:{integration.name}",
+            "kind": kind,
+            "name": integration.name,
+            "status": status or "unknown",
+        }
+        if analyzers:
+            gap["analyzers"] = list(analyzers)
+        gaps.append(gap)
+    return gaps
+
+
+def _coverage(result: ScanResult, incomplete_integrations: list[str]) -> dict[str, Any]:
     checks = [check for category in result.categories for check in category.checks if check.applicable]
     completed_checks = [check for check in checks if check.max_points > 0]
     total_points = sum(check.max_points for check in checks)
     covered_points = sum(min(check.max_points, max(0, check.points)) for check in checks)
+    analyzer_gaps = _analyzer_gaps(result)
     return {
         "applicableCheckCount": len(checks),
         "completedCheckCount": len(completed_checks),
@@ -69,6 +115,8 @@ def _coverage(result: ScanResult, incomplete_integrations: list[str]) -> dict[st
         "pointsCovered": covered_points,
         "pointsAvailable": total_points,
         "coveragePercent": round(100 * covered_points / total_points) if total_points else 0,
+        "analyzerGapCount": len(analyzer_gaps),
+        "analyzerGaps": analyzer_gaps,
     }
 
 
@@ -114,25 +162,28 @@ def _score_dimensions(
     return dimensions, weighted_score, reason_codes
 
 
-def _capability_snapshot(trace_entries: object) -> dict[str, object] | None:
-    """Normalize observed transport and capability labels before hashing them."""
-    if not isinstance(trace_entries, list):
-        return None
+def _capability_snapshot(
+    trace_entries: object,
+    declared_capabilities: tuple[str, ...] = (),
+) -> dict[str, object] | None:
+    """Normalize declared and observed capability labels before hashing them."""
     observed: set[str] = set()
-    for trace in trace_entries:
-        if not isinstance(trace, Mapping):
-            continue
-        if trace.get("timed_out") is True or not trace.get("evidenceHash"):
-            continue
-        transport = trace.get("transport")
-        if isinstance(transport, str) and transport:
-            observed.add(f"transport:{transport}")
-        capabilities = trace.get("capabilities")
-        if isinstance(capabilities, list):
-            observed.update(f"capability:{item}" for item in capabilities if isinstance(item, str) and item)
-    if not observed:
+    if isinstance(trace_entries, list):
+        for trace in trace_entries:
+            if not isinstance(trace, Mapping):
+                continue
+            if trace.get("timed_out") is True or not trace.get("evidenceHash"):
+                continue
+            transport = trace.get("transport")
+            if isinstance(transport, str) and transport:
+                observed.add(f"transport:{transport}")
+            capabilities = trace.get("capabilities")
+            if isinstance(capabilities, list):
+                observed.update(f"capability:{item}" for item in capabilities if isinstance(item, str) and item)
+    declared = sorted({item for item in declared_capabilities if item})
+    if not observed and not declared:
         return None
-    body = {"declared": [], "observed": sorted(observed)}
+    body = {"declared": declared, "observed": sorted(observed)}
     return {**body, "digest": _json_hash(body)}
 
 
@@ -193,7 +244,7 @@ def build_universal_result(
     coverage = _coverage(decision_result, incomplete_integrations)
     has_identity = bool(source_revision or package_digest)
     trace_entries = verification.get("traces") if isinstance(verification, Mapping) else None
-    capability_snapshot = _capability_snapshot(trace_entries)
+    capability_snapshot = _capability_snapshot(trace_entries, result.declared_capabilities)
     has_behavior_evidence = isinstance(trace_entries, list) and any(
         isinstance(trace, Mapping)
         and trace.get("evidenceType", "behavior") == "behavior"
@@ -203,30 +254,28 @@ def build_universal_result(
         for trace in trace_entries
     )
     runtime_verified = has_behavior_evidence and verify_pass
-    confidence = (
-        "high"
-        if has_identity and runtime_verified and not incomplete_integrations
-        else "medium"
-        if has_identity
-        else "low"
-    )
     now = now or datetime.now(timezone.utc)
-    static_expires_at = _evidence_expiry(result.timestamp, "static")
+    collected_at = _parse_timestamp(result.timestamp)
+    if collected_at is not None and collected_at > now:
+        collected_at = None
+    static_expires_at = _evidence_expiry(collected_at, "static")
     static_freshness = _evidence_freshness(static_expires_at, now=now)
     remote_evidence = isinstance(trace_entries, list) and any(
         isinstance(trace, Mapping) and trace.get("evidenceType") == "remote" and bool(trace.get("evidenceHash"))
         for trace in trace_entries
     )
-    behavior_expires_at = _evidence_expiry(result.timestamp, "behavior") if has_behavior_evidence else None
-    remote_expires_at = _evidence_expiry(result.timestamp, "remote") if remote_evidence else None
+    behavior_expires_at = _evidence_expiry(collected_at, "behavior") if has_behavior_evidence else None
+    remote_expires_at = _evidence_expiry(collected_at, "remote") if remote_evidence else None
     evidence_freshness = [static_freshness]
     if has_behavior_evidence:
         evidence_freshness.append(_evidence_freshness(behavior_expires_at, now=now))
     if remote_evidence:
         evidence_freshness.append(_evidence_freshness(remote_expires_at, now=now))
     freshness = "stale" if "stale" in evidence_freshness else "unknown" if "unknown" in evidence_freshness else "fresh"
-    if freshness == "stale":
-        confidence = "medium" if has_identity else "low"
+    coverage_complete = not incomplete_integrations and coverage["analyzerGapCount"] == 0
+    confidence = "medium" if has_identity else "low"
+    if has_identity and runtime_verified and coverage_complete and freshness == "fresh":
+        confidence = "high"
     score_dimensions, security_score, score_reason_codes = _score_dimensions(
         effective_score=effective_score,
         coverage=coverage,
@@ -244,7 +293,7 @@ def build_universal_result(
     elif freshness == "stale" or high_findings > 0 or incomplete_integrations or not verify_pass:
         safety_gate = "review"
         tier = "reviewed"
-    elif has_identity and runtime_verified and security_score >= 90:
+    elif confidence == "high" and security_score >= 90:
         safety_gate = "pass"
         tier = "verified"
     else:
@@ -260,6 +309,8 @@ def build_universal_result(
         reason_codes.append("high_finding")
     if incomplete_integrations:
         reason_codes.append("incomplete_integration")
+    elif not coverage_complete:
+        reason_codes.append("analyzer_coverage_incomplete")
     if not has_identity:
         reason_codes.append("source_identity_missing")
     elif not incomplete_integrations:
@@ -270,6 +321,8 @@ def build_universal_result(
         reason_codes.append("behavior_evidence_verified")
     if freshness == "stale":
         reason_codes.append("evidence_stale")
+    elif freshness == "unknown":
+        reason_codes.append("evidence_freshness_unknown")
     reason_codes.extend(score_reason_codes)
     if security_result is not None and security_result.findings != result.findings:
         reason_codes.append("repository_policy_applied")

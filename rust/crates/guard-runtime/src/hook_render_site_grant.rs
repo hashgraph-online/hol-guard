@@ -92,6 +92,7 @@ pub(super) fn answer(
     evaluate: impl Fn(&PolicyDecisionLookupRequestV1) -> Result<Value, String>,
 ) -> Option<(Object, &'static str)> {
     if selectors.relay {
+        selectors.remember_grant();
         return Some((relay::deferred(verdict), "accepted"));
     }
     if !unblocked(lookup, &selectors.deny, &evaluate) {
@@ -107,9 +108,7 @@ pub(super) fn answer(
             if !unblocked(lookup, &selectors.deny, &evaluate) {
                 return None;
             }
-            if let Some(page) = &selectors.page {
-                page.remember();
-            }
+            selectors.remember_grant();
             return Some((granted(verdict), "accepted"));
         }
     }

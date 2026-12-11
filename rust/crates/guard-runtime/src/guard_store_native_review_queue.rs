@@ -23,10 +23,10 @@
 //! resident for in a call of its own. A reply without its row carries none,
 //! and the hook renders it separately.
 //!
-//! A review held only for non-recognition names the launch it paused in
-//! `connector_lookup`. The call asks the `local_cli_hook` operation for the
-//! local CLI it launches before the write, as the daemon used to in a
-//! resident call of its own: a connector this device never set up queues
+//! For a non-recognition review, the queue reads the launch from the hook
+//! and resolves it with the caller's environment and the agent's stamped PATH.
+//! Older callers supply the prepared launch in `connector_lookup`. A
+//! connector this device never set up queues
 //! the row under the connector's group with its setup hint, keeps the
 //! review's context with the connector in the queue write's own transaction,
 //! and answers the agent with the setup text. The store hands off the desktop
@@ -38,8 +38,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use guard_contracts::{
-    ActionEnvelopeQueryV1, GuardStoreRequestV1, HookAdapterHostV1, LocalCliHookRequestV1,
-    PackageApprovalKeyV1, ReviewRequestQueryV1, LOCAL_CLI_HOOK_REQUEST_SCHEMA,
+    ActionEnvelopeQueryV1, HookAdapterHostV1, PackageApprovalKeyV1, ReviewRequestQueryV1,
     MAX_NATIVE_RESPONSE_BYTES,
 };
 use serde::Deserialize;
@@ -48,6 +47,7 @@ use zeroize::Zeroize;
 
 use crate::guard_store_db::{StoreError, StoreResult};
 use crate::hook_adapter_op::review_request;
+use crate::hook_connector_facts_op::LookupAsk;
 use crate::hook_decision_review_response::silent_review_links;
 use crate::hook_direct::saved_decision::review_hint::op::queued_hint;
 use crate::hook_direct::saved_decision::review_queue::connector::{first_blocked_cause, Connector};
@@ -67,59 +67,17 @@ const REFUSED: StoreError = StoreError::Invalid("native_guard_store_review_reque
 const NOTICE_PAYLOAD_FIELDS: [&str; 4] = ["session_id", "tool_name", "toolName", "tool"];
 /// What the call keeps after the hint for the queue write and its reply, as
 /// the daemon kept when it asked for the hint itself.
-const WRITE_RESERVE_MS: u64 = 350;
+pub(crate) const WRITE_RESERVE_MS: u64 = 350;
 /// The most the connector lookup waits for the store lock, as the direct
 /// lane's own lookup does; the queue write keeps the rest of the call.
-const LOOKUP_BUSY_TIMEOUT_MS: u64 = 250;
+pub(crate) const LOOKUP_BUSY_TIMEOUT_MS: u64 = 250;
 /// The most a stored-row reply carrying its rendered response may encode to,
 /// leaving room for the resident's reply envelope.
 const REPLY_BUDGET_BYTES: usize = MAX_NATIVE_RESPONSE_BYTES - 128 * 1024;
 /// The least time an extension hint is worth starting with
 /// (`_MIN_BUDGET_SECONDS`); a connector's setup hint needs none.
 const MIN_HINT_BUDGET_MS: u64 = 150;
-/// The `local_cli_hook` action the lookup refines.
-const REVIEW_ACTION: &str = "review";
 const ASK_MODE: &str = "ask";
-
-/// The launch a non-recognition review paused, as the daemon's
-/// `local_cli_setup_connector` named it to the resident.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct LookupAsk {
-    command: String,
-    cwd: String,
-    home_dir: Option<String>,
-    user_home: String,
-    /// The daemon's environment with the agent's `PATH` (`_launch_env`).
-    env: BTreeMap<String, String>,
-}
-
-impl LookupAsk {
-    /// The `local_cli_hook` request for this launch, bound to the store the
-    /// call names. Its store waits never reach into the write's reserve.
-    pub(crate) fn request(self, store: &GuardStoreRequestV1) -> LocalCliHookRequestV1 {
-        let busy_timeout_ms = store
-            .busy_timeout_ms
-            .saturating_sub(WRITE_RESERVE_MS)
-            .clamp(1, LOOKUP_BUSY_TIMEOUT_MS);
-        LocalCliHookRequestV1 {
-            schema: LOCAL_CLI_HOOK_REQUEST_SCHEMA.to_owned(),
-            request_id: format!("local-cli-hook-{}", store.request_id),
-            store_path: store.store_path.clone(),
-            guard_home: store.guard_home.clone(),
-            source: store.source.clone(),
-            busy_timeout_ms,
-            command: self.command,
-            cwd: self.cwd,
-            home_dir: self.home_dir,
-            user_home: self.user_home,
-            env: self.env,
-            current_action: REVIEW_ACTION.to_owned(),
-            current_reason_code: None,
-            grant_allowed: true,
-        }
-    }
-}
 
 /// The hook response a call asks for with the stored row.
 #[derive(Deserialize)]
@@ -190,6 +148,7 @@ struct ReviewRequestInput {
     devin_project_dir: Option<String>,
     path_env: Option<String>,
     host: HookAdapterHostV1,
+    connector_env: Option<BTreeMap<String, String>>,
     result: Value,
     native_receipt: Option<Value>,
     /// Optional on the wire while the resident owns queue-row identifiers.
@@ -208,7 +167,7 @@ struct ReviewRequestInput {
 fn review_query_from_input(
     value: Value,
     resident_request_id: Option<&str>,
-) -> Result<ReviewRequestQueryV1, StoreError> {
+) -> Result<(ReviewRequestQueryV1, Option<BTreeMap<String, String>>), StoreError> {
     let input: ReviewRequestInput = serde_json::from_value(value).map_err(|_| INVALID)?;
     let request_id =
         if let Some(request_id) = input.request_id.filter(|request_id| !request_id.is_empty()) {
@@ -219,29 +178,32 @@ fn review_query_from_input(
                 .transpose()?
                 .ok_or(INVALID)?
         };
-    Ok(ReviewRequestQueryV1 {
-        envelope: ActionEnvelopeQueryV1 {
-            harness: input.harness,
-            event_name: input.event_name,
-            payload: input.payload,
-            workspace: input.workspace,
-            home_dir: input.home_dir,
-            devin_project_dir: input.devin_project_dir,
-            path_env: input.path_env,
-            host: input.host,
+    Ok((
+        ReviewRequestQueryV1 {
+            envelope: ActionEnvelopeQueryV1 {
+                harness: input.harness,
+                event_name: input.event_name,
+                payload: input.payload,
+                workspace: input.workspace,
+                home_dir: input.home_dir,
+                devin_project_dir: input.devin_project_dir,
+                path_env: input.path_env,
+                host: input.host,
+            },
+            result: input.result,
+            native_receipt: input.native_receipt,
+            request_id,
+            approval_center_url: input.approval_center_url,
+            guard_home: input.guard_home,
+            review_binding: input.review_binding,
+            exact_token: input.exact_token,
+            once_only_reason: input.once_only_reason,
+            queue_group_id: input.queue_group_id,
+            bound_bash: input.bound_bash,
+            package_approval: input.package_approval,
         },
-        result: input.result,
-        native_receipt: input.native_receipt,
-        request_id,
-        approval_center_url: input.approval_center_url,
-        guard_home: input.guard_home,
-        review_binding: input.review_binding,
-        exact_token: input.exact_token,
-        once_only_reason: input.once_only_reason,
-        queue_group_id: input.queue_group_id,
-        bound_bash: input.bound_bash,
-        package_approval: input.package_approval,
-    })
+        input.connector_env,
+    ))
 }
 
 /// Approval rows and their signed links keep the historical `uuid4().hex`
@@ -289,7 +251,9 @@ pub(crate) fn delegate(
     call_budget_ms: u64,
     look_up: impl FnOnce(LookupAsk) -> Option<Connector>,
 ) -> StoreResult<Delegated> {
-    delegate_with_request_id(method, args, owner, call_budget_ms, None, look_up)
+    delegate_with_request_id(method, args, owner, call_budget_ms, None, |lookup, _| {
+        look_up(lookup)
+    })
 }
 
 /// Delegate a queue call while allowing the store operation's authenticated
@@ -301,12 +265,12 @@ pub(crate) fn delegate_with_request_id(
     owner: Option<&PolicySnapshotStore>,
     call_budget_ms: u64,
     resident_request_id: Option<&str>,
-    look_up: impl FnOnce(LookupAsk) -> Option<Connector>,
+    look_up: impl FnOnce(LookupAsk, u64) -> Option<Connector>,
 ) -> StoreResult<Delegated> {
     let started = Instant::now();
     let mut delegated = args.clone();
-    let mut query = if let Some(review) = delegated.remove("review") {
-        serde_json::from_value(review).map_err(|_| INVALID)?
+    let (query, connector_env) = if let Some(review) = delegated.remove("review") {
+        (serde_json::from_value(review).map_err(|_| INVALID)?, None)
     } else if let Some(review_input) = delegated.remove("review_input") {
         review_query_from_input(review_input, resident_request_id)?
     } else {
@@ -363,23 +327,57 @@ pub(crate) fn delegate_with_request_id(
     if (silent && claude_notice) || (respond.is_some() && silent_response != silent) {
         return Err(INVALID);
     }
-    let reason_code = query
-        .result
-        .get("reason_code")
-        .and_then(Value::as_str)
-        .map(str::to_owned);
-    let reason_code = reason_code.as_deref();
+    let reason_code = query.result.get("reason_code").and_then(Value::as_str);
     // Any other review code carries a risk signal and keeps its per-action
     // review, whatever the launch. A call with no time beyond the write's
     // reserve skips the lookup and queues an ordinary review.
-    let connector = lookup
-        .filter(|_| crate::connector_setup::is_non_recognition(reason_code))
-        .filter(|_| call_budget_ms > WRITE_RESERVE_MS)
-        .and_then(look_up);
-    if let Some(connector) = &connector {
-        query.queue_group_id = Some(connector.queue_group_id().to_owned());
+    let mut built = review_request::build(&query).map_err(|_| REFUSED)?;
+    let spent = || u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let lookup_budget = |spent_ms: u64| {
+        ask.as_ref()
+            .map_or_else(
+                || {
+                    call_budget_ms
+                        .saturating_sub(WRITE_RESERVE_MS)
+                        .saturating_sub(spent_ms)
+                },
+                |ask| ask.budget_ms(call_budget_ms, spent_ms),
+            )
+            .min(LOOKUP_BUSY_TIMEOUT_MS)
+    };
+    let connector =
+        if lookup_budget(0) > 0 && crate::connector_setup::is_non_recognition(reason_code) {
+            lookup
+                .or_else(|| {
+                    if bound_bash {
+                        return None;
+                    }
+                    LookupAsk::from_payload(
+                        &built.fields,
+                        query.envelope.workspace.as_deref(),
+                        query.envelope.home_dir.as_deref(),
+                        query.envelope.host.default_home.as_deref()?,
+                        connector_env?,
+                    )
+                })
+                .and_then(|lookup| {
+                    // A no-hint call keeps the historical reserve gate and
+                    // lookup window. Hint-bearing calls account for work
+                    // already spent before the connector lookup.
+                    let remaining = lookup_budget(if ask.is_some() { spent() } else { 0 });
+                    (remaining > 0)
+                        .then(|| look_up(lookup, remaining))
+                        .flatten()
+                })
+        } else {
+            None
+        };
+    if let Some(connector) = connector.as_ref().filter(|_| !bound_bash) {
+        built.request.insert(
+            "queue_group_id".to_owned(),
+            json!(connector.queue_group_id()),
+        );
     }
-    let built = review_request::build(&query).map_err(|_| REFUSED)?;
     let paused = query.result.as_object().ok_or(INVALID)?;
     // The hint is advisory: whatever it cannot decide in time is left out,
     // and the review queues regardless.

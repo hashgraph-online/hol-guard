@@ -26,26 +26,22 @@
 //! `local_tool_approval`, reads a trusted-local-tool scanner evidence entry,
 //! which a tool call's evidence never holds.
 //!
-//! What the resident cannot reproduce defers, and a defer blocks the call, so
-//! each one costs the user a stopped tool call:
+//! What the resident cannot reproduce defers, and a defer blocks the call:
 //!
-//! - a binding with no approval-center origin, no review OAuth source or no
-//!   bound receipt redaction level, which the daemon publishes together;
+//! - no approval-center origin (bound, or the authenticated daemon state's
+//!   port), no bound review OAuth source or no bound redaction level;
 //! - a decision whose signals, projected risk summary or launch target are
 //!   empty, since the queued row would then fall back to the artifact's own
 //!   risk facts, which the Python proxy derives and the relay does not carry.
+//!   A browser call with no signals is queued all the same: its row carries
+//!   the browser intent and the decision's risk categories.
 //!
-//! The link the block names is the row's own, read through
-//! `first_approval_url`: once the row is written the call is answered with it,
-//! never deferred over it.
+//! The block names the row's own link (`first_approval_url`), never a defer.
+//! `mcp_relay_decide_ask_row` shapes the row itself.
 //!
-//! The row itself — the evaluation item, the queue arguments and the
-//! bounded-grant hint — is shaped by `mcp_relay_decide_ask_row`.
-//!
-//! One gap is accepted rather than deferred: the row is written before the
-//! block's evidence is offered, so an evidence buffer that is full after the
-//! write leaves a queued request the agent never hears about. The user still
-//! sees it in the approval center, and the call is blocked either way.
+//! Accepted gap: the row is written before the block's evidence is offered, so
+//! a full evidence buffer leaves a request the agent never hears about. The
+//! user still sees it in the approval center; the call is blocked either way.
 
 use std::path::Path;
 
@@ -192,8 +188,12 @@ fn prepare_with_connector_setup(
         return Err(ASK_UNSUPPORTED);
     }
     let review = &admitted.binding.review;
-    let (Some(center), Some(oauth_source), Some(redaction_level)) = (
+    let center = super::settlement::live_approval_center_origin(
+        &request.guard_home,
         review.approval_center_origin.as_deref(),
+    );
+    let (Some(center), Some(oauth_source), Some(redaction_level)) = (
+        center.as_deref(),
         review.review_oauth_source.as_deref(),
         resolved.redaction_level.as_deref(),
     ) else {
@@ -206,12 +206,7 @@ fn prepare_with_connector_setup(
         .as_deref()
         .ok_or(ASK_UNSUPPORTED)?;
     let signals = &resolved.decision.signals;
-    if connector_setup.is_none()
-        && !signals.iter().any(|signal| !signal.is_empty())
-        && matches!(resolved.decision.source.as_str(), "policy" | "heuristic")
-    {
-        return Err(ASK_UNSUPPORTED);
-    }
+    let bare = connector_setup.is_none();
     let projection = match project(request, artifact) {
         Ok(projection) => projection,
         Err(_) if connector_setup.is_some() => super::ask_row::Projection {
@@ -219,8 +214,12 @@ fn prepare_with_connector_setup(
             risk_summary: "MCP connector setup requires review.".to_owned(),
             browser_intent: None,
         },
+        Err(_) if bare && unexplained(&resolved.decision, None) => return Err(ASK_UNSUPPORTED),
         Err(_) => return Err(ASK_PROJECTION),
     };
+    if bare && unexplained(&resolved.decision, Some(&projection)) {
+        return Err(ASK_UNSUPPORTED);
+    }
     let mut item = review_item(
         artifact,
         artifact_hash,
@@ -245,6 +244,20 @@ fn prepare_with_connector_setup(
         oauth_source: oauth_source.to_owned(),
         workspace: admitted.workspace.clone(),
     })
+}
+
+/// Whether the policy or heuristic decided the call with no signal of its own, so the queued
+/// row would fall back to the artifact's risk facts, which the Python proxy derives and the relay
+/// does not carry. A browser call is exempt: its row carries the browser intent with the
+/// decision's risk categories, which explain the review the way those facts would, so the agent
+/// still gets the approval link instead of a call that is stopped with none.
+fn unexplained(
+    decision: &crate::mcp_tool_policy_decision::Decision,
+    projection: Option<&super::ask_row::Projection>,
+) -> bool {
+    !decision.signals.iter().any(|signal| !signal.is_empty())
+        && matches!(decision.source.as_str(), "policy" | "heuristic")
+        && projection.is_none_or(|projection| projection.browser_intent.is_none())
 }
 
 /// `(*_tool_decision_scanner_evidence(decision), *evidence_append)`: the

@@ -237,7 +237,7 @@ fn labelled(
 /// `%n` stores a count in the variable its argument names, and a length
 /// modifier (`%ls`) is syntax this scan does not read. Each of these keeps
 /// the print out of the display slot. `%%` is a literal percent.
-fn plain_format(format: &str) -> bool {
+pub(super) fn plain_format(format: &str) -> bool {
     let mut characters = format.chars().peekable();
     while let Some(character) = characters.next() {
         if character != '%' {

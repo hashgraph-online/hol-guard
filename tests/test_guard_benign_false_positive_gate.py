@@ -21,6 +21,7 @@ import os
 import shutil
 import sys
 from collections.abc import Iterator
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,6 +32,7 @@ from ci.gauntlet.input_evidence import redact_value
 from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.benign_fp_gate_claude_outputs import GATE_SESSION
 from tests.benign_fp_gate_connectors import allow_ready_cli, assert_connector_setup, connector_groups
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
 from tests.benign_fp_gate_mcp import (
@@ -42,6 +44,7 @@ from tests.benign_fp_gate_mcp import (
 )
 from tests.benign_fp_gate_mcp_drain import drain_report, evidence_drained
 from tests.benign_fp_gate_projects import host_tool_path
+from tests.benign_fp_gate_provider import FIXTURE_ORIGIN, FIXTURE_ORIGIN_ENV, PROVIDER_CAUTION
 from tests.fixture_root_reaper import claim_fixture_root, stop_processes_naming
 from tests.gauntlet_replay import (
     cursor_grep_input,
@@ -221,6 +224,9 @@ _CASES = _expand()
 _ROWS: dict[str, list[dict[str, object]]] = {}
 # Read-only families for which a review row must always offer a lasting Always allow.
 _ALWAYS_TOOLS = {"read", "glob", "grep", "eval", "task", "wait", "todo", "todo_write", "ls"}
+# Harness built-in browser tools: no site grant reaches them, so a review's lasting Always allow is
+# the grant that settles the call (``tests/test_browser_driver_gate_coverage.py``).
+_ALWAYS_REVIEW_TOOLS = {"harness_browser", "harness_browser_action", "open_url", "visit_url"}
 
 
 def _always_expected(case: GateCase) -> bool:
@@ -287,6 +293,10 @@ def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple
     # which this fixture has moved.
     patch.setenv("CARGO_HOME", str(fixture.home / ".cargo"))
     patch.setenv("HOL_GUARD_NATIVE", "force")
+    # The resident serves the fixture providers only when it starts with this set. They stay inert
+    # until a ``provider-caution-verified`` row writes their connection, and the decision path only
+    # reads cached answers, so the origin is never contacted.
+    patch.setenv(FIXTURE_ORIGIN_ENV, FIXTURE_ORIGIN)
     binary = os.environ.get("HOL_GUARD_NATIVE_BINARY")
     if not binary:
         pytest.fail("HOL_GUARD_NATIVE_BINARY must name the compiled native runtime")
@@ -310,19 +320,38 @@ def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple
             shutil.rmtree(root, ignore_errors=True)
 
 
+def _prompt_payload(case: GateCase, fixture: BenignFixture) -> dict[str, object]:
+    """A submitted prompt: the text the user typed, with no tool around it.
+
+    A prompt the scan stops leaves no approval row, so the user has nothing to
+    approve; an ``allow`` prompt case must reach the agent quietly.
+    """
+    return {
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": case.tool_input["prompt"],
+        "session_id": GATE_SESSION,
+        "cwd": str(fixture.cwd(case.cwd)),
+        "guard_execution_environment": collect_hook_execution_environment(),
+    }
+
+
 def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple[dict[str, object], int]:
     before = worker.store.count_approval_requests(status=None)
     approvals = RetryApprovals(worker.store)
 
-    payload: dict[str, object] = {
-        "hook_event_name": case.event,
-        "tool_name": _tool_name(case),
-        "tool_input": _tool_input(case, fixture),
-        "session_id": "benign-fp-gate",
-        "tool_call_id": case.case_id,
-        "cwd": str(fixture.cwd(case.cwd)),
-        "guard_execution_environment": collect_hook_execution_environment(),
-    }
+    payload: dict[str, object] = (
+        _prompt_payload(case, fixture)
+        if case.tool == "prompt"
+        else {
+            "hook_event_name": case.event,
+            "tool_name": _tool_name(case),
+            "tool_input": _tool_input(case, fixture),
+            "session_id": GATE_SESSION,
+            "tool_call_id": case.case_id,
+            "cwd": str(fixture.cwd(case.cwd)),
+            "guard_execution_environment": collect_hook_execution_environment(),
+        }
+    )
     if case.tool_response is not None:
         payload["tool_response"] = case.tool_response
     if case.mcp_server is not None:
@@ -523,6 +552,8 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
         assert approvals > 0, f"review case did not create an approval row: {description}"
         assert _decision(result) != "allow", f"review case was allowed: {description}"
         assert _reason(result) not in BUDGET_MISS_REASONS, f"native review unavailable: {description}"
+        if case.tool in _ALWAYS_REVIEW_TOOLS:
+            assert not always_gap(_ROWS.get(case.case_id, [])), f"browser review offers no Always allow: {description}"
         return
     gap = always_gap(_ROWS.get(case.case_id, [])) if _always_expected(case) else []
     if case.expect == "allow_or_review":
@@ -728,7 +759,10 @@ def test_mcp_connectors_are_set_up_before_they_are_reviewed(
 ) -> None:
     """A stdio MCP server the admin never decided on is held as setup; one they decided on is not."""
     fixture, worker = gate_environment
-    with review_posture(worker), evidence_drained(worker):
+    # A provider row runs under the default posture, where an ordinary navigation is forwarded, so
+    # only the provider's own answer can hold it.
+    posture = nullcontext() if case.state == PROVIDER_CAUTION else review_posture(worker)
+    with posture, evidence_drained(worker):
         response, rows, identity = replay(case, fixture, worker)
         failure = mcp_failure(case, response, rows, identity)
         report = {**drain_report(worker), "error": response.get("error")} if failure else None

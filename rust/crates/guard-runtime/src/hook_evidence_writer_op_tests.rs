@@ -198,6 +198,39 @@ fn a_refused_final_receipt_does_not_queue_its_activity() {
 }
 
 #[test]
+fn the_edge_handoff_queues_each_part_once_and_links_the_recorded_receipt() {
+    let home = store_home("writer-op-edge-handoff", "record_basic");
+    let receipt = valid_receipt();
+    let mut action = json!({
+        "action": "submit_hook_edge_evidence",
+        "receipt": receipt,
+        "receipt_recorded": false,
+        "activity": null,
+        "activity_recorded": false,
+    });
+    // The unavailable path has just the receipt. A subsequent handoff can
+    // still link its activity without resubmitting that receipt.
+    assert_eq!(call(&home, action.clone())["payload"]["queued"], true);
+    action["receipt_recorded"] = json!(true);
+    action["activity"] = json!({
+        "harness": "claude-code", "payload": {"tool_name": "Bash", "tool_input": {"command": "echo evidence"}},
+        "response": {"policy_action": "warn"}, "settled": true,
+    });
+    assert_eq!(call(&home, action.clone())["payload"]["queued"], true);
+    action["activity_recorded"] = json!(true);
+    assert_eq!(call(&home, action)["payload"]["queued"], false);
+    let stats = call(&home, json!({"action": "stats"}));
+    assert_eq!(stats["payload"]["receipt_accepted"], 1);
+    assert_eq!(
+        call(&home, json!({"action": "stop", "timeout_seconds": 10.0}))["payload"]["drained"],
+        true
+    );
+    let rows = activity_rows(&home);
+    assert_eq!(rows.as_array().unwrap().len(), 1);
+    assert_eq!(rows[0]["receipt_id"], receipt["decision_id"]);
+}
+
+#[test]
 fn a_daemon_post_tool_failure_is_persisted_with_the_failed_phase() {
     let home = store_home("writer-op-post-tool", "record_basic");
     let queued = call(
@@ -219,6 +252,37 @@ fn a_daemon_post_tool_failure_is_persisted_with_the_failed_phase() {
     assert_eq!(rows[0]["hook_phase"], json!("post_failure"));
     assert_eq!(rows[0]["execution_status"], json!("unpaired_post"));
     assert_eq!(rows[0]["policy_action"], Value::Null);
+}
+
+#[test]
+fn post_tool_edge_activity_is_recorded_even_when_its_receipt_is_refused() {
+    for (tag, receipt, accepted) in [
+        ("valid", valid_receipt(), true),
+        ("invalid", json!({"invalid": true}), false),
+    ] {
+        let home = store_home(&format!("writer-op-post-tool-edge-{tag}"), "record_basic");
+        let answer = call(
+            &home,
+            json!({
+                "action": "submit_post_tool_activity",
+                "harness": "claude-code",
+                "event": "PostToolUse",
+                "payload": {"tool_name": "Bash", "tool_input": {"command": "pwd"}, "exit_code": 1},
+                "receipt": receipt,
+            }),
+        );
+        assert_eq!(answer["payload"]["queued"], true);
+        let stats = call(&home, json!({"action": "stats"}));
+        assert_eq!(stats["payload"]["receipt_accepted"], u64::from(accepted));
+        assert_eq!(stats["payload"]["receipt_dropped"], u64::from(!accepted));
+        assert_eq!(
+            call(&home, json!({"action": "stop", "timeout_seconds": 10.0}))["payload"]["drained"],
+            true
+        );
+        let rows = activity_rows(&home);
+        assert_eq!(rows.as_array().unwrap().len(), 1);
+        assert_eq!(rows[0]["hook_phase"], "post_failure");
+    }
 }
 
 #[test]

@@ -128,13 +128,20 @@ fn project(
     producers: &timeout::Producers,
 ) -> PreToolResultV1 {
     let unevaluated = raw.reason_code == EVALUATION_FAILED;
-    if raw.minimum_action != "review" && !unevaluated {
-        return raw;
-    }
     let Some(command) = super::extract_generic_signals(payload)
         .ok()
         .and_then(|signals| signals.command)
     else {
+        return raw;
+    };
+    // The Git execution-context floor runs before `$worktree` is replaced
+    // with the literal directory it was assigned. Only a `git worktree add`
+    // whose assignments are plain literals is judged again; an unquoted
+    // `$HOME` before `git status` keeps the floor.
+    let git_floor = raw.minimum_action == "require-reapproval"
+        && raw.reason_code == "native_git_execution_context_review"
+        && literal_worktree_floor(&command);
+    if raw.minimum_action != "review" && !unevaluated && !git_floor {
         return raw;
     };
     // A value producer counts only when it would be allowed as a command of
@@ -154,7 +161,12 @@ fn project(
     // HOME is the declared home.
     let opened = inert::project(&command, allowed).or_else(|| {
         let home = context.home_dir.filter(|_| context.shell_home_matches);
-        let unrolled: String = crate::pretool::for_loop_unroll::unroll_at(&command, home)?;
+        // A conditional or polling loop opens as the steps written inside it.
+        let unrolled: String =
+            crate::pretool::for_loop_unroll::unroll_at(&command, home).or_else(|| {
+                let masked = crate::shell_comment_lines::mask_comments(&command);
+                crate::pretool::control_flow_flatten::flatten(&masked)
+            })?;
         inert::project(&unrolled, allowed)
     });
     // A fresh `mktemp -d` directory expanded later in its `&&` chain is
@@ -191,14 +203,24 @@ fn project(
     // before `$PWD` or `$HOME` is projected into it.
     let loop_settings_hold = loops::settings_hold(unopened);
     // `$HOME` names the declared home only while the shell's HOME does.
+    // Git's floor holds a shell assignment whose value expands, such as
+    // `h=$HOME/x; git status`: projecting `$HOME` would turn it into an
+    // unused literal and drop it, so that floor keeps the text as written.
     let homed = context
         .home_dir
-        .filter(|_| context.shell_home_matches)
+        .filter(|_| context.shell_home_matches && !git_floor)
         .and_then(|home| home::project(base, home));
     let base = homed.as_deref().unwrap_or(base);
+    // A substitution that reads `$PWD` or `$HOME` (`t=$(head -1 "$PWD/a")`)
+    // opens once those name the literal directory they expand to.
+    let reopened = (opened.is_none() && base != command)
+        .then(|| inert::project(base, allowed))
+        .flatten();
+    let base = reopened.as_deref().unwrap_or(base);
     let Some(substituted) = loop_settings_hold
         .then(|| substitute_in(base, Some(context)))
         .flatten()
+        .or(reopened)
         .or(homed)
         .or(directory)
         .or(opened)
@@ -349,6 +371,13 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
                 if let Some(&word) = stage.get(leading) {
                     rebinding_free(&chars, word, &stage[leading + 1..], &bindings)?;
                 }
+                // `git` is a program, never a shell builtin, so none of its
+                // words can name a shell variable for it to set: the
+                // `worktree` in `git worktree add` leaves a `worktree=` literal
+                // bound.
+                let program = stage.get(leading).is_some_and(|&(start, end)| {
+                    chars[start..end].iter().collect::<String>() == "git"
+                });
                 // Words expand before the prefix settings apply, so they see
                 // the bindings that came before this command.
                 let receiver = exit_status::receiver(&chars, &stage[leading..]);
@@ -361,7 +390,9 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
                     // Any builtin may take a variable to set by name; zsh's
                     // `zformat -f`, `zstyle -s` and module builtins do. A
                     // substituted word can spell `IFS` the raw text did not.
-                    if names_variable(&word, |name| name == "IFS" || assigned.contains(name)) {
+                    if names_variable(&word, |name| {
+                        name == "IFS" || (!program && assigned.contains(name))
+                    }) {
                         return None;
                     }
                     sealed |= opaque(&word);
@@ -462,6 +493,46 @@ fn modifies_in_place(word: &[char]) -> bool {
     name.len() < equals && identifier(name)
 }
 
+/// A `git worktree add` whose shell assignments are plain literal values.
+///
+/// `$worktree` in that chain is the directory the assignment wrote. An
+/// unquoted `$HOME`, a command substitution, or a name Git reads from its
+/// environment is not, and the execution-context floor stays in place.
+fn literal_worktree_floor(command: &str) -> bool {
+    let chars: Vec<char> = command.chars().collect();
+    let Some(tokens) = tokenize(&chars) else {
+        return false;
+    };
+    let words: Vec<String> = tokens
+        .iter()
+        .filter_map(|token| match token {
+            Token::Word(start, end) => Some(chars[*start..*end].iter().collect()),
+            Token::Pipe | Token::And | Token::Sequence => None,
+        })
+        .collect();
+    let adds = words.windows(3).any(|window| {
+        let bare = |word: &str| word.replace(['\'', '"'], "");
+        bare(&window[0]) == "git" && bare(&window[1]) == "worktree" && bare(&window[2]) == "add"
+    });
+    if !adds {
+        return false;
+    }
+    let mut saw_assignment = false;
+    for token in &tokens {
+        let Token::Word(start, end) = token else {
+            continue;
+        };
+        let Some((name, value)) = assignment(&chars[*start..*end]) else {
+            continue;
+        };
+        if value.is_none() || !inert::assigned::plain_name(&name) {
+            return false;
+        }
+        saw_assignment = true;
+    }
+    saw_assignment
+}
+
 /// `NAME=VALUE` with an unquoted name: the name, and the value when it is a
 /// plain literal (bare, or wholly single- or double-quoted). Appends,
 /// subscripts and other near-assignments refuse the command.
@@ -528,6 +599,13 @@ fn rebinding_free(
     }
     let name = word_text(chars, word, bindings)?;
     let stateful = |name: &str| listed(STATE_COMMANDS, name) || listed(KEYWORDS, name);
+    if name == "set" {
+        let words: Option<Vec<String>> = arguments
+            .iter()
+            .map(|&word| word_text(chars, word, bindings))
+            .collect();
+        return strict_mode(&words?).then_some(());
+    }
     if stateful(&name) {
         return None;
     }
@@ -552,6 +630,33 @@ fn rebinding_free(
         }
     }
     Some(())
+}
+
+/// `set` spelled as one of the strict-mode openers agents write
+/// (`set -e`, `set -eu`, `set -euo pipefail`, ...). They stop the script on
+/// a failure, an unset name or a failing pipe; none binds, exports or changes
+/// how a later word expands. Any other `set` keeps the chain opaque.
+pub(crate) fn strict_mode(words: &[String]) -> bool {
+    let mut words = words.iter().map(String::as_str);
+    let mut any = false;
+    while let Some(word) = words.next() {
+        let Some(flags) = word.strip_prefix('-').filter(|flags| !flags.is_empty()) else {
+            return false;
+        };
+        for (index, flag) in flags.char_indices() {
+            match flag {
+                'e' | 'u' => {}
+                'o' if index + 1 == flags.len() => {
+                    if !matches!(words.next(), Some("errexit" | "nounset" | "pipefail")) {
+                        return false;
+                    }
+                }
+                _ => return false,
+            }
+        }
+        any = true;
+    }
+    any
 }
 
 /// The word after substitution with quotes and escapes removed; `None` while

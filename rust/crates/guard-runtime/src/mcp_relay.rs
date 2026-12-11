@@ -70,9 +70,10 @@ mod session {
             Err(reason) => return fail(&reason, 1),
         };
         // Only the spawned arguments change; the identity above keeps the configured ones.
-        if let Err(reason) = manage(&args, &mut launch, &inherited, &cwd) {
-            return fail(&reason, 1);
-        }
+        let managed = match manage(&args, &mut launch, &inherited, &cwd) {
+            Ok(managed) => managed,
+            Err(reason) => return fail(&reason, 1),
+        };
         let mut authority = ResidentRelayAuthority::new(&args, &launch, &ProcessFacts::current());
         // Before any stdin byte is read or the child exists, so a session
         // whose lane the daemon is still preparing starts warming.
@@ -85,7 +86,10 @@ mod session {
         );
         note(&gate);
         let warming = matches!(gate, Gate::NotReady(_));
-        let authority = authority.with_kick(Box::new(kick)).warming(warming);
+        let authority = authority
+            .with_kick(Box::new(kick))
+            .warming(warming)
+            .covering(managed);
         let mut child = match spawn(&args, &launch) {
             Ok(child) => child,
             Err(reason) => return fail(&reason, 1),

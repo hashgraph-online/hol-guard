@@ -1,4 +1,6 @@
-use super::super::super::tests::{binding, local_store, sign_decision, workspace, SIGNED_AT};
+#[cfg(unix)]
+use super::super::super::tests::workspace;
+use super::super::super::tests::{binding, local_store, sign_decision, SIGNED_AT};
 use super::super::{answer, selectors, Context, SiteSelectors, BROWSER_REVIEW_CODE};
 use super::*;
 use rusqlite::Connection;
@@ -171,6 +173,71 @@ fn a_read_that_names_no_page_is_left_to_the_relay_once_its_driver_has_a_site_gra
     assert!(!snapshot.selectors().relay);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_site_grant_on_a_relayed_launch_hands_the_session_to_the_relay() {
+    use crate::hook_direct::saved_decision::review_request::browser::hook_server_identity_hash;
+    use crate::relay_session_handoff::{call_digest, handed_session};
+    let (path, connection) = local_store("relay-site-handoff");
+    let home = path.parent().unwrap().to_str().unwrap().to_owned();
+    let workspace = workspace("relay-site-handoff");
+    declare_relayed(Path::new(&home), &home);
+    let input = json!({"url": "https://docs.example.test/guide"});
+    let navigate = Call {
+        payload: call("browser_navigate", input.clone()),
+        home: home.clone(),
+        workspace,
+    };
+    let selectors = navigate.selectors();
+    let handoff = selectors
+        .handoff
+        .clone()
+        .expect("a relayed launch hands over");
+    let server = hook_server_identity_hash(HARNESS, "playwright");
+    let arguments = input.as_object().unwrap();
+    assert_eq!(
+        Some(handoff.call_digest.clone()),
+        call_digest(HARNESS, &server, "browser_navigate", arguments),
+        "the relay names the same call"
+    );
+    let now = i64::MAX / 2;
+    assert_eq!(None, handed_session(&connection, &handoff.call_digest, 0));
+    let bound = binding();
+    // No grant answers the call: nothing is handed over.
+    assert!(answer(
+        &navigate.context(&bound),
+        &connection,
+        &review(),
+        &selectors
+    )
+    .unwrap()
+    .is_none());
+    assert_eq!(None, handed_session(&connection, &handoff.call_digest, 0));
+    save_grant(&connection, &selectors.grant[0], "approval-gate");
+    let answered = answer(
+        &navigate.context(&bound),
+        &connection,
+        &review(),
+        &selectors,
+    )
+    .unwrap()
+    .expect("the grant allows the navigation");
+    assert_eq!(answered["approval_reuse_status"], json!("accepted"));
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    assert_eq!(
+        Some(handoff.session_ref_digest.clone()),
+        handed_session(&connection, &handoff.call_digest, started)
+    );
+    assert_eq!(None, handed_session(&connection, &handoff.call_digest, now));
+
+    // A launch the relay does not wrap hands nothing over.
+    declare(Path::new(&home), "npx", &["@playwright/mcp"]);
+    assert_eq!(None, navigate.selectors().handoff);
+}
+
 #[test]
 fn only_an_untargeted_routine_inspection_reads_as_one() {
     let driver = "ab12";
@@ -202,4 +269,220 @@ fn only_an_untargeted_routine_inspection_reads_as_one() {
     let reviewed = deferred(&review());
     assert_eq!(reviewed["decision"], json!("allow"));
     assert_eq!(reviewed["reason_code"], json!(RELAY_REASON_CODE));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_approved_call_on_a_relayed_launch_is_handed_to_the_relay_for_that_call_only() {
+    use crate::hook_direct::saved_decision::review_request::browser::hook_server_identity_hash;
+    use crate::relay_session_handoff::call_digest;
+    let (path, _connection) = local_store("relay-approved-call");
+    let home = path.parent().unwrap().to_str().unwrap().to_owned();
+    let workspace = workspace("relay-approved-call");
+    declare_relayed(Path::new(&home), &home);
+    crate::relay_approved_call::seed_resident_key(Path::new(&home));
+    let input = json!({"element": "Save button", "ref": "e12"});
+    let click = Call {
+        payload: call("browser_click", input.clone()),
+        home: home.clone(),
+        workspace,
+    };
+    let launch = || HookLaunch {
+        workspace: Some(click.workspace.as_str()),
+        home_dir: Some(click.home.as_str()),
+    };
+    let approved = approved_call(HARNESS, &click.payload, &home, launch())
+        .expect("a relayed launch hands over");
+    let server = hook_server_identity_hash(HARNESS, "playwright");
+    assert_eq!(server, approved.server_identity_hash);
+    assert_eq!(
+        Some(approved.call_digest.clone()),
+        call_digest(
+            HARNESS,
+            &server,
+            "browser_click",
+            input.as_object().unwrap()
+        ),
+        "the relay names the same call"
+    );
+    approved.record();
+    let need = crate::relay_approved_call::need(&approved.call_digest, "relay-a", &server);
+    assert_eq!(
+        Some(json!({"approved": true})),
+        crate::relay_approved_call::answer(Some(Path::new(&home)), &need)
+    );
+
+    // A launch the relay does not wrap hands nothing over.
+    declare(Path::new(&home), "npx", &["@playwright/mcp"]);
+    assert_eq!(
+        None,
+        approved_call(HARNESS, &click.payload, &home, launch())
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_live_decision_admission_hands_the_approved_call_to_the_relay() {
+    use crate::hook_direct::saved_decision::review_request::browser::hook_server_identity_hash;
+    let (path, connection) = local_store("relay-live-admission");
+    let home = path.parent().unwrap().to_str().unwrap().to_owned();
+    let workspace = workspace("relay-live-admission");
+    declare_relayed(Path::new(&home), &home);
+    crate::relay_approved_call::seed_resident_key(Path::new(&home));
+    let payload = call(
+        "browser_click",
+        json!({"element": "Save button", "ref": "e12"}),
+    );
+    let server = hook_server_identity_hash(HARNESS, "playwright");
+    let launch = HookLaunch {
+        workspace: Some(workspace.as_str()),
+        home_dir: Some(home.as_str()),
+    };
+    let digest = approved_call(HARNESS, &payload, &home, launch)
+        .expect("a relayed launch hands over")
+        .call_digest;
+    let need = crate::relay_approved_call::need(&digest, "relay-a", &server);
+    let admission = |status: &str| {
+        let args = json!({
+            "harness": HARNESS,
+            "approval_reuse_status": status,
+            "relay_call": {"payload": payload, "workspace": workspace, "home_dir": home},
+        });
+        crate::relay_approved_call::record_admitted(&connection, &home, args.as_object().unwrap())
+            .expect("records");
+    };
+    admission("pending");
+    assert_eq!(
+        Some(json!({"approved": false})),
+        crate::relay_approved_call::answer(Some(Path::new(&home)), &need),
+        "only an accepted admission hands the call over"
+    );
+    admission("accepted");
+    assert_eq!(
+        Some(json!({"approved": true})),
+        crate::relay_approved_call::answer(Some(Path::new(&home)), &need)
+    );
+
+    // An accepted read that names no page may be the hook leaving the read to the relay, which
+    // checks the open page itself: it hands no approval over.
+    let snapshot = call("browser_take_screenshot", json!({}));
+    let shot = approved_call(HARNESS, &snapshot, &home, launch)
+        .expect("a relayed launch")
+        .call_digest;
+    let args = json!({
+        "harness": HARNESS,
+        "approval_reuse_status": "accepted",
+        "relay_call": {"payload": snapshot, "workspace": workspace, "home_dir": home},
+    });
+    crate::relay_approved_call::record_admitted(&connection, &home, args.as_object().unwrap())
+        .expect("records");
+    let need = crate::relay_approved_call::need(&shot, "relay-a", &server);
+    assert_eq!(
+        Some(json!({"approved": false})),
+        crate::relay_approved_call::answer(Some(Path::new(&home)), &need),
+        "a relay deferral is not an approval"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_shared_profile_read_is_left_to_the_relay_only_under_this_sessions_site_grant() {
+    let (path, connection) = local_store("relay-session-site");
+    let home = path.parent().unwrap().to_str().unwrap().to_owned();
+    let workspace = workspace("relay-session-site");
+    declare_relayed(Path::new(&home), &home);
+    let payload = call("browser_take_screenshot", json!({}));
+    let launch = HookLaunch {
+        workspace: Some(workspace.as_str()),
+        home_dir: Some(home.as_str()),
+    };
+    let (driver, session, other) = ("ab12", "cd34", "ef56");
+    let intent = |session: Option<&str>| {
+        let mut intent = json!({"intent": INSPECT_INTENT, "driver_identity_hash": driver});
+        if let Some(session) = session {
+            intent["session_ref_digest"] = json!(session);
+        }
+        intent
+    };
+    let shared = [
+        "browser_inspection".to_owned(),
+        "browser_shared_profile".to_owned(),
+    ];
+    let decides = |intent: &Value| relay_decides(HARNESS, &payload, &home, launch, intent, &shared);
+    let site = "https://docs.example.test";
+    // A plain site grant never covers a shared profile (PRD 5.5).
+    save_grant(
+        &connection,
+        &format!("browser-grant:v2:{driver}:site:{site}"),
+        "approval-gate",
+    );
+    assert!(!decides(&intent(Some(session))));
+    // Nor does another session's grant.
+    save_grant(
+        &connection,
+        &format!("browser-grant:v2:{driver}:session:{other}:site:{site}"),
+        "approval-gate",
+    );
+    assert!(!decides(&intent(Some(session))));
+    // Only one the approval gate saved for this session.
+    let ours = format!("browser-grant:v2:{driver}:session:{session}:site:{site}");
+    save_grant(&connection, &ours, "cloud-sync");
+    assert!(!decides(&intent(Some(session))));
+    save_grant(&connection, &ours, "approval-gate");
+    assert!(decides(&intent(Some(session))));
+    // A call that names no session, or another session, keeps its review.
+    assert!(!decides(&intent(None)));
+    assert!(!decides(&intent(Some("0123"))));
+    // The routine reading of the same read is unchanged.
+    assert_eq!(untargeted_read(&intent(Some(session)), &shared), None);
+
+    // A launch the relay does not wrap keeps the review, whatever the grant.
+    declare(Path::new(&home), "npx", &["@playwright/mcp"]);
+    assert!(!decides(&intent(Some(session))));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_shared_profile_read_left_to_the_relay_hands_the_session_over() {
+    use crate::hook_direct::saved_decision::review_request::browser::hook_server_identity_hash;
+    use crate::relay_session_handoff::handed_session;
+    let (path, connection) = local_store("relay-session-handoff");
+    let home = path.parent().unwrap().to_str().unwrap().to_owned();
+    let workspace = workspace("relay-session-handoff");
+    declare_relayed(Path::new(&home), &home);
+    let read = Call {
+        payload: call("browser_take_screenshot", json!({})),
+        home: home.clone(),
+        workspace: workspace.clone(),
+    };
+    let launch = HookLaunch {
+        workspace: Some(workspace.as_str()),
+        home_dir: Some(home.as_str()),
+    };
+    let session = "cd34".repeat(16);
+    let intent = json!({
+        "intent": INSPECT_INTENT,
+        "driver_identity_hash": "ab12",
+        "session_ref_digest": session.as_str(),
+        "mcp_server_identity_hash": hook_server_identity_hash(HARNESS, "playwright"),
+        "mcp_tool_name": "browser_take_screenshot",
+    });
+    let handoff = handoff(HARNESS, &read.payload, &home, launch, &intent)
+        .expect("a relayed launch hands the session over");
+    let relayed = SiteSelectors {
+        relay: true,
+        handoff: Some(handoff.clone()),
+        ..SiteSelectors::default()
+    };
+    assert_eq!(None, handed_session(&connection, &handoff.call_digest, 0));
+    let bound = binding();
+    let answered = answer(&read.context(&bound), &connection, &review(), &relayed)
+        .unwrap()
+        .expect("the relay decides the read");
+    assert_eq!(answered["reason_code"], json!(RELAY_REASON_CODE));
+    // The relay finds the session the hook read, so this session's `session-site` grant applies.
+    assert_eq!(
+        Some(session),
+        handed_session(&connection, &handoff.call_digest, 0)
+    );
 }

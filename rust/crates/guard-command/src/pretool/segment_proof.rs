@@ -9,11 +9,11 @@ mod fresh_checkout;
 
 use fresh_checkout::{fresh_checkout, listing_of_fresh_checkouts, reads_outside_fresh_checkouts};
 
-pub(crate) use super::stderr_merge::without_stderr_merge;
+pub(crate) use super::stderr_merge::{without_quiet_stderr, without_stderr_merge};
 
 #[path = "segment_proof_cwd.rs"]
 mod cwd;
-pub(in crate::pretool) use cwd::verified_leading_cd_target;
+pub(in crate::pretool) use cwd::{verified_cd_step_target, verified_leading_cd_target};
 #[path = "github_metadata_text.rs"]
 mod github_metadata_text;
 #[path = "jq_filter_text.rs"]
@@ -87,6 +87,7 @@ fn segment_proofs(
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> Vec<usize> {
     let cwd = verified_cwd_compound_context(model, context);
+    let cd_link = cwd::verified_cd_link_chain(model, context);
     // A cwd transition changes the meaning of subsequent relative operands.
     // When the transition is not proven -- a `;` after the `cd` leaves the
     // rest running in the starting directory if the `cd` failed -- no later
@@ -145,6 +146,18 @@ fn segment_proofs(
             // `defaults read $((PATH=1))` runs `1/defaults`, not the macOS
             // program. Screen it on every step, the last one included.
             let assigns = super::shell_arithmetic::arithmetic_assigns(&segment.text);
+            if segment.executable.as_deref() == Some("ln")
+                && model
+                    .segments
+                    .first()
+                    .is_some_and(|first| first.executable.as_deref() == Some("cd"))
+                && model.segments.len() > 2
+            {
+                return !assigns
+                    && cd_link.as_ref().is_some_and(|(_, rest)| {
+                        exact_safe_segment_with_context(rest, segment, false, proof_context)
+                    });
+            }
             (index == 0 && cwd.is_some())
                 || (!assigns
                     && exact_safe_segment_with_context(model, segment, false, proof_context))
@@ -410,6 +423,7 @@ pub(super) fn stdin_filter_segment(segment: &crate::CommandSegmentV1) -> bool {
                     &super::listing_reads::literal_words(&segment.text),
                 ))
             || (basename == "sed" && safe_reads::safe_sed_stdin_arguments(&segment.arguments))
+            || (basename == "awk" && super::awk_reads::safe_awk_stdin_segment(segment))
             || super::stdin_filters::safe_arguments(basename, &segment.arguments))
 }
 
@@ -517,8 +531,13 @@ pub(super) fn exact_safe_segment_with_context(
     // A `kubectl` output template selects fields in the object the read
     // returns, so its words are not names on this machine.
     let output_templates = super::kubectl_reads::output_template_positions(segment);
-    let sensitive_text = secret_namespace
-        .map(|index| github_metadata_text::without_namespace(segment, index))
+    // A Guard catalog id or query selects a catalog entry, not a file.
+    let catalog_names = super::guard_catalog_names::segment_without_catalog_names(segment);
+    let catalog_lookup = catalog_names.is_some();
+    let sensitive_text = catalog_names
+        .or_else(|| {
+            secret_namespace.map(|index| github_metadata_text::without_namespace(segment, index))
+        })
         .or_else(|| super::kubectl_reads::without_templates(segment, &output_templates))
         .or_else(|| {
             filter_expression.and_then(|index| jq_filter_text::without_jq_filter(segment, index))
@@ -527,6 +546,7 @@ pub(super) fn exact_safe_segment_with_context(
         && !super::source_file_read_segment(segment)
         && super::git_search_text::segment_sensitive(model, segment, sensitive_text, context.cwd))
         || (!matches!(basename, "rg" | "grep" | "egrep" | "fgrep" | "fd")
+            && !catalog_lookup
             && segment
                 .arguments
                 .iter()
@@ -622,7 +642,14 @@ pub(super) fn exact_safe_segment_with_context(
         "go" => {
             // A peer step may create go.mod/go.work after the filesystem
             // proof and before Go selects a toolchain from PATH.
+            // The inherited settings are judged in the context; one written
+            // in front of the command (`APPDATA=<dir> go env ...`) moves the
+            // stored file or the toolchain for this run alone.
             no_peer_creates(model, segment)
+                && !segment
+                    .environment_names
+                    .iter()
+                    .any(|name| super::go_toolchain::go_toolchain_selector(name))
                 && super::go_toolchain::safe_go_probe(&segment.arguments, context)
         }
         "cargo" => super::rust_toolchain::safe_cargo_probe(&segment.arguments, context),
@@ -742,6 +769,8 @@ pub(super) fn exact_safe_segment_with_context(
                 || (matches!(basename, "mkdir" | "touch")
                     && super::chain_temporary::creation_chain(model))
                 || (basename == "mkdir" && super::chain_temporary::mkdir_chain(model))
+                || (basename == "mkdir"
+                    && super::headless_browser_peers::dump_beside_directory_makes(model))
                 || (matches!(basename, "mkdir" | "touch" | "rm")
                     && super::chain_temporary::removal_chain(model, context))
                 || (basename == "ln" && super::symlink_writes::link_chain(model, context)))
@@ -804,11 +833,11 @@ pub(super) fn exact_safe_segment_with_context(
         "psql" => super::postgres_reads::safe_psql_arguments(&segment.arguments, context),
         "sqlite3" => super::sqlite_reads::safe_sqlite3_arguments(&segment.arguments, context),
         "npm" => {
-            super::npm_reads::read_only_neighbors(model, "npm")
+            super::npm_reads::read_only_neighbors(model, "npm", context)
                 && super::npm_reads::safe_npm_read(&segment.arguments, context)
         }
         "pnpm" => {
-            super::npm_reads::read_only_neighbors(model, "pnpm")
+            super::npm_reads::read_only_neighbors(model, "pnpm", context)
                 && super::pnpm_reads::safe_pnpm_read(&segment.arguments, context)
         }
         "pip" | "pip3" => super::pip_reads::safe_pip_segment(model, segment, context),
@@ -920,20 +949,24 @@ pub(super) fn exact_safe_segment_with_context(
             model.segments.len() == 1
                 && super::rustfmt_writes::safe_rustfmt_arguments(&segment.arguments, context)
         }
-        "awk" => super::awk_reads::safe_awk_arguments(
-            &segment.arguments,
-            segment.pipeline_index > 0,
-            context,
-        ),
+        // A piped stage's words must reach awk as written: an unquoted `$` in
+        // an assignment operand can split into a file operand awk then reads.
+        "awk" => {
+            super::awk_reads::safe_awk_arguments(
+                &segment.arguments,
+                segment.pipeline_index > 0,
+                context,
+            ) && (segment.pipeline_index == 0 || super::awk_reads::words_literal(segment))
+        }
         "python" | "python3" | "node" | "nodejs" => {
             super::safe_scalar::version_probe_arguments(basename, &segment.arguments)
                 || super::python_filter::inline_program(basename, model, segment, context)
                 || (matches!(basename, "node" | "nodejs")
-                    && super::safe_scalar::node_syntax_check_arguments(
+                    && (super::safe_scalar::node_syntax_check_arguments(
                         &segment.arguments,
                         segment.pipeline_index > 0,
                         context,
-                    ))
+                    ) || super::safe_scalar::node_help_arguments(&segment.arguments, context)))
         }
         _ => false,
     }

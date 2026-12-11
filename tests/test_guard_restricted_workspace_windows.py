@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import os
 import stat
+import sys
 from pathlib import Path
 
 import pytest
 
 from codex_plugin_scanner.guard.runtime import restricted_workspace_windows as windows
-from codex_plugin_scanner.guard.runtime.restricted_pytest_model import RestrictedPytestError
+from codex_plugin_scanner.guard.runtime.restricted_pytest_model import (
+    PYTEST_READ_ONLY_PROFILE_VERSION,
+    RestrictedPytestError,
+)
 from codex_plugin_scanner.guard.runtime.restricted_workspace import WORKSPACE_PROFILE, WORKSPACE_REASON
 
 RECEIPT = {
@@ -34,11 +38,20 @@ def _plan(root: Path, name: str) -> dict[str, object]:
 
 
 def _run(
-    root: Path, name: str, *, link: str = "first", output=None, stderr: str = "keep", redirect: Path | None = None
+    root: Path,
+    name: str,
+    *,
+    link: str = "first",
+    output=None,
+    stderr: str = "keep",
+    redirect: Path | None = None,
+    scratch_log: bool | None = None,
 ) -> dict[str, object]:
     step = {"link": link, "kind": "run", "plan": _plan(root, name), "stderr": stderr, "output": output}
     if redirect is not None:
         step["redirect"] = str(redirect)
+    if scratch_log is not None:
+        step["scratch_log"] = scratch_log
     return step
 
 
@@ -247,6 +260,60 @@ def test_a_plan_for_another_profile_or_backend_never_launches(windows_sink):
     assert launches == []
 
 
+def test_a_fail_step_prints_the_programs_error_and_keeps_its_status(windows_sink, capsys):
+    state, launches, call, root = windows_sink
+    state["steps"] = [
+        {"link": "first", "kind": "fail", "text": "npm found no package.json\n", "status": 254},
+        {**_run(root, ""), "link": "then"},
+    ]
+    state["codes"] = [3]
+    assert call() == 3
+    assert "npm found no package.json" in capsys.readouterr().err
+    assert len(launches) == 1
+    state["steps"] = [{"link": "first", "kind": "fail", "text": "x", "status": 254}, _run(root, "", link="and")]
+    launches.clear()
+    assert call() == 254
+    assert launches == []
+
+
+@pytest.mark.parametrize("status", [0, 256, -1, True, "254", None])
+def test_a_fail_step_with_an_out_of_range_status_is_refused(windows_sink, status):
+    state, launches, call, _root = windows_sink
+    state["steps"] = [{"link": "first", "kind": "fail", "text": "x", "status": status}]
+    with pytest.raises(RestrictedPytestError):
+        call()
+    assert launches == []
+
+
+def test_a_pytest_run_step_launches_in_the_read_only_pytest_profile(windows_sink):
+    state, launches, call, root = windows_sink
+    plan = {**_plan(root, ""), "profile_version": PYTEST_READ_ONLY_PROFILE_VERSION}
+    state["steps"] = [{"link": "first", "kind": "run", "plan": plan, "stderr": "keep", "output": None}]
+    state["codes"] = [0]
+    assert call() == 0
+    argv = launches[0]["argv"]
+    assert argv[1:4] == ["contained-readonly-windows", "--profile", PYTEST_READ_ONLY_PROFILE_VERSION]
+    assert "--python-path" not in argv
+    # A workspace folder the chain read in front of the launcher goes to the
+    # runner as its own option; anything that is not text is refused.
+    launches.clear()
+    state["steps"] = [
+        {"link": "first", "kind": "run", "plan": {**plan, "python_path": "src"}, "stderr": "keep", "output": None}
+    ]
+    state["codes"] = [0]
+    assert call() == 0
+    argv = launches[0]["argv"]
+    assert argv[argv.index("--python-path") + 1] == "src"
+    assert argv.index("--python-path") < argv.index("--")
+    launches.clear()
+    state["steps"] = [
+        {"link": "first", "kind": "run", "plan": {**plan, "python_path": ["src"]}, "stderr": "keep", "output": None}
+    ]
+    with pytest.raises(RestrictedPytestError):
+        call()
+    assert launches == []
+
+
 def test_a_changed_receipt_after_planning_stops_the_run(windows_sink, monkeypatch):
     state, launches, call, root = windows_sink
     state["steps"] = [_run(root, "", link="first")]
@@ -294,8 +361,8 @@ def test_a_git_step_runs_outside_the_sandbox_after_guard_proves_it_again(windows
     ran: list[dict[str, object]] = []
     judged: list[str] = []
 
-    def git(arguments, *, cwd, workspace, timeout_seconds, excluded=(), program="git"):
-        ran.append({"arguments": arguments, "cwd": cwd, "excluded": excluded, "program": program})
+    def git(arguments, *, cwd, workspace, timeout_seconds, excluded=(), program="git", stderr="keep", capture=False):
+        ran.append({"arguments": arguments, "cwd": cwd, "excluded": excluded, "program": program, "stderr": stderr})
         return 0
 
     def settled(authorize, payload):
@@ -311,9 +378,99 @@ def test_a_git_step_runs_outside_the_sandbox_after_guard_proves_it_again(windows
     ]
     state["codes"] = [0]
     assert call() == 0
-    assert ran == [{"arguments": ["status", "--short"], "cwd": root, "excluded": (root,), "program": "git"}]
+    assert ran == [
+        {"arguments": ["status", "--short"], "cwd": root, "excluded": (root,), "program": "git", "stderr": "keep"}
+    ]
     assert judged[1] == f"cd '{root.as_posix()}' && git status --short"
     assert len(launches) == 1
+
+
+@pytest.mark.parametrize("stderr", ["discard", "merge"])
+def test_a_git_step_ending_in_a_quiet_or_merged_stderr_runs_with_it(windows_sink, monkeypatch, stderr):
+    state, _, call, root = windows_sink
+    ran: list[tuple[list[str], str]] = []
+    judged: list[str] = []
+
+    def git(arguments, *, cwd, workspace, timeout_seconds, excluded=(), program="git", stderr="keep", capture=False):
+        ran.append((arguments, stderr))
+        return 0
+
+    def settled(authorize, payload):
+        judged.append(payload["tool_input"]["command"])
+        return {**RECEIPT, "decision": "allow", "policy_action": "allow"} if len(judged) > 1 else RECEIPT
+
+    monkeypatch.setattr(windows, "run_git_on_host", git)
+    monkeypatch.setattr(windows, "settled_authority", settled)
+    state["steps"] = [
+        {**_host(root, "", "add", "-A", link="first"), "stderr": stderr},
+        _host(root, "", "log", "-1", "--oneline", link="then"),
+    ]
+    assert call() == 0
+    assert ran == [(["add", "-A"], stderr), (["log", "-1", "--oneline"], "keep")]
+    # Guard judges each step without the redirect, which opens no file.
+    assert judged[1:] == [f"cd '{root.as_posix()}' && git add -A", f"cd '{root.as_posix()}' && git log -1 --oneline"]
+
+
+def test_a_git_step_piped_into_a_filter_prints_only_what_the_filter_keeps(windows_sink, monkeypatch, capsys):
+    state, _, call, root = windows_sink
+    ran: list[bool] = []
+
+    def git(arguments, *, cwd, workspace, timeout_seconds, excluded=(), program="git", stderr="keep", capture=False):
+        ran.append(capture)
+        sys.stdout.write("one\ntwo\nthree\nfour\n")
+        return 0
+
+    judged: list[str] = []
+
+    def settled(authorize, payload):
+        judged.append(payload["tool_input"]["command"])
+        return {**RECEIPT, "decision": "allow", "policy_action": "allow"} if len(judged) > 1 else RECEIPT
+
+    monkeypatch.setattr(windows, "run_git_on_host", git)
+    monkeypatch.setattr(windows, "settled_authority", settled)
+    state["steps"] = [
+        {
+            **_host(root, "", "status", "--short", link="first"),
+            "output": {"kind": "tail", "count": 2, "merge_stderr": False},
+        }
+    ]
+    assert call() == 0
+    assert ran == [True]
+    out = capsys.readouterr().out
+    assert "three\nfour\n" in out
+    assert "one\n" not in out
+
+
+def test_a_git_step_whose_filter_merges_stderr_it_kept_is_refused(windows_sink, monkeypatch):
+    state, _, call, root = windows_sink
+    ran: list[object] = []
+    judged: list[str] = []
+
+    def settled(authorize, payload):
+        judged.append(payload["tool_input"]["command"])
+        return {**RECEIPT, "decision": "allow", "policy_action": "allow"} if len(judged) > 1 else RECEIPT
+
+    monkeypatch.setattr(windows, "run_git_on_host", lambda *args, **kwargs: ran.append(args) or 0)
+    monkeypatch.setattr(windows, "settled_authority", settled)
+    state["steps"] = [
+        {
+            **_host(root, "", "status", link="first"),
+            "output": {"kind": "head", "count": 3, "merge_stderr": True},
+        }
+    ]
+    with pytest.raises(Exception, match="Invalid workspace sandbox plan"):
+        call()
+    assert ran == []
+
+
+def test_a_git_step_with_an_unknown_stderr_is_refused(windows_sink, monkeypatch):
+    state, _, call, root = windows_sink
+    ran: list[object] = []
+    monkeypatch.setattr(windows, "run_git_on_host", lambda *args, **kwargs: ran.append(args) or 0)
+    state["steps"] = [{**_host(root, "", "add", "-A", link="first"), "stderr": "err.txt"}]
+    with pytest.raises(Exception, match="Invalid workspace sandbox plan"):
+        call()
+    assert ran == []
 
 
 def test_a_reader_step_runs_its_quoted_words_after_guard_proves_the_text(windows_sink, monkeypatch):
@@ -321,7 +478,7 @@ def test_a_reader_step_runs_its_quoted_words_after_guard_proves_the_text(windows
     ran: list[dict[str, object]] = []
     judged: list[str] = []
 
-    def host(arguments, *, cwd, workspace, timeout_seconds, excluded=(), program="git"):
+    def host(arguments, *, cwd, workspace, timeout_seconds, excluded=(), program="git", stderr="keep", capture=False):
         ran.append({"program": program, "arguments": arguments})
         return 0
 
@@ -826,6 +983,108 @@ def test_a_redirect_outside_the_root_or_in_git_never_starts_the_run(windows_sink
     assert not (root / ".git" / "config").exists()
 
 
+@pytest.fixture
+def profile_temp(monkeypatch, tmp_path_factory):
+    folder = tmp_path_factory.mktemp("profile-temp")
+    monkeypatch.setenv("TEMP", str(folder))
+    monkeypatch.setenv("TMP", str(folder))
+    return folder
+
+
+def test_a_scratch_log_is_written_in_the_temporary_folder_beside_the_workspace(
+    windows_sink, profile_temp, capsys, monkeypatch
+):
+    state, _, call, root = windows_sink
+    _speaking(monkeypatch)
+    state["steps"] = [_run(root, "", stderr="merge", redirect=profile_temp / "tsc.log", scratch_log=True)]
+    assert call() == 0
+    assert (profile_temp / "tsc.log").read_text() == "out\nerr\n"
+    assert capsys.readouterr().err == ""
+    assert not (root / "tsc.log").exists()
+    # A regular file already there is replaced.
+    (profile_temp / "old.log").write_text("old\n")
+    state["steps"] = [_run(root, "", redirect=profile_temp / "old.log", scratch_log=True)]
+    assert call() == 0
+    assert (profile_temp / "old.log").read_text() == "out\n"
+
+
+def test_a_scratch_log_anywhere_else_never_starts_the_run(windows_sink, profile_temp, tmp_path_factory, monkeypatch):
+    state, _, call, root = windows_sink
+    outside = tmp_path_factory.mktemp("outside")
+    (outside / "keep.log").write_text("keep")
+    (profile_temp / "sub").mkdir()
+    (profile_temp / "folder.log").mkdir()
+    (profile_temp / "real.log").write_text("real")
+    (profile_temp / "linked.log").symlink_to(profile_temp / "real.log")
+    (profile_temp / "away").symlink_to(outside, target_is_directory=True)
+    os.link(outside / "keep.log", profile_temp / "twin.log")
+    launched: list[str] = []
+    _speaking(monkeypatch, launched=launched)
+    for target in (
+        outside / "keep.log",
+        outside / "new.log",
+        root / "calc.log",
+        profile_temp / "sub" / "x.log",
+        profile_temp / ".hidden.log",
+        profile_temp / "folder.log",
+        profile_temp / "linked.log",
+        profile_temp / "away" / "new.log",
+        profile_temp / "twin.log",
+        profile_temp,
+        Path("tsc.log"),
+    ):
+        state["steps"] = [_run(root, "", redirect=target, scratch_log=True)]
+        with pytest.raises(RestrictedPytestError):
+            call()
+    assert launched == []
+    assert (outside / "keep.log").read_text() == "keep"
+    assert (profile_temp / "real.log").read_text() == "real"
+    assert not (outside / "new.log").exists()
+
+
+def test_a_scratch_log_needs_temp_and_tmp_to_name_its_folder(windows_sink, profile_temp, tmp_path_factory, monkeypatch):
+    state, _, call, root = windows_sink
+    elsewhere = tmp_path_factory.mktemp("elsewhere")
+    launched: list[str] = []
+    _speaking(monkeypatch, launched=launched)
+    state["steps"] = [_run(root, "", redirect=profile_temp / "tsc.log", scratch_log=True)]
+    for name, value in (("TMP", str(elsewhere)), ("TEMP", str(elsewhere)), ("TMP", None)):
+        monkeypatch.setenv("TEMP", str(profile_temp))
+        monkeypatch.setenv("TMP", str(profile_temp))
+        if value is None:
+            monkeypatch.delenv(name)
+        else:
+            monkeypatch.setenv(name, value)
+        with pytest.raises(RestrictedPytestError):
+            call()
+    assert launched == []
+    assert not (profile_temp / "tsc.log").exists()
+
+
+def test_a_scratch_log_takes_two_spellings_of_the_same_temporary_folder(windows_sink, profile_temp, monkeypatch):
+    state, _, call, root = windows_sink
+    _speaking(monkeypatch)
+    monkeypatch.setenv("TEMP", str(profile_temp))
+    monkeypatch.setenv("TMP", str(profile_temp) + os.sep)
+    state["steps"] = [_run(root, "", redirect=profile_temp / "tsc.log", scratch_log=True)]
+    assert call() == 0
+    assert (profile_temp / "tsc.log").exists()
+
+
+def test_a_scratch_flag_without_a_file_or_not_a_bool_is_refused(windows_sink, profile_temp, monkeypatch):
+    state, _, call, root = windows_sink
+    launched: list[str] = []
+    _speaking(monkeypatch, launched=launched)
+    for step in (
+        _run(root, "", scratch_log=True),
+        _run(root, "", redirect=profile_temp / "tsc.log", scratch_log="yes"),
+    ):
+        state["steps"] = [step]
+        with pytest.raises(RestrictedPytestError):
+            call()
+    assert launched == []
+
+
 def test_a_redirect_beside_an_output_filter_is_refused(windows_sink, monkeypatch):
     state, _, call, root = windows_sink
     launched: list[str] = []
@@ -883,3 +1142,164 @@ def test_an_exit_with_no_status_saved_is_refused(windows_sink):
     state["codes"] = [0]
     with pytest.raises(RestrictedPytestError):
         call()
+
+
+def _report(*, success=None, failure=None, **changes):
+    return {
+        "kind": "all",
+        "count": 0,
+        "merge_stderr": False,
+        "status_label": None,
+        "status_from_core": False,
+        "success_label": success,
+        "failure_label": failure,
+        "stages": [],
+        "file": None,
+        **changes,
+    }
+
+
+@pytest.mark.parametrize(
+    ("code", "arms", "printed", "status"),
+    [
+        (0, {"success": "CLEAN", "failure": "FAILED"}, "CLEAN\n", 0),
+        (2, {"success": "CLEAN", "failure": "FAILED"}, "FAILED\n", 0),
+        (0, {"success": "CLEAN"}, "CLEAN\n", 0),
+        (2, {"success": "CLEAN"}, "", 2),
+        (2, {"failure": "FAILED"}, "FAILED\n", 0),
+        (0, {"failure": "FAILED"}, "", 0),
+    ],
+)
+def test_a_trailing_report_prints_its_arm_after_the_scratch_log_is_written(
+    windows_sink, profile_temp, capsys, monkeypatch, code, arms, printed, status
+):
+    state, _, call, root = windows_sink
+    _speaking(monkeypatch)
+    monkeypatch.setattr(
+        windows,
+        "_run_backend_process",
+        lambda argv, **_: (windows.sys.stdout.write("out\n"), code)[1],
+    )
+    state["steps"] = [_run(root, "", redirect=profile_temp / "tsc.log", scratch_log=True, output=_report(**arms))]
+    assert call() == status
+    assert (profile_temp / "tsc.log").read_text() == "out\n"
+    assert capsys.readouterr().out == printed
+
+
+@pytest.mark.parametrize(
+    ("arms", "printed", "status"), [({"failure": "FAILED"}, "FAILED\n", 0), ({"success": "CLEAN"}, "", 1)]
+)
+def test_a_scratch_log_that_cannot_be_created_still_prints_the_report(
+    windows_sink, profile_temp, capsys, monkeypatch, arms, printed, status
+):
+    state, _, call, root = windows_sink
+    launched: list[str] = []
+    _speaking(monkeypatch, launched=launched)
+    real = Path.write_bytes
+
+    def refuse(self, data):
+        if self.name == "tsc.log":
+            raise PermissionError(13, "Permission denied")
+        return real(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", refuse)
+    state["steps"] = [_run(root, "", redirect=profile_temp / "tsc.log", scratch_log=True, output=_report(**arms))]
+    assert call() == status
+    assert launched == []
+    assert capsys.readouterr().out == printed
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"kind": "tail", "count": 3},
+        {"merge_stderr": True},
+        {"stages": [["grep", "x"]]},
+        {"status_label": "exit="},
+        {"status_from_core": True},
+    ],
+)
+def test_a_redirect_takes_no_output_handling_beyond_a_trailing_report(windows_sink, profile_temp, monkeypatch, changes):
+    state, _, call, root = windows_sink
+    launched: list[str] = []
+    _speaking(monkeypatch, launched=launched)
+    state["steps"] = [
+        _run(
+            root,
+            "",
+            redirect=profile_temp / "tsc.log",
+            scratch_log=True,
+            output=_report(success="CLEAN", **changes),
+        )
+    ]
+    with pytest.raises(RestrictedPytestError):
+        call()
+    assert launched == []
+    assert not (profile_temp / "tsc.log").exists()
+
+
+def _relayed(script: str, deadline: float) -> tuple[str, int | None, BaseException | None]:
+    import io
+    import subprocess
+    import time
+
+    from codex_plugin_scanner.guard.runtime import host_steps
+
+    process = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
+    captured = io.StringIO()
+    previous, sys.stdout = sys.stdout, captured
+    status: int | None = None
+    failure: BaseException | None = None
+    try:
+        status = host_steps._relay_output(process, time.monotonic() + deadline)
+    except subprocess.TimeoutExpired as error:
+        failure = error
+        process.kill()
+        process.wait()
+    finally:
+        sys.stdout = previous
+    return captured.getvalue(), status, failure
+
+
+def test_a_captured_git_step_keeps_bytes_that_are_not_utf8():
+    text, status, failure = _relayed(
+        "import sys; sys.stdout.buffer.write(b'caf\\xe9 \\xc3\\xa9\\n'); sys.exit(3)", deadline=30
+    )
+
+    assert failure is None
+    assert status == 3
+    assert text.encode("utf-8", "surrogateescape") == b"caf\xe9 \xc3\xa9\n"
+
+
+def test_a_captured_git_step_that_times_out_keeps_what_it_printed():
+    text, status, failure = _relayed(
+        "import sys, time; sys.stdout.write('first\\n'); sys.stdout.flush(); time.sleep(60)", deadline=3
+    )
+
+    assert failure is not None
+    assert status is None
+    assert text == "first\n"
+
+
+def test_a_captured_git_step_past_its_deadline_keeps_output_already_printed():
+    import io
+    import subprocess
+    import time
+
+    from codex_plugin_scanner.guard.runtime import host_steps
+
+    process = subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stdout.write('first\\n')"],
+        stdout=subprocess.PIPE,
+        stdin=subprocess.DEVNULL,
+    )
+    process.wait()
+    captured = io.StringIO()
+    previous, sys.stdout = sys.stdout, captured
+    try:
+        with pytest.raises(subprocess.TimeoutExpired):
+            host_steps._relay_output(process, time.monotonic() - 1)
+    finally:
+        sys.stdout = previous
+
+    assert captured.getvalue() == "first\n"

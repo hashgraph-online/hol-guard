@@ -31,7 +31,7 @@ use crate::aibom_paths::py_path;
 use crate::aibom_skill_rules::expanduser;
 
 #[path = "cloud_actions_host_apply_files.rs"]
-mod files;
+pub(crate) mod files;
 #[path = "cloud_actions_host_apply_records.rs"]
 mod records;
 #[path = "cloud_actions_host_apply_restore.rs"]

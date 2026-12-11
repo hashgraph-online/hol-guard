@@ -7,10 +7,10 @@ keychain, which ``security`` and the Security framework look up from the prefere
 
 ``stage_fixture_keychain`` puts an empty keychain inside the fixture home, outside
 ``Library/Keychains``, unlocks it with no lock timeout, and makes it the fixture home's default
-keychain, so the provider key lands there. A harness that reads its login from the operator's
-Keychain links the operator's ``Library/Keychains`` into the fixture home later
-(``harnesses.CredentialCopy``), so the search list keeps that home's login keychain after the
-fixture keychain. Every ``security`` call runs with ``HOME`` set to a lane-owned directory, so it
+keychain, so the provider key lands there. It is also the only keychain on the home's search list.
+A harness that keeps its login in the Keychain gets a copy of just those items in this keychain
+(``keychain_login``); the operator's login keychain is never on a case's search list, so no case can
+ask for its unlock. Every ``security`` call runs with ``HOME`` set to a lane-owned directory, so it
 writes only that directory's preferences and never adds an item to the operator's keychains.
 The keychain is removed with the fixture home.
 
@@ -22,10 +22,9 @@ and one ``security`` start to unlock its copy: one start per home where there we
 keeps the no-timeout setting, which lives in the keychain file.
 
 Every fixture home stages one, not only provider cases. Without it, a keychain write from a
-fixture home resolves to the operator's login keychain: a home with no keychain preferences falls
-back to it, and a harness's linked ``Library/Keychains`` points straight at it. Guard writes a
-device-binding item per state home, so each case would otherwise leave a permanent item in the
-operator's keychain, and thousands of them slow and destabilise the keychain service.
+fixture home resolves to a login keychain: a home with no keychain preferences falls back to it.
+Guard writes a device-binding item per state home, so each case would otherwise leave a permanent
+item in the operator's keychain, and thousands of them slow and destabilise the keychain service.
 
 Other platforms need nothing: Linux and Windows do not read the keychain from ``$HOME``.
 """
@@ -111,20 +110,18 @@ def _entry(keychain: Path) -> dict[str, object]:
 
 
 def _write_preferences(home: Path, keychain: Path) -> None:
-    """Make `keychain` the home's default and first-searched keychain, ahead of its login keychain.
+    """Make `keychain` the home's default and only searched keychain.
 
     This is the file `security list-keychains -s` and `security default-keychain -s` write, with the
     paths resolved as they resolve them.
     """
     resolved = home.resolve()
     fixture = resolved / keychain.relative_to(home)
-    # The harness's linked login keychain, which may not be linked yet.
-    login = resolved / "Library" / "Keychains" / "login.keychain-db"
     preferences = home / "Library" / "Preferences"
     preferences.mkdir(parents=True, exist_ok=True)
     with (preferences / PREFERENCES).open("wb") as handle:
         plistlib.dump(
-            {"DLDBSearchList": [_entry(fixture), _entry(login)], "DefaultKeychain": [_entry(fixture)]},
+            {"DLDBSearchList": [_entry(fixture)], "DefaultKeychain": [_entry(fixture)]},
             handle,
             fmt=plistlib.FMT_BINARY,
         )

@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
-pub(super) const MAX_SETTINGS_BYTES: u64 = 32 * 1024 * 1024;
+pub(crate) const MAX_SETTINGS_BYTES: u64 = 32 * 1024 * 1024;
 pub(super) const NEW_FILE_MODE: u32 = 0o600;
 pub(super) const PRIVATE_DIR_MODE: u32 = 0o700;
 const REPLACE_ATTEMPTS: u32 = 20;
@@ -95,7 +95,7 @@ pub(super) fn strerror(error: &io::Error) -> String {
     }
 }
 
-pub(super) fn sha256_hex(payload: &[u8]) -> String {
+pub(crate) fn sha256_hex(payload: &[u8]) -> String {
     hex::encode(Sha256::digest(payload))
 }
 
@@ -134,7 +134,7 @@ fn unreadable(path: &Path, error: &io::Error) -> String {
 
 /// The file's bytes, or `None` when it does not exist; the message says why
 /// it cannot be read safely. A named pipe or device is refused rather than read.
-pub(super) fn read_bounded(path: &Path) -> Result<Option<Vec<u8>>, String> {
+pub(crate) fn read_bounded(path: &Path) -> Result<Option<Vec<u8>>, String> {
     let metadata = match fs::metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if absent(&error) => return Ok(None),
@@ -161,7 +161,7 @@ pub(super) fn read_checked(path: &Path) -> Result<Option<Vec<u8>>, WriteError> {
     read_bounded(path).map_err(|message| WriteError::new("unreadable", message))
 }
 
-pub(super) fn is_link(path: &Path) -> bool {
+pub(crate) fn is_link(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink())
 }
 
@@ -189,13 +189,13 @@ pub(super) fn changed_since_preview(path: &Path) -> WriteError {
 }
 
 #[cfg(unix)]
-pub(super) fn file_mode(path: &Path) -> io::Result<u32> {
+pub(crate) fn file_mode(path: &Path) -> io::Result<u32> {
     use std::os::unix::fs::PermissionsExt;
     Ok(fs::metadata(path)?.permissions().mode() & 0o7777)
 }
 
 #[cfg(not(unix))]
-pub(super) fn file_mode(path: &Path) -> io::Result<u32> {
+pub(crate) fn file_mode(path: &Path) -> io::Result<u32> {
     let readonly = fs::metadata(path)?.permissions().readonly();
     Ok(if readonly { 0o444 } else { 0o666 })
 }
@@ -245,7 +245,7 @@ fn moved(temporary: &Path, path: &Path, create: bool) -> Option<bool> {
 }
 
 /// A new file beside `path`, holding `payload` and synced, with `mode`.
-fn write_temporary(path: &Path, payload: &[u8], mode: u32) -> io::Result<PathBuf> {
+pub(crate) fn write_temporary(path: &Path, payload: &[u8], mode: u32) -> io::Result<PathBuf> {
     let directory = match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => Path::new("."),
@@ -268,7 +268,7 @@ fn write_temporary(path: &Path, payload: &[u8], mode: u32) -> io::Result<PathBuf
 
 /// Move `from` over `to` in one step; Windows refuses while a reader holds the
 /// destination open, so that is retried for half a second.
-pub(super) fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
     let mut attempt = 1;
     loop {
         match fs::rename(from, to) {
@@ -290,14 +290,14 @@ pub(super) fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
 
 /// Make a rename durable where the platform can; a filesystem that cannot
 /// sync a directory is not a failed write.
-pub(super) fn sync_directory(directory: &Path) {
+pub(crate) fn sync_directory(directory: &Path) {
     if cfg!(windows) {
         return;
     }
     let _ = File::open(directory).and_then(|handle| handle.sync_all());
 }
 
-pub(super) fn remove_if_present(path: &Path) -> io::Result<()> {
+pub(crate) fn remove_if_present(path: &Path) -> io::Result<()> {
     match fs::remove_file(path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
         _ => Ok(()),
@@ -305,7 +305,7 @@ pub(super) fn remove_if_present(path: &Path) -> io::Result<()> {
 }
 
 /// Owner-only access: the folder holds copies of AI tool settings files.
-pub(super) fn private_dir(directory: &Path) -> io::Result<()> {
+pub(crate) fn private_dir(directory: &Path) -> io::Result<()> {
     fs::create_dir_all(directory)?;
     if cfg!(windows) {
         return Ok(());

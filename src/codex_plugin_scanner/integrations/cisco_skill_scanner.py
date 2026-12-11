@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import re
 import sys
 import tempfile
 from dataclasses import dataclass
@@ -17,6 +18,7 @@ from .scanner_subprocess import MAX_SCANNER_OUTPUT_BYTES, run_bounded_scanner_pr
 
 DEFAULT_CISCO_SKILL_TIMEOUT_SECONDS = 30.0
 MAX_CISCO_DIAGNOSTIC_BYTES = 65_536
+_ANALYZER_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 
 
 class CiscoIntegrationStatus(str, Enum):
@@ -42,6 +44,7 @@ class CiscoSkillScanSummary:
     policy_name: str
     total_findings: int
     findings_by_severity: dict[str, int]
+    analyzer_gaps: tuple[str, ...] = ()
 
 
 def _empty_counts() -> dict[str, int]:
@@ -83,6 +86,7 @@ def _build_unavailable_summary(message: str, *, status: CiscoIntegrationStatus) 
         policy_name="balanced",
         total_findings=0,
         findings_by_severity=_empty_counts(),
+        analyzer_gaps=(),
     )
 
 
@@ -353,6 +357,35 @@ def _extract_skipped_skills(summary: object, results: object) -> tuple[str, ...]
     return tuple(dict.fromkeys(skipped))
 
 
+def _extract_analyzer_gaps(summary: object, results: object) -> tuple[str, ...]:
+    """Keep failed analyzer names structured while omitting diagnostic text."""
+
+    gaps: list[str] = []
+
+    def add_names(value: object) -> None:
+        entries = value.keys() if isinstance(value, dict) else value if isinstance(value, list | tuple) else ()
+        for entry in entries:
+            if isinstance(entry, dict):
+                entry = entry.get("analyzer") or entry.get("analyzer_name") or entry.get("name")
+            if isinstance(entry, str):
+                candidate = entry.strip()
+                if _ANALYZER_NAME_RE.fullmatch(candidate):
+                    gaps.append(candidate)
+
+    if isinstance(summary, dict):
+        for key in ("failed_analyzers", "analyzers_failed", "analyzer_errors"):
+            add_names(summary.get(key))
+    if isinstance(results, list):
+        for result in results:
+            if not isinstance(result, dict):
+                continue
+            status = str(result.get("status") or "").strip().lower()
+            if status in {"failed", "error", "timed_out", "timeout"}:
+                name = result.get("analyzer") or result.get("analyzer_name") or result.get("name")
+                add_names([name])
+    return tuple(dict.fromkeys(gaps))
+
+
 def run_cisco_skill_scan(
     skills_dir: Path,
     mode: str = "auto",
@@ -426,6 +459,7 @@ def run_cisco_skill_scan(
 
     analyzers_used = _extract_analyzers_used(results)
     skills_skipped = _extract_skipped_skills(summary, results)
+    analyzer_gaps = _extract_analyzer_gaps(summary, results)
 
     return CiscoSkillScanSummary(
         status=CiscoIntegrationStatus.ENABLED,
@@ -437,4 +471,5 @@ def run_cisco_skill_scan(
         policy_name=policy_name,
         total_findings=int(summary.get("total_findings", len(findings))),
         findings_by_severity=counts,
+        analyzer_gaps=analyzer_gaps,
     )

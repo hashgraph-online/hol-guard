@@ -3,16 +3,16 @@ use super::policy_store_persistence::{read_generation_floor, read_private_json};
 use super::*;
 use guard_policy_snapshot::{canonical_json_bytes, SnapshotError};
 use sha2::{Digest, Sha256};
-use std::fs;
-use std::fs::OpenOptions;
+use std::fs::{self, OpenOptions};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-const AUTHORITY_WATCH_INTERVAL: Duration = Duration::from_millis(5);
+#[path = "policy_store_authority_watch.rs"]
+mod watch;
 
 pub(super) fn authority_fingerprint(path: &Path) -> Option<String> {
     let metadata = fs::symlink_metadata(path).ok()?;
@@ -31,7 +31,8 @@ pub(super) fn authority_fingerprint(path: &Path) -> Option<String> {
     if !opened.is_file() || opened.len() != metadata.len() {
         return None;
     }
-    let mut bytes = Vec::new();
+    let capacity = usize::try_from(opened.len().min(AUTHORITY_RECORD_MAX_BYTES)).unwrap_or(0);
+    let mut bytes = Vec::with_capacity(capacity);
     file.by_ref()
         .take(AUTHORITY_RECORD_MAX_BYTES + 1)
         .read_to_end(&mut bytes)
@@ -84,21 +85,25 @@ fn start_authority_watcher_with_sample_hook<F>(
 {
     let _ = thread::Builder::new()
         .name("hol-guard-policy-authority-watch".to_owned())
-        .spawn(move || loop {
-            let Some(changed) = changed.upgrade() else {
-                break;
-            };
-            match observed.lock() {
-                Ok(expected) => {
-                    let current = authority_fingerprint(&path);
-                    after_sample();
-                    if *expected != current {
-                        changed.store(true, Ordering::SeqCst);
+        .spawn(move || {
+            let mut watcher = watch::AuthorityWatcher::new(&path);
+            loop {
+                let Some(changed) = changed.upgrade() else {
+                    break;
+                };
+                watcher.arm(&path);
+                match observed.lock() {
+                    Ok(expected) => {
+                        let current = authority_fingerprint(&path);
+                        after_sample();
+                        if *expected != current {
+                            changed.store(true, Ordering::SeqCst);
+                        }
                     }
+                    Err(_) => changed.store(true, Ordering::SeqCst),
                 }
-                Err(_) => changed.store(true, Ordering::SeqCst),
+                watcher.wait();
             }
-            thread::sleep(AUTHORITY_WATCH_INTERVAL);
         });
 }
 
@@ -106,6 +111,7 @@ pub(super) fn encode_ack(
     snapshot: &PolicySnapshotV3,
     idempotent: bool,
     resident_generation: u64,
+    workspace_readiness_publication: Option<String>,
 ) -> Result<Vec<u8>, String> {
     serde_json::to_vec(&PolicySnapshotAckV1 {
         status: "accepted".to_owned(),
@@ -113,6 +119,7 @@ pub(super) fn encode_ack(
         policy_digest: snapshot.policy_digest.clone(),
         idempotent,
         resident_generation,
+        workspace_readiness_publication,
     })
     .map_err(|_| "native_policy_snapshot_ack_encode_failed".to_owned())
 }
@@ -133,6 +140,7 @@ pub(super) fn encode_requires_new_generation(
         policy_digest: policy_digest.clone(),
         idempotent: false,
         resident_generation,
+        workspace_readiness_publication: None,
     })
     .map_err(|_| "native_policy_snapshot_ack_encode_failed".to_owned())
 }

@@ -62,7 +62,8 @@ fn tag_listing_is_allowed_and_tag_writes_stay_reviewed() {
         ("", "git tag --delete v1.0.0", "review"),
         ("", "git tag -f v1.0.0", "review"),
         ("", "git tag -s v1.0.0", "review"),
-        ("", "git tag --list '--format=%(refname)'", "review"),
+        ("", "git tag --list '--format=%(refname)'", "allow"),
+        ("", "git tag --list '--format=%(signature)'", "review"),
         ("", "git tag -l -n", "review"),
         // The configured pager is a program the listing would start.
         (

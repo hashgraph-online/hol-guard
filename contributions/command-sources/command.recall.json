@@ -1,0 +1,1422 @@
+{
+  "extension": {
+    "action_classes": [
+      "recall session share publish command",
+      "recall share publication management command",
+      "recall session export command",
+      "recall remote synchronization command"
+    ],
+    "aliases": [],
+    "conflicts": [],
+    "delegated_protection": null,
+    "dependencies": [],
+    "description": "Reviews Recall commands that publish session pages, change remote share deployments, export local coding session transcripts, or configure and run remote session synchronization. Read-only commands (search, info, usage, session list, session show, share list, remote status, and the TUI) and local-only index or host-management commands stay outside this review boundary.",
+    "ecosystem_ids": [
+      "recall"
+    ],
+    "executables": [
+      "recall",
+      "recall.exe",
+      "recall.cmd"
+    ],
+    "extension_id": "command.recall",
+    "homepage": "https://github.com/samzong/Recall",
+    "icon": {
+      "kind": "none"
+    },
+    "license": "MIT",
+    "name": "Recall command protection",
+    "permissions": [
+      {
+        "action_classes": [
+          "recall session share publish command"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Identifies `recall session share`, which renders indexed local coding sessions to HTML and deploys them to a public Cloudflare Pages site. Passing `--allow-secrets` bypasses Recall's built-in credential scan. Passing `--dry-run` without `--output`, `--open`, or `--copy-url` validates and prints metadata; it can create Recall's local index on a fresh profile, but writes no output file, opens no browser, changes no clipboard, and deploys nothing, so it stays a safe variant. Passing `--dry-run` with `--output`, `--open`, or `--copy-url` still has local or browser side effects and stays reviewed.",
+        "example_command": "recall session share --id sess-0001",
+        "family": null,
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "3.62.0",
+        "label": "Recall session share publish",
+        "permission_id": "command.recall.permission.session-share",
+        "replacement_permission_id": null,
+        "risk_tier": "high",
+        "safer_guidance": [
+          "Run `recall session share --id <id> --dry-run` without `--output`, `--open`, or `--copy-url` first to validate the bundle and run the credential scan without deploying.",
+          "Inspect the target session locally with `recall session show --id <id> --messages` before publishing."
+        ],
+        "typed_capabilities": []
+      },
+      {
+        "action_classes": [
+          "recall share publication management command"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Identifies `recall share unpublish` (and its `recall share rm` alias), which deletes a published share page and redeploys Cloudflare Pages, and `recall share init`, which provisions or resolves a Cloudflare Pages project through Wrangler and writes share configuration. Passing `--dry-run` to `share unpublish` or `share rm` previews the target without deleting or deploying. `recall share list` is read-only and stays unreviewed.",
+        "example_command": "recall share unpublish sh-0001",
+        "family": null,
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "3.62.0",
+        "label": "Recall share publication management",
+        "permission_id": "command.recall.permission.share-manage",
+        "replacement_permission_id": null,
+        "risk_tier": "high",
+        "safer_guidance": [
+          "Run `recall share list` to inspect published pages without modifying remote state.",
+          "Run `recall share unpublish <id> --dry-run` before deleting a published page."
+        ],
+        "typed_capabilities": []
+      },
+      {
+        "action_classes": [
+          "recall session export command"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Identifies `recall export` and `recall session export`. `recall export` writes indexed local coding session records as JSON Lines to stdout. `recall session export` writes selected sessions as JSON Lines (`jsonl`) or plain text (`text`) to stdout or an `--output` file. Neither command contacts the network directly, and neither has a dry-run mode. Exporting raw transcripts extracts prompts, assistant responses, and tool outputs out of the local SQLite index.",
+        "example_command": "recall export --project example-org/sample-app",
+        "family": null,
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "3.62.0",
+        "label": "Recall session export",
+        "permission_id": "command.recall.permission.session-export",
+        "replacement_permission_id": null,
+        "risk_tier": "medium",
+        "safer_guidance": [
+          "Use `recall search` or `recall session show` when targeted local inspection is enough.",
+          "Pass `--reject-secrets` and narrow the scope with `--id` for `recall session export` or `--limit` for `recall export` when an export is required."
+        ],
+        "typed_capabilities": []
+      },
+      {
+        "action_classes": [
+          "recall remote synchronization command"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Identifies `recall remote sync`, `recall remote sync schedule install`, `recall remote sync schedule uninstall`, and `recall remote connect`. These commands configure a remote storage provider in `remote.json`, install or remove a scheduled remote sync LaunchAgent, or exchange indexed local sessions with remote storage. `recall remote status`, `recall remote disconnect`, and `recall remote sync schedule status` stay unreviewed.",
+        "example_command": "recall remote sync",
+        "family": null,
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "3.62.0",
+        "label": "Recall remote synchronization",
+        "permission_id": "command.recall.permission.remote-sync",
+        "replacement_permission_id": null,
+        "risk_tier": "high",
+        "safer_guidance": [
+          "Run `recall remote status` or `recall remote sync schedule status` to inspect remote configuration without contacting storage.",
+          "Run local `recall sync` when you only want to update the local index."
+        ],
+        "typed_capabilities": []
+      }
+    ],
+    "project_markers": [],
+    "publisher": {
+      "display_name": "Samzong",
+      "id": "community.recall",
+      "url": "https://github.com/samzong/Recall"
+    },
+    "reference_urls": [
+      "https://github.com/samzong/Recall/blob/3811b8b1c1b7d561ad5c0361f4511e62f68c3f47/README.md",
+      "https://github.com/samzong/Recall/blob/3811b8b1c1b7d561ad5c0361f4511e62f68c3f47/src/cli.rs",
+      "https://github.com/samzong/Recall/blob/3811b8b1c1b7d561ad5c0361f4511e62f68c3f47/src/cli/session_args.rs",
+      "https://github.com/samzong/Recall/blob/3811b8b1c1b7d561ad5c0361f4511e62f68c3f47/src/remote.rs",
+      "https://github.com/samzong/Recall/blob/3811b8b1c1b7d561ad5c0361f4511e62f68c3f47/scripts/contract_v1_surface.json"
+    ],
+    "required": false,
+    "risk_classes": [
+      "data_flow_exfiltration",
+      "destructive_shell",
+      "network_egress"
+    ],
+    "rules": [
+      {
+        "action_classes": [
+          "recall session share publish command"
+        ],
+        "default_mode": "review",
+        "description": "Identifies `recall session share`, which renders indexed sessions to HTML and publishes them to a public Cloudflare Pages site. Passing `--dry-run` without `--output`, `--open`, or `--copy-url`, or passing `--help` or `-h`, is a safe variant. Passing `--dry-run` with `--output`, `--open`, or `--copy-url` stays reviewed.",
+        "family": null,
+        "matcher": {
+          "config": {
+            "allow_leading_options": false,
+            "executables": [
+              "recall",
+              "recall.cmd",
+              "recall.exe"
+            ],
+            "fail_secure_unknown_options": true,
+            "forbidden_flags": [],
+            "interspersed_flags": [
+              "--allow-secrets",
+              "--copy-url",
+              "--dry-run",
+              "--help",
+              "--include-related",
+              "--open",
+              "-h"
+            ],
+            "interspersed_options_with_values": [
+              "--exclude-id",
+              "--format",
+              "--id",
+              "--output",
+              "--source",
+              "--source-id",
+              "--tldr-file"
+            ],
+            "inverse_flag_pairs": [],
+            "leading_options_with_values": [],
+            "options_with_values": [],
+            "required_flags": [],
+            "required_flags_in_all_arguments": false,
+            "required_option_values": [],
+            "subcommands": [
+              "session",
+              "share"
+            ]
+          },
+          "op": "executable.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.recall.permission.session-share",
+        "risk_classes": [
+          "network_egress"
+        ],
+        "rule_id": "command.recall.session-share",
+        "rule_version": "1.0.0",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "recall",
+                  "recall.cmd",
+                  "recall.exe"
+                ],
+                "fail_secure_unknown_options": true,
+                "forbidden_flags": [
+                  "--copy-url",
+                  "--open",
+                  "--output"
+                ],
+                "interspersed_flags": [
+                  "--allow-secrets",
+                  "--copy-url",
+                  "--dry-run",
+                  "--help",
+                  "--include-related",
+                  "--open",
+                  "-h"
+                ],
+                "interspersed_options_with_values": [
+                  "--exclude-id",
+                  "--format",
+                  "--id",
+                  "--output",
+                  "--source",
+                  "--source-id",
+                  "--tldr-file"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [],
+                "required_flags": [
+                  "--dry-run"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "subcommands": [
+                  "session",
+                  "share"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            "title": "Recall session share dry-run preview without file, browser, or clipboard side effects",
+            "variant_id": "dry-run"
+          },
+          {
+            "matcher": {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "recall",
+                  "recall.cmd",
+                  "recall.exe"
+                ],
+                "fail_secure_unknown_options": true,
+                "forbidden_flags": [],
+                "interspersed_flags": [
+                  "--allow-secrets",
+                  "--copy-url",
+                  "--dry-run",
+                  "--help",
+                  "--include-related",
+                  "--open",
+                  "-h"
+                ],
+                "interspersed_options_with_values": [
+                  "--exclude-id",
+                  "--format",
+                  "--id",
+                  "--output",
+                  "--source",
+                  "--source-id",
+                  "--tldr-file"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [],
+                "required_flags": [
+                  "--help"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "subcommands": [
+                  "session",
+                  "share"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            "title": "Recall session share help",
+            "variant_id": "help"
+          },
+          {
+            "matcher": {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "recall",
+                  "recall.cmd",
+                  "recall.exe"
+                ],
+                "fail_secure_unknown_options": true,
+                "forbidden_flags": [],
+                "interspersed_flags": [
+                  "--allow-secrets",
+                  "--copy-url",
+                  "--dry-run",
+                  "--help",
+                  "--include-related",
+                  "--open",
+                  "-h"
+                ],
+                "interspersed_options_with_values": [
+                  "--exclude-id",
+                  "--format",
+                  "--id",
+                  "--output",
+                  "--source",
+                  "--source-id",
+                  "--tldr-file"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [],
+                "required_flags": [
+                  "-h"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "subcommands": [
+                  "session",
+                  "share"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            "title": "Recall session share short help",
+            "variant_id": "help-short"
+          }
+        ],
+        "safer_alternatives": [
+          "Run `recall session share --id <id> --dry-run` without `--output`, `--open`, or `--copy-url` to validate and scan for secrets without publishing.",
+          "Inspect the session locally with `recall session show --id <id> --messages` before approving a public share."
+        ],
+        "severity": "high",
+        "title": "Recall session share publish"
+      },
+      {
+        "action_classes": [
+          "recall share publication management command"
+        ],
+        "default_mode": "review",
+        "description": "Identifies `recall share unpublish`, its `recall share rm` alias, and `recall share init`. `share unpublish` and `share rm` delete a published share page and redeploy Cloudflare Pages. `share init` configures a Cloudflare Pages project through Wrangler and writes local share configuration. Passing `--dry-run` to `share unpublish` or `share rm`, or `--help` or `-h` to any of these subcommands, is a safe variant.",
+        "family": null,
+        "matcher": {
+          "config": {},
+          "matchers": [
+            {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "recall",
+                  "recall.cmd",
+                  "recall.exe"
+                ],
+                "fail_secure_unknown_options": true,
+                "forbidden_flags": [],
+                "interspersed_flags": [
+                  "--dry-run",
+                  "--help",
+                  "--yes",
+                  "-h"
+                ],
+                "interspersed_options_with_values": [
+                  "--format"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [],
+                "required_flags": [],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": [],
+                "subcommands": [
+                  "share",
+                  "unpublish"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "recall",
+                  "recall.cmd",
+                  "recall.exe"
+                ],
+                "fail_secure_unknown_options": true,
+                "forbidden_flags": [],
+                "interspersed_flags": [
+                  "--dry-run",
+                  "--help",
+                  "--yes",
+                  "-h"
+                ],
+                "interspersed_options_with_values": [
+                  "--format"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [],
+                "required_flags": [],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": [],
+                "subcommands": [
+                  "share",
+                  "rm"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "recall",
+                  "recall.cmd",
+                  "recall.exe"
+                ],
+                "fail_secure_unknown_options": true,
+                "forbidden_flags": [],
+                "interspersed_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_options_with_values": [
+                  "--project-name",
+                  "--publish-dir"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [],
+                "required_flags": [],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": [],
+                "subcommands": [
+                  "share",
+                  "init"
+                ]
+              },
+              "op": "executable.v1"
+            }
+          ],
+          "op": "any.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.recall.permission.share-manage",
+        "risk_classes": [
+          "destructive_shell",
+          "network_egress"
+        ],
+        "rule_id": "command.recall.share-manage",
+        "rule_version": "1.0.0",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "recall",
+                      "recall.cmd",
+                      "recall.exe"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--dry-run",
+                      "--help",
+                      "--yes",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--format"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [],
+                    "required_flags": [
+                      "--dry-run"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "share",
+                      "unpublish"
+                    ]
+                  },
+                  "op": "executable.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "recall",
+                      "recall.cmd",
+                      "recall.exe"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--dry-run",
+                      "--help",
+                      "--yes",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--format"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [],
+                    "required_flags": [
+                      "--dry-run"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "share",
+                      "rm"
+                    ]
+                  },
+                  "op": "executable.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Recall share unpublish dry-run preview",
+            "variant_id": "unpublish-dry-run"
+          },
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "recall",
+                      "recall.cmd",
+                      "recall.exe"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--dry-run",
+                      "--help",
+                      "--yes",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--format"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [],
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "share",
+                      "unpublish"
+                    ]
+                  },
+                  "op": "executable.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "recall",
+                      "recall.cmd",
+                      "recall.exe"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--dry-run",
+                      "--help",
+                      "--yes",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--format"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [],
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "share",
+                      "rm"
+                    ]
+                  },
+                  "op": "executable.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "recall",
+                      "recall.cmd",
+                      "recall.exe"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--project-name",
+                      "--publish-dir"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [],
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "share",
+                      "init"
+                    ]
+                  },
+                  "op": "executable.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Recall share management help",
+            "variant_id": "help"
+          },
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "recall",
+                      "recall.cmd",
+                      "recall.exe"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--dry-run",
+                      "--help",
+                      "--yes",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--format"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [],
+                    "required_flags": [
+                      "-h"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "share",
+                      "unpublish"
+                    ]
+                  },
+                  "op": "executable.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "recall",
+                      "recall.cmd",
+                      "recall.exe"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--dry-run",
+                      "--help",
+                      "--yes",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--format"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [],
+                    "required_flags": [
+                      "-h"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "share",
+                      "rm"
+                    ]
+                  },
+                  "op": "executable.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "recall",
+                      "recall.cmd",
+                      "recall.exe"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--project-name",
+                      "--publish-dir"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [],
+                    "required_flags": [
+                      "-h"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "share",
+                      "init"
+                    ]
+                  },
+                  "op": "executable.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Recall share management short help",
+            "variant_id": "help-short"
+          }
+        ],
+        "safer_alternatives": [
+          "Run `recall share list` to inspect published pages without modifying remote deployments.",
+          "Run `recall share unpublish <id> --dry-run` before removing a published page."
+        ],
+        "severity": "high",
+        "title": "Recall share publication management"
+      },
+      {
+        "action_classes": [
+          "recall session export command"
+        ],
+        "default_mode": "review",
+        "description": "Identifies `recall export` (JSON Lines to stdout) and `recall session export` (JSON Lines or plain text to stdout or an `--output` file). Neither command makes network requests on its own, and neither provides a dry-run flag. Only `--help` and `-h` are safe variants.",
+        "family": null,
+        "matcher": {
+          "config": {},
+          "matchers": [
+            {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "recall",
+                  "recall.cmd",
+                  "recall.exe"
+                ],
+                "fail_secure_unknown_options": true,
+                "forbidden_flags": [],
+                "interspersed_flags": [
+                  "--help",
+                  "--reject-secrets",
+                  "--with-scope",
+                  "-h"
+                ],
+                "interspersed_options_with_values": [
+                  "--include",
+                  "--limit",
+                  "--messages",
+                  "--project",
+                  "--source",
+                  "--thread-role",
+                  "--time"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [],
+                "required_flags": [],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": [],
+                "subcommands": [
+                  "export"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "recall",
+                  "recall.cmd",
+                  "recall.exe"
+                ],
+                "fail_secure_unknown_options": true,
+                "forbidden_flags": [],
+                "interspersed_flags": [
+                  "--help",
+                  "--reject-secrets",
+                  "-h"
+                ],
+                "interspersed_options_with_values": [
+                  "--format",
+                  "--id",
+                  "--ids-file",
+                  "--include",
+                  "--output",
+                  "--source",
+                  "--source-id"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [],
+                "required_flags": [],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": [],
+                "subcommands": [
+                  "session",
+                  "export"
+                ]
+              },
+              "op": "executable.v1"
+            }
+          ],
+          "op": "any.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.recall.permission.session-export",
+        "risk_classes": [
+          "data_flow_exfiltration"
+        ],
+        "rule_id": "command.recall.session-export",
+        "rule_version": "1.0.0",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "recall",
+                      "recall.cmd",
+                      "recall.exe"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--help",
+                      "--reject-secrets",
+                      "--with-scope",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--include",
+                      "--limit",
+                      "--messages",
+                      "--project",
+                      "--source",
+                      "--thread-role",
+                      "--time"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [],
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "export"
+                    ]
+                  },
+                  "op": "executable.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "recall",
+                      "recall.cmd",
+                      "recall.exe"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--help",
+                      "--reject-secrets",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--format",
+                      "--id",
+                      "--ids-file",
+                      "--include",
+                      "--output",
+                      "--source",
+                      "--source-id"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [],
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "session",
+                      "export"
+                    ]
+                  },
+                  "op": "executable.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Recall session export help",
+            "variant_id": "help"
+          },
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "recall",
+                      "recall.cmd",
+                      "recall.exe"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--help",
+                      "--reject-secrets",
+                      "--with-scope",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--include",
+                      "--limit",
+                      "--messages",
+                      "--project",
+                      "--source",
+                      "--thread-role",
+                      "--time"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [],
+                    "required_flags": [
+                      "-h"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "export"
+                    ]
+                  },
+                  "op": "executable.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "recall",
+                      "recall.cmd",
+                      "recall.exe"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--help",
+                      "--reject-secrets",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--format",
+                      "--id",
+                      "--ids-file",
+                      "--include",
+                      "--output",
+                      "--source",
+                      "--source-id"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [],
+                    "required_flags": [
+                      "-h"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "session",
+                      "export"
+                    ]
+                  },
+                  "op": "executable.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Recall session export short help",
+            "variant_id": "help-short"
+          }
+        ],
+        "safer_alternatives": [
+          "Use `recall search` or `recall session show` to inspect specific messages locally.",
+          "Pass `--reject-secrets` and narrow the export with `--id` for `recall session export` or `--limit` for `recall export` when exporting is required."
+        ],
+        "severity": "medium",
+        "title": "Recall session export"
+      },
+      {
+        "action_classes": [
+          "recall remote synchronization command"
+        ],
+        "default_mode": "review",
+        "description": "Identifies `recall remote sync` (including `schedule install` and `schedule uninstall`) and `recall remote connect`, which configure a remote storage provider, manage a scheduled remote sync LaunchAgent, or exchange indexed sessions with remote storage. `recall remote sync schedule status`, clap `help` subcommands under `remote sync`, `--help`, and `-h` are safe variants. `recall remote status` and `recall remote disconnect` stay outside this rule.",
+        "family": null,
+        "matcher": {
+          "config": {},
+          "matchers": [
+            {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "recall",
+                  "recall.cmd",
+                  "recall.exe"
+                ],
+                "fail_secure_unknown_options": true,
+                "forbidden_flags": [],
+                "interspersed_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_options_with_values": [
+                  "--format",
+                  "--interval"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [],
+                "required_flags": [],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": [],
+                "subcommands": [
+                  "remote",
+                  "sync"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "recall",
+                  "recall.cmd",
+                  "recall.exe"
+                ],
+                "fail_secure_unknown_options": true,
+                "forbidden_flags": [],
+                "interspersed_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_options_with_values": [
+                  "--host-name",
+                  "--project",
+                  "--provider"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [],
+                "required_flags": [],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": [],
+                "subcommands": [
+                  "remote",
+                  "connect"
+                ]
+              },
+              "op": "executable.v1"
+            }
+          ],
+          "op": "any.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.recall.permission.remote-sync",
+        "risk_classes": [
+          "network_egress"
+        ],
+        "rule_id": "command.recall.remote-sync",
+        "rule_version": "1.0.0",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "recall",
+                  "recall.cmd",
+                  "recall.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [],
+                "required_flags": [],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": [],
+                "subcommands": [
+                  "remote",
+                  "sync",
+                  "schedule",
+                  "status"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            "title": "Recall remote sync schedule status",
+            "variant_id": "schedule-status"
+          },
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "recall",
+                      "recall.cmd",
+                      "recall.exe"
+                    ],
+                    "fail_secure_unknown_options": false,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [],
+                    "interspersed_options_with_values": [],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [],
+                    "required_flags": [],
+                    "required_flags_in_all_arguments": false,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "remote",
+                      "sync",
+                      "help"
+                    ]
+                  },
+                  "op": "executable.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "recall",
+                      "recall.cmd",
+                      "recall.exe"
+                    ],
+                    "fail_secure_unknown_options": false,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [],
+                    "interspersed_options_with_values": [],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [],
+                    "required_flags": [],
+                    "required_flags_in_all_arguments": false,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "remote",
+                      "sync",
+                      "schedule",
+                      "help"
+                    ]
+                  },
+                  "op": "executable.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Recall remote sync help subcommand",
+            "variant_id": "help-subcommand"
+          },
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "recall",
+                      "recall.cmd",
+                      "recall.exe"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--format",
+                      "--interval"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [],
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "remote",
+                      "sync"
+                    ]
+                  },
+                  "op": "executable.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "recall",
+                      "recall.cmd",
+                      "recall.exe"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--host-name",
+                      "--project",
+                      "--provider"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [],
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "remote",
+                      "connect"
+                    ]
+                  },
+                  "op": "executable.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Recall remote synchronization help",
+            "variant_id": "help"
+          },
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "recall",
+                      "recall.cmd",
+                      "recall.exe"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--format",
+                      "--interval"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [],
+                    "required_flags": [
+                      "-h"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "remote",
+                      "sync"
+                    ]
+                  },
+                  "op": "executable.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "recall",
+                      "recall.cmd",
+                      "recall.exe"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--host-name",
+                      "--project",
+                      "--provider"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [],
+                    "required_flags": [
+                      "-h"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "remote",
+                      "connect"
+                    ]
+                  },
+                  "op": "executable.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Recall remote synchronization short help",
+            "variant_id": "help-short"
+          }
+        ],
+        "safer_alternatives": [
+          "Run `recall remote status` or `recall remote sync schedule status` to inspect remote configuration without contacting storage.",
+          "Use local `recall sync` when you only want to refresh the local index."
+        ],
+        "severity": "high",
+        "title": "Recall remote synchronization"
+      }
+    ],
+    "safer_alternatives": [
+      "Use `recall search`, `recall session list`, `recall session show`, `recall share list`, and `recall remote status` for read-only inspection.",
+      "Use `recall session share --dry-run` (without `--output`, `--open`, or `--copy-url`) and `recall share unpublish <id> --dry-run` before modifying public share pages.",
+      "Pass `--reject-secrets` and narrow scope with `--id` for `recall session export` or `--limit` for `recall export` when exporting local sessions."
+    ],
+    "source": "built-in",
+    "version": "1.0.0"
+  },
+  "schema": "guard.command-extension-source.v1"
+}

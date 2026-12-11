@@ -22,11 +22,9 @@ from typing import Any, Final
 
 from ..native_hook_decision import NativeHookDecisionError, native_review_response
 from ..native_hook_render import (
-    native_render_accepted_allow,
     native_render_fail_closed_response,
     native_render_fail_closed_verdict,
     native_render_pre_tool,
-    native_render_recording_only_pre_tool,
 )
 
 ENVELOPES_CONTRACT_PATH: Final = (
@@ -60,6 +58,7 @@ _DEFAULTS: Final = _CONTRACT["defaults"]
 _EVENT_KINDS: Final = _CONTRACT["events"]
 _EVENT_PREFIX_KINDS: Final = _CONTRACT["event_prefixes"]
 _ENVELOPES: Final = _CONTRACT["envelopes"]
+CLI_BRIDGE_OUTAGE: Final[dict[str, str]] = _CONTRACT["cli_bridge_outage"]
 
 RENDER_UNAVAILABLE_REASON_CODE: Final = str(_DEFAULTS["reason_code"])
 RENDER_UNAVAILABLE_REASON: Final = str(_DEFAULTS["reason"])
@@ -207,22 +206,6 @@ def render_pre_tool(
     return rendered or _verdict_deny(harness, verdict, guard_home=guard_home, deadline=deadline)
 
 
-def render_accepted_allow(
-    harness: str, allowed: Mapping[str, object], *, guard_home: Path | None = None, deadline: float | None = None
-) -> dict[str, object]:
-    """Render an allow that rests on a saved or local approval.
-
-    Only a reply the resident actually rendered is marked as an accepted reuse.
-    When the resident cannot render, the fixed deny carries no reuse status, so
-    the activity record never says an approval was accepted for a blocked action.
-    """
-
-    rendered = native_render_accepted_allow(harness, allowed, guard_home=guard_home, **_deadline_kwargs(deadline))
-    if rendered is None:
-        return fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline)
-    return rendered
-
-
 def render_pre_tool_review(
     harness: str,
     verdict: Mapping[str, object],
@@ -262,46 +245,7 @@ def render_pre_tool_review(
     )
 
 
-def render_silent_review_block(
-    harness: str, inputs: Mapping[str, Any], *, guard_home: Path, deadline: float | None = None
-) -> dict[str, object]:
-    """Resident-composed silent review block, or the fixed deny ``render_pre_tool`` gives it.
-
-    The fixed deny keeps the never-prompted mode and the resume handle a bound retry watches.
-    """
-
-    with suppress(NativeHookDecisionError):
-        return native_review_response("silent_review_block", inputs, guard_home=guard_home, deadline=deadline)
-    response = fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline)
-    response.update(prompted=False, blocked_request_mode="safe-alternative")
-    request_id = inputs.get("request_id")
-    if inputs.get("retry_reuses_approval") and isinstance(request_id, str) and request_id:
-        response["approval_resume"] = {"request_id": request_id, "poll_path": f"/v1/requests/{request_id}"}
-    return response
-
-
-def render_recording_only_pre_tool(
-    harness: str,
-    *,
-    reason_code: str,
-    reason: str,
-    guard_home: Path | None = None,
-    deadline: float | None = None,
-    fallback: dict[str, object] | None = None,
-) -> dict[str, object]:
-    """Resident-rendered Watch continue, or a fixed deny when it cannot render."""
-
-    rendered = native_render_recording_only_pre_tool(
-        harness,
-        reason_code=reason_code,
-        reason=reason,
-        guard_home=guard_home,
-        **_deadline_kwargs(deadline),
-    )
-    return rendered or fallback or fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline)
-
-
-def _event_kind(event_name: str) -> str:
+def fail_closed_event_kind(event_name: str) -> str:
     compact = event_name.strip().lower().replace("_", "").replace("-", "")
     kind = _EVENT_KINDS.get(compact)
     if kind is not None:
@@ -336,13 +280,13 @@ def fail_closed_response(
         decoded = native_hook_failure_document(
             canonical_harness(harness),
             event_name,
-            (prompt_reason or PROMPT_UNAVAILABLE_REASON if _event_kind(event_name) == "prompt" else reason),
+            (prompt_reason or PROMPT_UNAVAILABLE_REASON if fail_closed_event_kind(event_name) == "prompt" else reason),
             reason_code=reason_code,
             deadline=deadline,
         )
         if decoded is not None:
             return decoded
-    kind = _event_kind(event_name)
+    kind = fail_closed_event_kind(event_name)
     if kind == "prompt":
         reason = prompt_reason or PROMPT_UNAVAILABLE_REASON
     return _envelope(kind, harness, reason=reason, reason_code=reason_code, event_name=event_name)

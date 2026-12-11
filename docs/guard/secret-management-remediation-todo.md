@@ -27,7 +27,7 @@ The following implementation evidence is recorded without checking the end-to-en
   until it can construct the normal approval request and provide the approval invariant's saved-decision path.
 - The origin-bound browser secret-input contract landed in PR #9061. It validates metadata only. No browser/CDP
   driver consumes it yet.
-- The Pi continuation dependency is pinned to `cross-spawn` 7.1.0 because the repository security gate reported
+- The Pi continuation dependency is pinned to `cross-spawn` 7.1.1 (first 7.1.0, then 7.1.1 for a later Windows advisory) because the repository security gate reported
   the older transitive version as critical. This does not count as provider or browser qualification.
 - Three Guard development-test preflights were reattempted at source head
   `1d89faf9cb384209b155f38436ffa07a20bdc7ee`. Oh My Pi, Codex, and Claude Code each stopped before inference with
@@ -99,14 +99,12 @@ The following implementation evidence is recorded without checking the end-to-en
   responses, no redirects, no query credentials, typed capabilities, health, lease, revoke, and disconnect.
 - [ ] **RM-T031** Define a typed adapter interface for metadata, resolve, version, lease, revoke, health, and
   purge. Prohibit shell, arbitrary binaries, arbitrary URLs, and provider-supplied policy code.
-- [ ] **RM-T032** Add `hol-guard extensions generate --secret-provider` and `validate --secret-provider`.
-  Generate the manifest, trust binding, synthetic server fixture, privacy statement, docs skeleton, and
-  conformance test from one provider template. PR #9106 merged the default-off manifest generator and native
-  conformance validator. Trust binding, server fixture, docs skeleton, and conformance-test generation remain
-  open, as do the provider runtime items below.
-- [ ] **RM-T032a** Extend the generator output to include the provider trust binding, synthetic HTTPS server
-  fixture, contributor docs skeleton, and a runnable conformance-test template. Keep every generated value
-  synthetic and keep the provider disabled until local enablement.
+- [x] **RM-T032** Add `hol-guard extensions generate --secret-provider` and `validate --secret-provider`.
+  The generator now supports a complete contribution root with the manifest, trust binding, synthetic fixture,
+  privacy and docs skeleton, and conformance-test template. The validator delegates to native conformance.
+- [x] **RM-T032a** Extend the generator output to include the provider trust binding, synthetic HTTPS server
+  fixture, contributor docs skeleton, and a runnable conformance-test template. Every generated value remains
+  synthetic and the provider remains disabled until local enablement.
 - [ ] **RM-T033** Wire the existing synthetic Vault-style adapter through the real broker with a local HTTPS
   fixture. Disabled means zero network calls. Enabled means a resident-only value and metadata-only receipt.
 - [ ] **RM-T034** Implement a first real Vault KV v2 connection using short-lived OIDC or JWT workload

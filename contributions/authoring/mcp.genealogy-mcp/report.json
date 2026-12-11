@@ -1,0 +1,365 @@
+{
+  "activeProtectionChanged": false,
+  "binaryIdentityVerified": false,
+  "coverageMeaning": "Enumerated metadata only; not a security certification or proof of runtime completeness.",
+  "discoveredOperations": 32,
+  "discoveryDigest": "3b46a27085fca9a9ea5732175f8a2a6f65efbdc1d7a6ed7eea0917a18754d34a",
+  "limitations": [
+    "mcp-inventory-is-snapshot",
+    "mcp-schemas-fingerprinted-not-executed",
+    "mcp-tool-annotations-untrusted",
+    "metadata-is-not-semantics"
+  ],
+  "operations": [
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-47b0fdbb3e93e184",
+      "path": [],
+      "reviewed": true,
+      "state": "review",
+      "toolName": "audit_tree",
+      "untrustedHints": [
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-19f419cc3574a387",
+      "path": [],
+      "reviewed": true,
+      "state": "inherit",
+      "toolName": "birth_year_from_age",
+      "untrustedHints": [
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-735efb090622885f",
+      "path": [],
+      "reviewed": true,
+      "state": "inherit",
+      "toolName": "check_match",
+      "untrustedHints": [
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-17740229c4a59a2b",
+      "path": [],
+      "reviewed": true,
+      "state": "inherit",
+      "toolName": "convert_calendar",
+      "untrustedHints": [
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-dcd098879e15391f",
+      "path": [],
+      "reviewed": true,
+      "state": "inherit",
+      "toolName": "cyrillic_numerals",
+      "untrustedHints": [
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-fd12f739818af9ec",
+      "path": [],
+      "reviewed": true,
+      "state": "inherit",
+      "toolName": "dna_match",
+      "untrustedHints": [
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-6d60e91eaeece6a5",
+      "path": [],
+      "reviewed": true,
+      "state": "review",
+      "toolName": "draft_archive_request",
+      "untrustedHints": [
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-8fd7f68a959153a3",
+      "path": [],
+      "reviewed": true,
+      "state": "inherit",
+      "toolName": "estimate_birth_year",
+      "untrustedHints": [
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-c3821e738dfe6830",
+      "path": [],
+      "reviewed": true,
+      "state": "inherit",
+      "toolName": "feast_date",
+      "untrustedHints": [
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-52f63055c521e7bc",
+      "path": [],
+      "reviewed": true,
+      "state": "review",
+      "toolName": "film_reading_plan",
+      "untrustedHints": [
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-7903603312c10595",
+      "path": [],
+      "reviewed": true,
+      "state": "inherit",
+      "toolName": "find_sources",
+      "untrustedHints": [
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-fde40d248eed8b12",
+      "path": [],
+      "reviewed": true,
+      "state": "inherit",
+      "toolName": "glossary",
+      "untrustedHints": [
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-8580120d79d2d683",
+      "path": [],
+      "reviewed": true,
+      "state": "inherit",
+      "toolName": "kinship",
+      "untrustedHints": [
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-8a25a0e5c3280add",
+      "path": [],
+      "reviewed": true,
+      "state": "inherit",
+      "toolName": "name_variants",
+      "untrustedHints": [
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-c8a12628579d1067",
+      "path": [],
+      "reviewed": true,
+      "state": "inherit",
+      "toolName": "normalize_date",
+      "untrustedHints": [
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-2c3dc2e69a1f2768",
+      "path": [],
+      "reviewed": true,
+      "state": "inherit",
+      "toolName": "parent_hypothesis",
+      "untrustedHints": [
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-d024182b5122d814",
+      "path": [],
+      "reviewed": true,
+      "state": "review",
+      "toolName": "place_history",
+      "untrustedHints": [
+        "network-hint",
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-0fc0e4d12a09a455",
+      "path": [],
+      "reviewed": true,
+      "state": "review",
+      "toolName": "plan_research",
+      "untrustedHints": [
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-66e5bb326ff2a1ad",
+      "path": [],
+      "reviewed": true,
+      "state": "review",
+      "toolName": "project_coverage",
+      "untrustedHints": []
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-adcc50b83d9ca833",
+      "path": [],
+      "reviewed": true,
+      "state": "review",
+      "toolName": "project_evidence",
+      "untrustedHints": [
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-17416ff555fbb044",
+      "path": [],
+      "reviewed": true,
+      "state": "review",
+      "toolName": "project_log",
+      "untrustedHints": []
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-0510d8493ce05a53",
+      "path": [],
+      "reviewed": true,
+      "state": "review",
+      "toolName": "project_policy",
+      "untrustedHints": []
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-0e70609f129a9f51",
+      "path": [],
+      "reviewed": true,
+      "state": "review",
+      "toolName": "project_relatives",
+      "untrustedHints": [
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-7e82a257711cc75e",
+      "path": [],
+      "reviewed": true,
+      "state": "review",
+      "toolName": "project_save",
+      "untrustedHints": []
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-ed4b881099596d63",
+      "path": [],
+      "reviewed": true,
+      "state": "review",
+      "toolName": "project_transfer",
+      "untrustedHints": []
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-8a0c571a9de486c1",
+      "path": [],
+      "reviewed": true,
+      "state": "review",
+      "toolName": "project_view",
+      "untrustedHints": [
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-63c5d410a47d16ef",
+      "path": [],
+      "reviewed": true,
+      "state": "inherit",
+      "toolName": "record_guide",
+      "untrustedHints": [
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-c4e7bde192d38db7",
+      "path": [],
+      "reviewed": true,
+      "state": "review",
+      "toolName": "search_book_pages",
+      "untrustedHints": [
+        "network-hint",
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-1f50137d9e7b49e9",
+      "path": [],
+      "reviewed": true,
+      "state": "inherit",
+      "toolName": "search_links",
+      "untrustedHints": [
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-3ef12f117f417a01",
+      "path": [],
+      "reviewed": true,
+      "state": "review",
+      "toolName": "search_online",
+      "untrustedHints": [
+        "network-hint",
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-28ba33eb19af6bea",
+      "path": [],
+      "reviewed": true,
+      "state": "inherit",
+      "toolName": "source_details",
+      "untrustedHints": [
+        "read-only-hint"
+      ]
+    },
+    {
+      "exactSafeInvocations": [],
+      "id": "tool-c3bfab65686811e1",
+      "path": [],
+      "reviewed": true,
+      "state": "inherit",
+      "toolName": "where_are_records",
+      "untrustedHints": [
+        "read-only-hint"
+      ]
+    }
+  ],
+  "reviewedOperations": 32,
+  "revisionDigest": "d421e22761d479f3953170963181f76b9a2fcb7b2a527bbafa94c1c4be9eaa3f",
+  "schemaVersion": "guard.extension-coverage-report.v1",
+  "unknownOperationBehavior": "inherit",
+  "upstreamVersion": "0.8.1"
+}

@@ -78,6 +78,36 @@ def _context(tmp_path: Path) -> HarnessContext:
     return HarnessContext(home_dir=home, workspace_dir=None, guard_home=tmp_path / "guard-home")
 
 
+@pytest.mark.parametrize("scoped", [False, True])
+def test_remove_hook_wire_keeps_both_runtime_contracts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scoped: bool
+) -> None:
+    context = _context(tmp_path)
+    config = str(context.home_dir / ".claude" / "settings.json")
+    backup = str(context.guard_home / "backups" / "settings.json")
+    entry = {"harness": "claude-code", "original_path": config, "backup_path": backup, "sha256": "a" * 64}
+    expected = {"swept_hook_count": 2, "sweep_errors": []}
+    operations: list[str] = []
+
+    def runtime(_feature: str, _command: str, request: Mapping[str, object], **_kwargs: object) -> dict[str, object]:
+        op = str(request["op"])
+        operations.append(op)
+        if op == "files":
+            return {"files": [config]}
+        if op in {"backup", "prepare-backup"}:
+            return {"outcome": "ok", "entries": [entry]}
+        if op == "sweep-summary":
+            return expected
+        assert op == "sweep"
+        return {"files": [{"path": config, "removed": 2, "wrote": True, "error": None, "event_names": []}]}
+
+    monkeypatch.setattr(hook_removal_sweep, "runtime_offers", lambda _feature: scoped)
+    monkeypatch.setattr(hook_removal_sweep, "runtime_answer", runtime)
+    assert hook_removal_sweep.backup_harness_files(Path(backup).parent, "claude-code", context, skip=()) == [entry]
+    assert hook_removal_sweep.sweep_harness("claude-code", context, dry_run=False) == expected
+    assert operations == (["prepare-backup", "sweep-summary"] if scoped else ["files", "backup", "sweep"])
+
+
 @pytest.mark.parametrize("report_available", [True, False])
 def test_remove_all_sweeps_unrecorded_hooks_with_backup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, report_available: bool

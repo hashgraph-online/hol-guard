@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use regex::Regex;
-use source_lines::code_lines;
+use source_lines::{code_line_views, code_lines};
 
 mod argv;
 mod constant_import;
@@ -29,6 +29,7 @@ mod workspace_imports;
 pub(in crate::pretool) use workspace_imports::clean_within;
 mod python_search_paths;
 pub(in crate::pretool) mod read_only;
+pub(in crate::pretool) mod screen_cache;
 mod script_arguments;
 mod source_lines;
 mod system_files;
@@ -70,7 +71,7 @@ const NODE_VALUE_OPTIONS: &[&str] = &[
 ];
 const PYTHON_VALUE_OPTIONS: &[&str] = &["-W", "-X", "--check-hash-based-pycs"];
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(in crate::pretool) enum Language {
     Python,
     Node,
@@ -82,7 +83,7 @@ static PYTHON_NETWORK: LazyLock<Regex> = LazyLock::new(|| {
     // `from client import x`, or `client` anywhere in an `import a, b` list,
     // at the start of a line or after the colon of `if x: import client`.
     Regex::new(&format!(
-        r"(?m)(?:^|:)[ \t]*(?:from[ \t]+(?:{clients})\b|import[ \t]+(?:[\w.]+(?:[ \t]+as[ \t]+\w+)?[ \t]*,[ \t]*)*(?:{clients})\b)"
+        r"(?m)(?:^|:)[ \t]*(?:from[ \t]+(?:{clients})(?:\W|\z)|import[ \t]+(?:[\w.]+(?:[ \t]+as[ \t]+\w+)?[ \t]*,[ \t]*)*(?:{clients})(?:\W|\z))"
     ))
     .unwrap()
 });
@@ -92,8 +93,17 @@ static PYTHON_ASYNC_NETWORK: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 fn python_network(code: &str) -> bool {
-    let code = pure_urllib::set_aside(code);
-    let code = code.as_ref();
+    python_network_after(&pure_urllib::set_aside(code))
+}
+
+/// Whether `code` names a network client, counting the parse-only parts of
+/// `urllib` as no client even when the script also looks modules up
+/// dynamically ([`pure_urllib::set_aside_named`]).
+fn python_names_network(code: &str) -> bool {
+    python_network_after(&pure_urllib::set_aside_named(code))
+}
+
+fn python_network_after(code: &str) -> bool {
     PYTHON_NETWORK.is_match(code)
         || PYTHON_NETWORK.is_match(&constant_import::as_statements(code))
         || PYTHON_ASYNC_NETWORK.is_match(code)
@@ -112,7 +122,7 @@ static NODE_NETWORK: LazyLock<Regex> = LazyLock::new(|| {
 /// listed, so a script that authenticates with one is not blocked.
 static CREDENTIAL_STORE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"(?i)\bid_(?:rsa|dsa|ecdsa|ed25519)(?:[^.\w]|$)|\.aws/credentials|\.aws["']\s*[,/]\s*["']credentials|\.gnupg\b|private-keys-v1\.d|(?:default|profile [0-9]+)/(?:cookies|login data|web data)\b|cookies\.sqlite|logins\.json|key4\.db|keychains/|\.keychain(?:-db)?\b|wallet\.dat|\.ethereum/keystore|solana/id\.json|/etc/shadow\b"#,
+        r#"(?i)(?:^|\W)id_(?:rsa|dsa|ecdsa|ed25519)(?:[^.\w]|$)|\.aws/credentials|\.aws["']\s*[,/]\s*["']credentials|\.gnupg(?:\W|\z)|private-keys-v1\.d|(?:default|profile [0-9]+)/(?:cookies|login data|web data)(?:\W|\z)|cookies\.sqlite|logins\.json|key4\.db|keychains/|\.keychain(?:-db)?(?:\W|\z)|wallet\.dat|\.ethereum/keystore|solana/id\.json|/etc/shadow(?:\W|\z)"#,
     )
     .unwrap()
 });
@@ -134,8 +144,14 @@ static PYTHON_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
 
 #[derive(Default)]
 pub(super) struct Findings {
-    /// Imports or calls a network client.
+    /// Imports or calls a network client, or may reach one through a
+    /// dynamic lookup.
     pub(super) network: bool,
+    /// Names a network client: `network` without the clients a program
+    /// could only reach through a dynamic lookup. A sandbox that withholds
+    /// the network leaves such a program none, so where the program runs is
+    /// decided on this; whether it may send what it reads is not.
+    pub(super) names_network: bool,
     /// Names a credential store by path.
     pub(super) credential_store: bool,
     /// For inline Node source or a Node script in the working directory whose
@@ -149,6 +165,11 @@ pub(super) struct Findings {
     /// Host reach by any means but code loaded under a computed name, or
     /// through a local module the graph left unread.
     pub(super) host_reach_beyond_dynamic_code: bool,
+    /// Host reach by any means but code loaded under a computed name, what
+    /// the text of an imported local module says (code run from a string, a
+    /// string naming a path), or a module the graph left unread; the
+    /// program's own text is held to `host_reach_beyond_dynamic_code`.
+    pub(super) host_reach_beyond_library_text: bool,
     /// The program's source and the local modules read with it.
     pub(super) sources: Vec<String>,
     /// The language the program is written in.
@@ -401,6 +422,20 @@ pub(crate) fn prefixed_launch(model: &CanonicalCommandV1, context: PathContext<'
         && !model.path_overridden
         && crate::native_command_controls::launcher_body(&model.normalized_text).is_some()
         && structure(model, context).is_some()
+}
+
+/// Whether `option` takes the next word as its value for the interpreter
+/// `name` (a basename without `.exe`), so a `--` there is that value and not
+/// the end of the interpreter's flags.
+pub(crate) fn interpreter_option_takes_value(name: &str, option: &str) -> bool {
+    launch::option_takes_value(name, option)
+}
+
+/// Whether `deno eval` reads the next word as the value of `option`, so the
+/// word after it is not the program. Shared with the unmodeled floor, which
+/// must find the same operand this reader takes as the program.
+pub(crate) fn deno_eval_takes_value(option: &str) -> bool {
+    launch::DENO_EVAL_VALUE_OPTIONS.contains(&option)
 }
 
 /// The sources of the program, when the command is one interpreter launch,
@@ -850,24 +885,32 @@ fn assess_programs(
             continue;
         };
         let mut found = Findings::default();
-        let workspace = super::workspace_contained::admitted_workspace(context);
+        let workspace = super::workspace_contained::sandbox_directory(context);
         let graph = host_reach::Graph::of(&sources).within(workspace.as_deref());
-        for source in &sources {
-            let code = code_lines(language, source);
-            found.network |= match language {
-                Language::Python => python_network(&code),
-                Language::Node => NODE_NETWORK.is_match(&code),
+        let scope = (language, fed_python, graph.facts());
+        for (position, source) in sources.iter().enumerate() {
+            let screened = screen_cache::screened(&scope, source, || {
+                screen(language, fed_python, source, &graph)
+            });
+            found.network |= screened.network;
+            found.names_network |= screened.names_network;
+            found.credential_store |= screened.credential_store;
+            found.host_reach |= screened.host_reach;
+            found.host_reach_beyond_dynamic_code |= screened.host_reach_beyond_dynamic_code;
+            // The program's own text comes first; every other source is a
+            // local module it imports.
+            found.host_reach_beyond_library_text |= if position == 0 {
+                screened.host_reach_beyond_dynamic_code
+            } else {
+                screened.host_reach_beyond_library_text
             };
-            found.credential_store |= CREDENTIAL_STORE.is_match(&code);
-            found.host_reach |= fed_python && host_reach::python_reaches_host(source, &graph);
-            found.host_reach_beyond_dynamic_code |=
-                fed_python && host_reach::python_reaches_host_beyond_dynamic_code(source, &graph);
         }
         // A local module the graph left unread could reach the host too, and
         // so could one in an archive on the program's `PYTHONPATH`, inline
         // or fed.
         found.host_reach |= (fed_python && !complete) || paths.unread;
         found.host_reach_beyond_dynamic_code |= (fed_python && !complete) || paths.unread;
+        found.host_reach_beyond_library_text |= (fed_python && !complete) || paths.unread;
         let complete = complete && !paths.unread;
         if (inline || workspace_script) && complete && language == Language::Node {
             found.loopback = loopback::program_ports(&sources, context.home_dir);
@@ -878,6 +921,33 @@ fn assess_programs(
         findings.push(found);
     }
     findings
+}
+
+/// What the screens find in one `source` of a program in `language`; host
+/// reach is screened only for Python fed on standard input.
+fn screen(
+    language: Language,
+    fed_python: bool,
+    source: &str,
+    graph: &host_reach::Graph,
+) -> screen_cache::Screened {
+    let code = code_lines(language, source);
+    screen_cache::Screened {
+        network: match language {
+            Language::Python => python_network(&code),
+            Language::Node => NODE_NETWORK.is_match(&code),
+        },
+        names_network: match language {
+            Language::Python => python_names_network(&code),
+            Language::Node => NODE_NETWORK.is_match(&code),
+        },
+        credential_store: CREDENTIAL_STORE.is_match(&code),
+        host_reach: fed_python && host_reach::python_reaches_host(source, graph),
+        host_reach_beyond_dynamic_code: fed_python
+            && host_reach::python_reaches_host_beyond_dynamic_code(source, graph),
+        host_reach_beyond_library_text: fed_python
+            && host_reach::python_reaches_host_beyond_library_text(source, graph),
+    }
 }
 
 /// Whether one launched program both reads a credential store and uses the
@@ -913,7 +983,7 @@ pub(super) fn inline_uses_network(
     let inline = |model: &CanonicalCommandV1| {
         assess_programs(model, context, false)
             .iter()
-            .any(|found| found.network)
+            .any(|found| found.names_network)
     };
     inline(model) || sent_model(model, command_text).is_some_and(|sent| inline(&sent))
 }
@@ -939,7 +1009,10 @@ fn sent_model(
 }
 
 /// Keeps the review of a command whose program uses the network: the sandbox
-/// withholds it, so the program would only fail there. Node source, inline or
+/// withholds it, so the program would only fail there. Only a client the
+/// program names counts: one it could reach just through a dynamic lookup
+/// (`__import__` of a computed name next to `urllib.parse`) is withheld in
+/// the sandbox all the same. Node source, inline or
 /// a script in the working directory, that only serves and fetches on literal
 /// loopback ports is the exception: the sandbox grants it exactly those ports.
 pub(super) fn keeps_network_review(
@@ -951,7 +1024,7 @@ pub(super) fn keeps_network_review(
     let withheld = |model: &CanonicalCommandV1| {
         assess(model, context)
             .iter()
-            .any(|found| found.network && found.loopback.is_none())
+            .any(|found| found.names_network && found.loopback.is_none())
     };
     if !withheld(model) && !sent_model(model, command_text).is_some_and(|sent| withheld(&sent)) {
         return false;
@@ -1357,3 +1430,6 @@ mod jobs_tests;
 #[cfg(test)]
 #[path = "script_content/python_imports_tests.rs"]
 mod python_imports_tests;
+#[cfg(test)]
+#[path = "script_content/word_end_tests.rs"]
+mod word_end_tests;

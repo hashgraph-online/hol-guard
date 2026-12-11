@@ -3,8 +3,20 @@
 //! approval features. Kept here so the approval-active protocol file stays
 //! small as operations are added.
 
+pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 6] = [
+    crate::hook_evidence_writer_op::HOOK_EVIDENCE_WRITER_FEATURE,
+    crate::hook_evidence_writer_op::HOOK_EVIDENCE_POST_TOOL_FEATURE,
+    crate::hook_evidence_writer_op::HOOK_POST_TOOL_EDGE_EVIDENCE_FEATURE,
+    crate::hook_evidence_writer_op::HOOK_EVIDENCE_PRE_TOOL_FEATURE,
+    crate::hook_evidence_writer_op::HOOK_EVIDENCE_FINAL_PRE_TOOL_FEATURE,
+    crate::hook_evidence_writer_op::HOOK_EDGE_EVIDENCE_FEATURE,
+];
+
 pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::context_assistance_op::FEATURE,
+    crate::hook_review_pause_op::FEATURE,
+    crate::hook_review_pause_op::REUSE_FALLBACK_FEATURE,
+    crate::hook_review_pause_effect_op::FEATURE,
     crate::swarm_op::FEATURE,
     crate::context_assistance_op::WORKSPACE_FEATURE,
     crate::context_assistance_op::ACTION_FEATURE,
@@ -105,11 +117,13 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     guard_contracts::RUNTIME_DETECTOR_RUN_FEATURE,
     guard_contracts::RUNNER_AUTHORITY_FEATURE,
     guard_contracts::LOCAL_CLI_GRANT_FEATURE,
+    guard_contracts::LOCAL_CLI_REALLOW_FEATURE,
     guard_contracts::LOCAL_CLI_HOOK_FEATURE,
     guard_contracts::HOOK_LOCAL_CLI_RULE_FEATURE,
     guard_contracts::EDGE_LOCAL_CLI_RULE_FEATURE,
     guard_contracts::EDGE_LOCAL_CLI_RULE_STAMP_FEATURE,
     guard_contracts::EDGE_REVIEW_EVIDENCE_FEATURE,
+    guard_contracts::EDGE_REVIEW_PAYLOAD_FACTS_FEATURE,
     guard_contracts::CONNECTOR_SETUP_CONTEXT_FEATURE,
     guard_contracts::ARTIFACT_RISK_FEATURE,
     guard_contracts::SUPPLY_CHAIN_BUNDLE_VERIFY_FEATURE,
@@ -313,6 +327,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::hook_removal_sweep::DISCOVERY_FEATURE,
     crate::hook_removal_sweep::PLAN_FEATURE,
     crate::hook_removal_sweep::REPORT_FEATURE,
+    crate::hook_removal_sweep::SCOPED_ACTIONS_FEATURE,
     "native-harness-version-compatibility-v1",
     "native-hook-removal-backup-v1",
     "native-harness-version-discovery-v1",
@@ -342,6 +357,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-grok-executable-v1",
     "native-process-identity-v1",
     "daemon-manage-v1",
+    "daemon-manage-launcher-env-facts-v1",
     "daemon-recovery-v1",
     "daemon-recovery-store-v1",
     "daemon-client-v1",

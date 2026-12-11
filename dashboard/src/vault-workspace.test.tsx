@@ -17,15 +17,23 @@ assert.match(html, /Import \.env file/);
 assert.match(html, /Add single secret/);
 assert.doesNotMatch(html, /Add via terminal/);
 assert.match(html, /Keep API keys where your agents can&#x27;t read them\./);
-assert.match(html, /How Vault keeps keys out of agent reach/);
-assert.match(html, /boundary figure, three claims, and the honest limit/);
+assert.match(html, /How Vault works at the hook level/);
+assert.match(html, /PreToolUse/);
+assert.match(html, /Brokered egress/);
+assert.match(html, /hol-guard secrets run/);
 assert.doesNotMatch(html, /Why set it up|Without Vault|With Vault/);
-assert.match(html, /Coming next:/);
+assert.doesNotMatch(html, /Claim 1|Claim 2|Claim 3/);
 assert.match(html, /127\.0\.0\.1 loopback only/);
 assert.match(html, /AES-256-GCM/);
-assert.doesNotMatch(html, /Provider connections|External vault providers|Contribution guide/);
+assert.doesNotMatch(
+  html,
+  /Provider connections|External vault providers|Contribution guide/,
+);
 assert.match(html, /Fig\. 1/);
-assert.doesNotMatch(html, /calm boundary|bounded sink|Review before delivery/i);
+assert.doesNotMatch(
+  html,
+  /calm boundary|bounded sink|Review before delivery/i,
+);
 assert.doesNotMatch(html, /secret-value|fixture-value-7/i);
 
 const figureHtml = renderToStaticMarkup(
@@ -34,8 +42,8 @@ const figureHtml = renderToStaticMarkup(
     backendAvailable: true,
   }),
 );
-assert.match(figureHtml, /macOS Keychain is ready on this machine\./);
-assert.match(figureHtml, /Coding agents, transcripts, and receipts/);
-assert.match(figureHtml, /Browser storage, telemetry, and hol\.org/);
+assert.match(figureHtml, /Ready on this device\./);
+assert.match(figureHtml, /coding agents &amp; transcripts/);
+assert.match(figureHtml, /browser storage/);
 
 console.log("Vault workspace contract passed");

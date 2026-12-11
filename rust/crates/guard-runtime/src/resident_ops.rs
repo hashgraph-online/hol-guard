@@ -142,6 +142,10 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::HookDirect(request) => {
                 crate::hook_direct::evaluate(request, require_policy_store()?)
             }
+            #[cfg(unix)]
+            ResidentOperationV1::HookDirectReadiness(request) => {
+                crate::hook_direct_readiness::evaluate(&request, require_policy_store()?)
+            }
             ResidentOperationV1::HookDirectEvidenceDrain(request) => {
                 let policy_store = require_policy_store()?;
                 let source = policy_store.direct_lane_writer_source();
@@ -162,8 +166,14 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::HookReviewBinding(request) => {
                 crate::hook_review_binding_op::evaluate(&request)
             }
+            ResidentOperationV1::HookReviewPauseEffect(request) => {
+                crate::hook_review_pause_effect_op::evaluate(&request, policy_store)
+            }
             ResidentOperationV1::HookPolicyAdmission(request) => {
                 crate::hook_policy_admission_op::evaluate(&request)
+            }
+            ResidentOperationV1::HookReviewPause(request) => {
+                crate::hook_review_pause_op::evaluate(&request)
             }
             ResidentOperationV1::HookConnectorFacts(request) => {
                 crate::hook_connector_facts_op::evaluate(&request)
@@ -172,6 +182,13 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
                 crate::hook_policy_fence_window_op::evaluate(&request)
             }
             ResidentOperationV1::AgentNetworkHook(effect) => {
+                if !crate::guard_config_load::network_alpha_eligible() {
+                    return Err("native_request_schema_unsupported".to_owned());
+                }
+                let home = require_policy_store()?.guard_home();
+                if !crate::guard_config_load::agent_networks_enabled(home) {
+                    return Err("native_agent_network_disabled".to_owned());
+                }
                 let review = guard_hook_core::review_agent_network_effect(&effect);
                 let effect_digest = crate::agent_network_local::effect_digest(&effect);
                 crate::resident_protocol::encode_response(&serde_json::json!({
@@ -556,6 +573,9 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             }
             ResidentOperationV1::LocalCliGrantDecide(request) => {
                 crate::local_cli_grant_op::evaluate_local_cli_grant_request(&request)
+            }
+            ResidentOperationV1::LocalCliReallow(request) => {
+                crate::local_cli_reallow_op::evaluate_local_cli_reallow_request(&request)
             }
             ResidentOperationV1::LocalCliHelpParse(request) => {
                 crate::local_cli_help::evaluate_local_cli_help_parse_request(&request)

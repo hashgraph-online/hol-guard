@@ -2,7 +2,7 @@
 
 Every item is release-gated. A checked item needs code and focused evidence. Stable artifacts must remain inert.
 
-The Guard, Broker, Portal, and Desktop portions below are implemented in dedicated worktrees. The Desktop worktree adds an exact `hol-guard-desktop://networks/join` deep link and authenticated `/networks/join` handoff. The alpha Guard work now exercises OpenMLS behind an opt-in feature and the existing CIGAR package has its own isolated worktree for the remaining host-worker adapter.
+Guard's native pairing and membership relay are merged. Desktop includes the exact `hol-guard-desktop://networks/join` deep link and authenticated `/networks/join` handoff. The opt-in Guard runtime uses OpenMLS. The alpha release remains gated on paid enrollment, the approved end-to-end hook and CIGAR flow, and the deployed trust and analytics checks below.
 
 ## Release and Settings gate
 
@@ -19,6 +19,8 @@ The Guard, Broker, Portal, and Desktop portions below are implemented in dedicat
 - [x] Implement strict envelope, AAD, length/expiry/idempotency/epoch rules and an AEAD primitive.
 - [x] Implement encrypted local key/state storage, zeroization boundaries, and deletion-at-rest tests.
 - [x] Complete the MLS group state machine matrix. Alpha now has real OpenMLS create/add/Welcome/message/update/remove, malformed-wire, replay, delayed old-epoch, stale-epoch, and concurrent-fork rejection tests behind `--features agent_network_mls`. Guard local encrypted state preserves replay indexes across legacy-state restart. The optional OpenMLS provider now serializes its complete storage snapshot into the existing encrypted secret store, restores the original signing key and group state across process restart, and persists a fork-paused decision that cannot be cleared by reload. Eight focused MLS tests pass.
+- [x] Connect the OpenMLS state machine to the native Network lifecycle. PR #9386 packages the optional feature only into canonical alpha artifacts, persists an owner group in encrypted local state, exposes key-package and authenticated Welcome exchange, returns add-member commits for existing members, provides an owner removal-commit route, and provides local encrypt/decrypt routes that persist the group snapshot. Installed two-endpoint removal qualification remains a release gate.
+- [ ] Verify two installed endpoints exchange a message through the ciphertext relay and prove a removed endpoint cannot decrypt post-removal traffic. Published macOS arm64 `3.62.0a79` endpoints exchanged MLS ciphertext via direct forwarding. An isolated development wheel also passed ciphertext relay and removal checks using an actual relay with disposable storage and a test signer. Repeat against the published alpha with deployed trust before closing this item.
 
 ## Broker
 
@@ -31,6 +33,9 @@ The Guard, Broker, Portal, and Desktop portions below are implemented in dedicat
 
 ## Guard and hooks
 
+- [ ] Connect native Guard registration to the Broker runtime quote, registration, and scoped pairing routes. The native quote, owned-UAID enrollment, and pairing handlers reuse managed egress and the encrypted secret store. Complete new paid registration with explicit fee consent, then verify enrollment and offline behavior on the installed alpha.
+- [ ] Qualify automatic delivery of retained signed membership updates through the Broker with installed endpoints and the deployment trust bundle. The Dashboard supports optional scoped relay pairing and owner-confirmed recipient addresses. Guard associates the address with the validated MLS device in the same encrypted write as the membership change. The daemon drains the encrypted outbox and polls for membership updates only for active paired Networks. The signed invite and manual membership-update paths remain available offline.
+- [ ] Connect approved outbound and verified inbound hook receipts to Broker delivery and local CIGAR admission. Qualify the flow through real agents with an approved send, recipient quarantine, and a durable acknowledgment.
 - [x] Add native status, encrypted local identity state, create, send/receive admission, and typed hook-review methods. Broker owns delivery/decrypted/displayed/acknowledged receipt endpoints.
 - [x] Add typed prepare/submit/receive/context-proposal/delegation/execute hook-effect contracts.
 - [x] Bind Allow once/Always allow inputs to Network, recipient, capability, content class, policy generation, and effect digest in the shared contract.
@@ -60,8 +65,12 @@ The Guard, Broker, Portal, and Desktop portions below are implemented in dedicat
 
 ## Release verification
 
-- [x] Run focused Rust/Python/TypeScript/Broker/Portal/accessibility/interoperability tests. Guard contract, local runtime, hook, MLS, dashboard, and release-gate tests pass with the Xcode SDK. Broker Jest E2EE, authority, Postgres HTTP, A2A SDK, and fault-campaign suites pass. Portal Vitest, the full 77-test CIGAR broker suite, and Desktop focused frontend/Rust checks pass. The generated command catalog was staged from canonical sources in ignored build projections.
+- [x] Run focused Rust/Python/TypeScript/Broker/Portal/accessibility/interoperability tests. Guard contract, local runtime, hook, MLS, dashboard, and release-gate tests pass with the Xcode SDK. Broker Jest E2EE, authority, Postgres HTTP, A2A SDK, and fault-campaign suites pass. Portal Vitest, the full 77-test CIGAR broker suite, and Desktop focused frontend/Rust checks pass. The generated command catalog was staged from canonical sources in ignored build projections. The reviewed Guard head also passes required CI and the cargo-deny supply-chain gate after removing an obsolete advisory exception.
 - [ ] Repeat the interoperability matrix against the deployment artifact after packaging. Source-level A2A/MCP qualification is complete. The host Command Line Tools SDK has malformed `.tbd` metadata, so native Desktop evidence requires the Xcode SDK.
-- [ ] Verify packaged/installed alpha and stable artifacts, including signed capability trust-bundle qualification. The deterministic alpha/stable verifier passes, source-level trust-bundle and crafted-payload suites pass, and stable requests remain inert. A local `uv build` retry with the Xcode SDK reached the native command projection build but exceeded its 600-second build-hook timeout, so installed package evidence is still required.
+- [ ] Verify packaged/installed alpha and stable artifacts, including signed capability trust-bundle qualification. The installed macOS arm64 `3.62.0a79` alpha and `3.61.0` stable wheels passed the native release verifier. Direct HTTP checks confirmed that alpha defaults off and stable returns `404` for Network status, capability, and create with the configuration forced on. Source-level trust-bundle and crafted-payload suites passed. The packaged capability still needs qualification with the deployment trust bundle.
 - [x] Run no-plaintext and public-surface scans over the complete dedicated-worktree diffs. The scan found only the intentionally isolated legacy `agent_network_messages.content_text` schema and test fixtures that assert plaintext rejection.
-- [ ] Complete review threads, rollout docs, merge gates, and deployment evidence through `github-pr-review-loop`. Dedicated signed review branches and PRs are now open for Guard, Registry Broker, CIGAR, Desktop, and Portal analytics. Merge and deployment remain blocked on reviewer decisions, required checks, and installed artifact qualification.
+- [ ] Complete review threads, rollout docs, merge gates, and deployment evidence through `github-pr-review-loop`. The initial relay and Desktop handoff changes passed review and merged. The handoff is available in Desktop 3.0.154. Close this item after the remaining changes merge and the deployed relay, alpha artifacts, and analytics projection pass live verification.
+
+Local removal qualification used two daemons from the same candidate build, an isolated Broker database, and a test release signer. The endpoints exchanged only MLS ciphertext through the relay. The owner received the same removal commit on retry, and the removed endpoint could not decrypt ciphertext from the new epoch. Repeat removal on the published alpha artifact with its deployed trust bundle before closing the release gate.
+
+The native enrollment and membership changes passed 20 focused runtime tests, including encrypted grant storage, local Dashboard authorization, owner routing, and restart-safe MLS receipts. Chromium fixtures at 375 px and 1280 px verified one-use pairing input, manual fallback, address confirmation, and stable denial. Qualify the same flow on the installed alpha with the deployment trust bundle.

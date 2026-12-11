@@ -85,6 +85,7 @@ fn case(label: &str, state: Option<&str>, recording_only: bool) -> (GuardHookEnv
                 .into_iter()
                 .collect(),
             exact_action_control_digest: None,
+            review_payload_facts: false,
         }),
         observe_local_cli: false,
         record_receipt: false,

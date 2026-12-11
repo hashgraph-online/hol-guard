@@ -31,6 +31,7 @@ rather than reporting evidence as queued when nothing was.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import sqlite3
@@ -51,8 +52,10 @@ if TYPE_CHECKING:
 
 HOOK_EVIDENCE_WRITER_FEATURE: Final = "hook-evidence-writer-v1"
 _POST_TOOL_FEATURE: Final = "hook-evidence-post-tool-v1"
+_POST_TOOL_EDGE_FEATURE: Final = "hook-post-tool-edge-evidence-v1"
 _PRE_TOOL_FEATURE: Final = "hook-evidence-pre-tool-v1"
 _FINAL_PRE_TOOL_FEATURE: Final = "hook-evidence-final-pre-tool-v1"
+_EDGE_EVIDENCE_FEATURE: Final = "hook-edge-evidence-v1"
 _REQUEST_SCHEMA: Final = "guard-hook-evidence-writer-request.v1"
 _RESULT_SCHEMA: Final = "guard-hook-evidence-writer-result.v1"
 # The writer queues bounded records; the resident's own submission bound plus
@@ -84,6 +87,10 @@ def _unavailable(reason: str) -> ResidentEvidenceUnavailableError:
     error = ResidentEvidenceUnavailableError(f"Resident evidence client unavailable ({reason}).")
     error.reason = reason
     return error
+
+
+def _activity_response(response: Mapping[str, object]) -> dict[str, object]:
+    return {key: response[key] for key in ("policy_action", "prompted", "approval_reuse_status") if key in response}
 
 
 def unreachable_writer_stats() -> dict[str, Any]:
@@ -125,6 +132,7 @@ class ResidentEvidenceClient:
     """
 
     supports_final_pre_tool_activity = True
+    supports_hook_edge_evidence = True
 
     def __init__(self, *, store: GuardStore) -> None:
         self._store = store
@@ -152,6 +160,12 @@ class ResidentEvidenceClient:
             raise _unavailable(
                 prerequisite_unavailable_code("resident_evidence_client_prerequisite_unavailable", self._guard_home)
             )
+        edge_status = None
+        if required_feature == _POST_TOOL_EDGE_FEATURE:
+            edge_status = native_runtime_status()
+            capabilities = edge_status.capabilities
+            if capabilities is not None and required_feature not in capabilities.features:
+                raise _unavailable("resident_evidence_client_post_tool_edge_feature_missing")
         request: dict[str, object] = {
             "schema": _REQUEST_SCHEMA,
             "request_id": f"hook-evidence-writer-{uuid4().hex}",
@@ -165,6 +179,14 @@ class ResidentEvidenceClient:
         }
         try:
             digest = "sha256:" + _canonical_request_sha256(request)
+            if required_feature == _POST_TOOL_EDGE_FEATURE:
+                envelope = {
+                    "operation": "hook_evidence_writer",
+                    "request": request,
+                    "deadline_budget_ms": max(1, int(timeout_seconds * 1_000)),
+                }
+                if len(json.dumps(envelope).encode("utf-8")) > _MAX_REQUEST_BYTES:
+                    raise _unavailable("resident_evidence_client_post_tool_edge_request_too_large")
         except (TypeError, ValueError):
             raise _unavailable("resident_evidence_client_request_invalid") from None
         response = _resident_request(
@@ -176,12 +198,14 @@ class ResidentEvidenceClient:
             response_schema=_RESULT_SCHEMA,
             max_request_bytes=_MAX_REQUEST_BYTES,
             record_success=False,
+            status=edge_status,
         )
-        runtime = native_runtime_status()
+        runtime = edge_status or native_runtime_status()
         identity = runtime.identity
         activity_kind = {
             _PRE_TOOL_FEATURE: "pre_tool",
             _FINAL_PRE_TOOL_FEATURE: "final_pre_tool",
+            _EDGE_EVIDENCE_FEATURE: "hook_edge_evidence",
             _POST_TOOL_FEATURE: "post_tool",
         }.get(required_feature)
         if (
@@ -297,11 +321,7 @@ class ResidentEvidenceClient:
                 "action": "submit_pre_tool_activity",
                 "harness": harness,
                 "payload": dict(payload),
-                "response": {
-                    key: response[key]
-                    for key in ("policy_action", "prompted", "approval_reuse_status")
-                    if key in response
-                },
+                "response": _activity_response(response),
                 "receipt_id": receipt_id,
                 "settled": settled,
             },
@@ -324,16 +344,31 @@ class ResidentEvidenceClient:
                 "action": "submit_final_pre_tool_activity",
                 "harness": harness,
                 "payload": dict(payload),
-                "response": {
-                    key: response[key]
-                    for key in ("policy_action", "prompted", "approval_reuse_status")
-                    if key in response
-                },
+                "response": _activity_response(response),
                 "receipt": dict(receipt) if isinstance(receipt, Mapping) else None,
                 "receipt_id": receipt_id,
                 "settled": settled,
             },
             required_feature=_FINAL_PRE_TOOL_FEATURE,
+        )
+
+    def submit_hook_edge_evidence(
+        self,
+        *,
+        receipt: Mapping[str, object] | None,
+        receipt_recorded: bool,
+        activity: Mapping[str, object] | None,
+        activity_recorded: bool,
+    ) -> bool:
+        """Queue one edge through the resident's Rust-first evidence router."""
+        from .resident_evidence_edge import submit_hook_edge_evidence
+
+        return submit_hook_edge_evidence(
+            self,
+            receipt=receipt,
+            receipt_recorded=receipt_recorded,
+            activity=activity,
+            activity_recorded=activity_recorded,
         )
 
     def submit_composio_discovery(
@@ -362,6 +397,17 @@ class ResidentEvidenceClient:
             {"action": "submit_post_tool_activity", "harness": harness, "event": event, "payload": dict(payload)},
             required_feature=_POST_TOOL_FEATURE,
         )
+
+    def submit_post_tool_edge_evidence(
+        self,
+        *,
+        harness: str,
+        payload: Mapping[str, object] | None,
+        receipt: Mapping[str, object] | None,
+    ) -> bool:
+        from .resident_evidence_edge import submit_post_tool_edge_evidence
+
+        return submit_post_tool_edge_evidence(self, harness=harness, payload=payload, receipt=receipt)
 
     def stats(self) -> dict[str, Any]:
         """The writer's counters, with the two signals the resident hands back.

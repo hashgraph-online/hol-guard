@@ -172,6 +172,15 @@ const UNMODELLED: &[&str] = &[
     // The Gauntlet plumbing case. Git 2.53 refuses `whatchanged` without
     // `--i-still-use-this`, so the live chain spells the same read `diff-tree`.
     "git diff-tree -r --name-only HEAD && git ls-tree -r --name-only HEAD && git archive --format=tar -o plumbing.tar HEAD",
+    // Checking files out of the index writes only into the work tree when no
+    // `--prefix` moves the destination: Git refuses index paths that leave
+    // the work tree, enter `.git` or cross a symlink.
+    "git checkout-index -a -f",
+    "git checkout-index -f -- README.md",
+    "git checkout-index -u -q --all",
+    "git checkout-index --all --force --stage=all",
+    "git read-tree HEAD && git checkout-index -a -f",
+    "git checkout-index -a -f && git status --short",
 ];
 
 const HARNESSES: &[&str] = &["omp", "zcode", "codex", "claude-code"];
@@ -273,6 +282,13 @@ const OUTSIDE_THE_ALLOW: &[&str] = &[
     // Writes where no floor here reads the destination.
     "git checkout-index --prefix=../outside/ --all",
     "git checkout-index --prefix=.git/hooks/ --all",
+    // Git accepts any unambiguous abbreviation of a long option.
+    "git checkout-index --pre=../outside/ --all",
+    "git checkout-index --all --prefix ../outside/",
+    "git checkout-index -a --stage=4",
+    "git checkout-index -a --unknown-option",
+    "git read-tree HEAD && git checkout-index --prefix=../outside/ -a",
+    "git checkout-index --prefix=.git/hooks/ -a && git status --short",
     "git bundle create ../snapshot.bundle --all",
     "git pack-objects ../outside/pack",
     "git mailsplit -o../outside",

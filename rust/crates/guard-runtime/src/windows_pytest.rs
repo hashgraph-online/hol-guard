@@ -354,7 +354,7 @@ pub(crate) fn relative_from(base: &Path, target: &Path) -> PathBuf {
     path
 }
 
-fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
+pub(crate) fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
     if input.get("read_only_workspace") != Some(&Value::Bool(true)) {
         return Err(unavailable(
             "Windows contains pytest read-only; a writable restricted run has no Windows backend.",
@@ -448,7 +448,7 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
         .ok_or_else(|| unavailable("The Guard runtime path is unavailable."))?;
     let mut launch = vec![staged];
     launch.extend(arguments);
-    Ok(json!({
+    let mut plan = json!({
         "profile_version": PROFILE,
         "backend": crate::windows_readonly::BACKEND,
         "backend_executable": backend,
@@ -468,7 +468,16 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
             "workspace-write",
             "workspace-credential-read",
         ],
-    }))
+    });
+    // A workspace folder the run imports from, which the runner checks names
+    // a folder of the private copy. Only a chain step carries one.
+    if let Some(python_path) = input.get("python_path") {
+        if !python_path.is_string() {
+            return Err(invalid());
+        }
+        plan["python_path"] = python_path.clone();
+    }
+    Ok(plan)
 }
 
 /// Resident `prepare` on Windows: the read-only pytest profile's planner.

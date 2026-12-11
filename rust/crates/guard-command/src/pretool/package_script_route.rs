@@ -48,6 +48,17 @@ pub(in crate::pretool) fn contained_test_reason(
     // `bun node_modules/<package>/<entry>` is the run `node` names.
     let spelled = bun_package_entry::node_spelling(model);
     let model = spelled.as_ref().unwrap_or(model);
+    // The Windows sink resolves a leading `cd ../<dir>` from the session
+    // directory and runs the rest from the directory it reaches, so the climb
+    // is read as the absolute `cd` it stands for, as the workspace route does
+    // on macOS and Linux. The projection proves the climb and then holds the
+    // absolute spelling to the proof every absolute `cd` faces.
+    #[cfg(windows)]
+    if let Some(projected) =
+        crate::pretool::workspace_contained::climb_cd::as_absolute_climb(model, context)
+    {
+        return contained_test_reason(&projected.model, context);
+    }
     if let Some(reason) = super::readonly_test_reason(model, context.cwd.map(Path::new)) {
         return resolved(model, reason, context.cwd.map(PathBuf::from), context);
     }
@@ -162,11 +173,10 @@ pub(in crate::pretool) fn pytest_core(
     Some((core, core_cwd(model, context)))
 }
 
-/// The package-test route's own reading of a `cd` target that no repository
-/// roots: a project with a manifest roots that sandbox, and the answer is
-/// kept only when the run is in fact the package `test` script. Every other
-/// route still needs a repository, so a plain neighbouring directory does not
-/// become a place to run a build or a tool.
+/// The test routes' own reading of a `cd` target no repository roots: a project
+/// with a manifest roots that sandbox, kept only for the package `test` script or
+/// Node's own test runner (the body such a script runs). Every other route needs a
+/// repository, so a plain directory does not become a place to run a build or tool.
 #[cfg(unix)]
 fn package_test_in_project(
     model: &CanonicalCommandV1,
@@ -175,7 +185,8 @@ fn package_test_in_project(
     let core = contained_core_in(model, context, ProjectRoots::RepositoryOrPackage)?;
     let cwd = core_cwd(model, context);
     let reason = super::readonly_test_reason(&core, cwd.as_deref())?;
-    if reason != PACKAGE_TEST {
+    let node_test = "native_node_test_readonly_containment_required";
+    if reason != PACKAGE_TEST && reason != node_test {
         return None;
     }
     resolved(&core, reason, cwd, context)

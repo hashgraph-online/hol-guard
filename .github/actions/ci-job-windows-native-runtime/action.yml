@@ -72,7 +72,19 @@ runs:
       run: |
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $true
-        cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --bin hol-guard-runtime hook_workspace_windows_tests -- --nocapture
+        cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib directory_trust::hook_workspace_windows_tests -- --nocapture
+    - name: Test Windows compound command routing
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        cargo test --manifest-path rust/Cargo.toml --locked --release -p guard-command --test integration pretool_windows_compound_shapes -- --nocapture
+    - name: Test Windows heredoc workspace spelling
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        cargo test --manifest-path rust/Cargo.toml --locked --release -p guard-command --test integration pretool_python_heredoc_workspace_path -- --nocapture
     - name: Upload the Windows native runtime
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:

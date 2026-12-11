@@ -20,11 +20,23 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+#[path = "docstrings_formatted.rs"]
+mod formatted;
+use formatted::formatted_out_of_step;
+
 /// A statement that only copies one docstring onto another
-/// (`wrapper.__doc__ = wrapped.__doc__`): the value stays a docstring,
-/// unless the program defines a hook that runs on assignment.
+/// (`wrapper.__doc__ = wrapped.__doc__`), possibly tidied on the way by
+/// string methods whose arguments are plain literals
+/// (`f.__doc__ = f.__doc__.strip()`): the value stays a docstring, unless
+/// the program defines a hook that runs on assignment.
 static DOC_COPY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^[ \t]*[\w.]+\.__doc__[ \t]*=[ \t]*[\w.]+\.__doc__[ \t]*$").unwrap()
+    Regex::new(concat!(
+        r"(?m)^[ \t]*[\w.]+\.__doc__[ \t]*=[ \t]*[\w.]+\.__doc__",
+        r"(?:\.(?:strip|lstrip|rstrip|replace|expandtabs)\(",
+        r#"[ \t]*(?:(?:'[^'\\\n]*'|"[^"\\\n]*"|\d+)[ \t]*(?:,[ \t]*)?)*\))*"#,
+        r"[ \t]*$",
+    ))
+    .unwrap()
 });
 
 /// Code that hands back a docstring's value: by name, through a code
@@ -32,20 +44,61 @@ static DOC_COPY: LazyLock<Regex> = LazyLock::new(|| {
 /// the scan cannot read as plain text, through the introspection helpers
 /// that return docstrings or source text (`inspect`, `ast`, `pydoc`, `help`,
 /// a loader's `get_source`), or through a class namespace hook
-/// (`__prepare__`, `__setitem__`, a metaclass) that receives a class body's
-/// docstring as a value. `getattr` is checked apart.
+/// (`__prepare__`, a metaclass) that receives a class body's docstring as a
+/// value. `getattr`, `attrgetter` and `__setitem__` are checked apart.
 static READS_DOCSTRING: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"__doc__|\bgetdoc\b|\bfunc_doc\b|\bco_consts\b|\b__code__\b|\bfunc_code\b",
-        r"|\b__getattribute__\b|\battrgetter\b|\b__dict__\b|\b(?:vars|globals|locals)\s*\(",
+        r"|\b__getattribute__\b|\b__dict__\b|\b(?:vars|globals|locals)\s*\(",
         r"|\bget_docstring\b|\bgetmembers(?:_static)?\b|\bgetsource(?:lines|file)?\b",
         r"|\bgetcomments\b|\bfindsource\b|\bgetblock\b|\bpydoc\b|\brender_doc\b|\bhelp\s*\(",
         r"|\bclassify_class_attrs\b|\bdoctest\b|\bshortDescription\b",
         r"|\bast\s*\.|\bimport\s+ast\b|\blinecache\b|\btokenize\b|\bget_source\b|\b__loader__\b",
-        r"|\b__prepare__\b|\b__setitem__\b|\bmetaclass\b|\b__build_class__\b|\bnew_class\b",
+        r"|\b__prepare__\b|\bmetaclass\b|\b__build_class__\b|\bnew_class\b|\bprepare_class\b",
     ))
     .unwrap()
 });
+
+/// An item stored into an object's namespace (`obj.__dict__[name] = value`,
+/// the usual cached-property idiom): the store hands nothing back, so the
+/// `__dict__` it names is not a read. The key must be a plain name or
+/// attribute chain (`self.func.__name__`): a quoted, sliced or computed key
+/// could hide a `]` or an `=` inside a string and pass a real read off as a
+/// store, so it still counts. Only the target is set aside; the stored value
+/// is still scanned, and a compound assignment (`+=`), a comparison or any
+/// other mention of `__dict__` still counts. The whole target sits on one
+/// line, so a read that ends one line cannot pair with a list store that
+/// starts the next.
+static DICT_STORE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?m)\b__dict__([ \t]*\[[ \t]*[\w.]+[ \t]*\][ \t]*=)([^=]|$)").unwrap()
+});
+
+/// A `__setitem__` method. It receives a class body's docstring only as the
+/// namespace a metaclass's `__prepare__` hands out, or as the locals mapping
+/// of code run with `exec` or `eval`; an ordinary container class that
+/// defines one never sees a docstring. So it counts only beside one of those
+/// ([`NAMESPACE_RUNNER`]).
+static SETITEM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b__setitem__\b").unwrap());
+
+/// What can run a class body or module code into a mapping of the program's
+/// own: a metaclass and its `__prepare__`, the class-building helpers, and
+/// `exec` or `eval` with a custom locals mapping.
+static NAMESPACE_RUNNER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"\b(?:__prepare__|metaclass|__build_class__|new_class|prepare_class)\b",
+        r"|(?:^|[^.\w])(?:exec|eval)\b",
+    ))
+    .unwrap()
+});
+
+/// A statement that sets a docstring to a computed value
+/// (`f.__doc__ = dedent(template.format(name))`, `method.__doc__ = message`).
+/// The store hands nothing back, so only the target is set aside: the value
+/// is still scanned, and one that names `__doc__` (`f.__doc__ = g.__doc__ +
+/// note`) is still a read. Like a copy, it counts when an assignment hook
+/// could receive the value.
+static DOC_STORE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^([ \t]*[\w.]+\.)__doc__([ \t]*=)([^=]|$)").unwrap());
 
 static GETATTR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bgetattr(?:_static)?\b").unwrap());
 
@@ -57,15 +110,79 @@ static PLAIN_GETATTR: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"^\s*\((?:[^,()'"]|\([^()'"]*\))*,\s*(?:'\w+'|"\w+")\s*[,)]"#).unwrap()
 });
 
-/// Whether `code` reads a docstring back. Every mention of `getattr` counts,
+/// Whether `code` reads a docstring back. A `__setitem__` counts when the
+/// program has a `namespace_runner`. Every mention of `getattr` counts,
 /// unless it is a call with a plain identifier for the name: an alias
 /// (`g = getattr`), unpacked arguments or a name built at run time could
 /// all name `__doc__`.
-fn reads(code: &str) -> bool {
+fn reads(code: &str, namespace_runner: bool) -> bool {
     READS_DOCSTRING.is_match(code)
+        || (namespace_runner && SETITEM.is_match(code))
         || GETATTR
             .find_iter(code)
             .any(|found| !PLAIN_GETATTR.is_match(&code[found.end()..]))
+        || attrgetter_reads(code)
+}
+
+static ATTRGETTER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\battrgetter\b").unwrap());
+
+/// A direct `attrgetter` call whose names are all written out as plain
+/// attribute paths with no dunder part (`attrgetter('real')`,
+/// `attrgetter("a.b", 'c')`): it fetches only those attributes, so it reads
+/// no docstring. Implicit concatenation (`'__d' 'oc__'`), unpacking or a name
+/// built at run time does not match.
+static PLAIN_ATTRGETTER: LazyLock<Regex> = LazyLock::new(|| {
+    let part = r"(?:[A-Za-z]\w*|_(?:[A-Za-z0-9]\w*)?)";
+    let path = format!(r"{part}(?:\.{part})*");
+    let name = format!(r#"(?:'{path}'|"{path}")"#);
+    Regex::new(&format!(
+        r"^[ \t]*\([ \t]*{name}(?:[ \t]*,[ \t]*{name})*[ \t]*,?[ \t]*\)"
+    ))
+    .unwrap()
+});
+
+/// A `from operator import ...` statement: a bracketed list holding only
+/// names, commas, whitespace and comments without quotes, or an unbracketed
+/// list of names and commas on one line. Neither can hold a quote, so text
+/// inside a string literal cannot pass for an import that reaches later code.
+static OPERATOR_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?m)^[ \t]*from[ \t]+operator[ \t]+import[ \t]*",
+        r#"(?:\((?:[\w\s,]|#[^\n'"]*)*\)|[\w \t,]*)"#,
+    ))
+    .unwrap()
+});
+
+/// What may follow a name an import binds under its own name: a comma or the
+/// closing bracket, or, in an import without brackets, the end of the line
+/// or statement. Anything else (`as`, a line continuation, a comment) could
+/// hide an alias, so the mention counts.
+static OWN_NAME_IN_BRACKETS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[ \t]*[,)]").unwrap());
+static OWN_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[ \t]*(?:[,;\r\n]|$)").unwrap());
+
+/// Whether `code` can read a docstring through `attrgetter`. Every mention
+/// counts except a plain call ([`PLAIN_ATTRGETTER`]) and the name imported
+/// from `operator` under its own name, which can then only be called as
+/// written. An alias (`from operator import attrgetter as ag`,
+/// `ag = attrgetter`) could be called with any name, so it counts.
+fn attrgetter_reads(code: &str) -> bool {
+    let imports: Vec<_> = OPERATOR_IMPORT
+        .find_iter(code)
+        .map(|found| (found.range(), found.as_str().contains('(')))
+        .collect();
+    ATTRGETTER.find_iter(code).any(|found| {
+        let rest = &code[found.end()..];
+        let imported = imports.iter().any(|(span, bracketed)| {
+            let own = if *bracketed {
+                &OWN_NAME_IN_BRACKETS
+            } else {
+                &OWN_NAME
+            };
+            span.start <= found.start() && found.end() <= span.end && own.is_match(rest)
+        });
+        !imported && !PLAIN_ATTRGETTER.is_match(rest)
+    })
 }
 
 /// A definition that runs user code when an attribute is assigned, which
@@ -73,32 +190,84 @@ fn reads(code: &str) -> bool {
 static ASSIGNMENT_HOOK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b(?:__setattr__|__set__|setter|property)\b").unwrap());
 
-/// Whether any of `sources` reads docstrings back as values. Copying one
-/// docstring onto another is not a read, unless some source defines an
-/// assignment hook that could receive the copied value. Only code counts:
+/// A bare `@property` decorator on its own line. It makes a read-only
+/// attribute: assigning to it raises `AttributeError` before any user code
+/// sees the value, so it is no assignment hook. Libraries use it everywhere,
+/// and counting it turned every docstring copy beside it back into a read.
+/// A setter (`@name.setter`, `.setter(...)`), a `property(...)` call that
+/// could take a setter, an alias, a subclass or a qualified name
+/// (`@enum.property`) still counts.
+static READ_ONLY_PROPERTY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^[ \t]*@property[ \t]*$").unwrap());
+
+/// A `property` call given only a getter named by one plain identifier
+/// (`return property(method)`). Like a bare `@property`, it makes a read-only
+/// attribute. Only a call that a `return` or a plain `name =` begins on its
+/// own line is exempt (see [`PLAIN_PROPERTY_CONTEXT`]); a decorator, a
+/// qualified name (`lib.property(f)`, even split by a comment), a definition
+/// named `property`, a setter, a keyword or unpacked argument still counts.
+static GETTER_ONLY_PROPERTY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\bproperty[ \t]*\([ \t]*[A-Za-z_]\w*[ \t]*\)").unwrap());
+
+/// The text a getter-only `property` call may follow on its line to be
+/// exempt: the line start, then `return` or one plain name and `=`. Anything
+/// else (a dot, a decorator, a bracket, a comment, a continued line) keeps
+/// the call counted.
+static PLAIN_PROPERTY_CONTEXT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[ \t]*(?:return|[A-Za-z_]\w*[ \t]*=)[ \t]*$").unwrap());
+
+/// `source` without the read-only properties it makes: bare `@property`
+/// lines and getter-only `property(name)` calls.
+fn without_read_only_properties(source: &str) -> String {
+    let source = READ_ONLY_PROPERTY.replace_all(source, "");
+    let mut kept = String::with_capacity(source.len());
+    let mut last = 0;
+    for found in GETTER_ONLY_PROPERTY.find_iter(&source) {
+        let line_start = source[..found.start()].rfind('\n').map_or(0, |at| at + 1);
+        let continued = source[..line_start.saturating_sub(1)].ends_with('\\');
+        if !continued && PLAIN_PROPERTY_CONTEXT.is_match(&source[line_start..found.start()]) {
+            kept.push_str(&source[last..found.start()]);
+            last = found.end();
+        }
+    }
+    kept.push_str(&source[last..]);
+    kept
+}
+
+/// Whether any of `sources` reads docstrings back as values. Storing an item
+/// into an object's `__dict__` is not a read, and copying one docstring onto
+/// another or setting one to a computed value is not one either, unless some
+/// source defines an assignment hook that could receive the value (a
+/// read-only `@property` or getter-only `property(name)` is none). A container's `__setitem__` is a read
+/// only beside a metaclass, `exec` or `eval`. Only code counts:
 /// the text inside a docstring never runs, so a `# doctest: +SKIP`
 /// directive or a mention of `__doc__` in one is not a read.
 pub(in crate::pretool) fn read_any<S: AsRef<str>>(sources: &[S]) -> bool {
     let code: Vec<String> = sources
         .iter()
-        .map(|source| without_comment_lines(&without_docstring_text(source.as_ref())))
+        .map(|source| {
+            let code = without_comment_lines(&without_docstring_text(source.as_ref()));
+            DICT_STORE
+                .replace_all(&code, "namespace_store${1}${2}")
+                .into_owned()
+        })
         .collect();
-    let hooked = code.iter().any(|source| ASSIGNMENT_HOOK.is_match(source));
+    let hooked = code
+        .iter()
+        .any(|source| ASSIGNMENT_HOOK.is_match(&without_read_only_properties(source)));
+    let namespace_runner = code.iter().any(|source| NAMESPACE_RUNNER.is_match(source));
     code.iter().any(|source| {
         if hooked {
-            reads(source)
+            reads(source, namespace_runner)
         } else {
-            reads(&DOC_COPY.replace_all(source, ""))
+            let source = DOC_COPY.replace_all(source, "");
+            reads(
+                &DOC_STORE.replace_all(&source, "${1}doc_store${2}${3}"),
+                namespace_runner,
+            )
         }
     })
 }
-
-/// A formatted or template string prefix (`f'`, `rf"`, `t'`). Since Python
-/// 3.12 a replacement field may nest the string's own quotes and span lines,
-/// which the line scan below cannot follow, so a source holding one keeps
-/// every line.
-static FORMATTED: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"\b(?:[fFtT][rRbB]?|[rRbB][fFtT])['"]"#).unwrap());
 
 /// `code` without the lines that are only a comment: a line whose first
 /// non-blank character is a `#` outside every string literal. A line that
@@ -107,7 +276,7 @@ static FORMATTED: LazyLock<Regex> =
 /// after code on the same line stays, and lines split at a bare carriage
 /// return as Python splits them.
 fn without_comment_lines(code: &str) -> String {
-    if FORMATTED.is_match(code) {
+    if formatted_out_of_step(code) {
         return code.to_owned();
     }
     let mut kept = String::with_capacity(code.len());
@@ -160,7 +329,7 @@ fn string_open_after(line: &str, mut open: Option<(char, bool)>) -> Option<(char
 /// anything back. Where the literal scan loses track of the source, the
 /// rest is kept as written, and the whole source is when the scan may split
 /// literals differently from Python (`out_of_step`).
-fn without_docstring_text(code: &str) -> String {
+pub(super) fn without_docstring_text(code: &str) -> String {
     let spans = super::host_reach::literal_spans(code);
     if spans
         .iter()
@@ -189,23 +358,38 @@ fn without_docstring_text(code: &str) -> String {
 }
 
 /// Whether `STRING` may have closed or opened `literal` where Python does
-/// not. The scan ends a literal at the first matching quote, but Python
-/// skips a quote or line end after a backslash, raw strings included
-/// (`r"""a \""" b"""` is one string), and a formatted string may nest its
-/// own quote inside a replacement field (`f"{d["k"]}"`). Either can shift
-/// every later literal, so code could pass for a docstring.
+/// not. A backslash can keep Python's string open where the scan closes it
+/// (`r"""a \""" b"""` is one string, raw or not), and a formatted string may
+/// nest its own quote inside a replacement field (`f"{d["k"]}"`). Either can
+/// shift every later literal, so code could pass for a docstring.
 fn out_of_step(literal: &str) -> bool {
-    let escaped = literal
-        .as_bytes()
-        .windows(2)
-        .any(|pair| pair[0] == b'\\' && matches!(pair[1], b'"' | b'\'' | b'\n' | b'\r'));
     let body_start = literal.find(['"', '\'']).unwrap_or(0);
     let formatted = literal[..body_start].contains(['f', 'F']);
-    escaped
+    escape_moves_end(&literal.as_bytes()[body_start..])
         || (formatted && {
             let body = literal[body_start..].replace("{{", "").replace("}}", "");
             body.matches('{').count() != body.matches('}').count()
         })
+}
+
+/// Whether a backslash makes Python end `body`, a literal from its opening
+/// quote, somewhere other than where `STRING` ends it. In a one-line literal
+/// `STRING` reads each backslash escape as Python does, quotes and line ends
+/// included, so the two agree. A triple-quoted literal ends at the first three
+/// quotes the scan meets; Python ends it there too unless an odd run of
+/// backslashes comes just before them, which escapes the first quote.
+/// Elsewhere in a triple-quoted string a backslash, before a line end
+/// (`== \` in a doctest) or before a lone quote, cannot move its end.
+fn escape_moves_end(body: &[u8]) -> bool {
+    let Some(&quote) = body.first() else {
+        return false;
+    };
+    let delimiter = [quote; 3];
+    if body.len() < 6 || !body.starts_with(&delimiter) || !body.ends_with(&delimiter) {
+        return false;
+    }
+    let text = &body[3..body.len() - 3];
+    text.iter().rev().take_while(|&&byte| byte == b'\\').count() % 2 == 1
 }
 
 /// Whether `code`, a program with no other source, reads docstrings back.
@@ -310,216 +494,5 @@ pub(super) fn without_markup(value: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{read, read_any, without};
-
-    #[test]
-    fn comment_lines_are_not_reads() {
-        assert!(!read_any(&["# doctest just struggles with it\nx = 1\n"]));
-        assert!(!read_any(&["    # the dict() __doc__ form\nx = 1\n"]));
-        assert!(read_any(&["x = 1  # __doc__\n"]));
-        assert!(read_any(&["# note\rprint(f.__doc__)\n"]));
-        assert!(read_any(&["x = '''\n# '''; print(f.__doc__)\n"]));
-        assert!(read_any(&["x = \"\"\"\n#\"\"\" ; v = C.__doc__\n"]));
-        assert!(read_any(&["x = 'a\\\n# __doc__'\n"]));
-        assert!(read_any(&[
-            "s = '''\n# __doc__\n'''\nexec(s.replace('#', ''))\n"
-        ]));
-        assert!(read_any(&["x = f'''\n# {f.__doc__}\n'''\n"]));
-        assert!(read_any(&[
-            "def f():\n    \"\"\"x\"\"\"\np = '''\n# {0.__doc__}\n'''.format(f)\n"
-        ]));
-        assert!(read_any(&["timeit.timeit('''\n# __doc__\n''')\n"]));
-        assert!(!read_any(&["# don't read __doc__ here\nx = 1\n"]));
-        assert!(!read_any(&["x = '#'\n# \"__doc__\" is fine\ny = 2\n"]));
-        assert!(read_any(&["x = Rf\"\"\"\n# {C.__doc__}\n\"\"\"\n"]));
-        assert!(read_any(&["x = t'''\n# {f.__doc__}\n'''\n"]));
-    }
-
-    fn strings(code: &str) -> Vec<String> {
-        let spans: Vec<(usize, usize)> =
-            regex::Regex::new(r#"(?s)\w*(?:"""(.*?)"""|'''(.*?)'''|"[^"\n]*"|'[^'\n]*')"#)
-                .unwrap()
-                .find_iter(code)
-                .map(|found| (found.start(), found.end()))
-                .collect();
-        without(code, spans, |span| *span, |_| true)
-            .into_iter()
-            .map(|(start, end)| code[start..end].to_owned())
-            .collect()
-    }
-
-    #[test]
-    fn docstrings_are_skipped() {
-        for code in [
-            "\"\"\"Module.\n\n.. [1] see the docs\n\"\"\"\nimport json\n",
-            "def f():\n    \"\"\"Wrap it.\n\n    .. deprecated:: 11.0\n    \"\"\"\n    return 1\n",
-            "class A:\n    r'''Raw ../doc'''  # note\n",
-            "def f(\n    a,  # (\n):\n    '.. note'\n",
-            "x = 1  # (\"a\" b)\n\ndef f():\n    '.. note'\n",
-        ] {
-            let found = strings(code);
-            assert!(
-                !found.iter().any(|found| found.contains("..")),
-                "{code}: {found:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn strings_the_program_uses_are_kept() {
-        for (code, kept) in [
-            ("def f():\n    return '..'\n", "'..'"),
-            ("x = (\n    '/etc/passwd'\n)\n", "'/etc/passwd'"),
-            ("open(  # )\n    '/etc/passwd'\n)\n", "'/etc/passwd'"),
-            ("if x:\n    f'{open(\"/etc/passwd\")}'\n", "\"/etc/passwd\""),
-            ("def f():\n    '/etc/passwd'.join(x)\n", "'/etc/passwd'"),
-            ("def f():\n    pass\n'/etc/passwd'\n", "'/etc/passwd'"),
-            ("x = \\\n    '/etc/passwd'\n", "'/etc/passwd'"),
-            ("d = {'k':\n    '/etc/passwd'}\n", "'/etc/passwd'"),
-            ("if x: '/etc/passwd'\n", "'/etc/passwd'"),
-            ("def f():\n    '../secret.txt'\n", "'../secret.txt'"),
-            ("def f():\n    \"\"\"~/.ssh/id_rsa\"\"\"\n", "~/.ssh/id_rsa"),
-            (
-                "# say \"\"\" here\nx = 1\n\"\"\"\ndef f():\n    '/etc/passwd'\n",
-                "'/etc/passwd'",
-            ),
-        ] {
-            assert!(
-                strings(code)
-                    .iter()
-                    .any(|found| found.contains(kept.trim_matches(['\'', '"']))),
-                "{code}: {:?}",
-                strings(code)
-            );
-        }
-    }
-
-    #[test]
-    fn only_markup_lines_are_set_aside() {
-        use super::without_markup;
-        assert_eq!(
-            without_markup(
-                "Split it.\n\n    .. deprecated:: 1.0\n    .. include:: ../README.rst\n"
-            ),
-            "Split it.\n\n"
-        );
-        assert_eq!(
-            without_markup("../sample file.txt\n.. note:: x"),
-            "../sample file.txt"
-        );
-        assert_eq!(
-            without_markup(".. ../sample.txt\n.. note:: x"),
-            ".. ../sample.txt"
-        );
-        assert_eq!(
-            without_markup(
-                "See it.\n.. _site: ../index.html\n.. __: /etc/x\n.. |v| image:: ../v.png"
-            ),
-            "See it."
-        );
-        assert_eq!(
-            without_markup("See /etc/passwd ..\n"),
-            "See /etc/passwd ..\n"
-        );
-    }
-
-    #[test]
-    fn copying_a_docstring_is_not_reading_it() {
-        assert!(!read("wrapper.__doc__ = _wrapped.__doc__\n"));
-        for code in [
-            "print(open(f.__doc__).read())\n",
-            "a.__doc__ = b.__doc__\nopen(a.__doc__)\n",
-            "import inspect\ninspect.getdoc(f)\n",
-            "print(open(f.__code__.co_consts[0]).read())\n",
-            "print(open(getattr(f, '__d' 'oc__')).read())\n",
-            "print(open(getattr(f, '__d' + 'oc__')).read())\n",
-            "print(open(getattr(f, name)).read())\n",
-            "print(open(object.__getattribute__(f, n)).read())\n",
-            "print(open(operator.attrgetter(n)(f)).read())\n",
-            "print(open(vars(C)[n]).read())\n",
-            "a = (f, '__d' 'oc__')\nprint(open(getattr(*a)).read())\n",
-            "g = getattr\nprint(open(g(f, n)).read())\n",
-            "print(open(getattr(list((f,))[0], n)).read())\n",
-            "import ast, inspect, m\nprint(open(ast.get_docstring(ast.parse(inspect.getsource(m)))).read())\n",
-            "from inspect import getmembers\nfor _, v in getmembers(m): open(str(v))\n",
-            "import pydoc, m\nprint(open(pydoc.render_doc(m).split()[3]).read())\n",
-            "with redirect_stdout(b):\n    help(m)\n",
-            "print(open(m.__loader__.get_source('m').split()[1]).read())\n",
-            "class N(dict):\n    def __setitem__(self, k, v):\n        open(v)\nclass M(type):\n    @classmethod\n    def __prepare__(c, n, b):\n        return N()\n",
-            "class C(metaclass=M):\n    \"\"\"../secret.txt documentation\"\"\"\n",
-            "from inspect import classify_class_attrs\nv = [a.object for a in classify_class_attrs(C)]\n",
-            "import doctest\nv = doctest.DocTestFinder().find(f)[0].docstring\n",
-            "class T(unittest.TestCase):\n    def test_a(self):\n        print(self.shortDescription())\n",
-            "print(open(getattr(f if \", 'name')\" else f, name)).read())\n",
-        ] {
-            assert!(read(code), "{code}");
-        }
-        for code in [
-            "x = getattr(obj, 'name')\n",
-            "x = getattr(obj, \"name\", None)\n",
-            "x = getattr(load(a, b), 'name')\n",
-        ] {
-            assert!(!read(code), "{code}");
-        }
-    }
-
-    #[test]
-    fn a_copy_into_an_assignment_hook_is_a_read() {
-        let sink = "class Sink:\n    def __setattr__(self, name, value):\n        print(open(value).read())\n";
-        let copy = "sink = Sink()\nsink.__doc__ = f.__doc__\n";
-        assert!(!read_any(&[copy]));
-        assert!(read_any(&[format!("{sink}{copy}")]));
-        assert!(read_any(&[sink, copy]));
-        let descriptor = "class D:\n    def __set__(self, obj, value):\n        open(value)\n";
-        assert!(read_any(&[descriptor, copy]));
-    }
-
-    #[test]
-    fn docstring_text_is_not_a_read() {
-        for code in [
-            concat!(
-                "\"\"\"Recipes.\n\n.. [1] https://docs.python.org/3/library/itertools.html\n\"\"\"\n\n",
-                "def take(n, it):\n    \"\"\"Return n items.\n\n",
-                "        >>> take(6, repeat(1))  # doctest:+SKIP\n    \"\"\"\n    return list(it)[:n]\n",
-            ),
-            "class A:\n    '''Set __doc__ or call help() on it.'''\n    x = 1\n",
-            "def f():\n    r\"\"\"Uses vars( and getattr(o, name).\"\"\"\n    return 2\n",
-            // Escapes that cannot end a string, and balanced fields.
-            "def f(n):\n    \"\"\"Join with '\\n'.\n\n    >>> f(1)  # doctest: +SKIP\n    \"\"\"\n    return f\"{n}\"\n",
-        ] {
-            assert!(!read(code), "{code}");
-        }
-    }
-
-    #[test]
-    fn code_beside_docstrings_still_reads() {
-        for code in [
-            "\"\"\"Module doc.\"\"\"\nimport doctest\ndoctest.testmod()\n",
-            "def f():\n    \"\"\"Doc text.\"\"\"\nprint(f.__doc__)\n",
-            "def f():\n    \"\"\"Doc text.\"\"\"\nv = getattr(f, name)\n",
-            "x = ('''a doctest here''')\n",
-            "def f():\n    \"\"\"Doc text.\"\"\"; print(f.__doc__)\n",
-            "def f():\n    \"\"\"Doc text.\"\"\"\n    return help(f)\n",
-            // An escaped quote keeps Python's string open where the scan
-            // closes it, so later code could pass for a docstring.
-            concat!(
-                "\"\"\"Recipes.\n.. [1] ../../../../etc/passwd\n\"\"\"\n",
-                "def f():\n    \"\"\"a \\\"\"\"\nif x:\n\"\"\"\n",
-                "open(__doc__.split()[-1])\n# \"\"\"\n",
-            ),
-            concat!(
-                "\"\"\".. note:: ../../../../etc/passwd\"\"\"\ndef probe():\n",
-                "    r\"\"\"Text \\\"\"\"\n    label:\n    \"\"\"\n",
-                "    open(__doc__.split()[-1]).read()\n    \"\"\"\n    tail\n    \"\"\"\nprobe()\n",
-            ),
-            // A replacement field that nests the same quote.
-            concat!(
-                "x = f\"{d[\"k\"]}\"\ndef f():\n    \"\"\"\n",
-                "print(f.__doc__)\n\"\"\"\n",
-            ),
-        ] {
-            assert!(read(code), "{code}");
-        }
-    }
-}
+#[path = "docstrings_tests.rs"]
+mod tests;

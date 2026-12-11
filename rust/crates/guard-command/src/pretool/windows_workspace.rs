@@ -14,15 +14,26 @@
 //! The hook that admits a chain and the planner that runs it call the same
 //! [`split`], so the runtime never plans a list the classifier did not read.
 use super::contained_wrapper_plan::ContainedOutput;
-use super::sink_peel::{lex, operator, python_resolved, sibling_root, word, Token};
+use super::sink_peel::{
+    filter_chain, lex, lex_globbed, operator, python_resolved, sibling_root, stderr_redirect, word,
+    Token,
+};
 use run_step::{bare, run};
 use std::path::{Path, PathBuf};
 
+#[path = "windows_workspace_find.rs"]
+mod find;
+#[path = "windows_workspace_globs.rs"]
+mod globs;
 #[path = "windows_workspace_remove.rs"]
 mod remove;
 
 #[path = "windows_workspace_control.rs"]
 mod control;
+
+#[path = "windows_workspace_inherited_pythonpath.rs"]
+mod inherited_pythonpath;
+use inherited_pythonpath::without_inherited_pythonpath;
 
 /// The most steps one chain may hold.
 const MAX_STEPS: usize = 8;
@@ -78,12 +89,43 @@ pub enum Program {
         runtime_arguments: Vec<String>,
         script: String,
     },
+    /// `python3 [-u] [-I] [-S] -m unittest ...`: the standard library test
+    /// runner, started by the same all-users Python on the private copy. The
+    /// run's directory comes first on the import path, so a `unittest` of the
+    /// workspace would shadow it; that is the same workspace code a script
+    /// step starts, and it runs in the same sandbox. No other module is read.
+    PythonModule {
+        interpreter: String,
+        runtime_arguments: Vec<String>,
+        module: String,
+    },
     /// A read-only search or listing pipeline, each stage a program and its
     /// words. No program starts: `hol-guard-runtime` runs the stages in
     /// process against the live workspace, so it must itself keep every read
     /// inside the root and away from Git metadata and credential files. Only
     /// [`reader_step::admits`] stages are read.
     Reader { stages: Vec<Vec<String>> },
+    /// `<environment>/<bin|Scripts>/pytest ...`: a virtual environment's own
+    /// pytest launcher inside the root, spelled by the relative path
+    /// `launcher` names from the run's directory. The sink runs it in the
+    /// read-only pytest profile, as it runs the same command on its own.
+    /// `python_path` is the one `PYTHONPATH=<folder>` setting in front of the
+    /// launcher, a folder of the workspace named relative to the run's
+    /// directory and outside the virtual environment; the runner passes it as
+    /// its own option and checks it names a folder of the private copy.
+    Pytest {
+        launcher: String,
+        python_path: Option<String>,
+    },
+    /// `cargo [+toolchain] build|check|test ...` of a crate the root holds,
+    /// whose lockfile names no registry or Git source. The sink runs the
+    /// toolchain on the private copy with no network; `toolchain` is the
+    /// `+name` the command carried.
+    Cargo { toolchain: Option<String> },
+    /// `go build|test|vet ...` of a module the root holds that requires no
+    /// other module. The sink runs the Go toolchain found on `PATH` from a
+    /// copy of its root, on the private copy, with no network or module proxy.
+    Go,
 }
 
 /// What a run does with its standard error.
@@ -110,8 +152,12 @@ pub struct Run {
     /// The one file inside the root that `> file` sends the run's standard
     /// output to (with its standard error too after a `2>&1`). The sink writes
     /// it in the workspace once the run has ended, so later steps read it
-    /// there. Never set together with `output`.
+    /// there. Set together with `output` only for a report's labels.
     pub redirect: Option<PathBuf>,
+    /// Whether `redirect` is a scratch log in the profile's temporary folder
+    /// rather than a file inside the root: the sink writes it there after the
+    /// run, and the planner and the sink each check it again.
+    pub scratch_log: bool,
 }
 
 /// A Git step that runs outside the sandbox, on the user's own repository.
@@ -127,6 +173,12 @@ pub struct Host {
     pub words: Vec<String>,
     /// The step as a command of its own, with the directory it runs in.
     pub text: String,
+    /// `2>/dev/null` or `2>&1` ending the step. Neither opens a file, so the
+    /// text Guard judges leaves it out and the sink applies it to the run.
+    pub stderr: Stderr,
+    /// The output filter chain after a Git step (`| tail -4`), which the sink
+    /// applies to the step's captured output, as it does for a run's.
+    pub output: Option<ContainedOutput>,
 }
 
 // A chain holds a handful of steps, built once per command, and almost every
@@ -147,6 +199,13 @@ pub enum Action {
     /// `echo <words>`: the sink prints `text` itself.
     Print {
         text: String,
+    },
+    /// `npm run <script>` where npm finds no manifest to read the script
+    /// from: the sink writes `text` to standard error and ends the step with
+    /// `status`, as npm does, without starting anything.
+    Fail {
+        text: String,
+        status: i32,
     },
     /// `NAME=$?`: the sink keeps the status the step before it ended with,
     /// and the status is zero after it, as the shell's assignment leaves it.
@@ -196,8 +255,30 @@ pub fn split(command: &str, workspace: &Path, home: Option<&str>) -> Option<Chai
 
 /// [`split`], also reading the Git steps that run outside the sandbox. The
 /// hook admits such a step only after judging its [`Host::text`] on its own.
+///
+/// A list of Git steps, with the `cd`s and the reader steps between them, has
+/// nothing to run in the sandbox. It needs at least one Git step: a list of
+/// readers alone keeps the rules it had. It is read too: the hook judges each step on its own, and
+/// the sink judges each again right before it runs, after the steps before it
+/// have finished.
 pub fn split_with_hosts(command: &str, workspace: &Path, home: Option<&str>) -> Option<Chain> {
-    split_in(command, workspace, home, true, true)
+    split_in(command, workspace, home, true, true).or_else(|| {
+        split_in(command, workspace, home, true, false).filter(|chain| {
+            chain.steps.len() > 1
+                && chain
+                    .steps
+                    .iter()
+                    .any(|step| matches!(step.action, Action::Host(_)))
+                && chain
+                    .steps
+                    .iter()
+                    .any(|step| matches!(&step.action, Action::Host(host) if host.program == "git"))
+                && chain
+                    .steps
+                    .iter()
+                    .all(|step| matches!(step.action, Action::Host(_) | Action::Enter { .. }))
+        })
+    })
 }
 
 /// `command` without its Git steps, written as a command the hook can judge
@@ -386,8 +467,17 @@ fn split_in(
     if let Some(body) = control::branch(command, workspace) {
         return split_in(&body, workspace, home, hosts, need_run);
     }
+    // `<run> > /tmp/<log> && echo <ok> || echo <failed>`: the report is the
+    // sink's own line after the run, so it hangs on the run whose scratch log
+    // the sink writes. Any other report keeps the shape the list had.
+    if let Some(chain) = scratch_report_chain(command, workspace, home, hosts, need_run) {
+        return Some(chain);
+    }
     if let Some(head) = saved_status(command) {
         return saved_status_chain(&head, workspace, home, hosts, need_run);
+    }
+    if let Some(own) = without_inherited_pythonpath(command) {
+        return split_in(&own, workspace, home, hosts, need_run);
     }
     let command = home_bun::marked(command, home)?;
     let command = command.as_str();
@@ -400,10 +490,13 @@ fn split_in(
     if let Some((heredoc, tail)) = heredoc_before_list(command) {
         return python_then_list(heredoc, &tail, workspace, home, hosts);
     }
-    let (tokens, exact) = lex(command).ok()?;
-    if !exact || tokens.is_empty() || !braces_unquoted(command, &tokens) {
+    // An unquoted pattern is read as written only where [`rooted`] proves it
+    // matches nothing, so the shell hands it over unchanged.
+    let (tokens, exact, only_globs) = lex_globbed(command).ok()?;
+    if !only_globs || tokens.is_empty() || !braces_unquoted(command, &tokens) {
         return None;
     }
+    let globbed = !exact;
     let items = items(&tokens)?;
     let commands: Vec<(Link, &[Token])> = items
         .iter()
@@ -434,12 +527,44 @@ fn split_in(
     }
     roots
         .into_iter()
-        .find_map(|root| rooted(&items, &root, home, hosts, need_run))
+        .find_map(|root| rooted(&items, &root, home, hosts, need_run, globbed))
 }
 
 /// The word [`saved_status`] puts in place of `NAME=$?`. A command that
 /// already holds it is not read.
 const SAVE_STATUS: &str = "__hol_guard_save_status__";
+
+/// `<run> > /tmp/<log> [2>&1] && echo <ok> || echo <failed>`, read as the run
+/// with the report as its output labels. `None` for any other list, which is
+/// then read as the steps it holds.
+fn scratch_report_chain(
+    command: &str,
+    workspace: &Path,
+    home: Option<&str>,
+    hosts: bool,
+    need_run: bool,
+) -> Option<Chain> {
+    let (head, report) = crate::pretool::sink_peel::report_arms(command)?;
+    let mut chain = split_in(&head, workspace, home, hosts, need_run)?;
+    // Only `cd` steps may come before it: the arm the shell reaches depends on
+    // every step the report follows, and a `cd` the planner resolved cannot
+    // fail.
+    let (last, before) = chain.steps.split_last_mut()?;
+    if !before
+        .iter()
+        .all(|step| matches!(step.action, Action::Enter { .. }))
+    {
+        return None;
+    }
+    let Action::Run(run) = &mut last.action else {
+        return None;
+    };
+    if !run.scratch_log || run.output.is_some() {
+        return None;
+    }
+    run.output = Some(report);
+    Some(chain)
+}
 
 /// `<list>; NAME=$?; <list>; exit $NAME` with the save and the exit taken out
 /// of the text: the save becomes the lone word [`SAVE_STATUS`], and the
@@ -559,6 +684,22 @@ fn python_then_list(
         workspace,
         home,
     )?;
+    // The pattern check in [`rooted`] reads the workspace as it is before the
+    // Python step runs, which may create a name a pattern in the list would
+    // match, so a list after the program is read only when every word is exact.
+    let (tokens, exact) = lex(tail).ok()?;
+    if !exact {
+        return None;
+    }
+    // A `find` removal is the files its walk reaches now, before the Python
+    // step runs and perhaps writes a file the walk would have reached, so it
+    // is not read after the program.
+    if items(&tokens)?.iter().any(|item| {
+        matches!(item, Item::Command(_, words)
+            if words.first().is_some_and(|(word, _)| word == "find"))
+    }) {
+        return None;
+    }
     let listed = split_in(tail, workspace, home, hosts, false)?;
     if listed.root != python.root
         || listed
@@ -657,6 +798,7 @@ fn python_heredoc(argv: Vec<String>, workspace: &Path, home: Option<&str>) -> Op
                 stderr: Stderr::Keep,
                 output: None,
                 redirect: None,
+                scratch_log: false,
             }),
         }],
         root,
@@ -906,6 +1048,14 @@ fn within(path: &Path, root: &Path) -> bool {
     path.starts_with(root)
 }
 
+/// The canonical directory the Windows planner would root a sandbox in for a
+/// session working in `workspace`, if it may root one. A program the sandbox
+/// runs there may name this directory by its absolute path.
+pub(super) fn admitted_root(workspace: &Path, home: Option<&str>) -> Option<PathBuf> {
+    let root = std::fs::canonicalize(workspace).ok()?;
+    admissible(&root, home).then_some(root)
+}
+
 /// Whether `root` may root a sandbox: a directory that is neither a drive or
 /// filesystem root nor the home directory or one of its parents, whose
 /// credentials a sandbox rooted there would hand to the run.
@@ -922,12 +1072,22 @@ fn admissible(root: &Path, home: Option<&str>) -> bool {
 /// The directory a step runs in and the one `cd -` returns to.
 type Directories = (PathBuf, Option<PathBuf>);
 
+/// Whether a planned step leaves the root's files as they are: a print, a
+/// listing, a saved status or a change of directory.
+fn leaves_root_unchanged(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::Print { .. } | Action::List { .. } | Action::SaveStatus | Action::Enter { .. }
+    )
+}
+
 fn rooted(
     items: &[Item<'_>],
     root: &Path,
     home: Option<&str>,
     hosts: bool,
     need_run: bool,
+    globbed: bool,
 ) -> Option<Chain> {
     if !admissible(root, home) {
         return None;
@@ -981,7 +1141,7 @@ fn rooted(
             if !hosts {
                 return None;
             }
-            Action::Host(host(tokens, &current)?)
+            Action::Host(host(tokens, &current, home)?)
         } else if first == "echo" {
             Action::Print {
                 text: print(tokens)?,
@@ -1001,6 +1161,20 @@ fn rooted(
                 recursive,
                 force,
             }
+        } else if let Some(action) = (first == "find")
+            .then(|| {
+                // The walk is read now, so an earlier step that can change the
+                // root could change what it reaches.
+                steps
+                    .iter()
+                    .all(|step: &Step| leaves_root_unchanged(&step.action))
+                    .then(|| find::find_removal(tokens, &current, root))
+                    .flatten()
+            })
+            .flatten()
+        {
+            runs += 1;
+            action
         } else if let Some(run) = reader_step::starts_reader(first)
             .then(|| reader_step::reader(tokens, &current, root))
             .flatten()
@@ -1012,13 +1186,25 @@ fn rooted(
                 return None;
             }
             Action::Host(reader(tokens, &current)?)
-        } else if let Some(action) = package::filtered_run(tokens, &current, root) {
+        } else if let Some(action) = package::filtered_run(tokens, &current, root).or_else(|| {
+            // An earlier step that can change the root could write the
+            // manifest npm reads, so the failure is planned only when every
+            // step before it leaves the root as it is.
+            steps
+                .iter()
+                .all(|step: &Step| leaves_root_unchanged(&step.action))
+                .then(|| npm::npm_without_manifest(tokens, &current, root))
+                .flatten()
+        }) {
             runs += 1;
             action
         } else {
             runs += 1;
             Action::Run(run(tokens, &current, root, home)?)
         };
+        if globbed && !globs::patterns_match_nothing(tokens, &action, &steps, &current) {
+            return None;
+        }
         steps.push(Step { link, action });
         scope_ends.push(None);
     }
@@ -1119,35 +1305,12 @@ fn host_directory(current: &Path) -> PathBuf {
     }
 }
 
-/// A Git step of plain words only: nothing the sandbox could not read back
-/// from its text, and no pipe or redirect.
-fn host(tokens: &[Token], current: &Path) -> Option<Host> {
-    if tokens.len() < 2 || tokens.iter().any(|token| operator(token).is_some()) {
-        return None;
-    }
-    let words: Vec<String> = tokens.iter().skip(1).map(|token| token.0.clone()).collect();
-    if !words.iter().all(|word| plain(word)) {
-        return None;
-    }
-    let cwd = python_resolved(current, current.to_path_buf());
-    let directory = host_directory(current).to_string_lossy().replace('\\', "/");
-    if directory.contains('\'') {
-        return None;
-    }
-    let text = format!("cd '{directory}' && git {}", words.join(" "));
-    Some(Host {
-        cwd,
-        program: "git".to_owned(),
-        words,
-        text,
-    })
-}
-
-/// A reader step: the program and its words, with no pipe, redirect or
-/// expansion. A word with other than plain characters is single-quoted in
-/// the text Guard judges, which a POSIX shell reads back as the same word the
-/// sink hands the program.
+/// A reader step: the program and its words, with no pipe, expansion or
+/// redirect other than a trailing `2>/dev/null` or `2>&1`. A word with other
+/// than plain characters is single-quoted in the text Guard judges, which a
+/// POSIX shell reads back as the same word the sink hands the program.
 fn reader(tokens: &[Token], current: &Path) -> Option<Host> {
+    let (tokens, stderr) = host_stderr(tokens);
     if tokens.len() < 2
         || tokens
             .iter()
@@ -1156,7 +1319,15 @@ fn reader(tokens: &[Token], current: &Path) -> Option<Host> {
         return None;
     }
     let program = word(tokens.first()?).to_owned();
-    if !READERS.contains(&program.as_str()) {
+    // The host starts the reader with its words as written; an MSYS reader
+    // takes a leading `@` as a file of more words, so each word must be one
+    // the Windows command line carries to it unchanged.
+    if !READERS.contains(&program.as_str())
+        || !tokens
+            .iter()
+            .skip(1)
+            .all(|token| reader_step::carried(&token.0))
+    {
         return None;
     }
     let words: Vec<String> = tokens.iter().skip(1).map(|token| token.0.clone()).collect();
@@ -1171,6 +1342,8 @@ fn reader(tokens: &[Token], current: &Path) -> Option<Host> {
         program,
         words,
         text,
+        stderr,
+        output: None,
     })
 }
 
@@ -1198,12 +1371,26 @@ fn enter(
     (directory.is_dir() && within(&directory, root)).then_some((directory, announce))
 }
 
+#[path = "windows_workspace_cargo.rs"]
+pub mod cargo_step;
+#[path = "windows_workspace_go.rs"]
+pub mod go_step;
 #[path = "windows_workspace_home_bun.rs"]
 mod home_bun;
+#[path = "windows_workspace_host.rs"]
+mod host_step;
+use host_step::{host, host_stderr};
+#[path = "windows_workspace_npm.rs"]
+mod npm;
 #[path = "windows_workspace_package.rs"]
 mod package;
+#[path = "windows_workspace_pytest_path.rs"]
+mod pytest_path;
 #[path = "windows_workspace_run.rs"]
 mod run_step;
+#[path = "windows_workspace_scratch.rs"]
+mod scratch;
+pub use scratch::is_scratch_target;
 
 #[path = "windows_workspace_reader.rs"]
 pub mod reader_step;

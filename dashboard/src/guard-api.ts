@@ -1295,7 +1295,7 @@ export async function fetchReleaseFeedApi(input: RequestInfo, init?: RequestInit
 
 /** The browser protection routes (BP-T073, BP-T074): reads, and previewed proof-bound changes. */
 export async function fetchBrowserProtectionApi(input: string, init?: RequestInit): Promise<Response> {
-  if (!/^\/v1\/browser\/(?:sessions|grants|drivers|sites|(?:grants\/revoke|sites\/(?:forget|block))(?:\/preview)?)$/.test(input)) {
+  if (!/^\/v1\/browser\/(?:sessions|grants|drivers|sites|drivers\/connections|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect)(?:\/preview)?)$/.test(input)) {
     throw new Error("Invalid browser protection API path");
   }
   return fetchWithGuardAuth(input, init);
@@ -2519,6 +2519,7 @@ export type AgentNetworkLocalStatus = {
   enabled: boolean;
   device_key_id: string | null;
   networks: number;
+  local_networks?: { network_id: string; display_name: string; can_invite: boolean }[];
   pending_envelopes: number;
   agents?: number;
   work?: number;
@@ -2548,6 +2549,96 @@ export type AgentNetworkInvite = {
   signature: string;
 };
 
+export type AgentNetworkJoinInvite = AgentNetworkInvite & {
+  mls_welcome: string;
+  mls_ratchet_tree: string;
+  mls_material_signature: string;
+};
+
+export type AgentNetworkMembershipUpdate = {
+  network_id: string;
+  commit: string;
+  mls_commit_signature: string;
+};
+
+export type AgentNetworkPreparedInvite = {
+  invite: AgentNetworkJoinInvite;
+  membershipUpdate: AgentNetworkMembershipUpdate;
+  relayEnabled: boolean;
+  relayQueued: boolean;
+};
+
+export type AgentNetworkJoinRequest = { key_package: string; relay_uaid?: string };
+
+export async function connectAgentNetworkRelay(pairingCode: string): Promise<{ relay_uaid: string | null }> {
+  return readJson("/v1/agent-network/connect-relay", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pairing_code: pairingCode }),
+  });
+}
+
+export async function createAgentNetworkJoinRequest(): Promise<AgentNetworkJoinRequest> {
+  return readJson("/v1/agent-network/key-package", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+}
+
+export async function prepareAgentNetworkInvite(
+  networkId: string,
+  keyPackage: string,
+  confirmedRelayUaid?: string,
+): Promise<AgentNetworkPreparedInvite> {
+  const response = await readJson<AgentNetworkMembershipUpdate & {
+    invite: AgentNetworkInvite;
+    welcome: string;
+    ratchet_tree: string;
+    mls_material_signature: string;
+    relay_enabled?: boolean;
+    relay_queued?: boolean;
+  }>("/v1/agent-network/members", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      network_id: networkId,
+      key_package: keyPackage,
+      confirmed_relay_uaid: confirmedRelayUaid,
+    }),
+  });
+  return {
+    relayEnabled: response.relay_enabled === true,
+    relayQueued: response.relay_queued !== false,
+    invite: {
+      ...response.invite,
+      mls_welcome: response.welcome,
+      mls_ratchet_tree: response.ratchet_tree,
+      mls_material_signature: response.mls_material_signature,
+    },
+    membershipUpdate: {
+      network_id: response.network_id,
+      commit: response.commit,
+      mls_commit_signature: response.mls_commit_signature,
+    },
+  };
+}
+
+export async function applyAgentNetworkMembershipUpdate(update: AgentNetworkMembershipUpdate): Promise<{ mls_epoch: number }> {
+  return readJson("/v1/agent-network/commits", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(update),
+  });
+}
+
+export async function listAgentNetworkMembershipUpdates(networkId: string): Promise<{
+  items: (AgentNetworkMembershipUpdate & { mls_epoch: number })[];
+}> {
+  const query = new URLSearchParams({ network_id: networkId });
+  return readJson(`/v1/agent-network/membership-updates?${query}`);
+}
+
 export async function createAgentNetwork(displayName: string): Promise<{ network_id: string; device_key_id: string; device_fingerprint: string; join_uri: string; invite: AgentNetworkInvite }> {
   return readJson("/v1/agent-network/networks", {
     method: "POST",
@@ -2556,7 +2647,7 @@ export async function createAgentNetwork(displayName: string): Promise<{ network
   });
 }
 
-export async function joinAgentNetwork(invite: AgentNetworkInvite, confirmedOwnerFingerprint: string): Promise<{ network_id: string; state: string; deduplicated: boolean }> {
+export async function joinAgentNetwork(invite: AgentNetworkJoinInvite, confirmedOwnerFingerprint: string): Promise<{ network_id: string; state: string; deduplicated: boolean }> {
   return readJson("/v1/agent-network/join", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

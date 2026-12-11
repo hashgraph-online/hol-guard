@@ -13,7 +13,7 @@ use crate::windows_node_build::{
 };
 use crate::windows_readonly::{canonical, first_on_path, workspace_and_cwd, BACKEND};
 use guard_command::pretool::windows_workspace::{
-    split_with_hosts, Action, Link, Program, Run, Stderr,
+    is_scratch_target, split_with_hosts, Action, Link, Program, Run, Stderr,
 };
 use guard_command::restricted_command::RestrictedPytestError;
 use serde_json::{json, Value};
@@ -54,71 +54,74 @@ fn run_plan(
     search_path: &str,
 ) -> Result<Value, RestrictedPytestError> {
     let (workspace, cwd) = workspace_and_cwd(root, &run.cwd)?;
-    if let Program::Python {
-        interpreter,
-        runtime_arguments,
-        source,
-        environment,
-        timeout_seconds,
+    if let Some(plan) =
+        crate::windows_workspace_python::plan(run, &workspace, &cwd, backend, search_path)
+    {
+        return plan;
+    }
+    // A virtual environment's pytest launcher: the read-only pytest profile's
+    // own planner decides it, as for the same command on its own, so the step
+    // runs exactly as `<launcher> <arguments>` would by itself.
+    if let Program::Pytest {
+        launcher,
+        python_path,
     } = &run.program
     {
-        // The runner starts an all-users Python on the private copy and
-        // copies its changes back; there is no install to stage.
-        let executable = crate::windows_readonly::resolve_executable(interpreter, search_path)?;
-        let mut command = vec![executable.to_string_lossy().into_owned()];
-        command.extend(runtime_arguments.iter().cloned());
-        command.push("-c".to_owned());
-        command.push(source.clone());
+        let command: Vec<&str> = std::iter::once(launcher.as_str())
+            .chain(run.arguments.iter().map(String::as_str))
+            .collect();
+        let mut input = json!({
+            "read_only_workspace": true,
+            "command": command,
+            "workspace": workspace,
+            "cwd": cwd,
+            "search_path": search_path,
+        });
+        // The runner takes the import path as its own option and checks it
+        // names a folder of the private copy, as for a Python run.
+        if let Some(python_path) = python_path {
+            input["python_path"] = Value::from(python_path.as_str());
+        }
+        return crate::windows_pytest::plan(&input);
+    }
+    // The crate's own toolchain, on the private copy: the runner copies the
+    // toolchain beside the snapshot and starts its `cargo.exe`.
+    if let Program::Cargo { toolchain } = &run.program {
+        let cargo = crate::windows_readonly::cargo::resolve(
+            search_path,
+            toolchain.as_deref(),
+            &workspace,
+            &cwd,
+        )?;
+        let mut command = vec![cargo.to_string_lossy().into_owned()];
+        command.extend(run.arguments.iter().cloned());
         return Ok(json!({
             "profile_version": PROFILE,
             "backend": BACKEND,
             "backend_executable": backend,
             "workspace": workspace,
             "cwd": cwd,
-            "executable": executable,
+            "executable": cargo,
             "command": command,
-            // The runner takes the import path as its own option, never from
-            // the caller's settings, and checks it names a folder of the copy.
-            // The last assignment wins, as in the shell.
-            "python_path": environment
-                .iter()
-                .rev()
-                .find(|(name, _)| name == "PYTHONPATH")
-                .map(|(_, value)| value.as_str()),
-            "environment": environment
-                .iter()
-                .filter(|(name, _)| name != "PYTHONPATH")
-                .map(|(name, value)| (name.clone(), Value::from(value.as_str())))
-                .collect::<serde_json::Map<String, Value>>(),
-            "timeout_seconds": timeout_seconds,
-            "allowed_executables": [executable],
+            "allowed_executables": [cargo],
             "denied_capabilities": ["host-home-read", "host-secret-environment", "network", "workspace-credential-read", "privileged-operation"],
         }));
     }
-    // A script of the workspace: the same all-users Python on the private
-    // copy, started on the path the planner read from the run's directory.
-    if let Program::PythonScript {
-        interpreter,
-        runtime_arguments,
-        script,
-    } = &run.program
-    {
-        let executable = crate::windows_readonly::resolve_executable(interpreter, search_path)?;
-        let mut command = vec![executable.to_string_lossy().into_owned()];
-        command.extend(runtime_arguments.iter().cloned());
-        command.push(script.clone());
+    // The Go distribution on `PATH`, on the private copy: the runner copies
+    // its root beside the snapshot and starts its `go.exe`.
+    if let Program::Go = &run.program {
+        let go = crate::windows_readonly::go::resolve(search_path)?;
+        let mut command = vec![go.to_string_lossy().into_owned()];
+        command.extend(run.arguments.iter().cloned());
         return Ok(json!({
             "profile_version": PROFILE,
             "backend": BACKEND,
             "backend_executable": backend,
             "workspace": workspace,
             "cwd": cwd,
-            "executable": executable,
+            "executable": go,
             "command": command,
-            "python_path": Value::Null,
-            "environment": serde_json::Map::<String, Value>::new(),
-            "timeout_seconds": Value::Null,
-            "allowed_executables": [executable],
+            "allowed_executables": [go],
             "denied_capabilities": ["host-home-read", "host-secret-environment", "network", "workspace-credential-read", "privileged-operation"],
         }));
     }
@@ -142,9 +145,13 @@ fn run_plan(
             bun.ok_or_else(|| error(UNAVAILABLE, "The Bun runtime could not be resolved."))?
         }
         Program::Node { .. } | Program::Shim { .. } => node.ok_or_else(node_unavailable)?,
-        Program::Python { .. } | Program::PythonScript { .. } | Program::Reader { .. } => {
-            return Err(unavailable())
-        }
+        Program::Python { .. }
+        | Program::PythonScript { .. }
+        | Program::PythonModule { .. }
+        | Program::Reader { .. }
+        | Program::Cargo { .. }
+        | Program::Go
+        | Program::Pytest { .. } => return Err(unavailable()),
     };
     let (runtime, entry) = match &run.program {
         Program::Node {
@@ -170,9 +177,13 @@ fn run_plan(
         // The runner launches a trusted `bun.exe` the same way, with the
         // staged entry and no Node options.
         Program::Bun { entry, .. } => (Vec::new(), canonical(entry).ok_or_else(unavailable)?),
-        Program::Python { .. } | Program::PythonScript { .. } | Program::Reader { .. } => {
-            return Err(unavailable())
-        }
+        Program::Python { .. }
+        | Program::PythonScript { .. }
+        | Program::PythonModule { .. }
+        | Program::Reader { .. }
+        | Program::Cargo { .. }
+        | Program::Go
+        | Program::Pytest { .. } => return Err(unavailable()),
     };
     if staged_entry(
         &entry,
@@ -211,14 +222,30 @@ fn read_cwd(root: &Path, cwd: &Path) -> Result<PathBuf, RestrictedPytestError> {
     Ok(cwd.to_path_buf())
 }
 
-/// The file a run's `> file` writes, when its folder lies inside the root.
+/// The file a run's `> file` writes, when its folder lies inside the root, or
+/// when it is the scratch log the planner kept in the profile's temporary
+/// folder (`home` locates that folder).
 ///
 /// The sink checks the entry again before it writes, but a plan that names a
 /// file elsewhere is refused here, as a read step's folder is.
-fn redirect_file<'a>(root: &Path, run: &'a Run) -> Result<Option<&'a Path>, RestrictedPytestError> {
+fn redirect_file<'a>(
+    root: &Path,
+    run: &'a Run,
+    home: Option<&str>,
+) -> Result<Option<&'a Path>, RestrictedPytestError> {
     let Some(file) = run.redirect.as_deref() else {
         return Ok(None);
     };
+    if run.scratch_log {
+        return if is_scratch_target(file, home) {
+            Ok(Some(file))
+        } else {
+            Err(error(
+                INVALID,
+                "Protected runs require a local command list.",
+            ))
+        };
+    }
     let folder = file
         .parent()
         .ok_or_else(|| error(INVALID, "Protected runs require a local command list."))?;
@@ -294,11 +321,19 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
                 "cwd": host.cwd,
                 "arguments": host.words,
                 "text": host.text,
+                "stderr": stderr(host.stderr),
+                "output": host.output.as_ref().map(crate::contained_wrapper_plan_op::encode_output),
             }),
             Action::Print { text } => json!({
                 "link": link(step.link),
                 "kind": "print",
                 "text": text,
+            }),
+            Action::Fail { text, status } => json!({
+                "link": link(step.link),
+                "kind": "fail",
+                "text": text,
+                "status": status,
             }),
             Action::List { directory } => json!({
                 "link": link(step.link),
@@ -349,7 +384,8 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
                 "plan": run_plan(run, &chain.root, &backend, node.as_deref(), bun.as_deref(), search_path)?,
                 "stderr": stderr(run.stderr),
                 "output": run.output.as_ref().map(crate::contained_wrapper_plan_op::encode_output),
-                "redirect": redirect_file(&chain.root, run)?,
+                "redirect": redirect_file(&chain.root, run, text(input, "home"))?,
+                "scratch_log": run.scratch_log,
             }),
         });
     }
@@ -400,16 +436,51 @@ mod tests {
             stderr: Stderr::Keep,
             output: None,
             redirect,
+            scratch_log: false,
         };
         let inside = root.join("calc.log");
         assert_eq!(
-            redirect_file(&root, &run(Some(inside.clone()))).unwrap(),
+            redirect_file(&root, &run(Some(inside.clone())), None).unwrap(),
             Some(inside.as_path())
         );
-        assert_eq!(redirect_file(&root, &run(None)).unwrap(), None);
+        assert_eq!(redirect_file(&root, &run(None), None).unwrap(), None);
         let outside = tempfile::tempdir().unwrap();
         let outside = std::fs::canonicalize(outside.path()).unwrap();
-        assert!(redirect_file(&root, &run(Some(outside.join("calc.log")))).is_err());
-        assert!(redirect_file(&root, &run(Some(root.join("missing/calc.log")))).is_err());
+        assert!(redirect_file(&root, &run(Some(outside.join("calc.log"))), None).is_err());
+        assert!(redirect_file(&root, &run(Some(root.join("missing/calc.log"))), None).is_err());
+    }
+
+    #[test]
+    fn a_scratch_log_step_names_only_the_planned_temporary_file() {
+        let base = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(base.path()).unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let outside = std::fs::canonicalize(outside.path()).unwrap();
+        let run = |redirect: std::path::PathBuf| Run {
+            cwd: root.clone(),
+            program: Program::Shim {
+                tool: "tsc".to_owned(),
+            },
+            arguments: Vec::new(),
+            stderr: Stderr::Keep,
+            output: None,
+            redirect: Some(redirect),
+            scratch_log: true,
+        };
+        // No home, or a home whose temporary folder is not TEMP, plans no
+        // scratch log, so a step that claims one is refused wherever it points.
+        let home = outside.to_str();
+        for file in [
+            outside.join("x.log"),
+            root.join("x.log"),
+            outside
+                .join("AppData")
+                .join("Local")
+                .join("Temp")
+                .join("x.log"),
+        ] {
+            assert!(redirect_file(&root, &run(file.clone()), None).is_err());
+            assert!(redirect_file(&root, &run(file), home).is_err());
+        }
     }
 }

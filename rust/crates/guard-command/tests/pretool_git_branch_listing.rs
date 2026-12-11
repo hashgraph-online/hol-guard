@@ -69,7 +69,8 @@ fn branch_listing_is_allowed_and_mutation_stays_reviewed() {
         ("", "git branch --set-upstream-to=origin/main", "review"),
         ("", "git branch -u origin/main", "review"),
         ("", "git branch --edit-description", "review"),
-        ("", "git branch --format='%(refname)'", "review"),
+        ("", "git branch --format='%(refname)'", "allow"),
+        ("", "git branch --format='%(describe)'", "review"),
         ("", "git branch feat/* --list", "review"),
         // Leading overrides and configured helpers keep the listing reviewed.
         (
