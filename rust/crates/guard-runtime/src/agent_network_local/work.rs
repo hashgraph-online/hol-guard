@@ -174,7 +174,14 @@ fn update_work(home: &Path, work_id: &str, action: &str, body: &Value) -> (u16, 
             }
             "pause" if work.state == "running" => "paused",
             "stop" if matches!(work.state.as_str(), "running" | "paused") => "stopped",
-            "cancel" if matches!(work.state.as_str(), "awaiting_approval" | "paused") => "canceled",
+            "cancel"
+                if matches!(
+                    work.state.as_str(),
+                    "awaiting_approval" | "approved" | "paused"
+                ) =>
+            {
+                "canceled"
+            }
             "expire"
                 if matches!(
                     work.state.as_str(),
@@ -261,6 +268,26 @@ mod tests {
         let state = load(home.path());
         assert_eq!(state.work.len(), 1);
         assert_eq!(state.work[0].request.budget_units, 25);
+    }
+
+    #[test]
+    fn canceled_approval_cannot_be_started() {
+        let home = tempfile::tempdir().unwrap();
+        let request = work_request_for("2099-01-01T00:00:00Z");
+        let handoff = json!({"approval_digest":"a".repeat(64),"handoff_digest":"b".repeat(64)});
+        assert_eq!(store_work_request(home.path(), &request).0, 202);
+        assert_eq!(
+            update_work(home.path(), "reviewed work", "approve", &handoff).0,
+            200
+        );
+        assert_eq!(
+            update_work(home.path(), "reviewed work", "cancel", &json!({})).1["state"],
+            "canceled"
+        );
+        assert_eq!(
+            update_work(home.path(), "reviewed work", "start", &handoff),
+            (409, json!({"error":"work_state_conflict"}))
+        );
     }
 
     #[test]

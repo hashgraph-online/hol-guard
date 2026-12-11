@@ -12,7 +12,9 @@ const confirmation = {
   accepted_fee_credits: 7,
 };
 
-async function enrollFixture(page: Page, mode: "recover" | "refuse" | "stale" | "stale-pending" | "manual" | "pending" = "recover") {
+type EnrollmentMode = "recover" | "refuse" | "stale" | "stale-pending" | "manual" | "pending";
+
+async function openNetwork(page: Page, mode: EnrollmentMode = "recover") {
   const calls: Array<{ action: string; body: unknown }> = [];
   const expiresAt = new Date(Date.now() + 60_000).toISOString();
   let registrationRequests = 0;
@@ -67,8 +69,98 @@ async function enrollFixture(page: Page, mode: "recover" | "refuse" | "stale" | 
   });
   await page.goto("/networks?guardDaemon=http://127.0.0.1:4175");
 
-  const openTab = (name: "Agents" | "Activity") => page.getByRole("navigation", { name: "Network sections" })
+  const openTab = (name: "Agents" | "Activity" | "Work") => page.getByRole("navigation", { name: "Network sections" })
     .getByRole("button", { name, exact: true }).click();
+  return { calls, openTab, releaseFirst };
+}
+
+test("returning to Work clears a failed read after a successful reload", async ({ page }) => {
+  const { openTab } = await openNetwork(page);
+  let first = true;
+  await page.route("**/v1/agent-network/work", (route) => {
+    if (!first) return route.fulfill({ json: { items: [] } });
+    first = false;
+    return route.fulfill({ status: 500, json: { error: "read_failed" } });
+  });
+  await openTab("Work");
+  const failure = page.getByText(/Guard could not load work/);
+  await expect(failure).toBeVisible();
+  await openTab("Activity");
+  await openTab("Work");
+  await expect(page.getByText("No delegated work has been requested.")).toBeVisible();
+  await expect(failure).toHaveCount(0);
+});
+
+test("work deadlines enable expiry without refreshing or replacing local controls", async ({ page }) => {
+  const start = Date.now();
+  await page.clock.install({ time: start });
+  const { openTab } = await openNetwork(page);
+  await page.route("**/v1/agent-network/work**", route => route.fulfill({ json: {
+    items: [1, 2].map(id => ({
+      work_id: "job-" + id, state: "running", mode: "run", budget_units: 1,
+      deadline_at: new Date(start + id * 60_000).toISOString(),
+    })),
+  } }));
+  await openTab("Work");
+  const pause = page.getByRole("button", { name: "Pause job-1" });
+  const expire = page.getByRole("button", { name: /Mark expired job-/ });
+  await expect(pause).toBeEnabled();
+  await expect(expire).toHaveCount(0);
+  await page.clock.fastForward(60_000);
+  await expect(expire).toHaveCount(1);
+  await expect(pause).toBeEnabled();
+  await page.clock.fastForward(60_000);
+  await expect(expire).toHaveCount(2);
+});
+
+test("work cancellation reloads after a conflict and blocks duplicate changes", async ({ page }) => {
+  const { openTab } = await openNetwork(page);
+  const requests: string[] = [];
+  let releaseReload!: () => void;
+  const holdReload = new Promise<void>((resolve) => { releaseReload = resolve; });
+  let releaseRetry!: () => void;
+  const holdRetry = new Promise<void>((resolve) => { releaseRetry = resolve; });
+  let state = "awaiting_approval";
+  await page.route("**/v1/agent-network/work**", async (route) => {
+    const request = route.request();
+    requests.push(request.method());
+    if (request.method() === "GET") {
+      if (state === "approved") await holdReload;
+      return route.fulfill({ json: { items: [{
+        work_id: "review #7", state, mode: "plan", budget_units: 12, deadline_at: "2099-01-01T00:00:00Z",
+      }] } });
+    }
+    expect(new URL(request.url()).pathname).toBe("/v1/agent-network/work/review%20%237/cancel");
+    if (state === "awaiting_approval") {
+      state = "approved";
+      return route.fulfill({ status: 409, json: { error: "work_state_conflict" } });
+    }
+    await holdRetry;
+    state = "canceled";
+    return route.fulfill({ json: { work_id: "review #7", state, result_digest: null } });
+  });
+  await openTab("Work");
+  const cancel = page.getByRole("button", { name: "Cancel review #7" });
+  await cancel.click();
+  await expect(page.getByText(/Guard could not confirm the change/)).toBeVisible();
+  await expect(cancel).toBeDisabled();
+  releaseReload();
+  await expect(page.getByText("Approved", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Guard could not confirm the change/)).toBeVisible();
+  await cancel.click();
+  await expect(cancel).toBeDisabled();
+  await openTab("Activity");
+  await openTab("Work");
+  await expect(cancel).toBeDisabled();
+  releaseRetry();
+  await expect(page.getByText("Canceled", { exact: true })).toBeVisible();
+  await expect(cancel).toHaveCount(0);
+  await expect(page.getByText(/Guard could not confirm the change/)).toHaveCount(0);
+  expect(requests).toEqual(["GET", "POST", "GET", "POST", "GET"]);
+});
+
+async function enrollFixture(page: Page, mode: EnrollmentMode = "recover") {
+  const { calls, openTab, releaseFirst } = await openNetwork(page, mode);
   const panel = page.getByRole("region", { name: "Register an agent with Broker" });
   const readSaved = () => page.evaluate((key) => {
     const saved = sessionStorage.getItem(key);

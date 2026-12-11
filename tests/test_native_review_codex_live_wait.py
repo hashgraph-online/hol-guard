@@ -21,7 +21,6 @@ from codex_plugin_scanner.guard.codex_live_decision import (
     complete_codex_live_decision,
     resolve_codex_live_allow_authority,
 )
-from codex_plugin_scanner.guard.codex_live_decision_revalidation import revalidate_codex_live_allow
 from codex_plugin_scanner.guard.continuation_contract import ContinuationOffer
 from codex_plugin_scanner.guard.continuation_payload import offer_hash
 from codex_plugin_scanner.guard.continuation_runtime import _live_hook_recorded_offer
@@ -38,6 +37,7 @@ from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.guard.store_event_receipts import EXACT_CLOUD_AUTHORITY_KIND
 from tests.native_pretool_edge_fixtures import canonical_receipt_bytes
 from tests.native_review_evidence_support import with_review_evidence
+from tests.test_codex_live_decision_revalidation import revalidate_codex_live_allow
 from tests.test_native_command_observations import _edge, _observations, _receipt
 
 _HARNESS = "codex"

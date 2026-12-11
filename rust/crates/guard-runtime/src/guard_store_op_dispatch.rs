@@ -398,6 +398,9 @@ pub(crate) fn dispatch(
         "complete_codex_live_decision" => {
             crate::guard_store_codex_live_completion::complete(connection, guard_home, args, owner)
         }
+        "complete_codex_live_review" => crate::guard_store_codex_live_completion::complete_review(
+            connection, guard_home, args, owner,
+        ),
         "record_codex_live_completion" => {
             crate::guard_store_codex_live_completion::record(connection, guard_home, args, owner)
         }

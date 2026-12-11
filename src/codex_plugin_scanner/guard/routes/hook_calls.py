@@ -299,7 +299,7 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
     """
 
     from ..codex_live_decision import complete_codex_live_decision, resolve_codex_live_allow_authority
-    from ..codex_live_decision_revalidation import codex_live_store_input, revalidate_codex_live_allow
+    from ..codex_live_decision_revalidation import codex_live_store_input, review_codex_live_allow
     from ..library_calls import LibraryCallError
 
     request_id = args.get("request_id")
@@ -323,7 +323,6 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         previous = prepared.get("previous")
         authority_resolved = prepared["authority_resolved"] is True
     reviewed_payload: dict[str, object] | None = None
-    reviewed_response: dict[str, object] | None = None
     reviewed_workspace: Path | None = None
 
     def review(
@@ -332,7 +331,7 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         claimed_hash: str | None,
         claimed_request_id: str | None,
     ) -> Mapping[str, object] | None:
-        nonlocal reviewed_payload, reviewed_response, reviewed_workspace
+        nonlocal reviewed_payload, reviewed_workspace
         result = server.hook_worker.review_http_payload(
             payload=dict(hook_payload),
             params={},
@@ -347,10 +346,9 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         )
         reviewed_payload = dict(hook_payload)
         reviewed_workspace = workspace
-        reviewed_response = dict(result) if isinstance(result, Mapping) else None
         return result
 
-    fresh_allow_authorized = revalidate_codex_live_allow(
+    reviewed_response = review_codex_live_allow(
         request,
         payload,
         home_dir=server.home_dir,
@@ -376,7 +374,7 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         store,
         request_id=request_id,
         now=datetime.now(timezone.utc).isoformat(),
-        fresh_allow_authorized=fresh_allow_authorized,
+        fresh_review=reviewed_response,
         review_admission=review_admission,
     )
     admission_handled = result.pop("review_admission_handled", False)

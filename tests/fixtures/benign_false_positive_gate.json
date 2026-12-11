@@ -47330,6 +47330,57 @@
       "expect": "allow"
     },
     {
+      "id": "source-glob-line-count",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "wc -l src/scanner/*_secrets.rs"
+      },
+      "cwd": "credential_named_sources",
+      "expect": "allow"
+    },
+    {
+      "id": "source-glob-preview-pipe",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "head -n 1 src/billing/password_*.py | wc -c"
+      },
+      "cwd": "credential_named_sources",
+      "expect": "allow"
+    },
+    {
+      "id": "source-glob-count-and-preview",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "wc -l src/scanner/*_secrets.rs && head -n 1 src/billing/password_*.py | wc -c"
+      },
+      "cwd": "credential_named_sources",
+      "expect": "allow"
+    },
+    {
       "id": "source-file-named-for-credential-ls-and-stat",
       "fix_area": "shell",
       "harnesses": [
@@ -53191,6 +53242,40 @@
       "expect": "allow"
     },
     {
+      "id": "sqlite-catalog-query-with-secret-word-string",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sqlite3 notes.db \"select count(*) from sqlite_master where name like '%secret%'\""
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "sqlite-catalog-readonly-query-with-password-word-string",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sqlite3 -readonly -json notes.db \"select name from sqlite_master where name not like '%password%'\""
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
       "id": "session-neg-sqlite-literal-then-delete-statement",
       "fix_area": "negative",
       "harnesses": [
@@ -57554,6 +57639,48 @@
       "expect": "allow"
     },
     {
+      "id": "claude-desktop-turn-wrap-up-reply-buttons",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "host_turn_wrap_up",
+      "tool_input": {
+        "recap": "Fix pushed; CI is running.",
+        "ask": "Which fix first?",
+        "blocked": true,
+        "actions": [
+          {
+            "label": "Fix the parser"
+          },
+          {
+            "label": "Not now"
+          }
+        ]
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-claude-desktop-turn-wrap-up-reply-with-a-command",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "host_turn_wrap_up",
+      "tool_input": {
+        "recap": "Done",
+        "actions": [
+          {
+            "label": "Run",
+            "command": "make deploy"
+          }
+        ]
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-claude-desktop-turn-wrap-up-with-a-command",
       "fix_area": "agent",
       "harnesses": [
@@ -60972,6 +61099,38 @@
       "tool": "shell",
       "tool_input": {
         "command": "(cd app && npx vitest run) && (cd dashboard && npx vitest run)"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "for-loop-guarded-subshell-listing",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for d in dashboard src; do [ -d \"$d\" ] && (cd \"$d\" && ls); done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "for-loop-if-guarded-subshell-listing",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for d in dashboard src; do if [ -d $d ]; then (cd $d && pwd && ls); fi; done"
       },
       "cwd": "worktree",
       "expect": "allow"
