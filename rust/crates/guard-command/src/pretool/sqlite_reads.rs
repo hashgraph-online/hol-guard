@@ -96,6 +96,38 @@ fn admitted(
     database_argument(database, context) && read_only_statement(statement) && startup_file_absent()
 }
 
+/// Leave the database and SQL identifiers visible to the sensitive-text
+/// screen. Single-quoted data in a proven read-only statement is neither a
+/// file operand nor a reference to a column.
+pub(super) fn segment_without_query_literals(segment: &crate::CommandSegmentV1) -> Option<String> {
+    let executable = segment.executable.as_deref()?;
+    if super::executable_basename(executable) != "sqlite3"
+        || !segment.environment_names.is_empty()
+        || !segment.wrapper_chain.is_empty()
+        || segment.path_overridden
+        || segment.tokens.len() != segment.arguments.len() + 1
+    {
+        return None;
+    }
+    let (_, statement) = parse(&segment.arguments)?;
+    if statement.contains(['$', '`']) || !statement.contains('\'') {
+        return None;
+    }
+    let masked = checked_statement_mask(statement)?.join(";");
+    Some(
+        std::iter::once(executable)
+            .chain(segment.arguments.iter().map(|argument| {
+                if std::ptr::eq(argument.as_str(), statement) {
+                    masked.as_str()
+                } else {
+                    argument.as_str()
+                }
+            }))
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
+}
+
 /// The database path and the one statement, or `None` when any other option,
 /// operand or count appears.
 fn parse(arguments: &[String]) -> Option<(&str, &str)> {
@@ -174,18 +206,23 @@ const OBSCURING: &[&str] = &["--", "/*", "*/", "\"", "`", "[", "]"];
 /// compares against, so `like '%delete%'` is not a `DELETE`, and a `;` inside
 /// one does not start a statement.
 fn read_only_statement(statement: &str) -> bool {
+    checked_statement_mask(statement).is_some()
+}
+
+fn checked_statement_mask(statement: &str) -> Option<Vec<String>> {
     if statement.contains('\0') {
-        return false;
+        return None;
     }
-    let Some(mut statements) = masked_statements(statement) else {
-        return false;
-    };
+    let mut statements = masked_statements(statement)?;
     // One `;` may close the last statement; any other empty statement is
     // refused rather than read.
     if statements.len() > 1 && statements.last().is_some_and(|last| last.trim().is_empty()) {
         statements.pop();
     }
-    statements.iter().all(|text| read_only_select(text.trim()))
+    statements
+        .iter()
+        .all(|text| read_only_select(text.trim()))
+        .then_some(statements)
 }
 
 /// The statement text with the inside of every single-quoted literal blanked,
