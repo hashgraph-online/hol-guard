@@ -15,6 +15,26 @@ fn skill_reference(value: &str) -> bool {
     rest.len() <= 512 && name.split('/').all(host_name_token) && selector_chunks_ok(chunks)
 }
 
+/// `cfg://` lists Oh My Pi's settings, `cfg://<namespace>` one subtree and
+/// `cfg://<setting>` one setting, rendered from the host's in-memory settings
+/// registry with every credential value replaced by `<redacted>`. Only a write
+/// to the scheme changes a setting, and the host asks the user first.
+fn cfg_reference(value: &str) -> bool {
+    let Some(rest) = value.strip_prefix("cfg://") else {
+        return false;
+    };
+    if rest.is_empty() {
+        return true;
+    }
+    let mut chunks = rest.split(':');
+    let name = chunks.next().unwrap_or_default();
+    let parts: Vec<&str> = name.split('/').collect();
+    rest.len() <= 256
+        && parts.len() <= 4
+        && parts.iter().copied().all(host_name_token)
+        && selector_chunks_ok(chunks)
+}
+
 /// `agent://<id>` reads a subagent's published output: the host lists its
 /// session artifact directories and serves `<id>.md` only when that exact name
 /// is listed, or the running agent's progress when none is yet. A `/`-joined
@@ -58,6 +78,8 @@ pub(in crate::pretool) fn host_reference_reason(value: &str) -> Option<&'static 
         Some("native_omp_proc_read")
     } else if agent_reference(value) {
         Some("native_omp_agent_read")
+    } else if cfg_reference(value) {
+        Some("native_omp_settings_read")
     } else if local_reference(value) {
         Some("native_omp_local_read")
     } else if device_docs_reference(value) || help_docs_reference(value) {

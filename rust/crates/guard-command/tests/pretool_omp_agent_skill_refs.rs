@@ -129,3 +129,44 @@ fn agent_output_reads_name_listed_outputs_never_paths() {
     let other = f.run("codex", "read", json!({"path": "agent://SampleProbe"}));
     assert_ne!(other.reason_code, "native_omp_agent_read");
 }
+
+#[test]
+fn settings_reads_render_the_hosts_redacted_settings() {
+    let f = Fixture::new();
+    for path in [
+        "cfg://",
+        "cfg://models",
+        "cfg://advisor",
+        "cfg://tools/read",
+        "cfg://tools.read.maxLines",
+        "cfg://models:1-40",
+    ] {
+        let result = read(&f, path);
+        assert_eq!(result.minimum_action, "allow", "{path}");
+        assert_eq!(result.reason_code, "native_omp_settings_read", "{path}");
+    }
+    for path in [
+        "cfg:///etc/passwd",
+        "cfg://../x",
+        "cfg://.hidden",
+        "cfg://models/",
+        "cfg://a/b/c/d/e",
+        "cfg://models?x=1",
+        "cfg://models#frag",
+        "cfg://models%2f..",
+        "cfg://models:raw:raw",
+        "CFG://models",
+    ] {
+        let result = read(&f, path);
+        assert_ne!(result.reason_code, "native_omp_settings_read", "{path}");
+    }
+    // A write changes a setting, behind the host's own prompt; it is never a read.
+    for tool in ["write", "edit"] {
+        let result = f.run(
+            "omp",
+            tool,
+            json!({"path": "cfg://models/save", "content": "x"}),
+        );
+        assert_ne!(result.reason_code, "native_omp_settings_read", "{tool}");
+    }
+}

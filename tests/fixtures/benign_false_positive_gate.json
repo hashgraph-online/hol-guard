@@ -90010,6 +90010,32 @@
       "expect": "not_allow"
     },
     {
+      "id": "omp-read-settings-tree",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "cfg://"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-read-settings-namespace",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "cfg://models"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
       "id": "queue-sleep-cd-sibling-gh-pr-view-jq",
       "fix_area": "queue",
       "harnesses": [
