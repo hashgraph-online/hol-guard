@@ -57,6 +57,8 @@ mod peer;
 mod records;
 #[path = "daemon_manage_recover.rs"]
 mod recover;
+#[path = "daemon_manage_recover_live.rs"]
+mod recover_live;
 #[path = "daemon_manage_recovery_host.rs"]
 pub(crate) mod recovery_host;
 #[path = "daemon_manage_reliability.rs"]
@@ -76,6 +78,7 @@ mod tests;
 const SCHEMA: &str = "daemon-manage.v1";
 const MAX_REQUEST_BYTES: u64 = 64 * 1024;
 const MAX_BUDGET_MS: u64 = 600_000;
+pub(crate) use recover_live::FEATURE as LIVE_RECOVERY_FEATURE;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -189,6 +192,12 @@ fn answer(request: &Request, raw: &Map<String, Value>) -> Result<Value, String> 
         "repair_locator" => Ok(repair_locator(&caller, deadline)),
         "reliability" => Ok(reliability::report(&caller, &request.args)),
         "record_repair" => Ok(reliability::record_repair(&caller)),
+        "recover_live" => recover_live::answer(
+            &caller.guard_home,
+            &request.args,
+            request.failure_kind.as_deref(),
+            deadline,
+        ),
         "ensure" | "recover" | "schedule_recovery" | "schedule_ensure" => {
             let launcher_env = launcher_environment::resolve(request, &caller)?;
             let ensure = ensure_of(request, &launcher_env);
