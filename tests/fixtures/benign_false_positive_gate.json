@@ -30087,6 +30087,42 @@
       "expect": "allow"
     },
     {
+      "id": "github-ci-log-pipeline-with-sed-and-scratch-redirect",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh api --allow-escape-sequences repos/example-org/storefront/actions/jobs/123/logs | sed 's/helper/worker/g' > ${STAGE}/job.log"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "github-ci-log-pipeline-then-inspect-scratch-log",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh api repos/example-org/storefront/actions/jobs/123/logs | sed -n -e '1p' > ${STAGE}/job.log; grep -n reviewer ${STAGE}/job.log"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
       "id": "ps-bsd-column-list",
       "fix_area": "shell",
       "harnesses": [
@@ -57569,6 +57605,48 @@
       },
       "cwd": "worktree",
       "expect": "allow"
+    },
+    {
+      "id": "claude-desktop-turn-wrap-up-reply-buttons",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "host_turn_wrap_up",
+      "tool_input": {
+        "recap": "Fix pushed; CI is running.",
+        "ask": "Which fix first?",
+        "blocked": true,
+        "actions": [
+          {
+            "label": "Fix the parser"
+          },
+          {
+            "label": "Not now"
+          }
+        ]
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-claude-desktop-turn-wrap-up-reply-with-a-command",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "host_turn_wrap_up",
+      "tool_input": {
+        "recap": "Done",
+        "actions": [
+          {
+            "label": "Run",
+            "command": "make deploy"
+          }
+        ]
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
     },
     {
       "id": "neg-claude-desktop-turn-wrap-up-with-a-command",
