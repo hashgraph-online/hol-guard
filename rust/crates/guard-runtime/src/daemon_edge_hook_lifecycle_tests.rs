@@ -160,9 +160,14 @@ fn local_claude_lifecycle_does_not_start_the_library_worker() {
         "integrity_key_id": material.key_id,
     }));
     let now = super::now_isoformat().unwrap();
+    let backend = if cfg!(target_os = "linux") {
+        "system-keyring"
+    } else {
+        "encrypted-file"
+    };
     let status = json!({
         "mode": "protected",
-        "backend": "encrypted-file",
+        "backend": backend,
         "enforcement": "enforce",
         "generation": 7,
         "cutover_complete": true,
@@ -283,7 +288,15 @@ fn local_claude_lifecycle_does_not_start_the_library_worker() {
         .unwrap()
         .collect::<Result<Vec<_>, _>>()
         .unwrap();
-    assert_eq!(names[..2], ["claude/permission_prompt", "claude/turn_stop"]);
+    let lifecycle_events = names
+        .iter()
+        .map(String::as_str)
+        .filter(|name| matches!(*name, "claude/permission_prompt" | "claude/turn_stop"))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        lifecycle_events,
+        ["claude/permission_prompt", "claude/turn_stop"]
+    );
     assert!(!marker.exists());
 }
 

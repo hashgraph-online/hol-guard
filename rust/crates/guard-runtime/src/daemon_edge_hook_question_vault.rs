@@ -156,11 +156,17 @@ fn protected_file_vault(database: &Path, key_id: &str, generation: i64) -> Optio
         )
         .ok()?;
     let state: Value = serde_json::from_str(&payload).ok()?;
+    // Linux reports the configured primary, even when the authenticated
+    // preference marker checked by prepare selects the file vault.
+    let backend = state["backend"].as_str()?;
+    if backend != "encrypted-file" && !(cfg!(target_os = "linux") && backend == "system-keyring") {
+        return None;
+    }
     (state
         == json!({
             "mode": "protected",
             "enforcement": "enforce",
-            "backend": "encrypted-file",
+            "backend": backend,
             "cutover_complete": true,
             "degraded_reasons": [],
             "generation": generation,

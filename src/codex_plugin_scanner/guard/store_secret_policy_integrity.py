@@ -10,7 +10,10 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable
+from contextlib import ExitStack
+from typing import TYPE_CHECKING, cast
 
+from . import store_connection_scope
 from .native_policy_integrity_finalize import native_policy_integrity_finalization
 from .native_policy_integrity_rows import (
     NativePolicyIntegrityUnavailableError,
@@ -28,6 +31,9 @@ from .store_base import *
 from .store_policy_integrity_backend import MirroredPolicyIntegritySecretStore
 from .store_policy_integrity_key_mint import mint_policy_integrity_key_once, native_mint_for_store
 from .store_policy_integrity_windows import WindowsPolicyIntegritySecretStore
+
+if TYPE_CHECKING:
+    from .store import GuardStore
 
 
 def _facade_store_attr(name: str, fallback: object) -> object:
@@ -919,29 +925,37 @@ class StoreSecretPolicyIntegrityMixin:
         key: bytes,
         key_id: str,
         trusted_state: dict[str, object],
-    ) -> dict[str, object]:
-        current_generation = _mapping_int(trusted_state, "generation")
-        if current_generation is None:
-            raise RuntimeError("Guard policy integrity control state is invalid.")
-        pending_generation = trusted_state.get("pending_generation")
-        if not isinstance(pending_generation, int) or pending_generation <= current_generation:
-            # Nothing is pending, so there is no decision to put to the runtime,
-            # which refuses such a state rather than handing it back unchanged.
+        generation_lock_held: bool = False,
+    ) -> dict[str, object] | None:
+        if trusted_state.get("pending_generation") is None:
             return trusted_state
-        # The rows travel with the request: this runs inside the caller's open
-        # transaction, which the runtime's own read-only connection cannot see.
-        next_state = native_reconcile_policy_integrity_generation(
-            guard_home=self.guard_home,
-            key=key,
-            key_id=key_id,
-            trusted_state=trusted_state,
-            rows=[_row_mapping(row) for row in self._load_local_policy_rows(connection)],
-        )
-        if next_state == trusted_state:
-            return trusted_state
-        if not self._store_policy_integrity_control_state(next_state):
-            raise RuntimeError("Guard could not persist the policy integrity control state.")
-        return next_state
+        with ExitStack() as recovery:
+            if not generation_lock_held:
+                if store_connection_scope.owns_scope(cast("GuardStore", self)):
+                    return None
+                try:
+                    recovery.enter_context(self.hold_policy_integrity_generation_lock(timeout_seconds=0))
+                except OSError:
+                    # A native writer may be between the pending marker and
+                    # its SQL commit. Do not recover or publish around it.
+                    return None
+            current = self._read_policy_integrity_control_state_uncached()
+            if current is None:
+                raise RuntimeError("Guard policy integrity control state is invalid.")
+            if current["pending_generation"] is None:
+                return current
+            # Use the caller's transaction. A separate reader could miss its
+            # writes or observe rows from a different generation.
+            next_state = native_reconcile_policy_integrity_generation(
+                guard_home=self.guard_home,
+                key=key,
+                key_id=key_id,
+                trusted_state=current,
+                rows=[_row_mapping(row) for row in self._load_local_policy_rows(connection)],
+            )
+            if next_state != current and not self._store_policy_integrity_control_state(next_state):
+                raise RuntimeError("Guard could not persist the policy integrity control state.")
+            return next_state
 
     def _refresh_policy_integrity_state(
         self,
@@ -951,6 +965,7 @@ class StoreSecretPolicyIntegrityMixin:
         create_key: bool,
         secret_material: tuple[bytes | None, str | None] | None = None,
         allow_cutover_resign: bool = True,
+        generation_lock_held: bool = False,
     ) -> dict[str, object]:
         existing = self._load_policy_integrity_state(connection) or {}
         warnings = self._policy_integrity_path_warnings()
@@ -990,6 +1005,7 @@ class StoreSecretPolicyIntegrityMixin:
             warnings.append(POLICY_INTEGRITY_REASON_KEY_UNAVAILABLE)
         if trusted_state is None:
             warnings.append(POLICY_INTEGRITY_REASON_CONTROL_UNAVAILABLE)
+        recovery_deferred = False
         if (
             not warnings
             and trusted_state is not None
@@ -998,12 +1014,17 @@ class StoreSecretPolicyIntegrityMixin:
             and not using_prefetched_trusted_state
         ):
             try:
-                trusted_state = self._reconcile_policy_integrity_pending_generation(
+                reconciled = self._reconcile_policy_integrity_pending_generation(
                     connection,
                     key=raw_key,
                     key_id=key_id,
                     trusted_state=trusted_state,
+                    generation_lock_held=generation_lock_held,
                 )
+                if reconciled is None:
+                    recovery_deferred = True
+                else:
+                    trusted_state = reconciled
             except RuntimeError:
                 warnings.append(POLICY_INTEGRITY_REASON_CONTROL_UNAVAILABLE)
         has_only_signed_rows = self._count_legacy_local_policy_rows(connection) == 0
@@ -1013,6 +1034,7 @@ class StoreSecretPolicyIntegrityMixin:
             and not bool(trusted_state.get("cutover_complete"))
             and has_only_signed_rows
             and not using_prefetched_trusted_state
+            and not recovery_deferred
         ):
             next_trusted_state = dict(trusted_state)
             next_trusted_state["cutover_complete"] = True
@@ -1032,7 +1054,7 @@ class StoreSecretPolicyIntegrityMixin:
             "key_id": key_id,
             "mode": mode,
         }
-        if payload != existing:
+        if payload != existing and not recovery_deferred:
             self._store_policy_integrity_state(connection, payload, now=now)
             self._queue_policy_integrity_state_notification(connection, payload)
         return payload
