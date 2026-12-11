@@ -1,0 +1,159 @@
+#![cfg(unix)]
+//! Names-only recursive listings rooted at a repository's own hidden
+//! directory: `ls -R .github`, `tree .husky`, `find .next/static -type f`,
+//! and a directory-listing tool pointed at `.next`. A one-level listing of
+//! the same directory already proceeds; recursion prints more names and
+//! still no content. Agent state, the Git directory, a linked root and a
+//! credential-named descendant keep their review, and content searches do
+//! not take the route.
+use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, PathContext};
+use serde_json::{json, Value};
+use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
+
+fn write(path: PathBuf, text: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// A home holding one checkout with the hidden folders a web project keeps.
+/// The root stays below the target directory: `$TMPDIR` on macOS resolves
+/// under `/private/var`, which the sensitive-root screen rejects.
+fn checkout() -> (PathBuf, PathBuf) {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/pretool-repository-hidden-walks")
+        .join(format!(
+            "home-{}-{}",
+            std::process::id(),
+            crate::unique_nanos::unique_nanos()
+        ));
+    let home = root.join("home");
+    let project = home.join("work/storefront");
+    write(project.join("src/app.ts"), "export {};\n");
+    write(project.join(".next/BUILD_ID"), "synthetic\n");
+    write(project.join(".next/static/chunks/main.js"), "0;\n");
+    write(project.join(".next/static/css/app.css"), "a{}\n");
+    write(project.join(".github/workflows/ci.yml"), "on: push\n");
+    write(project.join(".github/CODEOWNERS"), "* @example-org/team\n");
+    write(project.join(".husky/pre-commit"), "#!/bin/sh\n");
+    write(project.join(".agents/skills/review/SKILL.md"), "# Review\n");
+    write(project.join(".turbo/cache/secrets.json"), "{}\n");
+    write(home.join(".ssh/config"), "Host example\n");
+    symlink(home.join(".ssh"), project.join(".vendor")).unwrap();
+    let status = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&project)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let home = std::fs::canonicalize(home).unwrap();
+    let project = std::fs::canonicalize(project).unwrap();
+    (home, project)
+}
+
+fn decision(harness: &str, tool: &str, input: Value, home: &Path, cwd: &Path) -> String {
+    evaluate_pre_tool_envelope_with_execution_context(
+        harness,
+        "PreToolUse",
+        &json!({
+            "hook_event_name": "PreToolUse",
+            "tool_name": tool,
+            "tool_input": input,
+            "cwd": cwd.to_str().unwrap(),
+        }),
+        None,
+        None,
+        PathContext {
+            home_dir: home.to_str(),
+            cwd: cwd.to_str(),
+            ..Default::default()
+        },
+        None,
+    )
+    .minimum_action
+    .to_string()
+}
+
+fn shell(home: &Path, cwd: &Path, command: &str) -> [(&'static str, String); 2] {
+    [("claude-code", "Bash"), ("codex", "Bash")].map(|(harness, tool)| {
+        (
+            harness,
+            decision(harness, tool, json!({"command": command}), home, cwd),
+        )
+    })
+}
+
+fn listing_tool(home: &Path, cwd: &Path, directory: &str) -> String {
+    let target = cwd.join(directory);
+    decision(
+        "grok",
+        "list_dir",
+        json!({"target_directory": target.to_str().unwrap()}),
+        home,
+        cwd,
+    )
+}
+
+#[test]
+fn a_names_only_walk_of_a_repository_hidden_folder_proceeds() {
+    let (home, project) = checkout();
+    for command in [
+        "ls -R .github",
+        "ls -R ../storefront/.github",
+        "find ../storefront/.next/static -type f",
+        "tree .github",
+        "ls -R .next/static",
+        "ls -laR .next/static",
+        "tree .husky",
+        "find .next/static -type f",
+        "find .next/static -type f | wc -l",
+        "find .next -name '*.js' | head -20",
+        "ls -R .next/static && find .github -type f",
+    ] {
+        for (harness, action) in shell(&home, &project, command) {
+            assert_eq!(action, "allow", "{harness}: {command}");
+        }
+    }
+    for directory in [".next", ".next/static", ".github"] {
+        assert_eq!(
+            listing_tool(&home, &project, directory),
+            "allow",
+            "{directory}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(home.parent().unwrap());
+}
+
+#[test]
+fn a_guarded_or_linked_hidden_root_keeps_its_review() {
+    let (home, project) = checkout();
+    for command in [
+        // Agent state inside a checkout stays guarded.
+        "ls -R .agents",
+        // The repository's administrative directory.
+        "ls -R .git",
+        "ls -R ../storefront/.git",
+        "ls -R ../storefront/.agents",
+        "find .git -type f",
+        // A credential-named file below the root still holds the walk.
+        "ls -R .turbo",
+        "find .turbo -type f",
+        // A linked root resolves outside the checkout.
+        "ls -R .vendor",
+        "find .vendor/ -type f",
+        // A content search is not a names-only listing.
+        "grep -r token .next",
+    ] {
+        for (harness, action) in shell(&home, &project, command) {
+            assert_ne!(action, "allow", "{harness}: {command}");
+        }
+    }
+    for directory in [".agents", ".git", ".turbo", ".vendor"] {
+        assert_ne!(
+            listing_tool(&home, &project, directory),
+            "allow",
+            "{directory}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(home.parent().unwrap());
+}

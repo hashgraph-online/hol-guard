@@ -49266,6 +49266,205 @@
       "expect": "allow"
     },
     {
+      "id": "linked-worktree-next-static-file-count",
+      "fix_area": "search",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "find ${HOME}/review-worktree/.next/static -type f | wc -l"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "linked-worktree-next-static-recursive-listing",
+      "fix_area": "search",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -R ${HOME}/review-worktree/.next/static"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "linked-worktree-next-script-names",
+      "fix_area": "search",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "find ${HOME}/review-worktree/.next -name '*.js' | head -20"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "repository-github-recursive-listing",
+      "fix_area": "search",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -R .github"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "repository-github-tree",
+      "fix_area": "search",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "tree .github && find .github -type f"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "sibling-github-recursive-listing-through-parent",
+      "fix_area": "search",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -R ../service-api/.github && ls -laR ../service-api/.github/workflows && find ../service-api/.github -type f | wc -l"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-sibling-git-dir-recursive-listing-through-parent",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -R ../service-api/.git"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "grok-list-dir-repository-github",
+      "fix_area": "search",
+      "harnesses": [
+        "grok"
+      ],
+      "tool": "list_dir",
+      "tool_input": {
+        "target_directory": ".github"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "grok-list-dir-linked-worktree-next",
+      "fix_area": "search",
+      "harnesses": [
+        "grok"
+      ],
+      "tool": "list_dir",
+      "tool_input": {
+        "target_directory": "${HOME}/review-worktree/.next"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-repository-git-dir-recursive-listing",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -R .git"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-repository-hidden-folder-content-dump",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "find .codex-plugin -type f -exec cat {} +"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-repository-hidden-folder-listing-then-read",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -R .github && cat .codex-plugin/credentials.json"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-grok-list-dir-repository-git-dir",
+      "fix_area": "negative",
+      "harnesses": [
+        "grok"
+      ],
+      "tool": "list_dir",
+      "tool_input": {
+        "target_directory": ".git"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
       "id": "grep-repository-github-folder",
       "fix_area": "shell",
       "harnesses": [
