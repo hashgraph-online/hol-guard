@@ -11,10 +11,10 @@ const controls = {
   expired: []
 };
 const labels = { pause: "Pause", stop: "Stop", cancel: "Cancel", expire: "Mark expired" };
-function NetworkWorkRow({ work, busy, onAction }) {
+function NetworkWorkRow({ work, busy, onAction, now = Date.now() }) {
   const deadline = Date.parse(work.deadline_at);
   const available = controls[work.state] ?? [];
-  const overdue = available.length > 0 && deadline <= Date.now();
+  const overdue = available.length > 0 && deadline <= now;
   const actions = overdue ? [...available, "expire"] : available;
   let tone = "info";
   if (work.state === "completed") tone = "green";
@@ -62,6 +62,18 @@ function NetworkWorkPanel({ active }) {
   const [loadFailed, setLoadFailed] = reactExports.useState(false);
   const [changeFailed, setChangeFailed] = reactExports.useState(false);
   const [revision, setRevision] = reactExports.useState(0);
+  const [, tick] = reactExports.useState(0);
+  const now = Date.now();
+  const nextDeadline = active ? items?.reduce((next, work) => {
+    const deadline = Date.parse(work.deadline_at);
+    return controls[work.state]?.length && deadline > now ? Math.min(next, deadline) : next;
+  }, Infinity) : void 0;
+  reactExports.useEffect(() => {
+    if (nextDeadline === void 0 || !Number.isFinite(nextDeadline)) return;
+    const delay = Math.max(0, Math.min(nextDeadline - Date.now(), 2147483647));
+    const timer = window.setTimeout(() => tick((value) => value + 1), delay);
+    return () => window.clearTimeout(timer);
+  }, [nextDeadline, now]);
   reactExports.useEffect(() => {
     if (!active || changing) return;
     setPending(true);
@@ -110,6 +122,7 @@ function NetworkWorkPanel({ active }) {
       {
         work,
         busy: pending,
+        now,
         onAction: (action) => void change(work.work_id, action)
       },
       work.work_id

@@ -12,14 +12,15 @@ const controls: Record<AgentNetworkWorkItem["state"], Control[]> = {
 };
 const labels = { pause: "Pause", stop: "Stop", cancel: "Cancel", expire: "Mark expired" };
 
-export function NetworkWorkRow({ work, busy, onAction }: {
+export function NetworkWorkRow({ work, busy, onAction, now = Date.now() }: {
+  now?: number;
   work: AgentNetworkWorkItem;
   busy: boolean;
   onAction: (action: Control) => void;
 }) {
   const deadline = Date.parse(work.deadline_at);
   const available = controls[work.state] ?? [];
-  const overdue = available.length > 0 && deadline <= Date.now();
+  const overdue = available.length > 0 && deadline <= now;
   const actions: Control[] = overdue ? [...available, "expire"] : available;
   let tone: TagTone = "info";
   if (work.state === "completed") tone = "green";
@@ -62,6 +63,18 @@ export function NetworkWorkPanel({ active }: { active: boolean }) {
   const [loadFailed, setLoadFailed] = useState(false);
   const [changeFailed, setChangeFailed] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [, tick] = useState(0);
+  const now = Date.now();
+  const nextDeadline = active ? items?.reduce((next, work) => {
+    const deadline = Date.parse(work.deadline_at);
+    return controls[work.state]?.length && deadline > now ? Math.min(next, deadline) : next;
+  }, Infinity) : undefined;
+  useEffect(() => {
+    if (nextDeadline === undefined || !Number.isFinite(nextDeadline)) return;
+    const delay = Math.max(0, Math.min(nextDeadline - Date.now(), 2_147_483_647));
+    const timer = window.setTimeout(() => tick(value => value + 1), delay);
+    return () => window.clearTimeout(timer);
+  }, [nextDeadline, now]);
   useEffect(() => {
     if (!active || changing) return;
     setPending(true);
@@ -106,7 +119,7 @@ export function NetworkWorkPanel({ active }: { active: boolean }) {
       {items?.length === 0 && "No delegated work has been requested."}
     </div>
     <ul className="divide-y divide-slate-200">
-      {items?.map(work => <NetworkWorkRow key={work.work_id} work={work} busy={pending}
+      {items?.map(work => <NetworkWorkRow key={work.work_id} work={work} busy={pending} now={now}
         onAction={action => void change(work.work_id, action)} />)}
     </ul>
   </div>;

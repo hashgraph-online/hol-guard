@@ -91,6 +91,28 @@ test("returning to Work clears a failed read after a successful reload", async (
   await expect(failure).toHaveCount(0);
 });
 
+test("work deadlines enable expiry without refreshing or replacing local controls", async ({ page }) => {
+  const start = Date.now();
+  await page.clock.install({ time: start });
+  const { openTab } = await openNetwork(page);
+  await page.route("**/v1/agent-network/work**", route => route.fulfill({ json: {
+    items: [1, 2].map(id => ({
+      work_id: "job-" + id, state: "running", mode: "run", budget_units: 1,
+      deadline_at: new Date(start + id * 60_000).toISOString(),
+    })),
+  } }));
+  await openTab("Work");
+  const pause = page.getByRole("button", { name: "Pause job-1" });
+  const expire = page.getByRole("button", { name: /Mark expired job-/ });
+  await expect(pause).toBeEnabled();
+  await expect(expire).toHaveCount(0);
+  await page.clock.fastForward(60_000);
+  await expect(expire).toHaveCount(1);
+  await expect(pause).toBeEnabled();
+  await page.clock.fastForward(60_000);
+  await expect(expire).toHaveCount(2);
+});
+
 test("work cancellation reloads after a conflict and blocks duplicate changes", async ({ page }) => {
   const { openTab } = await openNetwork(page);
   const requests: string[] = [];
