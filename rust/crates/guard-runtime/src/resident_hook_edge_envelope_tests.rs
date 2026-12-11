@@ -1,4 +1,4 @@
-use super::{materialize, CLIENT_SCHEMA};
+use super::{for_foreign_peer, materialize, CLIENT_SCHEMA};
 use guard_contracts::{GuardHookEnvelopeV2, GUARD_HOOK_ENVELOPE_V2_SCHEMA};
 use serde_json::{json, Value};
 
@@ -68,4 +68,15 @@ fn a_client_without_receipt_or_exact_rule_does_not_gain_evidence_flags() {
     assert!(!request.record_pre_tool_activity);
     assert!(!request.containment_sink.unwrap().native_sink);
     assert!(!request.local_cli_rules.unwrap().review_payload_facts);
+}
+
+#[test]
+fn the_managed_client_encodes_the_legacy_envelope_for_a_foreign_peer() {
+    let mut client = client_request();
+    let legacy = for_foreign_peer(&mut client).unwrap().unwrap();
+    let request: GuardHookEnvelopeV2 = serde_json::from_slice(&legacy).unwrap();
+    assert_eq!(request.schema, GUARD_HOOK_ENVELOPE_V2_SCHEMA);
+    assert_eq!(request.policy_generation, 42);
+    assert!(request.record_activity && request.record_pre_tool_activity);
+    assert_eq!(for_foreign_peer(&mut client), Ok(None));
 }
