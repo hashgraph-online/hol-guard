@@ -15,6 +15,7 @@ pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 8] = [
 ];
 
 pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
+    crate::resident_hook_edge_envelope::FEATURE,
     #[cfg(unix)]
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE,
     crate::context_assistance_op::FEATURE,

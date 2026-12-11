@@ -1,0 +1,71 @@
+use super::{materialize, CLIENT_SCHEMA};
+use guard_contracts::{GuardHookEnvelopeV2, GUARD_HOOK_ENVELOPE_V2_SCHEMA};
+use serde_json::{json, Value};
+
+fn client_request() -> Value {
+    json!({
+        "schema": CLIENT_SCHEMA,
+        "request_id": "fixture-edge",
+        "harness": "cursor",
+        "event": "PreToolUse",
+        "raw_payload": {"tool_name": "shell"},
+        "deadline_budget_ms": 250,
+        "policy_snapshot": {"generation": 42, "policy_digest": "fixture"},
+        "source": {"home_dir": "/example", "guard_home": "/example/guard"},
+        "record_receipt": true,
+        "containment_sink": {"sink_command": ["guard"]},
+        "local_cli_rules": {"store_path": "/example/guard/guard.db", "user_home": "/example",
+            "env": {}, "exact_action_control_digest": "fixture"}
+    })
+}
+
+#[test]
+fn client_request_materializes_the_same_envelope_as_the_legacy_wire() {
+    let mut client = client_request();
+    let mut legacy = client.clone();
+    legacy["schema"] = json!(GUARD_HOOK_ENVELOPE_V2_SCHEMA);
+    legacy["policy_generation"] = json!(42);
+    legacy["record_activity"] = json!(true);
+    legacy["record_pre_tool_activity"] = json!(true);
+    legacy["containment_sink"]["native_sink"] = json!(true);
+    legacy["local_cli_rules"]["review_payload_facts"] = json!(true);
+
+    materialize(&mut client).unwrap();
+    materialize(&mut legacy).unwrap();
+    assert_eq!(
+        serde_json::from_value::<GuardHookEnvelopeV2>(client).unwrap(),
+        serde_json::from_value::<GuardHookEnvelopeV2>(legacy).unwrap()
+    );
+}
+
+#[test]
+fn client_request_cannot_override_fields_the_resident_derives() {
+    let mut generation = client_request();
+    generation["policy_generation"] = json!(7);
+    let mut sink = client_request();
+    sink["containment_sink"]["native_sink"] = json!(false);
+    let mut rules = client_request();
+    rules["local_cli_rules"]["review_payload_facts"] = json!(false);
+    let mut invalid_record = client_request();
+    invalid_record["record_activity"] = json!("invalid");
+    for mut request in [generation, sink, rules, invalid_record] {
+        assert_eq!(
+            materialize(&mut request),
+            Err("native_request_schema_unsupported".to_owned())
+        );
+    }
+}
+
+#[test]
+fn a_client_without_receipt_or_exact_rule_does_not_gain_evidence_flags() {
+    let mut client = client_request();
+    client["record_receipt"] = json!(false);
+    client["harness"] = json!("claude-code");
+    client["local_cli_rules"]["exact_action_control_digest"] = Value::Null;
+    materialize(&mut client).unwrap();
+    let request = serde_json::from_value::<GuardHookEnvelopeV2>(client).unwrap();
+    assert!(!request.record_activity);
+    assert!(!request.record_pre_tool_activity);
+    assert!(!request.containment_sink.unwrap().native_sink);
+    assert!(!request.local_cli_rules.unwrap().review_payload_facts);
+}
