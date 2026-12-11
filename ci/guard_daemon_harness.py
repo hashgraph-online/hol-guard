@@ -214,6 +214,7 @@ class GuardDaemonServer:
         return self._daemon.wait_for_hook_worker(timeout_seconds)
 
     def stop(self) -> None:
+        self._hosts_retired = False
         self._daemon.stop()
         self._library.close()
         self._hosts_retired = _retire_resident_hosts(self.store.guard_home)
@@ -234,7 +235,7 @@ class GuardDaemonServer:
         return capacity if isinstance(capacity, dict) else {}
 
     def _finish_service(self) -> bool:
-        return self._daemon._process is None and getattr(self, "_hosts_retired", True)
+        return self._daemon._process is None and getattr(self, "_hosts_retired", False) is True
 
     def _is_quarantined(self) -> bool:
         return False

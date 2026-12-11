@@ -4,9 +4,9 @@
 //! second request carrying the hook payload again. That payload is the agent's
 //! word for what it is about to run, so the allow is only honoured when the
 //! payload still names the action the user approved and a fresh review of it
-//! still allows it. Both halves of that question are decided here: the caller
-//! reads the rows and rebuilds the envelope, and runs the review between the
-//! two queries because the reviewer re-enters its own hook pipeline.
+//! still allows it. The store projects the saved facts, the adapter rebuilds
+//! the envelope, and the host runs the review between the two queries because
+//! the reviewer re-enters its own hook pipeline.
 //!
 //! Both queries fail closed. Anything missing, malformed or mismatched denies
 //! the completion rather than letting it through unreviewed.
@@ -18,6 +18,34 @@ use crate::guard_store_receipt_envelope::envelope_action_hash;
 
 /// The statuses a resume row may carry for an allow it has already delivered.
 const REPLAYABLE: [&str; 2] = ["resumed", "sent"];
+
+/// Project bound store rows into the existing precheck wire shape.
+pub(crate) fn prepared_precheck(
+    request: &Value,
+    previous: &Value,
+    request_id: &str,
+    authority_resolved: bool,
+) -> Value {
+    let field = |row: &Value, key| json!(row.get(key).and_then(Value::as_str));
+    let facts = CodexLiveAllowPrecheckQueryV1 {
+        resolution_action: field(request, "resolution_action"),
+        artifact_hash: field(request, "artifact_hash"),
+        row_request_id: field(request, "request_id"),
+        stored_envelope: json!(request
+            .get("action_envelope_json")
+            .and_then(Value::as_object)),
+        previous_resolution_action: field(previous, "resolution_action"),
+        previous_status: field(previous, "status"),
+        request_id: json!(request_id),
+        authority_resolved,
+        hook_event_name: Value::Null,
+        fresh_envelope: Value::Null,
+    };
+    let workspace = request["workspace"]
+        .as_str()
+        .filter(|path| !path.is_empty());
+    json!({"facts": facts, "workspace": workspace})
+}
 
 pub(crate) fn codex_live_allow_precheck(query: &CodexLiveAllowPrecheckQueryV1) -> Value {
     let (claimed_hash, claimed_request_id) = claimed_allow(query);

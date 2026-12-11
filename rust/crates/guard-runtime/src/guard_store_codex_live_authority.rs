@@ -51,6 +51,7 @@ pub(crate) fn prepare(
     owner: Option<&PolicySnapshotStore>,
 ) -> StoreResult<Value> {
     let request_id = args.str("request_id")?;
+    let precheck_projection = args.flag("precheck_projection")?;
     let request = crate::guard_store_approval_reads::get_approval_request(
         connection, guard_home, args, owner,
     )?;
@@ -68,6 +69,15 @@ pub(crate) fn prepare(
     } else {
         false
     };
+    if precheck_projection {
+        let precheck = crate::hook_artifact_compose_codex_live_allow::prepared_precheck(
+            &request,
+            &previous,
+            request_id,
+            authority_resolved,
+        );
+        return Ok(json!({"precheck": precheck, "authority_resolved": authority_resolved}));
+    }
     let facts = request.as_object().map(|request| {
         json!({
             "request_id": request.get("request_id"),

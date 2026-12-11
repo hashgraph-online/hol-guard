@@ -3,6 +3,26 @@
 use super::*;
 
 #[test]
+fn the_hook_adapters_absolute_deadline_can_only_shorten_the_relative_budget() {
+    assert_eq!(
+        client_timeout(
+            br#"{"operation":"hook_adapter","deadline_budget_ms":5000,"deadline_at_unix_micros":1}"#
+        ),
+        Duration::ZERO,
+    );
+    assert_eq!(
+        client_timeout(br#"{"operation":"hook_adapter","deadline_budget_ms":500}"#),
+        Duration::from_millis(500),
+    );
+    assert_eq!(
+        client_timeout(
+            br#"{"operation":"resident_health","deadline_budget_ms":500,"deadline_at_unix_micros":1}"#
+        ),
+        Duration::from_millis(500),
+    );
+}
+
+#[test]
 fn a_contained_workspace_write_keeps_its_callers_deadline() {
     // `try_execute_contained_workspace_write` allows the write two minutes,
     // and the shipped default already asks for ten seconds. Clamping either to

@@ -12222,6 +12222,54 @@
       "expect": "allow"
     },
     {
+      "id": "glob-brace-alternatives-in-checkout",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*{prompt,package,parity}*.py",
+        "path": "${PARENT}"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-brace-file-alternatives-in-checkout",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "src/{index,main}.{ts,tsx}",
+        "path": "${PARENT}"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-glob-brace-alternative-reaches-ssh",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "{.ssh,projects}/*",
+        "path": "${HOME}"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "glob-sources-beside-env-backup",
       "fix_area": "shell",
       "harnesses": [
@@ -49216,6 +49264,71 @@
       },
       "cwd": "org_app",
       "expect": "allow"
+    },
+    {
+      "id": "grep-path-shaped-glob-workflow-files",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "name",
+        "glob": ".github/workflows/*.yml",
+        "output_mode": "content"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-path-shaped-glob-source-files",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "export",
+        "glob": "src/**/*.{ts,tsx}"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-path-shaped-glob-registry-token",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "token",
+        "path": ".cargo",
+        "glob": "**/*.toml",
+        "output_mode": "content"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-grep-path-shaped-glob-registry-token-any-depth",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "token",
+        "path": "app-portal/.cargo",
+        "glob": "**/config.toml",
+        "output_mode": "content"
+      },
+      "cwd": "org",
+      "expect": "not_allow"
     },
     {
       "id": "grep-repository-github-folder",

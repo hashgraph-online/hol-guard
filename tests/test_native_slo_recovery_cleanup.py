@@ -40,7 +40,7 @@ def test_failed_strict_stop_remains_failed_after_recovery_and_preserves_uncontai
     session.last_stop_diagnostic = failure
     session._stop_diagnostic_written = True
     session.daemon = SimpleNamespace(
-        stop=lambda: events.append("daemon-stop"), _server=SimpleNamespace(), _finish_service_completed=True
+        stop=lambda: events.append("daemon-stop"), _server=SimpleNamespace(), _finish_service=lambda: True
     )
     session.temporary = SimpleNamespace(
         cleanup=lambda: events.append("state-removed"),

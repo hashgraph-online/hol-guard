@@ -17,7 +17,7 @@ use serde_json::{json, Map, Value};
 
 use super::super::auth::{
     authorize_initialize, authorize_session_write, authorize_token, authorize_write,
-    refreshed_session,
+    refreshed_session, token_matches,
 };
 use super::super::http::Request;
 use super::{read_state, NativeReads, ReadConfig};
@@ -124,9 +124,22 @@ pub(super) fn respond(
                 .is_some_and(|suffix| suffix.split('/').count() == 2))
     {
         let caller = authorize_write(request, &config.token)?;
+        if !crate::guard_config_load::network_alpha_eligible() {
+            return Some((404, json!({"error":"not_found"}), caller.cors_origin, true));
+        }
         let payload = read_body!(json_payload(request, body), caller.cors_origin.clone());
-        reads.report_activity();
         let payload = Value::Object(payload);
+        if !dashboard_network_payload_allowed(request.path, &payload)
+            && token_matches(request, &config.token) != Some(true)
+        {
+            return Some((
+                403,
+                json!({"error":"network_dashboard_context_only"}),
+                caller.cors_origin,
+                true,
+            ));
+        }
+        reads.report_activity();
         let answer = if request.path.ends_with("/networks") {
             crate::agent_network_local::create(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/key-package" {
@@ -502,6 +515,51 @@ pub(super) fn respond(
 /// the resident library process, with the server state they share loaded
 /// from the Guard home, and `404` a path none of them names. Hook posts are
 /// the hook path's, never a control handler's.
+fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
+    match path {
+        "/v1/agent-network/encrypt" => body.get("context_documents").is_some(),
+        "/v1/agent-network/hooks/effect" => {
+            body.get("effect").and_then(Value::as_str) == Some("Submit")
+                && body
+                    .pointer("/binding/content_class")
+                    .and_then(Value::as_str)
+                    == Some("encrypted_context")
+        }
+        _ => true,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn agent_network_dashboard_cannot_use_general_encryption_or_hook_effects() {
+    let encrypt = "/v1/agent-network/encrypt";
+    let hook = "/v1/agent-network/hooks/effect";
+    assert!(dashboard_network_payload_allowed(
+        encrypt,
+        &json!({"context_documents":{}})
+    ));
+    assert!(!dashboard_network_payload_allowed(
+        encrypt,
+        &json!({"plaintext":"AA=="})
+    ));
+    assert!(!dashboard_network_payload_allowed(
+        encrypt,
+        &json!({"context":{}})
+    ));
+    assert!(dashboard_network_payload_allowed(
+        hook,
+        &json!({"effect":"Submit","binding":{"content_class":"encrypted_context"}})
+    ));
+    assert!(!dashboard_network_payload_allowed(
+        hook,
+        &json!({"effect":"Execute","binding":{"content_class":"encrypted_context"}})
+    ));
+    assert!(!dashboard_network_payload_allowed(
+        hook,
+        &json!({"effect":"Submit","binding":{"content_class":"work"}})
+    ));
+}
+
 fn control_post(
     request: &Request<'_>,
     body: &[u8],

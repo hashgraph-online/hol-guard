@@ -52,12 +52,11 @@ def test_trusted_dispatch_skips_relint_but_other_events_require_it(name: str, pu
     assert config["jobs"]["validate"]["if"] == "github.event_name != 'workflow_dispatch'"
     job = config["jobs"][publisher]
     assert job["needs"] == "validate"
-    condition = job["if"]
-    assert condition.startswith("${{ !cancelled() &&")
-    assert "github.event_name != 'pull_request'" in condition
-    assert "github.repository == 'hashgraph-online/hol-guard'" in condition
-    assert "needs.validate.result == 'success' ||" in condition
-    assert "(github.event_name == 'workflow_dispatch' && needs.validate.result == 'skipped')" in condition
+    assert job["if"] == (
+        "${{ !cancelled() && github.repository == 'hashgraph-online/hol-guard'"
+        " && github.event_name != 'pull_request' && (needs.validate.result == 'success'"
+        " || (github.event_name == 'workflow_dispatch' && needs.validate.result == 'skipped')) }}"
+    )
 
 
 def _release(tag: str, *, prerelease: bool = False) -> dict[str, object]:

@@ -296,7 +296,7 @@ pub(super) fn authorize_origin(request: &Request<'_>) -> Option<Caller> {
 
 /// Whether the request carries the auth token, or `None` when it repeats the
 /// header, which the edge does not read the way the daemon does.
-fn token_matches(request: &Request<'_>, token: &[u8]) -> Option<bool> {
+pub(super) fn token_matches(request: &Request<'_>, token: &[u8]) -> Option<bool> {
     if !request.has_header("X-Guard-Token") {
         return Some(false);
     }

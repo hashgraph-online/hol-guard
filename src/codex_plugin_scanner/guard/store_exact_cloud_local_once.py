@@ -35,7 +35,7 @@ class StoreExactCloudLocalOnceMixin:
         try:
             result = self._native_store_call(
                 "prepare_codex_live_decision",
-                {"request_id": request_id, "now": now, "cwd": _process_directory()},
+                {"request_id": request_id, "now": now, "cwd": _process_directory(), "precheck_projection": True},
             )
         except NativeGuardStoreUnavailable as error:
             if error.reason in {_NATIVE_EVIDENCE_REQUIRED, "native_guard_store_method_unknown"}:

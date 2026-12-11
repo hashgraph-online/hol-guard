@@ -103,6 +103,7 @@ def _refresh_owned(context: HarnessContext) -> None:
                 resident_home=resident_home,
                 deadline_monotonic=deadline,
                 **request,
+                native_live_facts=_SERVING_DAEMON_URL.get() is None,
                 transition=transition_context(),
             )
             if (
