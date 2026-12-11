@@ -203,7 +203,7 @@ def test_evidence_consumer_requires_selected_compiler_capability_and_publication
     attempts: list[str | None] = []
     monkeypatch.setattr(transport, "native_policy_snapshot_publish_request_v3", lambda **_kwargs: {})
 
-    def publish(make_head, relay, *, business, readiness_receipt):
+    def publish(make_head, relay, *, business, readiness_receipt, windows_evidence_receipt):
         assert not business
         head, _ = make_head(features)
         binding = json.loads(head.splitlines()[0])["direct_lane"]
@@ -213,6 +213,7 @@ def test_evidence_consumer_requires_selected_compiler_capability_and_publication
         if lost_reply:
             raise transport.NativePolicySnapshotError("native_policy_snapshot_deadline_exceeded")
         readiness_receipt(publication if readiness else None)
+        windows_evidence_receipt(None)
         return {}, 17
 
     def client(**_values: object) -> None:
@@ -248,6 +249,46 @@ def test_evidence_consumer_requires_selected_compiler_capability_and_publication
         publish_snapshot()
         assert readiness_receipts == [publication if readiness else None]
         assert consumer_receipts == ([publication] if consumer else [])
+
+
+@pytest.mark.parametrize("windows_supported", [False, True])
+def test_windows_consumer_uses_its_own_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, windows_supported: bool
+) -> None:
+    from codex_plugin_scanner.guard import native_policy_snapshot_publisher_transport as transport
+    from codex_plugin_scanner.guard.resident_evidence_drain import WINDOWS_EVIDENCE_CONSUMER_FEATURE
+
+    publication = "a" * 32
+    features = {EVIDENCE_CONSUMER_FEATURE}
+    if windows_supported:
+        features.add(WINDOWS_EVIDENCE_CONSUMER_FEATURE)
+    consumer_receipts: list[object] = []
+    monkeypatch.setattr(transport, "native_policy_snapshot_publish_request_v3", lambda **_kwargs: {})
+
+    def publish(make_head, _relay, *, business, readiness_receipt, windows_evidence_receipt):
+        assert not business
+        head, _ = make_head(features)
+        binding = json.loads(head.splitlines()[0])["direct_lane"]
+        assert "workspace_readiness_lease" not in binding
+        assert ("evidence_consumer" in binding) is windows_supported
+        readiness_receipt("b" * 32)
+        windows_evidence_receipt(publication)
+        return {}, 17
+
+    monkeypatch.setattr(transport, "_run_publish", publish)
+    transport._publish_snapshot_v3(
+        publisher=SimpleNamespace(guard_home=tmp_path, _wall_clock=lambda: 1.0),
+        identity=SimpleNamespace(sha256="b" * 64),
+        capabilities=SimpleNamespace(rule_digest="c" * 64),
+        config={},
+        command_extensions={},
+        master_key=b"",
+        client=lambda **_values: None,
+        renew_after_generation=None,
+        direct_lane={"evidence_consumer": publication},
+        consumer_receipt=consumer_receipts.append,
+    )
+    assert consumer_receipts == ([publication] if windows_supported else [])
 
 
 def test_readiness_lease_requires_its_own_receipt_and_revokes_if_the_file_remains(

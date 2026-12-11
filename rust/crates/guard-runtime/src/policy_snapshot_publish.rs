@@ -69,6 +69,7 @@ struct Ack {
     policy_digest: String,
     resident_generation: u64,
     workspace_readiness_publication: Option<String>,
+    windows_evidence_publication: Option<String>,
 }
 
 pub(crate) fn is_command(command: &str) -> bool {
@@ -96,6 +97,9 @@ pub(crate) fn run(mut input: impl BufRead, mut output: impl Write) -> Result<(),
             });
             if let Some(publication) = ack.workspace_readiness_publication {
                 published["workspace_readiness_publication"] = publication.into();
+            }
+            if let Some(publication) = ack.windows_evidence_publication {
+                published["windows_evidence_publication"] = publication.into();
             }
             json!({"published": published})
         }
@@ -190,6 +194,19 @@ fn publish(
         {
             return Err(ACK_MISMATCH.into());
         }
+        if ack
+            .windows_evidence_publication
+            .as_deref()
+            .is_some_and(|actual| {
+                settings
+                    .direct_lane
+                    .as_ref()
+                    .and_then(|binding| binding["evidence_consumer"].as_str())
+                    != Some(actual)
+            })
+        {
+            return Err(ACK_MISMATCH.into());
+        }
         return Ok((snapshot, ack));
     }
 }
@@ -268,7 +285,9 @@ fn decode_ack(value: &Value) -> Option<Ack> {
         "resident_generation",
     ];
     let publication = object.get("workspace_readiness_publication");
-    if object.len() != KEYS.len() + usize::from(publication.is_some())
+    let windows_evidence = object.get("windows_evidence_publication");
+    if object.len()
+        != KEYS.len() + usize::from(publication.is_some()) + usize::from(windows_evidence.is_some())
         || !KEYS.iter().all(|key| object.contains_key(*key))
     {
         return None;
@@ -292,6 +311,16 @@ fn decode_ack(value: &Value) -> Option<Ack> {
         }
         None => None,
     };
+    let windows_evidence_publication = match windows_evidence {
+        Some(value) => {
+            let publication = value.as_str()?;
+            if renew || !WorkspaceReadinessLease::valid_publication(publication) {
+                return None;
+            }
+            Some(publication.to_owned())
+        }
+        None => None,
+    };
     if !valid_digest(policy_digest) || (renew && idempotent) {
         return None;
     }
@@ -301,6 +330,7 @@ fn decode_ack(value: &Value) -> Option<Ack> {
         policy_digest: policy_digest.to_owned(),
         resident_generation,
         workspace_readiness_publication,
+        windows_evidence_publication,
     })
 }
 

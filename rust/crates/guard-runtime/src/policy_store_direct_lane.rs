@@ -74,6 +74,8 @@ pub(crate) struct DirectLaneBinding {
     legacy_evidence_sealed: AtomicBool,
     evidence_consumer: Option<String>,
     consumer_ack_settle_until: OnceLock<Instant>,
+    #[cfg(windows)]
+    windows_evidence_ack: Arc<std::sync::Mutex<windows_evidence::AckState>>,
     pub(crate) contained_sink_command: Option<Vec<String>>,
     pub(crate) integrity_key: Option<DirectLaneIntegrityKey>,
     /// The daemon's process environment for exact-action proofs.
@@ -142,6 +144,8 @@ impl DirectLaneBinding {
             legacy_evidence_sealed: AtomicBool::new(false),
             evidence_consumer: None,
             consumer_ack_settle_until: OnceLock::new(),
+            #[cfg(windows)]
+            windows_evidence_ack: Arc::default(),
             contained_sink_command: None,
             integrity_key: None,
             exact_action_environment: None,
@@ -205,6 +209,8 @@ impl PolicySnapshotStore {
                 legacy_evidence_sealed: AtomicBool::new(false),
                 evidence_consumer: binding.evidence_consumer,
                 consumer_ack_settle_until: OnceLock::new(),
+                #[cfg(windows)]
+                windows_evidence_ack: Arc::default(),
                 contained_sink_command: binding.contained_sink_command,
                 integrity_key: DirectLaneIntegrityKey::decode(
                     binding.integrity_key_b64,
@@ -229,7 +235,11 @@ impl PolicySnapshotStore {
             self.forget_direct_lane_admission();
         }
         match self.direct_lane.lock() {
-            Ok(mut current) => *current = next,
+            Ok(mut current) => {
+                #[cfg(windows)]
+                let next = windows_evidence::retain_ack_state(current.as_ref(), next);
+                *current = next;
+            }
             // A poisoned binding can never be read again, so the lane stays
             // closed; recover the lock only to drop what it held.
             Err(poisoned) => *poisoned.into_inner() = None,
@@ -392,7 +402,7 @@ impl PolicySnapshotStore {
             .then_some(binding)
     }
 
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, windows)))]
     pub(crate) fn evidence_consumer_binding(
         &self,
         _publication: &str,
@@ -706,6 +716,10 @@ mod readiness_lease;
 
 #[path = "policy_store_direct_lane_subdirectory.rs"]
 pub(crate) mod subdirectory;
+
+#[cfg(windows)]
+#[path = "policy_store_direct_lane_windows_evidence.rs"]
+mod windows_evidence;
 
 #[path = "policy_store_direct_lane_review.rs"]
 mod review;

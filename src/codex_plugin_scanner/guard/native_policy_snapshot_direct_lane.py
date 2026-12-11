@@ -453,16 +453,18 @@ class NativePolicySnapshotDirectLaneAck:
         self._close_direct_lane_ack()
         return isinstance(revision, int) and revision >= 0
 
-    def _close_direct_lane_ack(self) -> None:
+    def _close_direct_lane_ack(self, *, deadline_monotonic: float | None = None) -> None:
         """Stop direct hooks without withdrawing the daemon's own ACK."""
 
         with _ACK_LOCK:
             self._direct_lane_ack_target = None
             self._direct_lane_lease_expires_at_ms = 0
             self._direct_lane_evidence_bound = False
-            self._unlink_direct_lane_ack()
+            self._unlink_direct_lane_ack(deadline_monotonic=deadline_monotonic)
 
-    def enable_direct_evidence_drain(self, enabled: bool, *, native_consumer: bool = False) -> None:
+    def enable_direct_evidence_drain(
+        self, enabled: bool, *, native_consumer: bool = False, deadline_monotonic: float | None = None
+    ) -> None:
         """Advertise the evidence drain in the next binding, or stop direct hooks."""
 
         with _ACK_LOCK:
@@ -471,7 +473,7 @@ class NativePolicySnapshotDirectLaneAck:
             target = self._direct_lane_ack_target
             withdraw_consumer = target is not None and len(target) == 3 and not native_consumer
         if not enabled or withdraw_consumer:
-            self._close_direct_lane_ack()
+            self._close_direct_lane_ack(deadline_monotonic=deadline_monotonic)
 
     def direct_evidence_bound(self) -> bool:
         """Whether the next push may bind the drain."""
@@ -547,7 +549,7 @@ class NativePolicySnapshotDirectLaneAck:
     def _direct_lane_ack_path(self) -> Path:
         return self.guard_home / NATIVE_RUNTIME_STATE_DIRECTORY / DIRECT_LANE_ACK_DIRECTORY / DIRECT_LANE_ACK_FILE_NAME
 
-    def _unlink_direct_lane_ack(self) -> None:
+    def _unlink_direct_lane_ack(self, *, deadline_monotonic: float | None = None) -> None:
         """Withdraw the ACK this publisher wrote, leaving a peer's in place.
 
         Request and hook processes build publishers that share the daemon's
@@ -558,18 +560,30 @@ class NativePolicySnapshotDirectLaneAck:
 
         owned = self._direct_lane_written_target
         windows_ack = self._windows_ack
+        windows_consumer = self._direct_evidence_consumer if os.name == "nt" else None
         self._direct_lane_written_target = None
         self._windows_ack = None
         self._release_workspace_readiness_lease()
-        if owned is None and windows_ack is None:
+        if owned is None and windows_ack is None and windows_consumer is None:
             self._release_direct_lane_liveness()
             return
         path = self._direct_lane_ack_path()
         try:
             if os.name == "nt":
+                if windows_ack is None and windows_consumer is not None:
+                    windows_ack = WindowsAckPublication()
                 if windows_ack is not None:
                     target = (owned[0], owned[1]) if owned is not None else None
-                    windows_ack.withdraw(self.guard_home, path, target)
+                    if windows_consumer is None:
+                        windows_ack.withdraw(self.guard_home, path, target)
+                    else:
+                        windows_ack.withdraw(
+                            self.guard_home,
+                            path,
+                            target,
+                            publication=windows_consumer[1],
+                            deadline_monotonic=deadline_monotonic,
+                        )
                 return
             with ack_file_lock(path):
                 if owned is not None and names_target(path, owned):
@@ -584,6 +598,9 @@ class NativePolicySnapshotDirectLaneAck:
                 # Keep the ownership proof until a retry can verify the file
                 # is gone or belongs to a peer.
                 self._direct_lane_written_target = owned
+            if windows_consumer is not None:
+                self._direct_lane_written_target = owned
+                self._windows_ack = windows_ack
         finally:
             if self._direct_lane_written_target is None:
                 self._release_direct_lane_liveness()

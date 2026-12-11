@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -205,3 +206,36 @@ def test_windows_startup_withdraws_the_ack_of_an_exited_publisher(tmp_path: Path
 
     publisher._withdraw_abandoned_direct_lane_ack()
     assert not path.exists()
+
+
+def test_windows_managed_worker_retires_the_native_evidence_consumer(tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
+    from codex_plugin_scanner.guard.resident_evidence_client import ResidentEvidenceClient
+    from codex_plugin_scanner.guard.store import GuardStore
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    store = GuardStore(tmp_path / "guard-home")
+    worker = HookWorker(
+        store=store,
+        workspace=workspace,
+        home_dir=tmp_path,
+        activity_writer=ResidentEvidenceClient(store=store),
+        wait_for_native_policy=False,
+    )
+    publisher = worker.policy_snapshot_publisher
+    ack_path = publisher._direct_lane_ack_path()
+    try:
+        assert publisher.wait_until_ready(time.monotonic() + 25.0, workspace=workspace)
+        deadline = time.monotonic() + 10.0
+        while not ack_path.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        accepted = publisher.direct_evidence_consumer()
+        assert accepted is not None
+        generation, publication = accepted
+        ack = json.loads(ack_path.read_bytes())
+        assert (ack["generation"], ack["evidence_consumer"]) == (generation, publication)
+        assert ack["windows_owner"]["pid"] == os.getpid()
+    finally:
+        assert worker.close_contained(deadline_monotonic=time.monotonic() + 5.0)
+    assert not ack_path.exists()

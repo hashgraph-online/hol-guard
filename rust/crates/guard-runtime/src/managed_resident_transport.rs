@@ -186,7 +186,7 @@ pub(super) fn serve_loopback_managed(
     listener
         .set_nonblocking(true)
         .map_err(|_| "native_resident_loopback_nonblocking_failed".to_owned())?;
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     let evidence = crate::hook_direct_evidence::start_native_consumer(&policy_store)?;
     let published = publish_state(
         scope,
@@ -245,7 +245,7 @@ pub(super) fn serve_loopback_managed(
             Err(_) => break Err("native_resident_loopback_accept_failed".to_owned()),
         }
     };
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     drop(evidence);
     #[cfg(target_os = "macos")]
     policy_store.bash_launches().shutdown();

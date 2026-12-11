@@ -12,9 +12,9 @@
 //! command instead.
 
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
 
-use super::{answer, is_absolute, is_within, PrivateStore, Request, SystemStore};
+use super::{answer, is_absolute, is_within, Request, SystemStore};
 
 pub(crate) const FEATURE: &str = "native-windows-private-state-resident-v1";
 const SCHEMA: &str = "windows-private-state-resident.v1";
@@ -26,11 +26,23 @@ pub(crate) struct ResidentRequest {
     state: Request,
 }
 
-pub(crate) fn evaluate(request: &ResidentRequest) -> Result<Vec<u8>, String> {
-    evaluate_with(request, &SystemStore)
+pub(crate) fn evaluate(
+    request: &ResidentRequest,
+    _policy_store: &crate::policy_store::PolicySnapshotStore,
+) -> Result<Vec<u8>, String> {
+    evaluate_with(request, |state| {
+        #[cfg(windows)]
+        if is_ack_mutation(&request.guard_home, state) {
+            return mutate_ack(&request.guard_home, state, _policy_store);
+        }
+        answer(state, &SystemStore)
+    })
 }
 
-fn evaluate_with<S: PrivateStore>(request: &ResidentRequest, store: &S) -> Result<Vec<u8>, String> {
+fn evaluate_with(
+    request: &ResidentRequest,
+    apply: impl FnOnce(&Request) -> Result<Value, String>,
+) -> Result<Vec<u8>, String> {
     let home = request.guard_home.as_str();
     let state = &request.state;
     let inside = |path: &str| is_absolute(path) && is_within(path, home);
@@ -43,15 +55,84 @@ fn evaluate_with<S: PrivateStore>(request: &ResidentRequest, store: &S) -> Resul
     {
         return Err("native_windows_private_state_outside_guard_home".to_owned());
     }
-    let answer = answer(state, store).unwrap_or_else(|code| json!({ "error": code }));
+    let answer = apply(state).unwrap_or_else(|code| json!({ "error": code }));
     serde_json::to_vec(&json!({ "schema": SCHEMA, "answer": answer }))
         .map_err(|_| "windows_private_state_response_encode_failed".to_owned())
+}
+
+#[cfg(windows)]
+fn is_ack_mutation(home: &str, state: &Request) -> bool {
+    use crate::policy_store::policy_store_direct_lane::{
+        DIRECT_LANE_ACK_DIRECTORY, DIRECT_LANE_ACK_FILE_NAME,
+    };
+    matches!(
+        state.op.as_str(),
+        "write" | "delete" | "delete_if_content" | "withdraw_direct_lane_ack"
+    ) && state
+        .name
+        .as_deref()
+        .is_some_and(|name| name.eq_ignore_ascii_case(DIRECT_LANE_ACK_FILE_NAME))
+        && super::fold(&state.directory)
+            == format!(
+                r"{}\native-runtime\{DIRECT_LANE_ACK_DIRECTORY}",
+                super::fold(home)
+            )
+}
+
+#[cfg(windows)]
+fn mutate_ack(
+    home: &str,
+    state: &Request,
+    store: &crate::policy_store::PolicySnapshotStore,
+) -> Result<Value, String> {
+    use crate::policy_store::policy_store_direct_lane::DIRECT_LANE_ACK_MAX_BYTES;
+    use base64::Engine;
+
+    let bytes = state
+        .content_b64
+        .as_ref()
+        .filter(|text| text.len() <= (DIRECT_LANE_ACK_MAX_BYTES as usize).div_ceil(3) * 4)
+        .and_then(|text| base64::engine::general_purpose::STANDARD.decode(text).ok())
+        .filter(|bytes| !bytes.is_empty() && bytes.len() <= DIRECT_LANE_ACK_MAX_BYTES as usize);
+    let withdraw = state.op == "withdraw_direct_lane_ack";
+    let publication = if withdraw {
+        if state.schema != super::SCHEMA
+            || state.private_root.as_deref().map(super::fold) != Some(super::fold(home))
+            || match state.content_b64 {
+                Some(_) => {
+                    bytes.is_none() || state.maximum_bytes != Some(DIRECT_LANE_ACK_MAX_BYTES)
+                }
+                None => state.maximum_bytes.is_some(),
+            }
+        {
+            return Err(super::invalid());
+        }
+        Some(
+            state
+                .evidence_publication
+                .as_deref()
+                .filter(|id| guard_policy_snapshot::WorkspaceReadinessLease::valid_publication(id))
+                .ok_or_else(super::invalid)?,
+        )
+    } else {
+        None
+    };
+    store.mutate_windows_evidence_ack(bytes.as_deref(), state.op == "write", publication, || {
+        if withdraw {
+            let mut compare = state.clone();
+            compare.op = "delete_if_content".to_owned();
+            compare.evidence_publication = None;
+            answer(&compare, &SystemStore)
+        } else {
+            answer(state, &SystemStore)
+        }
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::Value;
+    use crate::windows_private_state::PrivateStore;
     use std::cell::RefCell;
 
     #[derive(Default)]
@@ -107,7 +188,8 @@ mod tests {
     }
 
     fn evaluated(state: Value, store: &Recorder) -> Result<Value, String> {
-        evaluate_with(&request(state), store).map(|bytes| serde_json::from_slice(&bytes).unwrap())
+        evaluate_with(&request(state), |request| answer(request, store))
+            .map(|bytes| serde_json::from_slice(&bytes).unwrap())
     }
 
     #[test]

@@ -55,13 +55,15 @@ def _private_state_answer(
     *,
     output_limit: int,
     feature: str,
+    resident_only: bool = False,
+    deadline_monotonic: float | None = None,
 ) -> dict[str, object] | None:
     from .mdm.runtime_request import runtime_answer
     from .native_policy_snapshot_windows_resident import resident_private_state_answer
 
     body = {"schema": _PRIVATE_STATE_SCHEMA, **request}
-    answer = resident_private_state_answer(body, output_limit=output_limit)
-    if answer is not None:
+    answer = resident_private_state_answer(body, output_limit=output_limit, deadline_monotonic=deadline_monotonic)
+    if answer is not None or resident_only:
         return answer
     return runtime_answer(
         feature,
@@ -81,6 +83,8 @@ def _private_state(
     private_root: Path | None,
     output_limit: int = _PRIVATE_STATE_ANSWER_OVERHEAD,
     feature: str = _PRIVATE_STATE_FEATURE,
+    resident_only: bool = False,
+    deadline_monotonic: float | None = None,
     **request: object,
 ) -> object:
     """The runtime's `field` answer for one file or directory, or its failure code raised."""
@@ -90,7 +94,13 @@ def _private_state(
         body["name"] = name
     if private_root is not None:
         body["private_root"] = str(private_root)
-    answer = _private_state_answer(body, output_limit=output_limit, feature=feature)
+    answer = _private_state_answer(
+        body,
+        output_limit=output_limit,
+        feature=feature,
+        resident_only=resident_only,
+        deadline_monotonic=deadline_monotonic,
+    )
     if answer is None:
         raise NativePolicySnapshotError("native_windows_private_state_unavailable")
     error = answer.get("error")
@@ -253,6 +263,7 @@ def _windows_write_private_file_atomic(
     payload: bytes,
     maximum_bytes: int,
     private_root: Path | None = None,
+    resident_only: bool = False,
 ) -> None:
     """Replace one owner-private file so readers see old or new content, never a partial one.
 
@@ -270,6 +281,7 @@ def _windows_write_private_file_atomic(
             directory=directory,
             name=name,
             private_root=private_root,
+            resident_only=resident_only,
             maximum_bytes=maximum_bytes,
             content_b64=base64.b64encode(payload).decode("ascii"),
         )
@@ -283,6 +295,8 @@ def _windows_delete_private_child(
     name: str,
     private_root: Path | None = None,
     expected: bytes | None = None,
+    resident_only: bool = False,
+    deadline_monotonic: float | None = None,
 ) -> bool:
     """Delete one owner-private file through its verified handle; whether it existed.
 
@@ -291,7 +305,7 @@ def _windows_delete_private_child(
     """
 
     _forget_private_file(directory, name)
-    if _remembers_private_reads():
+    if not resident_only and _remembers_private_reads():
         identity = _private_identity(directory, name)
         if identity is not None and identity[1] is None:
             return False
@@ -305,6 +319,8 @@ def _windows_delete_private_child(
                     name=name,
                     private_root=private_root,
                     feature=PRIVATE_STATE_COMPARE_DELETE_FEATURE,
+                    resident_only=resident_only,
+                    deadline_monotonic=deadline_monotonic,
                     maximum_bytes=len(expected),
                     content_b64=base64.b64encode(expected).decode("ascii"),
                 )
@@ -317,11 +333,38 @@ def _windows_delete_private_child(
                 directory=directory,
                 name=name,
                 private_root=private_root,
+                resident_only=resident_only,
+                deadline_monotonic=deadline_monotonic,
             )
             is True
         )
     finally:
         _forget_private_file(directory, name)
+
+
+def withdraw_windows_evidence_ack(
+    guard_home: Path, path: Path, publication: str, expected: bytes | None, *, deadline_monotonic: float | None
+) -> bool:
+    """Withdraw an exact publication through the resident that accepted it."""
+    _forget_private_file(path.parent, path.name)
+    try:
+        return (
+            _private_state(
+                "withdraw_direct_lane_ack",
+                "deleted",
+                directory=path.parent,
+                name=path.name,
+                private_root=guard_home,
+                resident_only=True,
+                deadline_monotonic=deadline_monotonic,
+                evidence_publication=publication,
+                maximum_bytes=len(expected) if expected is not None else None,
+                content_b64=base64.b64encode(expected).decode("ascii") if expected is not None else None,
+            )
+            is True
+        )
+    finally:
+        _forget_private_file(path.parent, path.name)
 
 
 def _windows_ensure_private_directory(path: Path, *, private_root: Path | None = None) -> None:

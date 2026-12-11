@@ -16,8 +16,8 @@ class WindowsAckPublication:
     """Remember the ACKs that a successful or uncertain write could leave."""
 
     def __init__(self) -> None:
-        self._written: bytes | None = None
-        self._attempted: bytes | None = None
+        self._written: tuple[bytes, str | None] | None = None
+        self._attempted: tuple[bytes, str | None] | None = None
         self._owner: dict[str, object] | None = None
 
     def write(
@@ -30,7 +30,8 @@ class WindowsAckPublication:
         # A rename can commit before the runtime reports a failure. Resolve
         # an uncertain write before it can be displaced by another attempt.
         if self._attempted is not None:
-            unlink_windows_ack(guard_home, path, expected=self._attempted)
+            body, publication = self._attempted
+            unlink_windows_ack(guard_home, path, expected=body, resident_only=publication is not None)
             self._attempted = None
         compare_delete = PRIVATE_STATE_COMPARE_DELETE_FEATURE in runtime_features
         record: dict[str, object] = dict(ack)
@@ -43,24 +44,63 @@ class WindowsAckPublication:
                     raise NativePolicySnapshotError("native_windows_ack_owner_unavailable")
                 record["windows_owner"] = self._owner
         body = json.dumps(record, separators=(",", ":")).encode("ascii")
-        self._attempted = body if compare_delete else None
-        write_windows_ack(guard_home, path, body)
+        consumer = ack.get("evidence_consumer")
+        publication = consumer if isinstance(consumer, str) else None
+        self._attempted = (body, publication) if compare_delete else None
+        if publication is not None:
+            write_windows_ack(guard_home, path, body, resident_only=True)
+        else:
+            write_windows_ack(guard_home, path, body)
         self._written, self._attempted = self._attempted, None
 
-    def withdraw(self, guard_home: Path, path: Path, target: tuple[int, str] | None) -> None:
+    def withdraw(
+        self,
+        guard_home: Path,
+        path: Path,
+        target: tuple[int, str] | None,
+        *,
+        publication: str | None = None,
+        deadline_monotonic: float | None = None,
+    ) -> None:
+        if publication is not None:
+            self._withdraw_evidence(guard_home, path, publication, deadline_monotonic=deadline_monotonic)
+            return
         if self._attempted is None and self._written is None:
             if target is not None:
                 unlink_windows_ack(guard_home, path, target=target)
             return
         try:
             if self._attempted is not None:
-                unlink_windows_ack(guard_home, path, expected=self._attempted)
+                unlink_windows_ack(guard_home, path, expected=self._attempted[0])
         finally:
             if self._written is not None:
-                unlink_windows_ack(guard_home, path, expected=self._written)
+                unlink_windows_ack(guard_home, path, expected=self._written[0])
+
+    def _withdraw_evidence(
+        self, guard_home: Path, path: Path, publication: str, *, deadline_monotonic: float | None
+    ) -> None:
+        from .native_policy_snapshot_constants import NativePolicySnapshotError
+        from .native_policy_snapshot_windows_atomic import withdraw_windows_evidence_ack
+
+        for entry in (self._attempted, self._written):
+            if entry is None:
+                continue
+            expected, owner = entry
+            if owner != publication:
+                unlink_windows_ack(
+                    guard_home, path, expected=expected, resident_only=True, deadline_monotonic=deadline_monotonic
+                )
+            elif withdraw_windows_evidence_ack(
+                guard_home, path, publication, expected, deadline_monotonic=deadline_monotonic
+            ):
+                return
+        if not withdraw_windows_evidence_ack(
+            guard_home, path, publication, None, deadline_monotonic=deadline_monotonic
+        ):
+            raise NativePolicySnapshotError("native_windows_evidence_ack_not_withdrawn")
 
 
-def write_windows_ack(guard_home: Path, path: Path, body: bytes) -> None:
+def write_windows_ack(guard_home: Path, path: Path, body: bytes, *, resident_only: bool = False) -> None:
     """Commit the ACK through the runtime's private, DACL-checked Windows writer."""
 
     from .native_policy_snapshot_windows_atomic import _windows_write_private_file_atomic
@@ -71,11 +111,18 @@ def write_windows_ack(guard_home: Path, path: Path, body: bytes) -> None:
         payload=body,
         maximum_bytes=ACK_MAX_BYTES,
         private_root=guard_home,
+        resident_only=resident_only,
     )
 
 
 def unlink_windows_ack(
-    guard_home: Path, path: Path, *, expected: bytes | None = None, target: tuple[int, str] | None = None
+    guard_home: Path,
+    path: Path,
+    *,
+    expected: bytes | None = None,
+    target: tuple[int, str] | None = None,
+    resident_only: bool = False,
+    deadline_monotonic: float | None = None,
 ) -> None:
     """Withdraw the ACK through its verified, owner-checked file handle.
 
@@ -88,7 +135,14 @@ def unlink_windows_ack(
 
     if expected is None and target is not None and not names_target(path, target):
         return
-    _windows_delete_private_child(directory=path.parent, name=path.name, private_root=guard_home, expected=expected)
+    _windows_delete_private_child(
+        directory=path.parent,
+        name=path.name,
+        private_root=guard_home,
+        expected=expected,
+        resident_only=resident_only,
+        deadline_monotonic=deadline_monotonic,
+    )
 
 
 def prune_windows_ack(guard_home: Path, path: Path) -> None:

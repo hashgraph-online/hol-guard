@@ -44,6 +44,15 @@ pub(crate) fn windows_ack_owner(bytes: &[u8]) -> Option<(u32, String)> {
 }
 
 impl DirectLaneAckV1 {
+    #[cfg(windows)]
+    pub(super) fn windows_owner_is_live(&self) -> bool {
+        self.windows_owner_identity()
+            .is_some_and(|(pid, expected)| {
+                crate::codex_hook_identity::running_process_start_token(pid).as_deref()
+                    == Some(expected)
+            })
+    }
+
     fn windows_owner_identity(&self) -> Option<(u32, &str)> {
         let owner = self.windows_owner.as_ref()?;
         let creation = owner.start_token.strip_prefix("windows:")?;

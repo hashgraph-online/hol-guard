@@ -15,7 +15,7 @@ impl PolicySnapshotStore {
         if direct_lane
             .as_ref()
             .is_some_and(|binding| binding.evidence_consumer.is_some())
-            && (!cfg!(unix) || self.resident_generation == 0)
+            && (!cfg!(any(unix, windows)) || self.resident_generation == 0)
         {
             return Err("direct_hook_evidence_consumer_unavailable".to_owned());
         }
@@ -24,6 +24,13 @@ impl PolicySnapshotStore {
                 .as_ref()
                 .and_then(|binding| binding.workspace_readiness_lease.as_ref())
                 .map(|lease| lease.publication.clone())
+        } else {
+            None
+        };
+        let windows_evidence_publication = if cfg!(windows) {
+            direct_lane
+                .as_ref()
+                .and_then(|binding| binding.evidence_consumer.clone())
         } else {
             None
         };
@@ -75,6 +82,7 @@ impl PolicySnapshotStore {
                     true,
                     self.resident_generation,
                     workspace_readiness_publication,
+                    windows_evidence_publication,
                 );
             }
         } else if request.snapshot.generation <= state.generation_floor {
@@ -169,6 +177,7 @@ impl PolicySnapshotStore {
             false,
             self.resident_generation,
             workspace_readiness_publication,
+            windows_evidence_publication,
         )
     }
 }

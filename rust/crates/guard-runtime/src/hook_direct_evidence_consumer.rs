@@ -1,11 +1,11 @@
 //! Exclusive managed-resident ownership of queued direct evidence.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use std::sync::Arc;
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::thread;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -17,9 +17,9 @@ use super::{acknowledge, commit_queued, note_counters, Batch, ConsumerPublicatio
 use crate::hook_evidence_writer_op::{drained_fatal, drained_writer_health, DrainedWriterHealth};
 use crate::policy_store::PolicySnapshotStore;
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 const POLL: Duration = Duration::from_millis(250);
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 const IDLE: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_millis(5);
 const BUSY: &str = "direct_hook_evidence_consumer_busy";
@@ -49,7 +49,7 @@ impl NativeEvidenceConsumer {
         self.gate.lock().map_err(|_| BUSY.to_owned())
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     fn try_exclusive(&self) -> Result<MutexGuard<'_, ConsumerState>, String> {
         self.gate.try_lock().map_err(|_| BUSY.to_owned())
     }
@@ -185,7 +185,7 @@ impl NativeEvidenceConsumer {
         result
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     fn tick(&self, store: &PolicySnapshotStore) -> bool {
         if store.direct_evidence().pending_len() == 0 {
             return false;
@@ -216,13 +216,13 @@ fn pending_fatal(store: &PolicySnapshotStore) -> Option<Value> {
     drained_fatal(store.guard_home()).filter(|fatal| !fatal.is_null())
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub(crate) struct EvidenceWorker {
     store: Arc<PolicySnapshotStore>,
     thread: Option<JoinHandle<()>>,
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub(crate) fn start_native_consumer(
     store: &Arc<PolicySnapshotStore>,
 ) -> Result<EvidenceWorker, String> {
@@ -260,7 +260,7 @@ pub(crate) fn start_native_consumer(
     })
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 impl Drop for EvidenceWorker {
     fn drop(&mut self) {
         self.store

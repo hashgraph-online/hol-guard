@@ -42,7 +42,7 @@ const MAX_REQUEST_BYTES: u64 = 2 * MAX_CONTENT_BYTES;
 const MAX_NAME_CHARS: usize = 200;
 const MAX_PATH_CHARS: usize = 32_767;
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Request {
     schema: String,
@@ -56,6 +56,8 @@ pub(crate) struct Request {
     maximum_bytes: Option<u64>,
     #[serde(default)]
     content_b64: Option<String>,
+    #[serde(default)]
+    evidence_publication: Option<String>,
 }
 
 /// The file operations the answers are built from.
@@ -172,6 +174,7 @@ fn invalid() -> String {
 
 fn answer<S: PrivateStore>(request: &Request, store: &S) -> Result<Value, String> {
     if request.schema != SCHEMA
+        || request.evidence_publication.is_some()
         || !is_absolute(&request.directory)
         || request
             .private_root

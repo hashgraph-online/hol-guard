@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -209,11 +210,16 @@ class NativePolicySnapshotPublisher(
     def quiesce_direct_evidence(self, stop: Callable[..., bool], *, deadline_monotonic: float) -> bool:
         """Withdraw the lane and let the last admitted publication finish before draining."""
 
-        self.enable_direct_evidence_drain(False)
+        if os.name == "nt" and self.direct_evidence_consumer() is not None:
+            self.enable_direct_evidence_drain(False, deadline_monotonic=deadline_monotonic)
+        else:
+            self.enable_direct_evidence_drain(False)
         remaining = max(0.0, deadline_monotonic - time.monotonic())
         if not self._direct_evidence_publish_lock.acquire(timeout=remaining):
             return False
         try:
+            if os.name == "nt" and self.direct_evidence_consumer() is not None:
+                self._close_direct_lane_ack(deadline_monotonic=deadline_monotonic)
             return stop(timeout_seconds=max(0.0, deadline_monotonic - time.monotonic()))
         finally:
             self._direct_evidence_publish_lock.release()
