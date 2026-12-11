@@ -854,6 +854,16 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::ReleaseFeedProject(request) => {
                 crate::release_feed_op::evaluate_release_feed_project(&request)
             }
+            // Pure composition, the same bytes `policy-effective --stdin` prints.
+            ResidentOperationV1::PolicyEffective(request) => {
+                crate::policy_effective::evaluate_resident(&request)
+            }
+            // The home's own configuration only: `guard_home` is pinned to
+            // this resident's home above.
+            ResidentOperationV1::GuardConfigLoad(request) => {
+                policy_store.ok_or_else(|| "native_guard_config_resident_required".to_owned())?;
+                crate::guard_config_load::evaluate_resident(&request)
+            }
             // Owner-private Windows state files inside the pinned Guard home,
             // through the same held handles as `windows-private-state --stdin`.
             ResidentOperationV1::WindowsPrivateState(request) => {
@@ -933,3 +943,6 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
 #[cfg(test)]
 #[path = "catalog_read_op_tests.rs"]
 mod catalog_read_op_tests;
+#[cfg(test)]
+#[path = "resident_command_op_tests.rs"]
+mod resident_command_op_tests;

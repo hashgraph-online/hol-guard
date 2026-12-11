@@ -21,12 +21,15 @@ from .native_policy_snapshot_constants import NativePolicySnapshotError
 from .native_policy_snapshot_harness_postures import HARNESS_POSTURES_BINDING_KEY
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from .config import GuardConfig
     from .native_runtime_values import NativeRuntimeIdentity
 
 POLICY_EFFECTIVE_COMMAND = "policy-effective"
 POLICY_EFFECTIVE_FEATURE = "native-policy-effective-v1"
 POLICY_PUBLISH_FEATURE = "native-policy-effective-publish-v1"
+POLICY_EFFECTIVE_RESIDENT_FEATURE = "policy-effective-resident-v1"
 POLICY_EFFECTIVE_SCHEMA = "guard-effective-policy.v1"
 POLICY_EFFECTIVE_TIMEOUT_SECONDS = 10.0
 _UNAVAILABLE = "native_policy_effective_unavailable"
@@ -98,7 +101,9 @@ def _call(
     guard_config: bool,
     observed: Mapping[str, object] | None = None,
     deadline_monotonic: float | None = None,
+    guard_home: Path | None = None,
 ) -> dict[str, Any]:
+    from .native_resident_command import resident_command_answer
     from .native_runtime import _MAX_RESPONSE_BYTES, _run_native_process
 
     request: dict[str, object] = {
@@ -132,33 +137,53 @@ def _call(
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise NativePolicySnapshotError(_UNAVAILABLE)
-    output = _run_native_process(
-        path,
-        (POLICY_EFFECTIVE_COMMAND, "--stdin"),
-        input_text=text,
-        timeout_seconds=remaining,
-        output_limit=_MAX_RESPONSE_BYTES + (_PUBLISH_VIEW_BYTES if op == "publish" else 0),
-    )
-    if output is None:
-        raise NativePolicySnapshotError(_UNAVAILABLE)
-    try:
-        response = json.loads(output)
-    except ValueError as error:
-        raise NativePolicySnapshotError(_INVALID) from error
+    # Composition is pure, so an idle resident gives the command's exact
+    # answer without a process spawn; the command stays the fallback.
+    response: object = None
+    if guard_home is not None:
+        response = resident_command_answer(
+            operation="policy_effective",
+            feature=POLICY_EFFECTIVE_RESIDENT_FEATURE,
+            executable=path,
+            runtime_sha256=identity.sha256,
+            guard_home=guard_home,
+            request=json.loads(text),
+            deadline_monotonic=deadline,
+            valid_success=lambda reply: _has_policy_fields(reply, publish=op == "publish"),
+        )
+    if response is None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise NativePolicySnapshotError(_UNAVAILABLE)
+        output = _run_native_process(
+            path,
+            (POLICY_EFFECTIVE_COMMAND, "--stdin"),
+            input_text=text,
+            timeout_seconds=remaining,
+            output_limit=_MAX_RESPONSE_BYTES + (_PUBLISH_VIEW_BYTES if op == "publish" else 0),
+        )
+        if output is None:
+            raise NativePolicySnapshotError(_UNAVAILABLE)
+        try:
+            response = json.loads(output)
+        except ValueError as error:
+            raise NativePolicySnapshotError(_INVALID) from error
     if not isinstance(response, dict):
         raise NativePolicySnapshotError(_INVALID)
     if response.get("ok") is not True:
         reason = response.get("error")
         raise NativePolicySnapshotError(reason if isinstance(reason, str) and reason else _INVALID)
-    if not isinstance(response.get("policy"), dict):
-        raise NativePolicySnapshotError(_INVALID)
-    if op == "publish" and not _publication_views(response.get("views")):
+    if not _has_policy_fields(response, publish=op == "publish"):
         raise NativePolicySnapshotError(_INVALID)
     with _MEMO_LOCK:
         _MEMO[memo_key] = copy.deepcopy(response)
         while len(_MEMO) > _MEMO_LIMIT:
             _MEMO.popitem(last=False)
     return cast("dict[str, Any]", response)
+
+
+def _has_policy_fields(response: Mapping[str, object], *, publish: bool) -> bool:
+    return isinstance(response.get("policy"), dict) and (not publish or _publication_views(response.get("views")))
 
 
 def _publication_views(views: object) -> bool:
@@ -178,9 +203,16 @@ def _json_default(value: object) -> object:
 
 
 def effective_native_policy_v3(
-    config: GuardConfig | Mapping[str, object], *, deadline_monotonic: float | None = None
+    config: GuardConfig | Mapping[str, object],
+    *,
+    deadline_monotonic: float | None = None,
+    guard_home: Path | None = None,
 ) -> dict[str, object]:
-    """Bounded effective policy consumed by native hook decisions."""
+    """Bounded effective policy consumed by native hook decisions.
+
+    ``guard_home`` only selects which idle resident may answer; the answer is
+    the command's own, and the command stays the fallback.
+    """
 
     return cast(
         "dict[str, object]",
@@ -189,6 +221,7 @@ def effective_native_policy_v3(
             (config,),
             guard_config=not isinstance(config, Mapping),
             deadline_monotonic=deadline_monotonic,
+            guard_home=guard_home,
         )["policy"],
     )
 
@@ -231,6 +264,7 @@ def compose_native_publication(
     *,
     observed: Mapping[str, object] | None = None,
     deadline_monotonic: float | None = None,
+    guard_home: Path | None = None,
 ) -> tuple[dict[str, object], str | None, dict[str, object]]:
     """Compose loaded configs and derive the direct-lane views beside them.
 
@@ -247,6 +281,7 @@ def compose_native_publication(
         guard_config=True,
         observed=observed,
         deadline_monotonic=deadline_monotonic,
+        guard_home=guard_home,
     )
     views = response["views"]
     return (
