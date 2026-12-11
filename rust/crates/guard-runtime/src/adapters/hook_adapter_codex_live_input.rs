@@ -1,5 +1,7 @@
 //! Decode the original Codex input and bind it to the stored approval.
 
+use std::fmt;
+
 use guard_command::hook_adapter_value::{OMap, OValue};
 use guard_contracts::{ActionEnvelopeQueryV1, CodexLiveAllowPrecheckQueryV1};
 use serde::{Deserialize, Serialize};
@@ -22,6 +24,12 @@ pub(crate) struct Request {
     schema: String,
     request_id: String,
     query: Query,
+}
+
+impl fmt::Debug for Request {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("Request").finish_non_exhaustive()
+    }
 }
 
 #[derive(Deserialize, Serialize)]
