@@ -10,17 +10,14 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable
-from contextlib import ExitStack
 from typing import TYPE_CHECKING, cast
 
-from . import store_connection_scope
 from .native_policy_integrity_finalize import native_policy_integrity_finalization
 from .native_policy_integrity_rows import (
     NativePolicyIntegrityUnavailableError,
     PolicyRowSignItem,
     PolicyRowVerifyItem,
     native_prepare_policy_integrity_generation,
-    native_reconcile_policy_integrity_generation,
     native_sign_policy_rows,
     native_verify_policy_rows,
 )
@@ -30,6 +27,7 @@ from .policy_integrity import POLICY_INTEGRITY_VERSION
 from .store_base import *
 from .store_policy_integrity_backend import MirroredPolicyIntegritySecretStore
 from .store_policy_integrity_key_mint import mint_policy_integrity_key_once, native_mint_for_store
+from .store_policy_integrity_recovery import reconcile_pending_generation
 from .store_policy_integrity_windows import WindowsPolicyIntegritySecretStore
 
 if TYPE_CHECKING:
@@ -918,45 +916,6 @@ class StoreSecretPolicyIntegrityMixin:
             "version": _POLICY_INTEGRITY_CONTROL_VERSION,
         }
 
-    def _reconcile_policy_integrity_pending_generation(
-        self,
-        connection: sqlite3.Connection,
-        *,
-        key: bytes,
-        key_id: str,
-        trusted_state: dict[str, object],
-        generation_lock_held: bool = False,
-    ) -> dict[str, object] | None:
-        if trusted_state.get("pending_generation") is None:
-            return trusted_state
-        with ExitStack() as recovery:
-            if not generation_lock_held:
-                if store_connection_scope.owns_scope(cast("GuardStore", self)):
-                    return None
-                try:
-                    recovery.enter_context(self.hold_policy_integrity_generation_lock(timeout_seconds=0))
-                except OSError:
-                    # A native writer may be between the pending marker and
-                    # its SQL commit. Do not recover or publish around it.
-                    return None
-            current = self._read_policy_integrity_control_state_uncached()
-            if current is None:
-                raise RuntimeError("Guard policy integrity control state is invalid.")
-            if current["pending_generation"] is None:
-                return current
-            # Use the caller's transaction. A separate reader could miss its
-            # writes or observe rows from a different generation.
-            next_state = native_reconcile_policy_integrity_generation(
-                guard_home=self.guard_home,
-                key=key,
-                key_id=key_id,
-                trusted_state=current,
-                rows=[_row_mapping(row) for row in self._load_local_policy_rows(connection)],
-            )
-            if next_state != current and not self._store_policy_integrity_control_state(next_state):
-                raise RuntimeError("Guard could not persist the policy integrity control state.")
-            return next_state
-
     def _refresh_policy_integrity_state(
         self,
         connection: sqlite3.Connection,
@@ -1014,7 +973,8 @@ class StoreSecretPolicyIntegrityMixin:
             and not using_prefetched_trusted_state
         ):
             try:
-                reconciled = self._reconcile_policy_integrity_pending_generation(
+                reconciled = reconcile_pending_generation(
+                    cast("GuardStore", self),
                     connection,
                     key=raw_key,
                     key_id=key_id,
@@ -1023,6 +983,7 @@ class StoreSecretPolicyIntegrityMixin:
                 )
                 if reconciled is None:
                     recovery_deferred = True
+                    warnings.append(POLICY_INTEGRITY_REASON_CONTROL_UNAVAILABLE)
                 else:
                     trusted_state = reconciled
             except RuntimeError:

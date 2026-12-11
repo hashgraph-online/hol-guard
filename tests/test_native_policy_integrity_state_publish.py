@@ -138,7 +138,8 @@ def _save_decision(store: GuardStore) -> int:
     return int(signed_generation)
 
 
-def test_refresh_defers_generation_recovery_while_a_writer_holds_the_lock(tmp_path: Path) -> None:
+@pytest.mark.parametrize("commit_rows", [False, True])
+def test_refresh_defers_generation_recovery_while_a_writer_holds_the_lock(tmp_path: Path, commit_rows: bool) -> None:
     store = _daemon_store(tmp_path / "guard-home")
     generation = _save_decision(store)
     saved.refresh_integrity_state(store)
@@ -158,16 +159,32 @@ def test_refresh_defers_generation_recovery_while_a_writer_holds_the_lock(tmp_pa
         assert store._store_policy_integrity_control_state(pending)
         with store._connect() as connection:
             store._store_policy_integrity_state(connection, marker, now="2026-06-14T00:00:01Z")
+            if commit_rows:
+                key, key_id = store._policy_integrity_secret_material(create=False)
+                assert key is not None and key_id is not None
+                store._advance_policy_integrity_generation(
+                    connection,
+                    now="2026-06-14T00:00:01Z",
+                    key=key,
+                    key_id=key_id,
+                    trusted_state=previous,
+                )
 
-        assert store.list_policy_decisions()[0]["integrity_status"] == "valid"
+        item = store.list_policy_decisions()[0]
+        assert item["integrity_status"] == "degraded_mode"
+        decision_id = item["decision_id"]
+        assert isinstance(decision_id, int)
+        decision = store.get_policy_decision(decision_id)
+        assert decision is not None and decision["integrity_status"] == "degraded_mode"
         assert store._read_policy_integrity_control_state_uncached() == pending
         GuardStore(store.guard_home)
         assert store._read_policy_integrity_control_state_uncached() == pending
         assert _stored(store) == marker
 
     assert store.list_policy_decisions()[0]["integrity_status"] == "valid"
-    assert store._read_policy_integrity_control_state_uncached() == previous
-    assert _stored(store) == published
+    final_generation = generation + int(commit_rows)
+    assert store._read_policy_integrity_control_state_uncached() == {**previous, "generation": final_generation}
+    assert _stored(store) == {**published, "generation": final_generation}
 
 
 def test_a_policy_write_republishes_the_state_it_leaves(tmp_path: Path) -> None:
