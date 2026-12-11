@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 import pytest
 
 from codex_plugin_scanner import pinned_https, verification
+from codex_plugin_scanner.cli_ui import build_verification_text
 from codex_plugin_scanner.pinned_https import PinnedHTTPSResponse
 
 
@@ -86,6 +87,34 @@ def test_rate_limit_stops_metadata_fallback_and_same_origin_probes(monkeypatch, 
         assert report["authRequired"] is True
         assert report["authorization"]["rateLimit"] == {"retryAfterSeconds": 42}
     assert "synthetic private text" not in traces[0].stdout
+    payload = verification.build_verification_payload(
+        verification.VerificationResult(False, tuple(cases), "sample", tuple(traces))
+    )
+    assert "Retry after 42 seconds." in build_verification_text(payload)
+
+
+def test_equivalent_ipv6_literals_share_a_rate_limit(monkeypatch):
+    address = "2001:db8::1"
+    monkeypatch.setattr(verification, "_validate_remote_url", lambda url, **_kwargs: (urlparse(url), None, (address,)))
+    requests = []
+
+    def probe(parsed, _addresses, **_limits):
+        requests.append(parsed.path)
+        return PinnedHTTPSResponse(429, (), b"", False)
+
+    monkeypatch.setattr(verification, "probe_pinned_https_response", probe)
+    cases, traces = verification._check_mcp_http(
+        [
+            {"url": f"https://[{address}]/mcp"},
+            {"url": "https://[2001:0db8:0:0:0:0:0:1]:443/other"},
+            {"url": f"https://[{address}]:8443/mcp-on-another-port"},
+        ],
+        online=True,
+    )
+
+    assert requests == ["/mcp", "/mcp-on-another-port"]
+    assert len(traces) == 2
+    assert [case.classification for case in cases] == ["rate-limited"] * 3
 
 
 def test_repository_verification_shares_rate_limits_across_plugins(tmp_path, monkeypatch):

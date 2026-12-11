@@ -1,14 +1,13 @@
 """Validation for advertised OAuth metadata without contacting advertised endpoints."""
 
 import json
-import re
 import time
-from ipaddress import IPv6Address
 from typing import NoReturn, Protocol, cast
-from urllib.parse import ParseResult, urlparse
+from urllib.parse import ParseResult
 
+from .mcp_oauth_fields import advertised_bearer_methods, advertised_scope_count, https_metadata_url
 from .pinned_https import PinnedHTTPSResponse, rate_limit_details
-from .verification_case import VerificationCase
+from .verification_case import VerificationCase, rate_limited_case
 
 MCP_REMOTE_METADATA_MAX_BODY_BYTES = 32 * 1024
 
@@ -22,77 +21,6 @@ class MetadataProbe(Protocol):
         timeout_seconds: float,
         max_body_bytes: int,
     ) -> PinnedHTTPSResponse: ...
-
-
-# RFC 6749 section 3.3 defines the allowed characters in a single scope token.
-_SCOPE_TOKEN = re.compile(r"[\x21\x23-\x5b\x5d-\x7e]+")
-_DNS_LABEL = re.compile(r"[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?", re.ASCII | re.IGNORECASE)
-
-
-def _valid_metadata_host(host: str, netloc: str) -> bool:
-    if netloc.startswith("["):
-        if "%" in host or not re.fullmatch(r"\[[^\[\]]+\](?::[0-9]+)?", netloc):
-            return False
-        try:
-            _ = IPv6Address(host)
-        except ValueError:
-            return False
-        return True
-    try:
-        dns_name = host.encode("idna").decode("ascii").removesuffix(".")
-    except UnicodeError:
-        return False
-    return len(dns_name) <= 253 and all(_DNS_LABEL.fullmatch(label) for label in dns_name.split("."))
-
-
-def https_metadata_url(value: object, *, allow_query: bool = True) -> ParseResult | None:
-    if (
-        not isinstance(value, str)
-        or not value
-        or "#" in value
-        or "\\" in value
-        or (not allow_query and "?" in value)
-        or any(character.isspace() or ord(character) < 32 or ord(character) == 127 for character in value)
-    ):
-        return None
-    try:
-        parsed = urlparse(value)
-        port = parsed.port
-    except ValueError:
-        return None
-    if (
-        parsed.scheme != "https"
-        or not parsed.hostname
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.netloc.endswith(":")
-        or port == 0
-        or not _valid_metadata_host(parsed.hostname, parsed.netloc)
-    ):
-        return None
-    return parsed
-
-
-def advertised_scope_count(metadata: dict[str, object]) -> int | None:
-    if "scopes_supported" not in metadata:
-        return None
-    scopes = metadata["scopes_supported"]
-    if not isinstance(scopes, list) or any(
-        not isinstance(scope, str) or not _SCOPE_TOKEN.fullmatch(scope) for scope in scopes
-    ):
-        raise ValueError("scopes_supported must be an array of OAuth scope tokens")
-    return len(set(scopes))
-
-
-def advertised_bearer_methods(metadata: dict[str, object]) -> frozenset[str] | None:
-    if "bearer_methods_supported" not in metadata:
-        return None
-    methods = metadata["bearer_methods_supported"]
-    if not isinstance(methods, list) or any(
-        not isinstance(method, str) or method not in ("header", "body", "query") for method in methods
-    ):
-        raise ValueError("bearer_methods_supported must list recognized OAuth bearer methods")
-    return frozenset(methods)
 
 
 def _metadata_url_from_challenge(headers: tuple[tuple[str, str], ...]) -> str | None:
@@ -239,15 +167,12 @@ def _probe_authorization_server_metadata(
         except Exception:
             continue
         if response.status == 429:
+            rate_limit = rate_limit_details(response)
             return [
-                VerificationCase(
-                    "mcp",
-                    "authorization server metadata",
-                    False,
-                    "Authorization server rate limited discovery",
-                    "rate-limited",
+                rate_limited_case(
+                    "authorization server metadata", "Authorization server rate limited discovery", rate_limit
                 )
-            ], {**details, "status": "rate-limited", "rateLimit": rate_limit_details(response)}
+            ], {**details, "status": "rate-limited", "rateLimit": rate_limit}
         if response.status != 200:
             continue
         document = _metadata_document(response)
@@ -401,11 +326,10 @@ def probe_remote_authorization_metadata(
         except Exception:
             continue
         if response.status == 429:
+            rate_limit = rate_limit_details(response)
             return [
-                VerificationCase(
-                    "mcp", "remote auth metadata", False, "Protected resource rate limited discovery", "rate-limited"
-                )
-            ], {"metadataStatus": "rate-limited", "rateLimit": rate_limit_details(response)}
+                rate_limited_case("remote auth metadata", "Protected resource rate limited discovery", rate_limit)
+            ], {"metadataStatus": "rate-limited", "rateLimit": rate_limit}
         if response.status != 200:
             continue
         document = _metadata_document(response)
