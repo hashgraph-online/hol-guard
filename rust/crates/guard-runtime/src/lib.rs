@@ -1321,9 +1321,9 @@ mod resident_diagnostics;
 mod resident_endpoint;
 mod resident_health_counters;
 mod resident_health_op;
+mod resident_hook_edge_envelope;
 mod resident_inspection_host;
 mod resident_inspection_services;
-mod resident_hook_edge_envelope;
 mod resident_op_features;
 mod resident_ops;
 #[allow(dead_code)] // Worker enrollment is not enabled by this OS identity input.
