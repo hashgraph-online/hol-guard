@@ -2,12 +2,30 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { NetworkMembershipUpdateHistory, readNetworkJoinRequest } from "./network-pairing";
 import { NetworkWorkspace } from "./network-workspace";
+import { NetworkWorkRow } from "./network-work-panel";
+import type { AgentNetworkWorkItem } from "./guard-api";
 import { NetworkEnrollmentPanel } from "./network-enrollment";
 import { NetworkContextComposer } from "./network-context-composer";
 
 function assert(condition: boolean, message: string): void {
   if (!condition) throw new Error(message);
 }
+
+function renderWork(state: AgentNetworkWorkItem["state"], busy = false) {
+  const timestamp = "2020-02-01T00:00:00Z";
+  return renderToStaticMarkup(<NetworkWorkRow busy={busy} onAction={() => undefined} work={{
+    work_id: "plan-7", mode: "plan", state, budget_units: 12, deadline_at: timestamp,
+    created_at: timestamp, updated_at: timestamp, result_digest: state === "completed" ? "a".repeat(64) : null,
+  }} />);
+}
+
+assert(renderWork("approved").includes('aria-label="Cancel plan-7"'), "approval can be canceled before start");
+const runningWork = renderWork("running");
+assert(["Pause", "Stop", "Mark expired"].every(label => runningWork.includes('aria-label="' + label + ' plan-7"')),
+  "overdue running work retains stop controls and can expire");
+assert(!runningWork.includes("Cancel") && renderWork("running", true).includes("disabled"), "work controls respect state and pending changes");
+const completedWork = renderWork("completed");
+assert(!completedWork.includes("<button") && completedWork.includes("a".repeat(64)), "completed work shows its result digest without controls");
 
 const stable = renderToStaticMarkup(
   <NetworkWorkspace alphaEligible={false} enabled={false} onNavigate={() => undefined} />,
