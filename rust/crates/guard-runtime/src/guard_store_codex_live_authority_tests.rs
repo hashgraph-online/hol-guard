@@ -184,18 +184,23 @@ fn the_op_reports_a_missing_binding_with_a_code_the_transport_passes_on() {
 
 #[test]
 fn preparation_projects_review_facts_and_requests_evidence_only_for_an_allow() {
-    use crate::guard_store_approval_reads::tests::{seed, store_call};
+    use crate::guard_store_cmd_vectors_tests::{insert_rows, run_step};
     let vectors: Value = serde_json::from_str(include_str!(
         "../testdata/guard_store/approval_read_vectors.json"
     ))
     .unwrap();
-    let scenario = &vectors["scenarios"][0];
-    let request_id = scenario["rows"][0]["request_id"].as_str().unwrap();
-    let source = vectors["source"].as_str().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let path = home.path().join("guard.db");
-    seed(&path, &vectors, scenario);
-    let connection = Connection::open(&path).unwrap();
+    let mut row = vectors["scenarios"][0]["rows"][0].clone();
+    row["workspace"] = json!(home.path());
+    let request_id = row["request_id"].as_str().unwrap();
+    let source = vectors["source"].as_str().unwrap();
+    let connection = Connection::open(home.path().join("guard.db")).unwrap();
+    for statement in vectors["schema_sql"].as_array().unwrap() {
+        connection
+            .execute_batch(statement.as_str().unwrap())
+            .unwrap();
+    }
+    insert_rows(&connection, "approval_requests", &json!([row]));
     let resolution = |action: &str| {
         connection
             .execute(
@@ -205,15 +210,19 @@ fn preparation_projects_review_facts_and_requests_evidence_only_for_an_allow() {
             .unwrap();
     };
     let prepare = || {
-        store_call(
+        run_step(
             home.path(),
             source,
-            "prepare_codex_live_decision",
-            json!({"request_id": request_id, "now": NOW}),
+            &json!({
+                "method": "prepare_codex_live_decision",
+                "wire_args": {"request_id": request_id, "now": NOW},
+            }),
         )
     };
     resolution("block");
-    let prepared = prepare().unwrap();
+    let reply = prepare();
+    assert_eq!(reply["status"], "ok", "{reply}");
+    let prepared = &reply["payload"];
     assert_eq!(prepared["request"]["request_id"], request_id);
     assert_eq!(prepared["request"]["resolution_action"], "block");
     assert_eq!(prepared["request"].as_object().unwrap().len(), 5);
@@ -221,6 +230,7 @@ fn preparation_projects_review_facts_and_requests_evidence_only_for_an_allow() {
     assert_eq!(prepared["authority_resolved"], false);
 
     resolution("allow");
-    let (_, reason) = prepare().expect_err("a missing publication must request authority evidence");
-    assert_eq!(reason, NATIVE_EVIDENCE_REQUIRED);
+    let reply = prepare();
+    assert_eq!(reply["status"], "error", "{reply}");
+    assert_eq!(reply["payload"]["message"], NATIVE_EVIDENCE_REQUIRED);
 }
