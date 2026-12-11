@@ -124,11 +124,11 @@ fn a_frozen_caller_is_every_role_and_its_own_interpreter() {
     let home = Home::new();
     let spec = spec_of(&home, true);
     assert_eq!(spec["interpreter_path"], "/py");
-    for pair in spec["packaged_file_paths"].as_array().unwrap() {
+    let files = spec["packaged_file_paths"].as_array().unwrap();
+    assert_eq!(files.len(), 8);
+    for pair in files {
         assert_eq!(pair[1], "/py", "role {}", pair[0]);
     }
-    // The bridge and the eight roles in `ROLES`.
-    assert_eq!(spec["packaged_file_paths"].as_array().unwrap().len(), 9);
 }
 
 #[test]
