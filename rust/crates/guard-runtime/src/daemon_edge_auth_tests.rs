@@ -163,11 +163,26 @@ fn agent_network_routes_accept_only_the_local_dashboard_pairing_session() {
             &approval_link,
             false,
         ),
+        ("POST", "encrypt", "http://127.0.0.1:5474", &dashboard, true),
         (
             "POST",
-            "encrypt",
+            "hooks/effect",
             "http://127.0.0.1:5474",
             &dashboard,
+            true,
+        ),
+        (
+            "POST",
+            "hooks/effect",
+            "https://example.com",
+            &dashboard,
+            false,
+        ),
+        (
+            "POST",
+            "hooks/effect",
+            "http://127.0.0.1:5474",
+            &approval_link,
             false,
         ),
         (

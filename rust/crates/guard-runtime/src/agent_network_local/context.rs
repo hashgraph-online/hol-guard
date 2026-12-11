@@ -421,7 +421,7 @@ fn stage_context(
 }
 
 #[cfg(feature = "agent_network_mls")]
-pub(super) fn context_envelope_signing_bytes(
+pub(in crate::agent_network_local) fn context_envelope_signing_bytes(
     envelope: &AgentNetworkCiphertextEnvelopeV1,
 ) -> Vec<u8> {
     let mut bytes = b"hol-agent-network-context-envelope|v1|".to_vec();

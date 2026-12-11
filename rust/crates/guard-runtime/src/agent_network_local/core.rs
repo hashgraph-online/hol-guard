@@ -33,6 +33,8 @@ pub(crate) fn fresh() -> State {
         #[cfg(feature = "agent_network_mls")]
         membership_runtimes: Vec::new(),
         #[cfg(feature = "agent_network_mls")]
+        context_dispatches: Vec::new(),
+        #[cfg(feature = "agent_network_mls")]
         mls_invite_receipts: Vec::new(),
     }
 }
@@ -59,6 +61,12 @@ pub(crate) fn load(home: &Path) -> State {
     serde_json::from_str(value.as_str())
         .ok()
         .filter(|state: &State| {
+            #[cfg(feature = "agent_network_mls")]
+            if state.context_dispatches.len()
+                > super::broker::context_dispatch::MAX_CONTEXT_DISPATCHES
+            {
+                return false;
+            }
             state.schema_version == SCHEMA
                 && state.networks.len() <= MAX_NETWORKS
                 && state.pending.len() <= MAX_PENDING_ENVELOPES
