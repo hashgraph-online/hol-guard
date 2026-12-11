@@ -90,6 +90,8 @@ def select_review_pause(
     if isinstance(preview, PauseSelection):
         if preview.disposition == "expired":
             raise TimeoutError("Native approval review deadline expired")
+        if preview.disposition != "reuse":
+            require_review_time(deadline)
         return preview
     if preview is None:
         reuse_hint = settle(

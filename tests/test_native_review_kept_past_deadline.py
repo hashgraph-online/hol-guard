@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from codex_plugin_scanner.guard.hook_review import hook_native_review_approval, hook_native_review_pause_selection
-from codex_plugin_scanner.guard.native_hook_review_pause import PausePlan
+from codex_plugin_scanner.guard.native_hook_review_pause import PausePlan, PauseSelection
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.native_review_evidence_support import resident_review_evidence
 from tests.test_native_review_exact_action_always import _HARNESS, _verdict, _wrangler_workspace
@@ -30,6 +31,7 @@ def _pause(
     monkeypatch: pytest.MonkeyPatch,
     *,
     deadline: float = _DEADLINE,
+    preview: Callable[..., PauseSelection] | None = None,
     **claimed: str,
 ) -> tuple[dict[str, object], list[dict[str, object]]]:
     workspace = _wrangler_workspace(tmp_path, monkeypatch)
@@ -42,7 +44,9 @@ def _pause(
         return "pending" if kwargs.get("peek") or late else None
 
     monkeypatch.setattr(hook_native_review_approval, "native_review_settle", _settle)
-    monkeypatch.setattr(hook_native_review_pause_selection, "native_hook_review_pause_preview", lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        hook_native_review_pause_selection, "native_hook_review_pause_preview", preview or (lambda *_a, **_k: None)
+    )
     # The plan transport is covered separately. Keep this timing test focused
     # on the non-spending peek and the later deadline-aware settle.
     monkeypatch.setattr(
@@ -124,3 +128,23 @@ def test_a_claimed_retry_with_an_expired_deadline_keeps_the_once_before_plan(
     )
     assert "native_review_approval_kept_for_retry" in json.dumps(response)
     assert [(call["spend"], call["peek"]) for call in calls] == [(False, True)]
+
+
+@pytest.mark.parametrize("disposition", ["queue", "reuse"])
+def test_a_late_selection_reply_preserves_a_pending_retry_without_queuing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_context_digest: Path, disposition: str
+) -> None:
+    clock = SimpleNamespace(monotonic=lambda: _DEADLINE - 1.0, time=lambda: 1000.0)
+    monkeypatch.setattr(hook_native_review_pause_selection, "time", clock)
+
+    def preview(*_args: object, **_kwargs: object) -> PauseSelection:
+        clock.monotonic = lambda: _DEADLINE + 1.0
+        return PauseSelection(disposition, "pending" if disposition == "reuse" else None)
+
+    if disposition == "queue":
+        with pytest.raises(TimeoutError):
+            _pause(tmp_path, monkeypatch, preview=preview)
+    else:
+        response, calls = _pause(tmp_path, monkeypatch, preview=preview)
+        assert not calls
+        assert "native_review_approval_kept_for_retry" in json.dumps(response)

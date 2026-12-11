@@ -93,18 +93,20 @@ pub(crate) fn complete_selection(
     args: &Args<'_>,
 ) -> StoreResult<Value> {
     let plan = selection_plan(args)?;
-    if past_spend_deadline(args)? {
-        return Ok(selection_reply("expired", Value::Null));
-    }
     // The preflight only requests a write when this continuation selects reuse.
     if plan.action(true) != "reuse" {
         return Err(INVALID);
     }
+    // If taking the write lock outlasted the deadline, settle peeks at the
+    // approval instead. An unspent allow still gives the hook a pending reply.
     let completion = settle_with_clock(connection, guard_home, args, unix_millis)?;
-    Ok(selection_reply(
-        plan.action(!completion["reuse"].is_null()),
-        completion,
-    ))
+    let has_reuse = !completion["reuse"].is_null();
+    let action = if !has_reuse && past_spend_deadline(args)? {
+        "expired"
+    } else {
+        plan.action(has_reuse)
+    };
+    Ok(selection_reply(action, completion))
 }
 
 fn selection_plan(args: &Args<'_>) -> StoreResult<PauseContinuation> {
