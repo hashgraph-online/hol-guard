@@ -179,6 +179,34 @@ fn local_claude_lifecycle_does_not_start_the_library_worker() {
         .unwrap();
     assert!(signed["systemMessage"].is_string());
 
+    let post_tool = object(json!({
+        "session_id": "session",
+        "tool_name": "AskUserQuestion",
+        "tool_input": {"questions": []},
+    }));
+    assert!(hook
+        .lifecycle("claude-code", "PostToolUse", &post_tool, expires)
+        .is_none());
+    let save = object(json!({
+        "session_id": "session",
+        "artifact_id": "artifact",
+        "pending_artifact_hash": "hash",
+    }));
+    let consumed = hook
+        .authority_op(super::QUESTION_CONSUME, &save, expires, |request| {
+            request.payload = Some(Value::Object(save.clone()));
+        })
+        .unwrap();
+    assert_eq!(consumed, json!({"consumed": true}));
+    let pending: i64 = connection
+        .query_row(
+            "select count(*) from sync_state where state_key like 'claude_pending_permission:%'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(pending, 0);
+
     let mut events = connection
         .prepare("select event_name from guard_events order by rowid")
         .unwrap();

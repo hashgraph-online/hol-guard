@@ -245,7 +245,7 @@ impl Hook<'_> {
             }
             if let Some(op) = claude_op(event, payload) {
                 return self
-                    .authority_state(op, payload, expires)
+                    .authority_op(op, payload, expires, |_| {})
                     .and_then(|reply| reply.get("harness_response").cloned())
                     .filter(Value::is_object)
                     .or_else(|| fallback(op));
@@ -325,31 +325,6 @@ impl Hook<'_> {
         }
     }
 
-    /// Runs one hook-authority-state op on the daemon's store.
-    fn authority_state(
-        &self,
-        op: &str,
-        payload: &Map<String, Value>,
-        expires: f64,
-    ) -> Option<Value> {
-        if super::budget_left(expires) >= Duration::from_millis(1) {
-            let keyless = request(
-                &self.config.store_path,
-                &self.config.guard_home,
-                op,
-                &now_isoformat()?,
-                None,
-                payload,
-            )?;
-            if serde_json::to_vec(&keyless).ok()?.len() <= MAX_REQUEST_BYTES {
-                if let Some(reply) = self.local_authority_state(&keyless, expires) {
-                    return Some(reply);
-                }
-            }
-        }
-        self.authority_op(op, payload, expires, |_| {})
-    }
-
     fn local_authority_state(
         &self,
         request: &HookAuthorityStateRequestV1,
@@ -376,8 +351,35 @@ impl Hook<'_> {
         expires: f64,
         shape: impl FnOnce(&mut HookAuthorityStateRequestV1),
     ) -> Option<Value> {
+        if super::budget_left(expires) < Duration::from_millis(1) {
+            return None;
+        }
+        let mut request = request(
+            &self.config.store_path,
+            &self.config.guard_home,
+            op,
+            &now_isoformat()?,
+            None,
+            payload,
+        )?;
+        shape(&mut request);
+        if serde_json::to_vec(&request).ok()?.len() > MAX_REQUEST_BYTES {
+            return None;
+        }
+        if let Some(reply) = self.local_authority_state(&request, expires) {
+            return Some(reply);
+        }
         let key = self.call_by("hook.integrity_key", json!({}), expires)?;
-        self.authority_op_with_key(op, payload, expires, &key, shape)
+        request.now = now_isoformat()?;
+        request.integrity_key_b64 = key
+            .get("integrity_key_b64")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        request.integrity_key_id = key
+            .get("integrity_key_id")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        Self::evaluate_authority_state(&request, expires)
     }
 
     fn authority_op_with_key(
@@ -397,7 +399,14 @@ impl Hook<'_> {
             payload,
         )?;
         shape(&mut request);
-        if serde_json::to_vec(&request).ok()?.len() > MAX_REQUEST_BYTES {
+        Self::evaluate_authority_state(&request, expires)
+    }
+
+    fn evaluate_authority_state(
+        request: &HookAuthorityStateRequestV1,
+        expires: f64,
+    ) -> Option<Value> {
+        if serde_json::to_vec(request).ok()?.len() > MAX_REQUEST_BYTES {
             return None;
         }
         // The store wait shares what is left of the hook's deadline.
@@ -405,7 +414,7 @@ impl Hook<'_> {
         if wait < Duration::from_millis(1) {
             return None;
         }
-        crate::hook_authority_state_op::evaluate_within(&request, wait).ok()
+        crate::hook_authority_state_op::evaluate_within(request, wait).ok()
     }
 }
 

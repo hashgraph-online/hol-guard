@@ -39,12 +39,13 @@ pub(crate) fn evaluate_local_claude_lifecycle(
     {
         return None;
     }
-    let has_state: fn(&Connection, &str) -> Result<bool, DirectNoticeDefer> =
-        match request.op.as_str() {
-            "claude_permission_request" | "claude_permission_prompt" => unkeyed_notice_present,
-            "claude_turn_stop" => unkeyed_index_present,
-            _ => return None,
-        };
+    type StateProbe = fn(&Connection, &str) -> Result<bool, DirectNoticeDefer>;
+    let has_state: Option<StateProbe> = match request.op.as_str() {
+        "claude_permission_request" | "claude_permission_prompt" => Some(unkeyed_notice_present),
+        "claude_turn_stop" => Some(unkeyed_index_present),
+        "claude_question_settle" | "claude_question_consume" if material.is_some() => None,
+        _ => return None,
+    };
     let (key, key_id) = match material {
         Some(material) => (
             Some(zeroize::Zeroizing::new(material.raw_key)),
@@ -53,12 +54,12 @@ pub(crate) fn evaluate_local_claude_lifecycle(
         None => (None, None),
     };
     transaction::write(request, wait, |env| {
-        if key.is_none() {
+        if let (None, Some(has_state), Some(session_id)) =
+            (&key, has_state, request.session_id.as_deref())
+        {
             // Check on the write transaction's connection. A notice or index
             // must not appear between the probe and the lifecycle operation.
-            if request.session_id.as_deref().is_some_and(|session_id| {
-                !matches!(has_state(env.connection, session_id), Ok(false))
-            }) {
+            if !matches!(has_state(env.connection, session_id), Ok(false)) {
                 return Err(ERROR_STORE);
             }
         }
