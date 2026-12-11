@@ -1,6 +1,11 @@
 use super::delivery::{audit_event, bounded_ascii, is_digest};
 use super::*;
 
+const PROVISIONED_CAPABILITY_FILE: &str = "agent-network-alpha-capability.json";
+// Leave room to encode the assertion as base64url under the Broker's
+// 16 KiB capability header limit.
+const MAX_CAPABILITY_BYTES: usize = 12 * 1024;
+
 pub(crate) fn now() -> String {
     chrono::Utc::now().to_rfc3339()
 }
@@ -94,7 +99,7 @@ pub(crate) fn gate(home: &Path) -> Result<(), (u16, Value)> {
     Ok(())
 }
 
-/// Return the release-signed capability provisioned by the alpha artifact.
+/// Return the release-signed capability provisioned for this alpha artifact.
 /// The runtime never manufactures a release assertion or private signing key.
 pub(crate) fn capability(home: &Path) -> (u16, Value) {
     if !crate::guard_config_load::network_alpha_eligible()
@@ -104,14 +109,10 @@ pub(crate) fn capability(home: &Path) -> (u16, Value) {
         // unknown route until the alpha artifact and opt-in are both active.
         return (404, json!({"error":"not_found"}));
     }
-    let Some(encoded) = std::env::var("HOL_GUARD_AGENT_NETWORK_CAPABILITY").ok() else {
-        return (503, json!({"error":"alpha_capability_unavailable"}));
+    let capability = match read_provisioned_capability(home) {
+        Ok(value) => value,
+        Err(code) => return (503, json!({"error":code})),
     };
-    let capability: guard_contracts::AgentNetworkAlphaCapabilityV1 =
-        match serde_json::from_str(&encoded) {
-            Ok(value) => value,
-            Err(_) => return (503, json!({"error":"alpha_capability_invalid"})),
-        };
     if capability.validate().is_err()
         || option_env!("HOL_GUARD_PACKAGE_VERSION") != Some(capability.package_version.as_str())
         || capability.build_identity != crate::BUILD_SHA
@@ -129,6 +130,92 @@ pub(crate) fn capability(home: &Path) -> (u16, Value) {
         serde_json::to_value(capability)
             .unwrap_or_else(|_| json!({"error":"alpha_capability_invalid"})),
     )
+}
+
+fn read_provisioned_capability(
+    home: &Path,
+) -> Result<guard_contracts::AgentNetworkAlphaCapabilityV1, &'static str> {
+    const INVALID: &str = "alpha_capability_invalid";
+    match std::env::var("HOL_GUARD_AGENT_NETWORK_CAPABILITY") {
+        Ok(encoded) => return parse_provisioned_capability(encoded.as_bytes()),
+        Err(std::env::VarError::NotPresent) => {}
+        Err(std::env::VarError::NotUnicode(_)) => return Err(INVALID),
+    }
+    read_capability_file(&home.join(PROVISIONED_CAPABILITY_FILE))
+}
+
+fn read_capability_file(
+    path: &Path,
+) -> Result<guard_contracts::AgentNetworkAlphaCapabilityV1, &'static str> {
+    let input =
+        guard_secure_fs::read_stable(path, MAX_CAPABILITY_BYTES, false).map_err(|error| {
+            if matches!(error, guard_secure_fs::SecureReadError::ReadFailed)
+                && std::fs::symlink_metadata(path)
+                    .is_err_and(|cause| cause.kind() == std::io::ErrorKind::NotFound)
+            {
+                "alpha_capability_unavailable"
+            } else {
+                "alpha_capability_invalid"
+            }
+        })?;
+    parse_provisioned_capability(&input.bytes)
+}
+
+fn parse_provisioned_capability(
+    encoded: &[u8],
+) -> Result<guard_contracts::AgentNetworkAlphaCapabilityV1, &'static str> {
+    const INVALID: &str = "alpha_capability_invalid";
+    if encoded.len() > MAX_CAPABILITY_BYTES {
+        return Err(INVALID);
+    }
+    serde_json::from_slice(encoded).map_err(|_| INVALID)
+}
+
+#[cfg(test)]
+mod capability_file_tests {
+    use super::*;
+
+    #[test]
+    fn reads_a_bounded_release_assertion_from_guard_home() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join(PROVISIONED_CAPABILITY_FILE);
+        assert_eq!(
+            read_capability_file(&path),
+            Err("alpha_capability_unavailable")
+        );
+        let encoded = json!({
+            "schema_version": "network-alpha-capability/v1",
+            "build_identity": "0".repeat(40),
+            "package_version": "3.63.0a1",
+            "release_channel": "alpha",
+            "artifact_reference": format!("sha256:{}", "a".repeat(64)),
+            "runtime_public_key": "A".repeat(43),
+            "protocol_version": "hol-agent-network/1",
+            "issued_at": "2026-11-30T00:00:00Z",
+            "expires_at": "2026-12-01T00:00:00Z",
+            "revocation_reference": "test",
+            "signing_key_id": "test",
+            "signature": "A".repeat(86)
+        });
+        std::fs::write(&path, encoded.to_string()).unwrap();
+        assert_eq!(
+            read_capability_file(&path).unwrap().build_identity,
+            "0".repeat(40)
+        );
+        std::fs::write(&path, " ".repeat(MAX_CAPABILITY_BYTES + 1)).unwrap();
+        assert_eq!(read_capability_file(&path), Err("alpha_capability_invalid"));
+        std::fs::write(&path, b"{").unwrap();
+        assert_eq!(read_capability_file(&path), Err("alpha_capability_invalid"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_a_symlink_even_when_the_target_is_missing() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join(PROVISIONED_CAPABILITY_FILE);
+        std::os::unix::fs::symlink(home.path().join("missing"), &path).unwrap();
+        assert_eq!(read_capability_file(&path), Err("alpha_capability_invalid"));
+    }
 }
 pub(crate) fn create(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
