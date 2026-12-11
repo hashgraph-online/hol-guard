@@ -11,7 +11,7 @@ fn object(value: Value) -> Map<String, Value> {
 
 #[test]
 fn keyless_lifecycle_requires_an_uncontested_absence_of_session_state() {
-    use crate::hook_authority_state_op::evaluate_keyless_claude_lifecycle;
+    use crate::hook_authority_state_op::evaluate_local_claude_lifecycle;
 
     let home = tempfile::tempdir().unwrap();
     let path = home.path().join("guard.db");
@@ -30,7 +30,7 @@ fn keyless_lifecycle_requires_an_uncontested_absence_of_session_state() {
             &payload,
         )
         .unwrap();
-        evaluate_keyless_claude_lifecycle(&request)
+        evaluate_local_claude_lifecycle(&request, None, std::time::Duration::ZERO)
     };
     assert!(run(PERMISSION_REQUEST, "session").is_none());
 
@@ -56,18 +56,34 @@ fn keyless_lifecycle_requires_an_uncontested_absence_of_session_state() {
 }
 
 const LIFECYCLE_STORE_SCHEMA: &str = "
-    create table sync_state (state_key text primary key, state_value text);
+    create table sync_state (state_key text primary key, payload_json text, updated_at text);
     create table guard_events (event_name text, payload_json text, occurred_at text);";
 
-#[cfg(unix)]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
-fn claude_lifecycle_without_session_state_does_not_start_the_library_worker() {
+fn local_claude_lifecycle_does_not_start_the_library_worker() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::Duration;
+
+    use base64ct::{Base64UrlUnpadded, Encoding};
+
     use crate::daemon_edge::reads::{NativeReads, ReadConfig, HANDSHAKE_SCHEMA};
+    use crate::encrypted_secret_store::EncryptedFileSecretStore;
+    use crate::hook_authority_state_op::{evaluate, evaluate_local_claude_lifecycle};
+    use crate::policy_integrity_resolver::{
+        build_scoped_secret_ref, existing_vault_material, PolicyIntegrityMaterial,
+        POLICY_INTEGRITY_CONTROL_REF, POLICY_INTEGRITY_KEY_REF,
+    };
 
     let home = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(home.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     let store = home.path().join("guard.db");
     let connection = rusqlite::Connection::open(&store).unwrap();
     connection.execute_batch(LIFECYCLE_STORE_SCHEMA).unwrap();
+    connection
+        .execute_batch(crate::guard_store_policy_upsert::tests::SCHEMA)
+        .unwrap();
+    std::fs::set_permissions(&store, std::fs::Permissions::from_mode(0o600)).unwrap();
     let marker = home.path().join("worker-started");
     let config = ReadConfig::from_line(
         &serde_json::to_vec(&json!({
@@ -107,6 +123,163 @@ fn claude_lifecycle_without_session_state_does_not_start_the_library_worker() {
             .lifecycle("claude-code", event, &payload, expires)
             .is_some_and(|reply| reply.is_object()));
     }
+
+    let resolved_home = home.path().canonicalize().unwrap();
+    assert!(existing_vault_material(&resolved_home).is_none());
+    assert!(!resolved_home.join("secrets").exists());
+    let key_ref = build_scoped_secret_ref(POLICY_INTEGRITY_KEY_REF, &resolved_home);
+    let mut vault = EncryptedFileSecretStore::new(&resolved_home);
+    let key_b64 = Base64UrlUnpadded::encode_string(&[7; 32]);
+    vault.set_secret(&key_ref, &key_b64).unwrap();
+    #[cfg(target_os = "linux")]
+    {
+        assert!(existing_vault_material(&resolved_home).is_none());
+        vault
+            .set_secret(&format!("hol-guard:fallback-preferred:{key_ref}"), "1")
+            .unwrap();
+    }
+    let material = existing_vault_material(&resolved_home).unwrap();
+    let control_ref = build_scoped_secret_ref(POLICY_INTEGRITY_CONTROL_REF, &resolved_home);
+    let control = json!({
+        "version": 1,
+        "cutover_complete": true,
+        "generation": 7,
+        "pending_generation": null,
+    });
+    vault
+        .set_secret(&control_ref, &control.to_string())
+        .unwrap();
+    assert!(super::VaultGeneration::prepare(&resolved_home, &store, &material.key_id).is_none());
+    crate::policy_verifier_key_provision::provision_verifier_key(
+        &resolved_home.join("native-runtime"),
+        &material.raw_key,
+    )
+    .unwrap();
+    let key = object(json!({
+        "integrity_key_b64": key_b64,
+        "integrity_key_id": material.key_id,
+    }));
+    let now = super::now_isoformat().unwrap();
+    let backend = if cfg!(target_os = "linux") {
+        "system-keyring"
+    } else {
+        "encrypted-file"
+    };
+    let status = json!({
+        "mode": "protected",
+        "backend": backend,
+        "enforcement": "enforce",
+        "generation": 7,
+        "cutover_complete": true,
+        "degraded_reasons": [],
+        "key_id": key["integrity_key_id"],
+    });
+    connection
+        .execute(
+            "insert into sync_state values ('policy_integrity', ?1, ?2)",
+            rusqlite::params![status.to_string(), now],
+        )
+        .unwrap();
+    assert!(super::VaultGeneration::prepare(
+        &resolved_home,
+        &store,
+        key["integrity_key_id"].as_str().unwrap(),
+    )
+    .is_some());
+    let build_request = |op, key| {
+        request(
+            store.to_str().unwrap(),
+            resolved_home.to_str().unwrap(),
+            op,
+            &now,
+            key,
+            &payload,
+        )
+        .unwrap()
+    };
+    let mut notice = build_request("claude_record_notice", Some(&key));
+    notice.tool_name = Some("Bash".to_owned());
+    notice.payload = Some(json!({
+        "session_id": "session",
+        "tool_name": "Bash",
+        "artifact_id": "artifact",
+        "artifact_hash": "hash",
+        "command": "printf hello",
+        "reason": "Approval required",
+        "saved_at": now,
+    }));
+    evaluate(&notice).unwrap();
+
+    let foreign_key = PolicyIntegrityMaterial {
+        raw_key: vec![8; 32],
+        key_id: "foreign-key".to_owned(),
+    };
+    assert!(evaluate_local_claude_lifecycle(
+        &build_request(PERMISSION_PROMPT, None),
+        Some(foreign_key),
+        Duration::ZERO,
+    )
+    .is_none());
+
+    let expires = super::super::hook_scheduler::shared().now() + 5.0;
+    let signed = hook
+        .lifecycle("claude-code", "PermissionRequest", &payload, expires)
+        .unwrap();
+    assert!(signed["systemMessage"].is_string());
+
+    let post_tool = object(json!({
+        "session_id": "session",
+        "tool_name": "AskUserQuestion",
+        "tool_input": {"questions": []},
+    }));
+    assert!(hook
+        .lifecycle("claude-code", "PostToolUse", &post_tool, expires)
+        .is_none());
+    let answer = object(json!({
+        "session_id": "session",
+        "tool_name": "AskUserQuestion",
+        "tool_input": {"questions": [{
+            "header": "HOL Guard",
+            "question": "HOL Guard intercepted this sensitive action. What should Claude do?",
+            "options": ["Allow once", "Allow during this session", "Keep blocked"],
+        }]},
+        "tool_response": "Keep blocked",
+    }));
+    let result = hook.lifecycle("claude-code", "PostToolUse", &answer, expires);
+    let next: Value = serde_json::from_str(&vault.get_secret(&control_ref).unwrap()).unwrap();
+    assert_eq!(
+        result,
+        Some(json!({})),
+        "control state after question: {next}"
+    );
+    assert_eq!(next["generation"], 8);
+    assert!(next["pending_generation"].is_null());
+    let (action, generation): (String, i64) = connection
+        .query_row(
+            "select action, integrity_generation from policy_decisions",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((action.as_str(), generation), ("block", 8));
+    let published: String = connection
+        .query_row(
+            "select payload_json from sync_state where state_key = 'policy_integrity'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let published: Value = serde_json::from_str(&published).unwrap();
+    assert_eq!(published["pending_generation"], 8);
+    let pending: i64 = connection
+        .query_row(
+            "select count(*) from sync_state where state_key like 'claude_pending_permission:%'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(pending, 0);
+
     let mut events = connection
         .prepare("select event_name from guard_events order by rowid")
         .unwrap();
@@ -115,7 +288,15 @@ fn claude_lifecycle_without_session_state_does_not_start_the_library_worker() {
         .unwrap()
         .collect::<Result<Vec<_>, _>>()
         .unwrap();
-    assert_eq!(names, ["claude/permission_prompt", "claude/turn_stop"]);
+    let lifecycle_events = names
+        .iter()
+        .map(String::as_str)
+        .filter(|name| matches!(*name, "claude/permission_prompt" | "claude/turn_stop"))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        lifecycle_events,
+        ["claude/permission_prompt", "claude/turn_stop"]
+    );
     assert!(!marker.exists());
 }
 
