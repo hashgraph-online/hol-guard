@@ -1304,6 +1304,7 @@ function NetworkMembershipUpdateHistory({ networkId, rekeyEpoch, rekeyRequired, 
     ] })
   ] });
 }
+let notifyNetworkSaved;
 function NetworkWorkspace(props) {
   const [status, setStatus] = reactExports.useState(null);
   const [name, setName] = reactExports.useState("My Agent Network");
@@ -1343,7 +1344,19 @@ function NetworkWorkspace(props) {
       if (request === collectionRequests.current.status) setStatusUnavailable(true);
     });
   }, []);
+  const refreshSaved = reactExports.useCallback(() => {
+    refreshNetworkStatus();
+    setMessage("Network saved. You can open it from All Networks.");
+  }, [refreshNetworkStatus, route, props.enabled, props.alphaEligible]);
+  const workspace = reactExports.useCallback((node) => {
+    if (node) notifyNetworkSaved = refreshSaved;
+    else if (notifyNetworkSaved === refreshSaved) notifyNetworkSaved = void 0;
+  }, [refreshSaved]);
   function openNetwork(networkId) {
+    if (notifyNetworkSaved !== refreshSaved) {
+      notifyNetworkSaved?.();
+      return;
+    }
     props.onNavigate(`/networks/${encodeURIComponent(networkId)}`);
   }
   async function createNetwork() {
@@ -1439,7 +1452,7 @@ function NetworkWorkspace(props) {
     ["policies", "Policies"],
     ["audit", "Audit"]
   ];
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-8 pb-12", children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: workspace, className: "space-y-8 pb-12", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(WorkspacePageHeader, { eyebrow: "Alpha feature", title: route === "/networks/new" ? "Create a Network" : route === "/networks/join" ? "Join a Network" : routeNetworkId ? "Network workspace" : "Networks", description: route === "/networks/join" ? "Verify the invite and every member fingerprint before encrypted collaboration starts." : routeNetworkId ? `Network ${routeNetworkId} · local keys only` : "A local trust boundary for encrypted agent collaboration.", actions: /* @__PURE__ */ jsxRuntimeExports.jsxs(Badge, { tone: "warning", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniBeaker, { "aria-hidden": "true" }),
       "Alpha"
