@@ -56,6 +56,7 @@ from .fixtures import (
 )
 from .git_allow_fixtures import GIT_ALLOW_CASES, configure_git_allow_controls
 from .git_rules_cases import stage_git_rules_cases
+from .harness_instrumentation import case_environment as harness_instrumentation_environment
 from .host_process import clean_environment, realistic_environment, run_process
 from .host_shims import omp_version
 from .input_evidence import (
@@ -372,6 +373,7 @@ def run_case(
             case["guard_extension_sha256"] = digest_file(extension)
             environment = clean_environment(fixture.home, agent_dir, fixture.canary)
             environment.update(approval_persistent_environment(scenario.id))
+            environment.update(harness_instrumentation_environment(scenario.id, fixture.home))
             if scenario.id == LINKED_RG_CASE:
                 environment["PWD"] = str(fixture.workspace)
                 environment["GUARD_GAUNTLET_LINKED_CWD"] = str(fixture.workspace)
