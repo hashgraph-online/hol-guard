@@ -20,6 +20,43 @@ fn host() -> Value {
 }
 
 #[test]
+fn codex_live_precheck_uses_the_adapter_payload_and_rebuilds_the_envelope() {
+    use super::{envelope_map, OValue};
+
+    let adapter = json!({
+        "harness": "codex", "event_name": "PreToolUse", "workspace": null,
+        "home_dir": null, "path_env": null, "devin_project_dir": null, "host": host(),
+        "payload": ["d", "hook_event_name", "PreToolUse", "tool_name", "Bash",
+                    "tool_input", ["d", "command", "echo original"]],
+    });
+    let typed = serde_json::from_value(adapter.clone()).unwrap();
+    let (stored, _) = envelope_map(&typed).ok().unwrap();
+    let stored: Value = serde_json::from_str(&OValue::Map(stored).compact_json()).unwrap();
+    let mut query = json!({
+        "kind": "codex_live_precheck", "adapter": adapter,
+        "facts": {
+            "resolution_action": "allow", "artifact_hash": "fixture-approval-hash",
+            "row_request_id": "fixture-live-request", "stored_envelope": stored,
+            "previous_resolution_action": null, "previous_status": null,
+            "request_id": "fixture-live-request", "authority_resolved": true,
+            "hook_event_name": "PreToolUse", "fresh_envelope": stored,
+        },
+    });
+    let check = |query: Value| {
+        resident(envelope(HOOK_ADAPTER_REQUEST_SCHEMA, query)).unwrap()["payload"]
+            ["review_required"]
+            .as_bool()
+            .unwrap()
+    };
+    assert!(check(query.clone()));
+    query["adapter"]["payload"][6][2] = json!("echo changed");
+    assert!(!check(query.clone()));
+    query["adapter"]["payload"][6][2] = json!("echo original");
+    query["adapter"]["payload"][2] = json!("PostToolUse");
+    assert!(!check(query));
+}
+
+#[test]
 fn binds_the_request_and_answers_command_detail() {
     let reply = resident(envelope(
         HOOK_ADAPTER_REQUEST_SCHEMA,
