@@ -14,6 +14,9 @@ use crate::pyjson::{
 
 /// Leave room in the resident response for the envelope around the payload.
 const MAX_INPUT_DEPTH: usize = 96;
+/// Match the existing adapter's 4,096-item wire limit. An ordered object
+/// carries a tag followed by a key and value for each entry.
+const MAX_ORDERED_FIELDS: usize = (4_096 - 1) / 2;
 const INPUT_UNREPRESENTABLE: &str = "native_hook_adapter_raw_input_unrepresentable";
 
 pub(crate) const FEATURE: &str = "hook-adapter-codex-live-input-v1";
@@ -92,7 +95,7 @@ fn ordered(value: PyVal, depth: usize) -> Option<OValue> {
                 .map(|item| ordered(item, child_depth))
                 .collect::<Option<_>>()?,
         ),
-        PyVal::Dict(entries) => {
+        PyVal::Dict(entries) if entries.len() <= MAX_ORDERED_FIELDS => {
             let mut map = OMap::new();
             for (key, item) in entries {
                 if key.contains(LONE_SURROGATE_MARK) {
@@ -102,6 +105,25 @@ fn ordered(value: PyVal, depth: usize) -> Option<OValue> {
             }
             OValue::Map(map)
         }
-        PyVal::Float(_) | PyVal::Str(_) => return None,
+        PyVal::Float(_) | PyVal::Str(_) | PyVal::Dict(_) => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codex_live_input_bounds_ordered_fields_before_inserting_them() {
+        let fields = |count: usize| {
+            PyVal::Dict(
+                (0..count)
+                    .map(|key| (key.to_string(), PyVal::Null))
+                    .collect(),
+            )
+        };
+        assert!(ordered(fields(MAX_ORDERED_FIELDS), MAX_INPUT_DEPTH).is_some());
+        let nested = PyVal::List(vec![fields(MAX_ORDERED_FIELDS + 1)]);
+        assert!(ordered(nested, MAX_INPUT_DEPTH).is_none());
+    }
 }

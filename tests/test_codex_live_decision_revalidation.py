@@ -112,6 +112,7 @@ def test_fresh_review_receives_the_payload_decoded_by_the_resident(monkeypatch, 
     hook_input = '{"hook_event_name":"PreToolUse","tool_input":{"command":"git status"}}'
     hook_payload = {"hook_event_name": "PreToolUse", "tool_input": {"command": "git status"}}
     runtime = _raw_input_runtime()
+    reviewed = []
 
     def precheck(build, **_kwargs):
         query, tagger = build(False)
@@ -129,9 +130,7 @@ def test_fresh_review_receives_the_payload_decoded_by_the_resident(monkeypatch, 
         }
 
     def reviewer(payload, workspace, claimed_hash, request_id):
-        assert payload == hook_payload
-        assert workspace == tmp_path
-        assert (claimed_hash, request_id) == ("fixture-approval-hash", "fixture-request")
+        reviewed.append((payload, workspace, claimed_hash, request_id))
         return {}
 
     def no_legacy_decode(_payload):
@@ -146,6 +145,7 @@ def test_fresh_review_receives_the_payload_decoded_by_the_resident(monkeypatch, 
     assert revalidate_codex_live_allow(
         {"workspace": str(tmp_path)}, {"hook_input": hook_input}, home_dir=tmp_path, reviewer=reviewer
     )
+    assert reviewed == [(hook_payload, tmp_path, "fixture-approval-hash", "fixture-request")]
 
 
 @pytest.mark.parametrize("projected", [False, True])
