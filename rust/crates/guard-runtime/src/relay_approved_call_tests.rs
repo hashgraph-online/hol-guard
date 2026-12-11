@@ -160,3 +160,31 @@ fn a_record_writes_all_of_its_row_or_none_of_it() {
     assert_eq!(1, rows(&connection));
     assert!(connection.is_autocommit());
 }
+
+#[test]
+fn a_record_joins_a_transaction_its_caller_already_holds() {
+    let connection = store();
+    let count = |connection: &Connection, digest: &str| -> i64 {
+        connection
+            .query_row(
+                "select count(*) from guard_relay_approved_calls where call_digest = ?1",
+                [digest],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let kept = "ee55ee55ee55ee55ee55ee55ee55ee55ee55ee55ee55ee55ee55ee55ee55ee55";
+    let dropped = "dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44";
+    // A relayed browser admission records its approval inside its own
+    // immediate transaction; the row must commit with that transaction.
+    connection.execute_batch("begin immediate").unwrap();
+    record_in(&connection, &approved(kept), NOW, KEY).unwrap();
+    assert!(!connection.is_autocommit());
+    connection.execute_batch("commit").unwrap();
+    assert_eq!(1, count(&connection, kept));
+    // And it goes back when the caller rolls its transaction back.
+    connection.execute_batch("begin immediate").unwrap();
+    record_in(&connection, &approved(dropped), NOW, KEY).unwrap();
+    connection.execute_batch("rollback").unwrap();
+    assert_eq!(0, count(&connection, dropped));
+}
