@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import secrets
+from collections.abc import Collection
 from pathlib import Path
 
 # Mirrors DIRECT_LANE_ACK_MAX_BYTES, the most the resident reads.
@@ -17,8 +18,9 @@ class WindowsAckPublication:
         self._written: bytes | None = None
         self._attempted: bytes | None = None
 
-    def write(self, guard_home: Path, path: Path, ack: dict[str, int | str]) -> None:
-        from .mdm.runtime_request import runtime_offers
+    def write(
+        self, guard_home: Path, path: Path, ack: dict[str, int | str], *, runtime_features: Collection[str]
+    ) -> None:
         from .native_policy_snapshot_windows_atomic import PRIVATE_STATE_COMPARE_DELETE_FEATURE
 
         # A rename can commit before the runtime reports a failure. Resolve
@@ -26,7 +28,7 @@ class WindowsAckPublication:
         if self._attempted is not None:
             unlink_windows_ack(guard_home, path, expected=self._attempted)
             self._attempted = None
-        compare_delete = runtime_offers(PRIVATE_STATE_COMPARE_DELETE_FEATURE)
+        compare_delete = PRIVATE_STATE_COMPARE_DELETE_FEATURE in runtime_features
         if compare_delete:
             ack = {**ack, "windows_publication": secrets.token_hex(16)}
         body = json.dumps(ack, separators=(",", ":")).encode("ascii")

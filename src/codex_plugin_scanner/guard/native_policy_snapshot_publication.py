@@ -437,7 +437,10 @@ class NativePolicySnapshotPublicationMixin:
                         publisher._bind_relay_and_saved_state(direct_lane)
                         evidence_drain = isinstance(direct_lane, Mapping) and direct_lane.get("evidence_drain") is True
                         if publisher._publish_direct_lane_ack(
-                            snapshot, evidence_drain=evidence_drain, readiness_lease=readiness_lease
+                            snapshot,
+                            evidence_drain=evidence_drain,
+                            readiness_lease=readiness_lease,
+                            runtime_features=features,
                         ):
                             readiness_lease = None
                     else:

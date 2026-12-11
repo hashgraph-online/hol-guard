@@ -23,7 +23,7 @@ import json
 import os
 import threading
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 
 from .native_command_control_authority import AUTHORITY_FILE_NAME
@@ -286,6 +286,7 @@ class NativePolicySnapshotDirectLaneAck:
     # The ACK this publisher last wrote. Only that one is ever withdrawn.
     _direct_lane_written_target: tuple[int, str] | None = None
     _windows_ack: WindowsAckPublication | None = None
+    _windows_ack_features: frozenset[str] = frozenset()
     # A shared lock held while this publisher keeps an ACK, so a new
     # publisher can tell a live peer's ACK from one a dead process left.
     _direct_lane_liveness_fd: int | None = None
@@ -350,6 +351,7 @@ class NativePolicySnapshotDirectLaneAck:
         *,
         evidence_drain: bool = False,
         readiness_lease: WorkspaceReadinessLease | None = None,
+        runtime_features: Collection[str] = (),
     ) -> bool:
         """Open the lane for the snapshot whose ACK was just committed."""
 
@@ -368,6 +370,8 @@ class NativePolicySnapshotDirectLaneAck:
                 return False
             self._direct_lane_ack_target = (generation, policy_digest)
             self._direct_lane_evidence_bound = evidence_drain
+            if os.name == "nt":
+                self._windows_ack_features = frozenset(runtime_features)
             self._write_direct_lane_ack_locked()
             if (
                 readiness_lease is not None
@@ -596,7 +600,7 @@ class NativePolicySnapshotDirectLaneAck:
                     return
                 if self._windows_ack is None:
                     self._windows_ack = WindowsAckPublication()
-                self._windows_ack.write(self.guard_home, path, ack)
+                self._windows_ack.write(self.guard_home, path, ack, runtime_features=self._windows_ack_features)
                 self._direct_lane_written_target = target
                 self._direct_lane_lease_expires_at_ms = lease_expires_at_ms
                 return
