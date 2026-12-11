@@ -86,7 +86,12 @@ fn settings_match_the_recorded_daemon_answers() {
         // No browser session is recorded under a fresh home.
         let held = body.as_object_mut().unwrap().remove("approval_page_held");
         assert_eq!(held, Some(Value::Bool(false)), "{name}");
-        assert_eq!(with_home(body, &home), case["settings"], "{name}");
+        let mut expected = case["settings"].clone();
+        if crate::guard_config_load::network_alpha_eligible() {
+            expected["settings"]["network_alpha_eligible"] = json!(true);
+            expected["settings"][AGENT_NETWORKS_ENABLED] = json!(false);
+        }
+        assert_eq!(with_home(body, &home), expected, "{name}");
         let (status, body) = export(&config).expect(name);
         assert_eq!(status, 200, "{name}");
         assert_eq!(with_home(body, &home), case["export"], "{name}");
