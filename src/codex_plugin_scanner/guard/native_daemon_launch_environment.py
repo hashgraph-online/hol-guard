@@ -6,7 +6,10 @@ import os
 import sys
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from .native_runtime_values import NativeRuntimeIdentity
 
 LAUNCHER_ENV_FEATURE = "daemon-manage-launcher-env-facts-v1"
 DESKTOP_ENV_KEYS = ("HOL_GUARD_DESKTOP", "HOL_GUARD_DESKTOP_RUNTIME_OWNER", "HOL_GUARD_DESKTOP_VERSION")
@@ -44,19 +47,20 @@ class _LegacyEnvironment(Protocol):
     def __call__(self, *, home_dir: Path | None, guard_home: Path, executable: Path | None) -> dict[str, str]: ...
 
 
-def prepare_bundled_recovery_after_upgrade(previous_version: str) -> None:
-    """Authenticate the package for an already-loaded Pi extension with an old runtime pin."""
+def prepare_bundled_recovery_after_upgrade(previous_version: str) -> NativeRuntimeIdentity:
+    """Check the replacement bundle without spawning a capability probe."""
     from ..version import __version__
-    from .native_runtime import native_runtime_status
+    from .native_runtime import _bundled_runtime_candidate, _manifest_for_bundled_identity, _validate_binary
 
     if not previous_version or previous_version == __version__:
         raise RuntimeError("Guard could not verify a replacement bundled runtime for Pi recovery.")
     for key in ("HOL_GUARD_NATIVE_BINARY", *SOURCE_COMPILER_ENV_KEYS):
         os.environ.pop(key, None)
     os.environ["HOL_GUARD_NATIVE"] = "auto"
-    status = native_runtime_status()
-    if not status.available or not status.compatible or status.manifest is None:
+    identity = _validate_binary(_bundled_runtime_candidate())
+    if identity is None or _manifest_for_bundled_identity(identity)[0] is None:
         raise RuntimeError("Guard could not verify the installed bundled runtime for Pi recovery.")
+    return identity
 
 
 def launch_environment_fields(

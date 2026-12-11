@@ -138,18 +138,20 @@ fn windows_recovery_bootstrap(
     home: &str,
     native_live_recovery: bool,
 ) -> String {
-    // Holder selection probes the runtime, so stale pins must first admit the new bundle.
-    let check_upgrade = if native_live_recovery {
-        "__import__('codex_plugin_scanner.guard.native_daemon_launch_environment',\
-         fromlist=['prepare_bundled_recovery_after_upgrade']).\
-         prepare_bundled_recovery_after_upgrade(sys.argv[2]) if len(sys.argv)>2 else None;"
+    let (check_upgrade, holder_argument) = if native_live_recovery {
+        (
+            "_upgrade_runtime=__import__('codex_plugin_scanner.guard.native_daemon_launch_environment',\
+             fromlist=['prepare_bundled_recovery_after_upgrade']).\
+             prepare_bundled_recovery_after_upgrade(sys.argv[2]) if len(sys.argv)>2 else None;",
+            ",verified_runtime=_upgrade_runtime",
+        )
     } else {
-        ""
+        ("", "")
     };
     format!(
         "import os,sys;sys.path.insert(0,{root});{check_upgrade}\
          from codex_plugin_scanner.guard.codex_hook_windows_job import assign_current_process_to_windows_hook_job;\
-         _windows_job=assign_current_process_to_windows_hook_job(allow_breakaway=True) if os.name=='nt' else None;\
+         _windows_job=assign_current_process_to_windows_hook_job(allow_breakaway=True{holder_argument}) if os.name=='nt' else None;\
          sys.stderr.write('HOL_GUARD_WINDOWS_JOB_CONTAINED\\n') if _windows_job is not None else None;\
          sys.stderr.flush() if _windows_job is not None else None;from pathlib import Path;\
          from codex_plugin_scanner.guard.native_daemon_manage import recover_guard_daemon_after_hook_failure;\
