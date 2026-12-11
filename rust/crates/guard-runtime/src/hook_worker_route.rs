@@ -6,6 +6,7 @@ use crate::claude_hook_bridge_render::py_strip;
 use crate::hook_direct::lifecycle::is_passthrough_permission;
 
 pub(crate) const FEATURE: &str = "hook-worker-route-v1";
+pub(crate) const DEFAULT: &str = "hook_review";
 
 pub(crate) fn select(harness: &str, event: &str, payload: &Map<String, Value>) -> &'static str {
     let harness = py_strip(harness).to_lowercase().replace('_', "-");
@@ -24,7 +25,7 @@ pub(crate) fn select(harness: &str, event: &str, payload: &Map<String, Value>) -
     if harness == "cursor" && event == "PreToolUse" {
         return "cursor_pretool";
     }
-    "hook_review"
+    DEFAULT
 }
 
 #[cfg(test)]

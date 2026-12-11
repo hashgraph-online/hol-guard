@@ -51,7 +51,7 @@ pub(crate) fn evaluate(
                 let event = crate::hook_payload_facts_op::runtime_event(payload);
                 crate::hook_worker_route::select(&request.harness, &event, payload)
             })
-            .unwrap_or("review")
+            .unwrap_or(crate::hook_worker_route::DEFAULT)
     });
     // A deferred hook is evaluated again by the daemon, so the loop counts this
     // attempt made are put back for the daemon to count the call once.

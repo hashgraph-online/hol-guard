@@ -109,9 +109,15 @@ fn deferred_replies_include_the_worker_route_only_when_requested() {
 
     request.include_worker_route = true;
     let current: Value =
-        serde_json::from_slice(&evaluate(request, &lane.fixture.store).unwrap()).unwrap();
+        serde_json::from_slice(&evaluate(request.clone(), &lane.fixture.store).unwrap()).unwrap();
     assert_eq!(current["outcome"], "defer");
     assert_eq!(current["worker_route"], "cursor_pretool");
+
+    request.payload = Value::Null;
+    let missing: Value =
+        serde_json::from_slice(&evaluate(request, &lane.fixture.store).unwrap()).unwrap();
+    assert_eq!(missing["outcome"], "defer");
+    assert_eq!(missing["worker_route"], "hook_review");
 }
 
 /// A shell command the edge allows outright.
