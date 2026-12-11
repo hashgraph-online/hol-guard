@@ -40,6 +40,26 @@
       }
     },
     {
+      "id": "portable-plugin-https-mcp",
+      "label": "benign",
+      "surface": "agent-plugins",
+      "rule": "MCP_REMOTE_URL_INSECURE",
+      "files": {
+        "plugin.json": "{\"$schema\":\"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json\",\"name\":\"fixture-plugin\"}\n",
+        "mcp.json": "{\"$schema\":\"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json\",\"mcpServers\":{\"catalog\":{\"type\":\"streamable-http\",\"url\":\"https://scanner-fixture.invalid/mcp\"}}}\n"
+      }
+    },
+    {
+      "id": "portable-plugin-http-mcp",
+      "label": "vulnerable",
+      "surface": "agent-plugins",
+      "rule": "MCP_REMOTE_URL_INSECURE",
+      "files": {
+        "plugin.json": "{\"$schema\":\"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json\",\"name\":\"fixture-plugin\"}\n",
+        "mcp.json": "{\"$schema\":\"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json\",\"mcpServers\":{\"catalog\":{\"type\":\"streamable-http\",\"url\":\"http://scanner-fixture.invalid/mcp\"}}}\n"
+      }
+    },
+    {
       "id": "plugin-read-only-workflow",
       "label": "benign",
       "surface": "codex",
