@@ -1,0 +1,87 @@
+import type { McpFact } from "./mcp-call-types";
+
+/**
+ * What a browser navigation opens when it has no web origin.
+ *
+ * Core's card names a site only for web pages, so a step that opens a file
+ * on this computer, or a page written into the address, used to show no
+ * target at all. A `file:` URL is read with the browser's own URL parser and
+ * shown decoded, so `.%65nv` reads as `.env` and `file:/notes` and
+ * `file:///notes` show the same path. Tabs and line breaks are removed first,
+ * as a browser does. A long path keeps its start and its file name.
+ */
+
+const URL_KEYS = ["url", "uri", "href"] as const;
+const SHOWN_MAX = 160;
+const SCHEME = /^([a-z][a-z0-9+.-]*):/i;
+
+function urlOf(input: Record<string, unknown> | null): string | null {
+  for (const key of URL_KEYS) {
+    const value = input?.[key];
+    if (typeof value === "string" && value.trim().length > 0) return value;
+  }
+  return null;
+}
+
+/** The URL as a browser reads it: outer controls and spaces trimmed, tabs and line breaks removed. */
+function browserText(raw: string): string {
+  let text = raw.replace(/[\t\n\r]/g, "").replace(/^[\u0000- ]+|[\u0000- ]+$/g, "");
+  while (/^view-source:/i.test(text)) text = text.slice("view-source:".length);
+  return text;
+}
+
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+/** Shortens from the middle, so the start of a path and its file name stay visible. */
+function clipped(text: string): string {
+  if (text.length <= SHOWN_MAX) return text;
+  const half = Math.floor((SHOWN_MAX - 1) / 2);
+  return `${text.slice(0, half)}…${text.slice(text.length - half)}`;
+}
+
+function localFile(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "file:") return null;
+    const path = decoded(parsed.pathname) || "/";
+    const host = parsed.hostname.toLowerCase();
+    return host === "" || host === "localhost" ? path : `${path} on ${host}`;
+  } catch {
+    return null;
+  }
+}
+
+export function localTargetFacts(
+  verb: string,
+  input: Record<string, unknown> | null,
+  origin: string | null,
+): McpFact[] {
+  if (verb !== "navigate" || origin !== null) return [];
+  const raw = urlOf(input);
+  if (raw === null) return [];
+  const url = browserText(raw);
+  const scheme = SCHEME.exec(url)?.[1]?.toLowerCase();
+  if (scheme === "file") {
+    const path = localFile(url);
+    return path === null ? [] : [{ label: "Local file", value: clipped(path), key: "browser_local_file", kind: "text" }];
+  }
+  if (scheme === "javascript") {
+    const code = decoded(url.slice(scheme.length + 1)).trim();
+    return [{ label: "Runs code", value: clipped(code.length > 0 ? code : "(empty)"), key: "browser_local_code", kind: "text" }];
+  }
+  if (scheme === "data") {
+    return [{ label: "Browser page", value: "A page written into the address (data: URL)", key: "browser_local_page", kind: "text" }];
+  }
+  if (scheme === undefined) return [];
+  if (scheme === "http" || scheme === "https") {
+    // Core showed no site, so it could not read one safely; the raw address is not proof of a site.
+    return [{ label: "Unconfirmed address", value: clipped(url), key: "browser_local_page", kind: "text" }];
+  }
+  return [{ label: "Browser page", value: clipped(url), key: "browser_local_page", kind: "text" }];
+}

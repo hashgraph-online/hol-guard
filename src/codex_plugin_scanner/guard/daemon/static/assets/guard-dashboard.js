@@ -15114,6 +15114,67 @@ function siteText(sites, page) {
   const elsewhere = page !== null && sites.some((site) => !covers(site, page));
   return elsewhere ? `${text2}, not the open page's site` : text2;
 }
+const URL_KEYS = ["url", "uri", "href"];
+const SHOWN_MAX = 160;
+const SCHEME = /^([a-z][a-z0-9+.-]*):/i;
+function urlOf(input) {
+  for (const key of URL_KEYS) {
+    const value = input?.[key];
+    if (typeof value === "string" && value.trim().length > 0) return value;
+  }
+  return null;
+}
+function browserText(raw) {
+  let text2 = raw.replace(/[\t\n\r]/g, "").replace(/^[\u0000- ]+|[\u0000- ]+$/g, "");
+  while (/^view-source:/i.test(text2)) text2 = text2.slice("view-source:".length);
+  return text2;
+}
+function decoded(text2) {
+  try {
+    return decodeURIComponent(text2);
+  } catch {
+    return text2;
+  }
+}
+function clipped(text2) {
+  if (text2.length <= SHOWN_MAX) return text2;
+  const half = Math.floor((SHOWN_MAX - 1) / 2);
+  return `${text2.slice(0, half)}…${text2.slice(text2.length - half)}`;
+}
+function localFile(url) {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "file:") return null;
+    const path = decoded(parsed.pathname) || "/";
+    const host = parsed.hostname.toLowerCase();
+    return host === "" || host === "localhost" ? path : `${path} on ${host}`;
+  } catch {
+    return null;
+  }
+}
+function localTargetFacts(verb, input, origin) {
+  if (verb !== "navigate" || origin !== null) return [];
+  const raw = urlOf(input);
+  if (raw === null) return [];
+  const url = browserText(raw);
+  const scheme = SCHEME.exec(url)?.[1]?.toLowerCase();
+  if (scheme === "file") {
+    const path = localFile(url);
+    return path === null ? [] : [{ label: "Local file", value: clipped(path), key: "browser_local_file", kind: "text" }];
+  }
+  if (scheme === "javascript") {
+    const code = decoded(url.slice(scheme.length + 1)).trim();
+    return [{ label: "Runs code", value: clipped(code.length > 0 ? code : "(empty)"), key: "browser_local_code", kind: "text" }];
+  }
+  if (scheme === "data") {
+    return [{ label: "Browser page", value: "A page written into the address (data: URL)", key: "browser_local_page", kind: "text" }];
+  }
+  if (scheme === void 0) return [];
+  if (scheme === "http" || scheme === "https") {
+    return [{ label: "Unconfirmed address", value: clipped(url), key: "browser_local_page", kind: "text" }];
+  }
+  return [{ label: "Browser page", value: clipped(url), key: "browser_local_page", kind: "text" }];
+}
 const VERBS = {
   navigate: { title: "Open a web page", effect: "act-as-you" },
   read: { title: "Read the page", effect: "read" },
@@ -15293,6 +15354,7 @@ function explainBrowserCard(card, context) {
   const { input } = context;
   const facts = [
     ...fact$1("Web page", card.site.origin, "browser_site", "url"),
+    ...localTargetFacts(card.verb, input, card.site.origin),
     ...fact$1("On", card.detail.element_preview, "browser_element"),
     ...cookieFacts(card.verb, input, card.site.origin, context.inputUnread === true),
     ...fact$1(INPUT_FACT_LABELS[card.detail.input_kind ?? "text"], browserInputSummary(card), "browser_input"),
@@ -19441,13 +19503,13 @@ function dashboardSessionScope(token) {
   if (parts.length !== 3) {
     return null;
   }
-  const decoded = decodeBase64Url(parts[1] ?? "");
-  if (decoded === null) {
+  const decoded2 = decodeBase64Url(parts[1] ?? "");
+  if (decoded2 === null) {
     return null;
   }
   let claims;
   try {
-    claims = JSON.parse(decoded);
+    claims = JSON.parse(decoded2);
   } catch {
     return null;
   }
@@ -42296,10 +42358,10 @@ function parseExtensionRoute(pathname) {
   const encoded = pathname.slice("/extensions/".length);
   if (!encoded || encoded.includes("/")) return { kind: "invalid" };
   try {
-    const decoded = decodeURIComponent(encoded).trim().toLowerCase();
-    if (decoded === "command.dns") return { kind: "overview" };
-    if (!EXTENSION_ID_PATTERN.test(decoded)) return { kind: "invalid" };
-    return { kind: "detail", extensionId: decoded };
+    const decoded2 = decodeURIComponent(encoded).trim().toLowerCase();
+    if (decoded2 === "command.dns") return { kind: "overview" };
+    if (!EXTENSION_ID_PATTERN.test(decoded2)) return { kind: "invalid" };
+    return { kind: "detail", extensionId: decoded2 };
   } catch {
     return { kind: "invalid" };
   }

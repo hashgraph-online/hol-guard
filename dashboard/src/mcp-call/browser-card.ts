@@ -13,6 +13,7 @@ import type { McpEffectKind } from "./mcp-effects";
 import { codeOf, textOf } from "./mcp-input";
 import { MASKED_VALUE, maskScriptSecrets } from "./script-mask";
 import { cookieFacts } from "./browser-cookie-scope";
+import { localTargetFacts } from "./browser-local-target";
 
 /**
  * A browser review drawn from Core's native card (`BrowserCardV1`). Core built
@@ -248,6 +249,7 @@ export function explainBrowserCard(
   const { input } = context;
   const facts = [
     ...fact("Web page", card.site.origin, "browser_site", "url"),
+    ...localTargetFacts(card.verb, input, card.site.origin),
     ...fact("On", card.detail.element_preview, "browser_element"),
     ...cookieFacts(card.verb, input, card.site.origin, context.inputUnread === true),
     ...fact(INPUT_FACT_LABELS[card.detail.input_kind ?? "text"], browserInputSummary(card), "browser_input"),

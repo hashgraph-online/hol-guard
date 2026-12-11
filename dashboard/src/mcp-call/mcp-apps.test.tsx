@@ -234,6 +234,24 @@ const call = (server: string, tool: string, input: unknown) => request(envelope(
     "T-APP-35n: cookie input sent as text reads as an unknown scope, not as no site",
   );
 
+  const fileOpen = explainMcpCall(
+    carded(
+      "playwright",
+      "browser_navigate",
+      { url: "file:///home/sample/project/.%65nv" },
+      card({
+        headline: "Claude Code wants to open a page in the browser",
+        verb: "navigate",
+        site: { origin: null, first_visit_in_task: false, left_granted_site: false },
+        risk_chips: [],
+      }),
+    ),
+  );
+  assert(
+    fileOpen?.facts.some((fact) => fact.label === "Local file" && fact.value === "/home/sample/project/.env") === true,
+    "T-APP-35m: opening a local file names the decoded file",
+  );
+
   const uncarded = explainMcpCall(call("playwright", "browser_navigate", { url: "https://example.com" }));
   assert(uncarded?.effect !== "act-as-you" && uncarded?.title !== "Open a web page", "T-APP-36: without a card a browser-named tool reads as an ordinary tool");
   const malformed = explainMcpCall({ ...call("playwright", "browser_click", {}), browser_card: { headline: "x", verb: "fly" } as unknown as GuardBrowserCardV1 });
