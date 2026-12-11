@@ -131,6 +131,44 @@ fn a_profile_install_writes_the_path_block_under_its_own_owner() {
 }
 
 #[test]
+fn claude_refresh_owned_checks_for_a_transition_again_after_requesting_facts() {
+    let home = Home::new();
+    let path = home.home().join(".claude/settings.json");
+    let original = r#"{"theme":"kept","hooks":{"Stop":[{"hooks":[{"type":"command","command":"user-stop"}]}]}}"#;
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, original).unwrap();
+
+    let ask = |extra| home.ask("claude-code", "claude_refresh_owned", owned(extra));
+    assert_eq!(ask(json!({})), json!({"reply": {"facts": null}}));
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+
+    let fields = json!({"facts": r#"{"daemon_url":"http://127.0.0.1:43123"}"#});
+    pending(&home);
+    let refused = ask(fields.clone());
+    assert_eq!(refused["ok"], false);
+    assert_eq!(refused["failure"]["reason"], "pending_transition");
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+
+    fs::remove_file(home.guard().join("managed/runtime-transition.json")).unwrap();
+    let published = ask(fields);
+    let written = fs::read_to_string(path).unwrap();
+    assert_eq!(published["text"], json!(written));
+    assert!(written.contains("user-stop"), "{written}");
+    assert!(written.contains("43123"), "{written}");
+    assert_eq!(
+        operations(&home),
+        [
+            "begin",
+            "committed",
+            "begin",
+            "failed",
+            "begin",
+            "committed"
+        ]
+    );
+}
+
+#[test]
 fn a_workspace_without_skills_scans_to_nothing() {
     let home = Home::new();
     let workspace = home.home().join("project");

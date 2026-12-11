@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib
 import json
 import sys
+import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -78,19 +79,44 @@ def claude_hook_command(context: HarnessContext) -> str:
 
 
 def _refresh_owned(context: HarnessContext) -> None:
-    from .native_harness_client import run_op
-    from .native_owned import codex_install_transaction
+    from .native_context import _resolve_digest_home
+    from .native_harness_client import run_op, supports_claude_owned_refresh
+    from .native_owned import codex_install_transaction, owner_request
+    from .native_transition_files import transition_context
     from .runtime_transition import assert_transition_mutation_allowed
 
     # The native SessionStart lane hands off to this refresh whenever its
     # recorded runtime build differs from the installed one, which is true
     # after every package upgrade. The runtime rewrites the entries, which
     # moves the next session back onto the native lane.
+    actor = f"adapter.{_HARNESS}.refresh_runtime_hook_urls"
+    request = owner_request(context.guard_home, actor=actor)
+    # The legacy transaction also preserves lifecycle leases when reentered.
+    if "owner" not in request and not request["held_dirs"]:
+        deadline = time.monotonic() + 5
+        resident_home = _resolve_digest_home(None)
+        if supports_claude_owned_refresh(resident_home, deadline_monotonic=deadline):
+            answer = run_op(
+                _HARNESS,
+                "claude_refresh_owned",
+                context,
+                resident_home=resident_home,
+                deadline_monotonic=deadline,
+                **request,
+                transition=transition_context(),
+            )
+            if (
+                not isinstance(answer.get("path"), str)
+                or "text" not in answer
+                or (answer["text"] is not None and not isinstance(answer["text"], str))
+            ):
+                raise ValueError("Claude owned refresh answer is malformed")
+            return
     assert_transition_mutation_allowed(context.guard_home)
     with codex_install_transaction(
         context.guard_home,
         context.guard_home / "managed",
-        actor=f"adapter.{_HARNESS}.refresh_runtime_hook_urls",
+        actor=actor,
         check_pending=True,
     ):
         run_op(_HARNESS, "refresh", context)
