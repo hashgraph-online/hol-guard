@@ -352,6 +352,7 @@ pub(crate) enum ResidentOperationV1 {
     DaemonRoute(DaemonRouteRequestV1),
     DaemonHandler(DaemonHandlerRequestV1),
     HookAdapter(HookAdapterRequestV1),
+    CodexLiveInput(crate::hook_adapter_op::codex_live_input::Request),
     HookArtifactCompose(HookArtifactComposeRequestV1),
     HookArtifactFacts(guard_contracts::HookArtifactFactsRequestV1),
     InventoryItemClassification(guard_contracts::InventoryItemClassificationRequestV1),
@@ -467,9 +468,8 @@ pub(crate) fn error_response(code: &'static str, retryable: bool) -> Vec<u8> {
 /// refused a request as retryable, such as `native_overloaded`.
 pub(crate) const REFUSAL_RETRY_PAUSE: std::time::Duration = std::time::Duration::from_millis(25);
 
-/// Whether a reply is an [`error_response`] the resident marked retryable.
-/// A recovery caller retries such a refusal instead of treating it as no
-/// answer, since a burst can briefly fill the queue a small frame lands in.
+/// Whether the resident marked this refusal retryable. A burst can briefly fill
+/// the queue, so a recovery caller retries instead of treating it as no answer.
 pub(crate) fn is_retryable_refusal(reply: &[u8]) -> bool {
     serde_json::from_slice::<serde_json::Value>(reply).is_ok_and(|value| {
         value.get("error").is_some_and(serde_json::Value::is_string)

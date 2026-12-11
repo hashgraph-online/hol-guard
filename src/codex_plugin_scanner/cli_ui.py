@@ -138,6 +138,7 @@ def build_scan_help_epilog(program_name: str) -> str:
             "Common workflows:",
             f"  {program_name} scan ./my-plugin",
             f"  {program_name} scan ./my-plugin --format json --output report.json",
+            f"  {program_name} scan ./my-plugin --diff-base report.json --format json",
             f"  {program_name} scan ./plugins --ecosystem codex",
             "",
             "Automation:",

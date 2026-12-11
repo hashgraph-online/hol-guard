@@ -71,10 +71,7 @@ pub(super) fn prepare_hook(
     let remaining = deadline.saturating_duration_since(Instant::now());
     let reply = call(json!({"action": "begin"}), remaining)?;
     match drive(deadline, reply, true, &mut call) {
-        Outcome::Ready => Some(HookPreparation {
-            reply: Map::new(),
-            observed_workspace_policy: true,
-        }),
+        Outcome::Ready => Some(HookPreparation::observed()),
         Outcome::Legacy(reply) => Some(HookPreparation {
             reply,
             observed_workspace_policy: false,
@@ -97,6 +94,15 @@ pub(super) fn prepare_hook(
 pub(super) struct HookPreparation {
     pub(super) reply: Map<String, Value>,
     pub(super) observed_workspace_policy: bool,
+}
+
+impl HookPreparation {
+    pub(super) fn observed() -> Self {
+        Self {
+            reply: Map::new(),
+            observed_workspace_policy: true,
+        }
+    }
 }
 
 enum Outcome {

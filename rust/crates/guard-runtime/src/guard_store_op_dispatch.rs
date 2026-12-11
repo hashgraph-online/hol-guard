@@ -84,12 +84,12 @@ mod local_cli_reads;
 
 pub(crate) fn dispatch(
     connection: &Connection,
-    source: &str,
-    guard_home: &str,
+    request: &guard_contracts::GuardStoreRequestV1,
     method: &str,
     args: &Args,
     owner: Option<&crate::policy_store::PolicySnapshotStore>,
 ) -> StoreResult<Value> {
+    let (source, guard_home) = (request.source.as_str(), request.guard_home.as_str());
     match method {
         "upsert_policy" => upsert_policy(connection, args),
         "clear_policy_decisions" => clear_policy_decisions(connection, args),
@@ -230,6 +230,9 @@ pub(crate) fn dispatch(
         "settle_native_review_reuse" => crate::hook_review_pause_op::settle_reuse(connection, args),
         crate::hook_review_reuse_completion::METHOD => {
             crate::hook_review_reuse_completion::complete(connection, guard_home, args)
+        }
+        crate::hook_review_reuse_completion::SELECTION_METHOD => {
+            crate::hook_review_reuse_completion::complete_selection(connection, guard_home, args)
         }
         "spend_native_review_live_resume" => native_review_consume::live_resume(connection, args),
         crate::native_admitted_call::RECORD_METHOD | crate::native_admitted_call::REVIEW_METHOD => {
@@ -391,7 +394,7 @@ pub(crate) fn dispatch(
             crate::guard_store_claimed_native_allow::finish_review(connection, guard_home, args)
         }
         "codex_live_allow_authority" => codex_live::op(connection, guard_home, args, owner),
-        "prepare_codex_live_decision" => codex_live::prepare(connection, guard_home, args, owner),
+        "prepare_codex_live_decision" => codex_live::prepare(connection, request, args, owner),
         "complete_codex_live_decision" => {
             crate::guard_store_codex_live_completion::complete(connection, guard_home, args, owner)
         }

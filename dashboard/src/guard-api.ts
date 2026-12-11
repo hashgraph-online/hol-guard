@@ -2818,7 +2818,7 @@ export async function submitAgentNetworkHookEffect(effect: Record<string, unknow
 export type AgentNetworkWorkItem = {
   work_id: string;
   mode: "plan" | "run";
-  state: "awaiting_approval" | "running" | "paused" | "stopped" | "canceled" | "expired" | "completed";
+  state: "awaiting_approval" | "approved" | "running" | "paused" | "stopped" | "canceled" | "expired" | "completed";
   budget_units: number;
   deadline_at: string;
   result_digest: string | null;

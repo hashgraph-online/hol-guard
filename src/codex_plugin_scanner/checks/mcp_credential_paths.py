@@ -292,6 +292,7 @@ def check_mcp_credential_paths(plugin_dir: Path, mcp_config_path: Path | None = 
             max_points=0,
             message=f"Credential paths were not checked in {', '.join(unreadable)}: the file could not be read",
             findings=tuple(findings),
+            completed=False,
         )
     names = ", ".join(scanned)
     if not findings:

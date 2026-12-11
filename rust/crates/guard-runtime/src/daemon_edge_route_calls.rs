@@ -5,10 +5,14 @@
 //! answers `{"status", "body", "no_store"}` and the daemon writes exactly
 //! that; see `control_route_calls.py`.
 
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use super::super::super::library::{self, CallError};
+use super::super::records::now_isoformat;
+use super::super::{NativeReads, ReadConfig};
 use super::DROPPED;
+
+const CODEX_LIVE_DECISION: &str = "hook.codex_live_decision";
 
 /// The library call that answers `POST path`, with its path arguments.
 pub(in crate::daemon_edge) fn route(path: &str) -> Option<(&'static str, Map<String, Value>)> {
@@ -66,7 +70,7 @@ pub(in crate::daemon_edge) fn resident_route(
         let mut args = Map::new();
         args.insert("request_id".to_owned(), Value::from(*request_id));
         args.insert("home_dir".to_owned(), user_home.into());
-        return Some(("hook.codex_live_decision", args));
+        return Some((CODEX_LIVE_DECISION, args));
     }
     if crate::daemon_route_paths::route_class(path) != "local_cli" {
         return None;
@@ -98,12 +102,64 @@ fn local_cli_op(path: &str) -> &'static str {
     }
 }
 
-/// Runs `name` with its arguments in the resident library process.
-pub(in crate::daemon_edge) fn call_resident<'a>(
-    config: &'a super::super::ReadConfig,
-    name: &'a str,
-) -> impl FnOnce(Value) -> Result<Value, CallError> + 'a {
-    move |args| library::call_resident(config, name, args)
+/// Complete a waiting Codex hook's terminal block at the edge. An allow
+/// needs the hook worker to review the original action before spending it.
+fn codex_live_without_review(
+    args: &Map<String, Value>,
+    config: &ReadConfig,
+    reads: &NativeReads,
+) -> Option<(u16, Value, bool)> {
+    let Some((id, now)) = args
+        .get("request_id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .zip(now_isoformat())
+    else {
+        return Some((DROPPED, Value::Null, false));
+    };
+    let answer = reads.store_write(
+        config,
+        "complete_codex_live_decision",
+        json!({
+            "request_id": id,
+            "now": now,
+            "cwd": config.daemon_cwd.as_deref(),
+            "fresh_allow_authorized": false,
+        }),
+    );
+    match answer {
+        Err(false) => None,
+        Ok(body)
+            if body["completed"] == false
+                && body["error"] == "fresh_policy_revalidation_failed" =>
+        {
+            None
+        }
+        Ok(body) if body["completed"] == true && body["action"] == "block" => {
+            Some((200, body, false))
+        }
+        Ok(body) if body["completed"] == false => Some((409, body, false)),
+        // Completion may already have committed. Do not send a second write.
+        _ => Some((DROPPED, Value::Null, false)),
+    }
+}
+
+/// Answer a resident route, invoking its library worker for any remaining work.
+pub(super) fn respond_resident(
+    config: &ReadConfig,
+    reads: &NativeReads,
+    name: &str,
+    args: Map<String, Value>,
+    payload: &Map<String, Value>,
+) -> Option<(u16, Value, bool)> {
+    if name == CODEX_LIVE_DECISION {
+        if let Some(answer) = codex_live_without_review(&args, config, reads) {
+            return Some(answer);
+        }
+    }
+    respond(args, payload, |args| {
+        library::call_resident(config, name, args)
+    })
 }
 
 /// `POST` paths the extension-control service answers in the resident

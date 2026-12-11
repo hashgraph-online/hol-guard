@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -20,6 +21,15 @@ from codex_plugin_scanner.guard.native_hook_adapter import NativeHookAdapterErro
 from codex_plugin_scanner.guard.store import GuardStore
 
 pytestmark = pytest.mark.usefixtures("approval_questionnaire_mode")
+
+
+def _raw_input_runtime() -> SimpleNamespace:
+    return SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(sha256="a" * 64),
+        capabilities=SimpleNamespace(features=(revalidation_module._INPUT_FEATURE,)),
+    )
 
 
 @pytest.fixture
@@ -47,6 +57,12 @@ def native_live_allow(
         return precheck(facts, hook_payload, workspace=workspace, home_dir=home_dir, guard_home=_native_context_home)
 
     monkeypatch.setattr(revalidation_module, "_native_precheck", session_precheck)
+    native_input = revalidation_module._native_input
+
+    def session_input(facts, hook_input, *, workspace, home_dir, guard_home):
+        return native_input(facts, hook_input, workspace=workspace, home_dir=home_dir, guard_home=_native_context_home)
+
+    monkeypatch.setattr(revalidation_module, "_native_input", session_input)
     return _native_context_home
 
 
@@ -115,10 +131,12 @@ def test_oversized_combined_precheck_keeps_the_saved_allow(
         },
     }
     monkeypatch.setattr(revalidation_module, "runtime_offers", lambda _feature: True)
+    monkeypatch.setattr(revalidation_module, "native_runtime_status", lambda **_kwargs: _raw_input_runtime())
     attempts: list[str] = []
 
-    def oversized(_build, *, guard_home, deadline, shape):
-        attempts.append(shape)
+    def oversized(build, *, shape, **_kwargs):
+        query, _tagger = build(False)
+        attempts.append("raw" if "hook_input" in query else shape)
         raise NativeHookAdapterError(revalidation_module._REQUEST_TOO_LARGE)
 
     monkeypatch.setattr(revalidation_module, "_call", oversized)
@@ -141,7 +159,7 @@ def test_oversized_combined_precheck_keeps_the_saved_allow(
         prepared=prepared if projected else None,
         reviewer=reviewer,
     )
-    assert attempts == ["json"]
+    assert attempts == ["raw", "json"]
     assert claims == [("approval-context-hash", "request-replay")]
 
 
@@ -179,6 +197,7 @@ def test_a_decision_completes_when_the_action_adapter_cannot_build_an_envelope(
 
     request, hook_payload, home_dir = _fixture(tmp_path)
     monkeypatch.setattr(revalidation_module, "runtime_offers", lambda _feature: False)
+    monkeypatch.setattr(revalidation_module, "_native_input", lambda *_args, **_kwargs: None)
 
     def unavailable(**_kwargs: object) -> None:
         raise NativeHookAdapterError("native_hook_adapter_unavailable")

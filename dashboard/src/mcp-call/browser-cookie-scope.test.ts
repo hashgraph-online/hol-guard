@@ -77,8 +77,11 @@ assert(
 
 console.log("browser-cookie-scope tests passed");
 
-const cline = cookieFacts("cookie_write", { server_name: "playwright", tool_name: "browser_cookie_set", arguments: { name: "sid", domain: "bank.example.test" } }, null);
+const wrappedCookie = { server_name: "playwright", tool_name: "browser_cookie_set", arguments: { name: "sid", domain: "bank.example.test" } };
+const cline = cookieFacts("cookie_write", wrappedCookie, null, false, "cline");
 assert(value(cline, "browser_cookie_names") === "sid" && value(cline, "browser_cookie_sites") === "bank.example.test", "T-BCK-16: a Cline call's own arguments are read");
+const native = cookieFacts("cookie_write", { ...wrappedCookie, name: "pref", domain: "shop.example.test" }, null, false, "claude-code");
+assert(value(native, "browser_cookie_names") === "pref", "T-BCK-16b: another app's look-alike wrapper fields do not replace its own arguments");
 const cdp = cookieFacts("cookie_write", { method: "Network.setCookie", params: { name: "sid", domain: "bank.example.test", value: "x" } }, null);
 assert(value(cdp, "browser_cookie_names") === "sid" && value(cdp, "browser_cookie_sites") === "bank.example.test", "T-BCK-17: a CDP call's params are read");
 const unread = cookieFacts("cookie_read", null, null, true);

@@ -113,8 +113,10 @@ def hook_prepare(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object
             deadline = min(deadline, caller_deadline)
         # Malformed current steps must remain distinct from an older worker's
         # empty success. A valid step may report observed ACKs within grace.
+        proof_version = args.get("readiness_proof_version")
+        supports_proof = type(proof_version) is int and proof_version == 1
         return workspace_readiness_step(
-            worker, workspace, step, deadline=deadline, include_proof=False, allow_late_ready=True
+            worker, workspace, step, deadline=deadline, include_proof=supports_proof, allow_late_ready=True
         ) or {"workspace_convergence": None}
     prepared = worker.prepare_workspace_policy(workspace, deadline=deadline)
     return _hook_prepare_refusal(worker) if prepared is None else {}
@@ -297,7 +299,7 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
     """
 
     from ..codex_live_decision import complete_codex_live_decision, resolve_codex_live_allow_authority
-    from ..codex_live_decision_revalidation import revalidate_codex_live_allow
+    from ..codex_live_decision_revalidation import codex_live_store_input, revalidate_codex_live_allow
     from ..library_calls import LibraryCallError
 
     request_id = args.get("request_id")
@@ -305,7 +307,9 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
     if not isinstance(request_id, str) or not request_id or not isinstance(payload, dict):
         raise LibraryCallError("invalid_arguments")
     now = datetime.now(timezone.utc).isoformat()
-    prepared = store.prepare_codex_live_decision(request_id=request_id, now=now)
+    server = _server(store, args)
+    original = codex_live_store_input(payload, home_dir=server.home_dir)
+    prepared = store.prepare_codex_live_decision(request_id=request_id, now=now, live_input=original)
     if prepared is None:
         request = store.get_approval_request(request_id)
         previous = store.get_request_resume(request_id)
@@ -318,7 +322,6 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         request = prepared.get("request")
         previous = prepared.get("previous")
         authority_resolved = prepared["authority_resolved"] is True
-    server = _server(store, args)
     reviewed_payload: dict[str, object] | None = None
     reviewed_response: dict[str, object] | None = None
     reviewed_workspace: Path | None = None
@@ -358,14 +361,28 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         authority_resolved=authority_resolved,
         prepared=prepared,
     )
+    relay_launch = {
+        "workspace": None if reviewed_workspace is None else str(reviewed_workspace),
+        "home_dir": None if server.home_dir is None else str(server.home_dir),
+    }
+    review_admission = (
+        {**relay_launch, "payload": reviewed_payload}
+        if reviewed_payload is not None
+        and reviewed_response is not None
+        and reviewed_response.get("approval_reuse_status") == "accepted"
+        else None
+    )
     result = complete_codex_live_decision(
         store,
         request_id=request_id,
         now=datetime.now(timezone.utc).isoformat(),
         fresh_allow_authorized=fresh_allow_authorized,
+        review_admission=review_admission,
     )
+    admission_handled = result.pop("review_admission_handled", False)
     if (
-        result.get("completed") is True
+        admission_handled is not True
+        and result.get("completed") is True
         and result.get("action") == "allow"
         and reviewed_payload is not None
         and reviewed_response is not None
@@ -377,10 +394,7 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
             harness="codex",
             payload=reviewed_payload,
             response=reviewed_response,
-            relay_launch={
-                "workspace": None if reviewed_workspace is None else str(reviewed_workspace),
-                "home_dir": None if server.home_dir is None else str(server.home_dir),
-            },
+            relay_launch=relay_launch,
         )
     return {"status": 200 if result.get("completed") is True else 409, "body": dict(result), "no_store": False}
 

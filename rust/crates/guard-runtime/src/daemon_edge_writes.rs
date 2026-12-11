@@ -202,9 +202,17 @@ pub(super) fn respond(
             crate::agent_network_local::work_request(config.guard_home(), &payload)
         } else if let Some(suffix) = request.path.strip_prefix("/v1/agent-network/work/") {
             let mut segments = suffix.split('/');
-            let work_id = segments.next().unwrap_or_default();
+            let encoded = segments.next().unwrap_or_default();
             let action = segments.next().unwrap_or_default();
-            crate::agent_network_local::work_action(config.guard_home(), work_id, action, &payload)
+            match percent_encoding::percent_decode_str(encoded).decode_utf8() {
+                Ok(work_id) => crate::agent_network_local::work_action(
+                    config.guard_home(),
+                    &work_id,
+                    action,
+                    &payload,
+                ),
+                Err(_) => (400, json!({"error":"validation_failed"})),
+            }
         } else if let Some(suffix) = request
             .path
             .strip_prefix("/v1/agent-network/context/proposals/")
@@ -300,7 +308,7 @@ pub(super) fn respond(
         let payload = read_body!(json_payload(request, body), caller.cors_origin.clone());
         reads.report_activity();
         let (status, body, no_store) =
-            route_calls::respond(args, &payload, route_calls::call_resident(config, name))?;
+            route_calls::respond_resident(config, reads, name, args, &payload)?;
         return Some((status, body, caller.cors_origin, no_store));
     }
     if request.method == "POST"
@@ -544,6 +552,10 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
                     .and_then(Value::as_str)
                     == Some("encrypted_context")
         }
+        _ if path.starts_with("/v1/agent-network/work/") => !matches!(
+            path.rsplit('/').next(),
+            Some("approve" | "start" | "result")
+        ),
         _ => true,
     }
 }
@@ -609,6 +621,21 @@ fn agent_network_dashboard_cannot_use_general_encryption_or_hook_effects() {
         hook,
         &json!({"effect":"Submit","binding":{"content_class":"work"}})
     ));
+}
+
+#[cfg(test)]
+#[test]
+fn agent_network_dashboard_retains_work_cancellation_without_authorizing_execution() {
+    assert!(dashboard_network_payload_allowed(
+        "/v1/agent-network/work/sample/cancel",
+        &json!({})
+    ));
+    for action in ["approve", "start", "result"] {
+        assert!(!dashboard_network_payload_allowed(
+            &format!("/v1/agent-network/work/sample/{action}"),
+            &json!({})
+        ));
+    }
 }
 
 fn control_post(

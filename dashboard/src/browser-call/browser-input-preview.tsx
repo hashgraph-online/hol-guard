@@ -57,7 +57,7 @@ function BrowserFileRow({ files }: { files: BrowserFiles }) {
             )}
             {file.looksSensitive && files.direction === "sends" && (
               <span className="mt-1 block" data-browser-file-sensitive="">
-                <Flag tone="attention">Looks like a key or sign-in file</Flag>
+                <Flag tone="danger">Looks like a key or sign-in file</Flag>
               </span>
             )}
           </li>
@@ -67,7 +67,7 @@ function BrowserFileRow({ files }: { files: BrowserFiles }) {
             and {files.more} more {files.more === 1 ? "file" : "files"}
             {files.moreSensitive > 0 && files.direction === "sends" && (
               <span className="mt-1 block" data-browser-more-sensitive="">
-                <Flag tone="attention">
+                <Flag tone="danger">
                   {files.moreSensitive === 1 ? "One of them looks" : `${files.moreSensitive} of them look`} like a key or sign-in file
                 </Flag>
               </span>

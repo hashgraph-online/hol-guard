@@ -202,6 +202,16 @@ fn evaluate_mode(
         .as_ref()
         .map_or(request.method.as_str(), |effect| effect.method);
     let selected_args = effect.as_ref().map_or(&request.args, |effect| effect.args);
+    let terminal_selection = if selected_method == "settle_native_review_reuse" {
+        crate::hook_review_reuse_completion::selection_args(selected_args)?
+    } else {
+        None
+    };
+    let (selected_method, selected_args) = terminal_selection
+        .as_ref()
+        .map_or((selected_method, selected_args), |args| {
+            (crate::hook_review_reuse_completion::SELECTION_METHOD, args)
+        });
     if crate::native_admitted_call::declines(selected_method, selected_args) {
         return Ok((Value::Bool(false), None));
     }
@@ -258,6 +268,9 @@ fn evaluate_mode(
     // concurrent writer changes in between is left to the next sync's check
     // rather than written outside a transaction.
     let skipped_payload = match method {
+        crate::hook_review_reuse_completion::SELECTION_METHOD => {
+            crate::hook_review_reuse_completion::read_only_selection(&connection, &args)?
+        }
         "receipt_redaction_bookkeeping"
             if crate::guard_store_receipt_redaction::is_noop(&connection, &args)? =>
         {
@@ -314,15 +327,14 @@ fn evaluate_mode(
     let outcome = if let Some(payload) = skipped_payload {
         Ok(payload)
     } else {
-        dispatch(
-            &connection,
-            &request.source,
-            &request.guard_home,
-            method,
-            &args,
-            owner,
-        )
+        dispatch(&connection, request, method, &args, owner)
     };
+    // Codex completion owns an inner transaction. Its resume or outbox read
+    // can fail after that transaction commits. A change count can also include
+    // a rollback, so treat a changed connection as unsafe to retry.
+    if method == "complete_codex_live_decision" && connection.total_changes() > initial_changes {
+        *committed_write = true;
+    }
     let mut payload = match outcome {
         Ok(payload) => payload,
         Err(error) => {
@@ -347,7 +359,7 @@ fn evaluate_mode(
         let committed = finalize_and_commit(&connection, writes);
         guard_store_approval_backfill::settle(committed.is_ok());
         committed?;
-        *committed_write = writes;
+        *committed_write |= writes;
     }
     let generation =
         (report_generation && !isolated && connection.total_changes() > initial_changes)
@@ -452,7 +464,7 @@ fn finalize_payload_hashes(connection: &Connection) -> StoreResult<()> {
     Ok(())
 }
 
-fn outbox_generation(connection: &Connection) -> StoreResult<i64> {
+pub(crate) fn outbox_generation(connection: &Connection) -> StoreResult<i64> {
     let table = query_one(
         connection,
         "select 1 as present from sqlite_master \
