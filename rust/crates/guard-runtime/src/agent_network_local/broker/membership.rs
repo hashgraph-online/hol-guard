@@ -195,30 +195,28 @@ pub(super) fn poll(home: &Path, body: &Value, lane: InboxLane) -> Reply {
         InboxLane::Membership => BrokerOperation::MembershipInbox { token },
         InboxLane::Context => BrokerOperation::ContextInbox { token },
     };
-    let raw = exchange(home, operation, &Value::Null)?;
-    let outcome = process_batch(
-        &raw,
-        lane,
-        |envelope| match lane {
-            InboxLane::Membership => apply_relay_membership(home, envelope),
-            InboxLane::Context => apply_relay_context(home, envelope, &grant.runtime_id),
-        },
-        |message_id, acknowledgment| {
-            gate(home)?;
-            let raw = exchange(
-                home,
-                BrokerOperation::Acknowledge {
-                    token: &grant.token,
-                    message_id,
-                },
-                acknowledgment,
-            )?;
-            serde_json::from_slice::<Acknowledgment>(&raw)
-                .is_ok_and(|receipt| receipt.acknowledged && receipt.message_id == message_id)
-                .then_some(())
-                .ok_or_else(|| (502, json!({"error":"broker_membership_ack_invalid"})))
-        },
-    )?;
+    let outcome = exchange(home, operation, &Value::Null).and_then(|raw| {
+        process_batch(
+            &raw,
+            lane,
+            |envelope| match lane {
+                InboxLane::Membership => apply_relay_membership(home, envelope),
+                InboxLane::Context => apply_relay_context(home, envelope, &grant.runtime_id),
+            },
+            |message_id, acknowledgment| {
+                gate(home)?;
+                let raw = exchange(
+                    home,
+                    BrokerOperation::Acknowledge { token, message_id },
+                    acknowledgment,
+                )?;
+                serde_json::from_slice::<Acknowledgment>(&raw)
+                    .is_ok_and(|receipt| receipt.acknowledged && receipt.message_id == message_id)
+                    .then_some(())
+                    .ok_or_else(|| (502, json!({"error":"broker_membership_ack_invalid"})))
+            },
+        )
+    });
     if matches!(lane, InboxLane::Context) {
         report_context_displays(home, &grant.runtime_id, |message_id| {
             let Ok(raw) = exchange(
@@ -235,7 +233,7 @@ pub(super) fn poll(home: &Path, body: &Value, lane: InboxLane) -> Reply {
             })
         });
     }
-    Ok(outcome)
+    outcome
 }
 
 pub(crate) fn broker_membership_poll(home: &Path, body: &Value) -> (u16, Value) {
