@@ -118,3 +118,22 @@ def test_nested_markdown_limit_preserves_findings_and_reports_partial_coverage(t
     assert [finding.line_number for finding in check.findings] == [5]
     assert gap is not None and gap.status == "partial"
     assert "nesting limit" in gap.message
+
+
+def test_nested_inline_label_limit_reports_partial_coverage(tmp_path: Path) -> None:
+    depth = skill_file_references._MARKDOWN.options.maxNesting
+    root = _skill(tmp_path, f"{'[' * depth}Notes{']' * depth}(notes.md)\n")
+    (root / "notes.md").touch()
+    check, gap = skill_file_references.check_skill_file_references(root, "skill-file-references:0")
+    assert gap is None
+    assert check.message == "Checked 1 local Markdown reference(s)."
+
+    (root / "SKILL.md").write_text(
+        _FRONTMATTER + f"[Guide](guide.md)\n\n{'[' * (depth + 1)}Notes{']' * (depth + 1)}(notes.md)\n",
+        encoding="utf-8",
+    )
+    check, gap = skill_file_references.check_skill_file_references(root, "skill-file-references:0")
+    assert not check.passed
+    assert [finding.line_number for finding in check.findings] == [5]
+    assert gap is not None and gap.status == "partial"
+    assert "nesting limit" in gap.message

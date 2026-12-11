@@ -7,6 +7,8 @@ from pathlib import Path, PureWindowsPath
 from urllib.parse import unquote, urlsplit
 
 from markdown_it import MarkdownIt
+from markdown_it.parser_inline import ParserInline
+from markdown_it.rules_inline.state_inline import StateInline
 from markdown_it.token import Token
 
 from ..models import CheckResult, Finding, IntegrationResult, Severity
@@ -17,7 +19,25 @@ _CHECK_NAME = "Local skill file references"
 _RULE_ID = "SKILL_LOCAL_REFERENCE_UNAVAILABLE"
 _MAX_LOCAL_TARGETS = 512
 _MAX_FINDINGS = 32
+_INLINE_NESTING_LIMIT = "skill_reference_inline_nesting_limit"
+
+
+class _SkillReferenceInlineParser(ParserInline):
+    """Record when the inline parser stops checking nested content."""
+
+    def skipToken(self, state: StateInline) -> None:  # noqa: N802 - markdown-it-py parser method name
+        if state.pos not in state.cache and state.level >= state.md.options.maxNesting:
+            state.env[_INLINE_NESTING_LIMIT] = True
+        super().skipToken(state)
+
+    def tokenize(self, state: StateInline) -> None:
+        if state.pos < state.posMax and state.level >= state.md.options.maxNesting:
+            state.env[_INLINE_NESTING_LIMIT] = True
+        super().tokenize(state)
+
+
 _MARKDOWN = MarkdownIt("commonmark")
+_MARKDOWN.inline = _SkillReferenceInlineParser()
 
 
 def _local_path(target: str) -> str | None:
@@ -90,10 +110,11 @@ def check_skill_file_references(skill_root: Path, analyzer_name: str) -> tuple[C
     lines = content.splitlines()
     closing = skill_frontmatter_end(lines)
     body_start = closing + 1 if closing is not None else 0
-    blocks = _MARKDOWN.parse("\n".join(lines[body_start:]))
+    environment: dict[str, object] = {}
+    blocks = _MARKDOWN.parse("\n".join(lines[body_start:]), environment)
     gap: IntegrationResult | None = None
     # MarkdownIt stops parsing the body of a container opened at its nesting limit.
-    if any(
+    if environment.get(_INLINE_NESTING_LIMIT) or any(
         block.type in {"blockquote_open", "list_item_open"} and block.level + 1 >= _MARKDOWN.options.maxNesting
         for block in blocks
     ):
