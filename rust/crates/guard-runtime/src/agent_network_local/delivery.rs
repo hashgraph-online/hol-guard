@@ -162,6 +162,13 @@ pub(crate) fn hook_effect(home: &Path, body: &Value) -> (u16, Value) {
             Err(_) => return (400, json!({"error":"validation_failed"})),
         };
     let response = guard_hook_core::review_agent_network_effect(&effect);
+    #[cfg(feature = "agent_network_mls")]
+    if response.decision == "allow"
+        && matches!(&effect, guard_contracts::AgentNetworkHookEffectV1::Submit(binding)
+            if binding.content_class == "encrypted_context")
+    {
+        return submit_context_through_resident(home, &effect);
+    }
     let status = if response.decision == "allow" {
         200
     } else {
@@ -196,6 +203,58 @@ pub(crate) fn hook_effect(home: &Path, body: &Value) -> (u16, Value) {
         status,
         json!({"schema_version":guard_contracts::AGENT_NETWORK_HOOK_SCHEMA_V1,"effect":effect,"effect_digest":effect_digest,"review":response}),
     )
+}
+
+#[cfg(feature = "agent_network_mls")]
+fn submit_context_through_resident(
+    home: &Path,
+    effect: &guard_contracts::AgentNetworkHookEffectV1,
+) -> (u16, Value) {
+    let request = json!({"operation":"agent_network_hook","request":effect});
+    let unavailable = || (503, json!({"error":"network_context_delivery_pending"}));
+    let Ok(encoded) = serde_json::to_vec(&request) else {
+        return unavailable();
+    };
+    let Ok(home) = std::fs::canonicalize(home) else {
+        return unavailable();
+    };
+    let Ok(reply) = crate::managed_resident::client_request(
+        &home.join("native-runtime"),
+        &encoded,
+        std::time::Duration::from_secs(8),
+    ) else {
+        return unavailable();
+    };
+    let Ok(reply) = serde_json::from_slice::<Value>(&reply) else {
+        return unavailable();
+    };
+    if reply["schema_version"] != guard_contracts::AGENT_NETWORK_HOOK_SCHEMA_V1
+        || reply["effect"] != request["request"]
+        || reply["effect_digest"] != effect_digest(effect)
+        || reply["review"]["decision"] != "allow"
+    {
+        return unavailable();
+    }
+    match reply["dispatch_error"].as_str() {
+        Some(
+            "network_context_approval_stale"
+            | "network_context_grant_changed"
+            | "network_context_approval_required",
+        ) => {
+            return (409, json!({"error":reply["dispatch_error"]}));
+        }
+        Some(_) => return unavailable(),
+        None => {}
+    }
+    if reply["dispatch"]["message_id"].as_str().is_none()
+        || !matches!(
+            reply["dispatch"]["state"].as_str(),
+            Some("accepted" | "acknowledged" | "expired")
+        )
+    {
+        return unavailable();
+    }
+    (200, reply)
 }
 
 pub(crate) fn effect_digest(effect: &guard_contracts::AgentNetworkHookEffectV1) -> String {

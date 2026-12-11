@@ -297,8 +297,100 @@ def workspace_readiness_facts(
     """Return publisher observations for the native daemon's readiness decision."""
 
     covered = _wait_for_workspace_publication(worker, workspace, deadline=deadline, now=now)
-    overlay_pending = _overlay_pending(worker, workspace)
-    binding = _publication_binding(worker, workspace, for_readiness=include_proof)
+    return _readiness_observation(worker, workspace, covered=covered, include_proof=include_proof)
+
+
+def workspace_readiness_step(
+    worker: HookWorker,
+    workspace: Path | None,
+    step: object,
+    *,
+    deadline: float,
+    include_proof: bool,
+    allow_late_ready: bool = False,
+) -> dict[str, object]:
+    """Execute one registration or condition wait requested by the Rust edge."""
+
+    if not isinstance(step, dict) or (not allow_late_ready and time.monotonic() >= deadline):
+        return {}
+    action = step.get("action")
+    wait_ms = step.get("wait_ms")
+    if action == "begin":
+        if set(step) != {"action"}:
+            return {}
+    elif (
+        action not in ("wait", "retry")
+        or set(step) != {"action", "wait_ms"}
+        or type(wait_ms) is not int
+        or not 0 < wait_ms <= 25_000
+    ):
+        return {}
+
+    publisher = worker.policy_snapshot_publisher
+    wait = getattr(publisher, "wait_until_ready", None)
+    nudge = getattr(publisher, "nudge_retry", None)
+    covered = False
+    publishing = worker._publish_native_policy
+    if publishing and getattr(publisher, "closed", False) is not True and time.monotonic() < deadline:
+        # Registration is idempotent and binds the workspace to the current
+        # publisher if the library worker changed between steps.
+        register = getattr(publisher, "register_workspace", None)
+        if callable(register):
+            _ = register(workspace, deadline=deadline)
+        if time.monotonic() < deadline:
+            publisher.start()
+        admissible = getattr(publisher, "workspace_admissible_without_overlay", None)
+        if callable(admissible) and time.monotonic() < deadline:
+            covered = bool(admissible(workspace, deadline=deadline))
+        if time.monotonic() < deadline and getattr(publisher, "closed", False) is not True:
+            if action in ("begin", "retry") and callable(nudge):
+                _ = nudge()
+            if type(wait_ms) is int and callable(wait):
+                wait_deadline = min(deadline, time.monotonic() + wait_ms / 1_000)
+                if not covered and _overlay_pending(worker, workspace):
+                    _ = wait(wait_deadline, workspace=workspace)
+                else:
+                    _ = wait(wait_deadline)
+
+    expired = time.monotonic() >= deadline
+    if expired and not allow_late_ready:
+        return {}
+    response = _readiness_observation(
+        worker, workspace, covered=covered, include_proof=include_proof, observed_only=expired
+    )
+    last_error = getattr(publisher, "last_error", None)
+    if last_error is not None and (not isinstance(last_error, str) or len(last_error) > 128):
+        last_error = "native_workspace_publication_error"
+    response["workspace_convergence"] = {
+        "closed": publishing and getattr(publisher, "closed", False) is True,
+        "can_wait": publishing and callable(wait),
+        "can_nudge": callable(nudge),
+        "last_error": last_error,
+        "resident_failure_streak": min(max(0, _resident_streak(publisher)), 1_000_000),
+        "remaining_ms": max(0, int((deadline - time.monotonic()) * 1_000)),
+    }
+    return response
+
+
+def _readiness_observation(
+    worker: HookWorker,
+    workspace: Path | None,
+    *,
+    covered: bool,
+    include_proof: bool,
+    observed_only: bool = False,
+) -> dict[str, object]:
+    if observed_only and workspace is not None and worker._publish_native_policy:
+        # During reply grace, a named workspace needs an ACK from the current
+        # publisher. An unknown or unsettled workspace cannot start more work.
+        current_binding = getattr(worker.policy_snapshot_publisher, "current_covered_workspace_binding", None)
+        observed = current_binding(workspace) if callable(current_binding) else None
+        binding = observed if isinstance(observed, dict) else None
+        overlay_pending = binding is None
+        covered = binding is not None
+    else:
+        overlay_pending = _overlay_pending(worker, workspace)
+        binding = _publication_binding(worker, workspace, for_readiness=include_proof)
     response: dict[str, object] = {
         "workspace_preparation": {
             "acknowledged": binding is not None,

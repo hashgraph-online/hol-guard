@@ -71,6 +71,8 @@ mod serve_stderr;
 mod start_progress;
 #[path = "daemon_manage_state.rs"]
 mod state;
+#[path = "daemon_manage_stop.rs"]
+pub(crate) mod stop;
 #[cfg(all(test, unix))]
 #[path = "daemon_manage_tests.rs"]
 mod tests;
@@ -182,6 +184,7 @@ fn answer(request: &Request, raw: &Map<String, Value>) -> Result<Value, String> 
             .map(|budget| Instant::now() + Duration::from_millis(budget)),
     );
     match request.op.as_str() {
+        "stop" => Ok(stop::stop(&caller, deadline)),
         "retire" => Ok(
             json!({"retired": retire::retire_all(&caller, request.keep_port, "requested_retire", deadline)}),
         ),

@@ -3,7 +3,7 @@
 //! Each ceiling records why that operation legitimately outlives the default,
 //! so a long but healthy call is not reported as a resident timeout.
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Upper bound on a caller-supplied deadline. Operations without a longer
 /// ceiling below are capped at nine seconds.
@@ -91,18 +91,35 @@ pub(crate) fn client_timeout(payload: &[u8]) -> Duration {
         .unwrap_or(750)
         .clamp(1, ceiling);
     let settles_rule = value.as_ref().is_some_and(|value| {
-        value.get("schema").and_then(|schema| schema.as_str())
-            == Some(guard_contracts::GUARD_HOOK_ENVELOPE_V2_SCHEMA)
-            && value
-                .get("local_cli_rules")
-                .is_some_and(|rules| !rules.is_null())
+        crate::resident_hook_edge_envelope::is_hook_envelope(
+            value.get("schema").and_then(|schema| schema.as_str()),
+        ) && value
+            .get("local_cli_rules")
+            .is_some_and(|rules| !rules.is_null())
     });
-    Duration::from_millis(
+    let timeout = Duration::from_millis(
         budget
             + if settles_rule {
                 LOCAL_CLI_RULE_ALLOWANCE_MS
             } else {
                 0
             },
-    )
+    );
+    value
+        .as_ref()
+        .and_then(hook_adapter_time_left)
+        .map_or(timeout, |remaining| timeout.min(remaining))
+}
+
+/// The absolute hook deadline includes time already spent reaching the client.
+/// Older envelopes carry only the ordinary relative timeout.
+pub(super) fn hook_adapter_time_left(value: &serde_json::Value) -> Option<Duration> {
+    if value["operation"] != "hook_adapter" {
+        return None;
+    }
+    let deadline = Duration::from_micros(value["deadline_at_unix_micros"].as_u64()?);
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or(Duration::MAX);
+    Some(deadline.saturating_sub(now))
 }

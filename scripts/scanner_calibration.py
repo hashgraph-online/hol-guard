@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 from collections import Counter, defaultdict
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -25,6 +26,7 @@ STATIC_ONLY = ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off")
 INCOMPLETE_SCAN_RULES = {"SCAN_INPUT_UNREADABLE", "SCAN_RESOURCE_BUDGET_EXCEEDED"}
 LABELED_OUTCOMES = {"true_positive", "true_negative", "false_positive", "false_negative"}
 LABELED_CASES = {"benign", "vulnerable"}
+SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 def _json_digest(value: object) -> str:
@@ -120,6 +122,7 @@ def run_calibration() -> dict[str, Any]:
         results.append(
             {
                 "id": case_id,
+                "caseDigest": _json_digest(case),
                 "label": case["label"],
                 "expectedRule": case.get("rule"),
                 "expectedSurface": case["surface"],
@@ -147,29 +150,56 @@ def run_calibration() -> dict[str, Any]:
 
 
 def compare_reports(current: dict[str, Any], baseline: dict[str, Any]) -> dict[str, Any]:
+    baseline_digest = baseline.get("corpusDigest")
     if (
         baseline.get("schemaVersion") != REPORT_VERSION
-        or baseline.get("corpusDigest") != current["corpusDigest"]
+        or not isinstance(baseline_digest, str)
+        or not SHA256.fullmatch(baseline_digest)
         or not isinstance(baseline.get("cases"), list)
     ):
-        raise ValueError("baseline must use the same calibration report schema and corpus")
+        raise ValueError("baseline must use the same calibration report schema and have a valid corpus digest")
     rows = baseline["cases"]
     if any(not isinstance(case, dict) or not isinstance(case.get("id"), str) for case in rows):
         raise ValueError("baseline has invalid calibration cases")
     prior = {case["id"]: case for case in rows}
-    if len(prior) != len(rows) or prior.keys() != {case["id"] for case in current["cases"]}:
+    current_by_id = {case["id"]: case for case in current["cases"]}
+    same_corpus = baseline_digest == current["corpusDigest"]
+    if len(prior) != len(rows) or (same_corpus and prior.keys() != current_by_id.keys()):
         raise ValueError("baseline must contain each calibration case once")
+
+    matched = prior.keys() & current_by_id.keys()
+    redefined: set[str] = set()
+    if not same_corpus:
+        digests = [case.get("caseDigest") for case in rows]
+        if not all(isinstance(digest, str) and SHA256.fullmatch(digest) for digest in digests):
+            raise ValueError("an expanded calibration comparison needs valid per-case digests in the baseline")
+        redefined = {
+            case_id for case_id in matched if prior[case_id]["caseDigest"] != current_by_id[case_id]["caseDigest"]
+        }
+
     changes = []
     for case in current["cases"]:
-        fields = sorted(key for key, value in case.items() if prior[case["id"]].get(key) != value)
+        case_id = case["id"]
+        if case_id not in matched or case_id in redefined:
+            continue
+        fields = sorted(key for key, value in case.items() if key != "caseDigest" and prior[case_id].get(key) != value)
         if fields:
-            changes.append({"id": case["id"], "changedFields": fields})
-    return {"cases": changes}
+            changes.append({"id": case_id, "changedFields": fields})
+
+    comparison: dict[str, Any] = {"cases": changes}
+    if not same_corpus:
+        comparison["corpusChanges"] = {
+            "comparedCases": len(matched - redefined),
+            "added": sorted(current_by_id.keys() - prior.keys()),
+            "removed": sorted(prior.keys() - current_by_id.keys()),
+            "redefined": sorted(redefined),
+        }
+    return comparison
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--baseline", type=Path, help="Compare a prior JSON report from the same corpus")
+    parser.add_argument("--baseline", type=Path, help="Compare unchanged cases from a prior JSON report")
     args = parser.parse_args()
     report = run_calibration()
     if args.baseline:

@@ -209,18 +209,18 @@ fn preparation_projects_review_facts_and_requests_evidence_only_for_an_allow() {
             )
             .unwrap();
     };
-    let prepare = || {
+    let prepare = |projected| {
         run_step(
             home.path(),
             source,
             &json!({
                 "method": "prepare_codex_live_decision",
-                "wire_args": {"request_id": request_id, "now": NOW},
+                "wire_args": {"request_id": request_id, "now": NOW, "precheck_projection": projected},
             }),
         )
     };
     resolution("block");
-    let reply = prepare();
+    let reply = prepare(false);
     assert_eq!(reply["status"], "ok", "{reply}");
     let prepared = &reply["payload"];
     assert_eq!(prepared["request"]["request_id"], request_id);
@@ -229,8 +229,34 @@ fn preparation_projects_review_facts_and_requests_evidence_only_for_an_allow() {
     assert_eq!(prepared["previous"], Value::Null);
     assert_eq!(prepared["authority_resolved"], false);
 
+    let projected = prepare(true);
+    assert_eq!(projected["status"], "ok", "{projected}");
+    assert_eq!(
+        projected["payload"],
+        json!({
+            "authority_resolved": false,
+            "precheck": {
+                "workspace": prepared["request"]["workspace"],
+                "facts": {
+                    "resolution_action": "block",
+                    "row_request_id": request_id,
+                    "request_id": request_id,
+                    "artifact_hash": prepared["request"]["artifact_hash"],
+                    "stored_envelope": prepared["request"]["action_envelope_json"],
+                    "previous_status": null,
+                    "previous_resolution_action": null,
+                    "authority_resolved": false,
+                    "hook_event_name": null,
+                    "fresh_envelope": null,
+                },
+            },
+        })
+    );
+
     resolution("allow");
-    let reply = prepare();
-    assert_eq!(reply["status"], "error", "{reply}");
-    assert_eq!(reply["payload"]["message"], NATIVE_EVIDENCE_REQUIRED);
+    for projected in [false, true] {
+        let reply = prepare(projected);
+        assert_eq!(reply["status"], "error", "{reply}");
+        assert_eq!(reply["payload"]["message"], NATIVE_EVIDENCE_REQUIRED);
+    }
 }

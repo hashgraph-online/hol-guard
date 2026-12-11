@@ -20,11 +20,9 @@ use serde_json::{json, Map, Value};
 
 use super::Hook;
 use crate::claude_hook_bridge_render::py_strip;
+use crate::hook_direct::lifecycle::passthrough_permission_response;
 use crate::policy_bundle_time::micros_to_utc_isoformat;
 
-/// Harnesses that ask `PermissionRequest` only for a call their `PreToolUse`
-/// hook already sent to Guard, so the decision stays with their own prompt.
-const PASSTHROUGH_HARNESSES: [&str; 5] = ["codex", "copilot", "devin", "zcode", "muse"];
 /// The payload fields a Claude lifecycle op records.
 const LIFECYCLE_FIELDS: [&str; 5] = [
     "session_id",
@@ -249,8 +247,7 @@ impl Hook<'_> {
                     .or_else(|| fallback(op));
             }
         }
-        (event == "PermissionRequest" && PASSTHROUGH_HARNESSES.contains(&harness))
-            .then(|| json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest"}}))
+        passthrough_permission_response(harness, event)
     }
 
     /// A harness session ended: its browser sessions, and the debugging ports recorded on them,
