@@ -147,13 +147,7 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
                 crate::hook_direct_readiness::evaluate(&request, require_policy_store()?)
             }
             ResidentOperationV1::HookDirectEvidenceDrain(request) => {
-                let policy_store = require_policy_store()?;
-                let source = policy_store.direct_lane_writer_source();
-                crate::hook_direct_evidence::drain(
-                    &request,
-                    policy_store.direct_evidence(),
-                    source.as_deref(),
-                )
+                crate::hook_direct_evidence::drain_managed(&request, require_policy_store()?)
             }
             ResidentOperationV1::HookDirectEvidenceCommit(request) => {
                 let store =
@@ -211,7 +205,9 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
                 let policy_store =
                     policy_store.ok_or_else(|| "native_policy_snapshot_unavailable".to_owned())?;
                 let pending = policy_store.mcp_relay_pending();
-                crate::mcp_relay_pending::commit(&request, pending, policy_store.direct_evidence())
+                let queue = policy_store.direct_evidence();
+                let _producer = queue.track_producer();
+                crate::mcp_relay_pending::commit(&request, pending, queue)
             }
             ResidentOperationV1::McpRelayClaim(request) => {
                 let policy_store =
