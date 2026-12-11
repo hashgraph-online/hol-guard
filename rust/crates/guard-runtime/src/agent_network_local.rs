@@ -269,6 +269,7 @@ mod delivery;
 #[cfg(feature = "agent_network_mls")]
 mod mls_lifecycle;
 mod network_status;
+mod release_capability;
 
 pub(crate) use agents::{
     context_action, list_agents, list_audit, recovery, register_agent, review_agent,
@@ -279,7 +280,7 @@ pub(crate) use broker::{
     broker_membership_queue, broker_pair, broker_quote, broker_register, kick_membership_relay,
 };
 pub(crate) use context::{list_context, propose_context};
-pub(crate) use core::{capability, create, join};
+pub(crate) use core::{create, join};
 pub(crate) use delivery::{
     admit, effect_digest, hook_effect, hook_effect_action, list, list_work, work_action,
     work_request,
@@ -290,6 +291,7 @@ pub(crate) use mls_lifecycle::{
     membership_updates, remove_member, rotate_application_epoch,
 };
 pub(crate) use network_status::status;
+pub(crate) use release_capability::capability;
 
 #[cfg(not(feature = "agent_network_mls"))]
 pub(crate) fn broker_pair(_home: &Path, _body: &Value) -> (u16, Value) {
