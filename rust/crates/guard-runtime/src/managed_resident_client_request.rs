@@ -184,11 +184,12 @@ fn try_state(
         return Ok(StateOutcome::Expired);
     }
     let same_runtime = runtime_digest == state.runtime_sha256;
-    if !same_runtime
-        && crate::strict_json_value(payload).is_ok_and(|envelope| {
-            publication_scoped_evidence(&envelope) || opportunistic_config_command(&envelope)
-        })
-    {
+    let mut foreign_request = (!same_runtime)
+        .then(|| crate::strict_json_value(payload).ok())
+        .flatten();
+    if foreign_request.as_ref().is_some_and(|envelope| {
+        publication_scoped_evidence(envelope) || opportunistic_config_command(envelope)
+    }) {
         // Both operations require this runtime and must leave other peers running.
         return Ok(StateOutcome::Next);
     }
@@ -230,6 +231,14 @@ fn try_state(
             crate::resident_client::ExpectedRuntime::Digest(&state.runtime_sha256)
         },
     };
+    // The launcher advertised its own capability. A live peer owned by an
+    // older launcher still needs the established request schema.
+    let foreign_hook = foreign_request
+        .as_mut()
+        .map(crate::resident_hook_edge_envelope::for_foreign_peer)
+        .transpose()?
+        .flatten();
+    let payload = foreign_hook.as_deref().unwrap_or(payload);
     if !same_runtime && handoff::requires_own_runtime(payload) {
         // Never let another runtime's resident judge this request: ask it
         // to make way so this client starts a resident of its own.

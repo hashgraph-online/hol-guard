@@ -747,6 +747,18 @@ def test_the_envelope_can_request_pre_tool_activity_without_a_receipt(
     assert sent.get("record_pre_tool_activity") is (record_receipt or record_pre_tool_activity or None)
 
 
+def test_current_resident_derives_policy_generation_and_receipt_activity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured = _advertise(tmp_path, monkeypatch, "native-hook-edge-envelope-v1")
+    sent = _sent_envelope(tmp_path, captured, record_receipt=True)
+
+    assert sent["schema"] == "guard-hook-edge-client.v1"
+    assert sent["policy_snapshot"] == {"generation": 1, "policy_digest": None, "runtime_identity": None}
+    assert sent["record_receipt"] is True
+    assert not {"policy_generation", "record_activity", "record_pre_tool_activity"} & sent.keys()
+
+
 @pytest.mark.parametrize(
     ("features", "resident_called"),
     (

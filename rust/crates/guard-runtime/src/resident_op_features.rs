@@ -15,6 +15,7 @@ pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 8] = [
 ];
 
 pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
+    crate::resident_hook_edge_envelope::FEATURE,
     #[cfg(any(unix, windows))]
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE,
     #[cfg(windows)]
@@ -336,6 +337,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-policy-file-io-v1",
     "native-hook-removal-sweep-v1",
     crate::hook_payload_facts_op::CLI_ADMISSION_FEATURE,
+    crate::hook_payload_facts_op::CLI_ENVIRONMENT_FEATURE,
     crate::hook_payload_facts_op::CLI_AVAILABILITY_FEATURE,
     crate::hook_render_op::unavailable_event::CLI_FEATURE,
     crate::hook_removal_sweep::DISCOVERY_FEATURE,

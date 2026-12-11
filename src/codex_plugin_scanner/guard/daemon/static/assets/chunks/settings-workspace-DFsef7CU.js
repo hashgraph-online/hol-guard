@@ -7415,6 +7415,10 @@ function buildSettingsUpdatePayload(draft, saved) {
   delete payload.context_assistance_requested;
   delete payload.context_assistance_effective_ready;
   delete payload.cigar_apps;
+  delete payload.network_alpha_eligible;
+  if (draft.network_alpha_eligible !== true || draft.experimental_agent_networks_enabled === previous.experimental_agent_networks_enabled) {
+    delete payload.experimental_agent_networks_enabled;
+  }
   if (draft.context_assistance_requested === void 0 || settingsValueEquals(draft.context_assistance, previous.context_assistance)) {
     delete payload.context_assistance;
   }
@@ -7848,7 +7852,8 @@ function saveStatusText(saveSuccess, saveError) {
   }
   return saveError ?? "";
 }
-function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, onNavigate }) {
+const writeSettingsDirectly = (write2) => write2();
+function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite = writeSettingsDirectly, contextOnly = false, onNavigate }) {
   const [returnToExtensions] = reactExports.useState(() => new URLSearchParams(window.location.search).get("returnTo") === "extensions");
   const approvalSetupRef = reactExports.useRef(null);
   const [state, setState] = reactExports.useState({ kind: "loading" });
@@ -8274,18 +8279,8 @@ function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, onNaviga
           };
         }
       }
-      const payload = await updateSettings(settingsToSave);
-      const normalizedPayload = normalizeSettingsPayload(payload);
-      setState({ kind: "ready", payload: normalizedPayload });
-      setDraft(normalizedPayload.settings);
-      savedSettingsRef.current = normalizedPayload.settings;
-      if (normalizedPayload.settings.approval_gate !== void 0) {
-        const gate = normalizedPayload.settings.approval_gate;
-        setApprovalGateEnabled(gate.enabled);
-        setApprovalGateCooldown(gate.cooldown_seconds);
-        setApprovalGateStrictAllDecisions(gate.strict_all_decisions);
-        onApprovalGateChange?.(gate);
-      }
+      const payload = await performSettingsWrite(() => updateSettings(settingsToSave));
+      applyLoadedSettingsPayload(normalizeSettingsPayload(payload));
       if (!fromModal) {
         setSaveSuccess(true);
         if (saveSuccessTimerRef.current !== null) clearTimeout(saveSuccessTimerRef.current);
@@ -8311,7 +8306,8 @@ function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, onNaviga
     approvalGateEnabled,
     approvalGateCooldown,
     approvalGateStrictAllDecisions,
-    onApprovalGateChange
+    applyLoadedSettingsPayload,
+    performSettingsWrite
   ]);
   const executeMaintenanceWithProof = reactExports.useCallback(async (action, proof) => {
     const password = proof.currentPassword?.trim() ?? "";
@@ -8401,7 +8397,7 @@ function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, onNaviga
     setImportingSettings(true);
     setActionMessage(null);
     try {
-      const payload = await importSettings(settingsExport, buildApprovalGateWriteProof(proof));
+      const payload = await performSettingsWrite(() => importSettings(settingsExport, buildApprovalGateWriteProof(proof)));
       const normalizedPayload = normalizeSettingsPayload(payload);
       applyLoadedSettingsPayload(normalizedPayload);
       setActionMessage("Settings imported.");
@@ -8413,12 +8409,12 @@ function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, onNaviga
     } finally {
       setImportingSettings(false);
     }
-  }, [applyLoadedSettingsPayload]);
+  }, [applyLoadedSettingsPayload, performSettingsWrite]);
   const executeResetSettings = reactExports.useCallback(async (proof) => {
     setResettingSettings(true);
     setActionMessage(null);
     try {
-      const payload = await resetSettings(buildApprovalGateWriteProof(proof));
+      const payload = await performSettingsWrite(() => resetSettings(buildApprovalGateWriteProof(proof)));
       const normalizedPayload = normalizeSettingsPayload(payload);
       applyLoadedSettingsPayload(normalizedPayload);
       setActionMessage("Settings reset to defaults.");
@@ -8430,7 +8426,7 @@ function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, onNaviga
     } finally {
       setResettingSettings(false);
     }
-  }, [applyLoadedSettingsPayload]);
+  }, [applyLoadedSettingsPayload, performSettingsWrite]);
   const handleProofModalConfirm = reactExports.useCallback(async (proof) => {
     if (pendingProofAction === null) {
       return;
