@@ -159,7 +159,10 @@ pub(crate) fn commit(answer_by: Option<std::time::Instant>) -> bool {
         let left = answer_by.saturating_duration_since(std::time::Instant::now());
         let left = i64::try_from(left.as_millis()).unwrap_or(i64::MAX);
         let now_ms = crate::guard_store_native_review_consume::unix_millis();
-        request.args.insert("spend_before_ms".to_owned(), json!(now_ms.saturating_add(left)));
+        request.args.insert(
+            "spend_before_ms".to_owned(),
+            json!(now_ms.saturating_add(left)),
+        );
     }
     let guard_home = std::path::PathBuf::from(&request.guard_home);
     let Ok(_gate) = storage_gate(&guard_home) else {
@@ -181,11 +184,12 @@ pub(crate) fn spend_and_offer(
     record_activity: bool,
     answer_by: Option<std::time::Instant>,
 ) -> Result<(), HookDirectDefer> {
-    let offer = |evidence| {
-        crate::edge_receipt::offer_direct(queue, guard_home, evidence, record_activity)
-    };
+    let offer =
+        |evidence| crate::edge_receipt::offer_direct(queue, guard_home, evidence, record_activity);
     if PENDING.with(|pending| pending.borrow().is_none()) {
-        return offer(evidence).then_some(()).ok_or(HookDirectDefer::EvidenceFull);
+        return offer(evidence)
+            .then_some(())
+            .ok_or(HookDirectDefer::EvidenceFull);
     }
     let room = queue.reserve().ok_or(HookDirectDefer::EvidenceFull)?;
     if !commit(answer_by) {

@@ -200,7 +200,10 @@ fn consume_with(
 /// The answer the hook receives spends the approval.
 #[cfg(unix)]
 fn final_answer(_ledger: SpendLedger) {
-    assert!(commit(None), "the final answer could not spend its approval");
+    assert!(
+        commit(None),
+        "the final answer could not spend its approval"
+    );
 }
 
 /// A spend that reaches the store after the bridge's answer-by time leaves the
@@ -224,7 +227,10 @@ fn a_full_evidence_queue_leaves_the_approval_unspent() {
         let queue = crate::hook_direct_evidence::DirectEvidenceQueue::default();
         let held: Vec<_> = std::iter::from_fn(|| queue.reserve()).collect();
         assert!(!held.is_empty());
-        let guard_home = PENDING.with(|pending| pending.borrow().clone()).unwrap().guard_home;
+        let guard_home = PENDING
+            .with(|pending| pending.borrow().clone())
+            .unwrap()
+            .guard_home;
         let home = Path::new(&guard_home);
         let record = || json!({"event": "PreToolUse"});
         let full = spend_and_offer(&queue, home, record(), false, None);
