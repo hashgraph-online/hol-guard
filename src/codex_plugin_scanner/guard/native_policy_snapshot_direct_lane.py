@@ -573,17 +573,23 @@ class NativePolicySnapshotDirectLaneAck:
 
         owned = self._direct_lane_written_target
         windows_ack = self._windows_ack
-        windows_consumer = self._direct_evidence_consumer if os.name == "nt" else None
+        windows_publication: str | None = None
+        if os.name == "nt":
+            # The resident may now own the submitted publication even if
+            # Python never received its receipt and only wrote the older ACK.
+            windows_publication = self._direct_evidence_consumer_attempt
+            if windows_publication is None and self._direct_evidence_consumer is not None:
+                windows_publication = self._direct_evidence_consumer[1]
         self._direct_lane_written_target = None
         self._windows_ack = None
         self._release_workspace_readiness_lease()
-        if owned is None and windows_ack is None and windows_consumer is None:
+        if owned is None and windows_ack is None and windows_publication is None:
             self._release_direct_lane_liveness()
             return
         path = self._direct_lane_ack_path()
         try:
             if os.name == "nt":
-                if windows_ack is None and windows_consumer is not None:
+                if windows_ack is None and windows_publication is not None:
                     windows_ack = WindowsAckPublication()
                 if windows_ack is not None:
                     target = (owned[0], owned[1]) if owned is not None else None
@@ -591,7 +597,7 @@ class NativePolicySnapshotDirectLaneAck:
                         self.guard_home,
                         path,
                         target,
-                        publication=windows_consumer[1] if windows_consumer is not None else None,
+                        publication=windows_publication,
                         deadline_monotonic=deadline_monotonic,
                     )
                 return
@@ -608,7 +614,7 @@ class NativePolicySnapshotDirectLaneAck:
                 # Keep the ownership proof until a retry can verify the file
                 # is gone or belongs to a peer.
                 self._direct_lane_written_target = owned
-            if windows_consumer is not None:
+            if windows_publication is not None:
                 self._direct_lane_written_target = owned
                 self._windows_ack = windows_ack
         finally:

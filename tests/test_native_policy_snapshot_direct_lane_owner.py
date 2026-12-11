@@ -252,8 +252,9 @@ def test_evidence_consumer_requires_selected_compiler_capability_and_publication
 
 
 @pytest.mark.parametrize("windows_supported", [False, True])
+@pytest.mark.parametrize("lost_reply", [False, True])
 def test_windows_consumer_uses_its_own_receipt(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, windows_supported: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, windows_supported: bool, lost_reply: bool
 ) -> None:
     from codex_plugin_scanner.guard import native_policy_snapshot_publisher_transport as transport
     from codex_plugin_scanner.guard.resident_evidence_drain import WINDOWS_EVIDENCE_CONSUMER_FEATURE
@@ -263,32 +264,68 @@ def test_windows_consumer_uses_its_own_receipt(
     if windows_supported:
         features.add(WINDOWS_EVIDENCE_CONSUMER_FEATURE)
     consumer_receipts: list[object] = []
+    attempts: list[str | None] = []
     monkeypatch.setattr(transport, "native_policy_snapshot_publish_request_v3", lambda **_kwargs: {})
 
-    def publish(make_head, _relay, *, business, readiness_receipt, windows_evidence_receipt):
+    def publish(make_head, relay, *, business, readiness_receipt, windows_evidence_receipt):
         assert not business
         head, _ = make_head(features)
         binding = json.loads(head.splitlines()[0])["direct_lane"]
         assert "workspace_readiness_lease" not in binding
         assert ("evidence_consumer" in binding) is windows_supported
+        relay(b"{}", 10)
+        if lost_reply:
+            raise transport.NativePolicySnapshotError("native_policy_snapshot_deadline_exceeded")
         readiness_receipt("b" * 32)
         windows_evidence_receipt(publication)
         return {}, 17
 
     monkeypatch.setattr(transport, "_run_publish", publish)
-    transport._publish_snapshot_v3(
-        publisher=SimpleNamespace(guard_home=tmp_path, _wall_clock=lambda: 1.0),
-        identity=SimpleNamespace(sha256="b" * 64),
-        capabilities=SimpleNamespace(rule_digest="c" * 64),
-        config={},
-        command_extensions={},
-        master_key=b"",
-        client=lambda **_values: None,
-        renew_after_generation=None,
-        direct_lane={"evidence_consumer": publication},
-        consumer_receipt=consumer_receipts.append,
-    )
-    assert consumer_receipts == ([publication] if windows_supported else [])
+
+    def publish_snapshot() -> tuple[dict[str, object], int]:
+        return transport._publish_snapshot_v3(
+            publisher=SimpleNamespace(guard_home=tmp_path, _wall_clock=lambda: 1.0),
+            identity=SimpleNamespace(sha256="b" * 64, path=tmp_path / "runtime"),
+            capabilities=SimpleNamespace(rule_digest="c" * 64),
+            config={},
+            command_extensions={},
+            master_key=b"",
+            client=lambda **_values: None,
+            renew_after_generation=None,
+            direct_lane={"evidence_consumer": publication},
+            consumer_receipt=consumer_receipts.append,
+            consumer_attempt=attempts.append,
+        )
+
+    if lost_reply:
+        with pytest.raises(transport.NativePolicySnapshotError, match="deadline_exceeded"):
+            publish_snapshot()
+    else:
+        publish_snapshot()
+    assert attempts == [publication if windows_supported else None]
+    assert consumer_receipts == ([publication] if windows_supported and not lost_reply else [])
+
+
+def test_windows_evidence_withdrawal_uses_the_unconfirmed_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import time
+
+    from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane as lane
+
+    recorded: list[tuple[str, float]] = []
+
+    def withdraw(_home, _path, _target, *, publication, deadline_monotonic):
+        recorded.append((publication, deadline_monotonic))
+
+    publisher = _Publisher(tmp_path, 3)
+    publisher._record_direct_evidence_consumer((17, "a" * 32))
+    publisher._record_direct_evidence_consumer_attempt("b" * 32)
+    monkeypatch.setattr(lane, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(lane, "WindowsAckPublication", lambda: SimpleNamespace(withdraw=withdraw))
+    deadline = time.monotonic() + 1
+    assert publisher._quiesce_windows_evidence_ack(deadline_monotonic=deadline)
+    assert recorded == [("b" * 32, deadline)]
 
 
 def test_windows_evidence_shutdown_respects_the_ack_lock_deadline(tmp_path: Path) -> None:
