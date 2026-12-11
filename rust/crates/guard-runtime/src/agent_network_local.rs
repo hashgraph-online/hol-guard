@@ -18,6 +18,7 @@ const SCHEMA: &str = "guard-agent-network-local-state/v1";
 const MAX_NETWORKS: usize = 64;
 const MAX_PENDING_ENVELOPES: usize = 1000;
 const MAX_CONTEXT_PROPOSALS: usize = 1000;
+const MAX_CONTEXT_RECEIPTS: usize = 1024;
 const MAX_REPLAY_RECORDS: usize = 4096;
 const MAX_HOOK_EFFECTS: usize = 4096;
 const MAX_AUDIT_RECORDS: usize = 4096;
@@ -36,6 +37,8 @@ pub(crate) struct State {
     pending: Vec<AgentNetworkCiphertextEnvelopeV1>,
     #[serde(default)]
     context_proposals: Vec<ContextProposal>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    context_receipts: Vec<RetiredContextReceipt>,
     #[serde(default)]
     replay: Vec<ReplayRecord>,
     #[serde(default)]
@@ -88,6 +91,24 @@ impl Drop for State {
 #[serde(deny_unknown_fields)]
 struct ContextProposal {
     package: AgentNetworkContextPackageV1,
+    state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    verified_source: Option<VerifiedContextSource>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VerifiedContextSource {
+    network_id: String,
+    sender_key_id: String,
+    ciphertext_digest: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RetiredContextReceipt {
+    source: VerifiedContextSource,
+    package_id: String,
     state: String,
 }
 #[derive(Clone, Serialize, Deserialize)]
@@ -229,6 +250,7 @@ struct RecoveryState {
 mod agents;
 #[cfg(feature = "agent_network_mls")]
 mod broker;
+mod context;
 mod core;
 mod delivery;
 #[cfg(feature = "agent_network_mls")]
@@ -242,10 +264,11 @@ pub(crate) use broker::{
     broker_membership_configure, broker_membership_flush, broker_membership_poll,
     broker_membership_queue, broker_pair, broker_quote, broker_register, kick_membership_relay,
 };
+pub(crate) use context::{list_context, propose_context};
 pub(crate) use core::{capability, create, join, status};
 pub(crate) use delivery::{
-    admit, effect_digest, hook_effect, hook_effect_action, list, list_context, list_work,
-    propose_context, work_action, work_request,
+    admit, effect_digest, hook_effect, hook_effect_action, list, list_work, work_action,
+    work_request,
 };
 #[cfg(feature = "agent_network_mls")]
 pub(crate) use mls_lifecycle::{

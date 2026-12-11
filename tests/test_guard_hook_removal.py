@@ -226,6 +226,7 @@ def test_remove_all_backs_up_before_editing(tmp_path: Path, monkeypatch: pytest.
         return real_sweep(harness, ctx, dry_run=dry_run)
 
     monkeypatch.setattr(hook_removal, "sweep_harness", sweep_after_backup_check)
+    monkeypatch.setattr(hook_removal, "_supports_native_targets", lambda: False)
     report = remove_all_guard_hooks(context=context, store=GuardStore(context.guard_home))
 
     assert report["status"] == "removed"

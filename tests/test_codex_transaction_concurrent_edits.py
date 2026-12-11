@@ -1,5 +1,6 @@
 """A failed Codex transaction must preserve intervening configuration edits."""
 
+import base64
 import os
 from collections.abc import Callable
 from pathlib import Path
@@ -12,6 +13,7 @@ from codex_plugin_scanner.guard.codex_harness_client import codex_paths
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
 from codex_plugin_scanner.guard.codex_hook_integrity import atomic_write_text
 from codex_plugin_scanner.guard.harness_context import HarnessContext
+from codex_plugin_scanner.guard.native_transition_files import publication
 from codex_plugin_scanner.guard.runtime_transition import TransitionFile
 from tests import codex_hook_publication_helpers as publication_helpers
 from tests import codex_publication_steps as publication_steps
@@ -230,13 +232,20 @@ def test_matching_bytes_and_inode_with_changed_timestamp_are_not_original_state(
     path.write_bytes(b"original")
     before = path.stat()
     original_identity = rollback.rollback_file_identity(path)
+    assert original_identity is not None
     path.write_bytes(b"original")
     os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns + 1_000_000_000))
     assert path.stat().st_ino == before.st_ino
     assert path.stat().st_mtime_ns != before.st_mtime_ns
     with pytest.raises(RuntimeError, match="codex_hook_rollback_conflict"):
-        rollback.require_unchanged_config_for_rollback(
-            path, b"original", b"candidate", original_identity=original_identity, written_identity=None
+        publication(
+            "rollback_check",
+            path,
+            path=str(path),
+            original=base64.b64encode(b"original").decode("ascii"),
+            written=base64.b64encode(b"candidate").decode("ascii"),
+            original_identity=list(original_identity),
+            written_identity=None,
         )
     assert path.read_bytes() == b"original"
 

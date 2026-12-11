@@ -176,6 +176,144 @@ pub(super) fn path_call_before(before: &str) -> bool {
         .is_some_and(|(receiver, name)| PATH_CALLS.contains(&name) && !string_receiver(receiver))
 }
 
+/// Names that look a function up at run time, so any path function could
+/// be reached through them.
+const DYNAMIC_LOOKUPS: &[&str] = &[
+    "getattr",
+    "__getattribute__",
+    "__dict__",
+    "vars",
+    "globals",
+    "locals",
+    "eval",
+    "exec",
+    "compile",
+    "__import__",
+    "importlib",
+    "operator",
+    "attrgetter",
+    "methodcaller",
+    "builtins",
+    // Re-exported attributes reach file-system modules from a text module,
+    // as `typing.sys.modules["os"]`.
+    "sys",
+    "modules",
+    "os",
+    "posix",
+    "nt",
+    "io",
+    "pathlib",
+    "shutil",
+    "glob",
+    "subprocess",
+    "ctypes",
+];
+
+/// Whether a name looks a function up at run time: one in `DYNAMIC_LOOKUPS`
+/// or any dunder name such as `__globals__` or `__subclasses__`, except the
+/// `__name__ == "__main__"` guard.
+fn dynamic_lookup(name: &str) -> bool {
+    DYNAMIC_LOOKUPS.contains(&name)
+        || (name.starts_with("__") && !matches!(name, "__name__" | "__main__"))
+}
+
+/// Modules that only work on text and data in memory: they read no path.
+const TEXT_MODULES: &[&str] = &[
+    "json",
+    "re",
+    "string",
+    "textwrap",
+    "unicodedata",
+    "html",
+    "collections",
+    "itertools",
+    "functools",
+    "math",
+    "typing",
+    "dataclasses",
+    "enum",
+    "pprint",
+];
+
+/// Whether `code` imports a module beyond the in-memory text and data
+/// modules in `TEXT_MODULES`. Every path function other than `open` needs
+/// such an import, so an escape-table key is let through only in a program
+/// that makes none: a fixed list of path functions alone would always miss
+/// some. The names `from m import` binds and the alias after `as` are not
+/// modules and are skipped.
+pub(super) fn imports_beyond_text(code: &str) -> bool {
+    #[derive(PartialEq)]
+    enum State {
+        Code,
+        Modules,
+        FromModule,
+        FromNames,
+        Alias,
+    }
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let (mut start, mut state) = (None, State::Code);
+    for (index, c) in code.char_indices().chain([(code.len(), '\n')]) {
+        if let (false, Some(begin)) = (word(c), start) {
+            start = None;
+            let name = &code[begin..index];
+            state = match (name, state) {
+                ("from", _) => State::FromModule,
+                ("import", State::FromModule) => State::FromNames,
+                ("import", _) => State::Modules,
+                ("as", State::Modules) => State::Alias,
+                (_, State::Alias) => State::Modules,
+                (_, state @ (State::Code | State::FromNames)) => state,
+                (_, state) if TEXT_MODULES.contains(&name) => state,
+                _ => return true,
+            };
+        } else if word(c) && start.is_none() {
+            start = Some(index);
+        }
+        // A statement ends at `;` or at a line end that no `\` continues;
+        // a `from m import (` list also runs on after `(` or `,`.
+        let ends = match c {
+            ';' => state != State::FromNames,
+            '\n' if state != State::Code => {
+                let line = code[..index].trim_end();
+                !line.ends_with('\\') && (state != State::FromNames || !line.ends_with(['(', ',']))
+            }
+            _ => false,
+        };
+        if ends {
+            state = State::Code;
+        }
+    }
+    false
+}
+
+/// Whether `code` names a function that reads or walks a path anywhere, as
+/// a call, an alias (`ls = os.listdir`) or a string (`"listdir"`), or names
+/// a run-time lookup (`getattr`) that could reach one. A method of a string
+/// literal, as `"".join`, is no such function. An escape-table key is let
+/// through only in a program that names none, since its keys could
+/// otherwise be given to one. Callers also pass each decoded string value,
+/// so an escaped name such as `"\x6cistdir"` counts.
+pub(super) fn names_a_path_call(code: &str) -> bool {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let mut start = None;
+    for (index, c) in code.char_indices().chain([(code.len(), ' ')]) {
+        match (word(c), start) {
+            (true, None) => start = Some(index),
+            (false, Some(begin)) => {
+                start = None;
+                let name = &code[begin..index];
+                if dynamic_lookup(name)
+                    || (PATH_CALLS.contains(&name) && !string_receiver(code[..begin].trim_end()))
+                {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 /// Whether a call's receiver is a string literal, as `"".` in `"".join(`:
 /// `os.replace(` or `Path(x).replace(` move files, a string's does not.
 fn string_receiver(receiver: &str) -> bool {
@@ -187,7 +325,8 @@ fn string_receiver(receiver: &str) -> bool {
 /// Whether a backslash literal is used as text, not as a path: the first
 /// argument of a string literal's method such as `.split(`, or the key of a
 /// dictionary entry whose value is a single escape, as in an escape
-/// table `{"\\\\": "\\u005c"}`. `partner` is that entry's value.
+/// table `{"\\\\": "\\u005c"}`. `partner` is that entry's value, given
+/// only when the program names no path call (`names_a_path_call`).
 pub(super) fn text_use(before: &str, partner: Option<&str>) -> bool {
     let method = call_before(before)
         .is_some_and(|(receiver, name)| string_receiver(receiver) && TEXT_CALLS.contains(&name));
@@ -195,11 +334,37 @@ pub(super) fn text_use(before: &str, partner: Option<&str>) -> bool {
 }
 
 /// A value an escape table maps to: one backslash, quote or control
-/// character, as `"\\u005c"` or `"\\n"` give.
+/// character, as `"\"` or `"\n"` give, or the escape sequence text
+/// that writes one, as `"\\u005c"`, `"\\\\"` or `"\\t"` give.
 fn escape(value: &str) -> bool {
     let mut chars = value.chars();
-    chars
+    let single = chars
         .next()
         .is_some_and(|c| c == '\\' || c == '"' || c == '\'' || c.is_control())
-        && chars.next().is_none()
+        && chars.next().is_none();
+    single || escape_sequence(value)
+}
+
+/// The text of one escape sequence: a backslash and one escape letter or
+/// quote, or `\x`, `\u` or `\U` with exactly 2, 4 or 8 hex digits.
+fn escape_sequence(value: &str) -> bool {
+    let Some(rest) = value.strip_prefix('\\') else {
+        return false;
+    };
+    let mut chars = rest.chars();
+    let Some(kind) = chars.next() else {
+        return false;
+    };
+    let digits = chars.as_str();
+    let hex =
+        |count: usize| digits.len() == count && digits.bytes().all(|byte| byte.is_ascii_hexdigit());
+    match kind {
+        'x' => hex(2),
+        'u' => hex(4),
+        'U' => hex(8),
+        '\\' | '"' | '\'' | '/' | '0' | 'a' | 'b' | 'f' | 'n' | 'r' | 't' | 'v' => {
+            digits.is_empty()
+        }
+        _ => false,
+    }
 }

@@ -1,0 +1,232 @@
+use super::core::{gate, load, save};
+#[cfg(feature = "agent_network_mls")]
+use super::delivery::bounded_ascii;
+#[cfg(feature = "agent_network_mls")]
+use super::mls_lifecycle::{decode, encode, network_mut, restore_group};
+use super::*;
+#[cfg(feature = "agent_network_mls")]
+use crate::agent_network_mls::decrypt_application;
+
+pub(crate) fn propose_context(home: &Path, body: &Value) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    #[cfg(feature = "agent_network_mls")]
+    if body.get("mls_ciphertext").is_some() {
+        return quarantine_context(home, body);
+    }
+    let package: AgentNetworkContextPackageV1 = match serde_json::from_value(body.clone()) {
+        Ok(value) => value,
+        Err(_) => return (400, json!({"error":"validation_failed"})),
+    };
+    if package.validate().is_err() {
+        return (400, json!({"error":"validation_failed"}));
+    }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut state = load(home);
+    let (status, response, changed) = record_context(&mut state, package, None);
+    if changed {
+        if let Err(error) = save(home, &state) {
+            return (500, json!({"error":error}));
+        }
+    }
+    (status, response)
+}
+
+pub(super) fn record_context(
+    state: &mut State,
+    package: AgentNetworkContextPackageV1,
+    verified_source: Option<VerifiedContextSource>,
+) -> (u16, Value, bool) {
+    let now = chrono::Utc::now();
+    if !context_is_current(&package, now) {
+        let Some(source) = verified_source else {
+            return (409, json!({"error":"context_expired"}), false);
+        };
+        let receipt = context_receipt(&package.package_id, "expired", false);
+        push_retired_receipt(
+            &mut state.context_receipts,
+            RetiredContextReceipt {
+                source,
+                package_id: package.package_id,
+                state: "expired".into(),
+            },
+        );
+        return (202, receipt, true);
+    }
+    if let Some(existing) = state
+        .context_proposals
+        .iter()
+        .find(|item| item.package.package_id == package.package_id)
+    {
+        if existing.package != package || existing.verified_source != verified_source {
+            return (409, json!({"error":"context_package_conflict"}), false);
+        }
+        return (
+            202,
+            context_receipt(&package.package_id, &existing.state, true),
+            false,
+        );
+    }
+    if state
+        .context_receipts
+        .iter()
+        .any(|receipt| receipt.package_id == package.package_id && receipt.state != "expired")
+    {
+        return (409, json!({"error":"context_package_conflict"}), false);
+    }
+    let receipts = &mut state.context_receipts;
+    state.context_proposals.retain_mut(|proposal| {
+        if context_is_current(&proposal.package, now) {
+            return true;
+        }
+        if let Some(source) = proposal.verified_source.take() {
+            push_retired_receipt(
+                receipts,
+                RetiredContextReceipt {
+                    source,
+                    package_id: std::mem::take(&mut proposal.package.package_id),
+                    state: std::mem::take(&mut proposal.state),
+                },
+            );
+        }
+        false
+    });
+    if state.context_proposals.len() >= MAX_CONTEXT_PROPOSALS {
+        return (429, json!({"error":"context_quota"}), false);
+    }
+    let package_id = package.package_id.clone();
+    state.context_proposals.push(ContextProposal {
+        package,
+        state: "quarantined".into(),
+        verified_source,
+    });
+    (
+        202,
+        context_receipt(&package_id, "quarantined", false),
+        true,
+    )
+}
+
+fn context_receipt(package_id: &str, state: &str, deduplicated: bool) -> Value {
+    json!({"package_id":package_id,"state":state,"deduplicated":deduplicated})
+}
+
+fn push_retired_receipt(receipts: &mut Vec<RetiredContextReceipt>, receipt: RetiredContextReceipt) {
+    if receipts.len() == MAX_CONTEXT_RECEIPTS {
+        receipts.remove(0);
+    }
+    receipts.push(receipt);
+}
+
+pub(super) fn context_is_current(
+    package: &AgentNetworkContextPackageV1,
+    now: chrono::DateTime<chrono::Utc>,
+) -> bool {
+    chrono::DateTime::parse_from_rfc3339(&package.expires_at).is_ok_and(|expiry| expiry > now)
+}
+
+pub(crate) fn list_context(home: &Path) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    (
+        200,
+        json!({"items":load(home).context_proposals,"plaintext":false}),
+    )
+}
+
+/// Stage one authenticated peer proposal and its MLS receive state together.
+/// The local caller has already passed the Network gate. The result is a
+/// quarantine receipt and can never admit CIGAR evidence or execute work.
+#[cfg(feature = "agent_network_mls")]
+pub(super) fn quarantine_context(home: &Path, body: &Value) -> (u16, Value) {
+    let invalid = || (400, json!({"error":"validation_failed"}));
+    if !body.as_object().is_some_and(|body| body.len() == 3) {
+        return invalid();
+    }
+    let Some(network_id) = bounded_ascii(body.get("network_id"), 128) else {
+        return invalid();
+    };
+    let Some(sender_key_id) = bounded_ascii(body.get("sender_key_id"), 256) else {
+        return invalid();
+    };
+    let Some(ciphertext) = decode(body.get("mls_ciphertext"), 128 * 1024) else {
+        return invalid();
+    };
+    let source = VerifiedContextSource {
+        network_id,
+        sender_key_id,
+        ciphertext_digest: hex::encode(Sha256::digest(&ciphertext)),
+    };
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut state = load(home);
+    // An exact replay returns the stored outcome without reopening the proposal
+    // or consuming MLS receive state again.
+    if let Some(record) = state
+        .context_proposals
+        .iter()
+        .find(|record| record.verified_source.as_ref() == Some(&source))
+    {
+        return (
+            202,
+            context_receipt(&record.package.package_id, &record.state, true),
+        );
+    }
+    if let Some(receipt) = state
+        .context_receipts
+        .iter()
+        .find(|receipt| receipt.source == source)
+    {
+        return (
+            202,
+            context_receipt(&receipt.package_id, &receipt.state, true),
+        );
+    }
+    let mut group = match restore_group(&state, &source.network_id) {
+        Ok(group) => group,
+        Err(answer) => return answer,
+    };
+    let sender = source.sender_key_id.as_bytes();
+    if group.require_active().is_err() || !group.contains_peer(sender) {
+        return (403, json!({"error":"network_mls_sender_unavailable"}));
+    }
+    let Ok(plaintext) = decrypt_application(&mut group, &ciphertext, Some(sender)) else {
+        return (403, json!({"error":"network_mls_context_unverified"}));
+    };
+    let plaintext = Zeroizing::new(plaintext);
+    let Ok(delivery) =
+        serde_json::from_slice::<guard_contracts::AgentNetworkContextDeliveryV1>(&plaintext)
+    else {
+        return invalid();
+    };
+    if delivery.recipient_key_id != state.device_key_id {
+        return (
+            403,
+            json!({"error":"network_mls_context_recipient_mismatch"}),
+        );
+    }
+    if delivery.package.validate().is_err() {
+        return invalid();
+    }
+    let network_id = source.network_id.clone();
+    let (status, response, changed) = record_context(&mut state, delivery.package, Some(source));
+    if !changed {
+        return (status, response);
+    }
+    let Ok(snapshot) = group.snapshot() else {
+        return (500, json!({"error":"network_mls_snapshot_failed"}));
+    };
+    let Some(network) = network_mut(&mut state, &network_id) else {
+        return (404, json!({"error":"network_not_found"}));
+    };
+    network.mls_snapshot = Some(encode(&snapshot));
+    if let Err(error) = save(home, &state) {
+        return (500, json!({"error":error}));
+    }
+    (status, response)
+}

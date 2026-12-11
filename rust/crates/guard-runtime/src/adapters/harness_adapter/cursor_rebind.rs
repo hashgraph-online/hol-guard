@@ -1,6 +1,7 @@
 //! Rebinding stale Cursor hooks: whether the live hook script still bakes a
 //! pruneable Core path, skips the native bridge or differs from the script
-//! this Guard would write. Python runs the hooks install the answer asks for.
+//! this Guard would write. The write phase repeats the check under the
+//! installation transaction.
 
 use std::path::Path;
 
@@ -40,8 +41,8 @@ fn managed_source(ask: &Ask, path: &Path) -> Step<Result<String, Value>> {
 }
 
 /// `rebind_stale_cursor_hooks`: whether Guard's hooks still bake a pruneable
-/// Core path or an outdated script; `{"install": true}` when Python should
-/// run the hooks install.
+/// Core path or an outdated script. Only a stale result requests a write
+/// and advertises the owned rebind operation.
 pub(super) fn rebind(ask: &Ask) -> Step<Value> {
     let ctx = ask.ctx;
     let facts = ask.facts()?;
@@ -103,7 +104,7 @@ pub(super) fn rebind(ask: &Ask) -> Step<Value> {
     if !needs && state_matches(ask, &facts) {
         return Ok(not_rebound("cursor_hook_script_current"));
     }
-    Ok(json!({ "install": true }))
+    Ok(json!({ "install": true, "owned_rebind": true }))
 }
 
 /// `_state_matches_attested_cli`: the hooks state names this Guard CLI.

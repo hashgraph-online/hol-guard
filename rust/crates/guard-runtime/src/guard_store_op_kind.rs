@@ -17,6 +17,7 @@ pub(crate) const SELF_COMMITTING_READS: &[&str] = &[
     "settle_claimed_native_review",
     "finish_claimed_native_review",
     "codex_live_allow_authority",
+    "prepare_codex_live_decision",
     "complete_codex_live_decision",
     "record_codex_live_completion",
     "run_storage_housekeeping",
@@ -135,7 +136,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         "settle_claimed_native_review" | "finish_claimed_native_review" => Kind::Read,
         // Its exact Cloud read takes its own snapshot and its lookup opens its
         // own connection, so no transaction is held around them.
-        "codex_live_allow_authority" => Kind::Read,
+        "codex_live_allow_authority" | "prepare_codex_live_decision" => Kind::Read,
         // Its authority lookup opens its own connection, so it takes the
         // write lock itself only to record the continuation. That commit is
         // its own, so the call reports no committed write: no caller retries

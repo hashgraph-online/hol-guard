@@ -43,6 +43,53 @@ pub(crate) const EVIDENCE_REQUIRED: &str = "codex_live_evidence_required";
 /// `EVIDENCE_REQUIRED` as the store transport reports it to the caller.
 pub(crate) const NATIVE_EVIDENCE_REQUIRED: &str = "native_guard_store_codex_live_evidence_required";
 
+/// Prepare the stored facts for a fresh review of the waiting Codex hook.
+pub(crate) fn prepare(
+    connection: &Connection,
+    guard_home: &str,
+    args: &Args<'_>,
+    owner: Option<&PolicySnapshotStore>,
+) -> StoreResult<Value> {
+    let request_id = args.str("request_id")?;
+    let request = crate::guard_store_approval_reads::get_approval_request(
+        connection, guard_home, args, owner,
+    )?;
+    let previous = crate::codex_request_resume_store::get(connection, args)?;
+    let authority_resolved = if request["request_id"].as_str() == Some(request_id)
+        && request["resolution_action"] == "allow"
+    {
+        match resolve_native(connection, guard_home, args, owner) {
+            Ok(decision) => answers(&decision, request_id),
+            Err(StoreError::Invalid(reason)) if reason == EVIDENCE_REQUIRED => {
+                return Err(StoreError::Invalid(NATIVE_EVIDENCE_REQUIRED));
+            }
+            Err(error) => return Err(error),
+        }
+    } else {
+        false
+    };
+    let facts = request.as_object().map(|request| {
+        json!({
+            "request_id": request.get("request_id"),
+            "resolution_action": request.get("resolution_action"),
+            "artifact_hash": request.get("artifact_hash"),
+            "action_envelope_json": request.get("action_envelope_json"),
+            "workspace": request.get("workspace"),
+        })
+    });
+    let previous = previous.as_object().map(|previous| {
+        json!({
+            "status": previous.get("status"),
+            "resolution_action": previous.get("resolution_action"),
+        })
+    });
+    Ok(json!({
+        "request": facts,
+        "previous": previous,
+        "authority_resolved": authority_resolved,
+    }))
+}
+
 /// `codex_live_allow_authority`.
 pub(crate) fn op(
     connection: &Connection,
