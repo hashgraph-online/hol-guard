@@ -15,6 +15,7 @@ fn base_request() -> Request {
         containment_receipt_only: false,
         package_response: false,
         retry_peek: false,
+        include_reuse_fallback: false,
     }
 }
 
@@ -84,6 +85,27 @@ fn malformed_reuse_is_rejected_fail_closed() {
         evaluate(&req).unwrap_err(),
         "hook_review_pause_payload_invalid"
     );
+}
+
+#[test]
+fn reuse_plan_carries_its_other_disposition_only_when_requested() {
+    let mut request = base_request();
+    request.reuse = Some("pending".into());
+    request.containment_receipt_only = true;
+    request.package_response = true;
+    let legacy: Value = serde_json::from_slice(&evaluate(&request).unwrap()).unwrap();
+    assert_eq!(legacy["result"]["action"], "reuse");
+    assert!(legacy["result"].get("without_reuse").is_none());
+
+    request.include_reuse_fallback = true;
+    let modern: Value = serde_json::from_slice(&evaluate(&request).unwrap()).unwrap();
+    assert_eq!(modern["result"]["action"], "reuse");
+    assert_eq!(modern["result"]["without_reuse"], "containment");
+
+    request.saved_decision = true;
+    let saved: Value = serde_json::from_slice(&evaluate(&request).unwrap()).unwrap();
+    assert_eq!(saved["result"]["action"], "saved_decision");
+    assert!(saved["result"].get("without_reuse").is_none());
 }
 
 #[test]

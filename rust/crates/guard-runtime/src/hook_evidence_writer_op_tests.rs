@@ -255,6 +255,37 @@ fn a_daemon_post_tool_failure_is_persisted_with_the_failed_phase() {
 }
 
 #[test]
+fn post_tool_edge_activity_is_recorded_even_when_its_receipt_is_refused() {
+    for (tag, receipt, accepted) in [
+        ("valid", valid_receipt(), true),
+        ("invalid", json!({"invalid": true}), false),
+    ] {
+        let home = store_home(&format!("writer-op-post-tool-edge-{tag}"), "record_basic");
+        let answer = call(
+            &home,
+            json!({
+                "action": "submit_post_tool_activity",
+                "harness": "claude-code",
+                "event": "PostToolUse",
+                "payload": {"tool_name": "Bash", "tool_input": {"command": "pwd"}, "exit_code": 1},
+                "receipt": receipt,
+            }),
+        );
+        assert_eq!(answer["payload"]["queued"], true);
+        let stats = call(&home, json!({"action": "stats"}));
+        assert_eq!(stats["payload"]["receipt_accepted"], u64::from(accepted));
+        assert_eq!(stats["payload"]["receipt_dropped"], u64::from(!accepted));
+        assert_eq!(
+            call(&home, json!({"action": "stop", "timeout_seconds": 10.0}))["payload"]["drained"],
+            true
+        );
+        let rows = activity_rows(&home);
+        assert_eq!(rows.as_array().unwrap().len(), 1);
+        assert_eq!(rows[0]["hook_phase"], "post_failure");
+    }
+}
+
+#[test]
 fn a_receipt_the_validator_refuses_is_not_queued() {
     let home = store_home("writer-op-receipt", "record_basic");
     let answer = call(

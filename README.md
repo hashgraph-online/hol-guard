@@ -177,7 +177,7 @@ plugin-scanner scan . --format sarif --output plugin-scanner.sarif
 plugin-scanner scan . --fail-on-severity high
 ```
 
-Quality grades use the checks applicable to each package. Trust scoring has separate provenance and weights; see the [skill](docs/trust/skill-trust-local.md), [MCP](docs/trust/mcp-trust-draft.md), and [plugin](docs/trust/plugin-trust-draft.md) scoring references.
+Quality grades use the checks applicable to each package. See [how to read the scanner's security score](docs/trust/scanner-score-methodology.md) and the separate [skill](docs/trust/skill-trust-local.md), [MCP](docs/trust/mcp-trust-draft.md), and [plugin](docs/trust/plugin-trust-draft.md) trust scores.
 
 <a id="ci-and-automation"></a>
 

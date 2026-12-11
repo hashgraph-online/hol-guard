@@ -1,6 +1,7 @@
 import type {
   GuardBrowserCardV1,
   GuardBrowserProfileLineV1,
+  GuardBrowserSiteAddressFlagV1,
   GuardBrowserSurfaceV1,
   GuardBrowserVerbV1,
 } from "../guard-types";
@@ -10,6 +11,7 @@ import { THOUGHT_CAPTION } from "./composio-calls";
 import type { McpFact } from "./mcp-call-types";
 import type { McpEffectKind } from "./mcp-effects";
 import { codeOf, textOf } from "./mcp-input";
+import { MASKED_VALUE, maskScriptSecrets } from "./script-mask";
 
 /**
  * A browser review drawn from Core's native card (`BrowserCardV1`). Core built
@@ -62,7 +64,23 @@ const SURFACES: Record<GuardBrowserSurfaceV1, string> = {
   password_field: "Password field",
 };
 
+const ADDRESS_FLAGS: Record<GuardBrowserSiteAddressFlagV1, string> = {
+  international: "Uses international letters. Check the spelling",
+  ip_address: "A bare IP address, not a site name",
+  local_network: "On a private network, not the public web",
+};
+
+/** A plain host name (letters, digits, dots, hyphens), or null. */
+function hostOrNull(value: unknown): string | null {
+  return typeof value === "string" && /^[a-z0-9.-]{1,253}$/i.test(value) ? value.toLowerCase() : null;
+}
+
+export function browserAddressFlagLabel(flag: GuardBrowserSiteAddressFlagV1): string {
+  return ADDRESS_FLAGS[flag];
+}
+
 const INPUT_NOUNS = { text: "text", key: "keys", file: "file path", script: "code" } as const;
+const INPUT_FACT_LABELS = { text: "What it types", key: "What it types", file: "File", script: "Code" } as const;
 const CODE_KEYS = ["function", "script", "expression", "code", "text"];
 const BASIS = "Read from Guard's browser driver profile for this tool.";
 
@@ -98,6 +116,11 @@ export function parseBrowserCard(value: unknown): GuardBrowserCardV1 | null {
       origin: stringOrNull(site.origin),
       first_visit_in_task: site.first_visit_in_task === true,
       left_granted_site: site.left_granted_site === true,
+      registrable_domain: hostOrNull(site.registrable_domain),
+      address_flags: Array.isArray(site.address_flags)
+        ? [...new Set(site.address_flags.filter((flag): flag is GuardBrowserSiteAddressFlagV1 =>
+            typeof flag === "string" && Object.hasOwn(ADDRESS_FLAGS, flag)))]
+        : [],
     },
     profile_line: profile as GuardBrowserProfileLineV1,
     detail: {
@@ -127,9 +150,28 @@ export function browserInputSummary(card: GuardBrowserCardV1): string | null {
   const { input_kind: kind, input_length: length, input_masked: masked } = card.detail;
   if (kind === null) return null;
   const size = length === null ? null : `${length} ${length === 1 ? "character" : "characters"}`;
+  if (masked && kind === "script") return size === null ? "Code · secret values hidden" : `${size} of code · secret values hidden`;
   if (masked) return size === null ? "Hidden" : `Hidden · ${size}`;
   return size === null ? INPUT_NOUNS[kind] : `${size} of ${INPUT_NOUNS[kind]}`;
 }
+
+/**
+ * Every code field the call carries. The driver may run any of them, so a
+ * harmless decoy in one field must not hide the code in another: when more
+ * than one holds code, each is shown under its field name.
+ */
+function scriptText(input: Record<string, unknown> | null): string | null {
+  if (input === null) return null;
+  const fields = CODE_KEYS.flatMap((key) => {
+    const text = codeOf(input[key]);
+    return text === null ? [] : [{ key, text }];
+  });
+  if (fields.length === 0) return null;
+  if (fields.length === 1) return fields[0].text;
+  return fields.map(({ key, text }) => `// ${key}\n${text}`).join("\n\n");
+}
+
+export { MASKED_VALUE, maskScriptSecrets };
 
 function fact(label: string, value: string | null, key: string, kind: McpFact["kind"] = "text"): McpFact[] {
   return value !== null && value.length > 0 ? [{ label, value, key, kind }] : [];
@@ -151,14 +193,12 @@ export function explainBrowserCard(
   const facts = [
     ...fact("Web page", card.site.origin, "browser_site", "url"),
     ...fact("On", card.detail.element_preview, "browser_element"),
-    ...fact(card.detail.input_kind === "script" ? "Code" : "What it types", browserInputSummary(card), "browser_input"),
+    ...fact(INPUT_FACT_LABELS[card.detail.input_kind ?? "text"], browserInputSummary(card), "browser_input"),
     ...fact("Browser", PROFILES[card.profile_line], "browser_profile"),
     ...fact("Touches", card.risk_chips.map((chip) => SURFACES[chip]).join(", "), "browser_surfaces"),
   ];
-  const codeKey = card.verb === "evaluate" && input !== null && card.detail.input_masked !== true
-    ? (CODE_KEYS.find((key) => typeof input[key] === "string" && (input[key] as string).trim().length > 0) ?? null)
-    : null;
-  const code = codeKey !== null ? codeOf(input?.[codeKey]) : null;
+  const script = card.verb === "evaluate" ? scriptText(input) : null;
+  const code = script !== null && card.detail.input_masked ? maskScriptSecrets(script) : script;
   const thought = textOf(input?.thought, 300);
   const site = browserSiteLabel(card.site.origin);
   const rowTitle = card.verb === "navigate" && site !== null ? `Open ${site}` : title;

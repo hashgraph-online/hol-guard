@@ -70,6 +70,29 @@ def submit_edge_receipt(host: _HookWorkerNativeHost, receipt: Mapping[str, objec
         _handoff(host, receipt=receipt, receipt_recorded=recorded, activity=None)
 
 
+def submit_post_tool_edge(
+    host: _HookWorkerNativeHost,
+    *,
+    harness: str,
+    payload: Mapping[str, object],
+    receipt: Mapping[str, object] | None,
+    receipt_recorded: bool,
+    activity_recorded: bool,
+) -> None:
+    submit = getattr(host.activity_writer, "submit_post_tool_edge_evidence", None)
+    if not callable(submit):
+        submit_edge_receipt(host, receipt, recorded=receipt_recorded)
+        if not activity_recorded:
+            host._record_post_tool_activity(harness=harness, event="PostToolUse", payload=payload)
+        return
+    outstanding_receipt = None if receipt_recorded else receipt
+    outstanding_payload = None if activity_recorded else payload
+    if outstanding_receipt is not None or outstanding_payload is not None:
+        run_resident_evidence(
+            host, lambda: submit(harness=harness, payload=outstanding_payload, receipt=outstanding_receipt)
+        )
+
+
 def _record_native_pre_activity(
     host: _HookWorkerNativeHost,
     harness: str,

@@ -287,6 +287,33 @@ fn a_shell_run_by_the_signed_harness_is_attributed() {
 }
 
 #[test]
+fn claude_code_and_codex_shells_are_attributed_like_devin() {
+    let signed_at = |expected: &'static str, at: i64| {
+        move |harness: &str, pid: i64| harness == expected && pid == at
+    };
+    let table = shim_table(&[(48, "/bin/zsh"), (41, "/Users/someone/.local/bin/claude")]);
+    assert_eq!(
+        signed_parent_harness(&table, 50, 49, signed_at("claude-code", 41)),
+        Some(("claude-code", 41))
+    );
+    let table = shim_table(&[
+        (48, "/bin/zsh"),
+        (47, "/usr/bin/sandbox-exec"),
+        (41, "/opt/codex/bin/codex"),
+    ]);
+    assert_eq!(
+        signed_parent_harness(&table, 50, 49, signed_at("codex", 41)),
+        Some(("codex", 41))
+    );
+    assert_eq!(
+        signed_parent_harness_with_trust(&table, 50, 49, signed_at("codex", 41), |_, name| {
+            name != "sandbox-exec"
+        }),
+        None
+    );
+}
+
+#[test]
 fn a_renamed_executable_is_not_a_signed_parent() {
     // A copied binary named `devin` runs as this unsigned test process, and a
     // real harness above it stays hidden behind the impostor.

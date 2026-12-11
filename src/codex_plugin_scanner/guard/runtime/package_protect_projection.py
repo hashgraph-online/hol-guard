@@ -27,12 +27,17 @@ def resolve_local_supply_chain_harness() -> str:
     return resolve_environment_harness() or resolve_parent_process_harness() or LOCAL_SUPPLY_CHAIN_HARNESS
 
 
-def package_posture_candidate() -> str | None:
-    """The harness an intercepted package command may take its own posture from.
+def signed_package_harness() -> str | None:
+    """The harness that ran this intercepted package command, or ``None``.
 
-    The environment markers name the candidate. Only macOS can verify a
-    harness's signature, so elsewhere there is none and the global posture
-    applies.
+    Any command can set a harness's environment markers or run a binary
+    renamed after it, and a harness's own shell need not carry its markers at
+    all (Devin sets ``DEVIN_PROJECT_DIR`` for hooks only), so neither one
+    selects a posture. The harness must be the nearest program above the
+    command, past only the package shim, shells and plain wrappers, and the
+    kernel must report it running the harness's own signed executable. Only
+    macOS can verify that signature, so elsewhere there is no answer and the
+    global posture applies.
     """
 
     from ..native_runner_authority import NativeRunnerAuthorityError
@@ -40,31 +45,13 @@ def package_posture_candidate() -> str | None:
     if sys.platform != "darwin":
         return None
     try:
-        return resolve_environment_harness()
+        return resolve_signed_parent_process_harness()
     except NativeRunnerAuthorityError:
         return None
 
 
-def signed_parent_is(harness: str) -> bool:
-    """Whether ``harness`` itself ran this package command.
-
-    Any command can set a harness's environment markers or run a binary
-    renamed after it, so neither selects a posture: the harness must be the
-    nearest program above the command, past only shells and plain wrappers,
-    and the kernel must report it running the harness's own signed executable.
-    """
-
-    from ..native_runner_authority import NativeRunnerAuthorityError
-
-    try:
-        return resolve_signed_parent_process_harness() == harness
-    except NativeRunnerAuthorityError:
-        return False
-
-
 __all__ = [
     "LOCAL_SUPPLY_CHAIN_HARNESS",
-    "package_posture_candidate",
     "resolve_local_supply_chain_harness",
-    "signed_parent_is",
+    "signed_package_harness",
 ]

@@ -1,0 +1,167 @@
+{
+  "activation": "opt-in",
+  "description": "Conservative operation knowledge compiled from a contributor inventory.",
+  "homepage": "https://github.com/igormel81/genealogy-mcp",
+  "icon": {
+    "kind": "none"
+  },
+  "id": "mcp.genealogy-mcp",
+  "launch": {
+    "command": "uvx",
+    "kind": "package-launcher",
+    "package": "genealogy-mcp"
+  },
+  "name": "Genealogy MCP",
+  "publisher": {
+    "displayName": "genealogy-mcp",
+    "id": "community.igormel81"
+  },
+  "referenceUrls": [
+    "https://github.com/igormel81/genealogy-mcp"
+  ],
+  "riskClasses": [
+    "execution",
+    "local_secret_read",
+    "network_egress"
+  ],
+  "saferAlternatives": [
+    "Inspect the exact target and required permissions before running this operation."
+  ],
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "tools": [
+    {
+      "name": "audit_tree",
+      "state": "review"
+    },
+    {
+      "name": "birth_year_from_age",
+      "state": "inherit"
+    },
+    {
+      "name": "check_match",
+      "state": "inherit"
+    },
+    {
+      "name": "convert_calendar",
+      "state": "inherit"
+    },
+    {
+      "name": "cyrillic_numerals",
+      "state": "inherit"
+    },
+    {
+      "name": "dna_match",
+      "state": "inherit"
+    },
+    {
+      "name": "draft_archive_request",
+      "state": "review"
+    },
+    {
+      "name": "estimate_birth_year",
+      "state": "inherit"
+    },
+    {
+      "name": "feast_date",
+      "state": "inherit"
+    },
+    {
+      "name": "film_reading_plan",
+      "state": "review"
+    },
+    {
+      "name": "find_sources",
+      "state": "inherit"
+    },
+    {
+      "name": "glossary",
+      "state": "inherit"
+    },
+    {
+      "name": "kinship",
+      "state": "inherit"
+    },
+    {
+      "name": "name_variants",
+      "state": "inherit"
+    },
+    {
+      "name": "normalize_date",
+      "state": "inherit"
+    },
+    {
+      "name": "parent_hypothesis",
+      "state": "inherit"
+    },
+    {
+      "name": "place_history",
+      "state": "review"
+    },
+    {
+      "name": "plan_research",
+      "state": "review"
+    },
+    {
+      "name": "project_coverage",
+      "state": "review"
+    },
+    {
+      "name": "project_evidence",
+      "state": "review"
+    },
+    {
+      "name": "project_log",
+      "state": "review"
+    },
+    {
+      "name": "project_policy",
+      "state": "review"
+    },
+    {
+      "name": "project_relatives",
+      "state": "review"
+    },
+    {
+      "name": "project_save",
+      "state": "review"
+    },
+    {
+      "name": "project_transfer",
+      "state": "review"
+    },
+    {
+      "name": "project_view",
+      "state": "review"
+    },
+    {
+      "name": "record_guide",
+      "state": "inherit"
+    },
+    {
+      "name": "search_book_pages",
+      "state": "review"
+    },
+    {
+      "name": "search_links",
+      "state": "inherit"
+    },
+    {
+      "name": "search_online",
+      "state": "review"
+    },
+    {
+      "name": "source_details",
+      "state": "inherit"
+    },
+    {
+      "name": "where_are_records",
+      "state": "inherit"
+    },
+    {
+      "name": "other",
+      "state": "inherit"
+    }
+  ],
+  "trustClass": "external",
+  "version": "1.0.0"
+}

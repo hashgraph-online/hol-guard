@@ -223,6 +223,7 @@ mod git_worktree;
 pub(crate) mod github_conversation;
 mod glob_words;
 mod go_toolchain;
+mod guard_catalog_names;
 mod guard_diagnostics;
 mod guard_home_option;
 pub use guard_home_option::{guard_approval_inspection_command, guard_safety_guide_read_command};
@@ -298,6 +299,7 @@ pub(crate) use restricted_test_commands::{manager_local_bin_arguments, manager_s
 mod removal_git_sources;
 mod removal_git_state;
 mod rust_toolchain;
+mod rustfmt_check_children;
 mod rustfmt_writes;
 mod safe_links;
 pub(crate) use safe_links::{every_removal_temporary, temporary_removal_segments};

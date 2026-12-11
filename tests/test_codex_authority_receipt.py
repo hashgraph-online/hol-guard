@@ -16,6 +16,7 @@ from codex_plugin_scanner.guard import native_caller
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError, hook_validation_deadline
 from tests import harness_ops_support as harness_support
 from tests.codex_hook_paths_support import hook_authority_receipt_path, hook_manifest_path
+from tests.codex_publication_steps import build_hook_authority_receipt
 
 from .test_codex_hook_recovery import installed  # noqa: F401 -- shared isolated fixture
 from .test_codex_publication_preparation import _tree
@@ -114,7 +115,7 @@ def test_signed_receipt_does_not_authenticate_inconsistent_manifest(
         embedded.pop("authentication")
         embedded = sign_hook_manifest(embedded, load_hook_secret(context.guard_home))
     encoded_manifest = original if failure == "outer_target" else canonical_manifest_bytes(embedded) + b"\n"
-    encoded = recovery.build_hook_authority_receipt(
+    encoded = build_hook_authority_receipt(
         context.guard_home,
         config.with_name("other-config.toml") if failure == "outer_target" else config,
         config_bytes=config.read_bytes(),
@@ -334,7 +335,7 @@ def _replace_generated_receipt(context, config, payload):
     signed = sign_hook_manifest(payload, load_hook_secret(context.guard_home))
     receipt = hook_authority_receipt_path(context.guard_home, config)
     receipt.write_bytes(
-        recovery.build_hook_authority_receipt(
+        build_hook_authority_receipt(
             context.guard_home,
             config,
             config_bytes=config.read_bytes(),

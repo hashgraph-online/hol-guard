@@ -12,6 +12,14 @@ impl PolicySnapshotStore {
         admit: impl FnOnce(PolicySnapshotV3, &Path) -> Result<AdmittedPolicySnapshot, String>,
     ) -> Result<Vec<u8>, String> {
         let direct_lane = request.direct_lane.take();
+        let workspace_readiness_publication = if cfg!(unix) {
+            direct_lane
+                .as_ref()
+                .and_then(|binding| binding.workspace_readiness_lease.as_ref())
+                .map(|lease| lease.publication.clone())
+        } else {
+            None
+        };
         let _command_lease = self.command_authority_lease(&request.snapshot)?;
         let snapshot_bytes = snapshot_bytes(&request.snapshot).map_err(snapshot_error)?;
         let now = now_ms()?;
@@ -55,7 +63,12 @@ impl PolicySnapshotStore {
                 // bound to, so the publisher can reopen the lane after a
                 // benign input change without allocating a generation.
                 self.bind_direct_lane(current.generation, &current.policy_digest, direct_lane);
-                return encode_ack(current.as_ref(), true, self.resident_generation);
+                return encode_ack(
+                    current.as_ref(),
+                    true,
+                    self.resident_generation,
+                    workspace_readiness_publication,
+                );
             }
         } else if request.snapshot.generation <= state.generation_floor {
             // There is no current snapshot to compare for normal idempotent
@@ -144,6 +157,11 @@ impl PolicySnapshotStore {
             !policy_store_authority::authorities_unchanged(self),
             Ordering::SeqCst,
         );
-        encode_ack(admitted.snapshot(), false, self.resident_generation)
+        encode_ack(
+            admitted.snapshot(),
+            false,
+            self.resident_generation,
+            workspace_readiness_publication,
+        )
     }
 }

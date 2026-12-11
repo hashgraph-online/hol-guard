@@ -105,16 +105,16 @@ impl Evaluation<'_> {
     /// Matches a launcher executable, a package token, and a fixed
     /// subcommand suffix, tolerating an npm-style `@<version-or-tag>` suffix
     /// on the package token, and a pip-style `==<version>` pin when the
-    /// launcher is `uvx`, `uv tool run`, or `pipx run`. Consume launcher
-    /// options only while matching the prefix, then inspect the untouched
-    /// suffix so a command-level `--` keeps subsequent operands from being
-    /// interpreted as safety flags.
+    /// launcher is `uvx`, `uv tool run`, or `pipx run`. The launcher and the
+    /// target CLI have separate option terminators. A target terminator in
+    /// the path must still apply to flags checked in the suffix.
     fn versioned_package_subcommand(&self, node: &VersionedPackageSubcommandNode) -> MatchResult {
         let mut prefix: Vec<String> =
             Vec::with_capacity(node.leading_subcommands.len() + 1 + node.subcommands.len());
         prefix.extend(node.leading_subcommands.iter().cloned());
         prefix.push(node.package.clone());
         prefix.extend(node.subcommands.iter().cloned());
+        let package_index = node.leading_subcommands.len();
         let mut evidence = Vec::new();
         for (index, segment) in self.command.segments.iter().enumerate() {
             self.check_deadline()?;
@@ -131,29 +131,51 @@ impl Evaluation<'_> {
             let mut options_ended = false;
             while argument_index < arguments.len() && prefix_index < prefix.len() {
                 let argument = &arguments[argument_index];
+                let expected = &prefix[prefix_index];
+                let after_package = prefix_index > package_index;
                 if !options_ended {
                     if argument == "--" {
                         options_ended = true;
+                        if after_package && expected == "--" {
+                            prefix_index += 1;
+                        }
                         argument_index += 1;
                         continue;
                     }
-                    if let Some(advance) = known_option_advance(
-                        argument,
-                        &node.interspersed_options_with_values,
-                        &node.interspersed_flags,
-                    ) {
+                    let variadic_advance = if after_package {
+                        variadic_option_advance(
+                            &arguments[argument_index..],
+                            &node.interspersed_variadic_options,
+                        )
+                    } else {
+                        None
+                    };
+                    if let Some(advance) = variadic_advance.or_else(|| {
+                        known_option_advance(
+                            argument,
+                            &node.interspersed_options_with_values,
+                            &node.interspersed_flags,
+                        )
+                    }) {
                         argument_index += advance;
                         continue;
                     }
                 }
-                let is_package = prefix_index == node.leading_subcommands.len()
+                if after_package && options_ended && node.subcommand_flags.contains(expected) {
+                    break;
+                }
+                let is_package = prefix_index == package_index
                     && is_versioned_package_token(
                         argument,
                         &node.package,
                         allows_python_equality_pin(node),
                     );
-                if !is_package && argument != &prefix[prefix_index] {
+                if !is_package && argument != expected {
                     break;
+                }
+                if prefix_index == package_index {
+                    // A launcher delimiter does not end the target CLI's options.
+                    options_ended = false;
                 }
                 argument_index += 1;
                 prefix_index += 1;
@@ -161,7 +183,11 @@ impl Evaluation<'_> {
             if prefix_index != prefix.len() {
                 continue;
             }
-            let flag_arguments = &arguments[argument_index..];
+            let flag_arguments = if options_ended {
+                &[]
+            } else {
+                &arguments[argument_index..]
+            };
             let semantics = argument_semantics(
                 flag_arguments,
                 &node.interspersed_options_with_values,
@@ -243,6 +269,7 @@ pub(super) fn executable_evidence(
             &arguments,
             &contract.interspersed_options_with_values,
             &contract.interspersed_flags,
+            &contract.interspersed_variadic_options,
         );
         let matched = node.paths.iter().find_map(|path| {
             let remaining = remaining_for_executable_path(contract, &arguments, &filtered, path);
@@ -417,6 +444,7 @@ fn without_options(
     arguments: &[String],
     options: &BTreeSet<String>,
     flags: &BTreeSet<String>,
+    variadic_options: &BTreeSet<String>,
 ) -> Vec<String> {
     if options.is_empty() && flags.is_empty() {
         return arguments.to_vec();
@@ -438,7 +466,9 @@ fn without_options(
             index += 1;
             continue;
         }
-        if let Some(advance) = known_option_advance(argument, options, flags) {
+        if let Some(advance) = variadic_option_advance(&arguments[index..], variadic_options)
+            .or_else(|| known_option_advance(argument, options, flags))
+        {
             index += advance;
         } else {
             retained.push(argument.clone());

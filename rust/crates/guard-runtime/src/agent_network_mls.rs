@@ -252,6 +252,10 @@ pub struct LocalMlsGroup {
 }
 
 impl LocalMlsGroup {
+    pub fn current_epoch(&self) -> u64 {
+        self.group.epoch().as_u64()
+    }
+
     /// Adds a member and returns the serialized Welcome. The caller must
     /// deliver the Welcome to the invited member over the broker as an opaque
     /// ciphertext envelope.
@@ -431,14 +435,48 @@ impl LocalMlsGroup {
             .map_err(|error| format!("serialize MLS removal commit: {error:?}"))
     }
 
+    pub fn remove_member_at(&mut self, member_index: u32) -> Result<Vec<u8>, String> {
+        self.require_active()?;
+        let index = LeafNodeIndex::new(member_index);
+        if index == self.group.own_leaf_index()
+            || !self.group.members().any(|member| member.index == index)
+        {
+            return Err("MLS member is not removable".to_string());
+        }
+        let (commit, welcome, _) = self
+            .group
+            .remove_members(&self.member.provider, &self.member.signer, &[index])
+            .map_err(|error| format!("remove MLS member: {error:?}"))?;
+        if welcome.is_some() {
+            return Err("unexpected MLS Welcome during removal".to_string());
+        }
+        self.group
+            .merge_pending_commit(&self.member.provider)
+            .map_err(|error| format!("merge MLS removal commit: {error:?}"))?;
+        commit
+            .tls_serialize_detached()
+            .map_err(|error| format!("serialize MLS removal commit: {error:?}"))
+    }
+
+    pub(crate) fn contains_peer(&self, device_key_id: &[u8]) -> bool {
+        self.group.is_active()
+            && self.group.members().any(|member| {
+                member.index != self.group.own_leaf_index()
+                    && member.credential.credential_type() == CredentialType::Basic
+                    && member.credential.serialized_content() == device_key_id
+            })
+    }
+
+    pub(crate) fn has_applied_commit(&self, serialized_commit: &[u8]) -> bool {
+        self.seen_commits
+            .iter()
+            .any(|commit| commit == serialized_commit)
+    }
+
     #[allow(dead_code)]
     pub fn apply_commit(&mut self, serialized_commit: &[u8]) -> Result<(), String> {
         self.require_active()?;
-        if self
-            .seen_commits
-            .iter()
-            .any(|commit| commit == serialized_commit)
-        {
+        if self.has_applied_commit(serialized_commit) {
             return Err("MLS commit was already applied".to_string());
         }
         let message = MlsMessageIn::tls_deserialize_exact(serialized_commit)
@@ -524,6 +562,20 @@ pub fn join_group_from_serialized(
         )
         .map_err(|error| format!("verify MLS ratchet tree: {error:?}"))?;
     join_group(member, serialized_welcome, tree)
+}
+
+pub(crate) fn private_commit_epoch(bytes: &[u8], network_id: &[u8]) -> Option<u64> {
+    let message = MlsMessageIn::tls_deserialize_exact(bytes)
+        .ok()?
+        .try_into_protocol_message()
+        .ok()?;
+    if message.wire_format() != WireFormat::PrivateMessage
+        || message.content_type() != ContentType::Commit
+        || message.group_id().as_slice() != network_id
+    {
+        return None;
+    }
+    message.epoch().as_u64().checked_add(1)
 }
 
 pub fn decrypt(group: &mut LocalMlsGroup, serialized_message: &[u8]) -> Result<Vec<u8>, String> {

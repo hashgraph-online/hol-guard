@@ -20,6 +20,10 @@ use serde_json::{Map, Value};
 use super::reads::ReadConfig;
 use crate::onefile_open_paths::{isolate_group, kill_group};
 
+#[cfg(unix)]
+#[path = "daemon_edge_library_readiness.rs"]
+pub(in crate::daemon_edge) mod readiness;
+
 /// How long one call may take: an approval may wait on the approval gate.
 const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 /// The largest answer a call may print.
@@ -99,6 +103,8 @@ struct Resident {
     queued_bytes: Arc<AtomicUsize>,
     pending: Arc<Mutex<Pending>>,
     next_id: AtomicU64,
+    #[cfg(unix)]
+    workspace_readiness: Mutex<HashMap<String, crate::hook_direct_readiness::Proof>>,
 }
 
 /// One call waiting for the writer. Its deadline travels with it: the writer
@@ -238,8 +244,22 @@ fn call_resident_once(
     } else {
         None
     };
+    let answer = answer.as_deref().map(decode);
+    #[cfg(unix)]
+    if name == "hook.ready"
+        && args.get("readiness_proof_version").and_then(Value::as_u64)
+            == Some(readiness::PROOF_VERSION)
+    {
+        if let Some(workspace) = args.get("workspace").and_then(Value::as_str) {
+            readiness::record(
+                &resident,
+                workspace,
+                answer.as_ref().and_then(|result| result.as_ref().ok()),
+            );
+        }
+    }
     match answer {
-        Some(answer) => decode(&answer),
+        Some(result) => result,
         None => {
             if let Some(pending) = resident
                 .pending
@@ -357,6 +377,8 @@ fn start_resident(config: &ReadConfig) -> Option<Resident> {
         queued_bytes,
         pending,
         next_id: AtomicU64::new(1),
+        #[cfg(unix)]
+        workspace_readiness: Mutex::default(),
     })
 }
 

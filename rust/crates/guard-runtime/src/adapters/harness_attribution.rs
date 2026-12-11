@@ -229,13 +229,25 @@ fn parent(ppid: i64) -> Option<&'static str> {
 }
 
 /// Programs that may stand between a harness and the package command it runs
-/// in a signed walk: shells and plain wrappers that run their argument. Any
+/// in a signed walk: shells and plain wrappers that run their argument, such
+/// as the `sandbox-exec` Codex puts around a sandboxed command. Any
 /// other process, such as another agent started by the harness, ends the walk
 /// without an answer. Names are only candidates; the running image must be
 /// independently verified as an Apple system program.
-const SIGNED_WALK_PASSTHROUGH: [&str; 12] = [
-    "sh", "bash", "zsh", "dash", "ksh", "fish", "env", "timeout", "gtimeout", "nice", "nohup",
+const SIGNED_WALK_PASSTHROUGH: [&str; 13] = [
+    "sh",
+    "bash",
+    "zsh",
+    "dash",
+    "ksh",
+    "fish",
+    "env",
+    "timeout",
+    "gtimeout",
+    "nice",
+    "nohup",
     "time",
+    "sandbox-exec",
 ];
 
 /// At most this many leading ancestors run Guard's own launcher image.

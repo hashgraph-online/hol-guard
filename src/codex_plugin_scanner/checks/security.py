@@ -20,6 +20,7 @@ from ..path_support import (
     read_text_file_within_root,
     resolves_within_root,
 )
+from .mcp_credential_paths import check_mcp_credential_paths
 from .security_binaries import UninspectedBinary, inspect_packaged_binary, uninspected_binary_check
 from .security_failures import ScanInputUnreadableError, unreadable_scan_input_failure
 from .security_secret_patterns import (
@@ -1331,6 +1332,7 @@ def run_security_checks(
         check_license(plugin_dir),
         *credential_checks,
         check_no_dangerous_mcp(plugin_dir, mcp_config_path),
+        check_mcp_credential_paths(plugin_dir, mcp_config_path),
         check_mcp_transport_security(plugin_dir, mcp_config_path),
         check_no_approval_bypass_defaults(plugin_dir, instruction_files=instruction_files),
         *((uninspected_binary_check(plugin_dir.resolve(), uninspected),) if uninspected else ()),

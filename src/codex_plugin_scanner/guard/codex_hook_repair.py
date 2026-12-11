@@ -25,7 +25,7 @@ from .codex_hook_recovery import (
     prepare_hook_publication,
     recover_hook_publication,
 )
-from .native_owned import CodexInstallOwner, record_codex_mutation, require_codex_install_owner
+from .native_owned import CodexInstallOwner, require_codex_install_owner
 from .native_runtime import NativeRuntimeIdentity
 from .native_transition_files import artifact_generation, authorize_plan, require_deadline
 from .native_transition_files import publication as publication_record
@@ -337,7 +337,6 @@ def publish_codex_hook_repair(authorization: CodexHookRepairAuthorization) -> Pe
     try:
         pending.compare("before")
         atomic_write_bytes(plan.manifest_change.path, receipt.manifest_bytes, mode=0o600, private=True)
-        record_codex_mutation("repair_manifest_provisional", plan.manifest_change.path, None, receipt.manifest_bytes)
         pending.compare("after")
     except Exception as first_error:
         _inverse_failed_publication(authorization, first_error)

@@ -1,24 +1,15 @@
-"""Diagnostic counts of the hooks the resident settles directly.
+"""Read-only snapshot of the resident's direct-hook diagnostic counts.
 
-The resident counts each hook it settles directly, by harness and by outcome:
-an answer, or the reason it deferred. Each evidence drain page carries those
-counts, and the daemon log gets one line when they change, at most once per
-interval. The native daemon counts the hooks its own hook route receives, and
-the reasons bridges name for them, in its own log line.
-
-The counts are diagnostics only. Nothing reads them to decide a hook. Harness
-names are reduced to a fixed set of slots, and no path, command or payload is
-kept.
+The native resident counts and projects the outcomes. The evidence drain
+stores the latest projection for route diagnostics readers.
 """
 
 from __future__ import annotations
 
-import json
 import re
 import threading
-import time
-from collections.abc import Callable, Mapping
-from typing import Final
+from collections.abc import Mapping
+from typing import Final, TypeGuard
 
 ROUTE_HARNESS_SLOTS: Final = (
     "codex",
@@ -39,14 +30,13 @@ ROUTE_HARNESS_SLOTS: Final = (
     "qoder",
     "other",
 )
-_LOG_EVENT: Final = "hook_direct_counters"
-_LOG_INTERVAL_SECONDS: Final = 300.0
 _MAX_OUTCOMES: Final = 64
 _OUTCOME_CODE: Final = re.compile(r"[a-z_]{1,64}")
+_NATIVE_COUNTER_SCHEMA: Final = "guard-hook-direct-route-counters.v1"
 
 
 def decode_route_counters(value: object) -> dict[str, dict[str, int]] | None:
-    """The resident's counts from a drain page, or ``None`` when malformed."""
+    """Decode an unversioned drain page from an older resident."""
 
     if not isinstance(value, Mapping):
         return None
@@ -68,63 +58,15 @@ def decode_route_counters(value: object) -> dict[str, dict[str, int]] | None:
     return decoded
 
 
-class RouteCounterLog:
-    """Hold the latest counts and log them when they change."""
-
-    def __init__(
-        self,
-        *,
-        interval_seconds: float = _LOG_INTERVAL_SECONDS,
-        clock: Callable[[], float] = time.monotonic,
-    ) -> None:
-        self._lock = threading.Lock()
-        self._resident: tuple[str, dict[str, dict[str, int]]] | None = None
-        self._interval_seconds = interval_seconds
-        self._clock = clock
-        self._sink: Callable[..., object] | None = None
-        self._logged: dict[str, object] | None = None
-        self._logged_at: float | None = None
-
-    def bind_sink(self, sink: Callable[..., object]) -> None:
-        """Log through ``sink(event, detail=...)``, the daemon diagnostics."""
-
-        self._sink = sink
-
-    def observe_page(self, epoch: object, counters: object) -> None:
-        """Keep the resident counts a drain page carried, when it has them."""
-
-        decoded = decode_route_counters(counters)
-        if decoded is None or not isinstance(epoch, str) or not epoch:
-            return
-        with self._lock:
-            self._resident = (epoch, decoded)
-
-    def snapshot(self) -> dict[str, object]:
-        with self._lock:
-            epoch, resident = self._resident if self._resident is not None else (None, {})
-        return {"epoch": epoch, "resident": resident}
-
-    def maybe_log(self) -> bool:
-        """Log the counts when they changed and the interval has passed."""
-
-        sink = self._sink
-        if sink is None:
+def _native_counter_map(value: object) -> TypeGuard[dict[str, dict[str, int]]]:
+    if not isinstance(value, dict):
+        return False
+    for harness, outcomes in value.items():
+        if not isinstance(harness, str) or not isinstance(outcomes, dict):
             return False
-        now = self._clock()
-        if self._logged_at is not None and now - self._logged_at < self._interval_seconds:
+        if any(not isinstance(code, str) or type(count) is not int or count < 0 for code, count in outcomes.items()):
             return False
-        current = self.snapshot()
-        if current == self._logged or not current["resident"]:
-            return False
-        # The interval also paces retries; the snapshot counts as logged only
-        # once the sink accepts it, so a failed delivery is retried later.
-        # `DaemonDiagnostics.record` reports a dropped line by returning False.
-        self._logged_at = now
-        delivered = sink(_LOG_EVENT, detail=json.dumps(current, separators=(",", ":"), sort_keys=True))
-        if delivered is False:
-            return False
-        self._logged = current
-        return True
+    return True
 
 
 class ResidentRouteCounterSnapshot:
@@ -135,9 +77,21 @@ class ResidentRouteCounterSnapshot:
         self._resident: tuple[str, dict[str, dict[str, int]]] | None = None
 
     def observe_page(self, epoch: object, counters: object) -> None:
-        decoded = decode_route_counters(counters)
-        if decoded is None or not isinstance(epoch, str) or not epoch:
+        if not isinstance(epoch, str) or not epoch:
             return
+        if isinstance(counters, Mapping) and "schema" in counters:
+            if counters["schema"] != _NATIVE_COUNTER_SCHEMA:
+                return
+            # Rust owns the harness and outcome vocabulary. Check the transport
+            # shape before retaining the map for diagnostic readers.
+            by_harness = counters.get("by_harness")
+            if not _native_counter_map(by_harness):
+                return
+            decoded = by_harness
+        else:
+            decoded = decode_route_counters(counters)
+            if decoded is None:
+                return
         with self._lock:
             self._resident = (epoch, decoded)
 
@@ -147,19 +101,8 @@ class ResidentRouteCounterSnapshot:
         return {"epoch": epoch, "resident": resident}
 
 
-def bind_route_counter_sink(worker: object, diagnostics: object) -> None:
-    """Log the worker's counts through the daemon diagnostics, when both exist."""
-
-    counters = getattr(worker, "hook_counters", None)
-    record = getattr(diagnostics, "record", None)
-    if isinstance(counters, RouteCounterLog) and callable(record):
-        counters.bind_sink(record)
-
-
 __all__ = [
     "ROUTE_HARNESS_SLOTS",
     "ResidentRouteCounterSnapshot",
-    "RouteCounterLog",
-    "bind_route_counter_sink",
     "decode_route_counters",
 ]

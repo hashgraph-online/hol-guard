@@ -355,6 +355,7 @@ mod contained_op;
 mod contained_output_match;
 #[cfg(windows)]
 mod contained_output_match_windows;
+mod contained_quiet_pytest;
 mod contained_test_request;
 #[cfg(unix)]
 mod contained_workspace_grant_plan;
@@ -517,6 +518,7 @@ mod edge_exact_command_allow;
 mod edge_exact_command_review;
 mod edge_exact_command_spelling;
 mod edge_git_push;
+mod edge_payload_reference;
 mod edge_post_tool_delivery;
 mod edge_receipt;
 mod edge_review_evidence;
@@ -882,6 +884,8 @@ mod hook_decision_settle;
 mod hook_direct;
 mod hook_direct_counters;
 mod hook_direct_evidence;
+#[cfg(unix)]
+mod hook_direct_readiness;
 mod hook_env_stamp;
 mod hook_exit_code_op;
 mod hook_fail_closed_envelopes;
