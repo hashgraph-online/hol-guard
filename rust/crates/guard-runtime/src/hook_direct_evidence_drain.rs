@@ -9,8 +9,11 @@ use serde_json::{json, Value};
 use super::{record, DirectEvidenceQueue, HookDirectEvidenceDrainRequestV1, Paged, RECEIPT_VALID};
 use crate::mcp_relay_receipt;
 
+#[path = "hook_direct_evidence_batch.rs"]
+mod batch_outcome;
+use batch_outcome::{commit_batch, CommittedPage};
+
 const DEFAULT_DRAIN_RECORDS: usize = 256;
-const PAGES_PER_WAKE: usize = 8;
 const MAX_BATCH_MS: u64 = 2_000;
 const UNHANDLED: &str = "direct_hook_evidence_unhandled";
 
@@ -26,12 +29,6 @@ pub(crate) struct HookDirectEvidenceCommitRequestV1 {
 struct Batch {
     budget_ms: u64,
     shutdown: bool,
-}
-
-struct CommittedPage {
-    record_count: usize,
-    remaining: usize,
-    store_fatal: Option<Value>,
 }
 
 pub(crate) fn drain(
@@ -83,13 +80,14 @@ pub(crate) fn commit_page(
         return Err("direct_hook_evidence_batch_budget_invalid".to_owned());
     }
     let deadline = Instant::now() + Duration::from_millis(batch.budget_ms);
-    let result = commit_batch(queue, batch.shutdown, deadline, || {
+    let result = commit_batch(batch.shutdown, deadline, || {
         commit_queued(
             &request.guard_home,
             queue,
             store.direct_lane_writer_source().as_deref(),
         )
-    });
+    })
+    .and_then(|outcome| outcome.into_wire(queue));
     if result.is_ok() {
         crate::daemon_edge::note_resident_hook_counters(
             Path::new(&request.guard_home),
@@ -100,52 +98,6 @@ pub(crate) fn commit_page(
     result
 }
 
-fn commit_batch(
-    queue: &DirectEvidenceQueue,
-    shutdown: bool,
-    deadline: Instant,
-    mut next: impl FnMut() -> Result<CommittedPage, String>,
-) -> Result<Vec<u8>, String> {
-    let mut pages = 0;
-    let mut record_count = 0usize;
-    let mut remaining = 0;
-    let mut failed = false;
-    let mut failure = None;
-    let mut store_fatal = None;
-    while Instant::now() < deadline && (shutdown || pages < PAGES_PER_WAKE) {
-        match next() {
-            Ok(page) => {
-                pages += 1;
-                record_count = record_count.saturating_add(page.record_count);
-                remaining = page.remaining;
-                store_fatal = page.store_fatal.filter(|fatal| !fatal.is_null());
-                if remaining == 0 || store_fatal.is_some() {
-                    break;
-                }
-            }
-            Err(error) if pages == 0 => return Err(error),
-            Err(error) => {
-                failed = true;
-                failure = Some(error);
-                break;
-            }
-        }
-    }
-    encode(
-        json!({
-            "schema": "guard-hook-direct-evidence-batch.v1",
-            "epoch": queue.epoch,
-            "pages": pages,
-            "record_count": record_count,
-            "more": pages > 0 && remaining > 0 && !failed,
-            "failed": failed,
-            "failure": failure,
-            "counters": queue.counters.batch_snapshot(),
-        }),
-        store_fatal,
-    )
-}
-
 #[cfg(test)]
 pub(crate) fn commit_test_batch(
     home: &str,
@@ -153,11 +105,11 @@ pub(crate) fn commit_test_batch(
     writer_source: Option<&str>,
 ) -> Result<Vec<u8>, String> {
     commit_batch(
-        queue,
         false,
         Instant::now() + Duration::from_millis(MAX_BATCH_MS),
         || commit_queued(home, queue, writer_source),
     )
+    .and_then(|outcome| outcome.into_wire(queue))
 }
 
 fn commit_queued(
@@ -425,75 +377,16 @@ mod tests {
         for sequence in 0..=DEFAULT_DRAIN_RECORDS {
             assert!(queue.offer(json!({ "test_sequence": sequence })));
         }
-        let bytes = commit_batch(
-            &queue,
-            false,
-            Instant::now() + Duration::from_secs(2),
-            || commit_queued(home, &queue, None),
-        )
+        let bytes = commit_batch(false, Instant::now() + Duration::from_secs(2), || {
+            commit_queued(home, &queue, None)
+        })
+        .and_then(|outcome| outcome.into_wire(&queue))
         .unwrap();
         let batch: Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(batch["pages"], 2);
         assert_eq!(batch["record_count"], DEFAULT_DRAIN_RECORDS + 1);
         assert_eq!(batch["more"], false);
         assert_eq!(commit_queued(home, &queue, None).unwrap().record_count, 0);
-    }
-
-    #[test]
-    fn a_poll_stops_at_the_page_limit_and_shutdown_finishes_the_queue() {
-        let queue = DirectEvidenceQueue::default();
-        let mut remaining = 10;
-        let mut next = || {
-            remaining -= 1;
-            Ok(CommittedPage {
-                record_count: 2,
-                remaining,
-                store_fatal: Some(Value::Null),
-            })
-        };
-        let deadline = Instant::now() + Duration::from_secs(1);
-        let batch: Value =
-            serde_json::from_slice(&commit_batch(&queue, false, deadline, &mut next).unwrap())
-                .unwrap();
-        assert_eq!(batch["pages"], 8);
-        assert_eq!(batch["record_count"], 16);
-        assert_eq!(batch["more"], true);
-
-        let batch: Value =
-            serde_json::from_slice(&commit_batch(&queue, true, deadline, next).unwrap()).unwrap();
-        assert_eq!(batch["pages"], 2);
-        assert_eq!(batch["record_count"], 4);
-        assert_eq!(batch["more"], false);
-    }
-
-    #[test]
-    fn a_failed_page_preserves_the_diagnostics_of_earlier_commits() {
-        let queue = DirectEvidenceQueue::default();
-        let mut calls = 0;
-        let bytes = commit_batch(
-            &queue,
-            false,
-            Instant::now() + Duration::from_secs(1),
-            || {
-                calls += 1;
-                if calls == 1 {
-                    Ok(CommittedPage {
-                        record_count: 3,
-                        remaining: 1,
-                        store_fatal: None,
-                    })
-                } else {
-                    Err(UNHANDLED.to_owned())
-                }
-            },
-        )
-        .unwrap();
-        let batch: Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(calls, 2);
-        assert_eq!(batch["record_count"], 3);
-        assert_eq!(batch["pages"], 1);
-        assert_eq!(batch["failed"], true);
-        assert_eq!(batch["more"], false);
     }
 
     /// A page the store took only part of still settles the queue: the
