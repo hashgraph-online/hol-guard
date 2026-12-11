@@ -2827,7 +2827,9 @@ export type AgentNetworkWorkItem = {
 };
 
 export async function fetchAgentNetworkWork(): Promise<{ items: AgentNetworkWorkItem[] }> {
-  return readJson<{ items: AgentNetworkWorkItem[] }>("/v1/agent-network/work");
+  return readJson<{ items: AgentNetworkWorkItem[] }>("/v1/agent-network/work", {
+    signal: AbortSignal.timeout(20_000),
+  });
 }
 
 export async function requestAgentNetworkWork(request: {
@@ -2853,6 +2855,7 @@ export async function updateAgentNetworkWork(
 ): Promise<{ work_id: string; state: string; result_digest: string | null }> {
   return readJson(`/v1/agent-network/work/${encodeURIComponent(workId)}/${action}`, {
     method: "POST",
+    signal: AbortSignal.timeout(20_000),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });

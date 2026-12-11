@@ -103,11 +103,15 @@ pub(super) fn temporary_peers(model: &CanonicalCommandV1) -> bool {
                             .iter()
                             .any(|argument| argument.starts_with("--output")))
             }))
-        || (plain_chain(model, &["gh"])
+        || (plain_chain(model, &["gh", "sed"])
             && model
                 .segments
                 .iter()
-                .all(|segment| segment.executable.as_deref() != Some("gh") || gh_read(segment)))
+                .all(|segment| match segment.executable.as_deref() {
+                    Some("gh") => gh_read(segment),
+                    Some("sed") => super::segment_proof::stdin_filter_segment(segment),
+                    _ => true,
+                }))
 }
 
 /// Like [`peers_only`], but `extra` names may also appear in the chain.
@@ -482,3 +486,7 @@ fn private_scratch_parent(_argument: &str, _home_dir: Option<&str>) -> bool {
 #[cfg(all(test, windows))]
 #[path = "chain_temporary_windows_tests.rs"]
 mod windows_tests;
+
+#[cfg(test)]
+#[path = "chain_temporary_sed_tests.rs"]
+mod sed_tests;
