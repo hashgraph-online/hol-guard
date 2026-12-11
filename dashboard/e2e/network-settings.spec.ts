@@ -177,6 +177,18 @@ test("Network Swarm isolates memberships and clears unavailable peers", async ({
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(swarm).toContainText("agent-1");
   expect(writes).toEqual([]);
+  await page.getByRole("button", { name: "All Networks" }).click();
+  await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Agents" }).click();
+  await page.getByRole("button", { name: "Register", exact: true }).click();
+  for (const field of ["Agent id", "Display name", "Fingerprint sha256", "Capability digest", "Public key"]) {
+    await page.getByRole("textbox", { name: field, exact: true }).first().fill("a".repeat(64));
+  }
+  const submit = page.getByRole("button", { name: "Register securely" });
+  await expect(submit).toBeDisabled();
+  await page.getByRole("combobox", { name: "Destination Network" }).selectOption({ label: "Design · alpha" });
+  const registration = page.waitForRequest(req => req.url().endsWith("/v1/agent-network/agents") && req.method() === "POST");
+  await submit.click();
+  expect((await registration).postDataJSON().network_id).toBe("alpha");
 });
 
 for (const viaDevice of [false, true]) {

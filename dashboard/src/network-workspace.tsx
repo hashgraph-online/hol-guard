@@ -9,7 +9,23 @@ import { NetworkEnrollmentPanel } from "./network-enrollment";
 import { NetworkInvitePanel, NetworkJoinPanel, NetworkMembershipUpdateHistory, NetworkMembershipUpdatePanel } from "./network-pairing";
 import { WorkspacePageHeader } from "./workspace-page-header";
 
-function GroupRoster({ agents, networkId }: { agents: AgentNetworkAgent[]; networkId: string }) {
+function pairingLabel(agent: AgentNetworkAgent) {
+  if (agent.state === "paused") return "Paused";
+  if (agent.state === "paired" && agent.capability_state === "verified") return "Paired · capabilities verified";
+  return "Verification pending";
+}
+
+function keyStatus(network: NonNullable<AgentNetworkLocalStatus["local_networks"]>[number]) {
+  if (network.mls_epoch_update_required) return "Keys need an update.";
+  if (network.mls_epoch == null) return "Key status unavailable.";
+  return `Local key epoch ${network.mls_epoch}.`;
+}
+
+function GroupRoster({ agents, networkId, loading, unavailable }: {
+  agents: AgentNetworkAgent[]; networkId: string; loading: boolean; unavailable: boolean;
+}) {
+  if (unavailable) return <p role="status">Agent records unavailable. Check recovery and reconnect.</p>;
+  if (loading) return <p role="status">Checking agents…</p>;
   const members = agents.filter(agent => agent.network_id === networkId && agent.state !== "revoked");
   if (!members.length) return <p role="status">No agents paired or pending in this Network.</p>;
   return <ul className="divide-y divide-brand-dark/15 border-y border-brand-dark/15">
@@ -20,8 +36,7 @@ function GroupRoster({ agents, networkId }: { agents: AgentNetworkAgent[]; netwo
           <p className="text-sm text-slate-600">{agent.provider} · {agent.agent_id} · {agent.fingerprint_prefix}</p>
         </div>
         <span className="text-sm text-slate-600">
-          {agent.state === "paused" ? "Paused" : agent.state === "paired" && agent.capability_state === "verified"
-            ? "Paired · capabilities verified" : "Verification pending"}
+          {pairingLabel(agent)}
         </span>
       </li>
     ))}
@@ -63,16 +78,21 @@ export function NetworkWorkspace(props: { alphaEligible: boolean; enabled: boole
   const localNetworks = status?.local_networks ?? [];
   const selectedNetwork = statusUnavailable || !status?.enabled ? undefined :
     localNetworks.find((network) => network.network_id === routeNetworkId);
-  const activeTab = section?.route === route ? section.tab : routeNetworkId ? 'swarm' : 'activity';
+  const defaultTab = routeNetworkId ? 'swarm' : 'activity';
+  const activeTab = section?.route === route ? section.tab : defaultTab;
+  const [destination, setDestination] = useState('');
+  const registrationNetwork = localNetworks.find(network => network.network_id === destination);
+  const canRegister = !!registrationNetwork && !!status?.enabled && !status.recovery_required && !statusUnavailable;
   const rosterVisible = activeTab === 'agents' || (activeTab === 'swarm' && !!selectedNetwork);
   const [rosterState, setRosterState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [rosterRevision, setRosterRevision] = useState(0);
 
   const refreshNetworkStatus = useCallback(() => {
     const request = ++collectionRequests.current.status;
-    setStatusUnavailable(false);
     void fetchAgentNetworkStatus().then((value) => {
-      if (request === collectionRequests.current.status) setStatus(value);
+      if (request !== collectionRequests.current.status) return;
+      setStatusUnavailable(false);
+      setStatus(value);
     }).catch(() => {
       if (request === collectionRequests.current.status) setStatusUnavailable(true);
     });
@@ -124,6 +144,8 @@ export function NetworkWorkspace(props: { alphaEligible: boolean; enabled: boole
   useEffect(() => {
     if (!props.alphaEligible || !props.enabled) return;
     setSection(undefined);
+    setDestination('');
+    setRegistering(false);
     refreshNetworkStatus();
     if (!routeNetworkId) return;
     window.addEventListener("focus", refreshNetworkStatus);
@@ -206,28 +228,38 @@ export function NetworkWorkspace(props: { alphaEligible: boolean; enabled: boole
     <div className="grid gap-6 lg:grid-cols-3">{[[HiMiniShieldCheck, "Secure Guard", "Create or unlock the device identity that protects local Network keys."], [HiMiniLockClosed, "Pair an agent", "Register a runtime and verify its fingerprint before it joins."], [HiMiniBeaker, "Create or join", "Review membership policy and send a verified encrypted ping."]].map(([Icon, title, body]) => <section key={title as string} className="rounded-2xl border border-brand-dark/10 bg-white p-6"><Icon className="h-7 w-7 text-brand-blue" aria-hidden="true" /><SectionLabel>Network step</SectionLabel><h2 className="mt-2 text-xl font-semibold text-brand-dark">{title as string}</h2><p className="mt-2 text-sm leading-6 text-slate-500">{body as string}</p></section>)}</div>
     </>}
     <nav className="flex gap-2 overflow-x-auto border-b border-slate-200" aria-label="Network sections">{tabs.map(([value, label]) => <button key={value} type="button" onClick={() => { setSection({ route, tab: value }); if (value === 'context') refreshNetworkStatus(); }} className={`min-h-11 whitespace-nowrap border-b-2 px-3 text-sm font-medium ${activeTab === value ? 'border-brand-blue text-brand-blue' : 'border-transparent text-slate-500'}`} aria-current={activeTab === value ? 'page' : undefined}>{label}</button>)}</nav>
-    {routeNetworkId && !selectedNetwork ? <p role="status">
-      {statusUnavailable ? "Membership unavailable." : status ? "This Network is no longer on this device." : "Checking membership…"}
-    </p> : activeTab === 'swarm' && selectedNetwork ? (
+    {routeNetworkId && !selectedNetwork && !statusUnavailable && <p role="status">
+      {status ? "This Network is no longer on this device." : "Checking membership…"}
+    </p>}
+    {activeTab === 'swarm' && selectedNetwork && (
       <section className="space-y-4" aria-label="Network Swarm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-xl font-semibold text-brand-dark">Network agents</h2>
           <Badge tone="info">{selectedNetwork.can_invite ? "Owner" : "Member"}</Badge>
         </div>
         <p className="text-sm text-slate-600">
-          {selectedNetwork.mls_epoch_update_required ? "Keys need an update." :
-            selectedNetwork.mls_epoch == null ? "Key status unavailable." : `Local key epoch ${selectedNetwork.mls_epoch}.`}
+          {keyStatus(selectedNetwork)}
           {" "}This list shows local pairing records. It does not indicate which agents are online.
         </p>
-        {rosterState === 'loading' ? <p role="status">Checking agents…</p> :
-          rosterState === 'failed' || status?.recovery_required ? <p role="status">Agent records unavailable. Check recovery and reconnect.</p> :
-          <GroupRoster agents={agents} networkId={selectedNetwork.network_id} />}
+        <GroupRoster agents={agents} networkId={selectedNetwork.network_id}
+          loading={rosterState === 'loading'} unavailable={rosterState === 'failed' || !!status?.recovery_required} />
       </section>
-    ) : (
+    )}
+    {activeTab !== 'swarm' && (!routeNetworkId || selectedNetwork) && (
     <section className="rounded-2xl border border-brand-dark/10 bg-white p-6"><SectionLabel>{tabs.find(([value]) => value === activeTab)?.[1] ?? 'Activity'}</SectionLabel><h2 className="mt-2 text-xl font-semibold text-brand-dark">{activeTab === 'activity' ? 'Encrypted activity, at a glance' : activeTab === 'agents' ? 'Members and trust' : activeTab === 'context' ? 'Quarantined context proposals' : activeTab === 'work' ? 'Bounded delegation' : activeTab === 'policies' ? 'Admission policy' : 'Local audit'}</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">{activeTab === 'activity' ? 'Accepted, delivered, decrypted, displayed, and acknowledged remain separate states.' : activeTab === 'agents' ? 'Verify fingerprints and capabilities before an agent can share context.' : activeTab === 'context' ? 'Review packages from verified Network members before keeping them in CIGAR.' : activeTab === 'work' ? 'Work across this device. Changes update the local record. Check the executor before assuming a running task has stopped.' : activeTab === 'policies' ? 'Choose who may join, what may be shared, and which actions require approval.' : 'Receipts contain decisions and digests without conversation content.'}</p>{activeTab === 'context' && selectedNetwork ? <NetworkContextPanel key={selectedNetwork.network_id} proposals={proposals} networkId={selectedNetwork.network_id} recipients={selectedNetwork.context_recipients ?? []} pendingSends={selectedNetwork.pending_context_sends} onOutboxChange={refreshNetworkStatus} onRefresh={refreshAfterContextReview} onUpdate={confirmContextReview} /> : null}<NetworkWorkPanel active={activeTab === 'work'} /></section>
     )}
     {activeTab === 'agents' && rosterState === 'failed' && <p role="status">Guard could not read the live agent roster.</p>}
-    {activeTab === 'agents' ? <section className="rounded-2xl border border-brand-dark/10 bg-white p-6" aria-live="polite"><div className="rounded-xl border border-dashed border-slate-300 p-4"><div className="flex items-center justify-between gap-3"><div><p className="font-medium text-brand-dark">Register a local agent</p><p className="mt-1 text-xs text-slate-500">Only public identity metadata enters this local roster. Private keys stay with the agent.</p></div><ActionButton variant="quiet" onClick={() => setRegistering((value) => !value)}>{registering ? 'Close' : 'Register'}</ActionButton></div>{registering ? <div className="mt-4 grid gap-3 sm:grid-cols-2"><input aria-label="Agent id" placeholder="Agent id" value={agentForm.agent_id} onChange={(event) => setAgentForm((form) => ({ ...form, agent_id: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Display name" placeholder="Display name" value={agentForm.display_name} onChange={(event) => setAgentForm((form) => ({ ...form, display_name: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Provider" placeholder="Provider" value={agentForm.provider} onChange={(event) => setAgentForm((form) => ({ ...form, provider: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Fingerprint sha256" placeholder="Fingerprint SHA-256" value={agentForm.fingerprint_sha256} onChange={(event) => setAgentForm((form) => ({ ...form, fingerprint_sha256: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Capability digest" placeholder="Capability digest" value={agentForm.capability_digest} onChange={(event) => setAgentForm((form) => ({ ...form, capability_digest: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Public key" placeholder="Public key, base64url" value={agentForm.public_key} onChange={(event) => setAgentForm((form) => ({ ...form, public_key: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><div className="sm:col-span-2 flex justify-end"><ActionButton disabled={!routeNetworkId || Object.values(agentForm).some((value) => !value.trim())} onClick={() => void registerAgentNetworkAgent({ ...agentForm, network_id: routeNetworkId ?? '' }).then(() => { setRegistering(false); setMessage('Agent registered. Compare the full fingerprint before verifying it.'); return fetchAgentNetworkAgents(); }).then((response) => setAgents(response.items)).catch(() => setMessage('Guard rejected the agent registration. Check every digest and public key.'))}>Register securely</ActionButton></div></div> : null}</div><div className="mt-4 space-y-3">{agents.length === 0 ? <p className="text-sm text-slate-500">No runtimes are registered for this Network.</p> : agents.map((agent) => <div key={agent.agent_id} className="rounded-xl border border-slate-200 p-4"><div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><p className="font-medium text-brand-dark">{agent.display_name}</p><p className="mt-1 text-xs text-slate-500">{agent.provider} · fingerprint {agent.fingerprint_prefix}… · {agent.capability_state} capability</p><Badge tone={agent.state === 'paired' ? 'success' : agent.state === 'revoked' ? 'info' : 'warning'}>{agent.state}</Badge></div><div className="flex gap-2">{agent.state === 'pending_pairing' ? <span className="text-xs text-slate-500">Compare the full fingerprint locally before approval.</span> : null}{agent.state === 'paused' ? <span className="text-xs text-slate-500">Resume requires full fingerprint confirmation.</span> : agent.state !== 'revoked' ? <ActionButton variant="quiet" onClick={() => void updateAgentNetworkAgent(agent.agent_id, 'pause').then(() => setAgents((items) => items.map((item) => item.agent_id === agent.agent_id ? { ...item, state: 'paused' } : item)))}>Pause</ActionButton> : null}{agent.state !== 'revoked' ? <ActionButton variant="quiet" onClick={() => void updateAgentNetworkAgent(agent.agent_id, 'revoke').then(() => setAgents((items) => items.map((item) => item.agent_id === agent.agent_id ? { ...item, state: 'revoked' } : item)))}>Revoke</ActionButton> : null}</div></div></div>)}</div></section> : null}
+    {activeTab === 'agents' ? <section className="rounded-2xl border border-brand-dark/10 bg-white p-6" aria-live="polite"><div className="rounded-xl border border-dashed border-slate-300 p-4"><div className="flex items-center justify-between gap-3"><div><p className="font-medium text-brand-dark">Register a local agent</p><p className="mt-1 text-xs text-slate-500">Only public identity metadata enters this local roster. Private keys stay with the agent.</p></div><ActionButton variant="quiet" onClick={() => setRegistering((value) => !value)}>{registering ? 'Close' : 'Register'}</ActionButton></div>{registering ? <div className="mt-4 grid gap-3 sm:grid-cols-2">
+      <label className="grid gap-2 text-sm sm:col-span-2">Destination Network
+        <select className="min-h-11 min-w-0 rounded-lg border px-3" value={registrationNetwork?.network_id ?? ""}
+          onChange={event => setDestination(event.target.value)}>
+          <option value="">Choose a Network</option>
+          {localNetworks.map(network => <option key={network.network_id} value={network.network_id}>
+            {network.display_name} · {network.network_id}
+          </option>)}
+        </select>
+      </label>
+      <input aria-label="Agent id" placeholder="Agent id" value={agentForm.agent_id} onChange={(event) => setAgentForm((form) => ({ ...form, agent_id: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Display name" placeholder="Display name" value={agentForm.display_name} onChange={(event) => setAgentForm((form) => ({ ...form, display_name: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Provider" placeholder="Provider" value={agentForm.provider} onChange={(event) => setAgentForm((form) => ({ ...form, provider: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Fingerprint sha256" placeholder="Fingerprint SHA-256" value={agentForm.fingerprint_sha256} onChange={(event) => setAgentForm((form) => ({ ...form, fingerprint_sha256: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Capability digest" placeholder="Capability digest" value={agentForm.capability_digest} onChange={(event) => setAgentForm((form) => ({ ...form, capability_digest: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Public key" placeholder="Public key, base64url" value={agentForm.public_key} onChange={(event) => setAgentForm((form) => ({ ...form, public_key: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><div className="sm:col-span-2 flex justify-end"><ActionButton disabled={!canRegister || Object.values(agentForm).some((value) => !value.trim())} onClick={() => void registerAgentNetworkAgent({ ...agentForm, network_id: destination }).then(() => { setRegistering(false); setMessage('Agent registered. Compare the full fingerprint before verifying it.'); setDestination(''); setRosterRevision(value => value + 1); }).catch(() => setMessage('Guard rejected the agent registration. Check every digest and public key.'))}>Register securely</ActionButton></div></div> : null}</div><div className="mt-4 space-y-3">{agents.length === 0 ? <p className="text-sm text-slate-500">No runtimes are registered on this device.</p> : agents.map((agent) => <div key={agent.agent_id} className="rounded-xl border border-slate-200 p-4"><div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><p className="font-medium text-brand-dark">{agent.display_name}</p><p className="mt-1 text-xs text-slate-500">{agent.provider} · fingerprint {agent.fingerprint_prefix}… · {agent.capability_state} capability</p><Badge tone={agent.state === 'paired' ? 'success' : agent.state === 'revoked' ? 'info' : 'warning'}>{agent.state}</Badge></div><div className="flex gap-2">{agent.state === 'pending_pairing' ? <span className="text-xs text-slate-500">Compare the full fingerprint locally before approval.</span> : null}{agent.state === 'paused' ? <span className="text-xs text-slate-500">Resume requires full fingerprint confirmation.</span> : agent.state !== 'revoked' ? <ActionButton variant="quiet" onClick={() => void updateAgentNetworkAgent(agent.agent_id, 'pause').then(() => setAgents((items) => items.map((item) => item.agent_id === agent.agent_id ? { ...item, state: 'paused' } : item)))}>Pause</ActionButton> : null}{agent.state !== 'revoked' ? <ActionButton variant="quiet" onClick={() => void updateAgentNetworkAgent(agent.agent_id, 'revoke').then(() => setAgents((items) => items.map((item) => item.agent_id === agent.agent_id ? { ...item, state: 'revoked' } : item)))}>Revoke</ActionButton> : null}</div></div></div>)}</div></section> : null}
     {activeTab === 'audit' ? <section className="rounded-2xl border border-brand-dark/10 bg-white p-6" aria-live="polite"><div className="space-y-3">{audit.length === 0 ? <p className="text-sm text-slate-500">No local Network audit events yet.</p> : audit.map((event) => <div key={event.event_id} className="rounded-xl border border-slate-200 p-4"><p className="font-medium text-brand-dark">{event.action} · {event.outcome}</p><p className="mt-1 text-xs text-slate-500">Target digest {event.target_digest.slice(0, 12)}… · {event.at}</p></div>)}</div>{recovery?.required ? <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4"><p className="font-medium text-amber-900">Local Network recovery is required.</p><p className="mt-1 text-sm text-amber-800">Verify the encrypted state before resuming member activity.</p><ActionButton variant="quiet" onClick={() => void acknowledgeAgentNetworkRecovery().then(setRecovery)}>Acknowledge recovery</ActionButton></div> : null}</section> : null}
     {activeTab === 'agents' ? <NetworkEnrollmentPanel /> : null}
     <section className="rounded-2xl border border-brand-dark/10 bg-surface-1 p-6 sm:p-8">
