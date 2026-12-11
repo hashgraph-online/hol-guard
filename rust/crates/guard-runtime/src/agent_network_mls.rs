@@ -467,6 +467,31 @@ impl LocalMlsGroup {
             })
     }
 
+    pub(crate) fn verify_peer_signature(
+        &self,
+        device_key_id: &[u8],
+        body: &[u8],
+        signature: &[u8],
+    ) -> bool {
+        self.group.members().any(|member| {
+            member.index != self.group.own_leaf_index()
+                && member.credential.credential_type() == CredentialType::Basic
+                && member.credential.serialized_content() == device_key_id
+                && ring::signature::UnparsedPublicKey::new(
+                    &ring::signature::ED25519,
+                    member.signature_key,
+                )
+                .verify(body, signature)
+                .is_ok()
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn sign_test_message(&self, body: &[u8]) -> Vec<u8> {
+        use openmls_traits::signatures::Signer;
+        self.member.signer.sign(body).unwrap()
+    }
+
     pub(crate) fn has_applied_commit(&self, serialized_commit: &[u8]) -> bool {
         self.seen_commits
             .iter()
@@ -604,8 +629,9 @@ pub(crate) fn decrypt_application(
         if !matches!(processed.sender(), Sender::Member(_))
             || credential.credential_type() != CredentialType::Basic
             || credential.serialized_content() != expected
+            || processed.epoch().as_u64() != group.current_epoch()
         {
-            return Err("MLS sender did not match the expected member".to_string());
+            return Err("MLS sender or epoch did not match current membership".to_string());
         }
     }
     match processed.into_content() {

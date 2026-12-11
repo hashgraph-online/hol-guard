@@ -102,6 +102,8 @@ struct VerifiedContextSource {
     network_id: String,
     sender_key_id: String,
     ciphertext_digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    relay_envelope_digest: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
