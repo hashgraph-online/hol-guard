@@ -77,7 +77,10 @@ pub(super) fn leading_check(
             .segments
             .first()
             .is_some_and(|first| first.span == segment.span)
-        && segment.arguments.iter().any(|argument| argument == "--check")
+        && segment
+            .arguments
+            .iter()
+            .any(|argument| argument == "--check")
 }
 
 /// An in-place format refuses any out-of-line child, which it would rewrite
