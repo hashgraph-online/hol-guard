@@ -15,6 +15,7 @@ from ..integrations.cisco_skill_scanner import (
 )
 from ..models import SEVERITY_ORDER, CheckResult, Finding, ScanOptions, Severity, max_severity
 from ..path_support import is_safe_relative_path, iter_safe_matching_files, path_entry_exists, resolves_within_root
+from ..skill_frontmatter import resolve_skill_files
 from .manifest import load_manifest
 from .skill_command_urls import CommandUrlPattern
 from .skill_curl_context import read_only_curl_spans
@@ -299,25 +300,6 @@ def _local_skill_instruction_check(plugin_dir: Path, skills_dir: Path | None) ->
     )
 
 
-def _resolved_skill_files(plugin_dir: Path, skills_dir: Path) -> tuple[tuple[Path, ...], bool]:
-    try:
-        resolved_root = plugin_dir.resolve()
-    except OSError:
-        return (), True
-    if not resolves_within_root(resolved_root, skills_dir, require_exists=True):
-        return (), True
-    safe_files: list[Path] = []
-    unsafe_entries_detected = False
-    for skill_path in sorted(skills_dir.glob("**/SKILL.md")):
-        if not skill_path.is_file():
-            continue
-        if not resolves_within_root(resolved_root, skill_path, require_exists=True):
-            unsafe_entries_detected = True
-            continue
-        safe_files.append(skill_path)
-    return tuple(safe_files), unsafe_entries_detected
-
-
 def resolve_skill_security_context(
     plugin_dir: Path, options: ScanOptions | None = None, *, skills_path: str | None = None
 ) -> SkillSecurityContext:
@@ -370,7 +352,7 @@ def resolve_skill_security_context(
             skills_dir=skills_dir,
             skip_message=f'Skills directory "{skills_path_value}" is missing; see best-practice checks.',
         )
-    safe_skill_files, unsafe_entries_detected = _resolved_skill_files(plugin_dir, skills_dir)
+    safe_skill_files, unsafe_entries_detected = resolve_skill_files(plugin_dir, skills_dir)
     if unsafe_entries_detected:
         return SkillSecurityContext(
             summary=None,

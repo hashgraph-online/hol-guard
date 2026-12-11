@@ -3,6 +3,9 @@
 import json
 from pathlib import Path
 
+import pytest
+
+from codex_plugin_scanner.ecosystems import agent_plugins
 from codex_plugin_scanner.ecosystems.detect import detect_packages
 from codex_plugin_scanner.ecosystems.types import Ecosystem
 from codex_plugin_scanner.guard.plugin_kit import cli as plugin_kit
@@ -65,6 +68,46 @@ def test_portable_manifest_only_absorbs_components_at_spec_locations(tmp_path):
     }
 
 
+def test_skills_beyond_the_portable_limit_keep_independent_candidates(tmp_path, monkeypatch):
+    monkeypatch.setattr(agent_plugins, "_MAX_PORTABLE_SKILLS", 1)
+    _write_plugin(tmp_path)
+    first, second = (tmp_path / "skills" / name for name in ("first", "second"))
+    for skill in (first, second):
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text(
+            f"---\nname: {skill.name}\ndescription: Read example maps.\n---\n",
+            encoding="utf-8",
+        )
+
+    assert {package.root_path for package in detect_packages(tmp_path)} == {tmp_path, second}
+
+
+def test_portable_skill_with_unsafe_sibling_keeps_its_local_review(tmp_path, monkeypatch):
+    root = tmp_path / "trail-guide"
+    _write_plugin(root)
+    good, other = (root / "skills" / name for name in ("good", "other"))
+    for skill in (good, other):
+        skill.mkdir(parents=True)
+    contents = "---\nname: good\ndescription: Read example maps.\n---\nReview the maps.\n"
+    (good / "SKILL.md").write_text(contents, encoding="utf-8")
+    outside = tmp_path / "unrelated.md"
+    outside.write_text(contents, encoding="utf-8")
+    try:
+        (other / "SKILL.md").symlink_to(outside)
+    except (NotImplementedError, OSError):
+        pytest.skip("symlinks are not supported in this environment")
+    monkeypatch.setattr(plugin_kit, "kit_request", lambda _: {"passed": True, "diagnostics": []})
+
+    result = scan_plugin(root, OPTIONS)
+
+    assert any(
+        check.applicable and check.name == "No risky local skill instructions"
+        for category in result.categories
+        if category.name.startswith("[skill:skills/good]")
+        for check in category.checks
+    )
+
+
 def test_scans_portable_components_and_reuses_spec_check(tmp_path, monkeypatch):
     _write_plugin(tmp_path, version="1.2.0")
     skill = tmp_path / "skills" / "trail-guide"
@@ -74,7 +117,8 @@ def test_scans_portable_components_and_reuses_spec_check(tmp_path, monkeypatch):
         encoding="utf-8",
     )
     (tmp_path / "mcp.json").write_text(
-        json.dumps(
+        " " * (1024 * 1024)
+        + json.dumps(
             {
                 "mcpServers": {
                     "trails": {"type": "streamable-http", "url": "https://example.test/mcp?area=north"},

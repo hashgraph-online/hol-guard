@@ -8,9 +8,10 @@ from contextlib import suppress
 from pathlib import Path
 
 from ..capabilities import CAPABILITY_MANIFEST_KEYS
-from ..path_support import iter_safe_matching_files, read_text_file_within_root, resolves_within_root
-from ..skill_frontmatter import read_skill_metadata
+from ..path_support import read_text_file_within_root, resolves_within_root
+from ..skill_frontmatter import read_skill_metadata, resolve_skill_files
 from .base import iter_safe_recursive_files
+from .mcp import read_mcp_manifest
 from .types import Ecosystem, NormalizedPackage, PackageCandidate
 
 _SCHEMA = re.compile(r"https://agent-plugins\.org/schemas/[0-9]+\.[0-9]+\.[0-9]+/plugin\.schema\.json")
@@ -24,6 +25,13 @@ def _read_manifest(path: Path) -> dict[str, object]:
     except (OSError, ValueError, RuntimeError):
         return {}
     return manifest if isinstance(manifest, dict) else {}
+
+
+def portable_skill_files(root: Path) -> tuple[tuple[Path, ...], bool]:
+    """Identify the bounded set of fixed-location skill components and unsafe siblings."""
+    skills_dir = root / "skills"
+    files, unsafe_entries = resolve_skill_files(root, skills_dir)
+    return tuple(path for path in files if path.parent.parent == skills_dir)[:_MAX_PORTABLE_SKILLS], unsafe_entries
 
 
 class AgentPluginsAdapter:
@@ -62,9 +70,10 @@ class AgentPluginsAdapter:
         mcp = root / "mcp.json"
         if resolves_within_root(root, mcp) and mcp.is_file():
             components["mcp_files"] = ("mcp.json",)
-            component_manifests.append(_read_manifest(mcp))
+            component_manifests.append(read_mcp_manifest(root, mcp)[0])
         if "skills" in components:
-            for skill in iter_safe_matching_files(root, root / "skills", "*/SKILL.md")[:_MAX_PORTABLE_SKILLS]:
+            skills, _ = portable_skill_files(root)
+            for skill in skills:
                 with suppress(OSError, ValueError, RuntimeError):
                     frontmatter = read_skill_metadata(root, skill) or {}
                     component_manifests.append(
