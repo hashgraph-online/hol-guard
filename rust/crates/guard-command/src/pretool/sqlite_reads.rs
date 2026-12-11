@@ -112,8 +112,9 @@ pub(super) fn segment_without_query_literals(segment: &crate::CommandSegmentV1) 
     let (_, statement) = parse(&segment.arguments)?;
     // Tokenization can reduce shell arithmetic to a numeric placeholder.
     // Refuse the exemption before that can hide an environment reference.
-    if segment.text.contains(['$', '`'])
-        || statement.contains(['$', '`'])
+    if segment.text.contains('`')
+        || statement.contains('`')
+        || !literal_dollars(&segment.text, statement)
         || !statement.contains('\'')
     {
         return None;
@@ -131,6 +132,26 @@ pub(super) fn segment_without_query_literals(segment: &crate::CommandSegmentV1) 
             .collect::<Vec<_>>()
             .join(" "),
     )
+}
+
+/// With dollar signs, require a single double-quoted SQL argument whose
+/// raw spelling differs only by escaping each dollar. Any expansion in
+/// the prefix, split quoting or extra backslash stays under review.
+fn literal_dollars(raw: &str, statement: &str) -> bool {
+    if !raw.contains('$') && !statement.contains('$') {
+        return true;
+    }
+    // The shell tokenizer retains the backslash before a dollar in
+    // double quotes. Require the raw spelling to agree byte for byte.
+    if !statement.contains('$') || statement.replace("\\$", "").contains(['"', '\\', '$']) {
+        return false;
+    }
+    let quoted = format!("\"{statement}\"");
+    raw.trim_ascii_end()
+        .strip_suffix(&quoted)
+        .is_some_and(|prefix| {
+            prefix.ends_with([' ', '\t']) && !prefix.contains(['$', '"', '\'', '\\'])
+        })
 }
 
 /// The database path and the one statement, or `None` when any other option,

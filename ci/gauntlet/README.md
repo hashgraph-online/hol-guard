@@ -177,6 +177,8 @@ Use a dedicated disposable machine or isolated development environment. The runn
 3. Install the exact Oh My Pi dependency tree from `ci/pi-exact-continuation/package.json` and `package-lock.json` into a separate directory. Use the repository's pinned Node/Bun setup from `.github/actions/ci-job-pi-exact-continuation/action.yml`.
 4. Put the environment's `hol-guard`, the pinned `omp`, Bun, Git, ripgrep, GNU sed and curl on `PATH`. The existing `search-pipeline-options` case intentionally exercises an explicit `-` stdin operand; macOS's default sed rejects that operand, so put GNU sed's `sed` executable on the test environment's `PATH`. A missing tool is a broken test setup, not a reason to change protection.
 
+5. Install the SQLite CLI on `PATH` for the core catalog or any selection that requires successful `sqlite3` queries. The runner checks for it before starting the agent.
+
 Example setup after obtaining the correct wheel and SDK prefix:
 
 ```sh

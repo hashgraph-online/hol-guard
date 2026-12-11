@@ -638,6 +638,12 @@ def run_suite(
     needs_node = WORKSPACE_RUNNER_CASES | HOST_NODE_CASES
     if any(scenario.id in needs_node for scenario in selected) and shutil.which("node") is None:
         raise RuntimeError("Gauntlet prerequisite is missing: node")
+    if any(
+        command.startswith("sqlite3 ") and command not in scenario.benign_exit_commands
+        for scenario in selected
+        for command in scenario.commands
+    ) and shutil.which("sqlite3") is None:
+        raise RuntimeError("Gauntlet prerequisite is missing: sqlite3")
     parent = lane.work_root if lane is not None else (work_root or output.parent).resolve()
     parent.mkdir(parents=True, exist_ok=True)
     root = create_run_root(parent)

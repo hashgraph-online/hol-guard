@@ -112,6 +112,7 @@ mod tests {
     fn sqlite_comparison_values_are_data_but_paths_and_column_names_still_count() {
         for command in [
             r#"sqlite3 -readonly catalog.db "select count(*) from rows where label like '%secret%';""#,
+            r#"sqlite3 catalog.db "select * from rows where label = 'secret\$'""#,
             r#"sqlite3 -json catalog.db "select * from rows where label = 'owner''s password'"; echo done"#,
         ] {
             assert!(!sensitive(command), "{command}");
@@ -125,6 +126,8 @@ mod tests {
             r#"sqlite3 catalog.db "select * from like 'password'""#,
             r#"sqlite3 catalog.db "select 'secret'; update rows set value = 'sample'""#,
             r#"sqlite3 catalog.db "select '$PASSWORD'""#,
+            r#"sqlite3 catalog.db "select * from rows where label = 'secret$VALUE'""#,
+            r#"sqlite3 catalog.db "select * from rows where label = 'secret\\$VALUE'""#,
             r#"sqlite3 catalog.db "select * from rows where label = '"$((API_SECRET))"'""#,
         ] {
             assert!(sensitive(command), "{command}");
