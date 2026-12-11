@@ -103,7 +103,17 @@ fn a_bounded_noncredential_query_is_allowed_but_secret_queries_are_refused() {
         checked_url(&request, &pinned),
         Ok(format!("https://{HOST}/v1/check?version=2"))
     );
-    for query in ["token=fixture", "version", "version=", "version=2%00"] {
+    for query in [
+        "token=fixture",
+        "Token=fixture",
+        "API_KEY=fixture",
+        "SECRET=fixture",
+        "Password=fixture",
+        "Authorization=fixture",
+        "version",
+        "version=",
+        "version=2%00",
+    ] {
         request.query = Some(query.to_owned());
         assert_eq!(
             checked_url(&request, &pinned),
