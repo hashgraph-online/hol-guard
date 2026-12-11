@@ -108,7 +108,6 @@ def _add_common_policy_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--config", help="Path to a scanner config file such as .plugin-scanner.toml")
     parser.add_argument("--baseline", help="Path to baseline suppression file")
     parser.add_argument("--strict", action="store_true", help="Fail if any finding is present")
-    parser.add_argument("--diff-base", help="Not implemented yet. Guard exits with an error if this flag is used.")
 
 
 def _is_guard_program(program_name: str) -> bool:
@@ -167,6 +166,10 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
     scan_parser.add_argument("--release-version", help="Release version for the evidence record")
     scan_parser.add_argument("--package-digest", help="Package digest for the evidence record")
     scan_parser.add_argument(
+        "--diff-base",
+        help="Compare this scan with a previous JSON report. Use --format json to include the release comparison.",
+    )
+    scan_parser.add_argument(
         "--behavior",
         action="store_true",
         help="Include bounded MCP stdio discovery probes in the JSON evidence and gate.",
@@ -201,6 +204,7 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
     lint_parser = subparsers.add_parser("lint", help="Run rule-level lint evaluation")
     lint_parser.add_argument("plugin_dir", nargs="?", default=".")
     _add_common_policy_args(lint_parser)
+    lint_parser.add_argument("--diff-base", help=argparse.SUPPRESS)
     lint_parser.add_argument("--format", choices=("text", "json"), default="text")
     lint_parser.add_argument("--list-rules", action="store_true")
     lint_parser.add_argument("--explain")
