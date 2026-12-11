@@ -20,17 +20,18 @@ pub(super) fn backup(request: &Request) -> Result<Value, String> {
     }
     let scope = request.scope.as_ref().ok_or_else(invalid)?;
     let directory = absolute(request.backup_dir.as_deref().ok_or_else(invalid)?)?;
-    prepare_backup(scope, &directory, &request.skip)
+    prepare_backup(scope, &directory, &request.skip, false)
 }
 
 fn prepare_backup(
     scope: &HarnessScope,
     directory: &Path,
     skip: &[String],
+    record_recovery: bool,
 ) -> Result<Value, String> {
     let (files, _) = files_in_scope(scope)?;
     let names: Vec<String> = files.into_iter().map(|(name, _)| name).collect();
-    backup::copy_candidates(directory, &scope.harness, &names, skip)
+    backup::copy_candidates(directory, &scope.harness, &names, skip, record_recovery)
 }
 
 pub(super) fn summarize(request: &Request) -> Result<Value, String> {
@@ -68,7 +69,7 @@ pub(crate) fn remove_target(
             "backups": [],
         })
     };
-    let copies = match prepare_backup(scope, directory, skip) {
+    let copies = match prepare_backup(scope, directory, skip, true) {
         Ok(reply) if reply["outcome"] == "ok" => reply,
         Ok(reply) => {
             return skipped(
@@ -101,7 +102,7 @@ fn files_in_scope(scope: &HarnessScope) -> Result<(Candidates, Candidates), Stri
 mod tests {
     use std::fs;
 
-    use serde_json::json;
+    use serde_json::{json, Value};
 
     use super::super::tests::{claude_settings, run, GUARD_COMMAND, USER_COMMAND};
     use super::super::SCHEMA;
@@ -131,8 +132,23 @@ mod tests {
 
         let destination = temp.path().join("backups");
         let removed = remove_target(&scope, &destination, &[], || {
-            let copy = fs::read_dir(&destination).unwrap().next().unwrap().unwrap();
-            assert_eq!(fs::read_to_string(copy.path()).unwrap(), original);
+            let record = fs::read_dir(&destination)
+                .unwrap()
+                .map(|entry| entry.unwrap())
+                .find(|entry| {
+                    entry
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with(".recovery-")
+                })
+                .expect("backup mapping exists before uninstall");
+            let mapping: Value = serde_json::from_slice(&fs::read(record.path()).unwrap()).unwrap();
+            assert_eq!(mapping["harness"], "claude-code");
+            assert_eq!(mapping["original_path"], config.to_str().unwrap());
+            assert_eq!(
+                fs::read_to_string(mapping["backup_path"].as_str().unwrap()).unwrap(),
+                original
+            );
             json!({ "adapter_uninstall": "error", "adapter_error": "test failure" })
         });
         assert_eq!(removed["result"]["adapter_uninstall"], "error");

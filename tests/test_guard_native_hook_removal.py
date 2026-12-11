@@ -128,4 +128,10 @@ def test_packaged_native_removal_updates_the_store_and_preserves_the_backup(
     assert USER_COMMAND in config.read_text()
     backups = report["backups"]
     assert isinstance(backups, list) and len(backups) == 1
-    assert Path(str(backups[0]["backup_path"])).read_bytes() == original
+    copy = Path(str(backups[0]["backup_path"]))
+    assert copy.read_bytes() == original
+    records = list(copy.parent.glob(".recovery-*.json"))
+    assert len(records) == 1
+    mapping = json.loads(records[0].read_text())
+    assert mapping["original_path"] == str(config)
+    assert mapping["backup_path"] == str(copy)
