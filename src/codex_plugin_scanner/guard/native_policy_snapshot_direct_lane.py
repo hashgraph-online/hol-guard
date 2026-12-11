@@ -23,7 +23,7 @@ import json
 import os
 import threading
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 
 from .native_command_control_authority import AUTHORITY_FILE_NAME
@@ -39,7 +39,7 @@ from .native_policy_snapshot_direct_lane_owner import (
     stage_workspace_readiness,
     writer_alive,
 )
-from .native_policy_snapshot_direct_lane_windows import unlink_windows_ack, write_windows_ack
+from .native_policy_snapshot_direct_lane_windows import WindowsAckPublication, unlink_windows_ack
 
 DIRECT_LANE_ACK_DIRECTORY = "direct-lane"
 DIRECT_LANE_ACK_FILE_NAME = "ack.json"
@@ -285,6 +285,8 @@ class NativePolicySnapshotDirectLaneAck:
     _direct_lane_ack_target: tuple[int, str] | None = None
     # The ACK this publisher last wrote. Only that one is ever withdrawn.
     _direct_lane_written_target: tuple[int, str] | None = None
+    _windows_ack: WindowsAckPublication | None = None
+    _windows_ack_features: frozenset[str] = frozenset()
     # A shared lock held while this publisher keeps an ACK, so a new
     # publisher can tell a live peer's ACK from one a dead process left.
     _direct_lane_liveness_fd: int | None = None
@@ -349,6 +351,7 @@ class NativePolicySnapshotDirectLaneAck:
         *,
         evidence_drain: bool = False,
         readiness_lease: WorkspaceReadinessLease | None = None,
+        runtime_features: Collection[str] = (),
     ) -> bool:
         """Open the lane for the snapshot whose ACK was just committed."""
 
@@ -367,6 +370,8 @@ class NativePolicySnapshotDirectLaneAck:
                 return False
             self._direct_lane_ack_target = (generation, policy_digest)
             self._direct_lane_evidence_bound = evidence_drain
+            if os.name == "nt":
+                self._windows_ack_features = frozenset(runtime_features)
             self._write_direct_lane_ack_locked()
             if (
                 readiness_lease is not None
@@ -504,19 +509,21 @@ class NativePolicySnapshotDirectLaneAck:
         """
 
         owned = self._direct_lane_written_target
+        windows_ack = self._windows_ack
         self._direct_lane_written_target = None
+        self._windows_ack = None
         self._release_workspace_readiness_lease()
-        if owned is None:
+        if owned is None and windows_ack is None:
             self._release_direct_lane_liveness()
             return
         path = self._direct_lane_ack_path()
         try:
             if os.name == "nt":
-                if names_target(path, owned):
-                    unlink_windows_ack(self.guard_home, path)
+                if windows_ack is not None:
+                    windows_ack.withdraw(self.guard_home, path, owned)
                 return
             with ack_file_lock(path):
-                if names_target(path, owned):
+                if owned is not None and names_target(path, owned):
                     path.unlink()
         except FileNotFoundError:
             pass
@@ -580,21 +587,20 @@ class NativePolicySnapshotDirectLaneAck:
             return
         generation, policy_digest = target
         lease_expires_at_ms = _now_ms() + DIRECT_LANE_ACK_LEASE_MS
-        body = json.dumps(
-            {
-                "schema": DIRECT_LANE_ACK_SCHEMA,
-                "generation": generation,
-                "policy_digest": policy_digest,
-                "lease_expires_at_ms": lease_expires_at_ms,
-            },
-            separators=(",", ":"),
-        ).encode("ascii")
+        ack = {
+            "schema": DIRECT_LANE_ACK_SCHEMA,
+            "generation": generation,
+            "policy_digest": policy_digest,
+            "lease_expires_at_ms": lease_expires_at_ms,
+        }
         path = self._direct_lane_ack_path()
         try:
             if os.name == "nt":
                 if unless_superseded and not renewable(path, target):
                     return
-                write_windows_ack(self.guard_home, path, body)
+                if self._windows_ack is None:
+                    self._windows_ack = WindowsAckPublication()
+                self._windows_ack.write(self.guard_home, path, ack, runtime_features=self._windows_ack_features)
                 self._direct_lane_written_target = target
                 self._direct_lane_lease_expires_at_ms = lease_expires_at_ms
                 return
@@ -602,6 +608,7 @@ class NativePolicySnapshotDirectLaneAck:
             with ack_file_lock(path):
                 if unless_superseded and not renewable(path, target):
                     return
+                body = json.dumps(ack, separators=(",", ":")).encode("ascii")
                 temporary = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
                 descriptor = os.open(
                     temporary,

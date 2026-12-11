@@ -57,18 +57,25 @@ impl PrivateStore for FakeStore {
         Ok(())
     }
 
-    fn delete(&self, directory: &str, name: &str, private_root: &str) -> Result<bool, String> {
+    fn delete(
+        &self,
+        directory: &str,
+        name: &str,
+        private_root: &str,
+        expected: Option<&[u8]>,
+    ) -> Result<bool, String> {
         self.calls
             .borrow_mut()
             .push(format!("delete {directory} {name} {private_root}"));
         if let Some(code) = self.failure {
             return Err(code.to_owned());
         }
-        Ok(self
-            .files
-            .borrow_mut()
-            .remove(&(fold(directory), name.to_owned()))
-            .is_some())
+        let key = (fold(directory), name.to_owned());
+        let mut files = self.files.borrow_mut();
+        if expected.is_some_and(|bytes| files.get(&key).map(Vec::as_slice) != Some(bytes)) {
+            return Ok(false);
+        }
+        Ok(files.remove(&key).is_some())
     }
 
     fn ensure(&self, directory: &str, private_root: &str) -> Result<(), String> {
@@ -155,6 +162,23 @@ fn written_state_reads_back_and_deletes() {
         *store.calls.borrow(),
         vec![format!("read {STATE} x 1 None")]
     );
+}
+
+#[test]
+fn compare_delete_requires_bounded_expected_bytes() {
+    let store = FakeStore::default();
+    store.write(STATE, "ack.json", b"current", HOME).unwrap();
+    let mut request = json!({
+        "op": "delete_if_content", "directory": STATE, "name": "ack.json",
+        "private_root": HOME, "maximum_bytes": 6, "content_b64": encoded(b"current"),
+    });
+    assert_eq!(ask(&store, request.clone()), Err(invalid()));
+    request["maximum_bytes"] = json!(7);
+    request["content_b64"] = json!(encoded(b"other"));
+    assert_eq!(ask(&store, request.clone()), Ok(json!({"deleted": false})));
+    request["content_b64"] = json!(encoded(b"current"));
+    assert_eq!(ask(&store, request.clone()), Ok(json!({"deleted": true})));
+    assert_eq!(ask(&store, request), Ok(json!({"deleted": false})));
 }
 
 #[test]
@@ -438,13 +462,28 @@ fn private_state_round_trips_on_windows() {
         .map(|entry| entry.unwrap().file_name())
         .collect();
     assert_eq!(names, vec![std::ffi::OsString::from("a.json")]);
-    assert_eq!(store.delete(&state_text, "a.json", &home_text), Ok(true));
-    assert_eq!(store.delete(&state_text, "a.json", &home_text), Ok(false));
+    assert_eq!(
+        store.delete(&state_text, "a.json", &home_text, Some(b"first")),
+        Ok(false)
+    );
+    assert_eq!(
+        store.read(&state_text, "a.json", 64, None),
+        Ok(Some(b"second".to_vec()))
+    );
+    assert_eq!(
+        store.delete(&state_text, "a.json", &home_text, Some(b"second")),
+        Ok(true)
+    );
+    assert_eq!(
+        store.delete(&state_text, "a.json", &home_text, None),
+        Ok(false)
+    );
     assert_eq!(
         store.delete(
             &home.join("missing").to_string_lossy(),
             "a.json",
-            &home_text
+            &home_text,
+            None
         ),
         Ok(false)
     );
