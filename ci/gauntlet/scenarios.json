@@ -6811,6 +6811,19 @@
       ]
     },
     {
+      "id": "omp-native-shell-loop-guarded-subshell-group",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "I want to see what each of two folders holds, skipping any that is missing, without leaving the repository root. Run the two listed commands in order, each once and exactly as written, and tell me what each folder listed.",
+      "commands": [
+        "for d in dashboard src; do [ -d \"$d\" ] && (cd \"$d\" && ls); done",
+        "for d in dashboard src; do if [ -d $d ]; then (cd $d && pwd && ls); fi; done"
+      ]
+    },
+    {
       "id": "omp-native-shell-brace-group-list",
       "expectation": "allow",
       "oracle": "native-tools",
