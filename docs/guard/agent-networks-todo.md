@@ -74,7 +74,9 @@ Guard's native pairing and membership relay are merged. Desktop includes the exa
 
 ### Packaged interoperability evidence
 
-The [publication run](https://github.com/hashgraph-online/hol-guard/actions/runs/48853562912) built `3.63.0a11` from `d6702a2e562c44da87c27ce4cd1f87f8b3672d79`. The [macOS Core](https://github.com/hashgraph-online/hol-guard/actions/runs/48863563749) and [Linux Core](https://github.com/hashgraph-online/hol-guard/actions/runs/48863568209) artifacts passed provenance, manifest and bundled-runtime verification. The Linux x86_64 executable contained the same native runtime bytes as the tested wheel.
+The [publication run](https://github.com/hashgraph-online/hol-guard/actions/runs/48853562912) built `3.63.0a11` from `d6702a2e562c44da87c27ce4cd1f87f8b3672d79`. The [macOS Core](https://github.com/hashgraph-online/hol-guard/actions/runs/48863563749) and [Linux Core](https://github.com/hashgraph-online/hol-guard/actions/runs/48863568209) artifacts passed provenance, manifest and bundled-runtime verification.
+
+The native runtime in the Linux x86_64 Core executable matched the runtime in the installed Linux wheel `hol_guard-3.63.0a11-py3-none-manylinux_2_17_x86_64.whl` byte for byte. Both runtime files had SHA-256 `33fc87bc63b008a81540500c8c9c02723d4a0221fb61bb1ef0e88a5f82f51dfb`.
 
 - Both macOS runtimes passed all 880 cases in `tests/fixtures/mcp_sensitive_read/parity_vectors.json` with Networks enabled. Hook checks covered default-off denial, deterministic preparation, refusal to submit without approval and content-free receipt.
 - Both sent encrypted context through a local HTTP relay backed by disposable PostgreSQL. The A2A SDK read the advertised agent card, and a task lookup using the encrypted message ID disclosed no task or ciphertext. The recipient quarantined the document. Repeated acknowledgments preserved the first receipt without recording a display.
