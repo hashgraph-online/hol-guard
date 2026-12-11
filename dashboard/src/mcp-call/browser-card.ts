@@ -183,6 +183,17 @@ const ACT_AS_YOU = "Where you are signed in, it can do what you can, like buy, p
  * Unlike a tool read by its name, Guard knows what a profiled browser step
  * does, so the note says it plainly and is worded for the site it acts on.
  */
+/**
+ * An upload whose files look like keys or sign-in data. The card leads with that,
+ * because a sent key works for whoever receives it and cannot be called back.
+ */
+export function browserSecretUploadConsequence(site: string | null): McpConsequence {
+  return {
+    tone: "danger",
+    text: `Sends what looks like a key or sign-in file to ${site ?? "the page"}. Whoever receives it may be able to sign in as you, and it cannot be taken back once sent.`,
+  };
+}
+
 export function browserConsequence(
   verb: GuardBrowserVerbV1,
   site: string | null,
