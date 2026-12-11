@@ -68,9 +68,11 @@ pub(super) fn repository_hidden_listing_walk(
     if super::git_admin::administrative_overlap(&canonical) {
         return false;
     }
+    // Walked as if links were followed: any link below a hidden root refuses
+    // the proof, so `ls -lR` cannot print where a planted link points.
     if lists_hidden {
-        walk(canonical, &[], &[], false, false)
+        walk(canonical, &[], &[], false, true)
     } else {
-        walk_skipping_hidden(canonical, &[], &[], false, false)
+        walk_skipping_hidden(canonical, &[], &[], false, true)
     }
 }

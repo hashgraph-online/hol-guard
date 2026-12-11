@@ -3,8 +3,8 @@
 //! directory: `ls -R .github`, `tree .husky`, `find .next/static -type f`,
 //! and a directory-listing tool pointed at `.next`. A one-level listing of
 //! the same directory already proceeds; recursion prints more names and
-//! still no content. Agent state, the Git directory, a linked root and a
-//! credential-named descendant keep their review, and content searches do
+//! still no content. Agent state, the Git directory, a linked root, a link
+//! below the root and a credential-named descendant keep their review, and content searches do
 //! not take the route.
 use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, PathContext};
 use serde_json::{json, Value};
@@ -40,6 +40,9 @@ fn checkout() -> (PathBuf, PathBuf) {
     write(project.join(".turbo/cache/secrets.json"), "{}\n");
     write(home.join(".ssh/config"), "Host example\n");
     symlink(home.join(".ssh"), project.join(".vendor")).unwrap();
+    // A link planted below an otherwise ordinary hidden root.
+    write(project.join(".storybook/public/logo.svg"), "<svg/>\n");
+    symlink(home.join(".ssh"), project.join(".storybook/assets")).unwrap();
     let status = std::process::Command::new("git")
         .args(["init", "-q"])
         .current_dir(&project)
@@ -109,6 +112,8 @@ fn a_names_only_walk_of_a_repository_hidden_folder_proceeds() {
         "find .next/static -type f | wc -l",
         "find .next -name '*.js' | head -20",
         "ls -R .next/static && find .github -type f",
+        // The link-free part of a hidden root that holds a link elsewhere.
+        "ls -lR .storybook/public",
     ] {
         for (harness, action) in shell(&home, &project, command) {
             assert_eq!(action, "allow", "{harness}: {command}");
@@ -141,6 +146,9 @@ fn a_guarded_or_linked_hidden_root_keeps_its_review() {
         // A linked root resolves outside the checkout.
         "ls -R .vendor",
         "find .vendor/ -type f",
+        // A link below the root would print where it points.
+        "ls -lR .storybook",
+        "find .storybook",
         // A content search is not a names-only listing.
         "grep -r token .next",
     ] {
@@ -148,7 +156,7 @@ fn a_guarded_or_linked_hidden_root_keeps_its_review() {
             assert_ne!(action, "allow", "{harness}: {command}");
         }
     }
-    for directory in [".agents", ".git", ".turbo", ".vendor"] {
+    for directory in [".agents", ".git", ".turbo", ".vendor", ".storybook"] {
         assert_ne!(
             listing_tool(&home, &project, directory),
             "allow",
