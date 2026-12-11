@@ -27,6 +27,16 @@ fn old_and_malformed_readiness_replies_cannot_prime_the_probe() {
 }
 
 #[test]
+fn pending_overlay_cannot_prime_the_readiness_proof() {
+    let mut response = reply(1);
+    response["workspace_preparation"] =
+        json!({"acknowledged": true, "covered_by_ack": false, "overlay_pending": true});
+    assert!(proof_from_reply(&response).is_none());
+    response["workspace_preparation"]["overlay_pending"] = json!(false);
+    assert!(proof_from_reply(&response).is_some());
+}
+
+#[test]
 fn readiness_uses_an_exact_workspace_and_the_child_that_prepared_it() {
     let _registry = RESIDENT_REGISTRY_TEST_LOCK.lock().unwrap();
     let home = tempfile::tempdir().unwrap();

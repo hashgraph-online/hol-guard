@@ -145,27 +145,20 @@ def _wait_nudging_publisher(
             return
 
 
-def prepare_workspace_policy(
+def _wait_for_workspace_publication(
     worker: HookWorker,
-    workspace: Path | None = None,
+    workspace: Path | None,
     *,
-    deadline: float | None = None,
+    deadline: float | None,
     now: float,
-    for_readiness: bool = False,
-) -> dict[str, object] | None:
-    """Prepare an ACKed workspace policy before admitting a native hook.
-
-    Workspace overlays are published asynchronously, so the first hook
-    for a workspace must complete this same barrier used by normal hook
-    evaluation. The barrier is always capped at the native readiness
-    budget. Publishing workers fail closed when readiness is unavailable;
-    non-publishing workers may reuse a still-valid resident-accepted snapshot.
-    """
+) -> bool:
+    """Wait on the publisher's condition and report current ACK coverage."""
 
     from . import hook_worker as owner
 
     workspace_pending = getattr(worker.policy_snapshot_publisher, "workspace_policy_pending", None)
     admissible_without_overlay = getattr(worker.policy_snapshot_publisher, "workspace_admissible_without_overlay", None)
+    covered = False
     if worker._publish_native_policy:
         readiness_deadline = now + owner._NATIVE_POLICY_READY_TIMEOUT_SECONDS
         if deadline is not None:
@@ -197,8 +190,8 @@ def prepare_workspace_policy(
         # A file-less directory adds no overlay, so the current ACK already
         # carries its policy unless an unsettled ancestor overlay is about to
         # join it. Hooks right after `cd` into it need not wait for a publish.
-        covered = callable(admissible_without_overlay) and admissible_without_overlay(
-            workspace, deadline=readiness_deadline
+        covered = bool(
+            callable(admissible_without_overlay) and admissible_without_overlay(workspace, deadline=readiness_deadline)
         )
         # If neither the resident nor the bundled runtime can answer, retain
         # the bounded legacy compatibility posture for older installations.
@@ -238,9 +231,21 @@ def prepare_workspace_policy(
             # Failing fast: still ask for one more attempt, so the next hook
             # finds the resident back if it recovered in the meantime.
             _ = worker.policy_snapshot_publisher.nudge_retry()
-        if not covered and callable(workspace_pending) and workspace_pending(workspace):
-            # Never admit a new workspace on a snapshot without its overlay.
-            return None
+    return covered
+
+
+def _overlay_pending(worker: HookWorker, workspace: Path | None) -> bool:
+    if not worker._publish_native_policy:
+        return False
+    pending = getattr(worker.policy_snapshot_publisher, "workspace_policy_pending", None)
+    return bool(callable(pending) and pending(workspace))
+
+
+def _publication_binding(
+    worker: HookWorker, workspace: Path | None, *, for_readiness: bool
+) -> dict[str, object] | None:
+    from . import hook_worker as owner
+
     current_snapshot_binding = getattr(worker.policy_snapshot_publisher, "current_snapshot_binding", None)
     current_readiness_binding = (
         getattr(worker.policy_snapshot_publisher, "current_workspace_readiness_binding", None)
@@ -263,3 +268,44 @@ def prepare_workspace_policy(
     if worker._publish_native_policy:
         return None
     return owner.acked_snapshot_binding_for_store(worker.store)
+
+
+def prepare_workspace_policy(
+    worker: HookWorker,
+    workspace: Path | None = None,
+    *,
+    deadline: float | None = None,
+    now: float,
+    for_readiness: bool = False,
+) -> dict[str, object] | None:
+    """Prepare an ACKed workspace policy for direct Python callers."""
+
+    covered = _wait_for_workspace_publication(worker, workspace, deadline=deadline, now=now)
+    if not covered and _overlay_pending(worker, workspace):
+        return None
+    return _publication_binding(worker, workspace, for_readiness=for_readiness)
+
+
+def workspace_readiness_facts(
+    worker: HookWorker,
+    workspace: Path,
+    *,
+    deadline: float,
+    now: float,
+    include_proof: bool,
+) -> dict[str, object]:
+    """Return publisher observations for the native daemon's readiness decision."""
+
+    covered = _wait_for_workspace_publication(worker, workspace, deadline=deadline, now=now)
+    overlay_pending = _overlay_pending(worker, workspace)
+    binding = _publication_binding(worker, workspace, for_readiness=include_proof)
+    response: dict[str, object] = {
+        "workspace_preparation": {
+            "acknowledged": binding is not None,
+            "covered_by_ack": covered,
+            "overlay_pending": overlay_pending,
+        }
+    }
+    if include_proof and binding is not None and "direct_lane_proof" in binding:
+        response["direct_lane_proof"] = binding["direct_lane_proof"]
+    return response
