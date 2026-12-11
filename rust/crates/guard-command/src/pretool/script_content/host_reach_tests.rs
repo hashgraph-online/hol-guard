@@ -355,6 +355,17 @@ roots = {r"\\": "\\u005c"}
 for root in roots:
     print(getattr(os, "listdir")(root.replace(chr(92), "/")))
 "#,
+        // An escaped name or a computed lookup counts as well.
+        r#"import os
+roots = {r"\\": r"\u005c"}
+for root in roots:
+    print(getattr(os, "\x6cistdir")(root.replace(chr(92), "/")))
+"#,
+        r#"import os
+roots = {r"\\": r"\u005c"}
+for root in roots:
+    print(getattr(os, "list" + "dir")(root.replace(chr(92), "/")))
+"#,
         // Text that only looks like an escape sequence is no escape.
         r#"import os
 roots = {r"\\": "\\u005cx"}

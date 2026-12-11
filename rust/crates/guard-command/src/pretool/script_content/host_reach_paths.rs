@@ -176,11 +176,32 @@ pub(super) fn path_call_before(before: &str) -> bool {
         .is_some_and(|(receiver, name)| PATH_CALLS.contains(&name) && !string_receiver(receiver))
 }
 
+/// Names that look a function up at run time, so any path function could
+/// be reached through them.
+const DYNAMIC_LOOKUPS: &[&str] = &[
+    "getattr",
+    "__getattribute__",
+    "__dict__",
+    "vars",
+    "globals",
+    "locals",
+    "eval",
+    "exec",
+    "compile",
+    "__import__",
+    "importlib",
+    "operator",
+    "attrgetter",
+    "methodcaller",
+];
+
 /// Whether `code` names a function that reads or walks a path anywhere, as
-/// a call, an alias (`ls = os.listdir`) or a string (`getattr(os,
-/// "listdir")`). A method of a string literal, as `"".join`, is no such
-/// function. An escape-table key is let through only in a program that
-/// names none, since its keys could otherwise be given to one.
+/// a call, an alias (`ls = os.listdir`) or a string (`"listdir"`), or names
+/// a run-time lookup (`getattr`) that could reach one. A method of a string
+/// literal, as `"".join`, is no such function. An escape-table key is let
+/// through only in a program that names none, since its keys could
+/// otherwise be given to one. Callers also pass each decoded string value,
+/// so an escaped name such as `"\x6cistdir"` counts.
 pub(super) fn names_a_path_call(code: &str) -> bool {
     let word = |c: char| c.is_alphanumeric() || c == '_';
     let mut start = None;
@@ -189,8 +210,9 @@ pub(super) fn names_a_path_call(code: &str) -> bool {
             (true, None) => start = Some(index),
             (false, Some(begin)) => {
                 start = None;
-                if PATH_CALLS.contains(&&code[begin..index])
-                    && !string_receiver(code[..begin].trim_end())
+                let name = &code[begin..index];
+                if DYNAMIC_LOOKUPS.contains(&name)
+                    || (PATH_CALLS.contains(&name) && !string_receiver(code[..begin].trim_end()))
                 {
                     return true;
                 }

@@ -354,8 +354,13 @@ fn names_outside_path(code: &str, keep_docstrings: bool) -> bool {
             if value == "/" || !literal_reaches(value) {
                 return false;
             }
-            let partner =
-                entry_partner(code, &found, position).filter(|_| !names_a_path_call(code));
+            let partner = entry_partner(code, &found, position).filter(|_| {
+                !names_a_path_call(code)
+                    && !found
+                        .iter()
+                        .filter_map(|literal| literal.value.as_deref())
+                        .any(names_a_path_call)
+            });
             !backslashes(value) || !text_use(before, partner)
         };
         if (index..=last)
