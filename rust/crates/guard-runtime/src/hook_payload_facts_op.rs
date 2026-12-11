@@ -9,6 +9,7 @@ use crate::resident_protocol::encode_response;
 
 pub(crate) const HOOK_PAYLOAD_FACTS_FEATURE: &str = "hook-payload-facts-v1";
 pub(crate) const CLI_ADMISSION_FEATURE: &str = "native-hook-cli-admission-v1";
+pub(crate) const CLI_ENVIRONMENT_FEATURE: &str = "native-hook-cli-environment-v1";
 pub(crate) const CLI_ADMISSION_COMMAND: &str = "hook-cli-admission";
 pub(crate) const CLI_AVAILABILITY_FEATURE: &str = "native-hook-availability-v1";
 pub(crate) const CLI_AVAILABILITY_COMMAND: &str = "hook-availability";
@@ -70,15 +71,50 @@ pub(crate) fn hook_budget_seconds(value: f64, maximum: f64) -> f64 {
 }
 
 pub(crate) fn cli_admission(input: &[u8]) -> Result<Value, String> {
-    const MAX_INPUT_BYTES: usize = 64 * 1024;
+    const MAX_INPUT_BYTES: usize = 512 * 1024;
     if input.len() > MAX_INPUT_BYTES {
         return Err("hook_cli_admission_request_too_large".to_owned());
     }
-    let payload: Map<String, Value> = serde_json::from_slice(input)
+    let mut payload: Map<String, Value> = serde_json::from_slice(input)
         .map_err(|_| "hook_cli_admission_request_invalid".to_owned())?;
+    let environment = payload
+        .remove("execution_environment_inputs")
+        .and_then(cli_environment_projection);
+    if environment.is_none() && input.len() > 64 * 1024 {
+        return Err("hook_cli_admission_request_too_large".to_owned());
+    }
     let maximum = MAX_CLI_HOOK_BUDGET_SECONDS;
     let budget = hook_budget_seconds(remaining_hint(&payload, false).unwrap_or(maximum), maximum);
-    Ok(json!({"event_name": runtime_event(&payload), "budget_seconds": budget}))
+    let mut result = json!({"event_name": runtime_event(&payload), "budget_seconds": budget});
+    if let Some(environment) = environment {
+        result["execution_environment"] = environment;
+    }
+    Ok(result)
+}
+
+/// Project the lookup fields supplied by the isolated CLI subprocess. The
+/// outer caller owns its full environment commitment.
+fn cli_environment_projection(input: Value) -> Option<Value> {
+    use crate::hook_env_stamp::{collect_hook_execution_environment, dumps, environment_from};
+    use std::ffi::OsString;
+
+    let values: std::collections::BTreeMap<String, String> = serde_json::from_value(input).ok()?;
+    let environment = environment_from(
+        values
+            .into_iter()
+            .map(|(name, value)| (OsString::from(name), OsString::from(value))),
+    );
+    let mut text = String::new();
+    dumps(
+        &collect_hook_execution_environment(&environment),
+        true,
+        environment.mapped,
+        &mut text,
+    );
+    let mut projection: Map<String, Value> = serde_json::from_str(&text).ok()?;
+    projection.remove("environment_digest");
+    projection.remove("environment_names");
+    Some(Value::Object(projection))
 }
 
 pub(crate) fn cli_availability(input: &[u8]) -> Result<Value, String> {
