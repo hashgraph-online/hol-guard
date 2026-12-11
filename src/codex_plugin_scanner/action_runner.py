@@ -359,10 +359,8 @@ def _build_step_summary_lines(
     lines.append(f"- Submission eligible: {'yes' if submission_eligible else 'no'}")
     if quality_signals is not None:
         lines.append(f"- Score delta: {quality_signals.score_delta:+d} points")
-        lines.append(
-            f"- Coverage: {quality_signals.coverage_percent}% "
-            f"({quality_signals.points_covered}/{quality_signals.points_available} points)"
-        )
+        lines.append(f"- Check coverage: {quality_signals.check_coverage_percent}%")
+        lines.append(f"- Points earned: {quality_signals.points_covered}/{quality_signals.points_available}")
         lines.append(f"- Confidence: {quality_signals.confidence}")
         lines.append(f"- Evidence freshness: {quality_signals.freshness}")
         lines.append(f"- Evidence age: {quality_signals.evidence_age}")

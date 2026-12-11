@@ -7,25 +7,23 @@
 use super::super::super::{directory_targets, PathContext};
 use super::as_absolute_cd;
 use crate::CommandModelRequestV1;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
+use std::path::PathBuf;
+use tempfile::TempDir;
 
 /// A home with a checkout and a sibling worktree below it, spelled the way
 /// the host reports them.
-fn fixture() -> (PathBuf, PathBuf, PathBuf) {
-    let root = Path::new("/tmp").join(format!(
-        "guard-home-cd-{}-{}",
-        std::process::id(),
-        NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed)
-    ));
-    let _ = std::fs::remove_dir_all(&root);
-    let projects = root.join("home/projects");
+fn fixture() -> (TempDir, PathBuf, PathBuf, PathBuf) {
+    // The projection accepts plain shell words. TMPDIR may contain spaces.
+    let root = tempfile::Builder::new()
+        .prefix("guard-home-cd-")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let projects = root.path().join("home/projects");
     std::fs::create_dir_all(projects.join("app")).unwrap();
     std::fs::create_dir_all(projects.join("app-report/tools")).unwrap();
-    let home = root.join("home").canonicalize().unwrap();
+    let home = root.path().join("home").canonicalize().unwrap();
     (
+        root,
         home.clone(),
         home.join("projects/app").canonicalize().unwrap(),
         home.join("projects/app-report").canonicalize().unwrap(),
@@ -45,7 +43,7 @@ fn parse(command: &str) -> crate::CanonicalCommandV1 {
 #[cfg(unix)]
 #[test]
 fn every_guard_the_home_projection_applies_admits_a_plain_cd() {
-    let (home, main, _tree) = fixture();
+    let (_root, home, main, _tree) = fixture();
     let command = "cd ~/projects/app-report && ./tools/report 2>&1 | tail -15";
     let context = PathContext {
         literal_words: &[],
@@ -107,5 +105,41 @@ fn every_guard_the_home_projection_applies_admits_a_plain_cd() {
         ),
         "projected text"
     );
-    let _ = std::fs::remove_dir_all(home.parent().unwrap());
+}
+
+#[test]
+fn whole_workspace_runs_plan_the_projected_home_directory() {
+    let (_root, home, _, tree) = fixture();
+    std::fs::create_dir_all(tree.join(".git")).unwrap();
+    std::fs::write(
+        tree.join("Cargo.toml"),
+        "[package]\nname = \"example-report\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    let context = PathContext {
+        home_dir: home.to_str(),
+        cwd: tree.to_str(),
+        ..PathContext::default()
+    };
+    for tail in ["cargo test --offline", "cargo test --offline && echo done"] {
+        let issued = format!("cd ~/projects/app-report/tools && {tail}");
+        assert!(crate::pretool::workspace_exact_shape(&issued, &tree).is_none());
+        let projected = crate::pretool::generic::contained_target(&issued, context)
+            .expect("the sink must receive the same spelling as admission");
+        assert_eq!(
+            projected,
+            format!("cd {} && {tail}", tree.join("tools").display())
+        );
+        let shape = crate::pretool::workspace_exact_shape(&projected, &tree)
+            .expect("the projected text must plan from the repository root");
+        assert!(crate::pretool::workspace_runs_whole(&shape));
+    }
+    for target in [
+        "'~/projects/app-report/tools'",
+        "~/projects/missing",
+        "~other/tools",
+    ] {
+        let command = format!("cd {target} && cargo test --offline");
+        assert!(crate::pretool::generic::contained_target(&command, context).is_none());
+    }
 }

@@ -67,20 +67,36 @@ pub(super) fn converge(
 pub(super) fn prepare_hook(
     deadline: Instant,
     mut call: impl FnMut(Value, Duration) -> Option<Map<String, Value>>,
-) -> Option<Map<String, Value>> {
+) -> Option<HookPreparation> {
     let remaining = deadline.saturating_duration_since(Instant::now());
     let reply = call(json!({"action": "begin"}), remaining)?;
     match drive(deadline, reply, true, &mut call) {
-        Outcome::Ready => Some(Map::new()),
-        Outcome::Legacy(reply) => Some(reply),
+        Outcome::Ready => Some(HookPreparation {
+            reply: Map::new(),
+            observed_workspace_policy: true,
+        }),
+        Outcome::Legacy(reply) => Some(HookPreparation {
+            reply,
+            observed_workspace_policy: false,
+        }),
         Outcome::Refused => {
             let refused = call(json!({"action": "refuse"}), Duration::ZERO)?;
             // A worker replaced mid-wait may read the step as a legacy call.
             // Its empty success cannot undo a terminal refusal.
-            refused.contains_key("fail_safe").then_some(refused)
+            refused
+                .contains_key("fail_safe")
+                .then_some(HookPreparation {
+                    reply: refused,
+                    observed_workspace_policy: false,
+                })
         }
         Outcome::Unanswered => None,
     }
+}
+
+pub(super) struct HookPreparation {
+    pub(super) reply: Map<String, Value>,
+    pub(super) observed_workspace_policy: bool,
 }
 
 enum Outcome {
@@ -265,7 +281,9 @@ mod tests {
                 assert_eq!(action, json!({"action":"begin"}));
                 Some(reply.clone())
             });
-            assert_eq!(result, Some(reply));
+            let result = result.unwrap();
+            assert_eq!(result.reply, reply);
+            assert!(!result.observed_workspace_policy);
             assert_eq!(calls, 1);
         }
     }
@@ -298,7 +316,9 @@ mod tests {
                 }
                 replies.next()
             });
-            assert_eq!(result, Some(expected));
+            let result = result.unwrap();
+            assert_eq!(result.reply, expected);
+            assert_eq!(result.observed_workspace_policy, !refused);
             assert_eq!(steps[0], json!({"action":"begin"}));
             assert_eq!(steps[1], json!({"action":"wait","wait_ms":500}));
             if refused {
@@ -334,7 +354,9 @@ mod tests {
             assert_eq!(action, json!({"action":"begin"}));
             Some(observation(true, false, None, 0))
         });
-        assert_eq!(result, Some(Map::new()));
+        let result = result.unwrap();
+        assert!(result.reply.is_empty());
+        assert!(result.observed_workspace_policy);
         assert_eq!(calls, 1);
     }
 

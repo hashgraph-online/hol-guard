@@ -176,12 +176,14 @@ def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
             )
 
     issues: list[tuple[str, str]] = []
+    completed = True
     for sf in skill_files:
         relative = str(sf.relative_to(plugin_dir))
         try:
             fields = read_skill_metadata(plugin_dir, sf)
         except (OSError, UnicodeError, RuntimeError):
             issues.append((relative, "file could not be read"))
+            completed = False
             continue
         if fields is None:
             issues.append((relative, "frontmatter is missing or invalid"))
@@ -212,6 +214,7 @@ def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
         points=0,
         max_points=3,
         message=f"SKILL.md missing valid frontmatter in: {', '.join(f'{path} ({reason})' for path, reason in issues)}",
+        completed=completed,
         findings=tuple(
             Finding(
                 rule_id="SKILL_FRONTMATTER_INVALID",

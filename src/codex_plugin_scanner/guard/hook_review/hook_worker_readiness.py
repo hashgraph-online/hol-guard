@@ -372,6 +372,18 @@ def workspace_readiness_step(
     return response
 
 
+def observed_workspace_policy_binding(publisher: object, workspace: Path | None) -> dict[str, object] | None:
+    """Re-read current ACK coverage without registering or waiting."""
+
+    if workspace is None:
+        current_binding = getattr(publisher, "current_snapshot_binding", None)
+        binding = current_binding() if callable(current_binding) else None
+    else:
+        current_binding = getattr(publisher, "current_covered_workspace_binding", None)
+        binding = current_binding(workspace) if callable(current_binding) else None
+    return binding if isinstance(binding, dict) else None
+
+
 def _readiness_observation(
     worker: HookWorker,
     workspace: Path | None,
@@ -383,9 +395,7 @@ def _readiness_observation(
     if observed_only and workspace is not None and worker._publish_native_policy:
         # During reply grace, a named workspace needs an ACK from the current
         # publisher. An unknown or unsettled workspace cannot start more work.
-        current_binding = getattr(worker.policy_snapshot_publisher, "current_covered_workspace_binding", None)
-        observed = current_binding(workspace) if callable(current_binding) else None
-        binding = observed if isinstance(observed, dict) else None
+        binding = observed_workspace_policy_binding(worker.policy_snapshot_publisher, workspace)
         overlay_pending = binding is None
         covered = binding is not None
     else:

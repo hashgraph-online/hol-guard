@@ -16,6 +16,7 @@ from pathlib import Path
 from .branch_return_fixtures import branch_return_checks
 from .business_policy import BUSINESS_CLI_CASES, BUSINESS_CLI_EXECUTABLES
 from .cargo_package_fixtures import (
+    CARGO_HOME_CD_CASE,
     add_cargo_package,
     add_home_cargo_config,
     add_registry_crate,
@@ -518,7 +519,8 @@ def create_fixture(
     add_home_bun_runtime(home, scenario_id)
     add_design_token_documents(workspace, scenario_id)
     add_plan_document(workspace, scenario_id)
-    add_cargo_package(workspace, scenario_id)
+    cargo_workspace = home / SIBLING_WORKTREE if scenario_id == CARGO_HOME_CD_CASE else workspace
+    add_cargo_package(cargo_workspace, scenario_id)
     add_go_module(workspace, scenario_id)
     add_rustup_home(home, scenario_id)
     add_home_cargo_config(home, scenario_id)
