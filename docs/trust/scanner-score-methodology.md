@@ -6,6 +6,8 @@ Run `plugin-scanner scan . --format json` and find `universal.decision` in the r
 
 The scanner multiplies each dimension's score by its weight and rounds the total. `scoreDimensions` includes the inputs and their evidence labels.
 
+Use `coverage.checkCoveragePercent` for the share of applicable checks with a recorded result and `coverage.analyzerGapCount` for missing analyzer evidence. `coverage.coveragePercent` is the share of available points earned. Compare reports with the same `coverage.coverageFingerprint` to match the scan profile, applicable checks and analyzer coverage.
+
 | Input | Weight | What the scanner measures |
 | --- | --- | --- |
 | Security behavior | 30% | The effective scanner score from its checks and policy. |

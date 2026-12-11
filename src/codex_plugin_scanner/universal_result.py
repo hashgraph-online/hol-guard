@@ -102,12 +102,28 @@ def _analyzer_gaps(result: ScanResult) -> list[dict[str, object]]:
     return gaps
 
 
-def _coverage(result: ScanResult, incomplete_integrations: list[str]) -> dict[str, Any]:
+def _coverage(result: ScanResult, incomplete_integrations: list[str], profile: str) -> dict[str, Any]:
     checks = [check for category in result.categories for check in category.checks if check.applicable]
     completed_checks = [check for check in checks if check.max_points > 0]
     total_points = sum(check.max_points for check in checks)
     covered_points = sum(min(check.max_points, max(0, check.points)) for check in checks)
     analyzer_gaps = _analyzer_gaps(result)
+    comparison_basis = {
+        "version": "coverage-basis.v1",
+        "profile": profile,
+        "checks": sorted(
+            (category.name, check.name, check.max_points)
+            for category in result.categories
+            for check in category.checks
+            if check.applicable
+        ),
+        "integrations": sorted(
+            integration.name
+            for integration in result.integrations
+            if integration.metadata.get("applicability") != "not_applicable"
+        ),
+        "analyzerGaps": sorted(str(gap["id"]) for gap in analyzer_gaps),
+    }
     return {
         "applicableCheckCount": len(checks),
         "completedCheckCount": len(completed_checks),
@@ -116,6 +132,8 @@ def _coverage(result: ScanResult, incomplete_integrations: list[str]) -> dict[st
         "pointsCovered": covered_points,
         "pointsAvailable": total_points,
         "coveragePercent": round(100 * covered_points / total_points) if total_points else 0,
+        "checkCoveragePercent": round(100 * len(completed_checks) / len(checks)) if checks else 0,
+        "coverageFingerprint": _json_hash(comparison_basis),
         "analyzerGapCount": len(analyzer_gaps),
         "analyzerGaps": analyzer_gaps,
     }
@@ -242,7 +260,7 @@ def build_universal_result(
     incomplete_integrations = _incomplete_integrations(decision_result)
     critical_findings = sum(1 for finding in decision_result.findings if finding.severity is Severity.CRITICAL)
     high_findings = sum(1 for finding in decision_result.findings if finding.severity is Severity.HIGH)
-    coverage = _coverage(decision_result, incomplete_integrations)
+    coverage = _coverage(decision_result, incomplete_integrations, profile)
     has_identity = bool(source_revision or package_digest)
     trace_entries = verification.get("traces") if isinstance(verification, Mapping) else None
     capability_snapshot = _capability_snapshot(trace_entries, result.declared_capabilities)
