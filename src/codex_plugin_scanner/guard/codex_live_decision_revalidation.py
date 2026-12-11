@@ -115,6 +115,7 @@ def revalidate_codex_live_allow(
     hook_payload = _hook_payload(payload)
     if hook_payload is None:
         return False
+    facts: dict[str, object] | None
     if prepared is not None and "precheck" in prepared:
         projection = _mapping(prepared["precheck"])
         if projection is None:
