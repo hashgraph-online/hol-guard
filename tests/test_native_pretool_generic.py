@@ -272,22 +272,28 @@ def test_cli_hook_authority_uses_a_settled_native_direct_answer_without_worker(
     assert response["guard_transition_observation"] == {"kind": "fixture"}
 
 
+@pytest.mark.parametrize("worker_route", [None, "review"])
 def test_cli_hook_authority_keeps_deferred_reviews_on_the_worker_path(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    worker_route: str | None,
 ) -> None:
     class Worker:
         def __init__(self, **_kwargs: object) -> None:
             pass
 
-        def review_http_payload(self, **_kwargs: object) -> dict[str, object]:
+        def review_http_payload(self, **kwargs: object) -> dict[str, object]:
+            assert kwargs["worker_route"] == worker_route
             return {"policy_action": "review", "approval_queued": True}
 
         def close(self) -> None:
             pass
 
     monkeypatch.setattr(commands_hook_native_authority, "HookWorker", Worker)
-    monkeypatch.setattr(commands_hook_native_authority, "native_hook_direct", lambda **_kwargs: {"outcome": "defer"})
+    deferred = {"outcome": "defer"}
+    if worker_route is not None:
+        deferred["worker_route"] = worker_route
+    monkeypatch.setattr(commands_hook_native_authority, "native_hook_direct", lambda **_kwargs: deferred)
 
     response = commands_hook_native_authority.try_native_hook_authority(
         payload={"hook_event_name": "PreToolUse", "tool_input": {"command": "printf fixture"}},

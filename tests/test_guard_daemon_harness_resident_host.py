@@ -28,14 +28,14 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests.test_guard_observe_mode_liveness import _review_request
 
 
-@pytest.mark.parametrize("event", [None, "copilotPermissionRequest"])
-def test_hook_review_passes_the_daemons_projected_event_to_the_worker(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str | None
+@pytest.mark.parametrize(("event", "route"), [(None, None), ("copilotPermissionRequest", "permission_passthrough")])
+def test_hook_review_passes_the_daemons_projected_event_and_route_to_the_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str | None, route: str | None
 ) -> None:
     store = GuardStore(tmp_path / "guard-home")
 
     def review(**kwargs: object) -> dict[str, object]:
-        return {"event": kwargs["event_name"]}
+        return {"event": kwargs["event_name"], "route": kwargs["worker_route"]}
 
     worker = SimpleNamespace(review_http_payload=review)
     server = SimpleNamespace(hook_worker=worker, home_dir=tmp_path)
@@ -43,8 +43,9 @@ def test_hook_review_passes_the_daemons_projected_event_to_the_worker(
     args: dict[str, object] = {"harness": "copilot", "payload": {"event": "PreToolUse"}}
     if event is not None:
         args["event_name"] = event
+        args["worker_route"] = route
 
-    assert hook_calls.hook_review(store, args) == {"answer": {"event": event}}
+    assert hook_calls.hook_review(store, args) == {"answer": {"event": event, "route": route}}
 
 
 @pytest.mark.usefixtures("native_hook_force")

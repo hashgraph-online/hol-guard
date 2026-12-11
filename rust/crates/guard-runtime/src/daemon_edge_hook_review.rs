@@ -516,6 +516,7 @@ impl Hook<'_> {
             json!({
                 "payload": payload,
                 "event_name": event,
+                "worker_route": crate::hook_worker_route::select(&reply_harness, &event, &payload),
                 "runtime_harness": runtime_harness,
                 "workspace": workspace,
                 "home_dir_effective": home_dir,
