@@ -1,4 +1,4 @@
-import { cookieFacts, NO_COOKIE_SITE, UNUSUAL_COOKIE_NAME } from "./browser-cookie-scope";
+import { cookieFacts, NO_COOKIE_SITE, UNREAD_COOKIE_SITE, UNUSUAL_COOKIE_NAME } from "./browser-cookie-scope";
 
 function assert(condition: boolean, message: string): void {
   if (!condition) {
@@ -25,7 +25,16 @@ assert(value(clear, "browser_cookie_sites") === NO_COOKIE_SITE, "T-BCK-4: a call
 assert(value(clear, "browser_cookie_names") === undefined, "T-BCK-5: no name, no cookie row");
 
 const list = cookieFacts("cookie_read", null, null);
-assert(value(list, "browser_cookie_sites") === NO_COOKIE_SITE, "T-BCK-6: a cookie list naming no site may read every site");
+assert(
+  value(list, "browser_cookie_sites") === UNREAD_COOKIE_SITE,
+  "T-BCK-6: a cookie call whose input Guard never saw reads as an unknown scope",
+);
+const empty = cookieFacts("cookie_read", {}, null);
+assert(value(empty, "browser_cookie_sites") === NO_COOKIE_SITE, "T-BCK-6b: a real empty input names no site");
+const mixed = cookieFacts("cookie_read", { cookies: [..."abc", "dd".repeat(40), "ee".repeat(40)].map((name) => ({ name })) }, null);
+assert(value(mixed, "browser_cookie_names") === "a, b, c and 2 cookies with unusual names", "T-BCK-21: unusual names keep their count beside plain ones");
+const crowd = cookieFacts("cookie_read", { cookies: [..."abcd", "dd".repeat(40), "ee".repeat(40), "ff".repeat(40), "gg".repeat(40)].map((name) => ({ name })) }, null);
+assert(value(crowd, "browser_cookie_names") === "a, b, c and 5 more", "T-BCK-22: and N more counts every cookie left out");
 
 const many = cookieFacts(
   "cookie_write",

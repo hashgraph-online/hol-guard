@@ -38,12 +38,19 @@ function cookieName(value: unknown): string | null {
 }
 
 /** Names to show: plain names as they are, and unusual ones only as a count, never as text. */
-function nameItems(names: string[]): string[] {
+function nameText(names: string[]): { text: string; count: number } | null {
   const unique = [...new Set(names)];
+  if (unique.length === 0) return null;
   const plain = unique.filter((name) => COOKIE_NAME.test(name));
   const unusual = unique.length - plain.length;
-  if (unusual === 0) return plain;
-  return [...plain, unusual === 1 ? UNUSUAL_COOKIE_NAME : `${unusual} cookies with unusual names`];
+  const odd = unusual === 1 ? UNUSUAL_COOKIE_NAME : `${unusual} cookies with unusual names`;
+  if (plain.length === 0) return { text: odd, count: unique.length };
+  // Every cookie left out counts in "and N more", unusual ones included.
+  if (plain.length > SHOWN) {
+    return { text: `${plain.slice(0, SHOWN).join(", ")} and ${unique.length - SHOWN} more`, count: unique.length };
+  }
+  const shown = plain.join(", ");
+  return { text: unusual > 0 ? `${shown} and ${odd}` : shown, count: unique.length };
 }
 
 /** A cookie domain as a host. A leading dot also covers the subdomains. */
@@ -66,7 +73,8 @@ function urlSite(value: unknown): string | null {
   }
 }
 
-function joined(values: string[], unique = [...new Set(values)]): string {
+function joined(values: string[]): string {
+  const unique = [...new Set(values)];
   const more = unique.length - SHOWN;
   const shown = unique.slice(0, SHOWN).join(", ");
   return more > 0 ? `${shown} and ${more} more` : shown;
@@ -85,7 +93,8 @@ function cookieInput(input: Record<string, unknown>): Record<string, unknown> {
 
 /**
  * The cookies and sites a cookie step names, as facts for the card.
- * `unread` is true when the call has input the dashboard does not decode, such as JSON text:
+ * `unread` is true when the call has input the dashboard does not decode, such as JSON text, and a
+ * null record means Guard saw no input:
  * the scope is then unknown, not empty.
  */
 export function cookieFacts(
@@ -95,8 +104,9 @@ export function cookieFacts(
   unread = false,
 ): McpFact[] {
   if (!COOKIE_VERBS.has(verb)) return [];
-  if (unread) return [{ label: "Cookie site", value: UNREAD_COOKIE_SITE, key: "browser_cookie_sites" }];
-  const input = cookieInput(record ?? {});
+  // No record at all is an unknown scope too; only a real, empty record names no site.
+  if (unread || record === null) return [{ label: "Cookie site", value: UNREAD_COOKIE_SITE, key: "browser_cookie_sites" }];
+  const input = cookieInput(record);
   const entries = [input, ...list(input.cookies).filter(isRecord)];
   const names: string[] = [];
   const sites: string[] = [];
@@ -115,10 +125,9 @@ export function cookieFacts(
     }
   }
   const facts: McpFact[] = [];
-  const items = nameItems(names);
-  if (items.length > 0) {
-    const many = items.length > 1 || /^\d+ cookies/.test(items[0]);
-    facts.push({ label: many ? "Cookies" : "Cookie", value: joined(items, items), key: "browser_cookie_names" });
+  const named = nameText(names);
+  if (named !== null) {
+    facts.push({ label: named.count > 1 ? "Cookies" : "Cookie", value: named.text, key: "browser_cookie_names" });
   }
   facts.push({ label: "Cookie site", value: siteText(sites, pageHost(origin)), key: "browser_cookie_sites" });
   return facts;
