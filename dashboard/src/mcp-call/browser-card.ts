@@ -181,7 +181,7 @@ const ACT_AS_YOU = "Where you are signed in, it can do what you can, like buy, p
  * Unlike a tool read by its name, Guard knows what a profiled browser step
  * does, so the note says it plainly and is worded for the site it acts on.
  */
-export function browserConsequence(verb: GuardBrowserVerbV1, site: string | null, hasCode = true): McpConsequence {
+export function browserConsequence(verb: GuardBrowserVerbV1, site: string | null, hasCode = true, inputShown = true): McpConsequence {
   const on = site ?? "the page";
   switch (verb) {
     case "read":
@@ -205,7 +205,9 @@ export function browserConsequence(verb: GuardBrowserVerbV1, site: string | null
         tone: "danger",
         text: hasCode
           ? `Runs code on ${on}. Page code can read what you see there and act as you, so check the code below.`
-          : `Runs code on ${on}. Page code can read what you see there and act as you. Guard could not show this code, so check the exact input before you allow it.`,
+          : inputShown
+            ? `Runs code on ${on}. Page code can read what you see there and act as you. Guard could not show this code, so check the exact input before you allow it.`
+            : `Runs code on ${on}. Page code can read what you see there and act as you. Guard could not show this code, so allow it only if you know what the agent is running.`,
       };
     case "upload":
       return { tone: "danger", text: `Sends a file from this computer to ${on}. Once sent, it may not be possible to take back.` };
@@ -259,7 +261,7 @@ export function explainBrowserCard(
     aside: null,
     effect,
     effectBasis: BASIS,
-    consequence: browserConsequence(card.verb, site, code !== null),
+    consequence: browserConsequence(card.verb, site, code !== null, !card.detail.input_masked),
     facts,
     steps: [],
     quotes: thought !== null ? { caption: THOUGHT_CAPTION, items: [thought] } : null,

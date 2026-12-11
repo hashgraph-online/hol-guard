@@ -27,3 +27,5 @@ assert(browserConsequence("click", "shop.example").text.includes("shop.example")
 assert(/check the code below/.test(browserConsequence("evaluate", "shop.example").text), "T-BCQ-8: page code with a code panel points to it");
 const hidden = browserConsequence("evaluate", "shop.example", false).text;
 assert(!/below/.test(hidden) && /exact input/.test(hidden), "T-BCQ-9: page code with no code panel points to the exact input instead");
+const withheld = browserConsequence("evaluate", "shop.example", false, false).text;
+assert(!/below|exact input/.test(withheld) && /could not show this code/.test(withheld), "T-BCQ-10: page code with its input withheld says the code is unavailable");
