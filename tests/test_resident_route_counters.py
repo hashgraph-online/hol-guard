@@ -79,14 +79,16 @@ def test_a_native_projection_does_not_run_the_legacy_decoder(tmp_path: Path, mon
     host = _Host(tmp_path)
     monkeypatch.setattr(resident_route_counters, "decode_route_counters", lambda _: pytest.fail("decoded twice"))
     native = {"schema": "guard-hook-direct-route-counters.v1", **RESIDENT}
-    malformed = [[], {"codex": 1}, {"codex": {"answer": True}}, {"codex": {"answer": -1}}]
-    replies = iter([_page(counters=native), *(_page(counters={**native, "by_harness": value}) for value in malformed)])
+    malformed_counts = [[], {"codex": 1}, {"codex": {"answer": True}}, {"codex": {"answer": -1}}]
+    rejected = [{**native, "by_harness": value} for value in malformed_counts]
+    rejected.append({"schema": "guard-hook-direct-route-counters.v2", "by_harness": {"codex": {"answer": 12}}})
+    replies = iter([_page(counters=native), *(_page(counters=value) for value in rejected)])
     drain = ResidentEvidenceDrain(host, transport=lambda: (tmp_path, lambda **_: next(replies)))
     expected = {"epoch": EPOCH, "resident": RESIDENT["by_harness"]}
 
     assert drain.drain_once() is False
     assert host.hook_counters.snapshot() == expected
-    for _ in malformed:
+    for _ in rejected:
         assert drain.drain_once() is False
         assert host.hook_counters.snapshot() == expected
     assert drain.failures == 0

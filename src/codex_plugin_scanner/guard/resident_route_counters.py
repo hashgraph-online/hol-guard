@@ -79,7 +79,9 @@ class ResidentRouteCounterSnapshot:
     def observe_page(self, epoch: object, counters: object) -> None:
         if not isinstance(epoch, str) or not epoch:
             return
-        if isinstance(counters, Mapping) and counters.get("schema") == _NATIVE_COUNTER_SCHEMA:
+        if isinstance(counters, Mapping) and "schema" in counters:
+            if counters["schema"] != _NATIVE_COUNTER_SCHEMA:
+                return
             # Rust owns the harness and outcome vocabulary. Check the transport
             # shape before retaining the map for diagnostic readers.
             by_harness = counters.get("by_harness")
