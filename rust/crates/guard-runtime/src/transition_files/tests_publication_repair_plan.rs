@@ -2,11 +2,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
+use guard_policy_snapshot::local_authority_integrity::sign_local_authority_payload;
 use serde_json::{json, Value};
 
 use super::dispatch;
 use super::inspect::sha256_hex;
 use super::publication::Call;
+use super::publication_io::write_private;
+use crate::codex_hook_key;
 
 pub(super) struct Home(pub(super) PathBuf);
 
@@ -70,6 +73,77 @@ impl Home {
             None => Ok(answer["value"].clone()),
         })
     }
+
+    fn verify(&self, files: Vec<Value>) -> Value {
+        dispatch(&json!({
+            "op": "publication_repair_plan",
+            "home": self.guard(),
+            "config": self.config(),
+            "operation_id": OPERATION,
+            "change": files[0],
+            "files": files,
+            "verify_before": true,
+        }))
+        .unwrap()
+    }
+
+    fn live_files(&self) -> Vec<Value> {
+        let home = self.guard();
+        let config = self.config();
+        let config_bytes = b"fixture config";
+        write_private(&config, config_bytes, &mut Vec::new()).unwrap();
+        let home_text = home.to_str().unwrap();
+        codex_hook_key::answer("key_ensure", home_text).unwrap();
+        let key = codex_hook_key::read_matching(home_text, None, None).unwrap();
+        let generated_at = "2026-07-17T12:00:00+00:00";
+        let mut manifest = json!({
+            "schema_version": 2,
+            "harness": "codex",
+            "installation_id": key.installation_id,
+            "generated_at": generated_at,
+            "context": {"guard_home": home},
+            "config": {"scope": "global", "target": config},
+        });
+        let signed = sign_local_authority_payload(
+            &manifest,
+            key.key.as_slice(),
+            &key.key_id,
+            "codex-managed-hook-manifest",
+            generated_at,
+        )
+        .unwrap();
+        manifest["authentication"] = json!({
+            "algorithm": "hmac-sha256",
+            "integrity_version": signed.integrity_version,
+            "payload_hash": signed.payload_hash,
+            "payload_mac": signed.payload_mac,
+            "integrity_key_id": signed.integrity_key_id,
+            "signed_at": signed.signed_at,
+        });
+        let manifest_bytes = STANDARD.encode(serde_json::to_vec(&manifest).unwrap());
+        let built = dispatch(&json!({
+            "op": "publication_receipt_build",
+            "home": home,
+            "config": config,
+            "config_bytes": STANDARD.encode(config_bytes),
+            "manifest_bytes": manifest_bytes,
+        }))
+        .unwrap();
+        let (_, receipt) = Call::targets(&home, &config.to_string_lossy());
+        write_private(
+            &receipt,
+            built["value"].as_str().expect("sealed receipt").as_bytes(),
+            &mut Vec::new(),
+        )
+        .unwrap();
+        let mut files = self.files();
+        files[0]["after"] = json!(manifest_bytes);
+        for file in &mut files[1..] {
+            let bytes = fs::read(file["path"].as_str().unwrap()).unwrap();
+            file["expected_digest"] = json!(sha256_hex(&bytes));
+        }
+        files
+    }
 }
 
 impl Drop for Home {
@@ -113,20 +187,35 @@ fn a_restore_of_the_missing_manifest_answers_its_subject() {
 #[test]
 fn a_verified_plan_refuses_a_replaced_manifest_before_reading_the_receipt() {
     let home = Home::new();
-    let change = home.change();
-    fs::write(change["path"].as_str().unwrap(), b"replacement").unwrap();
-
-    let answer = dispatch(&json!({
-        "op": "publication_repair_plan",
-        "home": home.guard().to_string_lossy(),
-        "config": home.config().to_string_lossy(),
-        "operation_id": OPERATION,
-        "change": change,
-        "files": home.files(),
-        "verify_before": true,
-    }))
-    .unwrap();
+    let files = home.files();
+    fs::write(files[0]["path"].as_str().unwrap(), b"replacement").unwrap();
+    let answer = home.verify(files);
     assert_eq!(answer["error"]["transition"], "generation_changed");
+}
+
+#[test]
+fn a_verified_plan_matches_an_authenticated_receipt_without_returning_it() {
+    let home = Home::new();
+    let files = home.live_files();
+    let manifest_path = PathBuf::from(files[0]["path"].as_str().unwrap());
+    let answer = home.verify(files);
+    assert_eq!(answer["ok"], true, "{answer}");
+    assert_eq!(answer["value"]["before_verified"], true);
+    assert_eq!(answer["value"].as_object().unwrap().len(), 3);
+    assert_eq!(answer["events"], json!([]));
+    assert!(!manifest_path.exists());
+}
+
+#[test]
+fn a_verified_plan_refuses_a_manifest_different_from_its_authenticated_receipt() {
+    let home = Home::new();
+    let mut files = home.live_files();
+    files[0]["after"] = json!(STANDARD.encode(b"unrelated plan manifest"));
+    let answer = home.verify(files);
+    assert_eq!(
+        answer["error"]["transition"], "authority_repair_request_plan_invalid",
+        "{answer}"
+    );
 }
 
 #[test]

@@ -296,17 +296,7 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
             Ok(publish(files()?, flag("removals"), flag("rollback"), &ask))
         }
         "publication_repair_plan" if flag("verify_before") => {
-            let mut call = publication::Call {
-                args,
-                budget: &ask.budget,
-                events: Vec::new(),
-            };
-            Ok(
-                match publication_repair_plan::verify_before(&mut call, &ask) {
-                    Ok(value) => json!({"ok": true, "events": [], "value": value}),
-                    Err(fault) => json!({"error": fault.to_json(), "events": []}),
-                },
-            )
+            Ok(publication_repair_plan::verify_before(args, &ask))
         }
         "journal" => journal::dispatch(args),
         op if op.starts_with("owned_") => owned_ops::dispatch(op, args, &ask.budget),

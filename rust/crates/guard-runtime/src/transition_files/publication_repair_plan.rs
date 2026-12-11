@@ -41,20 +41,31 @@ pub(super) fn plan(call: &mut Call<'_>) -> Step<Value> {
 
 /// Bind the retained authority receipt to the plan while the before
 /// generation still holds. Return only the checked plan and the check result.
-pub(super) fn verify_before(call: &mut Call<'_>, ask: &Ask) -> Step<Value> {
-    let mut answer = plan(call)?;
+pub(super) fn verify_before(args: &Map<String, Value>, ask: &Ask) -> Value {
+    match checked_before(args, ask) {
+        Ok(value) => json!({"ok": true, "events": [], "value": value}),
+        Err(fault) => json!({"error": fault.to_json(), "events": []}),
+    }
+}
+
+fn checked_before(args: &Map<String, Value>, ask: &Ask) -> Step<Value> {
+    let mut answer = plan(&mut Call {
+        args,
+        budget: &ask.budget,
+        events: Vec::new(),
+    })?;
     let payload = &answer["payload"];
     let files = payload["files"].as_array().ok_or(INVALID)?;
     super::compare(files, "before", false, ask)?;
     let receipt = json!({
-        "home": call.args["home"],
-        "config": call.args["config"],
-        "expect_manifest": call.args["change"]["after"],
+        "home": args["home"],
+        "config": args["config"],
+        "expect_manifest": args["change"]["after"],
         "mismatch": "authority_repair_request_plan_invalid",
     });
     let mut receipt_call = Call {
         args: receipt.as_object().ok_or(INVALID)?,
-        budget: call.budget,
+        budget: &ask.budget,
         events: Vec::new(),
     };
     super::publication_receipt::load(&mut receipt_call)?;
