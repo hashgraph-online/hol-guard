@@ -165,7 +165,7 @@ def test_the_daemon_records_a_post_tool_activity_only_when_the_edge_did_not_queu
     (guard_home / "config.toml").write_text('mode = "observe"\nprotection_posture = "watch"\n', encoding="utf-8")
     asked: dict[str, object] = {}
     receipt = _valid_native_receipt()
-    payload = {"hook_event_name": "PostToolUse", "tool_input": {"command": "pwd"}}
+    payload: dict[str, object] = {"hook_event_name": "PostToolUse", "tool_input": {"command": "pwd"}}
 
     def edge(*_args: object, **kwargs: object) -> dict[str, object]:
         asked.update(kwargs)
@@ -209,16 +209,10 @@ def test_the_daemon_records_a_post_tool_activity_only_when_the_edge_did_not_queu
     finally:
         worker.close()
     assert asked["record_activity"] is True
-    if recorded and receipt_recorded:
-        assert handoffs == []
-    else:
-        assert handoffs == [
-            {
-                "harness": "codex",
-                "payload": None if recorded else asked["payload"],
-                "receipt": None if receipt_recorded else receipt,
-            }
-        ]
+    expected_payload = None if recorded else asked["payload"]
+    expected_receipt = None if receipt_recorded else receipt
+    expected = {"harness": "codex", "payload": expected_payload, "receipt": expected_receipt}
+    assert handoffs == ([] if recorded and receipt_recorded else [expected])
     assert writer.receipts == []
 
 

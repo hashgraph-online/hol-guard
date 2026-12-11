@@ -405,34 +405,9 @@ class ResidentEvidenceClient:
         payload: Mapping[str, object] | None,
         receipt: Mapping[str, object] | None,
     ) -> bool:
-        if payload is None:
-            return receipt is not None and self.submit_native_decision_receipt(receipt)
-        if receipt is None:
-            return self.submit_post_tool_activity(harness=harness, event="PostToolUse", payload=payload)
-        try:
-            return self._queued(
-                {
-                    "action": "submit_post_tool_activity",
-                    "harness": harness,
-                    "event": "PostToolUse",
-                    "payload": dict(payload),
-                    "receipt": dict(receipt),
-                },
-                required_feature=_POST_TOOL_EDGE_FEATURE,
-            )
-        except ResidentEvidenceUnavailableError as error:
-            if error.reason not in {
-                "resident_evidence_client_post_tool_edge_feature_missing",
-                "resident_evidence_client_post_tool_edge_request_too_large",
-            }:
-                raise
-        # These refusals occur before transport. A lost reply may have recorded
-        # evidence already, so it must never cause a split submission.
-        try:
-            self.submit_native_decision_receipt(receipt)
-        finally:
-            queued = self.submit_post_tool_activity(harness=harness, event="PostToolUse", payload=payload)
-        return queued
+        from .resident_evidence_edge import submit_post_tool_edge_evidence
+
+        return submit_post_tool_edge_evidence(self, harness=harness, payload=payload, receipt=receipt)
 
     def stats(self) -> dict[str, Any]:
         """The writer's counters, with the two signals the resident hands back.
