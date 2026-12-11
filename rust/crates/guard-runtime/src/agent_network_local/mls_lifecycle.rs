@@ -14,14 +14,14 @@ use openmls::prelude::CredentialType;
 
 const MEMBERSHIP_UPDATE_LIMIT: usize = 32;
 
-fn decode(value: Option<&Value>, max: usize) -> Option<Vec<u8>> {
+pub(super) fn decode(value: Option<&Value>, max: usize) -> Option<Vec<u8>> {
     let value = bounded_ascii(value, max)?;
     base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(value)
         .ok()
 }
 
-fn encode(bytes: &[u8]) -> String {
+pub(super) fn encode(bytes: &[u8]) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
@@ -84,7 +84,7 @@ fn owner_mls_signature_valid(network: &Network, artifacts: &[&[u8]], signature: 
         .is_ok()
 }
 
-fn network_mut<'a>(state: &'a mut State, network_id: &str) -> Option<&'a mut Network> {
+pub(super) fn network_mut<'a>(state: &'a mut State, network_id: &str) -> Option<&'a mut Network> {
     state
         .networks
         .iter_mut()

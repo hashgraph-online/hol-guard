@@ -323,7 +323,7 @@ impl LocalMlsGroup {
         self.fork_paused
     }
 
-    fn require_active(&self) -> Result<(), String> {
+    pub(crate) fn require_active(&self) -> Result<(), String> {
         if self.fork_paused {
             return Err("MLS group is fork-paused".to_string());
         }
@@ -579,6 +579,14 @@ pub(crate) fn private_commit_epoch(bytes: &[u8], network_id: &[u8]) -> Option<u6
 }
 
 pub fn decrypt(group: &mut LocalMlsGroup, serialized_message: &[u8]) -> Result<Vec<u8>, String> {
+    decrypt_application(group, serialized_message, None)
+}
+
+pub(crate) fn decrypt_application(
+    group: &mut LocalMlsGroup,
+    serialized_message: &[u8],
+    expected_sender: Option<&[u8]>,
+) -> Result<Vec<u8>, String> {
     group.require_active()?;
     let message = MlsMessageIn::tls_deserialize_exact(serialized_message)
         .map_err(|error| format!("deserialize MLS message: {error:?}"))?;
@@ -591,6 +599,15 @@ pub fn decrypt(group: &mut LocalMlsGroup, serialized_message: &[u8]) -> Result<V
                 .map_err(|error| format!("convert MLS message: {error:?}"))?,
         )
         .map_err(|error| format!("decrypt MLS message: {error:?}"))?;
+    if let Some(expected) = expected_sender {
+        let credential = processed.credential();
+        if !matches!(processed.sender(), Sender::Member(_))
+            || credential.credential_type() != CredentialType::Basic
+            || credential.serialized_content() != expected
+        {
+            return Err("MLS sender did not match the expected member".to_string());
+        }
+    }
     match processed.into_content() {
         ProcessedMessageContent::ApplicationMessage(message) => Ok(message.into_bytes()),
         _ => Err("MLS message was not application data".to_string()),

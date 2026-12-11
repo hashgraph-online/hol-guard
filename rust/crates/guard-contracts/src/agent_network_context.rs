@@ -15,6 +15,14 @@ pub struct AgentNetworkContextPackageV1 {
     pub provenance_signature: String,
 }
 
+/// MLS application data for sharing a context proposal with one device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentNetworkContextDeliveryV1 {
+    pub recipient_key_id: String,
+    pub package: AgentNetworkContextPackageV1,
+}
+
 impl AgentNetworkContextPackageV1 {
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.schema_version != AGENT_NETWORK_CONTEXT_PACKAGE_SCHEMA_V1
