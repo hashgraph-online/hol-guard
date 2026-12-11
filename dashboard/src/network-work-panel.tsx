@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ActionButton, Tag } from "./approval-center-primitives";
+import { ActionButton, Tag, type TagTone } from "./approval-center-primitives";
 import { fetchAgentNetworkWork, updateAgentNetworkWork, type AgentNetworkWorkItem } from "./guard-api";
 
 type Control = "pause" | "stop" | "cancel" | "expire";
@@ -21,12 +21,15 @@ export function NetworkWorkRow({ work, busy, onAction }: {
   const available = controls[work.state] ?? [];
   const overdue = available.length > 0 && deadline <= Date.now();
   const actions: Control[] = overdue ? [...available, "expire"] : available;
+  let tone: TagTone = "info";
+  if (work.state === "completed") tone = "green";
+  else if (overdue || work.state === "awaiting_approval") tone = "amber";
   return (
     <li className="flex flex-col gap-3 py-4 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <strong className="break-all text-brand-dark">{work.work_id}</strong>
-          <Tag tone={work.state === "completed" ? "green" : overdue || work.state === "awaiting_approval" ? "amber" : "info"}>
+          <Tag tone={tone}>
             {work.state === "awaiting_approval" ? "Awaiting approval" : work.state.charAt(0).toUpperCase() + work.state.slice(1)}
           </Tag>
         </div>
