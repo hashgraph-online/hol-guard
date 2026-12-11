@@ -38,6 +38,7 @@ def test_workspace_readiness_uses_the_live_publication_then_falls_back_after_rev
     (workspace / ".hol-guard.toml").write_text('sandbox_analysis = "strict"\n', encoding="utf-8")
     prepared: list[tuple[HookWorker, dict[str, object] | None]] = []
     original = HookWorker.prepare_workspace_policy
+    original_facts = HookWorker.workspace_readiness_facts
 
     def tapped(
         worker: HookWorker,
@@ -52,6 +53,13 @@ def test_workspace_readiness_uses_the_live_publication_then_falls_back_after_rev
         return answer
 
     monkeypatch.setattr(HookWorker, "prepare_workspace_policy", tapped)
+
+    def tapped_facts(worker: HookWorker, workspace: Path, *, deadline: float, include_proof: bool) -> dict[str, object]:
+        answer = original_facts(worker, workspace, deadline=deadline, include_proof=include_proof)
+        prepared.append((worker, answer))
+        return answer
+
+    monkeypatch.setattr(HookWorker, "workspace_readiness_facts", tapped_facts)
     daemon = GuardDaemonServer(GuardStore(guard_home), host="127.0.0.1", port=0)
     daemon.start()
     try:

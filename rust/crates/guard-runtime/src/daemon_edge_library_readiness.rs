@@ -28,7 +28,7 @@ pub(super) fn record(resident: &Resident, workspace: &str, result: Option<&Value
 }
 
 fn proof_from_reply(reply: &Value) -> Option<Proof> {
-    if reply.get("prepared")?.as_bool() != Some(true) {
+    if !crate::daemon_edge::workspace_preparation::ready(reply.as_object()?) {
         return None;
     }
     let proof: Proof = serde_json::from_value(reply.get("direct_lane_proof")?.clone()).ok()?;

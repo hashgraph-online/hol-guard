@@ -1739,14 +1739,6 @@
    "body": "c3c5b0aec95d"
   },
   {
-   "verdict": "windows-equivalent",
-   "note": "The Windows route sends the settled workspace to hook.ready and consumes its preparation status. The optional receipt is negotiated on POSIX.",
-   "file": "rust/crates/guard-runtime/src/daemon_edge_hook_readiness.rs",
-   "item": "fn prepare_workspace -- non-Unix block",
-   "cfg": "not(unix)",
-   "body": "ec27ec250d5e"
-  },
-  {
    "verdict": "windows-permissive",
    "note": "The lifecycle journal is private on Unix by file mode; on Windows the files inherit the Guard home's ACL, as the Python journal's files did. Nothing reads the mode back, so the record and its readers behave the same.",
    "file": "rust/crates/guard-runtime/src/daemon_edge_lifecycle.rs",
