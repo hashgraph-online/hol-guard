@@ -14352,9 +14352,10 @@ function joinList(values, limit = 3) {
   const list = shown.length <= 2 ? shown.join(" and ") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
   return rest > 0 ? `${shown.join(", ")} and ${rest} more` : list;
 }
+const LINE_BREAKS = /\r\n?|[\u2028\u2029]/g;
 function codeOf(value) {
   if (typeof value !== "string") return null;
-  const text2 = value.replace(UNSAFE_CODE_CHARACTERS, " ").trim();
+  const text2 = value.replace(LINE_BREAKS, "\n").replace(UNSAFE_CODE_CHARACTERS, " ").trim();
   return text2.length > 0 ? text2 : null;
 }
 const NO_INPUT = { record: null, text: null };

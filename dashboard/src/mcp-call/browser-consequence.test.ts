@@ -1,5 +1,6 @@
 import type { GuardBrowserVerbV1 } from "../guard-types";
 import { browserConsequence } from "./browser-card";
+import { codeOf } from "./mcp-input";
 
 function assert(condition: boolean, message: string): void {
   if (!condition) throw new Error(`Assertion failed: ${message}`);
@@ -32,3 +33,9 @@ assert(!/below|exact input/.test(withheld) && /could not show this code/.test(wi
 const masked = browserConsequence("evaluate", "shop.example", true, false).text;
 assert(/check the code below/.test(masked) && /can differ/.test(masked), "T-BCQ-11: masked page code says the shown code can differ from what runs");
 assert(!/can differ/.test(browserConsequence("evaluate", "shop.example", true, true).text), "T-BCQ-12: unmasked page code keeps the plain note");
+
+for (const [name, brk] of [["CR", "\r"], ["CRLF", "\r\n"], ["line separator", " "], ["paragraph separator", " "]] as const) {
+  const shown = codeOf(`// note${brk}document.cookie`);
+  assert(shown === "// note\ndocument.cookie", `T-BCQ-13 ${name}: code after a comment shows on its own line, as it runs`);
+}
+assert(codeOf("a\u0007b") === "a b", "T-BCQ-14: other control characters still become spaces");
