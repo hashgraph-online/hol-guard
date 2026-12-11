@@ -531,7 +531,8 @@ pub(super) fn submit_retained_ciphertext(
 ) -> Result<String, (u16, Value)> {
     match retained_ciphertext_receipt(home, grant, envelope)? {
         Some(state) => Ok(state),
-        None => send_retained_ciphertext(home, grant, recipient_uaid, envelope),
+        None => send_retained_ciphertext(home, grant, recipient_uaid, envelope)
+            .map(|receipt| receipt.unwrap_or_else(|| "expired".into())),
     }
 }
 
@@ -561,9 +562,9 @@ pub(super) fn send_retained_ciphertext(
     grant: &PairedGrant,
     recipient_uaid: &str,
     envelope: &AgentNetworkCiphertextEnvelopeV1,
-) -> Result<String, (u16, Value)> {
+) -> Result<Option<String>, (u16, Value)> {
     if !not_expired(&envelope.expires_at) {
-        return Ok("expired".into());
+        return Ok(None);
     }
     gate(home)?;
     let raw = exchange(
@@ -573,7 +574,7 @@ pub(super) fn send_retained_ciphertext(
         },
         &json!({"recipient_uaid":recipient_uaid,"envelope":envelope}),
     )?;
-    Ok(read_receipt(&raw, &envelope.message_id)?.state)
+    Ok(Some(read_receipt(&raw, &envelope.message_id)?.state))
 }
 
 fn flush(home: &Path, body: &Value) -> Reply {

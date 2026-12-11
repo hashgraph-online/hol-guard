@@ -13,6 +13,7 @@ const RECEIPT_RECONCILIATION_GRACE: chrono::TimeDelta = chrono::TimeDelta::minut
 enum Phase {
     Approved,
     Submitting,
+    Retrying,
     Accepted,
     Acknowledged,
     Expired,
@@ -22,6 +23,7 @@ enum Phase {
 enum PhaseObservation {
     Relay(Phase),
     MissingAfterExpiry,
+    ExpiredBeforeFirstTransport,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -36,11 +38,19 @@ pub(crate) struct ContextDispatch {
 }
 
 fn dispatch_status(entry: &ContextDispatch) -> Value {
-    json!({"message_id":entry.envelope.message_id,"state":entry.phase})
+    let phase = if entry.phase == Phase::Retrying {
+        Phase::Submitting
+    } else {
+        entry.phase
+    };
+    json!({"message_id":entry.envelope.message_id,"state":phase})
 }
 
 fn retain_for_receipt(entry: &ContextDispatch, now: chrono::DateTime<chrono::Utc>) -> bool {
-    let cutoff = if matches!(entry.phase, Phase::Submitting | Phase::Accepted) {
+    let cutoff = if matches!(
+        entry.phase,
+        Phase::Submitting | Phase::Retrying | Phase::Accepted
+    ) {
         now - RECEIPT_RECONCILIATION_GRACE
     } else {
         now
@@ -59,7 +69,7 @@ pub(in crate::agent_network_local) fn pending_sends(state: &State, network_id: &
             entry.binding.network_id == network_id
                 && matches!(
                     entry.phase,
-                    Phase::Approved | Phase::Submitting | Phase::Accepted
+                    Phase::Approved | Phase::Submitting | Phase::Retrying | Phase::Accepted
                 )
                 && retain_for_receipt(entry, now)
         })
@@ -212,7 +222,7 @@ fn dispatch_context_enabled(
     policy_generation: impl FnOnce() -> Result<u64, &'static str>,
     binding: &AgentNetworkApprovalBindingV1,
     receipt: impl FnOnce(&PairedGrant, &ContextDispatch) -> Result<Option<String>, &'static str>,
-    submit: impl FnOnce(&PairedGrant, &ContextDispatch) -> Result<String, &'static str>,
+    submit: impl FnOnce(&PairedGrant, &ContextDispatch) -> Result<Option<String>, &'static str>,
 ) -> Result<Value, &'static str> {
     let lock = NETWORK_STATE_LOCK
         .lock()
@@ -256,14 +266,14 @@ fn dispatch_context_enabled(
         Phase::Acknowledged | Phase::Expired => return Ok(dispatch_status(entry)),
         Phase::Accepted => return Err("network_context_delivery_pending"),
         Phase::Stale => return Err("network_context_approval_stale"),
-        Phase::Approved | Phase::Submitting => {}
+        Phase::Approved | Phase::Submitting | Phase::Retrying => {}
     }
     if let Err(code) = check_send_approval(&state, entry, generation, &grant) {
         if matches!(
             code,
             "network_context_approval_stale" | "network_context_grant_changed"
         ) {
-            if entry.phase == Phase::Submitting {
+            if matches!(entry.phase, Phase::Submitting | Phase::Retrying) {
                 return Err("network_context_delivery_pending");
             }
             state.context_dispatches[index].phase = Phase::Stale;
@@ -273,16 +283,19 @@ fn dispatch_context_enabled(
     }
     // Persist the attempt before transport. A missing receipt cannot prove an
     // earlier request failed while the relay may still be accepting it.
-    state.context_dispatches[index].phase = Phase::Submitting;
+    // Once a second attempt starts, neither attempt can prove the other stayed local.
+    let first_attempt = entry.phase == Phase::Approved;
+    state.context_dispatches[index].phase = if first_attempt {
+        Phase::Submitting
+    } else {
+        Phase::Retrying
+    };
     save(home, &state)?;
     drop(lock);
-    let status = submit(&grant, &state.context_dispatches[index])?;
-    // The transport can also observe local expiry before making the request.
-    // Only the dedicated receipt lookup can confirm expiry of a prior send.
-    let observation = if status == "expired" {
-        PhaseObservation::MissingAfterExpiry
-    } else {
-        PhaseObservation::Relay(relay_phase(&status))
+    let observation = match submit(&grant, &state.context_dispatches[index])? {
+        Some(status) => PhaseObservation::Relay(relay_phase(&status)),
+        None if first_attempt => PhaseObservation::ExpiredBeforeFirstTransport,
+        None => PhaseObservation::MissingAfterExpiry,
     };
     save_phase(home, binding, observation)
 }
@@ -337,13 +350,20 @@ fn save_phase(
         .ok_or("network_context_approval_required")?;
     let phase = match observation {
         PhaseObservation::Relay(phase) => phase,
-        PhaseObservation::MissingAfterExpiry => match entry.phase {
-            Phase::Approved | Phase::Stale => Phase::Expired,
-            Phase::Submitting => return Err("network_context_delivery_pending"),
-            Phase::Accepted | Phase::Acknowledged | Phase::Expired => {
-                return Ok(dispatch_status(entry));
+        PhaseObservation::ExpiredBeforeFirstTransport if entry.phase == Phase::Submitting => {
+            Phase::Expired
+        }
+        PhaseObservation::MissingAfterExpiry | PhaseObservation::ExpiredBeforeFirstTransport => {
+            match entry.phase {
+                Phase::Approved | Phase::Stale => Phase::Expired,
+                Phase::Submitting | Phase::Retrying => {
+                    return Err("network_context_delivery_pending")
+                }
+                Phase::Accepted | Phase::Acknowledged | Phase::Expired => {
+                    return Ok(dispatch_status(entry));
+                }
             }
-        },
+        }
     };
     if phase == Phase::Acknowledged || !matches!(entry.phase, Phase::Acknowledged | Phase::Expired)
     {
@@ -431,7 +451,7 @@ mod tests {
             no_receipt,
             |_, entry| {
                 assert_eq!(entry.envelope, envelope);
-                Ok("accepted".into())
+                Ok(Some("accepted".into()))
             },
         )
         .unwrap();
@@ -478,7 +498,17 @@ mod tests {
                 no_receipt,
                 |_, _| {
                     assert_eq!(pending_sends(&load(home.path()), network).len(), 2);
-                    Err("network_context_delivery_pending")
+                    assert_eq!(
+                        dispatch_context_enabled(
+                            home.path(),
+                            || Ok(4),
+                            &uncertain_binding,
+                            no_receipt,
+                            |_, _| Err("network_context_delivery_pending"),
+                        ),
+                        Err("network_context_delivery_pending")
+                    );
+                    Ok(None)
                 }
             ),
             Err("network_context_delivery_pending")
@@ -546,9 +576,19 @@ mod tests {
         )
         .unwrap();
         assert_eq!(raced["state"], "accepted");
+        let expired = dispatch_context_enabled(
+            home.path(),
+            || Ok(4),
+            &next_binding,
+            no_receipt,
+            |_, _| Ok(None),
+        )
+        .unwrap();
+        assert_eq!(expired["state"], "expired");
         assert_eq!(
-            dispatch_context_enabled(home.path(), || Ok(5), &next_binding, no_receipt, no_send),
-            Err("network_context_approval_stale")
+            dispatch_context_enabled(home.path(), no_policy, &next_binding, no_receipt, no_send)
+                .unwrap(),
+            expired
         );
         let reconciled = dispatch_context_enabled(
             home.path(),
