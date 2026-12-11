@@ -483,7 +483,7 @@ impl Hook<'_> {
         let Some(prepared) = self.prepare_hook(workspace.as_deref(), expires) else {
             return unanswered();
         };
-        if let Some(refused) = prepared.get("fail_safe") {
+        if let Some(refused) = prepared.reply.get("fail_safe") {
             if policy_wait_outlived_deadline(refused, remaining()) {
                 let code = hook_scheduler::DEADLINE_EXHAUSTED;
                 return fail(
@@ -521,6 +521,7 @@ impl Hook<'_> {
                 "home_dir_effective": home_dir,
                 "guard_home_effective": guard_home,
                 "remaining_seconds": remaining(),
+                "workspace_policy_observed": prepared.observed_workspace_policy,
             }),
             expires,
         );
