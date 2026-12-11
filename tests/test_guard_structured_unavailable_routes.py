@@ -174,8 +174,10 @@ def test_unavailable_event_reuses_resident_structured_outage(
             "response": {"decision": "allow"},
             "activity_recorded": True,
         }
-        if route != "older_peer":
-            document["structured_outage"] = ({} if required else withhold) if route == "different_event" else overlay
+        if route == "different_event":
+            document["structured_outage"] = {} if required else withhold
+        elif route != "older_peer":
+            document["structured_outage"] = overlay
         return "document", document
 
     def follow_up(kind, harness, params, **_transport):
