@@ -5,9 +5,15 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import NamedTuple, TypedDict
+from typing import TypedDict
 
-from ..native_hook_review_pause import PausePlan, complete_native_hook_review_reuse, native_hook_review_pause_preview
+from ..native_hook_review_pause import (
+    PausePlan,
+    PauseSelection,
+    complete_native_hook_review_reuse,
+    native_hook_review_pause_preview,
+    terminal_review_selection,
+)
 from ..native_review_payload_facts import ReviewPayloadFacts
 
 
@@ -18,12 +24,6 @@ class _ReuseIdentity(TypedDict):
     launch_target: str
     workspace: Path | None
     identity: str | None
-
-
-class PauseSelection(NamedTuple):
-    disposition: str
-    reuse: str | None = None
-    response: dict[str, object] | None = None
 
 
 def require_review_time(deadline: float | None) -> None:
@@ -75,13 +75,22 @@ def select_review_pause(
         "containment_receipt_only": facts["receipt_only"],
         "package_response": facts["package_review_reason"] is not None,
     }
-    # New peers rank their read-only lookup in the same store call. Older
-    # peers return the same peek and still need the standalone planner.
+    terminal = (
+        terminal_review_selection(verdict, payload, relay_launch, spend_before_ms)
+        if claimed_saved_allow_hash is None and not expired and claim_saved_approval
+        else None
+    )
     preview = (
-        native_hook_review_pause_preview(store, **reuse_identity, inputs=continuation)
+        native_hook_review_pause_preview(
+            store, **reuse_identity, inputs=continuation, terminal=terminal, deadline=deadline
+        )
         if claimed_saved_allow_hash is None and not expired
         else None
     )
+    if isinstance(preview, PauseSelection):
+        if preview.disposition == "expired":
+            raise TimeoutError("Native approval review deadline expired")
+        return preview
     if preview is None:
         reuse_hint = settle(
             store,

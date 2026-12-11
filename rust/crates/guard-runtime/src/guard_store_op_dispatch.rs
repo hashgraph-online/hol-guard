@@ -231,6 +231,9 @@ pub(crate) fn dispatch(
         crate::hook_review_reuse_completion::METHOD => {
             crate::hook_review_reuse_completion::complete(connection, guard_home, args)
         }
+        crate::hook_review_reuse_completion::SELECTION_METHOD => {
+            crate::hook_review_reuse_completion::complete_selection(connection, guard_home, args)
+        }
         "spend_native_review_live_resume" => native_review_consume::live_resume(connection, args),
         crate::native_admitted_call::RECORD_METHOD | crate::native_admitted_call::REVIEW_METHOD => {
             crate::native_admitted_call::record_method(connection, guard_home, method, args)
