@@ -103,11 +103,15 @@ pub(super) fn temporary_peers(model: &CanonicalCommandV1) -> bool {
                             .iter()
                             .any(|argument| argument.starts_with("--output")))
             }))
-        || (plain_chain(model, &["gh"])
+        || (plain_chain(model, &["gh", "sed"])
             && model
                 .segments
                 .iter()
-                .all(|segment| segment.executable.as_deref() != Some("gh") || gh_read(segment)))
+                .all(|segment| match segment.executable.as_deref() {
+                    Some("gh") => gh_read(segment),
+                    Some("sed") => super::segment_proof::stdin_filter_segment(segment),
+                    _ => true,
+                }))
 }
 
 /// Like [`peers_only`], but `extra` names may also appear in the chain.
@@ -187,6 +191,8 @@ pub(super) fn final_pipeline_write(model: &CanonicalCommandV1) -> bool {
                 && !segment.path_overridden
                 && segment.executable.as_deref().is_some_and(|executable| {
                     PIPE_FILTERS.contains(&executable)
+                        || (executable == "sed"
+                            && super::segment_proof::stdin_filter_segment(segment))
                         || (index == 0 && pipe_source(executable, &segment.arguments))
                 })
         })

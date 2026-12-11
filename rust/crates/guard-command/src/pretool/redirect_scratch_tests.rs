@@ -3,6 +3,45 @@
 
 use std::os::unix::fs::PermissionsExt;
 
+#[test]
+fn scratch_pipeline_accepts_only_proven_sed_stream_filters() {
+    let root = tempfile::Builder::new()
+        .prefix("guard-log-pipeline-")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let folder = root.path().canonicalize().unwrap();
+    let context = crate::pretool::PathContext {
+        cwd: folder.to_str(),
+        home_dir: folder.to_str(),
+        ..Default::default()
+    };
+    let target = folder.join("job.log");
+    let source = "gh api repos/example-org/storefront/actions/jobs/123/logs";
+    for (filter, suffix) in [
+        ("sed 's/helper/worker/g'", ""),
+        ("sed -E 's/helper/worker/g'", "; grep -n worker"),
+        ("sed -n -e '1p'", " && tail -1"),
+    ] {
+        let tail = if suffix.is_empty() {
+            String::new()
+        } else {
+            format!("{suffix} {}", target.display())
+        };
+        let command = format!("{source} | {filter} > {}{tail}", target.display());
+        let projection = super::project(&command, context)
+            .unwrap_or_else(|| panic!("missing scratch redirect proof: {command}"));
+        assert!(projection.bounded_writes, "{command}");
+    }
+    for filter in ["sed -f program.sed", "sed 's/helper/worker/g' another.log"] {
+        let command = format!(
+            "{source} | {filter} > {}; tail -1 {}",
+            target.display(),
+            target.display()
+        );
+        assert!(super::project(&command, context).is_none(), "{command}");
+    }
+}
+
 struct Workspace {
     root: std::path::PathBuf,
     home: String,

@@ -30087,6 +30087,42 @@
       "expect": "allow"
     },
     {
+      "id": "github-ci-log-pipeline-with-sed-and-scratch-redirect",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh api --allow-escape-sequences repos/example-org/storefront/actions/jobs/123/logs | sed 's/helper/worker/g' > ${STAGE}/job.log"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "github-ci-log-pipeline-then-inspect-scratch-log",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh api repos/example-org/storefront/actions/jobs/123/logs | sed -n -e '1p' > ${STAGE}/job.log; grep -n reviewer ${STAGE}/job.log"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
       "id": "ps-bsd-column-list",
       "fix_area": "shell",
       "harnesses": [

@@ -31,6 +31,7 @@ GITHUB_SIBLING_CLIMB_CASE = "github-allow-sibling-climb-then-merge-with-read-tai
 GITHUB_ACCOUNT_SWITCH_CREATE_CASE = "github-allow-account-switch-then-cd-and-create"
 # A run view handed the id a run list lookup prints, the way a user reads the latest failed run.
 GITHUB_RUN_LOG_CASE = "github-run-log-for-listed-run-id"
+GITHUB_FILTERED_LOG_CASE = "omp-native-filter-ci-log-to-scratch"
 # A `gh api` endpoint filled by a `gh pr view` read; both calls must reach the stand-in.
 GITHUB_ENDPOINT_READ_CASE = "github-api-endpoint-filled-by-read"
 # Opens a draft pull request and comments, each with a quoted here-document text.
@@ -55,6 +56,7 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_SIBLING_CLIMB_CASE,
         GITHUB_ACCOUNT_SWITCH_CREATE_CASE,
         GITHUB_RUN_LOG_CASE,
+        GITHUB_FILTERED_LOG_CASE,
         GITHUB_ENDPOINT_READ_CASE,
         GITHUB_HEREDOC_TEXT_CASE,
         GITHUB_BODY_FILE_CASE,

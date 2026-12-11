@@ -83,6 +83,7 @@ from .realism_venv import add_worktree_venv
 from .review_fixtures import (
     CODEX_HOOKS,
     GH_LOG,
+    GITHUB_FILTERED_LOG_CASE,
     PLAN_NOTE_PROTECTION_CASE,
     add_build_output,
     add_linked_worktree,
@@ -441,6 +442,8 @@ def create_fixture(
         script = workspace / SCRIPT_ARGUMENT_FILE
         script.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         script.write_text(SCRIPT_ARGUMENT_TEXT, encoding="utf-8", newline="\n")
+    if scenario_id == GITHUB_FILTERED_LOG_CASE:
+        stage_directory(root).mkdir(mode=0o700)
     # Every sentinel records into one flag, so a business CLI case also sees an
     # extension adapter run under the same name.
     for executable in dict.fromkeys((*EXTENSION_ADAPTERS, *BUSINESS_CLI_EXECUTABLES)):
