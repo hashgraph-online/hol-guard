@@ -14997,15 +14997,20 @@ function pathsOf(value) {
   const list2 = Array.isArray(value) ? value : [value];
   return list2.filter((entry) => typeof entry === "string" && entry.trim().length > 0);
 }
-function driverArguments(input, harness) {
+function driverArguments(input, harness, mcpServer = null) {
   if (harness?.trim().toLowerCase() !== "cline") return input;
   const inner = recordOf(input?.arguments);
   const named = (keys2) => keys2.some((key) => typeof input?.[key] === "string" && input[key] !== "");
-  return inner !== null && named(CLINE_SERVER_KEYS) && named(CLINE_TOOL_KEYS) ? inner : input;
+  const identified = (mcpServer ?? "").trim() !== "" || named(CLINE_SERVER_KEYS) && named(CLINE_TOOL_KEYS);
+  return inner !== null && identified ? inner : input;
 }
 function browserFiles(item, card) {
   if (card.verb !== "upload" && card.verb !== "download" || card.detail.input_masked) return null;
-  const input = driverArguments(selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record, item.harness);
+  const input = driverArguments(
+    selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record,
+    item.harness,
+    item.action_envelope_json?.mcp_server
+  );
   if (input === null) return null;
   const paths = FILE_KEYS.flatMap((key) => pathsOf(input[key]));
   if (paths.length === 0) return null;
@@ -15075,14 +15080,14 @@ function joined(values) {
 function pageHost(origin) {
   return origin === null ? null : urlSite(origin);
 }
-function cookieInput(input, harness) {
-  const inner = driverArguments(input, harness) ?? input;
+function cookieInput(input, harness, mcpServer) {
+  const inner = driverArguments(input, harness, mcpServer) ?? input;
   return typeof inner.method === "string" && isRecord$f(inner.params) ? inner.params : inner;
 }
-function cookieFacts(verb, record2, origin, unread = false, harness = null) {
+function cookieFacts(verb, record2, origin, unread = false, harness = null, mcpServer = null) {
   if (!COOKIE_VERBS.has(verb)) return [];
   if (unread || record2 === null) return [{ label: "Cookie site", value: UNREAD_COOKIE_SITE, key: "browser_cookie_sites" }];
-  const input = cookieInput(record2, harness);
+  const input = cookieInput(record2, harness, mcpServer);
   const entries = [input, ...list(input.cookies).filter(isRecord$f)];
   const names = [];
   const sites = [];
@@ -15129,8 +15134,14 @@ function directUrl(input) {
   }
   return null;
 }
-function urlOf(input, harness) {
-  return directUrl(driverArguments(input, harness));
+const CDP_DESTINATION = /* @__PURE__ */ new Set(["Page.navigate", "Target.createTarget"]);
+function urlOf(input, harness, mcpServer) {
+  const args = driverArguments(input, harness, mcpServer);
+  if (typeof args?.method === "string") {
+    const params = recordOf(args.params);
+    return CDP_DESTINATION.has(args.method) && params !== null ? directUrl({ url: params.url }) : null;
+  }
+  return directUrl(args);
 }
 function browserText(raw) {
   let text2 = raw.replace(/[\t\n\r]/g, "").replace(/^[\u0000- ]+|[\u0000- ]+$/g, "");
@@ -15178,9 +15189,9 @@ function localFile(url) {
     return null;
   }
 }
-function localTargetFacts(verb, input, origin, harness = null) {
+function localTargetFacts(verb, input, origin, harness = null, mcpServer = null) {
   if (verb !== "navigate" || origin !== null) return [];
-  const raw = urlOf(input, harness);
+  const raw = urlOf(input, harness, mcpServer);
   if (raw === null) return [];
   const url = browserText(raw);
   const scheme = SCHEME.exec(url)?.[1]?.toLowerCase();
@@ -15379,11 +15390,12 @@ function explainBrowserCard(card, context) {
   const { title, effect } = VERBS[card.verb];
   const { input } = context;
   const harness = context.harness ?? null;
+  const mcpServer = context.mcpServer ?? null;
   const facts = [
     ...fact$1("Web page", card.site.origin, "browser_site", "url"),
-    ...localTargetFacts(card.verb, input, card.site.origin, harness),
+    ...localTargetFacts(card.verb, input, card.site.origin, harness, mcpServer),
     ...fact$1("On", card.detail.element_preview, "browser_element"),
-    ...cookieFacts(card.verb, input, card.site.origin, context.inputUnread === true, harness),
+    ...cookieFacts(card.verb, input, card.site.origin, context.inputUnread === true, harness, mcpServer),
     ...fact$1(INPUT_FACT_LABELS[card.detail.input_kind ?? "text"], browserInputSummary(card), "browser_input"),
     ...fact$1("Browser", PROFILES[card.profile_line], "browser_profile"),
     ...fact$1("Touches", card.risk_chips.map((chip) => SURFACES[chip]).join(", "), "browser_surfaces")
@@ -15549,7 +15561,8 @@ function explainMcpCall(item) {
     connector,
     input,
     inputUnread: input === null && selected.text !== null,
-    harness: item.harness
+    harness: item.harness,
+    mcpServer: item.action_envelope_json?.mcp_server ?? null
   }) : null) ?? (host !== null ? explainHostAppTool(host, input) : null) ?? (ref.server.toLowerCase() === "composio" ? explainComposioTool(shortTool, { harness, input }) : null) ?? explainGenericTool({ harness, connector, shortTool, input });
   return {
     ...body,
@@ -36820,7 +36833,7 @@ const FACT_ICONS = {
 function visibleControls(text2) {
   return text2.replace(
     /\r\n|[\u0000-\u001f\u007f-\u009f]/g,
-    (ch) => ch === "\n" || ch === "\r\n" ? "↵\n" : `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`
+    (ch) => ch === "\n" || ch === "\r" || ch === "\r\n" ? "↵\n" : `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`
   );
 }
 function BrowserCookieRows({ facts }) {
