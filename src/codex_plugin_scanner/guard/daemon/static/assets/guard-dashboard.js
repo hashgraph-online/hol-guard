@@ -12906,6 +12906,9 @@ function HiMiniExclamationCircle(props) {
 function HiMiniEllipsisHorizontal(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M3 10a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0ZM8.5 10a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0ZM15.5 8.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z" }, "child": [] }] })(props);
 }
+function HiMiniDocument(props) {
+  return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M3 3.5A1.5 1.5 0 0 1 4.5 2h6.879a1.5 1.5 0 0 1 1.06.44l4.122 4.12A1.5 1.5 0 0 1 17 7.622V16.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 16.5v-13Z" }, "child": [] }] })(props);
+}
 function HiMiniDocumentText(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "fillRule": "evenodd", "d": "M4.5 2A1.5 1.5 0 0 0 3 3.5v13A1.5 1.5 0 0 0 4.5 18h11a1.5 1.5 0 0 0 1.5-1.5V7.621a1.5 1.5 0 0 0-.44-1.06l-4.12-4.122A1.5 1.5 0 0 0 11.378 2H4.5Zm2.25 8.5a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-6.5Zm0 3a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-6.5Z", "clipRule": "evenodd" }, "child": [] }] })(props);
 }
@@ -15114,15 +15117,22 @@ function siteText(sites, page) {
   const elsewhere = page !== null && sites.some((site) => !covers(site, page));
   return elsewhere ? `${text2}, not the open page's site` : text2;
 }
-const URL_KEYS = ["url", "uri", "href"];
+const URL_KEYS = ["url", "uri", "href", "link"];
 const SHOWN_MAX = 160;
+const HOST_MAX = 48;
 const SCHEME = /^([a-z][a-z0-9+.-]*):/i;
-function urlOf(input) {
+function directUrl(input) {
   for (const key of URL_KEYS) {
     const value = input?.[key];
     if (typeof value === "string" && value.trim().length > 0) return value;
   }
   return null;
+}
+function urlOf(input) {
+  const direct = directUrl(input);
+  if (direct !== null) return direct;
+  const inner = driverArguments(input);
+  return inner === input ? null : directUrl(inner);
 }
 function browserText(raw) {
   let text2 = raw.replace(/[\t\n\r]/g, "").replace(/^[\u0000- ]+|[\u0000- ]+$/g, "");
@@ -15136,9 +15146,9 @@ function decoded(text2) {
     return text2;
   }
 }
-function clipped(text2) {
-  if (text2.length <= SHOWN_MAX) return text2;
-  const half = Math.floor((SHOWN_MAX - 1) / 2);
+function clipped(text2, max = SHOWN_MAX) {
+  if (text2.length <= max) return text2;
+  const half = Math.floor((max - 1) / 2);
   return `${text2.slice(0, half)}…${text2.slice(text2.length - half)}`;
 }
 function localFile(url) {
@@ -15147,7 +15157,8 @@ function localFile(url) {
     if (parsed.protocol !== "file:") return null;
     const path = decoded(parsed.pathname) || "/";
     const host = parsed.hostname.toLowerCase();
-    return host === "" || host === "localhost" ? path : `${path} on ${host}`;
+    if (host === "" || host === "localhost") return clipped(path);
+    return `${clipped(path, SHOWN_MAX - HOST_MAX - 4)} on ${clipped(host, HOST_MAX)}`;
   } catch {
     return null;
   }
@@ -15160,7 +15171,7 @@ function localTargetFacts(verb, input, origin) {
   const scheme = SCHEME.exec(url)?.[1]?.toLowerCase();
   if (scheme === "file") {
     const path = localFile(url);
-    return path === null ? [] : [{ label: "Local file", value: clipped(path), key: "browser_local_file", kind: "text" }];
+    return path === null ? [] : [{ label: "Local file", value: path, key: "browser_local_file", kind: "text" }];
   }
   if (scheme === "javascript") {
     const code = decoded(url.slice(scheme.length + 1)).trim();
@@ -36745,10 +36756,22 @@ const FLAG_TONES = {
 function Flag({ tone, children }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${FLAG_TONES[tone]}`, children });
 }
-const COOKIE_KEYS = /* @__PURE__ */ new Set(["browser_cookie_names", "browser_cookie_sites"]);
+const FACT_ICONS = {
+  browser_local_file: HiMiniDocument,
+  browser_local_code: HiMiniCodeBracket,
+  browser_local_page: HiMiniGlobeAlt,
+  browser_cookie_names: HiMiniCircleStack,
+  browser_cookie_sites: HiMiniCircleStack
+};
 function BrowserCookieRows({ facts }) {
-  const rows = facts.filter((fact2) => fact2.key !== void 0 && COOKIE_KEYS.has(fact2.key));
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children: rows.map((fact2) => /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-browser-fact": fact2.key, children: /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: HiMiniCircleStack, label: fact2.label, children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-words text-brand-dark", children: fact2.value }) }) }, fact2.key)) });
+  const rows = facts.filter((fact2) => fact2.key !== void 0 && Object.hasOwn(FACT_ICONS, fact2.key));
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children: rows.map((fact2) => /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-browser-fact": fact2.key, children: /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: FACT_ICONS[fact2.key], label: fact2.label, children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+    "span",
+    {
+      className: fact2.key?.startsWith("browser_local_") ? "break-all font-mono text-[13px] text-brand-dark" : "break-words text-brand-dark",
+      children: fact2.value
+    }
+  ) }) }, `${fact2.key}:${fact2.label}`)) });
 }
 function approvalSetupHref() {
   const href = "/settings?section=approval";
