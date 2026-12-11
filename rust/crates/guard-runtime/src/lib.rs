@@ -985,6 +985,7 @@ mod hook_render_posture;
 mod hook_review_binding_op;
 mod hook_review_pause_effect_op;
 mod hook_review_pause_op;
+mod hook_review_reuse_completion;
 mod insights_share_payload;
 mod installation_continuity;
 mod integrations_providers_cli;
