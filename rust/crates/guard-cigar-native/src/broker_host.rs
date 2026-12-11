@@ -30,6 +30,8 @@ pub(crate) const BROKER_ERRORS: [&str; 15] = [
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 #[cfg(feature = "agent_network_context")]
 pub const NETWORK_CONTEXT_CAPABILITY: &str = "network_context_quarantine.v1";
+#[cfg(feature = "agent_network_context")]
+pub const NETWORK_CONTEXT_SOURCE_CAPABILITY: &str = "network_context_source_admission.v1";
 const HANDOFF: &str = "execution_handoff.v1";
 
 /// What a broker reply carries: a result, or a server error code. The reply's

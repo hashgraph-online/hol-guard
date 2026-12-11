@@ -102,6 +102,8 @@ struct Domain {
     execution_handoff: bool,
     #[cfg(feature = "agent_network_context")]
     network_context_quarantine: bool,
+    #[cfg(feature = "agent_network_context")]
+    network_context_source_admission: bool,
     private_execution: bool,
 }
 struct Pending {

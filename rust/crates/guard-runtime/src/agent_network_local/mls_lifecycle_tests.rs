@@ -430,8 +430,11 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
         202
     );
     let pruned = load(recipient_home.path());
-    assert_eq!(pruned.context_proposals.len(), 3);
-    assert_eq!(pruned.context_receipts[0].package_id, "context-example");
+    assert_eq!(pruned.context_proposals.len(), 4);
+    assert_eq!(
+        pruned.context_proposals[0].cigar_scope_id.as_deref(),
+        Some("one-workspace")
+    );
     assert_eq!(
         quarantine_context(recipient_home.path(), &request),
         (202, retry.clone())
@@ -454,7 +457,7 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     assert_eq!(status, 202);
     assert_eq!(expired_retry["deduplicated"], true);
     let mut expired = load(recipient_home.path());
-    assert_eq!(expired.context_proposals.len(), 3);
+    assert_eq!(expired.context_proposals.len(), 4);
     assert_ne!(
         expired.networks[0].mls_snapshot,
         pruned.networks[0].mls_snapshot

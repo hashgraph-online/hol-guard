@@ -90,7 +90,9 @@ fn record_local_context(
     }
     let receipts = &mut state.context_receipts;
     state.context_proposals.retain_mut(|proposal| {
-        if context_is_current(&proposal.package, now) {
+        if context_is_current(&proposal.package, now)
+            || (proposal.cigar_scope_id.is_some() && proposal.state == "quarantined")
+        {
             return true;
         }
         if let Some(source) = proposal.verified_source.take() {

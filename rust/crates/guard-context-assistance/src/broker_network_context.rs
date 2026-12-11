@@ -53,6 +53,44 @@ fn receipt(value: &Value, package_id: &str) -> Option<BrokerNetworkContextReview
 }
 
 impl VerifiedRuntime {
+    /// Install documents only through the worker's exact reviewed-source CAS.
+    pub fn install_network_context_source(
+        &mut self,
+        handle: &BrokerDomainHandle,
+        package_id: &str,
+        source: &str,
+        values: Vec<ContextDocument>,
+    ) -> Result<BrokerRevision, RuntimeError> {
+        self.require_network_context(handle, package_id)?;
+        let expected = self.broker_source_revision(handle, source)?;
+        let domain = self.brokers.domain(handle)?;
+        if !domain.network_context_source_admission {
+            return Err(RuntimeError::HandshakeFailed);
+        }
+        let epoch = domain.epoch.clone();
+        let provenance = provenance(domain, &values, "reviewed_proposal")?;
+        let ordered: Vec<_> = values.iter().map(|document| json!({
+            "id":document.id,"source":source,"text":document.text,"start_line":document.start_line,
+        })).collect();
+        let docs = documents(values, 32 * 1024)?;
+        let result = self.rpc(json!({
+            "op":"broker_network_context_install_source","domain":handle.id,"package_id":package_id,
+            "source":source,"expected":expected,"documents":ordered,"provenance":provenance,
+        }), TIMEOUT)?;
+        let current = match revision(&result["revision"], &epoch) {
+            Ok(value) => value,
+            Err(error) => {
+                self.close();
+                return Err(error);
+            }
+        };
+        self.brokers.domains.get_mut(&handle.id).ok_or(RuntimeError::ScopeDenied)?
+            .sources.insert(source.into(), Source {
+                revision:current.clone(), documents:docs, basis:BTreeMap::new(),
+            });
+        Ok(current)
+    }
+
     /// Whether this verified, durable domain can keep Network review receipts.
     pub fn can_quarantine_network_context(
         &self,

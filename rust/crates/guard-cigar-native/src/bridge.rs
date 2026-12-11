@@ -185,6 +185,18 @@ impl Bridge {
                     "reason":field("reason")?,
                 }),
             ),
+            #[cfg(feature = "agent_network_context")]
+            "broker_network_context_install_source" => broker.capability_call(
+                crate::broker_host::NETWORK_CONTEXT_SOURCE_CAPABILITY,
+                json!({
+                    "op":"network_context_install_source",
+                    "package_id":field("package_id")?,
+                    "source":field("source")?,
+                    "expected":field("expected")?,
+                    "documents":field("documents")?,
+                    "provenance":field("provenance")?,
+                }),
+            ),
             "broker_submission" => {
                 broker.call(json!({"op": "submission", "ticket": field("ticket")?}))
             }
