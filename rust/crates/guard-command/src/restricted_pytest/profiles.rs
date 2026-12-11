@@ -40,6 +40,9 @@ mod workspace_grant_profile_tests;
 #[path = "workspace_profile.rs"]
 pub(super) mod workspace_profile;
 #[cfg(test)]
+#[path = "workspace_profile_cargo_tests.rs"]
+mod workspace_profile_cargo_tests;
+#[cfg(test)]
 #[path = "workspace_profile_ipc_tests.rs"]
 mod workspace_profile_ipc_tests;
 #[cfg(test)]

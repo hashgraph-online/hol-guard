@@ -22,7 +22,27 @@ const SOURCE_TREES: [(&str, &str); 2] = [("registry", "src"), ("git", "checkouts
 /// cache to gets no rule, and nothing but a `.rs` file is reopened: a key or
 /// an `.env` file shipped beside the sources stays withheld.
 pub(super) fn reopen_rules(exec_roots: &[PathBuf]) -> Vec<String> {
+    #[cfg(test)]
+    if let Some(caches) = TEST_CACHES.with(|caches| caches.borrow().clone()) {
+        return rules(&caches, exec_roots);
+    }
     rules(&super::toolchains::host_cargo_caches(), exec_roots)
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_CACHES: std::cell::RefCell<Option<Vec<(&'static str, PathBuf)>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `body` with `caches` standing in for the host's Cargo caches, so a
+/// profile test does not depend on the machine it runs on having any.
+#[cfg(test)]
+pub(super) fn with_caches<T>(caches: Vec<(&'static str, PathBuf)>, body: impl FnOnce() -> T) -> T {
+    TEST_CACHES.with(|slot| *slot.borrow_mut() = Some(caches));
+    let result = body();
+    TEST_CACHES.with(|slot| *slot.borrow_mut() = None);
+    result
 }
 
 fn rules(caches: &[(&str, PathBuf)], exec_roots: &[PathBuf]) -> Vec<String> {
