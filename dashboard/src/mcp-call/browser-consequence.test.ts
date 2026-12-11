@@ -1,0 +1,26 @@
+import type { GuardBrowserVerbV1 } from "../guard-types";
+import { browserConsequence } from "./browser-card";
+
+function assert(condition: boolean, message: string): void {
+  if (!condition) throw new Error(`Assertion failed: ${message}`);
+}
+
+const VERBS: GuardBrowserVerbV1[] = [
+  "navigate", "read", "click", "type", "key", "select", "scroll", "screenshot", "upload", "download", "evaluate",
+  "cookie_read", "cookie_write", "storage_read", "storage_write", "intercept", "permission", "tab_control", "attach", "other",
+];
+
+for (const verb of VERBS) {
+  const note = browserConsequence(verb, "shop.example");
+  assert(note.text.length > 0, `T-BCQ-1 ${verb}: every verb has a note`);
+  assert(!note.text.includes("By its name"), `T-BCQ-2 ${verb}: a browser note never claims to read a tool name`);
+  const bare = browserConsequence(verb, null);
+  assert(!bare.text.includes("null"), `T-BCQ-3 ${verb}: a step with no site still reads as a sentence`);
+}
+
+for (const verb of ["cookie_read", "evaluate", "upload", "intercept"] as const) {
+  assert(browserConsequence(verb, "shop.example").tone === "danger", `T-BCQ-4 ${verb}: steps that can take a sign-in or send data out are danger`);
+}
+assert(browserConsequence("screenshot", "shop.example").tone === "calm", "T-BCQ-5: looking at a page stays calm");
+assert(browserConsequence("read", "shop.example").text.includes("private"), "T-BCQ-6: reading a page says it can see private content");
+assert(browserConsequence("click", "shop.example").text.includes("shop.example"), "T-BCQ-7: the note names the site it acts on");

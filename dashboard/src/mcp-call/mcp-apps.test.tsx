@@ -189,6 +189,15 @@ const call = (server: string, tool: string, input: unknown) => request(envelope(
   );
   assert(code?.effect === "run-code" && code?.code?.text === "() => document.title", "T-APP-35: page code is shown as code");
 
+  assert(code?.consequence.tone === "danger" && code.consequence.text.includes("www.example-shop.com"), "T-APP-35b: page code is a danger note naming the site");
+  assert(!(shot?.consequence.text ?? "").includes("By its name"), "T-APP-35c: a carded step is never explained by its tool name");
+
+  const cookies = explainMcpCall(
+    carded("playwright", "browser_get_cookies", {}, card({ headline: "Claude Code wants to read cookies on www.example-shop.com", verb: "cookie_read", risk_chips: ["cookies"] })),
+  );
+  assert(cookies?.effect === "act-as-you", "T-APP-35d: reading cookies is not shown as a lookup");
+  assert(cookies?.consequence.tone === "danger" && cookies.consequence.text.includes("sign-in"), "T-APP-35e: reading cookies warns about sign-ins");
+
   const uncarded = explainMcpCall(call("playwright", "browser_navigate", { url: "https://example.com" }));
   assert(uncarded?.effect !== "act-as-you" && uncarded?.title !== "Open a web page", "T-APP-36: without a card a browser-named tool reads as an ordinary tool");
   const malformed = explainMcpCall({ ...call("playwright", "browser_click", {}), browser_card: { headline: "x", verb: "fly" } as unknown as GuardBrowserCardV1 });

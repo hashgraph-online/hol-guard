@@ -14976,7 +14976,8 @@ const VERBS = {
   upload: { title: "Upload a file to a website", effect: "send" },
   download: { title: "Download a file", effect: "write" },
   evaluate: { title: "Run code on the page", effect: "run-code" },
-  cookie_read: { title: "Read the site's cookies", effect: "read" },
+  // Cookies carry sign-ins, so whoever reads them can act as you on the site.
+  cookie_read: { title: "Read the site's cookies", effect: "act-as-you" },
   cookie_write: { title: "Change the site's cookies", effect: "act-as-you" },
   storage_read: { title: "Read the site's stored data", effect: "read" },
   storage_write: { title: "Change the site's stored data", effect: "act-as-you" },
@@ -15088,6 +15089,47 @@ function scriptText(input) {
   return fields2.map(({ key, text: text2 }) => `// ${key}
 ${text2}`).join("\n\n");
 }
+const ACT_AS_YOU = "Where you are signed in, it can do what you can, like buy, post or change settings.";
+function browserConsequence(verb, site) {
+  const on = site ?? "the page";
+  switch (verb) {
+    case "read":
+    case "screenshot":
+      return { tone: "calm", text: `Lets the agent see ${on}, including anything private shown there.` };
+    case "cookie_read":
+      return {
+        tone: "danger",
+        text: `Reads the cookies for ${site ?? "the site"}. Cookies can hold your sign-in, so the agent could act as you there.`
+      };
+    case "storage_read":
+      return { tone: "care", text: `Reads data ${site ?? "the site"} keeps in the browser, which can include sign-in tokens.` };
+    case "cookie_write":
+    case "storage_write":
+      return {
+        tone: "care",
+        text: `Changes what ${site ?? "the site"} keeps in the browser. That can sign you in or out, or change how the site treats you.`
+      };
+    case "evaluate":
+      return {
+        tone: "danger",
+        text: `Runs code on ${on}. Page code can read what you see there and act as you, so check the code below.`
+      };
+    case "upload":
+      return { tone: "danger", text: `Sends a file from this computer to ${on}. Once sent, it may not be possible to take back.` };
+    case "download":
+      return { tone: "care", text: `Saves a file from ${on} onto this computer.` };
+    case "intercept":
+      return { tone: "danger", text: "Watches or changes the browser's network traffic, which can include your sign-in headers." };
+    case "permission":
+      return { tone: "care", text: `Changes what ${site ?? "the site"} may use, such as camera, location or notifications.` };
+    case "attach":
+      return { tone: "care", text: `Takes control of a running browser. ${ACT_AS_YOU}` };
+    case "other":
+      return { tone: "care", text: "Guard knows this step controls the browser but not exactly how. Check the details below." };
+    default:
+      return { tone: "care", text: `Works on ${on} as if it were you. ${ACT_AS_YOU}` };
+  }
+}
 function fact$1(label, value, key, kind = "text") {
   return value !== null && value.length > 0 ? [{ label, value, key, kind }] : [];
 }
@@ -15117,6 +15159,7 @@ function explainBrowserCard(card, context) {
     aside: null,
     effect,
     effectBasis: BASIS,
+    consequence: browserConsequence(card.verb, site),
     facts,
     steps: [],
     quotes: thought !== null ? { caption: THOUGHT_CAPTION, items: [thought] } : null,
@@ -15265,7 +15308,7 @@ function explainMcpCall(item) {
   const body = (browserCard !== null ? explainBrowserCard(browserCard, { connector, input }) : null) ?? (host !== null ? explainHostAppTool(host, input) : null) ?? (ref.server.toLowerCase() === "composio" ? explainComposioTool(shortTool, { harness, input }) : null) ?? explainGenericTool({ harness, connector, shortTool, input });
   return {
     ...body,
-    consequence: consequenceFor(body.effect, whereItActs(body, connector)),
+    consequence: body.consequence ?? consequenceFor(body.effect, whereItActs(body, connector)),
     connector,
     requester: harness,
     rawInput: selected.text,
