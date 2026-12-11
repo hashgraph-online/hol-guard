@@ -26,7 +26,8 @@ use guard_command::egress_caller::{policy_send, EgressPolicy, EgressProxy, Egres
 use guard_contracts::PROVIDER_FIXTURE_ID_PREFIX;
 
 use crate::client::{
-    is_request_path, refused, ProviderLimits, ProviderRequest, ProviderResponse, ProviderTransport,
+    is_header_name, is_query, is_request_path, refused, ProviderLimits, ProviderRequest,
+    ProviderResponse, ProviderTransport,
 };
 use crate::ProviderClientError;
 
@@ -154,10 +155,26 @@ impl ProviderTransport for FixtureProviderTransport<'_> {
         if !is_request_path(&request.path) {
             return Err(ProviderClientError::PathInvalid);
         }
+        if !is_header_name(&request.header) {
+            return Err(ProviderClientError::CredentialInvalid);
+        }
+        let query = request
+            .query
+            .as_deref()
+            .map(|query| {
+                if is_query(query) {
+                    Ok(format!("?{query}"))
+                } else {
+                    Err(ProviderClientError::PathInvalid)
+                }
+            })
+            .transpose()?
+            .unwrap_or_default();
+        let url = format!("{}{}", self.origin.url(&request.path), query);
         let seconds = limits.timeout_ms as f64 / 1000.0;
         let (status, _, body) = policy_send(
             request.method.as_str(),
-            &self.origin.url(&request.path),
+            &url,
             fixture_headers(request),
             request.body.clone(),
             seconds,

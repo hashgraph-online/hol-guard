@@ -136,7 +136,7 @@ const RESERVED_HEADERS: &[&str] = &[
     "upgrade",
 ];
 
-fn is_header_name(name: &str) -> bool {
+pub(crate) fn is_header_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 64
         && !RESERVED_HEADERS.contains(&name)
@@ -151,7 +151,7 @@ fn is_header_value(value: &str) -> bool {
         && value.bytes().all(|byte| (0x21..=0x7e).contains(&byte))
 }
 
-fn is_query(value: &str) -> bool {
+pub(crate) fn is_query(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 256
         && value.split('&').all(|pair| {
