@@ -35,6 +35,11 @@ pub(crate) fn status(home: &Path) -> (u16, Value) {
                 restore_group(&state, &network.network_id).ok().map(|group| group.current_epoch())
             });
             let mut item = item;
+            if !state.recovery.required {
+                item["pending_context_sends"] = json!(super::broker::context_dispatch::pending_sends(
+                    &state, &network.network_id,
+                ));
+            }
             item["mls_epoch"] = json!(current_epoch);
             item["mls_epoch_update_required"] = json!(current_epoch.is_some()
                 && window.is_none_or(|window| window.prepared >= APPLICATION_SENDS_PER_EPOCH));

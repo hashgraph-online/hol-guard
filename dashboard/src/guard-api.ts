@@ -2514,6 +2514,13 @@ export async function fetchSettings(init?: Pick<RequestInit, "signal">): Promise
 }
 
 export type AgentNetworkContextRecipient = { key_id: string; uaid: string };
+export type AgentNetworkContextApproval = Record<string, unknown> & { effect_digest: string };
+export type AgentNetworkPendingContextSend = {
+  message_id: string;
+  state: "approved" | "accepted";
+  recipient_uaid: string;
+  binding: AgentNetworkContextApproval;
+};
 
 export type AgentNetworkLocalStatus = {
   schema_version: string;
@@ -2528,6 +2535,7 @@ export type AgentNetworkLocalStatus = {
     mls_epoch?: number | null;
     mls_epoch_update_required?: boolean;
     context_recipients?: AgentNetworkContextRecipient[];
+    pending_context_sends?: AgentNetworkPendingContextSend[];
   }[];
   pending_envelopes: number;
   agents?: number;
@@ -2734,15 +2742,25 @@ export async function updateAgentNetworkContextProposal(
   });
 }
 
+export class AgentNetworkContextApprovalStaleError extends Error {
+  constructor() {
+    super("This approval expired. Review and approve the note again before sending.");
+    this.name = "AgentNetworkContextApprovalStaleError";
+  }
+}
+
 export async function submitAgentNetworkHookEffect(effect: Record<string, unknown>): Promise<{
   review: { decision: string; reason_code: string };
   dispatch?: { message_id: string; state: "accepted" | "acknowledged" | "expired" };
 }> {
-  return readJson("/v1/agent-network/hooks/effect", {
+  const response = await fetchWithGuardAuth("/v1/agent-network/hooks/effect", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(effect),
   });
+  if (response.status === 409) throw new AgentNetworkContextApprovalStaleError();
+  if (!response.ok) throw new Error(await requestErrorMessage(response, "Guard is waiting for relay confirmation."));
+  return response.json();
 }
 
 export type AgentNetworkWorkItem = {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ActionButton, Badge } from "./approval-center-primitives";
 import { listContextWorkspaces, requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
-import { fetchSettings, previewAgentNetworkContext, updateAgentNetworkContextProposal, type AgentNetworkContextProposal, type AgentNetworkContextRecipient } from "./guard-api";
+import { fetchSettings, previewAgentNetworkContext, updateAgentNetworkContextProposal, type AgentNetworkContextProposal, type AgentNetworkContextRecipient, type AgentNetworkPendingContextSend } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 import { NetworkContextComposer } from "./network-context-composer";
@@ -14,10 +14,12 @@ function isReviewable(proposal?: AgentNetworkContextProposal): boolean {
     && Date.parse(proposal.package.expires_at) > Date.now();
 }
 
-export function NetworkContextPanel({ proposals, networkId, recipients, onUpdate, onRefresh }: {
+export function NetworkContextPanel({ proposals, networkId, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }: {
   proposals: AgentNetworkContextProposal[];
   networkId: string;
   recipients: AgentNetworkContextRecipient[];
+  pendingSends?: AgentNetworkPendingContextSend[];
+  onOutboxChange: () => void;
   onUpdate: (id: string, state: Action) => void;
   onRefresh: () => void;
 }) {
@@ -181,7 +183,7 @@ export function NetworkContextPanel({ proposals, networkId, recipients, onUpdate
   if (projectStatus === "loading") projectHint = "Checking for saved CIGAR projects…";
   if (projectStatus === "unavailable") projectHint = "Saved CIGAR projects are unavailable.";
   return <div className="mt-5 space-y-3">
-    <NetworkContextComposer networkId={networkId} recipients={recipients}
+    <NetworkContextComposer networkId={networkId} recipients={recipients} pendingSends={pendingSends} onOutboxChange={onOutboxChange}
       workspaces={workspaces.filter((scope) => scope.app === "dashboard")} gate={gate} />
     {visible.length === 0 && <p className="text-sm text-slate-500">No context packages have arrived in this Network.</p>}
     {hasQuarantine && scopes.length > 0 && <div>

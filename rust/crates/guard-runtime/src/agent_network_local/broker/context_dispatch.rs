@@ -31,6 +31,25 @@ fn dispatch_status(entry: &ContextDispatch) -> Value {
     json!({"message_id":entry.envelope.message_id,"state":entry.phase})
 }
 
+pub(in crate::agent_network_local) fn pending_sends(state: &State, network_id: &str) -> Vec<Value> {
+    let now = chrono::Utc::now();
+    state
+        .context_dispatches
+        .iter()
+        .rev()
+        .filter(|entry| {
+            entry.binding.network_id == network_id
+                && matches!(entry.phase, Phase::Approved | Phase::Accepted)
+                && chrono::DateTime::parse_from_rfc3339(&entry.envelope.expires_at)
+                    .is_ok_and(|until| until > now)
+        })
+        .map(|entry| {
+            json!({"message_id":entry.envelope.message_id,"state":entry.phase,
+                "recipient_uaid":entry.recipient_uaid,"binding":entry.binding})
+        })
+        .collect()
+}
+
 fn current_routing<'a>(
     state: &'a State,
     envelope: &AgentNetworkCiphertextEnvelopeV1,
@@ -269,6 +288,13 @@ mod tests {
                 .unwrap();
         let binding: AgentNetworkApprovalBindingV1 =
             serde_json::from_value(approved["binding"].clone()).unwrap();
+        let restored = load(home.path());
+        assert!(pending_sends(&restored, "another-network").is_empty());
+        assert_eq!(
+            pending_sends(&restored, network),
+            vec![json!({"message_id":envelope.message_id,"state":"approved",
+                "recipient_uaid":"uaid:aid:peer","binding":binding})]
+        );
         let no_send = |_: &PairedGrant, _: &ContextDispatch| panic!("approval should not be used");
         assert_eq!(
             dispatch_context_enabled(home.path(), 5, &binding, no_send),
@@ -286,12 +312,17 @@ mod tests {
         })
         .unwrap();
         assert_eq!(accepted["state"], "accepted");
+        assert_eq!(
+            pending_sends(&load(home.path()), network)[0]["state"],
+            "accepted"
+        );
         let acknowledged = dispatch_context_enabled(home.path(), 4, &binding, |_, entry| {
             assert_eq!(entry.envelope, envelope);
             Ok("acknowledged".into())
         })
         .unwrap();
         assert_eq!(acknowledged["state"], "acknowledged");
+        assert!(pending_sends(&load(home.path()), network).is_empty());
         assert_eq!(
             dispatch_context_enabled(home.path(), 4, &binding, no_send).unwrap(),
             acknowledged

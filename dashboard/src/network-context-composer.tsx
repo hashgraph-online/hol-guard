@@ -1,24 +1,32 @@
 import { useId, useState } from "react";
 import { ActionButton, Badge } from "./approval-center-primitives";
 import { requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
-import { prepareAgentNetworkContext, submitAgentNetworkHookEffect, type AgentNetworkContextRecipient } from "./guard-api";
+import { AgentNetworkContextApprovalStaleError, prepareAgentNetworkContext, submitAgentNetworkHookEffect, type AgentNetworkContextApproval, type AgentNetworkContextRecipient, type AgentNetworkPendingContextSend } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 
 type DeliveryState = "accepted" | "acknowledged" | "expired";
+const deliveryLabels: Record<DeliveryState, string> = {
+  accepted: "Accepted by the relay",
+  acknowledged: "Received by the recipient",
+  expired: "Expired",
+};
 
-export function NetworkContextComposer({ networkId, recipients, workspaces, gate }: {
+export function NetworkContextComposer({ networkId, recipients, pendingSends = [], workspaces, gate, onOutboxChange }: {
   networkId: string;
   recipients: AgentNetworkContextRecipient[];
+  pendingSends?: AgentNetworkPendingContextSend[];
   workspaces: ContextWorkspaceScope[];
   gate: GuardApprovalGatePublicConfig | null;
+  onOutboxChange?: () => void;
 }) {
   const id = useId();
   const [recipientKeyId, setRecipient] = useState("");
   const [scopeId, setScope] = useState("");
   const [text, setText] = useState("");
   const [envelope, setEnvelope] = useState<Record<string, unknown> | null>(null);
-  const [binding, setBinding] = useState<Record<string, unknown> | null>(null);
+  const [binding, setBinding] = useState<AgentNetworkContextApproval | null>(null);
+  const [finished, setFinished] = useState<ReadonlySet<string>>(() => new Set());
   const [state, setState] = useState<DeliveryState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
@@ -28,18 +36,40 @@ export function NetworkContextComposer({ networkId, recipients, workspaces, gate
   const size = new TextEncoder().encode(text).length;
   const canPrepare = chosen && workspace && text.trim().length > 0 && size <= 32 * 1024;
 
-  async function deliver(approved: Record<string, unknown>) {
+  function finish(approved: AgentNetworkContextApproval) {
+    setFinished((previous) => new Set([...previous, approved.effect_digest]));
+  }
+
+  function resetSend() {
+    setEnvelope(null);
+    setBinding(null);
+    setState(null);
+  }
+
+  async function deliver(approved: AgentNetworkContextApproval, clearDraft: boolean) {
     const result = await submitAgentNetworkHookEffect({ effect: "Submit", binding: approved });
     if (!result.dispatch || result.review.decision !== "allow") {
       throw new Error("Guard is waiting for relay confirmation.");
     }
     setState(result.dispatch.state);
+    if (clearDraft) setText("");
+    if (result.dispatch.state !== "accepted") finish(approved);
+    onOutboxChange?.();
+  }
+
+  function showSendError(failure: unknown, approved: AgentNetworkContextApproval | null) {
+    if (approved && failure instanceof AgentNetworkContextApprovalStaleError) {
+      finish(approved);
+      resetSend();
+    }
+    setError(failure instanceof Error ? failure.message : "Guard could not send this context.");
   }
 
   async function send(proof?: ContextProof) {
     if (!canPrepare && !envelope) return;
     setBusy(true);
     setError(null);
+    let exact: AgentNetworkContextApproval | null = null;
     try {
       let packet = envelope;
       if (!packet) {
@@ -53,42 +83,56 @@ export function NetworkContextComposer({ networkId, recipients, workspaces, gate
       const approved = await requestContextWorkspace("workspace-grant", {
         action: "approve_network_context_send", scope_id: scopeId, envelope: packet,
       }, proof);
-      if (!approved.binding || typeof approved.binding !== "object" || Array.isArray(approved.binding)) {
+      const candidate = approved.binding as Partial<AgentNetworkContextApproval> | undefined;
+      if (typeof candidate?.effect_digest !== "string") {
         throw new Error("Guard did not confirm the approval. Try again with this draft.");
       }
-      const exact = approved.binding as Record<string, unknown>;
+      exact = candidate as AgentNetworkContextApproval;
       setBinding(exact);
       setConfirm(false);
-      setText("");
-      await deliver(exact);
+      onOutboxChange?.();
+      await deliver(exact, true);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Guard could not send this context.");
+      showSendError(failure, exact);
     } finally {
       setBusy(false);
     }
   }
 
-  async function checkDelivery() {
-    if (!binding) return;
+  async function checkDelivery(approved: AgentNetworkContextApproval, clearDraft: boolean) {
     setBusy(true);
     setError(null);
     try {
-      await deliver(binding);
+      await deliver(approved, clearDraft);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Guard is waiting for relay confirmation.");
+      showSendError(failure, approved);
     } finally {
       setBusy(false);
     }
   }
 
-  if (recipients.length === 0 && !binding) return null;
-  const message = state === "acknowledged" ? "Received by the recipient"
-    : state === "accepted" ? "Accepted by the relay" : state === "expired" ? "Expired"
-      : binding ? "Waiting for relay confirmation" : null;
+  const recoverable = pendingSends.filter((send) => !finished.has(send.binding.effect_digest));
+  if (recipients.length === 0 && !binding && recoverable.length === 0 && !error) return null;
+  let message = binding ? "Waiting for relay confirmation" : null;
+  if (state) message = deliveryLabels[state];
+  let sendLabel = "Approve and send";
+  if (busy) sendLabel = "Sending…";
+  else if (envelope) sendLabel = "Retry approval";
   return <div className="mt-5 space-y-3 rounded-xl border border-slate-200 p-4">
     <h3 className="font-medium text-brand-dark">Share a context note</h3>
-    {workspaces.length === 0 && !binding ? <p className="text-sm text-slate-600">Open a CIGAR project to approve a send.</p> : null}
-    {!binding && <fieldset disabled={busy || confirm || envelope !== null} className="grid gap-3 sm:grid-cols-2">
+    {!binding && recoverable.length > 0 && <ul aria-label="Pending context sends" className="space-y-2">
+      {recoverable.map((send) => <li key={send.message_id} className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="break-all">{send.recipient_uaid}</span>
+        <Badge tone="info">{send.state === "accepted" ? deliveryLabels.accepted : "Awaiting relay confirmation"}</Badge>
+        <ActionButton variant="quiet" disabled={busy || confirm || envelope !== null} onClick={() => {
+          setBinding(send.binding);
+          setState(send.state === "accepted" ? "accepted" : null);
+          void checkDelivery(send.binding, false);
+        }}>Resume delivery</ActionButton>
+      </li>)}
+    </ul>}
+    {!binding && recipients.length > 0 && workspaces.length === 0 && <p className="text-sm text-slate-600">Open a CIGAR project to approve a send.</p>}
+    {!binding && recipients.length > 0 && <fieldset disabled={busy || confirm || envelope !== null} className="grid gap-3 sm:grid-cols-2">
       <label className="grid min-w-0 gap-1 text-sm font-medium text-brand-dark" htmlFor={`${id}-recipient`}>
         Recipient
         <select id={`${id}-recipient`} value={recipientKeyId} onChange={(event) => setRecipient(event.target.value)}
@@ -116,19 +160,20 @@ export function NetworkContextComposer({ networkId, recipients, workspaces, gate
     {error && <p role="alert" className="text-sm text-amber-800">{error}</p>}
     {message && <div role="status"><Badge tone={state === "acknowledged" ? "success" : "info"}>{message}</Badge></div>}
     <div className="flex flex-wrap items-center gap-3">
-      {!binding && <ActionButton disabled={busy || (!canPrepare && !envelope)} onClick={() => {
+      {!binding && recipients.length > 0 && <ActionButton disabled={busy || (!canPrepare && !envelope)} onClick={() => {
         if (gate?.enabled) setConfirm(true);
         else void send();
-      }}>{busy ? "Sending…" : envelope ? "Retry approval" : "Approve and send"}</ActionButton>}
+      }}>{sendLabel}</ActionButton>}
       {!binding && envelope &&
         <ActionButton variant="quiet" disabled={busy || confirm} onClick={() => {
           setEnvelope(null); setError(null);
         }}>Start over</ActionButton>}
       {binding && state !== "acknowledged" && state !== "expired" &&
-        <ActionButton variant="quiet" disabled={busy} onClick={() => void checkDelivery()}>Check delivery</ActionButton>}
-      {binding && state !== null &&
+        <ActionButton variant="quiet" disabled={busy} onClick={() => void checkDelivery(binding, envelope !== null)}>Check delivery</ActionButton>}
+      {binding &&
         <ActionButton variant="quiet" disabled={busy} onClick={() => {
-          setEnvelope(null); setBinding(null); setState(null); setError(null);
+          resetSend(); if (envelope) setText(""); setError(null);
+          onOutboxChange?.();
         }}>Write another note</ActionButton>}
     </div>
     <SettingsSaveProofModal open={confirm} mode="verify-save" gate={gate} title="Approve encrypted context"
