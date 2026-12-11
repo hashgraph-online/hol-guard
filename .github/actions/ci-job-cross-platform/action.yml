@@ -101,20 +101,30 @@ runs:
   - name: Check Pi recovery with the installed Windows package
     if: runner.os == 'Windows'
     env:
-      HOL_GUARD_NATIVE_BINARY: ${{ runner.temp }}/hol-guard-native-runtime/hol-guard-runtime.exe
-      HOL_GUARD_NATIVE: force
-      HOL_GUARD_NATIVE_REGRESSION: "1"
+      HOL_GUARD_CI_PI_RUNTIME: ${{ runner.temp }}/hol-guard-native-runtime/hol-guard-runtime.exe
+      HOL_GUARD_NATIVE: auto
       HOL_GUARD_TEST_USE_INSTALLED: "1"
     shell: pwsh
     run: |
       $ErrorActionPreference = 'Stop'
       $PSNativeCommandUseErrorActionPreference = $true
       $wheelDir = Join-Path $env:RUNNER_TEMP "hol-guard-pi-recovery-wheel"
+      $nativeDir = Join-Path $env:RUNNER_TEMP "hol-guard-pi-recovery-native-wheel"
       $env:HOL_GUARD_PI_TEST_WHEEL_ROOT = Join-Path $env:RUNNER_TEMP "hol-guard-pi-recovery-install"
-      $env:HOL_GUARD_BUILD_SOURCE_COMPILER = $env:HOL_GUARD_NATIVE_BINARY
-      $env:HOL_GUARD_NATIVE_SOURCE_COMPILER = $env:HOL_GUARD_NATIVE_BINARY
+      $runtime = $env:HOL_GUARD_CI_PI_RUNTIME
+      $caps = & $runtime capabilities --json | ConvertFrom-Json
+      $compiler = & $runtime compiler-info | ConvertFrom-Json
+      $env:HOL_GUARD_BUILD_SOURCE_COMPILER = $runtime
+      $env:HOL_GUARD_BUNDLE_SOURCE_SHA = $caps.build_sha
       uv build --wheel --out-dir $wheelDir
-      $wheel = (Get-ChildItem -LiteralPath $wheelDir -Filter 'hol_guard-*.whl').FullName
+      $pureWheel = (Get-ChildItem -LiteralPath $wheelDir -Filter 'hol_guard-*.whl').FullName
+      $programDigest = uv run --no-sync python -c 'import json,sys,zipfile; print(json.loads(zipfile.ZipFile(sys.argv[1]).read("codex_plugin_scanner/guard/contracts/data/extensions/native-command-program.v1.json"))["program_digest"])' $pureWheel
+      uv run --no-sync python scripts/build_native_hol_guard_wheel.py `
+        --wheel $pureWheel --runtime $runtime --output-dir $nativeDir `
+        --version $caps.runtime_version --platform-tag win_amd64 --target x86_64-pc-windows-msvc `
+        --source-sha $caps.build_sha --rule-digest $caps.rule_digest `
+        --implementation-digest $compiler.implementation_digest --base-program-digest $programDigest
+      $wheel = (Get-ChildItem -LiteralPath $nativeDir -Filter 'hol_guard-*.whl').FullName
       uv pip install --no-deps --target $env:HOL_GUARD_PI_TEST_WHEEL_ROOT $wheel
       $env:PYTHONPATH = $env:HOL_GUARD_PI_TEST_WHEEL_ROOT
       uv run --no-sync python -m pytest tests/test_pi_windows_packaged_recovery.py --tb=short

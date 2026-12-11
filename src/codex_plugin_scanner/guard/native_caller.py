@@ -48,6 +48,7 @@ def _native_runtime() -> dict[str, object] | None:
         "size": identity.size,
         "sha256": identity.sha256,
         "features": sorted(status.capabilities.features),
+        "bundled": status.manifest is not None,
     }
 
 

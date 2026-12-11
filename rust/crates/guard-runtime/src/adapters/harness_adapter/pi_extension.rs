@@ -132,13 +132,24 @@ fn windows_cli_bootstrap(package_root: &str, guard_home: &str, harness: &str) ->
     )
 }
 
-fn windows_recovery_bootstrap(package_root: &str, guard_home: &str, home: &str) -> String {
+fn windows_recovery_bootstrap(
+    package_root: &str,
+    guard_home: &str,
+    home: &str,
+    native_live_recovery: bool,
+) -> String {
+    let check_upgrade = if native_live_recovery {
+        "__import__('codex_plugin_scanner.guard.windows_pi_recovery',\
+         fromlist=['prepare_after_upgrade']).prepare_after_upgrade(sys.argv[2]) if len(sys.argv)>2 else None;"
+    } else {
+        ""
+    };
     format!(
         "import os,sys;sys.path.insert(0,{root});\
          from codex_plugin_scanner.guard.codex_hook_windows_job import assign_current_process_to_windows_hook_job;\
          _windows_job=assign_current_process_to_windows_hook_job(allow_breakaway=True) if os.name=='nt' else None;\
          sys.stderr.write('HOL_GUARD_WINDOWS_JOB_CONTAINED\\n') if _windows_job is not None else None;\
-         sys.stderr.flush() if _windows_job is not None else None;from pathlib import Path;\
+         sys.stderr.flush() if _windows_job is not None else None;{check_upgrade}from pathlib import Path;\
          from codex_plugin_scanner.guard.native_daemon_manage import recover_guard_daemon_after_hook_failure;\
          recover_guard_daemon_after_hook_failure(Path({guard_home}),\
          home_dir=Path({home}),failure_kind=sys.argv[1])",
@@ -189,14 +200,19 @@ fn render_request(
         ]);
         request["cli_accepts_json_args"] = json!(true);
         request["recovery_command"] = json!(python);
-        request["recovery_args"] = json!([
-            "-I",
-            "-c",
-            windows_recovery_bootstrap(root, &guard_home, &path_text(&ctx.home)),
-        ]);
         if variant == "active" && !caller::frozen(ctx)? {
             add_native_live_recovery(ctx, &mut request, python, root)?;
         }
+        request["recovery_args"] = json!([
+            "-I",
+            "-c",
+            windows_recovery_bootstrap(
+                root,
+                &guard_home,
+                &path_text(&ctx.home),
+                request.get("native_live_recovery").is_some(),
+            ),
+        ]);
         request["taskkill_path"] = windows.get("taskkill").cloned().unwrap_or(Value::Null);
         (
             windows
@@ -263,6 +279,7 @@ fn add_native_live_recovery(ctx: &Ctx, request: &mut Value, python: &str, root: 
             "size": identity["size"],
             "sha256": identity["sha256"],
             "dll_path": dll_path,
+            "bundled": identity["bundled"].as_bool().unwrap_or(false),
         });
     }
     Ok(())

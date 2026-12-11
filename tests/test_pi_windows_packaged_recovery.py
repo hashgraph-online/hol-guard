@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -55,6 +56,16 @@ const recovered = await recoverGuardDaemon(GUARD_DAEMON_READINESS_TIMEOUT_MS, 't
 console.log(JSON.stringify({ recovered, calls, spawns, budget: GUARD_DAEMON_READINESS_TIMEOUT_MS }));
 """
 _BINDING_PREFIX = "const GUARD_NATIVE_LIVE_RECOVERY = "
+_RECOVERY_ARGS_PREFIX = "const GUARD_DAEMON_RECOVERY_ARGS = "
+
+
+def _json_field(source: str, prefix: str) -> tuple[str, object]:
+    line = next(line for line in source.splitlines() if line.startswith(prefix))
+    return line, json.loads(line.removeprefix(prefix).removesuffix(";"))
+
+
+def _replace_json_field(source: str, prefix: str, line: str, data: object) -> str:
+    return source.replace(line, f"{prefix}{json.dumps(data)};", 1)
 
 
 def _extension(home: Path, guard_home: Path, harness: str) -> str:
@@ -85,8 +96,7 @@ def _attempt(source: str, fixture: Path, *options: str) -> tuple[dict[str, objec
     )
     assert result.returncode == 0, result.stderr
     outcome = json.loads(result.stdout)
-    binding_line = next(line for line in source.splitlines() if line.startswith(_BINDING_PREFIX))
-    binding = json.loads(binding_line.removeprefix(_BINDING_PREFIX).removesuffix(";"))
+    _, binding = _json_field(source, _BINDING_PREFIX)
     for spawn in outcome["spawns"]:
         if spawn["native"] or spawn["isolated"]:
             assert spawn["pathEntries"] == [["PATH", binding["dll_path"]]]
@@ -103,12 +113,17 @@ def _recover(tmp_path: Path, home: Path, guard_home: Path, harness: str) -> tupl
     return outcome, json.loads((guard_home / "daemon-state.json").read_text(encoding="utf-8"))
 
 
-def test_packaged_windows_pi_recovery_refuses_a_changed_executable(tmp_path: Path) -> None:
+def test_packaged_windows_pi_recovery_refuses_a_changed_executable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     source = _extension(tmp_path, tmp_path / "guard-home", "pi")
-    binding_line = next(line for line in source.splitlines() if line.startswith(_BINDING_PREFIX))
-    binding = json.loads(binding_line.removeprefix(_BINDING_PREFIX).removesuffix(";"))
-    replacement = tmp_path / "changed-runtime.exe"
-    shutil.copyfile(binding["command"], replacement)
+    binding_line, binding = _json_field(source, _BINDING_PREFIX)
+    assert binding["bundled"] is True
+    runtime = Path(binding["command"])
+    package = runtime.parent.parent
+    new_root = tmp_path / "copied-wheel"
+    shutil.copytree(package, new_root / package.name)
+    replacement = new_root / runtime.relative_to(package.parent)
     with replacement.open("r+b") as binary:
         binary.seek(-1, os.SEEK_END)
         last_byte = binary.read(1)
@@ -116,9 +131,28 @@ def test_packaged_windows_pi_recovery_refuses_a_changed_executable(tmp_path: Pat
         binary.write(bytes([last_byte[0] ^ 1]))
     assert replacement.stat().st_size == binding["size"]
     binding["command"] = str(replacement)
-    checked = source.replace(binding_line, f"{_BINDING_PREFIX}{json.dumps(binding)};", 1)
+    binding["package_version"] = "0.0.0"
+    checked = _replace_json_field(source, _BINDING_PREFIX, binding_line, binding)
+    args_line, args = _json_field(checked, _RECOVERY_ARGS_PREFIX)
+    old_root = str(package.parent).replace("\\", "\\\\")
+    assert old_root in args[-1]
+    audit = tmp_path / "native-spawns.txt"
+    bootstrap = args[-1].replace(old_root, str(new_root).replace("\\", "\\\\"), 1)
+    args[-1] = (
+        "import sys;sys.addaudithook(lambda event,args: "
+        f"open({str(audit)!r},'a',encoding='utf-8').write(str(args[0])+chr(10)) "
+        "if event=='subprocess.Popen' else None);" + bootstrap
+    )
+    checked = _replace_json_field(checked, _RECOVERY_ARGS_PREFIX, args_line, args)
+    monkeypatch.setenv("HOL_GUARD_NATIVE", "force")
+    monkeypatch.setenv("HOL_GUARD_NATIVE_BINARY", sys.executable)
+
     outcome, stderr = _attempt(checked, tmp_path / "changed-recovery.mts")
-    assert outcome["recovered"] is False and outcome["calls"] == [] and outcome["spawns"] == [], (outcome, stderr)
+    assert outcome["recovered"] is False, (outcome, stderr)
+    (bootstrap,) = outcome["calls"]
+    assert bootstrap["isNative"] is False and bootstrap["status"] != 0
+    assert "Guard could not verify the installed bundled runtime" in stderr
+    assert not audit.exists()
 
 
 @pytest.mark.parametrize(("harness", "display_name"), [("pi", "Pi"), ("omp", "Oh My Pi")])
@@ -131,8 +165,7 @@ def test_packaged_windows_update_refreshes_the_pinned_runtime(tmp_path: Path, ha
     settings = agent_root / "settings.json"
     extension.parent.mkdir(parents=True)
     source = managed_extension_source(guard_home=guard_home, home_dir=tmp_path, settings_path=settings, harness=harness)
-    binding_line = next(line for line in source.splitlines() if line.startswith(_BINDING_PREFIX))
-    binding = json.loads(binding_line.removeprefix(_BINDING_PREFIX).removesuffix(";"))
+    binding_line, binding = _json_field(source, _BINDING_PREFIX)
     old_digest = "1" * 64 if binding["sha256"] == "0" * 64 else "0" * 64
     stale_binding = binding_line.replace(binding["sha256"], old_digest)
     extension.write_text(source.replace(binding_line, stale_binding, 1), encoding="utf-8")
@@ -189,5 +222,22 @@ def test_packaged_windows_pi_recovery_starts_and_then_retains_the_daemon(
             else:
                 assert probe["status"] == -1073741515
             assert legacy["isNative"] is False and legacy["status"] == 0 and 0 < legacy["timeout"] < recovered["budget"]
+
+        loaded = _extension(home, guard_home, "pi")
+        binding_line, binding = _json_field(loaded, _BINDING_PREFIX)
+        assert binding["bundled"] is True
+        binding["sha256"] = "0" * 64
+        binding["package_version"] = "0.0.0"
+        loaded = _replace_json_field(loaded, _BINDING_PREFIX, binding_line, binding)
+        monkeypatch.setenv("HOL_GUARD_NATIVE", "force")
+        monkeypatch.setenv("HOL_GUARD_NATIVE_BINARY", sys.executable)
+        refreshed, stderr = _attempt(loaded, tmp_path / "loaded-before-upgrade.mts")
+        assert refreshed["recovered"] is True, (refreshed, stderr)
+        (bundle_bootstrap,) = refreshed["calls"]
+        assert bundle_bootstrap["isNative"] is False and bundle_bootstrap["status"] == 0
+        refreshed_state = json.loads((guard_home / "daemon-state.json").read_text(encoding="utf-8"))
+        assert (refreshed_state["pid"], refreshed_state["state_id"]) == (first_state["pid"], first_state["state_id"])
     finally:
+        monkeypatch.delenv("HOL_GUARD_NATIVE_BINARY", raising=False)
+        monkeypatch.setenv("HOL_GUARD_NATIVE", "auto")
         retire_all_guard_daemons_for_home(guard_home)

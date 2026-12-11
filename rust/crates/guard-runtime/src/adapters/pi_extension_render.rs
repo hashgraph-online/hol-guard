@@ -225,9 +225,10 @@ fn placeholder_values(
                 .get("size")
                 .and_then(Value::as_u64)
                 .is_some_and(|size| (1..(1_u64 << 53)).contains(&size));
-            if facts.len() != keys.len() + 2
+            if facts.len() != keys.len() + 3
                 || !valid_hash
                 || !valid_size
+                || !facts.get("bundled").is_some_and(Value::is_boolean)
                 || !keys.iter().all(|key| {
                     facts
                         .get(*key)
