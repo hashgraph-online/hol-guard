@@ -314,14 +314,7 @@ fn evaluate_mode(
     let outcome = if let Some(payload) = skipped_payload {
         Ok(payload)
     } else {
-        dispatch(
-            &connection,
-            &request.source,
-            &request.guard_home,
-            method,
-            &args,
-            owner,
-        )
+        dispatch(&connection, request, method, &args, owner)
     };
     // Codex completion owns an inner transaction. Its resume or outbox read
     // can fail after that transaction commits. A change count can also include

@@ -20,7 +20,6 @@ const MAX_ORDERED_FIELDS: usize = (4_096 - 1) / 2;
 const INPUT_UNREPRESENTABLE: &str = "native_hook_adapter_raw_input_unrepresentable";
 
 pub(crate) const FEATURE: &str = "hook-adapter-codex-live-input-v1";
-const MAX_STORE_PROJECTION_BYTES: usize = 2 * 1024 * 1024;
 const MAX_STORE_INPUT_BYTES: usize = 1024 * 1024;
 
 #[derive(Deserialize)]
@@ -41,9 +40,7 @@ pub(crate) fn store_projection(input: &Value, prepared: &Value) -> Option<Value>
     let facts = serde_json::from_value(prepared.get("facts")?.clone()).ok()?;
     // Only the persisted approval may choose the workspace for this review.
     input.adapter.workspace = prepared.get("workspace")?.as_str().map(str::to_owned);
-    let answer = precheck(&input.adapter, &facts, &input.hook_input).ok()?;
-    let size = serde_json::to_vec(&answer).ok()?.len();
-    (size <= MAX_STORE_PROJECTION_BYTES).then_some(answer)
+    precheck(&input.adapter, &facts, &input.hook_input).ok()
 }
 
 #[derive(Deserialize, Serialize)]

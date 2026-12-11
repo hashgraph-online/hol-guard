@@ -6,6 +6,26 @@ use serde_json::{json, Map};
 
 const NOW: &str = "2026-10-30T12:00:00+00:00";
 
+#[test]
+fn projected_reply_counts_the_complete_store_envelope() {
+    let request_id = r#"fixture-"review""#;
+    let envelope = GuardStoreResultV1 {
+        schema: GUARD_STORE_RESULT_SCHEMA.to_owned(),
+        request_id: request_id.to_owned(),
+        request_sha256: format!("sha256:{}", "a".repeat(64)),
+        status: "ok".to_owned(),
+        code: "ok".to_owned(),
+        payload: Some(json!({"original_input": ""})),
+        outbox_generation: Some(i64::MIN),
+    };
+    let available = crate::MAX_NATIVE_RESPONSE_BYTES - serde_json::to_vec(&envelope).unwrap().len();
+    let payload = json!({"original_input": "x".repeat(available)});
+    assert!(limit_projected_reply(request_id, payload).is_some());
+
+    let payload = json!({"original_input": "x".repeat(available + 1)});
+    assert!(limit_projected_reply(request_id, payload).is_none());
+}
+
 fn allow() -> Value {
     json!({
         "action": "allow",

@@ -84,12 +84,12 @@ mod local_cli_reads;
 
 pub(crate) fn dispatch(
     connection: &Connection,
-    source: &str,
-    guard_home: &str,
+    request: &guard_contracts::GuardStoreRequestV1,
     method: &str,
     args: &Args,
     owner: Option<&crate::policy_store::PolicySnapshotStore>,
 ) -> StoreResult<Value> {
+    let (source, guard_home) = (request.source.as_str(), request.guard_home.as_str());
     match method {
         "upsert_policy" => upsert_policy(connection, args),
         "clear_policy_decisions" => clear_policy_decisions(connection, args),
@@ -391,7 +391,7 @@ pub(crate) fn dispatch(
             crate::guard_store_claimed_native_allow::finish_review(connection, guard_home, args)
         }
         "codex_live_allow_authority" => codex_live::op(connection, guard_home, args, owner),
-        "prepare_codex_live_decision" => codex_live::prepare(connection, guard_home, args, owner),
+        "prepare_codex_live_decision" => codex_live::prepare(connection, request, args, owner),
         "complete_codex_live_decision" => {
             crate::guard_store_codex_live_completion::complete(connection, guard_home, args, owner)
         }
