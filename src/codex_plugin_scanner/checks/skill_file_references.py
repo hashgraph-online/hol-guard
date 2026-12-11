@@ -17,6 +17,7 @@ from ..skill_frontmatter import skill_frontmatter_end
 
 _CHECK_NAME = "Local skill file references"
 _RULE_ID = "SKILL_LOCAL_REFERENCE_UNAVAILABLE"
+_MAX_MARKDOWN_BYTES = 64 * 1024
 _MAX_LOCAL_TARGETS = 512
 _MAX_FINDINGS = 32
 _INLINE_NESTING_LIMIT = "skill_reference_inline_nesting_limit"
@@ -62,7 +63,11 @@ def _local_markdown_targets(blocks: list[Token], body_start: int) -> Iterator[tu
         line = None
         if block.map is not None and block.map[1] == block.map[0] + 1:
             line = body_start + block.map[0] + 1
-        for child in block.children or ():
+        pending = list(reversed(block.children or ()))
+        while pending:
+            child = pending.pop()
+            if child.children:
+                pending.extend(reversed(child.children))
             if child.type not in {"link_open", "image"}:
                 continue
             target = child.attrGet("href" if child.type == "link_open" else "src")
@@ -110,8 +115,16 @@ def check_skill_file_references(skill_root: Path, analyzer_name: str) -> tuple[C
     lines = content.splitlines()
     closing = skill_frontmatter_end(lines)
     body_start = closing + 1 if closing is not None else 0
+    body = "\n".join(lines[body_start:])
+    if len(body.encode("utf-8")) > _MAX_MARKDOWN_BYTES:
+        message = "Local file references could not be checked within the Markdown input limit."
+        return (
+            CheckResult(name=_CHECK_NAME, passed=False, points=0, max_points=0, message=message),
+            IntegrationResult(name=analyzer_name, status="partial", message=message),
+        )
+
     environment: dict[str, object] = {}
-    blocks = _MARKDOWN.parse("\n".join(lines[body_start:]), environment)
+    blocks = _MARKDOWN.parse(body, environment)
     gap: IntegrationResult | None = None
     # MarkdownIt stops parsing the body of a container opened at its nesting limit.
     if environment.get(_INLINE_NESTING_LIMIT) or any(

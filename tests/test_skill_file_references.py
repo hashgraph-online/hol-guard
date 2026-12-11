@@ -137,3 +137,34 @@ def test_nested_inline_label_limit_reports_partial_coverage(tmp_path: Path) -> N
     assert [finding.line_number for finding in check.findings] == [5]
     assert gap is not None and gap.status == "partial"
     assert "nesting limit" in gap.message
+
+
+def test_checks_nested_markdown_references_inside_image_descriptions(tmp_path: Path) -> None:
+    root = _skill(
+        tmp_path,
+        "![![Preview](assets/local.svg) [Guide](references/guide.md)](https://scanner-fixture.invalid/preview.png)\n",
+    )
+    check, gap = skill_file_references.check_skill_file_references(root, "skill-file-references:0")
+    assert gap is None
+    assert [finding.line_number for finding in check.findings] == [5, 5]
+    assert all("missing" in finding.description for finding in check.findings)
+    assert "local.svg" not in repr(check.findings)
+    assert "guide.md" not in repr(check.findings)
+
+
+def test_markdown_input_limit_applies_before_parse_and_counts_utf8_bytes(tmp_path: Path, monkeypatch) -> None:
+    def unexpected_parse(*args, **kwargs):
+        raise AssertionError("oversized Markdown should not reach the parser")
+
+    monkeypatch.setattr(skill_file_references, "_MAX_MARKDOWN_BYTES", 8)
+    root = _skill(tmp_path, "Shëlle!")
+    check, gap = skill_file_references.check_skill_file_references(root, "skill-file-references:0")
+    assert check.passed
+    assert gap is None
+
+    monkeypatch.setattr(skill_file_references._MARKDOWN, "parse", unexpected_parse)
+    (root / "SKILL.md").write_text(_FRONTMATTER + "Shëlle ü", encoding="utf-8")
+    check, gap = skill_file_references.check_skill_file_references(root, "skill-file-references:0")
+    assert not check.passed
+    assert gap is not None and gap.status == "partial"
+    assert "input limit" in gap.message
