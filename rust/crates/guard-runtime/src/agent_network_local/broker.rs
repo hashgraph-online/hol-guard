@@ -1,4 +1,4 @@
-use super::core::{capability, gate};
+use super::core::gate;
 use super::delivery::bounded_ascii;
 use super::*;
 use crate::cloud_bundle_fetch::{brokered, SyncError};
@@ -6,6 +6,7 @@ use crate::encrypted_secret_store::EncryptedFileSecretStore;
 use guard_command::agent_network_transport::{self, is_uuid, BrokerOperation, BrokerResponse};
 use zeroize::Zeroize;
 
+pub(super) mod context_dispatch;
 mod membership;
 pub(crate) use membership::broker_membership_poll;
 pub(super) mod membership_outbox;
@@ -91,9 +92,12 @@ fn exchange(
             Err((403, json!({"error":"broker_authorization_failed"})))
         }
         Ok(BrokerResponse::Refused(404))
-            if matches!(operation, BrokerOperation::MembershipReceipt { .. }) =>
+            if matches!(
+                operation,
+                BrokerOperation::MembershipReceipt { .. } | BrokerOperation::ContextReceipt { .. }
+            ) =>
         {
-            Err((404, json!({"error":"broker_membership_receipt_not_found"})))
+            Err((404, json!({"error":"broker_ciphertext_receipt_not_found"})))
         }
         Ok(BrokerResponse::Refused(404)) => {
             Err((503, json!({"error":"broker_network_unavailable"})))

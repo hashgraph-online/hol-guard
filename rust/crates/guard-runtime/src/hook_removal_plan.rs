@@ -8,8 +8,8 @@ use super::{
     absolute, event_names, invalid, load, prune_guard_hooks, split_candidates, sweep_config_file,
     sweep_results, Candidates, HarnessScope, SweepResult, MAX_CANDIDATES,
 };
-use serde::Deserialize;
-use serde_json::{json, Value};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
 
 const MAX_HARNESSES: usize = 64;
 
@@ -93,6 +93,7 @@ pub(super) struct ReportRequest {
     home: String,
     workspace: Option<String>,
     outcomes: Vec<HarnessOutcome>,
+    full: Option<FullReport>,
 }
 
 #[derive(Deserialize)]
@@ -103,12 +104,29 @@ struct HarnessOutcome {
     adapter_uninstall: UninstallStatus,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 enum UninstallStatus {
     Ok,
     Error,
     Skipped,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FullReport {
+    harnesses: Vec<Map<String, Value>>,
+    backup_dir: Option<PathBuf>,
+    backups: Vec<ReportedBackup>,
+    retain_existing: bool,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ReportedBackup {
+    harness: String,
+    original_path: PathBuf,
+    backup_path: PathBuf,
 }
 
 pub(super) fn report(request: &ReportRequest) -> Result<Value, String> {
@@ -118,18 +136,85 @@ pub(super) fn report(request: &ReportRequest) -> Result<Value, String> {
         request.outcomes.len(),
     )?;
     let mut seen = HashSet::new();
+    let initial_count = request.outcomes.iter().try_fold(0_u64, |count, outcome| {
+        if outcome.harness.is_empty() || !seen.insert(outcome.harness.as_str()) {
+            return Err(invalid());
+        }
+        count.checked_add(outcome.hook_count).ok_or_else(invalid)
+    })?;
+    let Some(full) = &request.full else {
+        return verify(request, initial_count);
+    };
+    full_report(request, full, initial_count)
+}
+
+fn full_report(
+    request: &ReportRequest,
+    full: &FullReport,
+    initial_count: u64,
+) -> Result<Value, String> {
+    let directory = full.backup_dir.as_deref();
+    if full.harnesses.len() != request.outcomes.len()
+        || full.backups.len() > super::backup::MAX_FINALIZE_ENTRIES
+        || directory.is_some_and(|path| !path.is_absolute())
+        || full
+            .harnesses
+            .iter()
+            .zip(&request.outcomes)
+            .any(|(row, outcome)| {
+                row.get("harness").and_then(Value::as_str) != Some(outcome.harness.as_str())
+                    || row.get("adapter_uninstall") != Some(&json!(outcome.adapter_uninstall))
+            })
+        || full.backups.iter().any(|backup| {
+            !backup.original_path.is_absolute()
+                || !backup.backup_path.is_absolute()
+                || backup.backup_path.parent() != directory
+        })
+    {
+        return Err(invalid());
+    }
+    let mut report = verify(request, initial_count).unwrap_or_else(|_| unverified_report(request));
+    if full.retain_existing {
+        report["status"] = json!("partial");
+    }
+    let copies: Vec<_> = full
+        .backups
+        .iter()
+        .filter(|backup| !full.retain_existing || backup.backup_path.symlink_metadata().is_ok())
+        .collect();
+    report["dry_run"] = json!(false);
+    report["reinstall_command"] = json!("hol-guard install --all");
+    report["harnesses"] = json!(full.harnesses);
+    report["backup_dir"] = json!(full.backup_dir);
+    report["backups"] = json!(copies);
+    Ok(report)
+}
+
+fn unverified_report(request: &ReportRequest) -> Value {
+    let remaining: Vec<_> = request
+        .outcomes
+        .iter()
+        .map(|outcome| json!({"harness": outcome.harness, "path": "", "hook_count": outcome.hook_count}))
+        .collect();
+    let affected = request
+        .outcomes
+        .iter()
+        .filter(|outcome| matches!(outcome.adapter_uninstall, UninstallStatus::Ok))
+        .count();
+    json!({
+        "status": "partial",
+        "remaining": remaining,
+        "removed_hook_count": 0,
+        "affected_harness_count": affected,
+    })
+}
+
+fn verify(request: &ReportRequest, initial_count: u64) -> Result<Value, String> {
     let mut remaining = Vec::new();
-    let mut initial_count = 0_u64;
     let mut remaining_count = 0_u64;
     let mut affected_count = 0;
     for outcome in &request.outcomes {
         let harness = &outcome.harness;
-        if harness.is_empty() || !seen.insert(harness) {
-            return Err(invalid());
-        }
-        initial_count = initial_count
-            .checked_add(outcome.hook_count)
-            .ok_or_else(invalid)?;
         affected_count += usize::from(matches!(outcome.adapter_uninstall, UninstallStatus::Ok));
         let (files, links) = discover(harness, &request.home, request.workspace.as_deref())?;
         let scans = files
@@ -297,5 +382,82 @@ mod tests {
             run_command(request.to_string().as_bytes()).unwrap_err(),
             "hook_removal_report_scan_unavailable"
         );
+    }
+
+    #[test]
+    fn full_report_keeps_confirmed_copies_and_conservatively_reports_an_unreadable_config() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path();
+        let settings = home.join(".claude").join("settings.json");
+        let original = claude_hook_fixture(&settings);
+        let directory = home.join("backups").join("hook-removal-20261211T120000Z");
+        fs::create_dir_all(&directory).unwrap();
+        let kept = directory.join("known.json");
+        let missing = directory.join("lost.json");
+        fs::write(&kept, &original).unwrap();
+        let mut request = json!({
+            "schema": SCHEMA,
+            "op": "report",
+            "report": {
+                "home": home,
+                "outcomes": [
+                    {"harness": "claude-code", "hook_count": 2, "adapter_uninstall": "ok"},
+                    {"harness": "codex", "hook_count": 1, "adapter_uninstall": "error"},
+                ],
+                "full": {
+                    "harnesses": [
+                        {"harness": "claude-code", "adapter_uninstall": "ok", "reasons": ["managed_install"]},
+                        {"harness": "codex", "adapter_uninstall": "error", "sweep_errors": ["runtime_unavailable"]},
+                    ],
+                    "backup_dir": directory,
+                    "backups": [
+                        {"harness": "claude-code", "original_path": settings, "backup_path": kept},
+                        {"harness": "codex", "original_path": home.join("lost.json"), "backup_path": missing},
+                    ],
+                    "retain_existing": true,
+                },
+            },
+        });
+        let run = |request: &Value| -> Value {
+            serde_json::from_slice(&run_command(request.to_string().as_bytes()).unwrap()).unwrap()
+        };
+        let result = run(&request);
+        assert_eq!(result["status"], "partial");
+        assert_eq!(result["dry_run"], false);
+        assert_eq!(result["affected_harness_count"], 1);
+        assert_eq!(result["removed_hook_count"], 2);
+        assert_eq!(result["harnesses"], request["report"]["full"]["harnesses"]);
+        assert_eq!(
+            result["backups"],
+            json!([request["report"]["full"]["backups"][0]])
+        );
+        assert_eq!(result["remaining"][0]["path"], json!(settings));
+        assert_eq!(fs::read_to_string(&settings).unwrap(), original);
+        assert_eq!(fs::read_to_string(&kept).unwrap(), original);
+
+        fs::write(&settings, "{ malformed").unwrap();
+        let result = run(&request);
+        assert_eq!(result["status"], "partial");
+        assert_eq!(result["removed_hook_count"], 0);
+        assert_eq!(result["affected_harness_count"], 1);
+        assert_eq!(
+            result["remaining"],
+            json!([
+                {"harness": "claude-code", "path": "", "hook_count": 2},
+                {"harness": "codex", "path": "", "hook_count": 1},
+            ])
+        );
+        assert_eq!(
+            result["backups"],
+            json!([request["report"]["full"]["backups"][0]])
+        );
+        assert_eq!(fs::read_to_string(&kept).unwrap(), original);
+
+        request["report"]["full"]["backups"][0]["backup_path"] = json!(settings);
+        assert_eq!(
+            run_command(request.to_string().as_bytes()).unwrap_err(),
+            invalid()
+        );
+        assert_eq!(fs::read_to_string(&settings).unwrap(), "{ malformed");
     }
 }

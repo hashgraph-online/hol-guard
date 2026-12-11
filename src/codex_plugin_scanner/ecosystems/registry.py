@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .agent_plugins import AgentPluginsAdapter
 from .base import EcosystemAdapter
 from .claude import ClaudeAdapter
 from .codex import CodexAdapter
@@ -18,6 +19,7 @@ def get_default_adapters() -> tuple[EcosystemAdapter, ...]:
     """Return the built-in ecosystem adapters."""
 
     return (
+        AgentPluginsAdapter(),
         CodexAdapter(),
         ClaudeAdapter(),
         DeepSeekHarnessAdapter(),

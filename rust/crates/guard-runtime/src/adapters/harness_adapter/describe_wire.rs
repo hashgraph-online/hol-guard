@@ -8,7 +8,7 @@ use super::{
 
 impl Spec {
     fn describe(&self) -> Value {
-        json!({
+        let mut description = json!({
             "harness": self.harness,
             "aliases": self.aliases,
             "executable": self.executable,
@@ -79,7 +79,11 @@ impl Spec {
             } else {
                 json!([])
             },
-        })
+        });
+        if self.harness == "claude-code" {
+            description["owned_refresh"] = json!(true);
+        }
+        description
     }
 }
 
@@ -90,6 +94,7 @@ const INSTALL_PROBE_TIMEOUT: u64 = 90;
 pub(crate) fn describe() -> Value {
     json!({
         "adapters": SPECS.iter().map(Spec::describe).collect::<Vec<_>>(),
+        "hook_removal_target": true,
         "env_names": ENV_NAMES.as_slice(),
         "env_prefixes": ENV_PREFIXES,
     })

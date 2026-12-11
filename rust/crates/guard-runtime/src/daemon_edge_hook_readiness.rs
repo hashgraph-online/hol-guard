@@ -1,14 +1,39 @@
 //! `POST /v1/hooks/<harness>/readiness`, kept beside the hook route it
 //! prepares for.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
-use super::admission::{truthy, Rejection};
-use super::{Hook, READINESS_WAIT};
+use super::admission::{truthy, Rejection, LATE_ANSWER_GRACE};
+use super::{hook_scheduler, Hook, READINESS_WAIT};
+use crate::daemon_edge::workspace_preparation;
 
 impl Hook<'_> {
+    pub(super) fn prepare_hook(
+        &self,
+        workspace: Option<&str>,
+        expires: f64,
+    ) -> Option<Map<String, Value>> {
+        let remaining =
+            Duration::from_secs_f64((expires - hook_scheduler::shared().now()).max(0.0));
+        let deadline = Instant::now() + remaining;
+        let reply_deadline = deadline + LATE_ANSWER_GRACE;
+        workspace_preparation::prepare_hook(deadline, |step, wait| {
+            let now = Instant::now();
+            self.call_within(
+                "hook.prepare",
+                json!({
+                    "workspace": workspace,
+                    "remaining_seconds": deadline.saturating_duration_since(now).as_secs_f64(),
+                    "workspace_preparation_version": workspace_preparation::VERSION,
+                    "workspace_convergence": step,
+                }),
+                (wait + LATE_ANSWER_GRACE).min(reply_deadline.saturating_duration_since(now)),
+            )
+        })
+    }
+
     /// `POST /v1/hooks/<harness>/readiness`: prepares the workspace's policy
     /// before a host's timed hook starts.
     pub(super) fn readiness(&self, payload: &Map<String, Value>) -> (u16, Value, bool) {
@@ -95,18 +120,19 @@ impl Hook<'_> {
     }
 
     fn prepare_workspace(&self, workspace: &str, deadline: Instant) -> bool {
-        #[cfg(unix)]
-        let args = json!({
-            "workspace": workspace,
-            "readiness_proof_version": super::library::readiness::PROOF_VERSION,
-        });
-        #[cfg(not(unix))]
-        let args = json!({ "workspace": workspace });
-        self.call_within(
-            "hook.ready",
-            args,
-            deadline.saturating_duration_since(Instant::now()),
-        )
-        .is_some_and(|ready| ready.get("prepared") == Some(&Value::Bool(true)))
+        workspace_preparation::converge(deadline, |step, wait| {
+            let args = json!({
+                "workspace": workspace,
+                "workspace_preparation_version": workspace_preparation::VERSION,
+                "workspace_convergence": step,
+            });
+            #[cfg(unix)]
+            let args = {
+                let mut args = args;
+                args["readiness_proof_version"] = super::library::readiness::PROOF_VERSION.into();
+                args
+            };
+            self.call_within("hook.ready", args, wait)
+        })
     }
 }

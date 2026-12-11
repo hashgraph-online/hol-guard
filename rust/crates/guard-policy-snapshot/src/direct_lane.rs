@@ -75,6 +75,8 @@ pub struct DirectLaneBindingV1 {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence_drain: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence_consumer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contained_sink_command: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub integrity_key_b64: Option<DirectLaneSecretV1>,
@@ -224,6 +226,22 @@ pub struct DirectLaneStatV1 {
 
 impl DirectLaneBindingV1 {
     pub fn is_valid(&self) -> bool {
+        if self
+            .evidence_consumer
+            .as_deref()
+            .is_some_and(|publication| {
+                let readiness_matches = self
+                    .workspace_readiness_lease
+                    .as_ref()
+                    .is_some_and(|lease| lease.publication == publication);
+                let windows_ack = cfg!(windows) && self.workspace_readiness_lease.is_none();
+                self.evidence_drain != Some(true)
+                    || !WorkspaceReadinessLease::valid_publication(publication)
+                    || !(readiness_matches || windows_ack)
+            })
+        {
+            return false;
+        }
         if self
             .workspace_readiness_lease
             .as_ref()

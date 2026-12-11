@@ -15,11 +15,6 @@ from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.native_hook_edge import review_evidence_parts
-from codex_plugin_scanner.guard.native_route_receipt import (
-    native_hook_route,
-    record_native_hook_route,
-    reset_native_hook_route,
-)
 from codex_plugin_scanner.guard.native_runtime import NativeRuntimeStatus
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.native_review_evidence_support import with_review_evidence
@@ -116,9 +111,10 @@ def test_hook_worker_native_review_does_not_escape_to_python_semantics(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     native_review = _native_generic_review()
+    reviewed_harnesses: list[str] = []
 
     def review_with_resident_receipt(*_args: object, **kwargs: Any) -> dict[str, Any]:
-        record_native_hook_route("native_resident")
+        reviewed_harnesses.append(kwargs["harness"])
         edge = {
             "event_name": "PreToolUse",
             "harness": "codex",
@@ -157,7 +153,6 @@ def test_hook_worker_native_review_does_not_escape_to_python_semantics(
         "codex_plugin_scanner.guard.hook_review.hook_native_review_approval.review_evidence_parts",
         evidence,
     )
-    reset_native_hook_route()
     store = GuardStore(tmp_path / "guard-home")
     store.upsert_runtime_state(
         session_id="native-review",
@@ -182,7 +177,7 @@ def test_hook_worker_native_review_does_not_escape_to_python_semantics(
     assert hook_output["permissionDecision"] == "deny"
     assert result["policy_action"] == "review"
     assert isinstance(result.get("approval_request_id"), str)
-    assert native_hook_route() == "native_resident"
+    assert reviewed_harnesses == ["codex"]
     assert store.list_approval_requests(status="pending")
     # The paused review is the edge's decision, so it keeps the edge's receipt stamp.
     assert result["guard_transition_observation"] == _REVIEW_OBSERVATION
@@ -205,9 +200,10 @@ def test_full_cli_review_keeps_native_terminal_provenance(
     native_review = _native_block("git push")
     native_review["minimum_action"] = "review"
     native_review["policy_action"] = "review"
+    reviewed_harnesses: list[str] = []
 
     def review_with_resident_receipt(*_args: object, **kwargs: Any) -> dict[str, Any]:
-        record_native_hook_route("native_resident")
+        reviewed_harnesses.append(kwargs["harness"])
         edge = {"event_name": "PreToolUse", "harness": "codex", "result": native_review}
         return with_review_evidence(edge, **kwargs)
 
@@ -215,7 +211,6 @@ def test_full_cli_review_keeps_native_terminal_provenance(
         "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
         review_with_resident_receipt,
     )
-    reset_native_hook_route()
 
     result = commands_hook._run_guard_hook_command(
         argparse.Namespace(
@@ -243,7 +238,7 @@ def test_full_cli_review_keeps_native_terminal_provenance(
     )
 
     assert result == 0
-    assert native_hook_route() == "native_resident"
+    assert reviewed_harnesses == ["codex"]
 
 
 def test_hook_worker_fails_closed_when_forced_native_is_missing(

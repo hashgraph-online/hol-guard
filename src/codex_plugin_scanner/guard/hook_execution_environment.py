@@ -144,25 +144,60 @@ def library_search_paths() -> dict[str, str]:
     }
 
 
+def _environment_identity(environment: Mapping[str, str]) -> tuple[list[str], str]:
+    active = {key: value for key, value in environment.items() if value and key not in _HARNESS_BOOKKEEPING_NAMES}
+    names = sorted(set(active) | {name for name in _PAGER_NAMES if name in environment})
+    digest = hashlib.sha256(json.dumps(active, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return names, digest
+
+
+def cli_hook_environment_inputs() -> tuple[dict[str, str], dict[str, object]] | None:
+    """Send only the lookup inputs and retain the full commitment in the caller."""
+
+    environment = os.environ.copy()
+    names = (
+        "PATH",
+        "HOME",
+        "XDG_CONFIG_HOME",
+        "GIT_CONFIG_NOSYSTEM",
+        "GIT_CONFIG_COUNT",
+        "NODE_OPTIONS",
+        "CARGO_HOME",
+        *_PAGER_NAMES,
+        *LIBRARY_SEARCH_PATH_NAMES,
+        *(f"GIT_CONFIG_KEY_{index}" for index in range(_MAX_INERT_GIT_CONFIG_ENTRIES)),
+    )
+    inputs = {name: environment[name] for name in names if name in environment}
+    for index in range(_MAX_INERT_GIT_CONFIG_ENTRIES):
+        name = f"GIT_CONFIG_VALUE_{index}"
+        if name in environment:
+            inputs[name] = ""
+    try:
+        for value in inputs.values():
+            value.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    environment_names, environment_digest = _environment_identity(environment)
+    return inputs, {"environment_names": environment_names, "environment_digest": environment_digest}
+
+
 def collect_hook_execution_environment() -> dict[str, object]:
     """Declare lookup inputs with an opaque sender commitment, not a signature.
 
     Native contracts own bounds validation. Withheld environment values cannot
     be recomputed by the receiver, and Unicode names are not silently dropped.
     """
-    active = {key: value for key, value in os.environ.items() if value and key not in _HARNESS_BOOKKEEPING_NAMES}
+    environment_names, environment_digest = _environment_identity(os.environ)
     stamp: dict[str, object] = {
         "path": os.environ.get("PATH", ""),
         "home": os.environ.get("HOME"),
         "git_pager_disabled": pager_default_equivalent(os.environ.get("GIT_PAGER")),
         "pager_disabled": pager_default_equivalent(os.environ.get("PAGER")),
-        "environment_names": sorted(set(active) | {n for n in _PAGER_NAMES if n in os.environ}),
+        "environment_names": environment_names,
         "xdg_config_home": os.environ.get("XDG_CONFIG_HOME") or None,
         "git_config_no_system": git_config_no_system_enabled(os.environ.get("GIT_CONFIG_NOSYSTEM")),
         "library_search_paths": library_search_paths(),
-        "environment_digest": hashlib.sha256(
-            json.dumps(active, sort_keys=True, separators=(",", ":")).encode()
-        ).hexdigest(),
+        "environment_digest": environment_digest,
     }
     # Present only when true, so stamps from hosts without it stay unchanged.
     if node_options_inert(os.environ.get("NODE_OPTIONS")):

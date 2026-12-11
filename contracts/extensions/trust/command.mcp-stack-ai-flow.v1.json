@@ -1,0 +1,5 @@
+{
+  "extension": "command.mcp-stack-ai-flow",
+  "schemaVersion": "guard.extension-trust-binding.v1",
+  "trustClass": "external"
+}

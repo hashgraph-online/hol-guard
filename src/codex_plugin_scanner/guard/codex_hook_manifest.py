@@ -110,7 +110,7 @@ class PreparedCodexHookRepair:
     native_runtime: NativeRuntimeIdentity | None = None
     verification_workspace: Path | None = None
 
-    def _checked(self) -> dict[str, object]:
+    def _checked(self, *, verify_before: bool = False) -> dict[str, object]:
         """The runtime checks the plan and answers its payload and subject."""
         from .native_transition_files import publication
 
@@ -126,6 +126,7 @@ class PreparedCodexHookRepair:
             if native is None
             else {"path": str(native.path), "size": native.size, "mtime_ns": native.mtime_ns, "sha256": native.sha256},
             verification_workspace=None if self.verification_workspace is None else str(self.verification_workspace),
+            **({"verify_before": True} if verify_before else {}),
         )
         if not isinstance(answer, dict) or not isinstance(answer.get("payload"), dict):
             from .runtime_transition import TransitionError
@@ -138,6 +139,11 @@ class PreparedCodexHookRepair:
 
     def subject(self) -> str:
         return str(self._checked()["subject"])
+
+    def checked_before(self) -> tuple[dict[str, object], bool]:
+        """Return the plan and whether Rust verified its live dependencies."""
+        answer = self._checked(verify_before=True)
+        return cast(dict[str, object], answer["payload"]), answer.get("before_verified") is True
 
 
 def transition_file(item: Mapping[str, object]) -> TransitionFile:
