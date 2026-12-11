@@ -292,7 +292,20 @@ fn prune_direct_lane_ack(
     if !owner_is_gone(pid, &token) {
         return Ok(false);
     }
-    // A peer may have published since the read. Delete only those exact bytes.
+    // The retiring owner may renew its ACK while the stop waits for exit.
+    // Re-read after exit and compare-delete only that owner's current bytes.
+    let Some(bytes) = store.read(
+        directory,
+        DIRECT_LANE_ACK_FILE_NAME,
+        DIRECT_LANE_ACK_MAX_BYTES,
+        None,
+    )?
+    else {
+        return Ok(false);
+    };
+    if windows_ack_owner(&bytes) != Some((pid, token)) {
+        return Ok(false);
+    }
     store.delete(
         directory,
         DIRECT_LANE_ACK_FILE_NAME,
