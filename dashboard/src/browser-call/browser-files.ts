@@ -29,9 +29,11 @@ export type BrowserFiles = {
  * Names and folders that usually hold keys or sign-in data. The card only words
  * this as a hint: an upload always asks, so this changes no decision.
  */
-const SENSITIVE_FOLDER = /(^|[\\/])(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.azure|\.config[\\/]gcloud)([\\/]|$)/i;
+const SENSITIVE_FOLDER =
+  /(^|[\\/])(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.azure|\.config[\\/]gcloud|\.password-store|Keychains)([\\/]|$)/i;
+// Browser profiles keep sign-ins in `Cookies` and saved passwords in `Login Data` or `Login Data For Account`; shell history often holds pasted secrets.
 const SENSITIVE_NAME =
-  /^(id_(rsa|dsa|ecdsa|ed25519)(_sk)?|\.env(\.(?!example$|sample$|template$)[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|credentials(\.json)?|.*\.(pem|key|p12|pfx|kdbx|keychain(-db)?|ovpn))$/i;
+  /^(id_(rsa|dsa|ecdsa|ed25519)(_sk)?|\.env(\.(?!example$|sample$|template$)[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.vault-token|\.git-credentials|credentials(\.json)?|kubeconfig|Cookies|Login Data( For Account)?|cookies\.sqlite|logins\.json|key[34]\.db|wallet\.dat|\.(bash|zsh)_history|.*\.(pem|key|p12|pfx|jks|keystore|kdbx|keychain(-db)?|ovpn))$/i;
 
 function tail(text: string): string {
   return text.length > MAX_SHOWN_PART ? `…${text.slice(text.length - MAX_SHOWN_PART + 1)}` : text;
@@ -66,7 +68,7 @@ function pathsOf(value: unknown): string[] {
 }
 
 /** A Cline MCP call (any server and tool field spelling core reads) wraps the browser tool's own arguments in `arguments`, as core reads it. */
-function driverArguments(input: Record<string, unknown> | null): Record<string, unknown> | null {
+export function driverArguments(input: Record<string, unknown> | null): Record<string, unknown> | null {
   const inner = recordOf(input?.arguments);
   const named = (keys: readonly string[]) => keys.some((key) => typeof input?.[key] === "string" && input[key] !== "");
   return inner !== null && named(CLINE_SERVER_KEYS) && named(CLINE_TOOL_KEYS) ? inner : input;

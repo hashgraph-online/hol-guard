@@ -23,6 +23,7 @@ from ..native_policy_fence_window import (
 from ..native_policy_snapshot_constants import NativePolicySnapshotError
 from ..native_resident_client import native_resident_client_failure_code
 from .hook_worker_native_evidence import ReviewDelivery, final_pre_tool_handoff_supported, submit_edge_receipt
+from .hook_worker_readiness import observed_workspace_policy_binding
 
 if TYPE_CHECKING:
     from .hook_worker_native import _HookWorkerNativeHost
@@ -107,6 +108,7 @@ def review_native_edge(
     claimed_saved_allow_hash: str | None = None,
     claimed_approval_request_id: str | None = None,
     policy_snapshot: Mapping[str, object] | None = None,
+    workspace_policy_observed: bool = False,
 ) -> dict[str, object]:
     """Retry one rejected admission after fresh ACK, within the original deadline."""
     from .hook_worker_native import _record_unavailable_native
@@ -117,6 +119,10 @@ def review_native_edge(
     snapshot_holder: list[Mapping[str, object] | None] = [snapshot]
     try:
         while True:
+            # Only the first attempt follows the edge's preparation.
+            # Any rejected admission must reacquire its binding as usual.
+            observe_current_binding = workspace_policy_observed
+            workspace_policy_observed = False
             try:
                 return _review_native_edge_once(
                     worker,
@@ -134,6 +140,7 @@ def review_native_edge(
                     claimed_approval_request_id=claimed_approval_request_id,
                     policy_snapshot=snapshot,
                     snapshot_holder=snapshot_holder,
+                    workspace_policy_observed=observe_current_binding,
                 )
             except PolicySourceFenceBusyError:
                 # The fence refused admission before any evaluation, so the same
@@ -260,12 +267,19 @@ def _review_native_edge_once(
     claimed_approval_request_id: str | None = None,
     policy_snapshot: Mapping[str, object] | None = None,
     snapshot_holder: list[Mapping[str, object] | None] | None = None,
+    workspace_policy_observed: bool = False,
 ) -> dict[str, object]:
     from .hook_worker_native import _record_unavailable_native
 
     # Only the publisher's acknowledged binding is used here. HTTP payload
     # fields never establish snapshot authority. Rust still checks the
     # resident generation, digest and all installed floors.
+    if (
+        policy_snapshot is None
+        and workspace_policy_observed
+        and getattr(worker, "_publish_native_policy", False) is True
+    ):
+        policy_snapshot = observed_workspace_policy_binding(worker.policy_snapshot_publisher, workspace)
     if policy_snapshot is None:
         policy_snapshot = worker._native_policy_snapshot(workspace, deadline=deadline)
     if snapshot_holder is not None:

@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
 from codex_plugin_scanner.guard import native_policy_fence_window as fence
+from codex_plugin_scanner.guard.hook_review import hook_worker_native_review as review
 
 
 class Clock:
@@ -20,6 +22,34 @@ class Clock:
     def sleep(self, seconds: float) -> None:
         self.sleeps.append(seconds)
         self.now += seconds + self.oversleep
+
+
+def test_review_reacquires_its_binding_after_a_source_fence_wait(monkeypatch, tmp_path: Path) -> None:
+    wait = Mock(attempt_deadline=12.0, elapsed_ms=0, request_id="test")
+    wait.pause.return_value = True
+    monkeypatch.setattr(review, "PolicySourceFenceWait", lambda *_args, **_kwargs: wait)
+    monkeypatch.setattr(review, "native_review_retry_decision", lambda **_kwargs: None)
+    attempt = Mock(side_effect=[fence.PolicySourceFenceBusyError(), {"policy_action": "allow"}])
+    monkeypatch.setattr(review, "_review_native_edge_once", attempt)
+
+    result = review.review_native_edge(
+        Mock(),
+        payload={},
+        harness="pi",
+        event_name="PreToolUse",
+        default_harness="pi",
+        home_dir=tmp_path,
+        guard_home=tmp_path,
+        workspace=tmp_path,
+        deadline=12.0,
+        workspace_policy_observed=True,
+    )
+
+    assert result == {"policy_action": "allow"}
+    assert [call.kwargs["workspace_policy_observed"] for call in attempt.call_args_list] == [True, False]
+    assert all(call.kwargs["policy_snapshot"] is None for call in attempt.call_args_list)
+    wait.pause.assert_called_once_with()
+    wait.finish.assert_called_once_with()
 
 
 def test_bridge_follows_the_native_plan_and_reports_completion(monkeypatch, tmp_path: Path) -> None:

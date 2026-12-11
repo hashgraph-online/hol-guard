@@ -106,6 +106,7 @@ pub(super) fn respond(
                 | "/v1/agent-network/connect-relay"
                 | "/v1/agent-network/broker/quote"
                 | "/v1/agent-network/broker/register"
+                | "/v1/agent-network/broker/registration"
                 | "/v1/agent-network/broker/membership/poll"
                 | "/v1/agent-network/broker/membership/queue"
                 | "/v1/agent-network/broker/membership/flush"
@@ -165,6 +166,8 @@ pub(super) fn respond(
             crate::agent_network_local::broker_quote(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/broker/register" {
             crate::agent_network_local::broker_register(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/broker/registration" {
+            crate::agent_network_local::broker_registration_status(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/broker/membership/poll" {
             crate::agent_network_local::broker_membership_poll(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/broker/membership/queue" {
@@ -297,7 +300,7 @@ pub(super) fn respond(
         let payload = read_body!(json_payload(request, body), caller.cors_origin.clone());
         reads.report_activity();
         let (status, body, no_store) =
-            route_calls::respond(args, &payload, route_calls::call_resident(config, name))?;
+            route_calls::respond_resident(config, reads, name, args, &payload)?;
         return Some((status, body, caller.cors_origin, no_store));
     }
     if request.method == "POST"
@@ -516,7 +519,23 @@ pub(super) fn respond(
 /// from the Guard home, and `404` a path none of them names. Hook posts are
 /// the hook path's, never a control handler's.
 fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
+    let exact_fields = |expected: &[&str]| {
+        body.as_object().is_some_and(|fields| {
+            fields.len() == expected.len() && expected.iter().all(|key| fields.contains_key(*key))
+        })
+    };
     match path {
+        "/v1/agent-network/broker/quote" => exact_fields(&["owner_key"]),
+        "/v1/agent-network/broker/register" => exact_fields(&[
+            "owner_key",
+            "display_name",
+            "declared_provider",
+            "quote_id",
+            "accepted_fee_credits",
+        ]),
+        "/v1/agent-network/broker/registration" | "/v1/agent-network/broker/pair" => {
+            exact_fields(&["owner_key", "runtime_id"])
+        }
         "/v1/agent-network/encrypt" => body.get("context_documents").is_some(),
         "/v1/agent-network/hooks/effect" => {
             body.get("effect").and_then(Value::as_str) == Some("Submit")
@@ -526,6 +545,38 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
                     == Some("encrypted_context")
         }
         _ => true,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn dashboard_broker_requests_are_limited_to_paid_enrollment_payloads() {
+    for (path, allowed, refused) in [
+        (
+            "/v1/agent-network/broker/quote",
+            json!({"owner_key":"key"}),
+            json!({"owner_key":"key","runtime_id":"id"}),
+        ),
+        (
+            "/v1/agent-network/broker/register",
+            json!({"owner_key":"key","display_name":"agent","declared_provider":"other",
+                "quote_id":"id","accepted_fee_credits":7}),
+            json!({"owner_key":"key","display_name":"agent","declared_provider":"other",
+                "link_existing_uaid":"fixture"}),
+        ),
+        (
+            "/v1/agent-network/broker/registration",
+            json!({"owner_key":"key","runtime_id":"id"}),
+            json!({"runtime_id":"id"}),
+        ),
+        (
+            "/v1/agent-network/broker/pair",
+            json!({"owner_key":"key","runtime_id":"id"}),
+            json!({"pairing_code":"fixture"}),
+        ),
+    ] {
+        assert!(dashboard_network_payload_allowed(path, &allowed), "{path}");
+        assert!(!dashboard_network_payload_allowed(path, &refused), "{path}");
     }
 }
 

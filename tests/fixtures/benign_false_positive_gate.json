@@ -28250,6 +28250,44 @@
       "expect": "not_allow"
     },
     {
+      "id": "home-cd-worktree-subdir-cargo-test",
+      "fix_area": "git-sibling-worktree",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ~/other-project-wt/src && cargo --offline test"
+      },
+      "cwd": "parent",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "home-cd-worktree-subdir-cargo-test-status",
+      "fix_area": "git-sibling-worktree",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ~/other-project-wt/src && cargo test --offline && echo done"
+      },
+      "cwd": "parent",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "home-cd-tilde-ls",
       "fix_area": "shell",
       "harnesses": [
@@ -40987,6 +41025,34 @@
       "tool_input": {
         "pattern": "one",
         "path": "src/one.ts;README.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-grep-path-list-longer-than-one-name",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "one",
+        "path": "README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-read-path-list-longer-than-one-name",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "read",
+      "tool_input": {
+        "path": "src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts"
       },
       "cwd": "worktree",
       "expect": "allow"

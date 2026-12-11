@@ -106,7 +106,7 @@ def check_skill_file_references(skill_root: Path, analyzer_name: str) -> tuple[C
     except (OSError, RuntimeError, UnicodeError):
         message = "Local file references were not checked because SKILL.md could not be read within the scan limit."
         return (
-            CheckResult(name=_CHECK_NAME, passed=False, points=0, max_points=0, message=message),
+            CheckResult(name=_CHECK_NAME, passed=False, points=0, max_points=0, message=message, completed=False),
             IntegrationResult(name=analyzer_name, status="unavailable", message=message),
         )
 
@@ -119,7 +119,7 @@ def check_skill_file_references(skill_root: Path, analyzer_name: str) -> tuple[C
     if len(body.encode("utf-8")) > _MAX_MARKDOWN_BYTES:
         message = "Local file references could not be checked within the Markdown input limit."
         return (
-            CheckResult(name=_CHECK_NAME, passed=False, points=0, max_points=0, message=message),
+            CheckResult(name=_CHECK_NAME, passed=False, points=0, max_points=0, message=message, completed=False),
             IntegrationResult(name=analyzer_name, status="partial", message=message),
         )
 
@@ -164,6 +164,7 @@ def check_skill_file_references(skill_root: Path, analyzer_name: str) -> tuple[C
             max_points=0,
             message=gap.message if gap else f"Checked {len(seen)} local Markdown reference(s).",
             findings=tuple(findings),
+            completed=gap is None,
         ),
         gap,
     )

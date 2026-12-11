@@ -566,6 +566,7 @@
     "src/codex_plugin_scanner/guard/store_approvals.py",
     "src/codex_plugin_scanner/guard/native_package_review_plan.py",
     "src/codex_plugin_scanner/guard/hook_review/hook_native_review_approval.py",
+    "src/codex_plugin_scanner/guard/hook_review/hook_native_review_pause_selection.py",
     "src/codex_plugin_scanner/guard/**/continuation*.py"
    ],
    "current": "asynchronous effective-policy compilation/publication plus approval presentation, persistence, and continuation",

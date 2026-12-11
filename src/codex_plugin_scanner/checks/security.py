@@ -644,6 +644,7 @@ def _resource_budget_failure(name: str, *, max_points: int, reason: str) -> Chec
         points=0,
         max_points=max_points,
         message=f"Security analysis incomplete: {reason}.",
+        completed=False,
         findings=(
             Finding(
                 rule_id="SCAN_RESOURCE_BUDGET_EXCEEDED",
@@ -727,7 +728,12 @@ def check_license(plugin_dir: Path) -> CheckResult:
         return CheckResult(name="LICENSE found", passed=True, points=3, max_points=3, message="LICENSE found")
     except OSError:
         return CheckResult(
-            name="LICENSE found", passed=False, points=0, max_points=3, message="LICENSE exists but could not be read"
+            name="LICENSE found",
+            passed=False,
+            points=0,
+            max_points=3,
+            message="LICENSE exists but could not be read",
+            completed=False,
         )
 
 
@@ -828,6 +834,7 @@ def check_credential_access(
         max_points=0,
         message=message if complete else f"Runtime credential review incomplete: {literal_check.message}",
         findings=tuple(runtime_findings),
+        completed=complete,
     )
 
 

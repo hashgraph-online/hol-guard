@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { NetworkMembershipUpdateHistory, readNetworkJoinRequest } from "./network-pairing";
 import { NetworkWorkspace } from "./network-workspace";
+import { NetworkEnrollmentPanel } from "./network-enrollment";
 import { NetworkContextComposer } from "./network-context-composer";
 
 function assert(condition: boolean, message: string): void {
@@ -61,6 +62,12 @@ assert(pendingContext.includes("Resume delivery"), "an already-approved send can
 assert(!pendingContext.includes("Approve and send"), "recovering a saved approval does not enable a new send");
 
 const address = "uaid:aid:member-example";
+const enrolledAddress = `${address};uid=member;registry=hol;proto=a2a;nativeId=runtime%3Afixture`;
+assert(readNetworkJoinRequest(JSON.stringify({ key_package: "abc123-_", relay_uaid: enrolledAddress }))?.relay_uaid === enrolledAddress,
+  "join requests preserve the entire registered address");
+const enrollment = renderToStaticMarkup(<NetworkEnrollmentPanel />);
+assert(enrollment.includes('type="password"') && enrollment.includes("Get registration quote"), "enrollment starts with a masked key and a quote");
+assert(!stable.includes("Get registration quote") && !disabled.includes("Get registration quote"), "enrollment is alpha opt-in only");
 assert(readNetworkJoinRequest(" abc123-_ ")?.key_package === "abc123-_",
   "existing plain join requests remain valid");
 assert(readNetworkJoinRequest(JSON.stringify({ key_package: "abc123-_", relay_uaid: address }))?.relay_uaid === address,

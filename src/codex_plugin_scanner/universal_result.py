@@ -9,8 +9,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .artifact_graph import build_artifact_graph
-from .models import ScanResult, Severity
+from .models import IntegrationResult, ScanResult, Severity
 from .score_registry import SCORE_DIMENSION_WEIGHTS, SECURITY_SCORE_VERSION
+from .verification_evidence import redacted_verification_traces, successful_stdio_trace
 from .version import __version__
 
 UNIVERSAL_RESULT_SCHEMA_VERSION = "universal-scan-result.v1"
@@ -56,6 +57,10 @@ def _incomplete_integrations(result: ScanResult) -> list[str]:
     ]
 
 
+def _integration_analyzers(integration: IntegrationResult) -> tuple[str, ...]:
+    return tuple(name.strip() for name in integration.metadata.get("analyzers", "").split(",") if name.strip())
+
+
 def _analyzer_gaps(result: ScanResult) -> list[dict[str, object]]:
     """Expose unavailable analyzer coverage without treating it as a pass."""
 
@@ -77,7 +82,7 @@ def _analyzer_gaps(result: ScanResult) -> list[dict[str, object]]:
             "error": "analyzer_failed",
             "skipped": "analyzer_skipped",
         }.get(status, "analyzer_incomplete")
-        analyzers = tuple(item.strip() for item in integration.metadata.get("analyzers", "").split(",") if item.strip())
+        analyzers = _integration_analyzers(integration)
         if failed_analyzers:
             for analyzer in failed_analyzers:
                 gaps.append(
@@ -102,20 +107,38 @@ def _analyzer_gaps(result: ScanResult) -> list[dict[str, object]]:
     return gaps
 
 
-def _coverage(result: ScanResult, incomplete_integrations: list[str]) -> dict[str, Any]:
+def _coverage(result: ScanResult, incomplete_integrations: list[str], profile: str) -> dict[str, Any]:
     checks = [check for category in result.categories for check in category.checks if check.applicable]
-    completed_checks = [check for check in checks if check.max_points > 0]
+    completed_checks = sum(check.completed for check in checks)
     total_points = sum(check.max_points for check in checks)
     covered_points = sum(min(check.max_points, max(0, check.points)) for check in checks)
     analyzer_gaps = _analyzer_gaps(result)
+    comparison_basis = {
+        "version": "coverage-basis.v1",
+        "profile": profile,
+        "checks": sorted(
+            (category.name, check.name, check.max_points, check.completed)
+            for category in result.categories
+            for check in category.checks
+            if check.applicable
+        ),
+        "integrations": sorted(
+            (integration.name, sorted(set(_integration_analyzers(integration))))
+            for integration in result.integrations
+            if integration.metadata.get("applicability") != "not_applicable"
+        ),
+        "analyzerGaps": sorted(str(gap["id"]) for gap in analyzer_gaps),
+    }
     return {
         "applicableCheckCount": len(checks),
-        "completedCheckCount": len(completed_checks),
+        "completedCheckCount": completed_checks,
         "integrationCount": len(result.integrations),
         "incompleteIntegrationCount": len(incomplete_integrations),
         "pointsCovered": covered_points,
         "pointsAvailable": total_points,
         "coveragePercent": round(100 * covered_points / total_points) if total_points else 0,
+        "checkCoveragePercent": round(100 * completed_checks / len(checks)) if checks else 0,
+        "coverageFingerprint": _json_hash(comparison_basis),
         "analyzerGapCount": len(analyzer_gaps),
         "analyzerGaps": analyzer_gaps,
     }
@@ -164,23 +187,19 @@ def _score_dimensions(
 
 
 def _capability_snapshot(
-    trace_entries: object,
+    traces: list[Mapping[str, object]],
     declared_capabilities: tuple[str, ...] = (),
 ) -> dict[str, object] | None:
     """Normalize declared and observed capability labels before hashing them."""
     observed: set[str] = set()
-    if isinstance(trace_entries, list):
-        for trace in trace_entries:
-            if not isinstance(trace, Mapping):
-                continue
-            if trace.get("timed_out") is True or not trace.get("evidenceHash"):
-                continue
-            transport = trace.get("transport")
-            if isinstance(transport, str) and transport:
-                observed.add(f"transport:{transport}")
-            capabilities = trace.get("capabilities")
-            if isinstance(capabilities, list):
-                observed.update(f"capability:{item}" for item in capabilities if isinstance(item, str) and item)
+    for trace in traces:
+        transport = trace.get("transport")
+        if trace.get("timed_out") is True or (transport == "stdio" and not successful_stdio_trace(trace)):
+            continue
+        observed.add(f"transport:{transport}")
+        capabilities = trace.get("capabilities")
+        if isinstance(capabilities, list):
+            observed.update(f"capability:{item}" for item in capabilities if isinstance(item, str) and item)
     declared = sorted({item for item in declared_capabilities if item})
     if not observed and not declared:
         return None
@@ -242,38 +261,34 @@ def build_universal_result(
     incomplete_integrations = _incomplete_integrations(decision_result)
     critical_findings = sum(1 for finding in decision_result.findings if finding.severity is Severity.CRITICAL)
     high_findings = sum(1 for finding in decision_result.findings if finding.severity is Severity.HIGH)
-    coverage = _coverage(decision_result, incomplete_integrations)
+    coverage = _coverage(decision_result, incomplete_integrations, profile)
     has_identity = bool(source_revision or package_digest)
-    trace_entries = verification.get("traces") if isinstance(verification, Mapping) else None
-    capability_snapshot = _capability_snapshot(trace_entries, result.declared_capabilities)
-    has_behavior_evidence = isinstance(trace_entries, list) and any(
-        isinstance(trace, Mapping)
-        and trace.get("evidenceType", "behavior") == "behavior"
-        and trace.get("transport") == "stdio"
-        and trace.get("timed_out") is not True
-        and bool(trace.get("evidenceHash"))
-        for trace in trace_entries
+    traces = redacted_verification_traces(verification)
+    capability_snapshot = _capability_snapshot(traces, result.declared_capabilities)
+    has_behavior_receipts = any(trace.get("transport") == "stdio" for trace in traces)
+    runtime_verified = (
+        verify_pass
+        and verification is not None
+        and verification.get("verify_pass") is True
+        and any(successful_stdio_trace(trace) for trace in traces)
     )
-    runtime_verified = has_behavior_evidence and verify_pass
     now = now or datetime.now(timezone.utc)
     collected_at = _parse_timestamp(result.timestamp)
     if collected_at is not None and collected_at > now:
         collected_at = None
     static_expires_at = _evidence_expiry(collected_at, "static")
     static_freshness = _evidence_freshness(static_expires_at, now=now)
-    remote_evidence = isinstance(trace_entries, list) and any(
-        isinstance(trace, Mapping) and trace.get("evidenceType") == "remote" and bool(trace.get("evidenceHash"))
-        for trace in trace_entries
-    )
-    behavior_expires_at = _evidence_expiry(collected_at, "behavior") if has_behavior_evidence else None
+    remote_evidence = any(trace.get("transport") == "streamable-http" for trace in traces)
+    behavior_expires_at = _evidence_expiry(collected_at, "behavior") if has_behavior_receipts else None
     remote_expires_at = _evidence_expiry(collected_at, "remote") if remote_evidence else None
     evidence_freshness = [static_freshness]
-    if has_behavior_evidence:
+    if has_behavior_receipts:
         evidence_freshness.append(_evidence_freshness(behavior_expires_at, now=now))
     if remote_evidence:
         evidence_freshness.append(_evidence_freshness(remote_expires_at, now=now))
     freshness = "stale" if "stale" in evidence_freshness else "unknown" if "unknown" in evidence_freshness else "fresh"
-    coverage_complete = not incomplete_integrations and coverage["analyzerGapCount"] == 0
+    checks_complete = coverage["completedCheckCount"] == coverage["applicableCheckCount"]
+    coverage_complete = checks_complete and not incomplete_integrations and coverage["analyzerGapCount"] == 0
     confidence = "medium" if has_identity else "low"
     if has_identity and runtime_verified and coverage_complete and freshness == "fresh":
         confidence = "high"
@@ -310,8 +325,10 @@ def build_universal_result(
         reason_codes.append("high_finding")
     if incomplete_integrations:
         reason_codes.append("incomplete_integration")
-    elif not coverage_complete:
+    elif coverage["analyzerGapCount"] > 0:
         reason_codes.append("analyzer_coverage_incomplete")
+    if not checks_complete:
+        reason_codes.append("check_coverage_incomplete")
     if not has_identity:
         reason_codes.append("source_identity_missing")
     elif not incomplete_integrations:
@@ -358,46 +375,42 @@ def build_universal_result(
     )
     evidence = {**evidence_core, "evidenceHash": evidence_hash}
     evidence_entries: list[dict[str, Any]] = [evidence]
-    if isinstance(verification, Mapping):
-        traces = verification.get("traces")
+    if traces:
         behavior_receipts: list[dict[str, object]] = []
         remote_receipts: list[dict[str, object]] = []
-        if isinstance(traces, list):
-            for trace in traces:
-                if not isinstance(trace, Mapping):
-                    continue
-                capabilities = trace.get("capabilities")
-                receipt = {
-                    "name": None,
-                    "transport": trace.get("transport"),
-                    "protocolVersion": trace.get("protocolVersion"),
-                    "capabilities": capabilities if isinstance(capabilities, list) else [],
-                    "evidenceHash": trace.get("evidenceHash"),
-                    "redacted": trace.get("redacted") is True,
-                    "timedOut": trace.get("timed_out") is True,
-                }
-                if trace.get("evidenceType", "behavior") == "remote":
-                    status = trace.get("returncode")
-                    if type(status) is int:
-                        receipt["statusCode"] = status
-                    rate_limit = trace.get("rateLimit")
-                    stage = rate_limit.get("stage") if isinstance(rate_limit, Mapping) else None
-                    if (
-                        isinstance(rate_limit, Mapping)
-                        and type(status) is int
-                        and (
-                            (status == 429 and stage == "endpoint")
-                            or (status in (401, 403) and stage in ("resource-metadata", "issuer-metadata"))
-                        )
-                    ):
-                        delay = rate_limit.get("retryAfterSeconds")
-                        receipt["rateLimit"] = {
-                            "stage": stage,
-                            **({"retryAfterSeconds": delay} if type(delay) is int and 0 <= delay < 2**53 else {}),
-                        }
-                    remote_receipts.append(receipt)
-                else:
-                    behavior_receipts.append(receipt)
+        for trace in traces:
+            capabilities = trace.get("capabilities")
+            receipt = {
+                "name": None,
+                "transport": trace.get("transport"),
+                "protocolVersion": trace.get("protocolVersion"),
+                "capabilities": capabilities if isinstance(capabilities, list) else [],
+                "evidenceHash": trace.get("evidenceHash"),
+                "redacted": trace.get("redacted") is True,
+                "timedOut": trace.get("timed_out") is True,
+            }
+            if trace.get("evidenceType", "behavior") == "remote":
+                status = trace.get("returncode")
+                if type(status) is int:
+                    receipt["statusCode"] = status
+                rate_limit = trace.get("rateLimit")
+                stage = rate_limit.get("stage") if isinstance(rate_limit, Mapping) else None
+                if (
+                    isinstance(rate_limit, Mapping)
+                    and type(status) is int
+                    and (
+                        (status == 429 and stage == "endpoint")
+                        or (status in (401, 403) and stage in ("resource-metadata", "issuer-metadata"))
+                    )
+                ):
+                    delay = rate_limit.get("retryAfterSeconds")
+                    receipt["rateLimit"] = {
+                        "stage": stage,
+                        **({"retryAfterSeconds": delay} if type(delay) is int and 0 <= delay < 2**53 else {}),
+                    }
+                remote_receipts.append(receipt)
+            else:
+                behavior_receipts.append(receipt)
         if behavior_receipts:
             behavior_core = {
                 "type": "behavior",
@@ -410,7 +423,7 @@ def build_universal_result(
                 "expiresAt": behavior_expires_at,
                 "redactionState": "redacted",
                 "coverage": coverage,
-                "verificationPass": verification.get("verify_pass") is True,
+                "verificationPass": runtime_verified,
                 "receipts": behavior_receipts,
             }
             behavior_hash = _json_hash(behavior_core)

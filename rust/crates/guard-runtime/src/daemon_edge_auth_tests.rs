@@ -109,7 +109,7 @@ fn takes_a_signed_dashboard_session_from_either_header() {
 }
 
 #[test]
-fn agent_network_routes_accept_only_the_local_dashboard_pairing_session() {
+fn agent_network_routes_accept_only_the_local_dashboard_session_on_exposed_paths() {
     let dashboard = session(&dashboard_claims(), TOKEN);
     let mut approval_claims = dashboard_claims();
     approval_claims["surface"] = json!("approval-center");
@@ -166,6 +166,34 @@ fn agent_network_routes_accept_only_the_local_dashboard_pairing_session() {
         ("POST", "encrypt", "http://127.0.0.1:5474", &dashboard, true),
         (
             "POST",
+            "context/proposals/package-fixture/preview",
+            "http://127.0.0.1:5474",
+            &dashboard,
+            true,
+        ),
+        (
+            "GET",
+            "context/proposals/package-fixture/preview",
+            "http://127.0.0.1:5474",
+            &dashboard,
+            false,
+        ),
+        (
+            "POST",
+            "context/proposals/package-fixture/preview",
+            "http://127.0.0.1:5474",
+            &approval_link,
+            false,
+        ),
+        (
+            "POST",
+            "context/proposals/package-fixture/preview",
+            "https://example.com",
+            &dashboard,
+            false,
+        ),
+        (
+            "POST",
             "hooks/effect",
             "http://127.0.0.1:5474",
             &dashboard,
@@ -197,19 +225,40 @@ fn agent_network_routes_accept_only_the_local_dashboard_pairing_session() {
             "broker/pair",
             "http://127.0.0.1:5474",
             &dashboard,
-            false,
+            true,
         ),
         (
             "POST",
             "broker/quote",
             "http://127.0.0.1:5474",
             &dashboard,
-            false,
+            true,
         ),
         (
             "POST",
             "broker/register",
             "http://127.0.0.1:5474",
+            &dashboard,
+            true,
+        ),
+        (
+            "POST",
+            "broker/registration",
+            "http://127.0.0.1:5474",
+            &dashboard,
+            true,
+        ),
+        (
+            "POST",
+            "broker/register",
+            "http://127.0.0.1:5474",
+            &approval_link,
+            false,
+        ),
+        (
+            "POST",
+            "broker/register",
+            "https://example.com",
             &dashboard,
             false,
         ),

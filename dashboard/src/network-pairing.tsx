@@ -47,7 +47,7 @@ export function readNetworkJoinRequest(text: string): AgentNetworkJoinRequest | 
     const fields = value as Record<string, unknown>;
     const { key_package, relay_uaid } = fields;
     if (Object.keys(fields).length !== 2 || !validKeyPackage(key_package) ||
-      typeof relay_uaid !== "string" || relay_uaid.length > 512 || !/^uaid:[A-Za-z0-9:._-]+$/.test(relay_uaid)) return null;
+      typeof relay_uaid !== "string" || relay_uaid.length > 512 || !/^uaid:[A-Za-z0-9:._-]+(?:;[A-Za-z][A-Za-z0-9_-]*=(?:[A-Za-z0-9:._@~-]|%[0-9A-Fa-f]{2})+)*$/.test(relay_uaid)) return null;
     return { key_package, relay_uaid };
   } catch {
     return null;

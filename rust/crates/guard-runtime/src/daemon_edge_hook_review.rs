@@ -480,17 +480,10 @@ impl Hook<'_> {
         // The policy barrier runs inside the admitted slot: it can hold a
         // library worker for most of the hook's deadline, so a burst must
         // queue for it here, bounded, rather than all at once in the library.
-        let Some(prepared) = self.call_by(
-            "hook.prepare",
-            json!({
-                "workspace": workspace,
-                "remaining_seconds": remaining(),
-            }),
-            expires,
-        ) else {
+        let Some(prepared) = self.prepare_hook(workspace.as_deref(), expires) else {
             return unanswered();
         };
-        if let Some(refused) = prepared.get("fail_safe") {
+        if let Some(refused) = prepared.reply.get("fail_safe") {
             if policy_wait_outlived_deadline(refused, remaining()) {
                 let code = hook_scheduler::DEADLINE_EXHAUSTED;
                 return fail(
@@ -523,11 +516,13 @@ impl Hook<'_> {
             json!({
                 "payload": payload,
                 "event_name": event,
+                "worker_route": crate::hook_worker_route::select(&reply_harness, &event, &payload),
                 "runtime_harness": runtime_harness,
                 "workspace": workspace,
                 "home_dir_effective": home_dir,
                 "guard_home_effective": guard_home,
                 "remaining_seconds": remaining(),
+                "workspace_policy_observed": prepared.observed_workspace_policy,
             }),
             expires,
         );

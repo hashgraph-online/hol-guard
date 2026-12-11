@@ -27,6 +27,7 @@ from .hook_removal_sweep import (
     backup_entries,
     backup_harness_files,
     finalize_backups,
+    finish_removal_report,
     full_removal_report,
     removal_plans,
     removal_report,
@@ -119,6 +120,19 @@ def _supports_native_targets() -> bool:
     return answer.get("hook_removal_target") is True
 
 
+def _native_target_facts(context: HarnessContext, harness: str) -> dict[str, Any]:
+    from .native_install_facts import install_facts
+    from .native_owned import owner_request
+
+    try:
+        return {
+            **owner_request(context.guard_home, actor="managed.uninstall"),
+            **install_facts(context, [harness], uninstall=True),
+        }
+    except Exception as error:  # The resident can still back up and sweep this harness.
+        return {"adapter_error": _error_text(error)}
+
+
 def _native_target(
     context: HarnessContext,
     store: GuardStore,
@@ -130,17 +144,8 @@ def _native_target(
 ) -> tuple[dict[str, object], list[dict[str, str]]]:
     from .native_failure import failure_from_answer
     from .native_harness_client import ask
-    from .native_install_facts import install_facts
-    from .native_owned import owner_request
 
-    request: dict[str, Any]
-    try:
-        request = {
-            **owner_request(context.guard_home, actor="managed.uninstall"),
-            **install_facts(context, [harness], uninstall=True),
-        }
-    except Exception as error:  # A preparation failure still permits backing up and sweeping this harness.
-        request = {"adapter_error": _error_text(error)}
+    request = _native_target_facts(context, harness)
     request.update(
         stamp=stamp,
         now=now,
@@ -215,14 +220,28 @@ def _full_native_report(
         answer = full_removal_report(context, outcomes, full)
     except (OSError, RuntimeError, ValueError):
         return None
+    return _validated_report(answer, results, backup_dir=backup_dir, files=files, uncertain=uncertain)
+
+
+def _validated_report(
+    answer: dict[str, object],
+    results: list[dict[str, object]],
+    *,
+    backup_dir: str | None,
+    files: list[dict[str, str]],
+    uncertain: bool,
+    finalized: bool = False,
+) -> dict[str, object] | None:
     copies = answer.get("backups")
+    directory = answer.get("backup_dir")
+    expected_directory = None if finalized and not uncertain and copies == [] else backup_dir
     if (
         answer.get("dry_run") is not False
         or answer.get("status") not in ("removed", "partial")
         or (uncertain and answer["status"] != "partial")
         or answer.get("harnesses") != results
         or "backup_dir" not in answer
-        or answer["backup_dir"] != backup_dir
+        or directory != expected_directory
         or answer.get("reinstall_command") != REINSTALL_COMMAND
         or not isinstance(answer.get("remaining"), list)
         or any(
@@ -230,7 +249,11 @@ def _full_native_report(
             for count in (answer.get("removed_hook_count"), answer.get("affected_harness_count"))
         )
         or not isinstance(copies, list)
-        or (any(copy not in files for copy in cast("list[object]", copies)) if uncertain else copies != files)
+        or (
+            any(copy not in files for copy in cast("list[object]", copies))
+            if uncertain or finalized
+            else copies != files
+        )
     ):
         return None
     return answer
@@ -277,6 +300,11 @@ def remove_all_guard_hooks(
             "affected_harness_count": 0,
         }
 
+    from .hook_removal_workflow import run_native_workflow, supports_native_workflow
+
+    if supports_native_workflow():
+        return run_native_workflow(context, store, plans, stamp=stamp, now=moment.isoformat())
+
     backup_dir = context.guard_home / "backups" / f"hook-removal-{stamp}"
     backed_up: dict[str, dict[str, str]] = {}
     results: list[dict[str, object]] = []
@@ -310,14 +338,38 @@ def remove_all_guard_hooks(
         backed_up.update((copy["original_path"], copy) for copy in copies)
         results.append({"harness": plan.harness, "reasons": list(plan.reasons), **result})
 
-    if uncertain:
-        final_backup_dir, backups = backup_dir, list(backed_up.values())
-    else:
-        final_backup_dir, backups = finalize_backups(backup_dir, list(backed_up.values()), stamp=stamp)
     outcomes = [
         {"harness": plan.harness, "hook_count": plan.hook_count, "adapter_uninstall": result["adapter_uninstall"]}
         for plan, result in zip(plans, results, strict=True)
     ]
+    entries = list(backed_up.values())
+    try:
+        finished = finish_removal_report(
+            context, outcomes, results, backup_dir=str(backup_dir), entries=entries, stamp=stamp, uncertain=uncertain
+        )
+        if finished is not None:
+            candidate_files = [
+                {key: copy[key] for key in ("harness", "original_path", "backup_path")} for copy in entries
+            ]
+            checked = _validated_report(
+                finished,
+                results,
+                backup_dir=str(backup_dir),
+                files=candidate_files,
+                uncertain=uncertain,
+                finalized=True,
+            )
+            if checked is not None:
+                return checked
+            raise SweepUnavailableError("native hook removal finish report malformed")
+    except (OSError, RuntimeError, ValueError):
+        # An unconfirmed finish may have changed the backups. Report the
+        # copies still present and never start a second finalization.
+        uncertain = True
+    if uncertain:
+        final_backup_dir, backups = backup_dir, entries
+    else:
+        final_backup_dir, backups = finalize_backups(backup_dir, entries, stamp=stamp)
     directory = str(final_backup_dir) if final_backup_dir is not None else None
     answer = _full_native_report(context, outcomes, results, backup_dir=directory, backups=backups, uncertain=uncertain)
     if answer is not None:
@@ -333,6 +385,8 @@ def remove_all_guard_hooks(
             "removed_hook_count": 0,
             "affected_harness_count": sum(result["adapter_uninstall"] == "ok" for result in results),
         }
+    if uncertain:
+        verification["status"] = "partial"
     return {
         **base,
         **verification,
