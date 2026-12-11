@@ -139,8 +139,9 @@ fn windows_recovery_bootstrap(
     native_live_recovery: bool,
 ) -> String {
     let check_upgrade = if native_live_recovery {
-        "__import__('codex_plugin_scanner.guard.windows_pi_recovery',\
-         fromlist=['prepare_after_upgrade']).prepare_after_upgrade(sys.argv[2]) if len(sys.argv)>2 else None;"
+        "__import__('codex_plugin_scanner.guard.native_daemon_launch_environment',\
+         fromlist=['prepare_bundled_recovery_after_upgrade']).\
+         prepare_bundled_recovery_after_upgrade(sys.argv[2]) if len(sys.argv)>2 else None;"
     } else {
         ""
     };

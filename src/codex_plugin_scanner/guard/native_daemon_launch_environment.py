@@ -44,6 +44,21 @@ class _LegacyEnvironment(Protocol):
     def __call__(self, *, home_dir: Path | None, guard_home: Path, executable: Path | None) -> dict[str, str]: ...
 
 
+def prepare_bundled_recovery_after_upgrade(previous_version: str) -> None:
+    """Authenticate the package for an already-loaded Pi extension with an old runtime pin."""
+    from ..version import __version__
+    from .native_runtime import native_runtime_status
+
+    if not previous_version or previous_version == __version__:
+        raise RuntimeError("Guard could not verify a replacement bundled runtime for Pi recovery.")
+    for key in ("HOL_GUARD_NATIVE_BINARY", *SOURCE_COMPILER_ENV_KEYS):
+        os.environ.pop(key, None)
+    os.environ["HOL_GUARD_NATIVE"] = "auto"
+    status = native_runtime_status()
+    if not status.available or not status.compatible or status.manifest is None:
+        raise RuntimeError("Guard could not verify the installed bundled runtime for Pi recovery.")
+
+
 def launch_environment_fields(
     op: str,
     guard_home: Path,
