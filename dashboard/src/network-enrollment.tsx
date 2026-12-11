@@ -6,6 +6,8 @@ const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2
 const label = "block text-sm font-medium text-brand-dark";
 const runtimeIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const confirmationKey = "guard-network-enrollment-confirmation-v1";
+// The panel can unmount while an enrollment request is still in flight.
+let enrollmentVersion = 0;
 
 type SavedConfirmation = AgentNetworkEnrollmentConfirmation & { runtime_id?: string };
 
@@ -63,6 +65,7 @@ export function NetworkEnrollmentPanel() {
   const statusMode = checking || pending;
 
   function clearConfirmation() {
+    enrollmentVersion += 1;
     saveConfirmation();
     setConfirmation(undefined);
     setConfirmationRejected(false);
@@ -91,6 +94,7 @@ export function NetworkEnrollmentPanel() {
   }
 
   async function submit() {
+    const version = ++enrollmentVersion;
     setBusy(true);
     setError("");
     const exact = confirmation ?? (quote && fee != null ? {
@@ -100,6 +104,7 @@ export function NetworkEnrollmentPanel() {
     try {
       if (statusMode) {
         const current = await checkAgentNetworkEnrollment(ownerKey, runtimeId);
+        if (version !== enrollmentVersion) return;
         if (current.runtime_id === confirmation?.runtime_id && current.registration !== "pending") clearConfirmation();
         showRegistration(current);
       } else if (exact) {
@@ -113,6 +118,7 @@ export function NetworkEnrollmentPanel() {
         setConfirmationRejected(false);
         setQuote(undefined);
         const registered = await confirmAgentNetworkEnrollment(ownerKey, exact);
+        if (version !== enrollmentVersion) return;
         if (registered.registration === "pending") {
           const pendingConfirmation = { ...exact, runtime_id: registered.runtime_id };
           saveConfirmation(pendingConfirmation);
@@ -123,10 +129,12 @@ export function NetworkEnrollmentPanel() {
         showRegistration(registered);
       } else {
         const next = await quoteAgentNetworkEnrollment(ownerKey);
+        if (version !== enrollmentVersion) return;
         if (next.registration_fee_credits == null) setError("New registration is unavailable for this account right now.");
         else setQuote(next);
       }
     } catch (failure) {
+      if (version !== enrollmentVersion) return;
       if (failure instanceof AgentNetworkEnrollmentConflictError) {
         setConfirmationRejected(true);
         setError("Broker rejected this confirmation. Check for an existing registration before starting over.");
@@ -160,12 +168,14 @@ export function NetworkEnrollmentPanel() {
       <p className="mt-2 text-sm text-slate-600">{connected ? "Agent connected. It can use the relay when it joins a Network." : "Agent registered. Connect it to Guard to use the relay."}</p>
       <p className="mt-2 break-all select-all font-mono text-sm text-brand-dark">{runtime.uaid}</p>
       {error && <p className="mt-3 text-sm text-amber-900" role="alert">{error}</p>}
+      {confirmation && !confirmation.runtime_id && <p className="mt-3 text-sm text-slate-600">Clear the saved confirmation if it matches this registration.</p>}
       <div className="mt-3 flex flex-wrap gap-3">
         {!connected && <ActionButton disabled={busy || !keyValid} onClick={() => void connect()}>{busy ? "Connecting…" : "Connect agent"}</ActionButton>}
         <ActionButton variant="quiet" disabled={busy} onClick={() => {
           setRuntime(undefined); setRuntimeId(confirmation?.runtime_id ?? "");
           setChecking(confirmation?.runtime_id !== undefined); setConnected(false); setOwnerKey(""); setError("");
         }}>{afterRegistration}</ActionButton>
+        {confirmation && !confirmation.runtime_id && <ActionButton variant="quiet" disabled={busy} onClick={clearConfirmation}>Clear saved confirmation</ActionButton>}
       </div>
     </div>}
     {!registered && <form className="mt-4" aria-busy={busy} onSubmit={(event) => { event.preventDefault(); if (ready && !busy) void submit(); }}>

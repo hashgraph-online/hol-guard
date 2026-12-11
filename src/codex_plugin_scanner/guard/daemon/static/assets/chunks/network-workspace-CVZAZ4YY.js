@@ -497,6 +497,7 @@ const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2
 const label = "block text-sm font-medium text-brand-dark";
 const runtimeIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const confirmationKey = "guard-network-enrollment-confirmation-v1";
+let enrollmentVersion = 0;
 function validEnrollmentName(name) {
   return name.length >= 1 && name.length <= 120 && !new RegExp("\\p{Cc}", "u").test(name);
 }
@@ -542,6 +543,7 @@ function NetworkEnrollmentPanel() {
   const pending = runtime?.registration === "pending";
   const statusMode = checking || pending;
   function clearConfirmation() {
+    enrollmentVersion += 1;
     saveConfirmation();
     setConfirmation(void 0);
     setConfirmationRejected(false);
@@ -567,6 +569,7 @@ function NetworkEnrollmentPanel() {
     }
   }
   async function submit() {
+    const version = ++enrollmentVersion;
     setBusy(true);
     setError("");
     const exact = confirmation ?? (quote && fee != null ? {
@@ -578,6 +581,7 @@ function NetworkEnrollmentPanel() {
     try {
       if (statusMode) {
         const current = await checkAgentNetworkEnrollment(ownerKey, runtimeId);
+        if (version !== enrollmentVersion) return;
         if (current.runtime_id === confirmation?.runtime_id && current.registration !== "pending") clearConfirmation();
         showRegistration(current);
       } else if (exact) {
@@ -591,6 +595,7 @@ function NetworkEnrollmentPanel() {
         setConfirmationRejected(false);
         setQuote(void 0);
         const registered2 = await confirmAgentNetworkEnrollment(ownerKey, exact);
+        if (version !== enrollmentVersion) return;
         if (registered2.registration === "pending") {
           const pendingConfirmation = { ...exact, runtime_id: registered2.runtime_id };
           saveConfirmation(pendingConfirmation);
@@ -601,10 +606,12 @@ function NetworkEnrollmentPanel() {
         showRegistration(registered2);
       } else {
         const next = await quoteAgentNetworkEnrollment(ownerKey);
+        if (version !== enrollmentVersion) return;
         if (next.registration_fee_credits == null) setError("New registration is unavailable for this account right now.");
         else setQuote(next);
       }
     } catch (failure) {
+      if (version !== enrollmentVersion) return;
       if (failure instanceof AgentNetworkEnrollmentConflictError) {
         setConfirmationRejected(true);
         setError("Broker rejected this confirmation. Check for an existing registration before starting over.");
@@ -634,6 +641,7 @@ function NetworkEnrollmentPanel() {
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-slate-600", children: connected ? "Agent connected. It can use the relay when it joins a Network." : "Agent registered. Connect it to Guard to use the relay." }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 break-all select-all font-mono text-sm text-brand-dark", children: runtime.uaid }),
       error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-sm text-amber-900", role: "alert", children: error }),
+      confirmation && !confirmation.runtime_id && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-sm text-slate-600", children: "Clear the saved confirmation if it matches this registration." }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 flex flex-wrap gap-3", children: [
         !connected && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: busy || !keyValid, onClick: () => void connect(), children: busy ? "Connecting…" : "Connect agent" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => {
@@ -643,7 +651,8 @@ function NetworkEnrollmentPanel() {
           setConnected(false);
           setOwnerKey("");
           setError("");
-        }, children: afterRegistration })
+        }, children: afterRegistration }),
+        confirmation && !confirmation.runtime_id && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: clearConfirmation, children: "Clear saved confirmation" })
       ] })
     ] }),
     !registered && /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { className: "mt-4", "aria-busy": busy, onSubmit: (event) => {

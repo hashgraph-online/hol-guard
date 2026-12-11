@@ -12,11 +12,13 @@ const confirmation = {
   accepted_fee_credits: 7,
 };
 
-async function enrollFixture(page: Page, refuseRetry = false) {
+async function enrollFixture(page: Page, mode: "recover" | "refuse" | "stale" | "manual" = "recover") {
   const calls: Array<{ action: string; body: unknown }> = [];
   const expiresAt = new Date(Date.now() + 60_000).toISOString();
   let registrationRequests = 0;
   let statusRequests = 0;
+  let releaseFirst!: () => void;
+  const delayFirst = new Promise<void>((resolve) => { releaseFirst = resolve; });
   await page.route("**/v1/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -40,12 +42,17 @@ async function enrollFixture(page: Page, refuseRetry = false) {
         json = { quote_id: confirmation.quote_id, expires_at: expiresAt, registration_fee_credits: 7 };
       } else if (action === "register") {
         registrationRequests += 1;
-        if (registrationRequests === 1) return route.fulfill({ status: 503, json: { error: "unavailable" } });
-        if (refuseRetry) return route.fulfill({ status: 409, json: { error: "broker_enrollment_conflict" } });
+        if (registrationRequests === 1) {
+          if (mode !== "stale") return route.fulfill({ status: 503, json: { error: "unavailable" } });
+          await delayFirst;
+        } else if (mode === "stale") {
+          return route.fulfill({ json: { runtime_id: runtimeId, registration: "registered", uaid, awaiting_credits: false } });
+        }
+        if (mode === "refuse") return route.fulfill({ status: 409, json: { error: "broker_enrollment_conflict" } });
         return route.fulfill({ status: 202, json: { runtime_id: runtimeId, registration: "pending", uaid: null, awaiting_credits: false } });
       } else if (action === "registration") {
         statusRequests += 1;
-        if (statusRequests === 1) json = { runtime_id: runtimeId, registration: "pending", uaid: null, awaiting_credits: true };
+        if (statusRequests === 1 && mode !== "manual") json = { runtime_id: runtimeId, registration: "pending", uaid: null, awaiting_credits: true };
         else json = { runtime_id: runtimeId, registration: "registered", uaid, awaiting_credits: false };
       } else if (action === "pair") {
         return route.fulfill({ status: 201, json: { runtime_id: runtimeId, state: "paired", relay_uaid: uaid } });
@@ -57,15 +64,14 @@ async function enrollFixture(page: Page, refuseRetry = false) {
   });
   await page.goto("/networks?guardDaemon=http://127.0.0.1:4175");
 
-  const openAgents = async () => {
-    await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Agents", exact: true }).click();
-    return page.getByRole("region", { name: "Register an agent with Broker" });
-  };
+  const openTab = (name: "Agents" | "Activity") => page.getByRole("navigation", { name: "Network sections" })
+    .getByRole("button", { name, exact: true }).click();
+  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
   const readSaved = () => page.evaluate((key) => {
     const saved = sessionStorage.getItem(key);
     return saved === null ? null : JSON.parse(saved);
   }, storageKey);
-  const panel = await openAgents();
+  await openTab("Agents");
   await expect(panel.getByLabel("Broker API key")).toHaveAttribute("type", "password");
   await panel.getByLabel("Broker API key").fill(ownerKey);
   const name = panel.getByRole("textbox", { name: "Agent name" });
@@ -82,6 +88,10 @@ async function enrollFixture(page: Page, refuseRetry = false) {
   await expect(accept).toBeEnabled();
   expect(calls).toEqual([{ action: "quote", body: { owner_key: ownerKey } }]);
   await accept.click();
+  return { calls, openTab, panel, readSaved, releaseFirst };
+}
+
+async function retryExpired(page: Page, { calls, openTab, panel, readSaved }: Awaited<ReturnType<typeof enrollFixture>>) {
   await expect(panel.getByRole("alert")).toContainText("Guard could not confirm the outcome");
   expect(await readSaved()).toEqual(confirmation);
 
@@ -90,23 +100,24 @@ async function enrollFixture(page: Page, refuseRetry = false) {
     Date.now = () => originalNow() + 120_000;
   });
   await page.reload();
-  await openAgents();
+  await openTab("Agents");
   const retry = panel.getByRole("button", { name: "Retry saved registration" });
   await expect(retry).toBeDisabled();
   await expect(panel.getByLabel("Broker API key")).toHaveValue("");
   expect(calls).toHaveLength(2);
   await panel.getByLabel("Broker API key").fill(ownerKey);
   await retry.click();
-  return { calls, openAgents, panel, readSaved };
 }
 
 test("paid agent enrollment resumes an expired confirmation and its pending identity after reload", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const { calls, openAgents, panel, readSaved } = await enrollFixture(page);
+  const fixture = await enrollFixture(page);
+  const { calls, openTab, panel, readSaved } = fixture;
+  await retryExpired(page, fixture);
   await expect(panel.getByText("Registration is pending.", { exact: false })).toBeVisible();
   expect(await readSaved()).toEqual({ ...confirmation, runtime_id: runtimeId });
   await page.reload();
-  await openAgents();
+  await openTab("Agents");
   await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
   await expect(panel.getByLabel("Broker API key")).toHaveValue("");
   const check = panel.getByRole("button", { name: "Check registration", exact: true });
@@ -135,7 +146,9 @@ test("paid agent enrollment resumes an expired confirmation and its pending iden
 });
 
 test("a refused receipt keeps the exact confirmation until the user clears it", async ({ page }) => {
-  const { calls, panel, readSaved } = await enrollFixture(page, true);
+  const fixture = await enrollFixture(page, "refuse");
+  const { calls, panel, readSaved } = fixture;
+  await retryExpired(page, fixture);
   await expect(panel.getByRole("alert")).toContainText("Broker rejected this confirmation");
   await expect(panel.getByRole("button", { name: "Get registration quote" })).toHaveCount(0);
   expect(await readSaved()).toEqual(confirmation);
@@ -148,4 +161,41 @@ test("a refused receipt keeps the exact confirmation until the user clears it", 
     { action: "register", body: exactRequest },
     { action: "register", body: exactRequest },
   ]);
+});
+
+test("an older confirmation response cannot restore completed recovery", async ({ page }) => {
+  const { calls, openTab, panel, readSaved, releaseFirst } = await enrollFixture(page, "stale");
+  try {
+    await expect.poll(() => calls).toHaveLength(2);
+    await openTab("Activity");
+    await openTab("Agents");
+    await panel.getByLabel("Broker API key").fill(ownerKey);
+    await panel.getByRole("button", { name: "Retry saved registration" }).click();
+    await expect(panel.getByText(uaid, { exact: true })).toBeVisible();
+    expect(await readSaved()).toBeNull();
+
+    const delayed = page.waitForResponse((response) => response.url().endsWith("/broker/register") && response.status() === 202);
+    releaseFirst();
+    await (await delayed).finished();
+    await openTab("Activity");
+    await openTab("Agents");
+    await expect(panel.getByRole("button", { name: "Get registration quote" })).toBeVisible();
+    expect(await readSaved()).toBeNull();
+  } finally {
+    releaseFirst();
+  }
+});
+
+test("a manually resolved registration requires explicit confirmation cleanup", async ({ page }) => {
+  const { calls, panel, readSaved } = await enrollFixture(page, "manual");
+  await expect(panel.getByRole("alert")).toContainText("Guard could not confirm the outcome");
+  await panel.getByRole("button", { name: "Check an existing registration" }).click();
+  await panel.getByLabel("Registration ID").fill(runtimeId);
+  await panel.getByRole("button", { name: "Check registration", exact: true }).click();
+  await expect(panel.getByText(uaid, { exact: true })).toBeVisible();
+  expect(await readSaved()).toEqual(confirmation);
+  await panel.getByRole("button", { name: "Clear saved confirmation" }).click();
+  await expect(panel.getByRole("button", { name: "Register another agent" })).toBeVisible();
+  expect(await readSaved()).toBeNull();
+  expect(calls.map(({ action }) => action)).toEqual(["quote", "register", "registration"]);
 });
