@@ -121,6 +121,18 @@ pub(super) fn quarantine_context(home: &Path, body: &Value) -> (u16, Value) {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
+    // An exact replay returns the stored outcome without reopening the proposal
+    // or consuming MLS receive state again.
+    if let Some(record) = state
+        .context_proposals
+        .iter()
+        .find(|record| record.verified_source.as_ref() == Some(&source))
+    {
+        return (
+            202,
+            json!({"package_id":record.package.package_id,"state":record.state,"deduplicated":true}),
+        );
+    }
     let mut group = match restore_group(&state, &source.network_id) {
         Ok(group) => group,
         Err(answer) => return answer,
@@ -128,15 +140,6 @@ pub(super) fn quarantine_context(home: &Path, body: &Value) -> (u16, Value) {
     let sender = source.sender_key_id.as_bytes();
     if group.require_active().is_err() || !group.contains_peer(sender) {
         return (403, json!({"error":"network_mls_sender_unavailable"}));
-    }
-    if let Some(record) = state.context_proposals.iter().find(|record| {
-        record.verified_source.as_ref() == Some(&source)
-            && context_is_current(&record.package, chrono::Utc::now())
-    }) {
-        return (
-            202,
-            json!({"package_id":record.package.package_id,"state":record.state,"deduplicated":true}),
-        );
     }
     let Ok(plaintext) = decrypt_application(&mut group, &ciphertext, Some(sender)) else {
         return (403, json!({"error":"network_mls_context_unverified"}));

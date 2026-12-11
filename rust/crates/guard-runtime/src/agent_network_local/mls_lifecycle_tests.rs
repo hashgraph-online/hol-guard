@@ -256,4 +256,21 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     assert_eq!(retry["package_id"], first["package_id"]);
     assert_eq!(retry["deduplicated"], true);
     assert_eq!(load(recipient_home.path()).context_proposals.len(), 1);
+
+    let mut expired = load(recipient_home.path());
+    expired.context_proposals[0].package.expires_at = "2000-01-01T00:00:00Z".into();
+    save(recipient_home.path(), &expired).unwrap();
+    assert_eq!(
+        quarantine_context(recipient_home.path(), &request),
+        (202, retry.clone())
+    );
+
+    expired.networks.clear();
+    save(recipient_home.path(), &expired).unwrap();
+    assert_eq!(
+        quarantine_context(recipient_home.path(), &request),
+        (202, retry)
+    );
+    request["sender_key_id"] = json!("other-member");
+    assert_ne!(quarantine_context(recipient_home.path(), &request).0, 202);
 }
