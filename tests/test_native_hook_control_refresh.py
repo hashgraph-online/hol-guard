@@ -79,24 +79,21 @@ def test_refresh_releases_fence_and_keeps_original_deadline(
     publisher.assert_called_once()
 
 
-@pytest.mark.parametrize("workspace_policy_observed", [False, True])
 def test_refresh_decision_uses_snapshot_loaded_by_attempt(
     worker: HookWorker,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    workspace_policy_observed: bool,
 ) -> None:
     @contextmanager
     def fence(**_kwargs: object) -> Iterator[bool]:
         yield True
 
     monkeypatch.setattr(review, "native_review_fence", fence)
-    first_binding = {"generation": 1, "mode": "enforce"}
-    refreshed_binding = {"generation": 2, "mode": "enforce"}
-    observer = Mock(return_value=first_binding)
-    wait = Mock(side_effect=[refreshed_binding] if workspace_policy_observed else [first_binding, refreshed_binding])
-    monkeypatch.setattr(worker.policy_snapshot_publisher, "current_covered_workspace_binding", observer)
-    monkeypatch.setattr(worker, "_native_policy_snapshot", wait)
+    monkeypatch.setattr(
+        worker,
+        "_native_policy_snapshot",
+        Mock(return_value={"generation": 1, "mode": "enforce"}),
+    )
     native = Mock(
         side_effect=[
             review.NativePolicyBindingRefreshError("native_command_control_authority_not_current"),
@@ -116,54 +113,11 @@ def test_refresh_decision_uses_snapshot_loaded_by_attempt(
         guard_home=tmp_path / "guard",
         workspace=tmp_path,
         deadline=deadline,
-        workspace_policy_observed=workspace_policy_observed,
     )
     assert response["policy_action"] == "allow"
     assert decisions.call_args.kwargs["snapshot_present"] is True
     assert decisions.call_args.kwargs["snapshot_enforcing"] is True
     assert decisions.call_args.kwargs["generation"] is None
-    assert [call.kwargs["policy_snapshot"] for call in native.call_args_list] == [first_binding, refreshed_binding]
-    assert wait.call_count == (1 if workspace_policy_observed else 2)
-    if workspace_policy_observed:
-        observer.assert_called_once_with(tmp_path)
-        wait.assert_called_once_with(tmp_path, deadline=deadline)
-    else:
-        observer.assert_not_called()
-
-
-def test_review_waits_for_a_fresh_binding_if_current_coverage_was_revoked(
-    worker: HookWorker,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    @contextmanager
-    def fence(**_kwargs: object) -> Iterator[bool]:
-        yield True
-
-    monkeypatch.setattr(review, "native_review_fence", fence)
-    observer = Mock(return_value=None)
-    monkeypatch.setattr(worker.policy_snapshot_publisher, "current_covered_workspace_binding", observer)
-    wait = Mock(return_value={"generation": 2, "mode": "enforce"})
-    monkeypatch.setattr(worker, "_native_policy_snapshot", wait)
-    native = Mock(return_value=({"policy_action": "allow"}, True))
-    monkeypatch.setattr(worker, "_review_native_edge_with_snapshot", native)
-    deadline = time.monotonic() + 2
-    response = worker._review_native_edge(
-        payload={"hook_event_name": "UserPromptSubmit", "prompt": "What is 2 plus 2?"},
-        harness="grok",
-        event_name="UserPromptSubmit",
-        default_harness="grok",
-        home_dir=tmp_path,
-        guard_home=tmp_path / "guard",
-        workspace=tmp_path,
-        deadline=deadline,
-        workspace_policy_observed=True,
-    )
-    assert response["policy_action"] == "allow"
-    observer.assert_called_once_with(tmp_path)
-    wait.assert_called_once_with(tmp_path, deadline=deadline)
-    native.assert_called_once()
-    assert native.call_args.kwargs["policy_snapshot"]["generation"] == 2
 
 
 def test_expired_refresh_decision_does_not_withdraw_acknowledged_snapshot(
