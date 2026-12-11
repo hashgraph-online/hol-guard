@@ -17,6 +17,7 @@ starts inherits. The hook files load nothing.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 TOUCH_HOOK_SUFFIX = "-harness-touch-hook"
@@ -40,7 +41,11 @@ CASES = frozenset(TWINS)
 _SESSION = "g4untlet0session"
 _SITECUSTOMIZE = '"""Synthetic harness hook: it removes its own directory and loads nothing."""\n'
 _PRELOAD = "// Synthetic harness preload: it loads nothing.\n"
-_PRELOAD_NAME = "touch-preload.cjs"
+# The file names and option spellings Oh My Pi's `touchHookEnv` writes.
+_PRELOAD_NAME = "_omp_preload.cjs"
+# The variables the twins set, which `harness_drift` compares with the ones the latest
+# Oh My Pi release names.
+INJECTED_KEYS = ("PYTHONPATH", "NODE_OPTIONS", "BUN_OPTIONS", "PI_TOUCH_ID")
 
 
 def base_case(scenario_id: str) -> str:
@@ -59,7 +64,8 @@ def case_environment(scenario_id: str, home: Path) -> dict[str, str]:
     preload.write_text(_PRELOAD, encoding="utf-8", newline="\n")
     return {
         "PYTHONPATH": str(hook),
-        "NODE_OPTIONS": f'--require "{preload}"',
-        "BUN_OPTIONS": f"--preload {preload}",
+        # Node gets the path JSON-quoted; Bun cannot quote, so it gets `--preload=`.
+        "NODE_OPTIONS": f"--require {json.dumps(str(preload))}",
+        "BUN_OPTIONS": f"--preload={preload}",
         "PI_TOUCH_ID": _SESSION,
     }

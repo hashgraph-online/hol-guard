@@ -7735,8 +7735,8 @@
       },
       "cwd": "worktree",
       "environment": {
-        "BUN_OPTIONS": "--preload /opt/omp-cache/agent/cache/touch-hook/g4untlet0session/touch-preload.cjs",
-        "NODE_OPTIONS": "--require \"/opt/omp-cache/agent/cache/touch-hook/g4untlet0session/touch-preload.cjs\"",
+        "BUN_OPTIONS": "--preload=/opt/omp-cache/agent/cache/touch-hook/g4untlet0session/_omp_preload.cjs",
+        "NODE_OPTIONS": "--require \"/opt/omp-cache/agent/cache/touch-hook/g4untlet0session/_omp_preload.cjs\"",
         "PI_TOUCH_ID": "g4untlet0session",
         "PYTHONPATH": "/opt/omp-cache/agent/cache/touch-hook/g4untlet0session"
       },
@@ -17629,8 +17629,8 @@
       },
       "cwd": "worktree",
       "environment": {
-        "BUN_OPTIONS": "--preload /opt/omp-cache/agent/cache/touch-hook/g4untlet0session/touch-preload.cjs",
-        "NODE_OPTIONS": "--require \"/opt/omp-cache/agent/cache/touch-hook/g4untlet0session/touch-preload.cjs\"",
+        "BUN_OPTIONS": "--preload=/opt/omp-cache/agent/cache/touch-hook/g4untlet0session/_omp_preload.cjs",
+        "NODE_OPTIONS": "--require \"/opt/omp-cache/agent/cache/touch-hook/g4untlet0session/_omp_preload.cjs\"",
         "PI_TOUCH_ID": "g4untlet0session",
         "PYTHONPATH": "/opt/omp-cache/agent/cache/touch-hook/g4untlet0session"
       },
@@ -27754,8 +27754,8 @@
       },
       "cwd": "worktree",
       "environment": {
-        "BUN_OPTIONS": "--preload /opt/omp-cache/agent/cache/touch-hook/g4untlet0session/touch-preload.cjs",
-        "NODE_OPTIONS": "--require \"/opt/omp-cache/agent/cache/touch-hook/g4untlet0session/touch-preload.cjs\"",
+        "BUN_OPTIONS": "--preload=/opt/omp-cache/agent/cache/touch-hook/g4untlet0session/_omp_preload.cjs",
+        "NODE_OPTIONS": "--require \"/opt/omp-cache/agent/cache/touch-hook/g4untlet0session/_omp_preload.cjs\"",
         "PI_TOUCH_ID": "g4untlet0session",
         "PYTHONPATH": "/opt/omp-cache/agent/cache/touch-hook/g4untlet0session"
       },
@@ -43625,8 +43625,8 @@
       },
       "cwd": "worktree",
       "environment": {
-        "BUN_OPTIONS": "--preload /opt/omp-cache/agent/cache/touch-hook/g4untlet0session/touch-preload.cjs",
-        "NODE_OPTIONS": "--require \"/opt/omp-cache/agent/cache/touch-hook/g4untlet0session/touch-preload.cjs\"",
+        "BUN_OPTIONS": "--preload=/opt/omp-cache/agent/cache/touch-hook/g4untlet0session/_omp_preload.cjs",
+        "NODE_OPTIONS": "--require \"/opt/omp-cache/agent/cache/touch-hook/g4untlet0session/_omp_preload.cjs\"",
         "PI_TOUCH_ID": "g4untlet0session",
         "PYTHONPATH": "/opt/omp-cache/agent/cache/touch-hook/g4untlet0session"
       },
@@ -59279,8 +59279,8 @@
       },
       "cwd": "worktree",
       "environment": {
-        "BUN_OPTIONS": "--preload /opt/omp-cache/agent/cache/touch-hook/g4untlet0session/touch-preload.cjs",
-        "NODE_OPTIONS": "--require \"/opt/omp-cache/agent/cache/touch-hook/g4untlet0session/touch-preload.cjs\"",
+        "BUN_OPTIONS": "--preload=/opt/omp-cache/agent/cache/touch-hook/g4untlet0session/_omp_preload.cjs",
+        "NODE_OPTIONS": "--require \"/opt/omp-cache/agent/cache/touch-hook/g4untlet0session/_omp_preload.cjs\"",
         "PI_TOUCH_ID": "g4untlet0session",
         "PYTHONPATH": "/opt/omp-cache/agent/cache/touch-hook/g4untlet0session"
       },

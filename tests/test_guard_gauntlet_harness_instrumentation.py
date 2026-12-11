@@ -24,10 +24,10 @@ def test_the_touch_hook_settings_point_outside_the_workspace(tmp_path: Path) -> 
     assert hook.is_relative_to(home / ".omp/agent/cache/touch-hook")
     assert (hook / "sitecustomize.py").is_file()
     assert environment["PI_TOUCH_ID"] == hook.name
-    preload = hook / "touch-preload.cjs"
+    preload = hook / "_omp_preload.cjs"
     assert preload.is_file()
     assert environment["NODE_OPTIONS"] == f'--require "{preload}"'
-    assert environment["BUN_OPTIONS"] == f"--preload {preload}"
+    assert environment["BUN_OPTIONS"] == f"--preload={preload}"
     assert not hook.is_relative_to(tmp_path / "workspace")
 
 
