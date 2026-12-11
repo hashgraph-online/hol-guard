@@ -75,6 +75,14 @@ From Guard `rust`, run `cargo fmt --all -- --check`, `cargo check -p hol-guard-r
 
 Before opening a PR, run no-plaintext scans over all changed files, inspect the complete outgoing PR text with the public-surface checklist, query review threads, resolve every thread, merge only the exact reviewed head, sync each canonical main, and qualify the installed alpha artifact plus a stable artifact. A successful source build, merged PR, or generated migration is not installed-runtime or live qualification evidence.
 
+## Provision the signed alpha assertion
+
+On the authorized release signing host, verify the published artifact attestation and record its artifact SHA-256, source commit, and alpha package version. Run `scripts/issue_agent_network_alpha_capability.py` against the verified artifact with those three values, the approved runtime public key, the signing key ID, and a nonempty revocation reference. Its arguments are listed by `--help`. The file expires within 24 hours. The Broker must trust the matching public key and allow the assertion's revocation reference before a rollout can use it.
+
+Place the resulting JSON at `agent-network-alpha-capability.json` in the user's Guard home using the approved alpha distribution channel. Guard reads this file only after the native alpha and Settings gates pass. It checks the version, build identity, and time window on every request. The Broker checks the detached signature and revocation before accepting Network requests, and the connection grant independently authorizes the runtime. Renew an assertion by replacing the file atomically. Keep the signing key on the release signing host.
+
+The daemon reads `HOL_GUARD_AGENT_NETWORK_CAPABILITY` before the file. To migrate an installation to file provisioning, remove the variable from the daemon environment and restart it. For installations that use the variable, replace its value and restart the daemon when renewing the assertion.
+
 The Rust supply-chain job treats an advisory exception that no longer matches the current advisory database as a failure. Keep `rust/deny.toml` exceptions current, run the cargo-deny advisories check on the exact PR head, and do not silence an `advisory-not-detected` result.
 
 When the repository ruleset requires last-push approval, push the reviewed head and stop. Request review from an independent maintainer. Never submit the approval yourself or with another account you control. Enable exact-head auto-merge only after that maintainer approves the exact pushed head.

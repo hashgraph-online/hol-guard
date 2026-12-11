@@ -59,7 +59,7 @@ export function explainMcpCall(item: GuardApprovalRequest): McpCallExplanation |
 
   return {
     ...body,
-    consequence: consequenceFor(body.effect, whereItActs(body, connector)),
+    consequence: body.consequence ?? consequenceFor(body.effect, whereItActs(body, connector)),
     connector,
     requester: harness,
     rawInput: selected.text,

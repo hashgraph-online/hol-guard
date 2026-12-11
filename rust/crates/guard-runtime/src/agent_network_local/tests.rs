@@ -31,7 +31,7 @@ fn unreadable_existing_state_requires_recovery_instead_of_reset() {
 #[test]
 fn capability_discovery_is_hidden_until_the_experimental_toggle_is_enabled() {
     let dir = tempdir().unwrap();
-    let (code, response) = super::core::capability(dir.path());
+    let (code, response) = super::capability(dir.path());
     assert_eq!(code, 404, "{response}");
     assert_eq!(response["error"], "not_found");
 }
