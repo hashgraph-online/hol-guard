@@ -1519,7 +1519,7 @@
         "rule_version": "1.0.0",
         "permission_id": "command.xrpl-muse-skill.permission.allowlist",
         "title": "Payment destination allowlist change",
-        "description": "Matches xrpl-trade allowlist add and remove (record one pending change; write nothing) and allowlist approve (applies exactly the change named by its full change hash to the signer's policy). The list, cancel, and help forms are outside this rule.",
+        "description": "Matches xrpl-trade allowlist add and remove (record one pending change; write nothing) and allowlist approve (applies exactly the change named by its full change hash to the signer's policy). Mutation subcommands stay under review even with help-like arguments. Use xrpl-trade allowlist --help for help without matching this rule.",
         "severity": "high",
         "risk_classes": [
           "financial_transaction"
@@ -1543,10 +1543,6 @@
                   "xrpl-trade"
                 ],
                 "forbidden_flags": [],
-                "forbidden_flags_before_delimiter": [
-                  "--help",
-                  "-h"
-                ],
                 "interleaved_options_with_values": [],
                 "options_with_values": [
                   "--address",
@@ -1567,10 +1563,6 @@
                   "xrpl-trade"
                 ],
                 "forbidden_flags": [],
-                "forbidden_flags_before_delimiter": [
-                  "--help",
-                  "-h"
-                ],
                 "interleaved_options_with_values": [],
                 "options_with_values": [
                   "--address",
@@ -1590,10 +1582,6 @@
                   "xrpl-trade"
                 ],
                 "forbidden_flags": [],
-                "forbidden_flags_before_delimiter": [
-                  "--help",
-                  "-h"
-                ],
                 "interleaved_options_with_values": [],
                 "options_with_values": [
                   "--hash"
