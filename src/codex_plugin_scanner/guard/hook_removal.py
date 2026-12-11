@@ -24,6 +24,8 @@ from .harness_context import HarnessContext
 from .hook_removal_sweep import (
     BackupError,
     SweepUnavailableError,
+    _roots,
+    _runtime,
     backup_entries,
     backup_harness_files,
     finalize_backups,
@@ -42,6 +44,7 @@ if TYPE_CHECKING:
 REINSTALL_COMMAND = "hol-guard install --all"
 _MAX_ERROR_CHARS = 160
 _TARGET_TIMEOUT_SECONDS = 60.0
+_FULL_REPORT_FEATURE = "native-hook-removal-full-report-v1"
 
 
 @dataclass
@@ -194,6 +197,51 @@ def _legacy_target(
     return result, copies
 
 
+def _full_native_report(
+    context: HarnessContext,
+    outcomes: list[dict[str, object]],
+    results: list[dict[str, object]],
+    *,
+    backup_dir: str | None,
+    backups: list[dict[str, str]],
+    uncertain: bool,
+) -> dict[str, object] | None:
+    files = [{key: copy[key] for key in ("harness", "original_path", "backup_path")} for copy in backups]
+    request = {
+        **_roots(context),
+        "outcomes": outcomes,
+        "full": {
+            "harnesses": results,
+            "backup_dir": backup_dir,
+            "backups": files,
+            "retain_existing": uncertain,
+        },
+    }
+    try:
+        answer = _runtime({"op": "report", "report": request}, feature=_FULL_REPORT_FEATURE)
+    except SweepUnavailableError:
+        return None
+    copies = answer.get("backups")
+    if (
+        answer.get("dry_run") is not False
+        or answer.get("status") not in ("removed", "partial")
+        or (uncertain and answer["status"] != "partial")
+        or answer.get("harnesses") != results
+        or "backup_dir" not in answer
+        or answer["backup_dir"] != backup_dir
+        or answer.get("reinstall_command") != REINSTALL_COMMAND
+        or not isinstance(answer.get("remaining"), list)
+        or any(
+            type(count) is not int or count < 0
+            for count in (answer.get("removed_hook_count"), answer.get("affected_harness_count"))
+        )
+        or not isinstance(copies, list)
+        or (any(copy not in files for copy in copies) if uncertain else copies != files)
+    ):
+        return None
+    return answer
+
+
 def remove_all_guard_hooks(
     *,
     context: HarnessContext,
@@ -269,13 +317,19 @@ def remove_all_guard_hooks(
         results.append({"harness": plan.harness, "reasons": list(plan.reasons), **result})
 
     if uncertain:
-        final_backup_dir, backups = backup_dir, retained_backups(list(backed_up.values()))
+        final_backup_dir, backups = backup_dir, list(backed_up.values())
     else:
         final_backup_dir, backups = finalize_backups(backup_dir, list(backed_up.values()), stamp=stamp)
     outcomes = [
         {"harness": plan.harness, "hook_count": plan.hook_count, "adapter_uninstall": result["adapter_uninstall"]}
         for plan, result in zip(plans, results, strict=True)
     ]
+    directory = str(final_backup_dir) if final_backup_dir is not None else None
+    answer = _full_native_report(context, outcomes, results, backup_dir=directory, backups=backups, uncertain=uncertain)
+    if answer is not None:
+        return answer
+    if uncertain:
+        backups = retained_backups(backups)
     try:
         verification = removal_report(context, outcomes)
     except SweepUnavailableError:
@@ -289,7 +343,7 @@ def remove_all_guard_hooks(
         **base,
         **verification,
         "harnesses": results,
-        "backup_dir": str(final_backup_dir) if final_backup_dir is not None else None,
+        "backup_dir": directory,
         "backups": backups,
     }
 
