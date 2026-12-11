@@ -3,7 +3,9 @@ import { queue, searchQueue } from "./inbox-helpers";
 
 // Read-only checks of browser approval cards built by the real daemon. The seed
 // stores Playwright calls the way a hook does; the daemon derives each card
-// when the queue is read, so nothing here is a mocked API response.
+// when the queue is read, so nothing here is a mocked API response. The calls
+// are filed as Codex, the app the inbox seed already queues for, so the Home
+// apps list keeps its seeded states.
 
 const SEARCH = "browser-e2e";
 
@@ -20,7 +22,7 @@ test("a navigation card names the site the agent opens", async ({ page }) => {
   await page.goto("/inbox");
   await searchQueue(page, SEARCH);
   await queue(page).getByRole("option").filter({ hasNotText: /upload/i }).first().click();
-  await expect(page.getByText("Claude Code wants to open shop.example.test")).toBeVisible();
+  await expect(page.getByText("Codex wants to open shop.example.test")).toBeVisible();
   await expect(page.getByText(/Always allow/).first()).toBeVisible();
 });
 

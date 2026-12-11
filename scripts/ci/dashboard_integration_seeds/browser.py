@@ -18,7 +18,7 @@ from . import SeedContext
 
 WORKSPACE = "/workspace/browser-e2e"
 CREATED_AT = "2026-10-02T10:{minute:02d}:00+00:00"
-HARNESS = "claude-code"
+HARNESS = "codex"
 
 
 @dataclass(frozen=True)
@@ -91,12 +91,12 @@ def _request(seed: _Seed) -> GuardApprovalRequest:
         artifact_name=f"Browser e2e {seed.key}",
         artifact_type="tool_action_request",
         artifact_hash=f"hash-{request_id}",
-        publisher="claude-code-local",
+        publisher="codex-local",
         policy_action="require-reapproval",
         recommended_scope="artifact",
         changed_fields=("tool_input",),
         source_scope="project",
-        config_path=f"{WORKSPACE}/.mcp.json",
+        config_path=f"{WORKSPACE}/.codex/config.toml",
         workspace=WORKSPACE,
         launch_target=f"mcp__playwright__{seed.tool}",
         action_envelope_json=_envelope(request_id, seed),
