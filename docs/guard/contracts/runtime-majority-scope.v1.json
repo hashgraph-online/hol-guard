@@ -501,8 +501,7 @@
           "src/codex_plugin_scanner/guard/resident_evidence_edge.py",
           "src/codex_plugin_scanner/guard/route_metrics.py",
           "src/codex_plugin_scanner/guard/resident_evidence_drain.py",
-          "src/codex_plugin_scanner/guard/resident_evidence_dispatch.py",
-          "src/codex_plugin_scanner/guard/resident_route_counters.py"
+          "src/codex_plugin_scanner/guard/resident_evidence_dispatch.py"
         ],
         "reason": "Reviewed generic evidence adapters: the resident owns evidence persistence and native route decisions, while these callers carry bounded requests, acknowledgements, counters, and sanitized route dimensions. Count the complete adapters in runtime scope rather than treating their Python transport code as a decision implementation."
       },

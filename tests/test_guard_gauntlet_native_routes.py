@@ -85,8 +85,8 @@ def test_the_resident_count_comes_from_this_harness_alone() -> None:
     assert resident_direct_answers(worker, "codex") == 0
 
 
-def test_a_daemon_without_resident_counters_reports_no_direct_answers() -> None:
-    assert resident_direct_answers(object()) == 0
+def test_a_missing_observation_is_distinct_from_zero_direct_answers() -> None:
+    assert resident_direct_answers(object()) == -1
     assert resident_direct_answers(_Worker(_Snapshot({}), _Snapshot({"resident": {}}))) == 0
 
 

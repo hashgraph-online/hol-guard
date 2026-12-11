@@ -28,6 +28,8 @@ import time
 from collections.abc import Collection, Mapping
 from typing import Any
 
+from ci.native_runtime.direct_counter_observation import resident_counter_snapshot
+
 # The harness name the Oh My Pi extension and its bridge config carry.
 OMP_HARNESS = "omp"
 # How long the resident's counters may take to reach the daemon after a case.
@@ -229,9 +231,10 @@ class SinkReceiptTally:
 def resident_direct_answers(worker: Any, harness: str = OMP_HARNESS) -> int:
     """Hooks a live resident answered for ``harness`` without the daemon deciding."""
 
-    snapshot = getattr(getattr(worker, "hook_counters", None), "snapshot", None)
-    counters = snapshot() if callable(snapshot) else None
-    resident = counters.get("resident") if isinstance(counters, Mapping) else None
+    counters = resident_counter_snapshot(worker)
+    if counters is None:
+        return -1
+    resident = counters.get("resident")
     answers = resident.get(harness) if isinstance(resident, Mapping) else None
     if not isinstance(answers, Mapping) or "answer" not in answers:
         return 0
