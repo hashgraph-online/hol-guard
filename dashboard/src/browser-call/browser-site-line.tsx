@@ -48,6 +48,29 @@ function SiteName({ label, domain }: { label: string; domain: string | null }) {
   );
 }
 
+/**
+ * Whether an http origin stays on this computer. Hosts are compared in normalized form, so
+ * `LOCALHOST.`, `localhost.` and `127.1` count the same as `localhost` and `127.0.0.1`. Browsers send
+ * `0.0.0.0` and `[::]` to this computer as well.
+ */
+export function isLoopbackOrigin(origin: string): boolean {
+  let host: string;
+  try {
+    host = new URL(origin).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  if (host.endsWith(".")) host = host.slice(0, -1);
+  return (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    /^127(?:\.\d{1,3}){3}$/.test(host) ||
+    host === "0.0.0.0" ||
+    host === "[::1]" ||
+    host === "[::]"
+  );
+}
+
 /** The site the step acts on, who owns it, and anything about its address worth a second look. */
 export function BrowserSiteLine({ site }: { site: GuardBrowserCardV1["site"] }) {
   const label = browserSiteLabel(site.origin);
@@ -58,7 +81,7 @@ export function BrowserSiteLine({ site }: { site: GuardBrowserCardV1["site"] }) 
     site.origin !== null &&
     /^http:\/\//i.test(site.origin) &&
     !addressFlags.includes("local_network") &&
-    !/^http:\/\/(localhost|[^/:]*\.localhost|127(?:\.\d{1,3}){3}|\[::1\])(?:[:/]|$)/i.test(site.origin);
+    !isLoopbackOrigin(site.origin);
   const showFlags = plaintext || site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
   return (
     <CardRow icon={HiMiniGlobeAlt} label="Site">

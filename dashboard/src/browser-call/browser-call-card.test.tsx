@@ -1,91 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import type {
-  GuardActionEnvelope,
-  GuardApprovalGatePublicConfig,
-  GuardApprovalRequest,
-  GuardBrowserCardV1,
-} from "../guard-types";
+import type { GuardApprovalGatePublicConfig, GuardBrowserCardV1 } from "../guard-types";
 import { PrimaryActionCard } from "../review-states";
 import { maskScriptSecrets } from "../mcp-call/browser-card";
 import { browserGatePromptShown } from "./browser-gate-prompt";
-
-function assert(condition: boolean, message: string): void {
-  if (!condition) {
-    throw new Error(message);
-  }
-}
-
-function envelope(tool: string, toolInput: unknown): GuardActionEnvelope {
-  const toolName = `mcp__example-pilot__${tool}`;
-  return {
-    schema_version: 1,
-    action_id: "act-browser",
-    harness: "claude-code",
-    event_name: "PreToolUse",
-    action_type: "mcp_tool",
-    workspace: "/workspace/project",
-    workspace_hash: null,
-    tool_name: toolName,
-    command: null,
-    prompt_excerpt: null,
-    prompt_text: null,
-    target_paths: [],
-    network_hosts: [],
-    mcp_server: "example-pilot",
-    mcp_tool: tool,
-    package_manager: null,
-    package_name: null,
-    script_name: null,
-    raw_payload_redacted: { hook_event_name: "PreToolUse", tool_name: toolName, tool_input: toolInput },
-  };
-}
-
-function card(overrides: Partial<GuardBrowserCardV1>): GuardBrowserCardV1 {
-  return {
-    headline: "Claude Code wants to open shop.example.test",
-    verb: "navigate",
-    site: { origin: "https://shop.example.test", first_visit_in_task: false, left_granted_site: false },
-    profile_line: "isolated",
-    detail: { element_preview: null, input_kind: null, input_length: null, input_masked: false },
-    risk_chips: [],
-    provider_findings: [],
-    choices: ["allow_once", "always_allow", "deny"],
-    steps: [],
-    ...overrides,
-  };
-}
-
-function item(tool: string, input: unknown, browserCard: GuardBrowserCardV1 | null): GuardApprovalRequest {
-  const env = envelope(tool, input);
-  return {
-    request_id: "request-browser-card",
-    harness: "claude-code",
-    artifact_id: `tool:${env.tool_name}`,
-    artifact_name: env.tool_name ?? "tool",
-    artifact_type: "tool_call",
-    artifact_hash: "sha256-browser",
-    publisher: null,
-    policy_action: "require-reapproval",
-    recommended_scope: "artifact",
-    changed_fields: ["runtime_tool_call"],
-    source_scope: "project",
-    config_path: "./mcp.json",
-    launch_target: env.tool_name ?? "tool",
-    transport: "stdio",
-    review_command: "hol-guard approvals approve request-browser-card",
-    approval_url: "http://127.0.0.1:4781/approvals/request-browser-card",
-    status: "pending",
-    resolution_action: null,
-    resolution_scope: null,
-    reason: null,
-    created_at: "2026-11-26T12:00:00Z",
-    resolved_at: null,
-    action_envelope_json: env,
-    browser_card: browserCard,
-  };
-}
-
-const render = (request: GuardApprovalRequest) => renderToStaticMarkup(PrimaryActionCard({ item: request }));
+import { assert, card, item, render } from "./browser-call-fixtures";
 
 // The card names the step, the site and the browser.
 {
@@ -361,48 +279,6 @@ const render = (request: GuardApprovalRequest) => renderToStaticMarkup(PrimaryAc
   assert(markup.includes("On a private network"), "T-BCC-31: a private-network address is said");
   assert(markup.split('data-browser-address-flag="international"').length === 2, "T-BCC-32: a repeated flag shows once");
   assert(!markup.includes("unknown_flag"), "T-BCC-33: an unknown flag is dropped");
-}
-
-// A page sent without encryption says so; a local dev server or private-network page does not.
-{
-  const at = (origin: string, address_flags: ("international" | "ip_address" | "local_network")[] = []) =>
-    render(
-      item(
-        "page_open",
-        { url: `${origin}/` },
-        card({ site: { origin, first_visit_in_task: false, left_granted_site: false, address_flags } }),
-      ),
-    );
-  assert(at("http://shop.example.test").includes("data-browser-plaintext"), "T-BCC-74: a plain http page is flagged as not encrypted");
-  assert(!at("https://shop.example.test").includes("data-browser-plaintext"), "T-BCC-75: an https page is not flagged");
-  for (const local of ["http://localhost:3000", "http://app.localhost", "http://127.0.0.1:8080", "http://[::1]:5173"]) {
-    assert(!at(local).includes("data-browser-plaintext"), `T-BCC-76 ${local}: a page on this computer is not flagged`);
-  }
-  assert(!at("http://intranet.example.test", ["local_network"]).includes("data-browser-plaintext"), "T-BCC-77: a private-network page is not flagged");
-  assert(at("HTTP://shop.example.test").includes("data-browser-plaintext"), "T-BCC-78: the scheme is read without case");
-}
-
-// Browser sign-in stores, saved passwords and shell history count as sign-in files; ordinary files do not.
-{
-  const sends = (path: string) =>
-    render(item("browser_file_upload", { paths: [path] }, card({ verb: "upload" }))).includes("data-browser-file-sensitive");
-  for (const path of [
-    "/tmp/profile/Default/Cookies",
-    "/tmp/profile/Default/Login Data",
-    "/tmp/ff/cookies.sqlite",
-    "/tmp/ff/logins.json",
-    "/tmp/home/.zsh_history",
-    "/tmp/home/.pgpass",
-    "/tmp/home/.vault-token",
-    "/tmp/home/kubeconfig",
-    "/tmp/release.jks",
-    "/tmp/home/.password-store/site.gpg",
-  ]) {
-    assert(sends(path), `T-BCC-79 ${path}: a sign-in store is flagged on upload`);
-  }
-  for (const path of ["/tmp/out/report.pdf", "/tmp/out/cookies.md", "/tmp/out/history.txt"]) {
-    assert(!sends(path), `T-BCC-80 ${path}: an ordinary file is not flagged`);
-  }
 }
 
 // A registrable domain that is not the end of the host is ignored rather than shown as the owner.
