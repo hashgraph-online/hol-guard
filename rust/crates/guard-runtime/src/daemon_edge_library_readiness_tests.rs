@@ -1,5 +1,7 @@
 use super::*;
-use crate::daemon_edge::library::{call_resident_within, start_resident};
+use crate::daemon_edge::library::{
+    call_resident_within, start_resident, tests::RESIDENT_REGISTRY_TEST_LOCK,
+};
 use serde_json::json;
 
 fn reply(generation: u64) -> Value {
@@ -26,6 +28,7 @@ fn old_and_malformed_readiness_replies_cannot_prime_the_probe() {
 
 #[test]
 fn readiness_uses_an_exact_workspace_and_the_child_that_prepared_it() {
+    let _registry = RESIDENT_REGISTRY_TEST_LOCK.lock().unwrap();
     let home = tempfile::tempdir().unwrap();
     let guard_home = home.path().to_str().unwrap();
     let legacy = json!({"id": 1, "ok": {"prepared": true}});
@@ -62,18 +65,24 @@ fn readiness_uses_an_exact_workspace_and_the_child_that_prepared_it() {
     assert!(check_workspace(&config, "/work", |_| true));
 
     let original = current_resident(guard_home).unwrap();
+    let mut changed_proof = false;
     assert!(!check_workspace(&config, "/work", |_| {
         record(&original, "/work", Some(&reply(2)));
+        changed_proof = true;
         true
     }));
+    assert!(changed_proof);
     let replacement = Arc::new(start_resident(&config).unwrap());
+    let mut swapped_resident = false;
     assert!(!check_workspace(&config, "/work", |_| {
         residents()
             .lock()
             .unwrap()
             .insert(guard_home.to_owned(), Arc::clone(&replacement));
+        swapped_resident = true;
         true
     }));
+    assert!(swapped_resident);
     assert!(!check_workspace(&config, "/work", no_probe));
 
     residents().lock().unwrap().remove(guard_home);

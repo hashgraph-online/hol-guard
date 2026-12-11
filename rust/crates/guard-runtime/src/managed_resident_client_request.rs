@@ -236,10 +236,6 @@ fn try_state(
             handoff::SHUTDOWN_REFUSED_IN_USE
         ));
     }
-    let timeout = deadline.saturating_duration_since(Instant::now());
-    if timeout.is_zero() {
-        return Ok(StateOutcome::Expired);
-    }
     #[cfg(unix)]
     let compatible_payload = if same_runtime {
         Cow::Borrowed(payload)
@@ -248,6 +244,10 @@ fn try_state(
     };
     #[cfg(unix)]
     let payload = compatible_payload.as_ref();
+    let timeout = deadline.saturating_duration_since(Instant::now());
+    if timeout.is_zero() {
+        return Ok(StateOutcome::Expired);
+    }
     match crate::resident_client::send_request_for_digest_detailed(
         &state.transport,
         &state.endpoint,
