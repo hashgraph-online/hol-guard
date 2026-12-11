@@ -12222,6 +12222,54 @@
       "expect": "allow"
     },
     {
+      "id": "glob-brace-alternatives-in-checkout",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*{prompt,package,parity}*.py",
+        "path": "${PARENT}"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-brace-file-alternatives-in-checkout",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "src/{index,main}.{ts,tsx}",
+        "path": "${PARENT}"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-glob-brace-alternative-reaches-ssh",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "{.ssh,projects}/*",
+        "path": "${HOME}"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "glob-sources-beside-env-backup",
       "fix_area": "shell",
       "harnesses": [
