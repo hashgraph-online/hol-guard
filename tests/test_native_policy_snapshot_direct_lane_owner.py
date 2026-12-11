@@ -320,7 +320,7 @@ def test_windows_evidence_withdrawal_uses_the_unconfirmed_publication(
 
     publisher = _Publisher(tmp_path, 3)
     publisher._record_direct_evidence_consumer((17, "a" * 32))
-    publisher._record_direct_evidence_consumer_attempt("b" * 32)
+    publisher._record_direct_evidence_consumer_attempt("b" * 32, resident_generation=17)
     monkeypatch.setattr(lane, "os", SimpleNamespace(name="nt"))
     monkeypatch.setattr(lane, "WindowsAckPublication", lambda: SimpleNamespace(withdraw=withdraw))
     deadline = time.monotonic() + 1

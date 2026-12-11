@@ -577,8 +577,10 @@ class NativePolicySnapshotDirectLaneAck:
         if os.name == "nt":
             # The resident may now own the submitted publication even if
             # Python never received its receipt and only wrote the older ACK.
-            windows_publication = self._direct_evidence_consumer_attempt
-            if windows_publication is None and self._direct_evidence_consumer is not None:
+            attempted = self._direct_evidence_consumer_attempt
+            if attempted is not None:
+                windows_publication = attempted[0]
+            elif self._direct_evidence_consumer is not None:
                 windows_publication = self._direct_evidence_consumer[1]
         self._direct_lane_written_target = None
         self._windows_ack = None
