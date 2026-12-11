@@ -92,10 +92,28 @@ def test_fresh_allow_requires_the_exact_original_action(tmp_path: Path, native_l
     assert authorized is False
 
 
+@pytest.mark.parametrize("projected", [False, True])
 def test_oversized_combined_precheck_keeps_the_saved_allow(
-    tmp_path: Path, native_live_allow: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, native_live_allow: Path, monkeypatch: pytest.MonkeyPatch, projected: bool
 ) -> None:
     request, hook_payload, home_dir = _fixture(tmp_path)
+    prepared = {
+        "precheck": {
+            "workspace": request["workspace"],
+            "facts": {
+                "resolution_action": request["resolution_action"],
+                "artifact_hash": request["artifact_hash"],
+                "row_request_id": request["request_id"],
+                "stored_envelope": request["action_envelope_json"],
+                "previous_resolution_action": None,
+                "previous_status": None,
+                "request_id": request["request_id"],
+                "authority_resolved": True,
+                "hook_event_name": None,
+                "fresh_envelope": None,
+            },
+        },
+    }
     monkeypatch.setattr(revalidation_module, "runtime_offers", lambda _feature: True)
     attempts: list[str] = []
 
@@ -115,15 +133,38 @@ def test_oversized_combined_precheck_keeps_the_saved_allow(
         return {}
 
     assert revalidate_codex_live_allow(
-        request,
+        None if projected else request,
         {"hook_input": json.dumps(hook_payload)},
         home_dir=home_dir,
         request_id="request-replay",
         authority_resolved=True,
+        prepared=prepared if projected else None,
         reviewer=reviewer,
     )
     assert attempts == ["json"]
     assert claims == [("approval-context-hash", "request-replay")]
+
+
+@pytest.mark.parametrize(
+    "projection",
+    [None, {}, {"facts": {"request_id": "other", "authority_resolved": True}}],
+)
+def test_malformed_projected_precheck_refuses_without_contacting_the_reviewer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, projection: object
+) -> None:
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("an invalid preparation must stop before the native precheck or fresh review")
+
+    monkeypatch.setattr(revalidation_module, "_native_precheck", unexpected)
+    assert not revalidate_codex_live_allow(
+        None,
+        {"hook_input": '{"hook_event_name":"PreToolUse"}'},
+        home_dir=tmp_path,
+        reviewer=unexpected,
+        request_id="request-replay",
+        authority_resolved=True,
+        prepared={"precheck": projection},
+    )
 
 
 def test_a_decision_completes_when_the_action_adapter_cannot_build_an_envelope(

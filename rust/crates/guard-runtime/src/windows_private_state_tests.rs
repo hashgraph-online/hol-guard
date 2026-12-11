@@ -11,7 +11,7 @@ const STATE: &str = r"C:\Users\guard\.hol-guard\native-runtime";
 /// Files as a fake Windows keeps them, keyed by folded directory and name,
 /// plus every call the answers made.
 #[derive(Default)]
-struct FakeStore {
+pub(super) struct FakeStore {
     files: RefCell<BTreeMap<(String, String), Vec<u8>>>,
     calls: RefCell<Vec<String>>,
     failure: Option<&'static str>,
@@ -89,7 +89,7 @@ impl PrivateStore for FakeStore {
     }
 }
 
-fn ask(store: &FakeStore, request: Value) -> Result<Value, String> {
+pub(super) fn ask(store: &FakeStore, request: Value) -> Result<Value, String> {
     let mut request = request;
     request["schema"] = json!(SCHEMA);
     let request: Request = serde_json::from_value(request).map_err(|_| invalid())?;

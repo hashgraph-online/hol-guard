@@ -166,7 +166,7 @@ plugin-scanner verify .
 | `submit` | A submission artifact for one plugin package. |
 | `doctor` | Component diagnostics and troubleshooting bundles. |
 
-The scanner detects Codex, Claude Code, DeepSeek Harness, Gemini CLI, Kimi Code, and OpenCode package formats. Use `plugin-scanner --list-ecosystems` to list them or `--ecosystem` to select one. At a Codex marketplace root, it discovers local plugin entries automatically.
+The scanner detects portable Agent Plugins, host-specific packages, standalone MCP declarations, and Agent Skills. Use `plugin-scanner --list-ecosystems` to list supported formats or `--ecosystem` to select one. At a Codex marketplace root, it discovers local plugin entries automatically.
 
 Checks cover manifests, secrets, MCP transport and command configuration, approval defaults, skills, dependency lockfiles, and GitHub Actions permissions. Optional Cisco integrations add skill and MCP analysis. Reports support text, JSON, Markdown, and SARIF.
 
@@ -245,12 +245,15 @@ The published `cisco` extra provides skill scanning; the separate `cisco-mcp` gr
 
 | Ecosystem | Detection surfaces |
 | :--- | :--- |
+| Agent Plugins | Root `plugin.json` that declares an [Agent Plugins schema](https://agent-plugins.org/specification), `skills/`, `mcp.json`, and `assets/` |
 | Codex | `.codex-plugin/plugin.json`, `marketplace.json`, `.agents/plugins/marketplace.json` |
 | Claude Code | `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` |
 | DeepSeek Harness | `package.json` with `dsh.bundle`, declared patches, and Cordis `apply(ctx)` exports, or `dsh.bundle.mode` set to `"patch"` for patch-only bundles |
 | Gemini CLI | `gemini-extension.json`, `commands/**/*.toml` |
 | Kimi Code | `kimi.plugin.json`, `.kimi-plugin/plugin.json`, declared skills, agents, commands, prompts, and MCP servers |
 | OpenCode | `opencode.json`, `opencode.jsonc`, `.opencode/commands`, `.opencode/plugins` |
+
+The scanner uses HOL Guard's native Plugin Kit to check Agent Plugins 1.0 conformance. When the validator is unavailable, the report records the coverage gap and runs the other applicable static checks. Package conformance is reported separately from security findings.
 
 Use `--ecosystem auto` to detect supported packages in a repository, or select an ecosystem explicitly:
 

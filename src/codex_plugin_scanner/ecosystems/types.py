@@ -11,6 +11,7 @@ class Ecosystem(str, Enum):
     """Supported plugin ecosystems."""
 
     CODEX = "codex"
+    AGENT_PLUGINS = "agent-plugins"
     CLAUDE = "claude"
     DEEPSEEK_HARNESS = "deepseek-harness"
     GEMINI = "gemini"
@@ -47,3 +48,4 @@ class NormalizedPackage:
     raw_manifest: dict[str, object] = field(default_factory=dict)
     manifest_parse_error: bool = False
     manifest_parse_error_reason: str | None = None
+    component_manifests: tuple[dict[str, object], ...] = ()

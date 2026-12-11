@@ -34,7 +34,7 @@ use crate::hook_direct_counters::DirectHookCounters;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -219,6 +219,18 @@ pub(crate) struct DirectEvidenceQueue {
     /// Held while a drain records a page, so two drains never record the
     /// same record's activity, which the writer does not dedupe.
     recording: Mutex<()>,
+    consumer: drain_ops::NativeEvidenceConsumer,
+    producers: AtomicUsize,
+}
+
+/// A decision can enqueue evidence until it returns, including after the
+/// publication it entered under is withdrawn.
+pub(crate) struct EvidenceProducer<'a>(&'a AtomicUsize);
+
+impl Drop for EvidenceProducer<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 /// Returns acknowledged records whose receipts the resident could not write
@@ -264,6 +276,8 @@ impl Default for DirectEvidenceQueue {
             state: Arc::new(Mutex::new(QueueState::default())),
             counters: DirectHookCounters::default(),
             recording: Mutex::new(()),
+            consumer: drain_ops::NativeEvidenceConsumer::default(),
+            producers: AtomicUsize::new(0),
         }
     }
 }
@@ -292,6 +306,20 @@ impl DirectEvidenceQueue {
             .lock()
             .map(|state| state.records.len())
             .unwrap_or(0)
+    }
+
+    fn has_unsettled_work(&self) -> bool {
+        self.producers.load(Ordering::SeqCst) != 0
+            || self.state.lock().map_or(true, |state| {
+                !state.records.is_empty() || state.reserved > 0
+            })
+    }
+
+    /// Acquire before admission so shutdown cannot miss a producer paused
+    /// between reading the ACK and offering its record.
+    pub(crate) fn track_producer(&self) -> EvidenceProducer<'_> {
+        self.producers.fetch_add(1, Ordering::SeqCst);
+        EvidenceProducer(&self.producers)
     }
 
     /// Queue one record, or refuse it when the queue cannot hold it.
@@ -514,7 +542,16 @@ impl DirectEvidenceQueue {
 mod drain_ops;
 #[cfg(test)]
 pub(crate) use drain_ops::commit_test_batch;
-pub(crate) use drain_ops::{commit_page, drain, HookDirectEvidenceCommitRequestV1};
+#[cfg(test)]
+pub(crate) use drain_ops::drain;
+#[cfg(windows)]
+pub(crate) use drain_ops::WINDOWS_EVIDENCE_CONSUMER_FEATURE;
+pub(crate) use drain_ops::{
+    commit_page, drain_managed, HookDirectEvidenceCommitRequestV1,
+    HOOK_DIRECT_EVIDENCE_HEALTH_FEATURE,
+};
+#[cfg(any(unix, windows))]
+pub(crate) use drain_ops::{start_native_consumer, HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE};
 
 #[path = "hook_direct_evidence_notice.rs"]
 pub(crate) mod notice;

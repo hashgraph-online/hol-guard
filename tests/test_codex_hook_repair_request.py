@@ -266,7 +266,7 @@ def test_nonfinite_unsigned_body_is_a_typed_authentication_failure(captured):
 
 def test_request_capacity_failure_does_not_create_or_modify_authority(captured, monkeypatch):
     _context, _config, manifest, plan, path = captured
-    monkeypatch.setattr(requests, "seal_authority_record", lambda *_args, **_kwargs: b"x" * (8 * 1024 * 1024 + 1))
+    monkeypatch.setattr(requests, "seal_review_request", lambda *_args, **_kwargs: b"x" * (8 * 1024 * 1024 + 1))
     with pytest.raises(TransitionError, match="request_too_large"):
         _write(plan, path)
     assert not path.exists()

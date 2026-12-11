@@ -90,9 +90,9 @@ pub use process_identity::{
     command_line_to_argv, process_creation_time, process_owner_sid, terminate_if_creation_time,
 };
 pub use process_lifecycle::{
-    process_liveness, process_parent_ids, process_start_marker, running_process_image_path,
-    running_process_start_marker, terminate_process, terminate_process_verified,
-    wait_for_process_exit,
+    process_is_gone_or_replaced, process_liveness, process_parent_ids, process_start_marker,
+    running_process_image_path, running_process_start_marker, terminate_process,
+    terminate_process_verified, wait_for_process_exit, wait_for_process_exit_or_replacement,
 };
 
 // SAFETY: This module is the sole Win32 FFI boundary; borrowed handles remain valid

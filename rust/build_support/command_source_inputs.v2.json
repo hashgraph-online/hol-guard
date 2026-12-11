@@ -528,6 +528,7 @@
       "src/pretool/generic_tools.rs",
       "src/pretool/generic_tracked_names.rs",
       "src/pretool/generic_web_fetch.rs",
+      "src/pretool/glob_brace_alternatives.rs",
       "src/pretool/web_fetch_mnemonic_words.rs",
       "src/pretool/web_fetch_payloads.rs",
       "src/pretool/git_apply_check.rs",

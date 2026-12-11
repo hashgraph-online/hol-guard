@@ -1,6 +1,9 @@
 use super::*;
 use crate::agent_network_local::broker::membership_outbox::queue_configured_membership;
 use crate::agent_network_local::context::{apply_relay_context_enabled, quarantine_context};
+use crate::agent_network_local::context_workspace::{
+    admit_verified_context_enabled, preview_verified_context, reviewed_sources,
+};
 
 #[test]
 fn mls_material_is_bound_to_the_network_owner_and_wire_bytes() {
@@ -334,29 +337,208 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     let envelope: AgentNetworkCiphertextEnvelopeV1 =
         serde_json::from_value(prepared["envelope"].clone()).unwrap();
     let message_id = &envelope.message_id;
-    owner = restore_group(&load(owner_home.path()), network_id).unwrap();
     let mut altered = envelope.clone();
     altered.message_id = "00e8fbc1-2f5c-4437-b27d-e7b03309cc3d".into();
-    let (status, blocked) = apply_relay_context_enabled(recipient_home.path(), &altered);
+    let (status, blocked) = apply_relay_context_enabled(recipient_home.path(), &altered, None);
     assert_eq!(status, 403);
     assert_eq!(
         blocked["error"],
         "network_context_envelope_signature_invalid"
     );
 
-    let (status, relayed_receipt) = apply_relay_context_enabled(recipient_home.path(), &envelope);
+    let (status, relayed_receipt) =
+        apply_relay_context_enabled(recipient_home.path(), &envelope, None);
     assert_eq!(status, 202, "{relayed_receipt}");
     assert_eq!(relayed_receipt["message_id"], message_id.as_str());
     assert_eq!(relayed_receipt["package_id"], "relayed-context");
     assert_eq!(relayed_receipt["deduplicated"], false);
     assert_eq!(
-        apply_relay_context_enabled(recipient_home.path(), &altered).0,
+        apply_relay_context_enabled(recipient_home.path(), &altered, None).0,
         403
     );
+
+    let (status, prepared) = encrypt_enabled(
+        owner_home.path(),
+        &json!({
+            "network_id": network_id,
+            "context_documents": {
+                "recipient_key_id": recipient_state.device_key_id,
+                "package_id": "sealed-context",
+                "disclosure_class": "summary",
+                "expires_at": "2099-01-01T00:00:00Z",
+                "documents": [{"id":"reviewed-source","text":"Private source example","start_line":1}],
+            },
+        }),
+    );
+    assert_eq!(status, 200, "{prepared}");
+    assert!(!prepared.to_string().contains("Private source example"));
+    let sealed: AgentNetworkCiphertextEnvelopeV1 =
+        serde_json::from_value(prepared["envelope"].clone()).unwrap();
+    let receiving_runtime = "368d96d2-ae26-44f9-a97d-18948313609d";
+    let (status, receipt) =
+        apply_relay_context_enabled(recipient_home.path(), &sealed, Some(receiving_runtime));
+    assert_eq!(status, 202, "{receipt}");
+    let received = load(recipient_home.path());
+    let proposal = received
+        .context_proposals
+        .iter()
+        .find(|record| record.package.package_id == "sealed-context")
+        .unwrap();
+    assert!(proposal.content_key.is_some());
+    let relay_receipt = proposal.relay_receipt.as_ref().unwrap();
+    assert_eq!(relay_receipt.runtime_id, receiving_runtime);
+    assert_eq!(relay_receipt.message_id, sealed.message_id);
+    assert!(!relay_receipt.displayed);
+    let metadata = super::super::context::proposal_metadata(proposal);
+    assert!(metadata.get("content_key").is_none());
+    assert!(metadata.get("relay_receipt").is_none());
+    assert!(metadata["package"].get("ciphertext").is_none());
+    assert!(!metadata.to_string().contains("Private source example"));
+    let (status, preview) = preview_verified_context(&received, "sealed-context");
+    assert_eq!(status, 200);
+    assert_eq!(preview["documents"][0]["text"], "Private source example");
+
+    let mut expired_sealed = received.clone();
+    let failed = expired_sealed
+        .context_proposals
+        .iter_mut()
+        .find(|proposal| proposal.package.package_id == "sealed-context")
+        .unwrap();
+    let delivery_source = failed.verified_source.clone().unwrap();
+    failed.package.expires_at = "2000-01-01T00:00:00Z".into();
+    failed.cigar_scope_id = Some("reviewed-workspace".into());
+    assert!(super::super::context::retire_expired_context(
+        &mut expired_sealed,
+        chrono::Utc::now()
+    ));
+    assert!(!expired_sealed
+        .context_proposals
+        .iter()
+        .any(|proposal| proposal.package.package_id == "sealed-context"));
+    assert!(expired_sealed.context_receipts.iter().any(|receipt| {
+        receipt.package_id == "sealed-context"
+            && receipt.state == "expired"
+            && receipt.source == delivery_source
+    }));
+    assert_eq!(
+        preview_verified_context(&expired_sealed, "sealed-context").0,
+        404
+    );
+
+    use guard_context_assistance::RuntimeError;
+    let admission = admit_verified_context_enabled(
+        recipient_home.path(),
+        "sealed-context",
+        "reviewed-workspace",
+        |admission| {
+            assert!(admission.eligible);
+            assert!(!admission
+                .package
+                .to_string()
+                .contains("Private source example"));
+            let (source, documents) = admission.documents.unwrap();
+            assert_eq!(documents[0].text, "Private source example");
+            assert!(documents[0].id.starts_with(&format!("{source}:")));
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(admission["state"], "admitted");
+    let admitted = load(recipient_home.path());
+    let scoped = reviewed_sources(&admitted, "reviewed-workspace");
+    assert_eq!(scoped.len(), 1);
+    assert_eq!(scoped.values().next().unwrap().package_id, "sealed-context");
+    assert!(reviewed_sources(&admitted, "different-workspace").is_empty());
+    assert_eq!(
+        admit_verified_context_enabled(
+            recipient_home.path(),
+            "sealed-context",
+            "reviewed-workspace",
+            |admission| {
+                assert!(admission.existing_source.is_some());
+                assert!(admission.documents.is_none());
+                Err(RuntimeError::ContextStale)
+            },
+        ),
+        Err(RuntimeError::ContextStale)
+    );
+    assert!(load(recipient_home.path())
+        .context_proposals
+        .iter()
+        .any(|proposal| {
+            proposal.package.package_id == "sealed-context"
+                && proposal.state == "admitted"
+                && proposal.content_key.is_none()
+        }));
+    assert_eq!(
+        preview_verified_context(&load(recipient_home.path()), "sealed-context").0,
+        404,
+    );
+    let mut archived = admitted;
+    archived
+        .context_proposals
+        .iter_mut()
+        .find(|proposal| proposal.package.package_id == "sealed-context")
+        .unwrap()
+        .package
+        .expires_at = "2000-01-01T00:00:00Z".into();
+    super::super::context::retire_expired_context(&mut archived, chrono::Utc::now());
+    let archive_home = tempfile::tempdir().unwrap();
+    save(archive_home.path(), &archived).unwrap();
+    assert_eq!(
+        admit_verified_context_enabled(
+            archive_home.path(),
+            "sealed-context",
+            "reviewed-workspace",
+            |_| panic!("an archived receipt must not reopen evidence"),
+        )
+        .unwrap()["state"],
+        "admitted"
+    );
+    assert_eq!(
+        admit_verified_context_enabled(
+            archive_home.path(),
+            "sealed-context",
+            "different-workspace",
+            |_| panic!("a different workspace must not receive archived evidence"),
+        ),
+        Err(RuntimeError::ScopeDenied)
+    );
+    owner = restore_group(&load(owner_home.path()), network_id).unwrap();
+
+    let result = admit_verified_context_enabled(
+        recipient_home.path(),
+        "context-example",
+        "one-workspace",
+        |admission| {
+            assert!(admission.eligible);
+            assert_eq!(admission.package["network_id"], network_id);
+            assert_eq!(admission.package["ciphertext"], "opaque-content");
+            assert!(admission.documents.is_none());
+            Err(RuntimeError::StorageOutcomeUnknown)
+        },
+    );
+    assert_eq!(result, Err(RuntimeError::StorageOutcomeUnknown));
+    let result = admit_verified_context_enabled(
+        recipient_home.path(),
+        "context-example",
+        "another-workspace",
+        |_| panic!("a retry must not reach another workspace"),
+    );
+    assert_eq!(result, Err(RuntimeError::ContextConflict));
 
     let mut expired = load(recipient_home.path());
     expired.context_proposals[0].package.expires_at = "2000-01-01T00:00:00Z".into();
     save(recipient_home.path(), &expired).unwrap();
+    assert_eq!(
+        admit_verified_context_enabled(
+            recipient_home.path(),
+            "context-example",
+            "one-workspace",
+            |_| panic!("an expired retry must not reach CIGAR"),
+        ),
+        Err(RuntimeError::ContextStale),
+    );
     assert_eq!(
         quarantine_context(recipient_home.path(), &request),
         (202, retry.clone())
@@ -375,11 +557,12 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
         202
     );
     let pruned = load(recipient_home.path());
-    assert_eq!(pruned.context_proposals.len(), 2);
-    assert_eq!(pruned.context_receipts[0].package_id, "context-example");
+    assert_eq!(pruned.context_proposals.len(), 3);
+    let expired_context_retry =
+        json!({"package_id":"context-example","state":"expired","deduplicated":true});
     assert_eq!(
         quarantine_context(recipient_home.path(), &request),
-        (202, retry.clone())
+        (202, expired_context_retry.clone())
     );
 
     incoming["package"]["package_id"] = json!("expired-in-transit");
@@ -399,26 +582,28 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     assert_eq!(status, 202);
     assert_eq!(expired_retry["deduplicated"], true);
     let mut expired = load(recipient_home.path());
-    assert_eq!(expired.context_proposals.len(), 2);
+    assert_eq!(expired.context_proposals.len(), 3);
     assert_ne!(
         expired.networks[0].mls_snapshot,
         pruned.networks[0].mls_snapshot
     );
 
     expired.networks.clear();
+    assert!(reviewed_sources(&expired, "reviewed-workspace").is_empty());
     save(recipient_home.path(), &expired).unwrap();
     assert_eq!(
         quarantine_context(recipient_home.path(), &request),
-        (202, retry)
+        (202, expired_context_retry)
     );
     request["sender_key_id"] = json!("other-member");
     assert_ne!(quarantine_context(recipient_home.path(), &request).0, 202);
-    let (status, relayed_retry) = apply_relay_context_enabled(recipient_home.path(), &envelope);
+    let (status, relayed_retry) =
+        apply_relay_context_enabled(recipient_home.path(), &envelope, None);
     assert_eq!(status, 202);
     assert_eq!(relayed_retry["package_id"], "relayed-context");
     assert_eq!(relayed_retry["deduplicated"], true);
     assert_ne!(
-        apply_relay_context_enabled(recipient_home.path(), &altered).0,
+        apply_relay_context_enabled(recipient_home.path(), &altered, None).0,
         202
     );
 }

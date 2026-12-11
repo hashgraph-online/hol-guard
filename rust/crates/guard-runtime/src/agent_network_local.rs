@@ -64,6 +64,9 @@ pub(crate) struct State {
     membership_runtimes: Vec<String>,
     #[cfg(feature = "agent_network_mls")]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    context_dispatches: Vec<broker::context_dispatch::ContextDispatch>,
+    #[cfg(feature = "agent_network_mls")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     mls_invite_receipts: Vec<MlsInviteReceipt>,
     #[cfg(feature = "agent_network_mls")]
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -105,6 +108,43 @@ struct ContextProposal {
     state: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     verified_source: Option<VerifiedContextSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    content_key: Option<ContextContentKey>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cigar_scope_id: Option<String>,
+    #[serde(default)]
+    cigar_source_installed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    relay_receipt: Option<ContextRelayReceipt>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ContextRelayReceipt {
+    runtime_id: String,
+    message_id: String,
+    #[serde(default)]
+    expires_at: String,
+    #[serde(default)]
+    last_attempt_sequence: u64,
+    displayed: bool,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(transparent)]
+struct ContextContentKey(String);
+
+impl std::fmt::Debug for ContextContentKey {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("ContextContentKey")
+    }
+}
+
+impl Drop for ContextContentKey {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.0.zeroize();
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,6 +163,10 @@ struct RetiredContextReceipt {
     source: VerifiedContextSource,
     package_id: String,
     state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cigar_scope_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    relay_receipt: Option<ContextRelayReceipt>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -264,22 +308,31 @@ mod agents;
 #[cfg(feature = "agent_network_mls")]
 mod broker;
 mod context;
+#[cfg(feature = "agent_network_mls")]
+mod context_documents;
+#[cfg(feature = "agent_network_mls")]
+mod context_workspace;
 mod core;
 mod delivery;
 #[cfg(feature = "agent_network_mls")]
 mod mls_lifecycle;
 mod network_status;
+mod release_capability;
 
 pub(crate) use agents::{
     context_action, list_agents, list_audit, recovery, register_agent, review_agent,
 };
+#[cfg(feature = "agent_network_mls")]
+pub(crate) use broker::context_dispatch::{approve_context_envelope, dispatch_context};
 #[cfg(feature = "agent_network_mls")]
 pub(crate) use broker::{
     broker_membership_configure, broker_membership_flush, broker_membership_poll,
     broker_membership_queue, broker_pair, broker_quote, broker_register, kick_membership_relay,
 };
 pub(crate) use context::{list_context, propose_context};
-pub(crate) use core::{capability, create, join};
+#[cfg(feature = "agent_network_mls")]
+pub(crate) use context_workspace::{admit_verified_context, reviewed_workspace_sources};
+pub(crate) use core::{create, join};
 pub(crate) use delivery::{
     admit, effect_digest, hook_effect, hook_effect_action, list, list_work, work_action,
     work_request,
@@ -290,6 +343,7 @@ pub(crate) use mls_lifecycle::{
     membership_updates, remove_member, rotate_application_epoch,
 };
 pub(crate) use network_status::status;
+pub(crate) use release_capability::capability;
 
 #[cfg(not(feature = "agent_network_mls"))]
 pub(crate) fn broker_pair(_home: &Path, _body: &Value) -> (u16, Value) {

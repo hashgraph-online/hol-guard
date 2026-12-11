@@ -33,6 +33,8 @@ pub(crate) fn fresh() -> State {
         #[cfg(feature = "agent_network_mls")]
         membership_runtimes: Vec::new(),
         #[cfg(feature = "agent_network_mls")]
+        context_dispatches: Vec::new(),
+        #[cfg(feature = "agent_network_mls")]
         mls_invite_receipts: Vec::new(),
     }
 }
@@ -59,6 +61,12 @@ pub(crate) fn load(home: &Path) -> State {
     serde_json::from_str(value.as_str())
         .ok()
         .filter(|state: &State| {
+            #[cfg(feature = "agent_network_mls")]
+            if state.context_dispatches.len()
+                > super::broker::context_dispatch::MAX_CONTEXT_DISPATCHES
+            {
+                return false;
+            }
             state.schema_version == SCHEMA
                 && state.networks.len() <= MAX_NETWORKS
                 && state.pending.len() <= MAX_PENDING_ENVELOPES
@@ -94,42 +102,6 @@ pub(crate) fn gate(home: &Path) -> Result<(), (u16, Value)> {
     Ok(())
 }
 
-/// Return the release-signed capability provisioned by the alpha artifact.
-/// The runtime never manufactures a release assertion or private signing key.
-pub(crate) fn capability(home: &Path) -> (u16, Value) {
-    if !crate::guard_config_load::network_alpha_eligible()
-        || !crate::guard_config_load::agent_networks_enabled(home)
-    {
-        // Capability discovery is intentionally indistinguishable from an
-        // unknown route until the alpha artifact and opt-in are both active.
-        return (404, json!({"error":"not_found"}));
-    }
-    let Some(encoded) = std::env::var("HOL_GUARD_AGENT_NETWORK_CAPABILITY").ok() else {
-        return (503, json!({"error":"alpha_capability_unavailable"}));
-    };
-    let capability: guard_contracts::AgentNetworkAlphaCapabilityV1 =
-        match serde_json::from_str(&encoded) {
-            Ok(value) => value,
-            Err(_) => return (503, json!({"error":"alpha_capability_invalid"})),
-        };
-    if capability.validate().is_err()
-        || option_env!("HOL_GUARD_PACKAGE_VERSION") != Some(capability.package_version.as_str())
-        || capability.build_identity != crate::BUILD_SHA
-        || chrono::DateTime::parse_from_rfc3339(&capability.issued_at)
-            .map(|issued| issued.with_timezone(&chrono::Utc) > chrono::Utc::now())
-            .unwrap_or(true)
-        || chrono::DateTime::parse_from_rfc3339(&capability.expires_at)
-            .map(|expires| expires.with_timezone(&chrono::Utc) <= chrono::Utc::now())
-            .unwrap_or(true)
-    {
-        return (503, json!({"error":"alpha_capability_invalid"}));
-    }
-    (
-        200,
-        serde_json::to_value(capability)
-            .unwrap_or_else(|_| json!({"error":"alpha_capability_invalid"})),
-    )
-}
 pub(crate) fn create(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;

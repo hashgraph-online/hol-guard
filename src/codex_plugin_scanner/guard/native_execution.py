@@ -13,6 +13,7 @@ import json
 import math
 import os
 import threading
+import time
 import uuid
 from collections.abc import Mapping, Sequence
 from functools import partial
@@ -93,6 +94,7 @@ def _resident_request(
     record_resilience: bool = True,
     status: NativeRuntimeStatus | None = None,
     diagnostic: bool = False,
+    deadline_monotonic: float | None = None,
 ) -> dict[str, object] | None:
     """Envelope + transport shared by all contained-execution ops.
 
@@ -120,6 +122,13 @@ def _resident_request(
         "request": request,
         "deadline_budget_ms": max(1, int(timeout_seconds * 1000)),
     }
+    restart_deadline = (
+        deadline_monotonic if operation == "hook_adapter" and "hook-adapter-restart-wait-v1" in features else None
+    )
+    if restart_deadline is not None:
+        now_micros = time.time_ns() // 1_000
+        remaining = max(0.0, restart_deadline - time.monotonic())
+        envelope["deadline_at_unix_micros"] = now_micros + int(remaining * 1_000_000)
     try:
         payload = json.dumps(envelope).encode("utf-8")
     except (TypeError, ValueError):
@@ -127,7 +136,10 @@ def _resident_request(
     if len(payload) > max_request_bytes:
         return None
     environment = _isolated_environment()
-    response = native_resident_client_request(
+    send = native_resident_client_request
+    if restart_deadline is not None:
+        send = partial(send, deadline_monotonic=restart_deadline, native_restart_wait=True)
+    response = send(
         executable=status.identity.path,
         guard_home=guard_home,
         environment=environment,

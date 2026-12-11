@@ -13,10 +13,11 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests.test_guard_hook_removal import GUARD_COMMAND, USER_COMMAND, _claude_settings, _context
 
 
+@pytest.mark.parametrize("report_mode", ["older-peer", "full-report", "malformed-report"])
 def test_native_removal_keeps_progress_without_replaying_an_unanswered_target(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, report_mode: str
 ) -> None:
-    from codex_plugin_scanner.guard import hook_removal
+    from codex_plugin_scanner.guard import hook_removal, hook_removal_sweep
 
     context = _context(tmp_path)
     plans = [hook_removal.HarnessPlan(harness, hook_count=1) for harness in ("claude-code", "codex", "cursor")]
@@ -29,6 +30,7 @@ def test_native_removal_keeps_progress_without_replaying_an_unanswered_target(
         "sha256": "a" * 64,
     }
     calls: list[tuple[str, list[str]]] = []
+    legacy_reports = []
 
     def target(_context, _store, harness: str, *, skip: list[str], **_kwargs):
         calls.append((harness, skip))
@@ -38,12 +40,39 @@ def test_native_removal_keeps_progress_without_replaying_an_unanswered_target(
         return {"adapter_uninstall": "ok", "swept_hook_count": 1, "sweep_errors": []}, [copied]
 
     def report(_context, outcomes: list[dict[str, object]]) -> dict[str, object]:
+        legacy_reports.append(outcomes)
         assert [outcome["adapter_uninstall"] for outcome in outcomes] == ["ok", "error", "skipped"]
         return {"status": "partial", "removed_hook_count": 1, "affected_harness_count": 1, "remaining": []}
+
+    def native_report(feature, command, request, **_kwargs):
+        assert feature == "native-hook-removal-full-report-v1"
+        assert command == "hook-removal-sweep"
+        if report_mode == "older-peer":
+            return None
+        assert request["op"] == "report"
+        report_input = request["report"]
+        assert [outcome["adapter_uninstall"] for outcome in report_input["outcomes"]] == ["ok", "error", "skipped"]
+        full = report_input["full"]
+        assert full["retain_existing"] is True
+        answer = {
+            "dry_run": False,
+            "status": "partial",
+            "removed_hook_count": 1,
+            "affected_harness_count": 1,
+            "remaining": [],
+            "harnesses": full["harnesses"],
+            "backup_dir": full["backup_dir"],
+            "backups": full["backups"],
+            "reinstall_command": hook_removal.REINSTALL_COMMAND,
+        }
+        if report_mode == "malformed-report":
+            answer["backups"] = [{}]
+        return answer
 
     monkeypatch.setattr(hook_removal, "plan_hook_removal", lambda *_args: plans)
     monkeypatch.setattr(hook_removal, "_supports_native_targets", lambda: True)
     monkeypatch.setattr(hook_removal, "_native_target", target)
+    monkeypatch.setattr(hook_removal_sweep, "runtime_answer", native_report)
     monkeypatch.setattr(hook_removal, "removal_report", report)
     monkeypatch.setattr(hook_removal, "_legacy_target", lambda *_a, **_k: pytest.fail("mutation replayed"))
     monkeypatch.setattr(hook_removal, "finalize_backups", lambda *_a, **_k: pytest.fail("backups pruned"))
@@ -54,6 +83,7 @@ def test_native_removal_keeps_progress_without_replaying_an_unanswered_target(
     assert result["removed_hook_count"] == 1
     assert result["backups"] == [{key: value for key, value in copied.items() if key != "sha256"}]
     assert calls == [("claude-code", []), ("codex", [copied["original_path"]])]
+    assert bool(legacy_reports) is (report_mode != "full-report")
 
 
 def test_native_target_preserves_managed_uninstall_fields_and_failure(
@@ -99,9 +129,19 @@ def test_packaged_native_removal_updates_the_store_and_preserves_the_backup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from codex_plugin_scanner.guard import hook_removal
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
 
     if not hook_removal._supports_native_targets():
         pytest.skip("runtime does not support the native removal target")
+    if runtime_offers("native-hook-removal-full-report-v1"):
+        native_report = hook_removal._full_native_report
+
+        def require_full_report(*args, **kwargs):
+            answer = native_report(*args, **kwargs)
+            assert answer is not None
+            return answer
+
+        monkeypatch.setattr(hook_removal, "_full_native_report", require_full_report)
     context = _context(tmp_path)
     config = context.home_dir / ".claude" / "settings.json"
     config.parent.mkdir()

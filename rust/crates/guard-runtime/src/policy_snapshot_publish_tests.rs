@@ -261,6 +261,38 @@ fn an_ack_for_another_generation_is_a_mismatch() {
 }
 
 #[test]
+fn the_windows_evidence_receipt_must_echo_the_submitted_publication() {
+    let publication = "a".repeat(32);
+    let submitted = settings(Some(json!({
+        "evidence_consumer": publication,
+        "evidence_drain": true,
+        "inputs": [],
+        "workspaces": [],
+    })));
+    for (expected, echoed) in [(true, publication.clone()), (false, "b".repeat(32))] {
+        let root = home("windows-evidence-receipt");
+        let (answer, _) = run_with(&submitted, &request(&root), |envelope| {
+            let mut reply = ack(envelope, "accepted", None);
+            let mut value: Value = serde_json::from_str(reply["output"].as_str().unwrap()).unwrap();
+            value["windows_evidence_publication"] = json!(echoed);
+            reply["output"] = json!(value.to_string());
+            reply
+        });
+        if expected {
+            assert_eq!(
+                answer["published"]["windows_evidence_publication"],
+                publication
+            );
+            assert!(answer["published"]
+                .get("workspace_readiness_publication")
+                .is_none());
+        } else {
+            assert_eq!(answer, json!({"error": ACK_MISMATCH}));
+        }
+    }
+}
+
+#[test]
 fn a_resident_error_frame_is_the_answer() {
     let root = home("error-frame");
     let (answer, _) = run_with(

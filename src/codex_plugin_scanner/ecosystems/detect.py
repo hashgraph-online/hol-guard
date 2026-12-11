@@ -4,8 +4,23 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from .agent_plugins import portable_skill_files
 from .registry import get_default_adapters
 from .types import Ecosystem, PackageCandidate
+
+
+def _covered_by_portable_package(
+    candidate: PackageCandidate, portable_roots: set[Path], covered_skills: set[Path]
+) -> bool:
+    if candidate.ecosystem is Ecosystem.MCP:
+        return (
+            candidate.manifest_path is not None
+            and candidate.manifest_path.name == "mcp.json"
+            and candidate.root_path.resolve() in portable_roots
+        )
+    if candidate.ecosystem is Ecosystem.SKILL:
+        return candidate.manifest_path is not None and candidate.manifest_path.resolve() in covered_skills
+    return False
 
 
 def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandidate]:
@@ -37,15 +52,26 @@ def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandid
     host_roots = tuple(
         candidate.root_path.resolve()
         for candidate in values
-        if candidate.ecosystem not in {Ecosystem.MCP, Ecosystem.SKILL}
+        if candidate.ecosystem not in {Ecosystem.AGENT_PLUGINS, Ecosystem.MCP, Ecosystem.SKILL}
     )
+    portable_roots = {
+        candidate.root_path.resolve() for candidate in values if candidate.ecosystem is Ecosystem.AGENT_PLUGINS
+    }
+    covered_portable_skills: set[Path] = set()
+    for portable_root in portable_roots:
+        skills, unsafe_entries = portable_skill_files(portable_root)
+        if not unsafe_entries:
+            covered_portable_skills.update(skill.resolve() for skill in skills)
     values = [
         candidate
         for candidate in values
         if candidate.ecosystem not in {Ecosystem.MCP, Ecosystem.SKILL}
-        or not any(
-            candidate.root_path.resolve() == host_root or host_root in candidate.root_path.resolve().parents
-            for host_root in host_roots
+        or (
+            not _covered_by_portable_package(candidate, portable_roots, covered_portable_skills)
+            and not any(
+                candidate.root_path.resolve() == host_root or host_root in candidate.root_path.resolve().parents
+                for host_root in host_roots
+            )
         )
     ]
     return sorted(
