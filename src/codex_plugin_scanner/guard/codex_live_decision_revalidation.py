@@ -284,19 +284,4 @@ def review_codex_live_allow(
         return None
 
 
-def legacy_live_allow_authorized(fresh_review: Mapping[str, object] | None, guard_home: Path | None) -> bool:
-    """Settle a fresh review on a resident that cannot complete it in one call."""
-    if fresh_review is None:
-        return False
-    try:
-        settled = native_hook_compose(
-            "codex_live_allow_settle",
-            {"fresh_review": _mapping(fresh_review)},
-            guard_home=guard_home,
-        )
-    except NativeHookComposeError:
-        return False
-    return settled.get("fresh_allow_authorized") is True
-
-
-__all__ = ["FreshHookReviewer", "codex_live_store_input", "legacy_live_allow_authorized", "review_codex_live_allow"]
+__all__ = ["FreshHookReviewer", "codex_live_store_input", "review_codex_live_allow"]

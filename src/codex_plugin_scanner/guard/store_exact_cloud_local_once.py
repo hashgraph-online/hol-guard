@@ -139,7 +139,7 @@ class StoreExactCloudLocalOnceMixin:
                     # The old resident refused before dispatch, so no allow was spent.
                     fresh_review_json = None
             if fresh_review is not None:
-                from .codex_live_decision_revalidation import legacy_live_allow_authorized
+                from .native_hook_artifact_compose import legacy_live_allow_authorized
 
                 fresh_allow_authorized = legacy_live_allow_authorized(fresh_review, self.guard_home)
                 fresh_review = None

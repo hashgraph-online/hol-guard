@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import codex_live_decision_revalidation as revalidation
+from codex_plugin_scanner.guard import native_hook_artifact_compose as hook_compose
 from codex_plugin_scanner.guard.native_guard_store import NativeGuardStoreUnavailable
 from tests.test_guard_exact_cloud_local_once import _OneCallStore, _unavailable
 
@@ -38,14 +38,15 @@ def test_live_completion_settles_the_worker_reply_in_the_store(
                 raise NativeGuardStoreUnavailable("dropped")
             return result
 
-    def legacy(review, guard_home):
+    def legacy(kind, fields, *, guard_home):
         assert peer == "older"
-        assert review == response
+        assert kind == "codex_live_allow_settle"
+        assert fields == {"fresh_review": response}
         assert guard_home == tmp_path
         calls.append("legacy")
-        return True
+        return {"fresh_allow_authorized": True}
 
-    monkeypatch.setattr(revalidation, "legacy_live_allow_authorized", legacy)
+    monkeypatch.setattr(hook_compose, "native_hook_compose", legacy)
     store = Store()
 
     def complete() -> dict[str, object]:
