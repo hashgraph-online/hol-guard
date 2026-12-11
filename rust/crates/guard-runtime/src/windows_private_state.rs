@@ -13,6 +13,7 @@
 //!   reader sees the old content or the new, never a partial one.
 //! - `delete` removes one owner-private file through its verified handle.
 //! - `delete_if_content` compares bounded bytes on the same handle it deletes.
+//! - `prune_direct_lane_ack` withdraws an ACK when its publisher has exited.
 //! - `ensure` creates `directory` and any missing ancestors, and creates or
 //!   repairs the private ACL on each directory from `private_root` down. A
 //!   missing ancestor above `private_root` is created private too.
@@ -27,8 +28,14 @@ use base64::Engine;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::policy_store::policy_store_direct_lane::{
+    windows_ack_owner, DIRECT_LANE_ACK_DIRECTORY, DIRECT_LANE_ACK_FILE_NAME,
+    DIRECT_LANE_ACK_MAX_BYTES,
+};
+
 const SCHEMA: &str = "windows-private-state.v1";
 pub(crate) const COMPARE_DELETE_FEATURE: &str = "native-windows-private-state-compare-delete-v1";
+pub(crate) const DIRECT_LANE_ACK_OWNER_FEATURE: &str = "native-windows-direct-lane-ack-owner-v1";
 /// Above the business-source record bound (one 1 MiB document plus its envelope).
 const MAX_CONTENT_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_REQUEST_BYTES: u64 = 2 * MAX_CONTENT_BYTES;
@@ -233,9 +240,64 @@ fn answer<S: PrivateStore>(request: &Request, store: &S) -> Result<Value, String
         "delete" if request.content_b64.is_none() && request.maximum_bytes.is_none() => store
             .delete(directory, name, private_root, None)
             .map(|deleted| json!({ "deleted": deleted })),
+        "prune_direct_lane_ack"
+            if request.content_b64.is_none()
+                && request.maximum_bytes.is_none()
+                && request.private_root.is_some()
+                && name == DIRECT_LANE_ACK_FILE_NAME
+                && fold(directory)
+                    == format!(
+                        r"{}\native-runtime\{DIRECT_LANE_ACK_DIRECTORY}",
+                        fold(private_root)
+                    ) =>
+        {
+            prune_direct_lane_ack(store, directory, private_root, windows_owner_is_gone)
+                .map(|deleted| json!({ "deleted": deleted }))
+        }
         _ => return Err(invalid()),
     };
     Ok(outcome.unwrap_or_else(|code| json!({ "error": code })))
+}
+
+fn prune_direct_lane_ack(
+    store: &impl PrivateStore,
+    directory: &str,
+    private_root: &str,
+    owner_is_gone: impl FnOnce(u32, &str) -> bool,
+) -> Result<bool, String> {
+    let Some(bytes) = store.read(
+        directory,
+        DIRECT_LANE_ACK_FILE_NAME,
+        DIRECT_LANE_ACK_MAX_BYTES,
+        None,
+    )?
+    else {
+        return Ok(false);
+    };
+    let Some((pid, token)) = windows_ack_owner(&bytes) else {
+        return Ok(false);
+    };
+    if !owner_is_gone(pid, &token) {
+        return Ok(false);
+    }
+    // A peer may have published since the read. Delete only those exact bytes.
+    store.delete(
+        directory,
+        DIRECT_LANE_ACK_FILE_NAME,
+        private_root,
+        Some(&bytes),
+    )
+}
+
+#[cfg(windows)]
+fn windows_owner_is_gone(pid: u32, token: &str) -> bool {
+    crate::codex_hook_identity::process_start_token(pid).is_some_and(|current| current != token)
+        || crate::resident_process_identity::process_is_definitively_gone(pid).unwrap_or(false)
+}
+
+#[cfg(not(windows))]
+fn windows_owner_is_gone(_pid: u32, _token: &str) -> bool {
+    false
 }
 
 fn is_separator(character: char) -> bool {
@@ -430,3 +492,7 @@ pub(crate) mod resident;
 #[cfg(test)]
 #[path = "windows_private_state_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "windows_private_state_ack_tests.rs"]
+mod ack_tests;

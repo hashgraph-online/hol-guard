@@ -39,7 +39,7 @@ from .native_policy_snapshot_direct_lane_owner import (
     stage_workspace_readiness,
     writer_alive,
 )
-from .native_policy_snapshot_direct_lane_windows import WindowsAckPublication, unlink_windows_ack
+from .native_policy_snapshot_direct_lane_windows import WindowsAckPublication, prune_windows_ack
 
 DIRECT_LANE_ACK_DIRECTORY = "direct-lane"
 DIRECT_LANE_ACK_FILE_NAME = "ack.json"
@@ -542,14 +542,14 @@ class NativePolicySnapshotDirectLaneAck:
         lock for the generation on disk is free, its writer is gone and the
         resident must stop trusting that ACK now rather than when its lease
         runs out, even while an older publisher still holds its own lock.
-        Windows has no such lock here, so it keeps withdrawing any ACK it
-        finds.
+        Current Windows publishers record a process generation for the
+        resident to check before it withdraws the ACK.
         """
 
         path = self._direct_lane_ack_path()
         try:
             if os.name == "nt":
-                unlink_windows_ack(self.guard_home, path)
+                prune_windows_ack(self.guard_home, path)
                 return
             if not path.parent.is_dir():
                 return

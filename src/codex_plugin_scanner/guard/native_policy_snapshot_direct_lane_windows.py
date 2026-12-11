@@ -9,6 +9,7 @@ from pathlib import Path
 
 # Mirrors DIRECT_LANE_ACK_MAX_BYTES, the most the resident reads.
 ACK_MAX_BYTES = 1024
+_ACK_OWNER_FEATURE = "native-windows-direct-lane-ack-owner-v1"
 
 
 class WindowsAckPublication:
@@ -17,10 +18,13 @@ class WindowsAckPublication:
     def __init__(self) -> None:
         self._written: bytes | None = None
         self._attempted: bytes | None = None
+        self._owner: dict[str, object] | None = None
 
     def write(
         self, guard_home: Path, path: Path, ack: dict[str, int | str], *, runtime_features: Collection[str]
     ) -> None:
+        from .live_process_identity import current_process_identity
+        from .native_policy_snapshot_constants import NativePolicySnapshotError
         from .native_policy_snapshot_windows_atomic import PRIVATE_STATE_COMPARE_DELETE_FEATURE
 
         # A rename can commit before the runtime reports a failure. Resolve
@@ -29,9 +33,16 @@ class WindowsAckPublication:
             unlink_windows_ack(guard_home, path, expected=self._attempted)
             self._attempted = None
         compare_delete = PRIVATE_STATE_COMPARE_DELETE_FEATURE in runtime_features
+        record: dict[str, object] = dict(ack)
         if compare_delete:
-            ack = {**ack, "windows_publication": secrets.token_hex(16)}
-        body = json.dumps(ack, separators=(",", ":")).encode("ascii")
+            record["windows_publication"] = secrets.token_hex(16)
+            if _ACK_OWNER_FEATURE in runtime_features:
+                if self._owner is None:
+                    self._owner = current_process_identity()
+                if self._owner is None:
+                    raise NativePolicySnapshotError("native_windows_ack_owner_unavailable")
+                record["windows_owner"] = self._owner
+        body = json.dumps(record, separators=(",", ":")).encode("ascii")
         self._attempted = body if compare_delete else None
         write_windows_ack(guard_home, path, body)
         self._written, self._attempted = self._attempted, None
@@ -78,3 +89,25 @@ def unlink_windows_ack(
     if expected is None and target is not None and not names_target(path, target):
         return
     _windows_delete_private_child(directory=path.parent, name=path.name, private_root=guard_home, expected=expected)
+
+
+def prune_windows_ack(guard_home: Path, path: Path) -> None:
+    """Ask the runtime to withdraw an ACK whose publisher has exited."""
+
+    from .native_policy_snapshot_windows_atomic import _private_state
+    from .native_runtime import native_runtime_status
+
+    status = native_runtime_status()
+    if not status.available or not status.compatible or status.capabilities is None:
+        return
+    if _ACK_OWNER_FEATURE not in status.capabilities.features:
+        unlink_windows_ack(guard_home, path)
+        return
+    _private_state(
+        "prune_direct_lane_ack",
+        "deleted",
+        directory=path.parent,
+        name=path.name,
+        private_root=guard_home,
+        feature=_ACK_OWNER_FEATURE,
+    )

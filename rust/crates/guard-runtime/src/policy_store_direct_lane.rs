@@ -47,7 +47,7 @@ pub(crate) struct DirectLaneAckWait {
 pub(crate) const DIRECT_LANE_ACK_DIRECTORY: &str = "direct-lane";
 pub(crate) const DIRECT_LANE_ACK_FILE_NAME: &str = "ack.json";
 const DIRECT_LANE_ACK_SCHEMA: &str = "guard-direct-lane-ack.v1";
-const DIRECT_LANE_ACK_MAX_BYTES: u64 = 1024;
+pub(crate) const DIRECT_LANE_ACK_MAX_BYTES: u64 = 1024;
 /// A lease further ahead than this is not one the publisher would write.
 const DIRECT_LANE_ACK_MAX_LEASE_MS: u64 = 120_000;
 /// How long a hook waits for the ACK of a snapshot the resident has already
@@ -172,8 +172,35 @@ struct DirectLaneAckV1 {
     generation: u64,
     policy_digest: String,
     lease_expires_at_ms: u64,
-    #[serde(default, rename = "windows_publication")]
-    _windows_publication: Option<String>,
+    #[serde(default)]
+    windows_publication: Option<String>,
+    #[serde(default)]
+    windows_owner: Option<WindowsAckOwner>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct WindowsAckOwner {
+    pid: u32,
+    start_token: String,
+}
+
+/// Extract the Windows process generation from an ACK with owner tracking.
+pub(crate) fn windows_ack_owner(bytes: &[u8]) -> Option<(u32, String)> {
+    let ack: DirectLaneAckV1 = serde_json::from_slice(bytes).ok()?;
+    let owner = ack.windows_owner?;
+    let creation = owner.start_token.strip_prefix("windows:")?;
+    if ack.schema != DIRECT_LANE_ACK_SCHEMA
+        || !ack.windows_publication.is_some_and(|publication| {
+            publication.len() == 32 && publication.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
+        || owner.pid == 0
+        || !creation.bytes().all(|byte| byte.is_ascii_digit())
+        || creation.parse::<u64>().is_err()
+    {
+        return None;
+    }
+    Some((owner.pid, owner.start_token))
 }
 
 impl PolicySnapshotStore {
