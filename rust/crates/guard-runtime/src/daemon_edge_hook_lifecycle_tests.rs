@@ -1,11 +1,32 @@
 use serde_json::{json, Map, Value};
 
 use super::{
-    claude_op, fallback, question, request, settled, Settled, PERMISSION_REQUEST, TURN_STOP,
+    claude_op, fallback, passthrough_permission_response, question, request, settled, Settled,
+    PERMISSION_REQUEST, TURN_STOP,
 };
 
 fn object(value: Value) -> Map<String, Value> {
     value.as_object().unwrap().clone()
+}
+
+#[test]
+fn the_daemon_retains_the_permission_event_label_without_deciding_it() {
+    for (harness, event) in [
+        ("copilot", "copilotPermissionRequest"),
+        ("muse", "PermissionRequest"),
+    ] {
+        assert_eq!(
+            passthrough_permission_response(harness, event),
+            Some(json!({"hookSpecificOutput": {"hookEventName": event}}))
+        );
+    }
+    for (harness, event) in [
+        ("claude-code", "PermissionRequest"),
+        ("copilot", "PreToolUse"),
+        ("codex", "copilotPermissionRequest"),
+    ] {
+        assert_eq!(passthrough_permission_response(harness, event), None);
+    }
 }
 
 #[test]
