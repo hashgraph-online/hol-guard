@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import pytest
 from jsonschema import Draft202012Validator
 
 from codex_plugin_scanner.release_diff import build_release_diff
@@ -12,19 +13,29 @@ def _payload(
     score: int,
     findings: list[dict[str, str]],
     capabilities: list[str],
+    score_version: str | None = "security-score.v3",
+    coverage_percent: int = 100,
+    fingerprint: str | None = None,
+    artifact_kind: str = "plugin",
 ) -> dict[str, object]:
     return {
         "universal": {
             "schemaVersion": "universal-scan-result.v1",
             "artifact": {
-                "artifactKind": "plugin",
+                "artifactKind": artifact_kind,
                 "sourceRevision": revision,
                 "releaseVersion": revision,
                 "packageDigest": None,
                 "surfaces": ["mcp"],
             },
-            "decision": {"securityScore": score},
-            "coverage": {"coveragePercent": 100},
+            "decision": {
+                "securityScore": score,
+                **({"scoreVersion": score_version} if score_version is not None else {}),
+            },
+            "coverage": {
+                "coveragePercent": coverage_percent,
+                **({"coverageFingerprint": fingerprint} if fingerprint is not None else {}),
+            },
             "findings": findings,
             "capabilitySnapshot": {
                 "declared": [],
@@ -92,6 +103,88 @@ def test_release_diff_keeps_missing_capabilities_unknown() -> None:
     diff = build_release_diff(current, baseline)
 
     assert diff["capabilities"] == {"status": "unknown", "added": [], "removed": []}
+
+
+@pytest.mark.parametrize(
+    ("current_fingerprint", "baseline_fingerprint", "current_percent", "expected"),
+    [
+        ("a" * 64, "a" * 64, 73, -5),
+        ("a" * 64, "b" * 64, 78, None),
+        ("a" * 64, None, 78, None),
+        (None, "a" * 64, 78, None),
+        ("invalid", "invalid", 78, None),
+        (None, None, 78, -5),
+        (None, None, 73, None),
+    ],
+)
+def test_release_diff_compares_scores_on_matching_coverage(
+    current_fingerprint: str | None,
+    baseline_fingerprint: str | None,
+    current_percent: int,
+    expected: int | None,
+) -> None:
+    baseline = _payload(
+        revision="old",
+        score=78,
+        findings=[],
+        capabilities=["transport:stdio"],
+        coverage_percent=78,
+        fingerprint=baseline_fingerprint,
+    )
+    current = _payload(
+        revision="new",
+        score=73,
+        findings=[{"ruleId": "EXAMPLE", "severity": "medium"}],
+        capabilities=["transport:streamable-http"],
+        coverage_percent=current_percent,
+        fingerprint=current_fingerprint,
+    )
+
+    diff = build_release_diff(current, baseline)
+
+    assert diff["scoreChange"] == expected
+    assert diff["current"]["securityScore"] == 73
+    assert diff["baseline"]["securityScore"] == 78
+    assert diff["findings"]["new"][0]["ruleId"] == "EXAMPLE"
+    assert diff["capabilities"]["added"] == ["transport:streamable-http"]
+
+
+@pytest.mark.parametrize(
+    ("current_version", "baseline_version", "current_kind"),
+    [
+        ("security-score.v4", "security-score.v3", "plugin"),
+        (None, None, "plugin"),
+        ("security-score.v3", "security-score.v3", "repository"),
+    ],
+)
+def test_release_diff_withholds_incompatible_score_changes(
+    current_version: str | None,
+    baseline_version: str | None,
+    current_kind: str,
+) -> None:
+    baseline = _payload(
+        revision="same",
+        score=78,
+        findings=[],
+        capabilities=[],
+        score_version=baseline_version,
+        fingerprint="a" * 64,
+    )
+    current = _payload(
+        revision="same",
+        score=73,
+        findings=[],
+        capabilities=[],
+        score_version=current_version,
+        fingerprint="a" * 64,
+        artifact_kind=current_kind,
+    )
+
+    diff = build_release_diff(current, baseline)
+
+    assert diff["comparable"] == (current_kind == "plugin")
+    assert diff["scoreChange"] is None
+    assert diff["status"] == ("unchanged" if current_kind == "plugin" else "changed")
 
 
 def test_release_diff_preserves_repeated_finding_instances() -> None:
