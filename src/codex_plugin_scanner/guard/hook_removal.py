@@ -120,6 +120,19 @@ def _supports_native_targets() -> bool:
     return answer.get("hook_removal_target") is True
 
 
+def _native_target_facts(context: HarnessContext, harness: str) -> dict[str, Any]:
+    from .native_install_facts import install_facts
+    from .native_owned import owner_request
+
+    try:
+        return {
+            **owner_request(context.guard_home, actor="managed.uninstall"),
+            **install_facts(context, [harness], uninstall=True),
+        }
+    except Exception as error:  # The resident can still back up and sweep this harness.
+        return {"adapter_error": _error_text(error)}
+
+
 def _native_target(
     context: HarnessContext,
     store: GuardStore,
@@ -131,17 +144,8 @@ def _native_target(
 ) -> tuple[dict[str, object], list[dict[str, str]]]:
     from .native_failure import failure_from_answer
     from .native_harness_client import ask
-    from .native_install_facts import install_facts
-    from .native_owned import owner_request
 
-    request: dict[str, Any]
-    try:
-        request = {
-            **owner_request(context.guard_home, actor="managed.uninstall"),
-            **install_facts(context, [harness], uninstall=True),
-        }
-    except Exception as error:  # A preparation failure still permits backing up and sweeping this harness.
-        request = {"adapter_error": _error_text(error)}
+    request = _native_target_facts(context, harness)
     request.update(
         stamp=stamp,
         now=now,
@@ -295,6 +299,11 @@ def remove_all_guard_hooks(
             "remaining": [{"harness": plan.harness, "path": "", "hook_count": 0} for plan in plans],
             "affected_harness_count": 0,
         }
+
+    from .hook_removal_workflow import run_native_workflow, supports_native_workflow
+
+    if supports_native_workflow():
+        return run_native_workflow(context, store, plans, stamp=stamp, now=moment.isoformat())
 
     backup_dir = context.guard_home / "backups" / f"hook-removal-{stamp}"
     backed_up: dict[str, dict[str, str]] = {}

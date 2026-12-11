@@ -348,6 +348,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::hook_removal_sweep::REPORT_FEATURE,
     crate::hook_removal_sweep::FULL_REPORT_FEATURE,
     crate::hook_removal_sweep::FINISH_REPORT_FEATURE,
+    crate::hook_removal_sweep::progress::FEATURE,
     crate::hook_removal_sweep::SCOPED_ACTIONS_FEATURE,
     "native-harness-version-compatibility-v1",
     "native-hook-removal-backup-v1",

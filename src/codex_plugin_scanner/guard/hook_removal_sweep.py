@@ -28,6 +28,7 @@ _PLAN_FEATURE = "native-hook-removal-plan-v1"
 _REPORT_FEATURE = "native-hook-removal-report-v1"
 _FULL_REPORT_FEATURE = "native-hook-removal-full-report-v1"
 _FINISH_REPORT_FEATURE = "native-hook-removal-finish-report-v1"
+_WORKFLOW_FEATURE = "native-hook-removal-workflow-v1"
 _BACKUP_FEATURE = "native-hook-removal-backup-v1"
 _COMMAND = "hook-removal-sweep"
 _SCHEMA = "hook-removal-sweep.v1"
@@ -171,6 +172,24 @@ def finish_removal_report(
             },
         },
         feature=_FINISH_REPORT_FEATURE,
+        timeout_seconds=2 * _TIMEOUT_SECONDS,
+    )
+
+
+def finish_removal_workflow(
+    context: HarnessContext, workflow: Mapping[str, object], *, transport_error: str | None
+) -> dict[str, object]:
+    return _runtime(
+        {
+            "op": "finish-report",
+            "finish_report": {
+                **_roots(context),
+                "guard_home": str(context.guard_home),
+                "workflow": workflow,
+                "transport_error": transport_error,
+            },
+        },
+        feature=_WORKFLOW_FEATURE,
         timeout_seconds=2 * _TIMEOUT_SECONDS,
     )
 
