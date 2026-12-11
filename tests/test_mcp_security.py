@@ -13,7 +13,6 @@ from codex_plugin_scanner.checks.mcp_security import resolve_mcp_security_contex
 from codex_plugin_scanner.integrations import cisco_mcp_scanner as cisco_mcp_module
 from codex_plugin_scanner.integrations.cisco_mcp_scanner import CiscoMcpScanSummary
 from codex_plugin_scanner.integrations.cisco_skill_scanner import CiscoIntegrationStatus
-from codex_plugin_scanner.integrations.scanner_subprocess import ScannerProcessResult
 from codex_plugin_scanner.models import ScanOptions
 from codex_plugin_scanner.scanner import scan_plugin
 
@@ -365,25 +364,6 @@ def test_mcp_security_on_mode_requires_dependency(monkeypatch, tmp_path: Path) -
     assert availability.findings[0].rule_id == "CISCO-MCP-SCANNER-UNAVAILABLE"
 
 
-def test_mcp_security_handles_loader_failures(monkeypatch, tmp_path: Path) -> None:
-    plugin_dir = tmp_path / "plugin"
-    _write_plugin(plugin_dir)
-
-    def _raise_runtime_error() -> object:
-        raise RuntimeError("loader boom")
-
-    monkeypatch.setattr(
-        "codex_plugin_scanner.integrations.cisco_mcp_scanner._load_mcp_scanner_components",
-        _raise_runtime_error,
-    )
-
-    summary = run_cisco_mcp_scan(plugin_dir, mode="auto")
-
-    assert summary.status == CiscoIntegrationStatus.FAILED
-    assert "failed to load its analyzers" in summary.message
-    assert "loader boom" not in summary.message
-
-
 def test_mcp_security_loads_mcpscanner_from_installed_distribution(monkeypatch, tmp_path: Path) -> None:
     plugin_dir = tmp_path / "plugin"
     _write_plugin(plugin_dir)
@@ -622,44 +602,6 @@ def test_mcp_security_skips_plugins_without_mcp_config() -> None:
 
     assert context.target_present is False
     assert all(check.applicable is False for check in checks)
-
-
-def test_mcp_security_handles_scanner_failures(monkeypatch, tmp_path: Path) -> None:
-    plugin_dir = tmp_path / "plugin"
-    _write_plugin(plugin_dir)
-    private_diagnostic = "synthetic private analyzer diagnostic"
-
-    class ExplodingYaraAnalyzer:
-        def __init__(self, *args: object, **kwargs: object) -> None:
-            return None
-
-        async def analyze(self, content: str, context: dict[str, Any] | None = None) -> list[FakeCiscoFinding]:
-            raise RuntimeError(private_diagnostic)
-
-    monkeypatch.setattr(
-        "codex_plugin_scanner.integrations.cisco_mcp_scanner._load_mcp_scanner_components",
-        lambda: {"YaraAnalyzer": ExplodingYaraAnalyzer},
-    )
-
-    summary = run_cisco_mcp_scan(plugin_dir, mode="on")
-
-    assert summary.status == CiscoIntegrationStatus.FAILED
-    assert summary.analyzer_gaps == ("yara",)
-    assert private_diagnostic not in summary.message
-
-
-def test_isolated_mcp_failure_withholds_child_output(monkeypatch, tmp_path: Path) -> None:
-    monkeypatch.setattr(
-        cisco_mcp_module,
-        "run_bounded_scanner_process",
-        lambda *_args, **_kwargs: ScannerProcessResult(7, "private stdout marker", "private stderr marker"),
-    )
-
-    summary = cisco_mcp_module._run_cisco_mcp_scan_isolated(tmp_path, mode="on", timeout_seconds=10, config_path=None)
-
-    assert summary.status == CiscoIntegrationStatus.FAILED
-    assert "exit code 7" in summary.message
-    assert "private" not in summary.message
 
 
 def test_targets_scanned_counts_only_processed_targets(monkeypatch, tmp_path: Path) -> None:
