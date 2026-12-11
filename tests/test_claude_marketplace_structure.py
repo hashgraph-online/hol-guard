@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from codex_plugin_scanner.artifact_graph import build_artifact_graph
 from codex_plugin_scanner.checks.claude import check_marketplace_structure
 from codex_plugin_scanner.ecosystems.claude import ClaudeAdapter
 from codex_plugin_scanner.ecosystems.types import Ecosystem, NormalizedPackage
@@ -293,6 +294,13 @@ def test_scan_root_marketplace_entry_checks_plugin_components_once(tmp_path: Pat
     ]
     assert len(component_checks) == 1
     assert component_checks[0].points == 0
+    graph = build_artifact_graph(result)
+    assert isinstance(graph["nodes"], list)
+    assert {node["name"] for node in graph["nodes"] if node["kind"] == "package"} == {
+        "local-tools",
+        "local-plugin",
+        "shared-directory",
+    }
 
 
 def test_claude_adapter_loads_nested_commands_from_declared_directory(tmp_path: Path) -> None:
