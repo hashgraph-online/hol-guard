@@ -131,13 +131,14 @@ pub(crate) fn evaluate(
     let attempt = crate::edge_session_cascade::DirectAttempt::begin();
     // An Allow once is spent only once the answer is final, so a deferred
     // retry leaves it for the daemon instead of being asked about again.
-    let spend = saved_decision::consume::SpendLedger::begin();
-    let mut outcome = crate::hook_direct_counters::counted(request, policy_store, answer);
-    if outcome.is_err() {
-        spend.deferred();
-    } else if !spend.commit() {
-        outcome = Err(HookDirectDefer::SavedDecision);
-    }
+    let _spend = saved_decision::consume::SpendLedger::begin();
+    let outcome = crate::hook_direct_counters::counted(request, policy_store, |request, store| {
+        // Every answer that reaches the hook has spent what it rests on.
+        let answered = answer(request, store)?;
+        saved_decision::consume::commit()
+            .then_some(answered)
+            .ok_or(HookDirectDefer::SavedDecision)
+    });
     match &outcome {
         Ok(_) => attempt.answered(),
         Err(_) => attempt.deferred(),
@@ -689,14 +690,12 @@ fn answer(
     {
         return Err(HookDirectDefer::DeadlineMissed);
     }
-    if !crate::edge_receipt::offer_direct(
+    saved_decision::consume::spend_and_offer(
         policy_store.direct_evidence(),
         Path::new(&guard_home),
         evidence,
         binding.resident_activity == Some(true),
-    ) {
-        return Err(HookDirectDefer::EvidenceFull);
-    }
+    )?;
     if let Some(snapshot) = snapshot {
         snapshot.keep();
     }

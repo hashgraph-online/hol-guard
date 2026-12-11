@@ -124,6 +124,9 @@ thread_local! {
 /// call. The settle therefore only looks, and the spend waits for the end of
 /// the answer: whichever of the two lanes spends first answers, and the
 /// other defers or is discarded.
+///
+/// The ledger lasts one direct attempt; dropping it forgets a spend the
+/// attempt never made, which a deferred answer leaves to the daemon.
 pub(crate) struct SpendLedger(());
 
 impl SpendLedger {
@@ -131,30 +134,59 @@ impl SpendLedger {
         PENDING.with(|pending| pending.borrow_mut().take());
         Self(())
     }
+}
 
-    /// The answer is final: spend the approval it rests on. False when the
-    /// approval was already spent elsewhere, or the spend could not run, so
-    /// the answer must defer instead.
-    pub(crate) fn commit(self) -> bool {
-        let Some(mut request) = PENDING.with(|pending| pending.borrow_mut().take()) else {
-            return true;
-        };
-        let Some(now) = super::super::lifecycle::utc_now_isoformat() else {
-            return false;
-        };
-        request.args.insert("now".to_owned(), json!(now));
-        let guard_home = std::path::PathBuf::from(&request.guard_home);
-        let Ok(_gate) = storage_gate(&guard_home) else {
-            return false;
-        };
-        let settled = crate::guard_store_op::evaluate(&request).map(|(payload, _)| payload);
-        repair_store_permissions(&guard_home);
-        matches!(settled, Ok(Value::String(outcome)) if outcome == "allowed")
-    }
-
-    /// The answer deferred to the daemon, which settles the approval itself.
-    pub(crate) fn deferred(self) {
+impl Drop for SpendLedger {
+    fn drop(&mut self) {
         PENDING.with(|pending| pending.borrow_mut().take());
+    }
+}
+
+/// The answer is final: spend the Allow once it rests on, if any. False when
+/// the approval was already spent elsewhere, or the spend could not run, so
+/// the answer must defer instead.
+pub(crate) fn commit() -> bool {
+    let Some(mut request) = PENDING.with(|pending| pending.borrow_mut().take()) else {
+        return true;
+    };
+    let Some(now) = super::super::lifecycle::utc_now_isoformat() else {
+        return false;
+    };
+    request.args.insert("now".to_owned(), json!(now));
+    let guard_home = std::path::PathBuf::from(&request.guard_home);
+    let Ok(_gate) = storage_gate(&guard_home) else {
+        return false;
+    };
+    let settled = crate::guard_store_op::evaluate(&request).map(|(payload, _)| payload);
+    repair_store_permissions(&guard_home);
+    matches!(settled, Ok(Value::String(outcome)) if outcome == "allowed")
+}
+
+/// Queue a final answer's evidence, spending the Allow once the answer rests
+/// on first. Room for the evidence is promised before the spend, so a full
+/// queue defers with the approval unspent, and evidence is queued only for
+/// an answer whose spend went through.
+pub(crate) fn spend_and_offer(
+    queue: &crate::hook_direct_evidence::DirectEvidenceQueue,
+    guard_home: &Path,
+    evidence: Value,
+    record_activity: bool,
+) -> Result<(), HookDirectDefer> {
+    let offer = |evidence| {
+        crate::edge_receipt::offer_direct(queue, guard_home, evidence, record_activity)
+    };
+    if PENDING.with(|pending| pending.borrow().is_none()) {
+        return offer(evidence).then_some(()).ok_or(HookDirectDefer::EvidenceFull);
+    }
+    let room = queue.reserve().ok_or(HookDirectDefer::EvidenceFull)?;
+    if !commit() {
+        return Err(HookDirectDefer::SavedDecision);
+    }
+    // The promised room takes the record when the shared offer cannot.
+    if offer(evidence.clone()) || room.offer(evidence) {
+        Ok(())
+    } else {
+        Err(HookDirectDefer::EvidenceFull)
     }
 }
 

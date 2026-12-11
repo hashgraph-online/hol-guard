@@ -193,17 +193,37 @@ fn consume_with(
     let first = super::super::answer(&edge, &context);
     between(ledger);
     let second = super::super::answer(&edge, &context);
-    SpendLedger::begin().deferred();
+    drop(SpendLedger::begin());
     (first, second)
 }
 
 /// The answer the hook receives spends the approval.
 #[cfg(unix)]
-fn final_answer(ledger: SpendLedger) {
-    assert!(
-        ledger.commit(),
-        "the final answer could not spend its approval"
-    );
+fn final_answer(_ledger: SpendLedger) {
+    assert!(commit(), "the final answer could not spend its approval");
+}
+
+/// A final answer whose evidence has no room defers with its approval
+/// unspent; once there is room it spends the approval and queues the record.
+#[cfg(unix)]
+#[test]
+fn a_full_evidence_queue_leaves_the_approval_unspent() {
+    let (first, second) = consume_with("consume-full", true, false, |_ledger| {
+        let queue = crate::hook_direct_evidence::DirectEvidenceQueue::default();
+        let held: Vec<_> = std::iter::from_fn(|| queue.reserve()).collect();
+        assert!(!held.is_empty());
+        let guard_home = PENDING.with(|pending| pending.borrow().clone()).unwrap().guard_home;
+        let home = Path::new(&guard_home);
+        let record = || json!({"event": "PreToolUse"});
+        let full = spend_and_offer(&queue, home, record(), false);
+        assert!(matches!(full, Err(HookDirectDefer::EvidenceFull)));
+        assert!(PENDING.with(|pending| pending.borrow().is_some()));
+        drop(held);
+        assert!(spend_and_offer(&queue, home, record(), false).is_ok());
+        assert!(PENDING.with(|pending| pending.borrow().is_none()));
+    });
+    assert!(first.is_ok());
+    assert!(matches!(second, Err(HookDirectDefer::ReviewQueue)));
 }
 
 /// Building an answer only looks at the approval: one that then defers to the
@@ -212,7 +232,7 @@ fn final_answer(ledger: SpendLedger) {
 #[cfg(unix)]
 #[test]
 fn a_deferred_answer_leaves_its_approve_once() {
-    let (first, second) = consume_with("consume-deferred", true, false, SpendLedger::deferred);
+    let (first, second) = consume_with("consume-deferred", true, false, drop);
     for answer in [first, second] {
         let answered = answer.unwrap_or_else(|_| panic!("the deferred approval was lost"));
         let response = &answered["harness_response"];
@@ -231,7 +251,8 @@ fn an_answer_the_daemon_beat_defers() {
         daemon.request_id = "daemon-settle".to_owned();
         let settled = crate::guard_store_op::evaluate(&daemon).map(|(payload, _)| payload);
         assert!(matches!(settled, Ok(Value::String(outcome)) if outcome == "allowed"));
-        assert!(!ledger.commit());
+        assert!(!commit());
+        drop(ledger);
     });
     assert!(first.is_ok());
     assert!(matches!(second, Err(HookDirectDefer::ReviewQueue)));
