@@ -32,13 +32,20 @@ class _NativeStoreOwner(Protocol):
 
 
 class StoreExactCloudLocalOnceMixin:
-    def prepare_codex_live_decision(self: _NativeStoreOwner, *, request_id: str, now: str) -> dict[str, object] | None:
+    def prepare_codex_live_decision(
+        self: _NativeStoreOwner, *, request_id: str, now: str, live_input: Mapping[str, object] | None = None
+    ) -> dict[str, object] | None:
         """Read the resident's bound review facts, including its authority check."""
+        args: dict[str, object] = {
+            "request_id": request_id,
+            "now": now,
+            "cwd": _process_directory(),
+            "precheck_projection": True,
+        }
+        if live_input is not None:
+            args["live_input"] = dict(live_input)
         try:
-            result = self._native_store_call(
-                "prepare_codex_live_decision",
-                {"request_id": request_id, "now": now, "cwd": _process_directory(), "precheck_projection": True},
-            )
+            result = self._native_store_call("prepare_codex_live_decision", args)
         except NativeGuardStoreUnavailable as error:
             if error.reason in {_NATIVE_EVIDENCE_REQUIRED, "native_guard_store_method_unknown"}:
                 return None

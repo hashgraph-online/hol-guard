@@ -253,6 +253,38 @@ fn preparation_projects_review_facts_and_requests_evidence_only_for_an_allow() {
         })
     );
 
+    let combined = run_step(
+        home.path(),
+        source,
+        &json!({
+            "method": "prepare_codex_live_decision",
+            "wire_args": {
+                "request_id": request_id,
+                "now": NOW,
+                "precheck_projection": true,
+                "live_input": {
+                    "hook_input": "[]",
+                    "adapter": {
+                        "harness": "codex", "event_name": "PreToolUse", "payload": ["d"],
+                        "host": {"tilde_home": null, "default_home": null, "cwd": null},
+                    },
+                },
+            },
+        }),
+    );
+    assert_eq!(combined["status"], "ok", "{combined}");
+    assert_eq!(
+        combined["payload"],
+        json!({
+            "authority_resolved": false,
+            "precheck": {
+                "workspace": prepared["request"]["workspace"],
+                "facts": {"request_id": request_id, "authority_resolved": false},
+            },
+            "original_input": {"hook_payload": null},
+        })
+    );
+
     resolution("allow");
     for projected in [false, true] {
         let reply = prepare(projected);

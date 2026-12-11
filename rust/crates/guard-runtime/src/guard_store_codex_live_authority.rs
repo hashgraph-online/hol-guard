@@ -76,6 +76,19 @@ pub(crate) fn prepare(
             request_id,
             authority_resolved,
         );
+        let original_input = args.raw("live_input").and_then(|input| {
+            crate::hook_adapter_op::codex_live_input::store_projection(input, &precheck)
+        });
+        if let Some(projected) = original_input {
+            return Ok(json!({
+                "authority_resolved": authority_resolved,
+                "precheck": {
+                    "workspace": precheck["workspace"],
+                    "facts": {"request_id": request_id, "authority_resolved": authority_resolved},
+                },
+                "original_input": projected,
+            }));
+        }
         return Ok(json!({"precheck": precheck, "authority_resolved": authority_resolved}));
     }
     let facts = request.as_object().map(|request| {

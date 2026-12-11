@@ -297,7 +297,7 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
     """
 
     from ..codex_live_decision import complete_codex_live_decision, resolve_codex_live_allow_authority
-    from ..codex_live_decision_revalidation import revalidate_codex_live_allow
+    from ..codex_live_decision_revalidation import codex_live_store_input, revalidate_codex_live_allow
     from ..library_calls import LibraryCallError
 
     request_id = args.get("request_id")
@@ -305,7 +305,9 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
     if not isinstance(request_id, str) or not request_id or not isinstance(payload, dict):
         raise LibraryCallError("invalid_arguments")
     now = datetime.now(timezone.utc).isoformat()
-    prepared = store.prepare_codex_live_decision(request_id=request_id, now=now)
+    server = _server(store, args)
+    original = codex_live_store_input(payload, home_dir=server.home_dir)
+    prepared = store.prepare_codex_live_decision(request_id=request_id, now=now, live_input=original)
     if prepared is None:
         request = store.get_approval_request(request_id)
         previous = store.get_request_resume(request_id)
@@ -318,7 +320,6 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         request = prepared.get("request")
         previous = prepared.get("previous")
         authority_resolved = prepared["authority_resolved"] is True
-    server = _server(store, args)
     reviewed_payload: dict[str, object] | None = None
     reviewed_response: dict[str, object] | None = None
     reviewed_workspace: Path | None = None
