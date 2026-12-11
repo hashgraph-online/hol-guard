@@ -120,6 +120,10 @@ struct ContextProposal {
 struct ContextRelayReceipt {
     runtime_id: String,
     message_id: String,
+    #[serde(default)]
+    expires_at: String,
+    #[serde(default)]
+    last_attempt_sequence: u64,
     displayed: bool,
 }
 
@@ -158,6 +162,8 @@ struct RetiredContextReceipt {
     state: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cigar_scope_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    relay_receipt: Option<ContextRelayReceipt>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -65,6 +65,7 @@ fn record_local_context(
                 package_id: package.package_id,
                 state: "expired".into(),
                 cigar_scope_id: None,
+                relay_receipt: None,
             },
         );
         return (202, receipt, true);
@@ -145,6 +146,10 @@ pub(super) fn retire_expired_context(
                 RetiredContextReceipt {
                     source,
                     package_id: std::mem::take(&mut proposal.package.package_id),
+                    relay_receipt: proposal
+                        .relay_receipt
+                        .take()
+                        .filter(|receipt| terminal_state == "admitted" && !receipt.displayed),
                     state: terminal_state,
                     cigar_scope_id: proposal.cigar_scope_id.take(),
                 },
@@ -274,6 +279,8 @@ pub(super) fn apply_relay_context_enabled(
     let relay_receipt = runtime_id.map(|runtime_id| ContextRelayReceipt {
         runtime_id: runtime_id.to_owned(),
         message_id: envelope.message_id.clone(),
+        expires_at: envelope.expires_at.clone(),
+        last_attempt_sequence: 0,
         displayed: false,
     });
     let (status, mut receipt) =

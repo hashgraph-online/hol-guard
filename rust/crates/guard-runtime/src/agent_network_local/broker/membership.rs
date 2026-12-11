@@ -1,5 +1,5 @@
 use super::*;
-use crate::agent_network_local::context::{apply_relay_context, context_is_current};
+use crate::agent_network_local::context::apply_relay_context;
 use crate::agent_network_local::core::{load, save};
 use crate::agent_network_local::mls_lifecycle::apply_relay_membership;
 use guard_command::agent_network_transport::{
@@ -61,26 +61,43 @@ struct DisplayReceipt {
     ciphertext: bool,
 }
 
-fn pending_context_displays(state: &State, runtime_id: &str) -> Vec<String> {
+fn select_context_displays(state: &mut State, runtime_id: &str) -> Vec<String> {
     if state.recovery.required {
         return Vec::new();
     }
-    let now = chrono::Utc::now();
-    state
+    let admitted = state
         .context_proposals
-        .iter()
-        .filter_map(|proposal| {
-            let receipt = proposal.relay_receipt.as_ref()?;
-            (proposal.state == "admitted"
+        .iter_mut()
+        .filter(|proposal| {
+            proposal.state == "admitted"
                 && proposal.cigar_scope_id.is_some()
                 && proposal.verified_source.is_some()
-                && context_is_current(&proposal.package, now)
-                && !receipt.displayed
-                && receipt.runtime_id == runtime_id
-                && is_uuid(&receipt.message_id))
-            .then(|| receipt.message_id.clone())
         })
+        .filter_map(|proposal| proposal.relay_receipt.as_mut());
+    let retired = state
+        .context_receipts
+        .iter_mut()
+        .filter_map(|receipt| receipt.relay_receipt.as_mut());
+    let mut pending: Vec<_> = admitted
+        .chain(retired)
+        .filter(|receipt| {
+            !receipt.displayed
+                && receipt.runtime_id == runtime_id
+                && is_uuid(&receipt.message_id)
+                && not_expired(&receipt.expires_at)
+        })
+        .collect();
+    pending.sort_by_key(|receipt| receipt.last_attempt_sequence);
+    let next_sequence = pending
+        .last()
+        .map_or(1, |receipt| receipt.last_attempt_sequence.saturating_add(1));
+    pending
+        .into_iter()
         .take(MEMBERSHIP_INBOX_LIMIT)
+        .map(|receipt| {
+            receipt.last_attempt_sequence = next_sequence;
+            receipt.message_id.clone()
+        })
         .collect()
 }
 
@@ -88,7 +105,11 @@ fn report_context_displays(home: &Path, runtime_id: &str, mut send: impl FnMut(&
     let Ok(lock) = NETWORK_STATE_LOCK.lock() else {
         return;
     };
-    let pending = pending_context_displays(&load(home), runtime_id);
+    let mut state = load(home);
+    let pending = select_context_displays(&mut state, runtime_id);
+    if pending.is_empty() || save(home, &state).is_err() {
+        return;
+    }
     drop(lock);
     let displayed: Vec<_> = pending
         .into_iter()
@@ -104,13 +125,21 @@ fn report_context_displays(home: &Path, runtime_id: &str, mut send: impl FnMut(&
     if state.recovery.required {
         return;
     }
+    let confirmed = |receipt: &ContextRelayReceipt| {
+        receipt.runtime_id == runtime_id && displayed.contains(&receipt.message_id)
+    };
     for receipt in state
         .context_proposals
         .iter_mut()
         .filter_map(|proposal| proposal.relay_receipt.as_mut())
     {
-        if receipt.runtime_id == runtime_id && displayed.contains(&receipt.message_id) {
+        if confirmed(receipt) {
             receipt.displayed = true;
+        }
+    }
+    for retired in &mut state.context_receipts {
+        if retired.relay_receipt.as_ref().is_some_and(confirmed) {
+            retired.relay_receipt = None;
         }
     }
     let _ = save(home, &state);
@@ -331,6 +360,8 @@ mod tests {
         proposal.relay_receipt = Some(ContextRelayReceipt {
             runtime_id: runtime.into(),
             message_id: message.into(),
+            expires_at: "2099-01-01T00:00:00Z".into(),
+            last_attempt_sequence: 0,
             displayed: false,
         });
         save(home.path(), &state).unwrap();
@@ -344,23 +375,73 @@ mod tests {
             panic!("wrong runtime must not report the receipt")
         });
         let mut tried = Vec::new();
-        for reported in [false, true] {
-            report_context_displays(home.path(), runtime, |id| {
-                tried.push(id.to_owned());
-                reported
-            });
-            assert_eq!(
-                load(home.path()).context_proposals[0]
-                    .relay_receipt
-                    .as_ref()
-                    .unwrap()
-                    .displayed,
-                reported
-            );
-        }
+        report_context_displays(home.path(), runtime, |id| {
+            tried.push(id.to_owned());
+            false
+        });
+        let mut state = load(home.path());
+        assert!(
+            !state.context_proposals[0]
+                .relay_receipt
+                .as_ref()
+                .unwrap()
+                .displayed
+        );
+        state.context_proposals[0].package.expires_at = "2000-01-01T00:00:00Z".into();
+        assert!(crate::agent_network_local::context::retire_expired_context(
+            &mut state,
+            chrono::Utc::now()
+        ));
+        assert!(state.context_proposals.is_empty());
+        assert_eq!(
+            state.context_receipts[0]
+                .relay_receipt
+                .as_ref()
+                .unwrap()
+                .message_id,
+            message
+        );
+        let retry_template = state.context_receipts[0].clone();
+        save(home.path(), &state).unwrap();
+        report_context_displays(home.path(), runtime, |id| {
+            tried.push(id.to_owned());
+            true
+        });
+        assert!(load(home.path()).context_receipts[0]
+            .relay_receipt
+            .is_none());
         report_context_displays(home.path(), runtime, |_| {
             panic!("successful display receipt is already durable")
         });
         assert_eq!(tried, [message, message]);
+
+        let mut state = load(home.path());
+        let messages: Vec<_> = (0..=MEMBERSHIP_INBOX_LIMIT)
+            .map(|index| format!("00000000-0000-4000-8000-{index:012x}"))
+            .collect();
+        state.context_receipts = messages
+            .iter()
+            .map(|message_id| {
+                let mut retired = retry_template.clone();
+                let receipt = retired.relay_receipt.as_mut().unwrap();
+                receipt.message_id = message_id.clone();
+                receipt.last_attempt_sequence = 0;
+                retired
+            })
+            .collect();
+        save(home.path(), &state).unwrap();
+        let mut first = Vec::new();
+        report_context_displays(home.path(), runtime, |id| {
+            first.push(id.to_owned());
+            false
+        });
+        assert_eq!(first.as_slice(), &messages[..MEMBERSHIP_INBOX_LIMIT]);
+        let mut next = Vec::new();
+        report_context_displays(home.path(), runtime, |id| {
+            next.push(id.to_owned());
+            false
+        });
+        assert_eq!(next.len(), MEMBERSHIP_INBOX_LIMIT);
+        assert_eq!(next.first(), messages.last());
     }
 }
