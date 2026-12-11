@@ -138,6 +138,7 @@ fn windows_recovery_bootstrap(
     home: &str,
     native_live_recovery: bool,
 ) -> String {
+    // Holder selection probes the runtime, so stale pins must first admit the new bundle.
     let check_upgrade = if native_live_recovery {
         "__import__('codex_plugin_scanner.guard.native_daemon_launch_environment',\
          fromlist=['prepare_bundled_recovery_after_upgrade']).\
@@ -146,11 +147,11 @@ fn windows_recovery_bootstrap(
         ""
     };
     format!(
-        "import os,sys;sys.path.insert(0,{root});\
+        "import os,sys;sys.path.insert(0,{root});{check_upgrade}\
          from codex_plugin_scanner.guard.codex_hook_windows_job import assign_current_process_to_windows_hook_job;\
          _windows_job=assign_current_process_to_windows_hook_job(allow_breakaway=True) if os.name=='nt' else None;\
          sys.stderr.write('HOL_GUARD_WINDOWS_JOB_CONTAINED\\n') if _windows_job is not None else None;\
-         sys.stderr.flush() if _windows_job is not None else None;{check_upgrade}from pathlib import Path;\
+         sys.stderr.flush() if _windows_job is not None else None;from pathlib import Path;\
          from codex_plugin_scanner.guard.native_daemon_manage import recover_guard_daemon_after_hook_failure;\
          recover_guard_daemon_after_hook_failure(Path({guard_home}),\
          home_dir=Path({home}),failure_kind=sys.argv[1])",
