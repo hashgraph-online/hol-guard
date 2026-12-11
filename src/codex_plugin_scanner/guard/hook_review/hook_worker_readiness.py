@@ -384,7 +384,8 @@ def _readiness_observation(
         # During reply grace, a named workspace needs an ACK from the current
         # publisher. An unknown or unsettled workspace cannot start more work.
         current_binding = getattr(worker.policy_snapshot_publisher, "current_covered_workspace_binding", None)
-        binding = current_binding(workspace) if callable(current_binding) else None
+        observed = current_binding(workspace) if callable(current_binding) else None
+        binding = observed if isinstance(observed, dict) else None
         overlay_pending = binding is None
         covered = binding is not None
     else:
