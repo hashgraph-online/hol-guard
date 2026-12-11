@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 import sys
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -16,7 +17,8 @@ from urllib.parse import urlencode
 from . import __version__
 from ._scanner_commands import _scan_with_policy
 from .action_environment import drop_external_analyzer_credentials
-from .cli_ui import build_plain_text, build_verification_text
+from .action_scan_reports import action_report_findings, build_action_scan_payload, render_action_scan_output
+from .cli_ui import build_verification_text
 from .config import ConfigError, load_scanner_config
 from .contributor_review import contributor_review_lines
 from .github_reporting import (
@@ -33,7 +35,7 @@ from .guard_coverage_bridge import build_guard_coverage_bridge, guard_coverage_m
 from .hol_ci_report import build_ci_report_body, report_folder, send_ci_report
 from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, max_severity
 from .quality_artifact import build_quality_artifact, write_quality_artifact
-from .reporting import build_json_payload, format_markdown, format_sarif, should_fail_for_severity
+from .reporting import should_fail_for_severity
 from .safe_output import write_text_atomic_no_follow
 from .submission import (
     SubmissionIssue,
@@ -147,35 +149,6 @@ def _build_scan_args(
         cisco_policy=cisco_policy,
         trust_repository_policy=trust_repository_policy,
     )
-
-
-def _render_scan_output(
-    result,
-    *,
-    output_format: str,
-    profile: str,
-    policy_pass: bool,
-    raw_score: int,
-    release_baseline: dict[str, object] | None = None,
-) -> str:
-    if output_format == "json":
-        return json.dumps(
-            build_json_payload(
-                result,
-                profile=profile,
-                policy_pass=policy_pass,
-                verify_pass=True,
-                raw_score=raw_score,
-                effective_score=result.score,
-                release_baseline=release_baseline,
-            ),
-            indent=2,
-        )
-    if output_format == "markdown":
-        return format_markdown(result)
-    if output_format == "sarif":
-        return format_sarif(result)
-    return build_plain_text(result)
 
 
 def _render_verify_output(verification, *, output_format: str) -> str:
@@ -578,7 +551,8 @@ def main() -> int:
             _config_path,
             _baseline_path,
         ) = _scan_with_policy(args, Path(plugin_dir).resolve())
-        summary_findings = result.findings
+        workspace = _read_env("GITHUB_WORKSPACE")
+        summary_findings = action_report_findings(result, workspace)
         summary_guard_coverage = build_guard_coverage_bridge(result)
         scan_now = datetime.now(timezone.utc)
         summary_quality_signals = build_scan_quality_signals(
@@ -613,23 +587,22 @@ def main() -> int:
                     return finish(1)
                 if not output_path:
                     output_path = "ai-plugin-scanner.sarif"
-            rendered = _render_scan_output(
+            rendered = render_action_scan_output(
                 result,
                 output_format=output_format,
                 profile=resolved_profile,
                 policy_pass=policy_eval.policy_pass,
                 raw_score=raw_result.score,
                 release_baseline=release_baseline,
+                workspace=workspace,
             )
             universal_output = _read_env("UNIVERSAL_OUTPUT")
             if universal_output:
-                universal_payload = build_json_payload(
+                universal_payload = build_action_scan_payload(
                     result,
                     profile=resolved_profile,
                     policy_pass=policy_eval.policy_pass,
-                    verify_pass=True,
                     raw_score=raw_result.score,
-                    effective_score=result.score,
                     release_baseline=release_baseline,
                 )
                 write_text_atomic_no_follow(
@@ -638,7 +611,7 @@ def main() -> int:
                 )
                 output_values["universal_path"] = universal_output
             pr_comment_body = build_scan_pr_comment_body(
-                result=result,
+                result=replace(result, findings=summary_findings),
                 profile=resolved_profile,
                 policy_pass=policy_eval.policy_pass,
                 style=pr_comment_style,
@@ -657,7 +630,7 @@ def main() -> int:
                 policy_pass=policy_eval.policy_pass,
             )
             pr_comment_body = build_scan_pr_comment_body(
-                result=result,
+                result=replace(result, findings=summary_findings),
                 profile=resolved_profile,
                 policy_pass=policy_eval.policy_pass,
                 style=pr_comment_style,
@@ -694,7 +667,7 @@ def main() -> int:
         if output_path and mode != "submit":
             target = Path(output_path)
             write_text_atomic_no_follow(target, rendered)
-            print(f"Report written to {target}")
+            print(f"Report written to {target.name if target.is_absolute() else target}")
             report_path_value = str(target)
         elif mode == "submit":
             report_path_value = artifact_path
