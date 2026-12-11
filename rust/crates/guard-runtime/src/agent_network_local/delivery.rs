@@ -152,58 +152,6 @@ pub(crate) fn list(home: &Path) -> (u16, Value) {
     (200, json!({"items":load(home).pending,"plaintext":false}))
 }
 
-pub(crate) fn propose_context(home: &Path, body: &Value) -> (u16, Value) {
-    if let Err(answer) = gate(home) {
-        return answer;
-    }
-    let package: AgentNetworkContextPackageV1 = match serde_json::from_value(body.clone()) {
-        Ok(value) => value,
-        Err(_) => return (400, json!({"error":"validation_failed"})),
-    };
-    if package.validate().is_err() {
-        return (400, json!({"error":"validation_failed"}));
-    }
-    let _state_lock = NETWORK_STATE_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut state = load(home);
-    if state
-        .context_proposals
-        .iter()
-        .any(|item| item.package.package_id == package.package_id)
-    {
-        return (
-            202,
-            json!({"package_id":package.package_id,"state":"quarantined","deduplicated":true}),
-        );
-    }
-    if state.context_proposals.len() >= MAX_CONTEXT_PROPOSALS {
-        return (429, json!({"error":"context_quota"}));
-    }
-    let package_id = package.package_id.clone();
-    state.context_proposals.push(ContextProposal {
-        package,
-        state: "quarantined".into(),
-    });
-    if let Err(error) = save(home, &state) {
-        return (500, json!({"error":error}));
-    }
-    (
-        202,
-        json!({"package_id":package_id,"state":"quarantined","deduplicated":false}),
-    )
-}
-
-pub(crate) fn list_context(home: &Path) -> (u16, Value) {
-    if let Err(answer) = gate(home) {
-        return answer;
-    }
-    (
-        200,
-        json!({"items":load(home).context_proposals,"plaintext":false}),
-    )
-}
-
 pub(crate) fn hook_effect(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
