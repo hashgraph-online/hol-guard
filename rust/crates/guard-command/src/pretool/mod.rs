@@ -293,7 +293,7 @@ mod python_filter;
 mod read_paths;
 mod source_file_words;
 mod source_reads;
-use source_reads::{plain_source_code_path, sensitive_command_input, source_file_read_segment};
+use source_reads::{plain_source_code_path, sensitive_command_input};
 mod recursive_copy;
 mod ref_name_words;
 mod restricted_test_commands;
