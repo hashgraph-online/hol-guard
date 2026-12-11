@@ -264,16 +264,46 @@ def test_scan_local_marketplace_plugins_and_standalone_skill(tmp_path: Path) -> 
 
 
 def test_scan_root_marketplace_entry_checks_plugin_components_once(tmp_path: Path) -> None:
-    _write_marketplace(tmp_path, [{"name": "local-plugin", "source": ".", "skills": "./extra"}])
+    _write_marketplace(
+        tmp_path,
+        [
+            {"name": "local-plugin", "source": ".", "skills": "./extra"},
+            {"name": "shared-directory", "source": ".", "skills": "./data-skills"},
+        ],
+    )
     _write_target(tmp_path, "extra/charts/SKILL.md", "Missing frontmatter")
+    _write_target(tmp_path, "data-skills/tables/SKILL.md", "Also missing frontmatter")
     _write_target(tmp_path, "skills/default/SKILL.md", "This default is replaced by the entry")
 
     result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="off", cisco_mcp_scan="off"))
 
-    assert {p.package_kind for p in result.packages if p.ecosystem == "claude"} == {"marketplace", "single-plugin"}
+    assert {(p.name, p.package_kind) for p in result.packages if p.ecosystem == "claude"} == {
+        ("local-tools", "marketplace"),
+        ("local-plugin", "single-plugin"),
+        ("shared-directory", "single-plugin"),
+    }
     assert sum(category.name.endswith("Operational Security") for category in result.categories) == 1
     invalid_skills = [f.file_path for f in result.findings if f.rule_id == "CLAUDE_SKILL_FRONTMATTER_INVALID"]
-    assert invalid_skills == ["extra/charts/SKILL.md"]
+    assert sorted(invalid_skills) == ["data-skills/tables/SKILL.md", "extra/charts/SKILL.md"]
+    component_checks = [
+        check
+        for category in result.categories
+        for check in category.checks
+        if check.name == "Claude hooks and skills are parseable"
+    ]
+    assert len(component_checks) == 1
+    assert component_checks[0].points == 0
+
+
+def test_claude_adapter_loads_nested_commands_from_declared_directory(tmp_path: Path) -> None:
+    _write_target(tmp_path, ".claude-plugin/plugin.json", '{"name":"report-plugin","commands":"./custom-commands"}')
+    _write_target(tmp_path, "custom-commands/reports/summary.md", "Write the report summary.")
+    _write_target(tmp_path, "commands/default.md", "Replaced default command.")
+
+    adapter = ClaudeAdapter()
+    package = adapter.parse(adapter.detect(tmp_path)[0])
+
+    assert package.components["commands"] == ("custom-commands/reports/summary.md",)
 
 
 def test_scan_local_entry_reports_invalid_version_at_marketplace_manifest(tmp_path: Path) -> None:

@@ -93,7 +93,7 @@ def _instruction_paths(root: Path, field: str, raw: object) -> tuple[str, ...]:
                 item for item in iter_safe_recursive_files(root, path, "SKILL.md") if item.parent.parent == path
             )
         elif path.is_dir() and field == "commands":
-            paths.update(item for item in iter_safe_recursive_files(root, path, "*.md") if item.parent == path)
+            paths.update(iter_safe_recursive_files(root, path, "*.md"))
         elif field != "skills" and path.is_file() and path.suffix == ".md":
             paths.add(path)
     return tuple(sorted(str(path.relative_to(root)) for path in paths))

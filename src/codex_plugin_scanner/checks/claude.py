@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 from ..ecosystems.types import NormalizedPackage
 from ..models import CheckResult, Finding, Severity
@@ -297,3 +298,21 @@ def run_claude_checks(package: NormalizedPackage, *, include_components: bool = 
         check_relative_paths(package),
     )
     return (*manifest_checks, check_hooks_and_skills(package)) if include_components else manifest_checks
+
+
+def run_shared_claude_checks(packages: list[NormalizedPackage]) -> tuple[CheckResult, ...]:
+    """Check every entry sharing a package directory and award each check's points once."""
+
+    results: list[CheckResult] = []
+    for checks in zip(*(run_claude_checks(package) for package in packages), strict=True):
+        failures = sum(not check.passed for check in checks)
+        worst = min(checks, key=lambda check: check.points)
+        results.append(
+            replace(
+                worst,
+                passed=failures == 0,
+                message=f"{failures} of {len(checks)} Claude plugin entries failed." if failures else worst.message,
+                findings=tuple(dict.fromkeys(finding for check in checks for finding in check.findings)),
+            )
+        )
+    return tuple(results)

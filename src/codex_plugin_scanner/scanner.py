@@ -9,7 +9,7 @@ from pathlib import Path
 from .capabilities import extract_declared_capabilities, limit_capabilities
 from .checks.agent_plugins import check_agent_plugins
 from .checks.best_practices import check_skill_frontmatter, run_best_practice_checks
-from .checks.claude import run_claude_checks
+from .checks.claude import run_claude_checks, run_shared_claude_checks
 from .checks.code_quality import run_code_quality_checks
 from .checks.deepseek_harness import run_deepseek_harness_checks
 from .checks.gemini import run_gemini_checks
@@ -322,11 +322,11 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
         for package in packages
         if package.ecosystem == Ecosystem.CODEX and package.package_kind == "marketplace"
     )
-    claude_plugin_roots = {
-        package.root_path.resolve()
-        for package in packages
-        if package.ecosystem == Ecosystem.CLAUDE and package.package_kind == "single-plugin"
-    }
+    claude_plugins_by_root: dict[Path, list[NormalizedPackage]] = {}
+    for package in packages:
+        if package.ecosystem == Ecosystem.CLAUDE and package.package_kind == "single-plugin":
+            claude_plugins_by_root.setdefault(package.root_path.resolve(), []).append(package)
+    scanned_claude_roots: set[Path] = set()
 
     for package_index, package in enumerate(packages, start=1):
         package_root = package.root_path.resolve()
@@ -407,19 +407,35 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
             continue
 
         if package.ecosystem == Ecosystem.CLAUDE:
-            catalog_shares_root = package.package_kind == "marketplace" and package_root in claude_plugin_roots
+            colocated_plugins = claude_plugins_by_root.get(package_root, [])
+            catalog_shares_root = package.package_kind == "marketplace" and bool(colocated_plugins)
+            processed_packages.append(package)
+            if not catalog_shares_root and package_root in scanned_claude_roots:
+                continue
             claude_checks = _maybe_rebase_checks(
-                run_claude_checks(package, include_components=not catalog_shares_root),
+                run_shared_claude_checks(colocated_plugins)
+                if not catalog_shares_root and len(colocated_plugins) > 1
+                else run_claude_checks(package, include_components=not catalog_shares_root),
                 package_root,
                 scan_root_resolved,
                 needs_rebase,
             )
+            category_name = "Claude Marketplace" if catalog_shares_root else "Claude Plugin"
+            categories.append(CategoryResult(name=f"{prefix}{category_name}", checks=claude_checks))
             if catalog_shares_root:
-                categories.append(CategoryResult(name=f"{prefix}Claude Marketplace", checks=claude_checks))
-                processed_packages.append(package)
                 continue
+            scanned_claude_roots.add(package_root)
+            instruction_files = tuple(
+                sorted(
+                    {
+                        path
+                        for plugin in colocated_plugins or [package]
+                        for path in _declared_instruction_files(package_root, plugin)
+                    }
+                )
+            )
             security_checks = _maybe_rebase_checks(
-                run_security_checks(package_root, instruction_files=_declared_instruction_files(package_root, package)),
+                run_security_checks(package_root, instruction_files=instruction_files),
                 package_root,
                 scan_root_resolved,
                 needs_rebase,
@@ -438,13 +454,11 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
             )
             categories.extend(
                 (
-                    CategoryResult(name=f"{prefix}Claude Plugin", checks=claude_checks),
                     CategoryResult(name=f"{prefix}Security", checks=security_checks),
                     CategoryResult(name=f"{prefix}Operational Security", checks=operational_checks),
                     CategoryResult(name=f"{prefix}Code Quality", checks=quality_checks),
                 )
             )
-            processed_packages.append(package)
             continue
 
         if package.ecosystem == Ecosystem.DEEPSEEK_HARNESS:
