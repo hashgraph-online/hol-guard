@@ -134,6 +134,51 @@ for (const width of [375, 1280]) {
   });
 }
 
+test("Network Swarm isolates memberships and clears unavailable peers", async ({ page }) => {
+  const { toggle, save, networks } = await settingsFixture(page, true);
+  await toggle.click();
+  await save.click();
+  await networks.first().click();
+  let offline = false;
+  const writes: string[] = [];
+  page.on("request", request => {
+    if (request.method() !== "GET" && /\/v1\/(swarm|agent-network)/.test(request.url())) writes.push(request.url());
+  });
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: 2,
+    local_networks: ["alpha", "beta"].map(network_id => ({
+      network_id, display_name: "Design", can_invite: false, mls_epoch: 3, mls_epoch_update_required: network_id === "beta",
+    })),
+  } }));
+  await page.route("**/v1/agent-network/agents", route => offline ? route.abort() : route.fulfill({ json: {
+    items: ["alpha", "beta", "alpha"].map((network_id, i) => ({
+      network_id, agent_id: "agent-" + i, display_name: "Planner", provider: "api", fingerprint_prefix: "key-" + i,
+      state: i === 2 ? "revoked" : "paired", capability_state: "verified",
+    })),
+  } }));
+  await page.getByText("Browse Networks", { exact: true }).click();
+  const choose = (id: string) => page.getByRole("list", { name: "Local Networks" }).getByRole("listitem")
+    .filter({ hasText: id }).getByRole("button", { name: "Design" }).click();
+  await choose("alpha");
+  const swarm = page.getByRole("region", { name: "Network Swarm" });
+  await expect(swarm).toContainText("agent-0");
+  await expect(swarm).not.toContainText(/agent-[12]/);
+  await page.getByRole("button", { name: "All Networks" }).click();
+  await choose("beta");
+  await expect(swarm).toContainText("agent-1");
+  await expect(swarm).not.toContainText(/agent-[02]/);
+  await expect(swarm).toContainText("Keys need an update");
+  await expect(swarm.getByRole("button")).toHaveCount(0);
+  offline = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(swarm).toContainText("Agent records unavailable");
+  await expect(swarm).not.toContainText("Planner");
+  offline = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(swarm).toContainText("agent-1");
+  expect(writes).toEqual([]);
+});
+
 test("a completed join refreshes All Networks without taking over navigation", async ({ page }) => {
   const { toggle, save, networks } = await settingsFixture(page, true);
   await toggle.click();
