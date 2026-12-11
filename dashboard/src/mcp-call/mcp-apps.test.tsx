@@ -189,7 +189,7 @@ const call = (server: string, tool: string, input: unknown) => request(envelope(
   );
   assert(code?.effect === "run-code" && code?.code?.text === "() => document.title", "T-APP-35: page code is shown as code");
 
-  assert(code?.consequence.tone === "danger" && code.consequence.text.includes("www.example-shop.com"), "T-APP-35b: page code is a danger note naming the site");
+  assert(code?.consequence.tone === "danger" && / on www\.example-shop\.com\b/.test(code.consequence.text), "T-APP-35b: page code is a danger note naming the site");
   assert(!(shot?.consequence.text ?? "").includes("By its name"), "T-APP-35c: a carded step is never explained by its tool name");
 
   const cookies = explainMcpCall(
