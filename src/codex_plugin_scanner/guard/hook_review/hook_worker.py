@@ -298,8 +298,9 @@ class HookWorker(HookWorkerNativeMixin):
         self,
         *,
         payload: dict[str, object],
-        params: Mapping[str, list[str]],
+        params: Mapping[str, list[str]] | None = None,
         default_harness: str,
+        runtime_harness: str | None = None,
         home_dir: Path,
         guard_home: Path,
         workspace: Path | None,
@@ -315,6 +316,9 @@ class HookWorker(HookWorkerNativeMixin):
         result, protected PreToolUse requests deny. Acknowledged Watch and
         PostToolUse continue without claiming evaluated protection. Local
         inspection needs the same trusted decision boundary.
+
+        Native external source-reference permission uses the route identity
+        in ``default_harness``.
         """
         # Keep caller metadata intact across the resident boundary. The outer
         # hook bridge stamps this field; a direct daemon caller has no trusted
@@ -322,7 +326,9 @@ class HookWorker(HookWorkerNativeMixin):
         payload = dict(payload)
         payload.setdefault(HOOK_EXECUTION_ENVIRONMENT_KEY, None)
         self._last_native_decision_receipt = None
-        harness = self._runtime_harness(params) or default_harness
+        if runtime_harness is None and params:
+            runtime_harness = self._runtime_harness(params)
+        harness = runtime_harness or default_harness
         event_name = event_name or self._hook_event_name(payload, deadline)
         if event_name is None and harness.strip().lower().replace("_", "-") == "claude-code":
             candidate = payload.get("hook_event_name")

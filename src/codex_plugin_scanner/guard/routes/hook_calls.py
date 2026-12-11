@@ -65,16 +65,19 @@ def _payload(args: Mapping[str, Any]) -> dict[str, object]:
     return dict(payload) if isinstance(payload, dict) else {}
 
 
-def _params(args: Mapping[str, Any]) -> dict[str, list[str]]:
+def _legacy_runtime_harness(args: Mapping[str, Any]) -> str | None:
     query = args.get("query")
-    return parse_qs(query) if isinstance(query, str) else {}
+    values = parse_qs(query).get("runtime-harness") if isinstance(query, str) else None
+    return (values[-1].strip() or None) if values else None
 
 
-def _runtime_harness(params: Mapping[str, list[str]], default: str) -> str:
-    values = params.get("runtime-harness", [])
-    if values and isinstance(values[-1], str) and values[-1].strip():
-        return values[-1].strip()
-    return default
+def _review_fail_safe(reason_code: str) -> dict[str, object]:
+    return {
+        "fail_safe": {
+            "reason": "HOL Guard could not complete local hook review safely.",
+            "reason_code": reason_code,
+        }
+    }
 
 
 def hook_warm(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
@@ -146,14 +149,22 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
     home_dir = _text(args.get("home_dir_effective"))
     guard_home = _text(args.get("guard_home_effective"))
     workspace = _text(args.get("workspace"))
-    params = _params(args)
+    # A current daemon supplies null when it found no override. Only older
+    # daemons omit the field and need the library to interpret the raw query.
+    runtime_harness = args.get("runtime_harness")
+    if "runtime_harness" not in args:
+        runtime_harness = _legacy_runtime_harness(args)
+    elif runtime_harness is not None and (
+        not isinstance(runtime_harness, str) or not runtime_harness or runtime_harness != runtime_harness.strip()
+    ):
+        return _review_fail_safe("daemon_worker_exception")
     default_harness = _text(args.get("harness")) or ""
     with sqlite_operation_deadline(deadline) if deadline is not None else nullcontext():
         try:
             answer = server.hook_worker.review_http_payload(
                 payload=_payload(args),
-                params=params,
                 default_harness=default_harness,
+                runtime_harness=runtime_harness,
                 home_dir=Path(home_dir) if home_dir else server.home_dir,
                 guard_home=Path(guard_home) if guard_home else store.guard_home,
                 workspace=Path(workspace) if workspace else None,
@@ -165,7 +176,7 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
                 unavailable = unavailable_event_response(
                     server.hook_worker,
                     payload=_payload(args),
-                    harness=_runtime_harness(params, default_harness),
+                    harness=runtime_harness or default_harness,
                     guard_home=Path(guard_home) if guard_home else store.guard_home,
                     workspace=Path(workspace) if workspace else None,
                     deadline=deadline,
@@ -176,12 +187,7 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
                 return {"answer": unavailable}
             # The resident renderer is unavailable too. Keep the daemon's
             # existing fixed refusal as the last fail-closed response.
-            return {
-                "fail_safe": {
-                    "reason": "HOL Guard could not complete local hook review safely.",
-                    "reason_code": "daemon_worker_exception",
-                }
-            }
+            return _review_fail_safe("daemon_worker_exception")
     return {"answer": answer if isinstance(answer, dict) else None}
 
 

@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 
 from ci.guard_daemon_harness import GuardDaemonServer
+from codex_plugin_scanner.guard.routes import hook_calls
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.test_guard_observe_mode_liveness import _review_request
 
@@ -31,9 +32,9 @@ def test_the_view_reads_the_worker_that_reviewed_the_daemons_hooks(
     daemon = GuardDaemonServer(GuardStore(guard_home), host="127.0.0.1", port=0)
     before_start = daemon._server.hook_worker
     seeded = daemon._server.request_capacity
-    daemon.start()
     # Keep Oh My Pi hooks off the resident's direct lane so the daemon reviews them.
     monkeypatch.setenv("HOL_GUARD_PI_DIRECT_HOOK", "0")
+    daemon.start()
     try:
         worker = daemon._server.hook_worker
         assert worker is not before_start
@@ -47,10 +48,25 @@ def test_the_view_reads_the_worker_that_reviewed_the_daemons_hooks(
             return original(**kwargs)
 
         monkeypatch.setattr(worker, "review_http_payload", tapped)
-        payload = _review_request(daemon, endpoint="omp", guard_home=guard_home, workspace=workspace)
-        assert payload.get("decision") in {"allow", "deny"}
-        assert len(reviewed) == 1
-        assert worker.metrics.snapshot()["routes"].get("native_resident", 0) >= 1
+
+        def unexpected_query_parse(*_args: object) -> Any:
+            pytest.fail("the current daemon already resolved runtime-harness")
+
+        monkeypatch.setattr(hook_calls, "parse_qs", unexpected_query_parse)
+        for query, runtime_harness in (
+            ("", None),
+            ("&runtime-harness=omp&runtime%2Dharness=+Oh-My-Pi%20&runtime-harness=", "Oh-My-Pi"),
+            ("&runtime-harness=Oh-My-Pi&runtime-harness=+%09", None),
+        ):
+            payload = _review_request(
+                daemon, endpoint="omp", guard_home=guard_home, workspace=workspace, extra_query=query
+            )
+            assert payload.get("decision") in {"allow", "deny"}
+            assert reviewed[-1]["default_harness"] == "omp"
+            assert reviewed[-1]["runtime_harness"] == runtime_harness
+            assert "params" not in reviewed[-1]
+        assert len(reviewed) == 3
+        assert worker.metrics.snapshot()["routes"].get("native_resident", 0) >= 3
         assert daemon._server.hook_worker is worker
     finally:
         daemon.stop()
@@ -87,8 +103,6 @@ class _Host:
 
 
 def _daemon_with_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host: _Host) -> GuardDaemonServer:
-    from codex_plugin_scanner.guard.routes import hook_calls
-
     guard_home = tmp_path / "guard-home"
     guard_home.mkdir()
     other = _Host(_Worker(closes=True))
@@ -114,8 +128,6 @@ def _daemon_with_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host: _Ho
 def test_stop_retires_the_in_process_hook_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # The host's policy publisher kept calling the resident after the daemon
     # stopped, restarting it while cleanup tried to stop it.
-    from codex_plugin_scanner.guard.routes import hook_calls
-
     host = _Host(_Worker(closes=True))
     daemon = _daemon_with_host(tmp_path, monkeypatch, host)
     daemon.stop()

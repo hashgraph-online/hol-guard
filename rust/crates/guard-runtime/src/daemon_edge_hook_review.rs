@@ -527,6 +527,7 @@ impl Hook<'_> {
             "hook.review",
             json!({
                 "payload": payload,
+                "runtime_harness": runtime_harness,
                 "workspace": workspace,
                 "home_dir_effective": home_dir,
                 "guard_home_effective": guard_home,
