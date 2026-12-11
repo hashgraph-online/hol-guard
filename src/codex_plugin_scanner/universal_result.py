@@ -376,8 +376,24 @@ def build_universal_result(
                     "timedOut": trace.get("timed_out") is True,
                 }
                 if trace.get("evidenceType", "behavior") == "remote":
-                    if isinstance(trace.get("returncode"), int):
-                        receipt["statusCode"] = trace["returncode"]
+                    status = trace.get("returncode")
+                    if type(status) is int:
+                        receipt["statusCode"] = status
+                    rate_limit = trace.get("rateLimit")
+                    stage = rate_limit.get("stage") if isinstance(rate_limit, Mapping) else None
+                    if (
+                        isinstance(rate_limit, Mapping)
+                        and type(status) is int
+                        and (
+                            (status == 429 and stage == "endpoint")
+                            or (status in (401, 403) and stage in ("resource-metadata", "issuer-metadata"))
+                        )
+                    ):
+                        delay = rate_limit.get("retryAfterSeconds")
+                        receipt["rateLimit"] = {
+                            "stage": stage,
+                            **({"retryAfterSeconds": delay} if type(delay) is int and 0 <= delay < 2**53 else {}),
+                        }
                     remote_receipts.append(receipt)
                 else:
                     behavior_receipts.append(receipt)

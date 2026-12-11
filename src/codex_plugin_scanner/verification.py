@@ -28,10 +28,12 @@ from .marketplace_support import (
     validate_marketplace_path_requirements,
 )
 from .mcp_oauth_metadata import probe_remote_authorization_metadata
+from .mcp_remote_verification import check_mcp_http
 from .models import ScanSkipTarget
 from .path_support import is_safe_relative_path, path_entry_exists, read_text_file_within_root
 from .pinned_https import probe_pinned_https_response, resolve_host_addresses
 from .repo_detect import discover_scan_targets
+from .verification_case import RuntimeTrace as RuntimeTrace
 from .verification_case import VerificationCase
 
 MARKDOWN_LINK_RE = re.compile(r"\[[^]]+\]\(([^)]+)\)")
@@ -44,25 +46,7 @@ INTERFACE_REQUIRED_FIELDS = (
 MAX_VALIDATED_HTTPS_ADDRESSES = 8
 MCP_PROTOCOL_VERSIONS = ("2026-07-28", "2025-11-25")
 MCP_BEHAVIOR_TIMEOUT_SECONDS = 5.0
-MCP_REMOTE_TIMEOUT_SECONDS = 3.0
 MCP_BEHAVIOR_METHODS = ("tools/list", "resources/list", "prompts/list")
-
-
-@dataclass(frozen=True, slots=True)
-class RuntimeTrace:
-    component: str
-    name: str
-    command: tuple[str, ...]
-    returncode: int | None
-    stdout: str
-    stderr: str
-    timed_out: bool = False
-    protocol_version: str | None = None
-    transport: str | None = None
-    capabilities: tuple[str, ...] = ()
-    evidence_hash: str | None = None
-    redacted: bool = True
-    evidence_type: str = "behavior"
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +92,7 @@ def build_verification_payload(result: VerificationResult) -> dict[str, object]:
                 "evidenceHash": trace.evidence_hash,
                 "redacted": trace.redacted,
                 "evidenceType": trace.evidence_type,
+                **({"rateLimit": trace.remote_rate_limit.to_payload()} if trace.remote_rate_limit else {}),
             }
             for trace in result.traces
         ],
@@ -402,17 +387,6 @@ def _check_marketplace(plugin_dir: Path) -> list[VerificationCase]:
     return cases
 
 
-def _display_remote_url(parsed: urllib.parse.ParseResult) -> str:
-    hostname = parsed.hostname or "invalid-host"
-    if ":" in hostname:
-        hostname = f"[{hostname}]"
-    try:
-        port = f":{parsed.port}" if parsed.port is not None else ""
-    except ValueError:
-        port = ""
-    return urllib.parse.urlunparse((parsed.scheme, f"{hostname}{port}", parsed.path, "", "", ""))
-
-
 def _is_public_address(value: str) -> bool:
     try:
         return ipaddress.ip_address(value).is_global
@@ -468,36 +442,6 @@ def _validate_remote_url(
     return parsed, None, tuple(sorted(addresses)[:MAX_VALIDATED_HTTPS_ADDRESSES])
 
 
-def _remote_probe_trace(
-    *,
-    display_url: str,
-    status: int,
-    auth_required: bool,
-    details: dict[str, object] | None = None,
-) -> RuntimeTrace:
-    """Record bounded reachability without presenting it as local behavior or credentialed access."""
-    payload: dict[str, object] = {"authRequired": auth_required, "status": status}
-    if details:
-        payload["authorization"] = details
-    summary = json.dumps(
-        payload,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-    evidence_hash = hashlib.sha256(f"{display_url}\n{summary}".encode()).hexdigest()
-    return RuntimeTrace(
-        component="mcp",
-        name="remote",
-        command=(),
-        returncode=status,
-        stdout=summary,
-        stderr="[remote probe response redacted]",
-        transport="streamable-http",
-        evidence_hash=evidence_hash,
-        evidence_type="remote",
-    )
-
-
 def _probe_remote_authorization_metadata(
     endpoint: urllib.parse.ParseResult,
     addresses: tuple[str, ...],
@@ -514,119 +458,15 @@ def _check_mcp_http(
     remotes: list[object],
     *,
     online: bool,
+    rate_limited_origins: set[tuple[str, int]] | None = None,
 ) -> tuple[list[VerificationCase], list[RuntimeTrace]]:
-    cases: list[VerificationCase] = []
-    traces: list[RuntimeTrace] = []
-    for remote in remotes:
-        if not isinstance(remote, dict):
-            continue
-        url = str(remote.get("url", ""))
-        if not url:
-            continue
-        deadline = time.monotonic() + MCP_REMOTE_TIMEOUT_SECONDS if online else None
-        parsed, validation_error, addresses = _validate_remote_url(url, resolve_dns=online, deadline=deadline)
-        display_url = _display_remote_url(parsed)
-        if validation_error is not None:
-            cases.append(VerificationCase("mcp", "remote destination", False, validation_error, "unsafe-destination"))
-            continue
-        if online:
-            try:
-                timeout_seconds = max((deadline or time.monotonic()) - time.monotonic(), 0.001)
-                challenge = probe_pinned_https_response(
-                    parsed,
-                    addresses,
-                    timeout_seconds=timeout_seconds,
-                    max_body_bytes=0,
-                )
-                status = challenge.status
-                if status in (401, 403):
-                    authorization_details: dict[str, object] = {"metadataStatus": "not-probed"}
-                    try:
-                        metadata_cases, authorization_details = _probe_remote_authorization_metadata(
-                            parsed,
-                            addresses,
-                            deadline=deadline or time.monotonic(),
-                            headers=challenge.headers,
-                        )
-                        cases.extend(metadata_cases)
-                    except Exception:
-                        cases.append(
-                            VerificationCase(
-                                "mcp",
-                                "remote auth metadata",
-                                False,
-                                f"Authorization metadata probe failed for {display_url}",
-                                "authorization-metadata",
-                            )
-                        )
-                        authorization_details = {"metadataStatus": "probe-failed"}
-                    traces.append(
-                        _remote_probe_trace(
-                            display_url=display_url,
-                            status=status,
-                            auth_required=True,
-                            details=authorization_details,
-                        )
-                    )
-                    cases.append(
-                        VerificationCase(
-                            "mcp",
-                            "remote auth",
-                            True,
-                            f"Auth required for {display_url}",
-                            "auth-required",
-                        )
-                    )
-                elif 200 <= status < 300:
-                    traces.append(
-                        _remote_probe_trace(
-                            display_url=display_url,
-                            status=status,
-                            auth_required=False,
-                        )
-                    )
-                    cases.append(VerificationCase("mcp", "remote reachability", True, f"Reachable: {display_url}"))
-                elif 300 <= status < 400:
-                    cases.append(
-                        VerificationCase(
-                            "mcp",
-                            "remote reachability",
-                            False,
-                            f"Redirect refused for {display_url}",
-                            "unsafe-redirect",
-                        )
-                    )
-                else:
-                    cases.append(
-                        VerificationCase(
-                            "mcp",
-                            "remote reachability",
-                            False,
-                            f"HTTP {status} for {display_url}",
-                            "transport",
-                        )
-                    )
-            except Exception as exc:
-                cases.append(
-                    VerificationCase(
-                        "mcp",
-                        "remote reachability",
-                        False,
-                        f"Transport failure for {display_url}: {exc}",
-                        "transport",
-                    )
-                )
-        else:
-            cases.append(
-                VerificationCase(
-                    "mcp",
-                    "remote reachability",
-                    True,
-                    f"Offline mode skipped: {display_url}",
-                    "offline-skip",
-                )
-            )
-    return cases, traces
+    return check_mcp_http(
+        remotes,
+        online=online,
+        validate_url=_validate_remote_url,
+        probe=probe_pinned_https_response,
+        rate_limited_origins=rate_limited_origins,
+    )
 
 
 def _resolve_mcp_stdio_command(plugin_dir: Path, server: object) -> tuple[list[str] | None, str | None]:
@@ -1012,6 +852,7 @@ def _check_mcp(
     *,
     online: bool,
     behavior: bool,
+    rate_limited_origins: set[tuple[str, int]],
 ) -> tuple[list[VerificationCase], list[RuntimeTrace]]:
     mcp_config = plugin_dir / ".mcp.json"
     if not path_entry_exists(mcp_config):
@@ -1032,7 +873,7 @@ def _check_mcp(
     if not isinstance(servers, dict):
         cases.append(VerificationCase("mcp", "server registry", False, "mcpServers must be an object", "schema"))
         servers = {}
-    remote_cases, remote_traces = _check_mcp_http(remotes, online=online)
+    remote_cases, remote_traces = _check_mcp_http(remotes, online=online, rate_limited_origins=rate_limited_origins)
     cases.extend(remote_cases)
     stdio_cases, traces = _check_mcp_stdio(plugin_dir, servers, behavior=behavior)
     cases.extend(stdio_cases)
@@ -1187,9 +1028,13 @@ def _check_assets(plugin_dir: Path) -> list[VerificationCase]:
     ]
 
 
-def _verify_single_plugin(plugin_dir: Path, *, online: bool, behavior: bool) -> VerificationResult:
+def _verify_single_plugin(
+    plugin_dir: Path, *, online: bool, behavior: bool, rate_limited_origins: set[tuple[str, int]]
+) -> VerificationResult:
     resolved = plugin_dir.resolve()
-    mcp_cases, traces = _check_mcp(resolved, online=online, behavior=behavior)
+    mcp_cases, traces = _check_mcp(
+        resolved, online=online, behavior=behavior, rate_limited_origins=rate_limited_origins
+    )
     cases: list[VerificationCase] = [
         *_check_manifest(resolved),
         *_check_marketplace(resolved),
@@ -1295,9 +1140,12 @@ def _prefixed_traces(plugin_name: str, traces: tuple[RuntimeTrace, ...]) -> tupl
 def _verify_repository(repo_root: Path, *, online: bool, behavior: bool) -> VerificationResult:
     discovery = discover_scan_targets(repo_root)
     marketplace_cases = tuple(_check_marketplace(repo_root))
+    rate_limited_origins: set[tuple[str, int]] = set()
     plugin_results = tuple(
         replace(
-            _verify_single_plugin(target.plugin_dir, online=online, behavior=behavior),
+            _verify_single_plugin(
+                target.plugin_dir, online=online, behavior=behavior, rate_limited_origins=rate_limited_origins
+            ),
             plugin_name=target.name,
         )
         for target in discovery.local_plugins
@@ -1334,7 +1182,7 @@ def verify_plugin(plugin_dir: str | Path, *, online: bool = False, behavior: boo
     discovery = discover_scan_targets(resolved)
     if discovery.scope == "repository":
         return _verify_repository(resolved, online=online, behavior=behavior)
-    return _verify_single_plugin(resolved, online=online, behavior=behavior)
+    return _verify_single_plugin(resolved, online=online, behavior=behavior, rate_limited_origins=set())
 
 
 def build_doctor_report(plugin_dir: str | Path, component: str) -> dict[str, object]:
