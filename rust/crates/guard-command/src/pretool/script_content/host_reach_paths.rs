@@ -193,9 +193,29 @@ const DYNAMIC_LOOKUPS: &[&str] = &[
     "operator",
     "attrgetter",
     "methodcaller",
-    "__builtins__",
     "builtins",
+    // Re-exported attributes reach file-system modules from a text module,
+    // as `typing.sys.modules["os"]`.
+    "sys",
+    "modules",
+    "os",
+    "posix",
+    "nt",
+    "io",
+    "pathlib",
+    "shutil",
+    "glob",
+    "subprocess",
+    "ctypes",
 ];
+
+/// Whether a name looks a function up at run time: one in `DYNAMIC_LOOKUPS`
+/// or any dunder name such as `__globals__` or `__subclasses__`, except the
+/// `__name__ == "__main__"` guard.
+fn dynamic_lookup(name: &str) -> bool {
+    DYNAMIC_LOOKUPS.contains(&name)
+        || (name.starts_with("__") && !matches!(name, "__name__" | "__main__"))
+}
 
 /// Modules that only work on text and data in memory: they read no path.
 const TEXT_MODULES: &[&str] = &[
@@ -278,7 +298,7 @@ pub(super) fn names_a_path_call(code: &str) -> bool {
             (false, Some(begin)) => {
                 start = None;
                 let name = &code[begin..index];
-                if DYNAMIC_LOOKUPS.contains(&name)
+                if dynamic_lookup(name)
                     || (PATH_CALLS.contains(&name) && !string_receiver(code[..begin].trim_end()))
                 {
                     return true;

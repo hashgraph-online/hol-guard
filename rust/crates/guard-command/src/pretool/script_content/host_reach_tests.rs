@@ -297,6 +297,10 @@ from collections import OrderedDict
 ESCAPES = OrderedDict({"\\\\": "\\u005c"})
 print(json.dumps(ESCAPES))
 "#,
+        r#"ESCAPES = {"\\\\": "\\u005c"}
+if __name__ == "__main__":
+    print(sorted(ESCAPES))
+"#,
         // A string's own join is no path call.
         r#"ESCAPES = {"\\\\": "\\u005c"}
 print("".join(sorted(ESCAPES)))
@@ -383,6 +387,17 @@ for root in roots:
 roots = {r"\\": "\\u005c"}
 for root in roots:
     print(shutil.disk_usage(root.replace(chr(92), "/")))
+"#,
+        // A text module's re-exported attributes reach the rest.
+        r#"import typing
+roots = {r"\\": r"\u005c"}
+for root in roots:
+    print(typing.sys.modules["o" + "s"].fwalk(root.replace(chr(92), "/")))
+"#,
+        r#"import json
+roots = {r"\\": r"\u005c"}
+for root in roots:
+    print(json.__spec__, root)
 "#,
         // Text that only looks like an escape sequence is no escape.
         r#"import os
