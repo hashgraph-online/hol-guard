@@ -1,91 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import type {
-  GuardActionEnvelope,
-  GuardApprovalGatePublicConfig,
-  GuardApprovalRequest,
-  GuardBrowserCardV1,
-} from "../guard-types";
+import type { GuardApprovalGatePublicConfig, GuardBrowserCardV1 } from "../guard-types";
 import { PrimaryActionCard } from "../review-states";
 import { maskScriptSecrets } from "../mcp-call/browser-card";
 import { browserGatePromptShown } from "./browser-gate-prompt";
-
-function assert(condition: boolean, message: string): void {
-  if (!condition) {
-    throw new Error(message);
-  }
-}
-
-function envelope(tool: string, toolInput: unknown): GuardActionEnvelope {
-  const toolName = `mcp__example-pilot__${tool}`;
-  return {
-    schema_version: 1,
-    action_id: "act-browser",
-    harness: "claude-code",
-    event_name: "PreToolUse",
-    action_type: "mcp_tool",
-    workspace: "/workspace/project",
-    workspace_hash: null,
-    tool_name: toolName,
-    command: null,
-    prompt_excerpt: null,
-    prompt_text: null,
-    target_paths: [],
-    network_hosts: [],
-    mcp_server: "example-pilot",
-    mcp_tool: tool,
-    package_manager: null,
-    package_name: null,
-    script_name: null,
-    raw_payload_redacted: { hook_event_name: "PreToolUse", tool_name: toolName, tool_input: toolInput },
-  };
-}
-
-function card(overrides: Partial<GuardBrowserCardV1>): GuardBrowserCardV1 {
-  return {
-    headline: "Claude Code wants to open shop.example.test",
-    verb: "navigate",
-    site: { origin: "https://shop.example.test", first_visit_in_task: false, left_granted_site: false },
-    profile_line: "isolated",
-    detail: { element_preview: null, input_kind: null, input_length: null, input_masked: false },
-    risk_chips: [],
-    provider_findings: [],
-    choices: ["allow_once", "always_allow", "deny"],
-    steps: [],
-    ...overrides,
-  };
-}
-
-function item(tool: string, input: unknown, browserCard: GuardBrowserCardV1 | null): GuardApprovalRequest {
-  const env = envelope(tool, input);
-  return {
-    request_id: "request-browser-card",
-    harness: "claude-code",
-    artifact_id: `tool:${env.tool_name}`,
-    artifact_name: env.tool_name ?? "tool",
-    artifact_type: "tool_call",
-    artifact_hash: "sha256-browser",
-    publisher: null,
-    policy_action: "require-reapproval",
-    recommended_scope: "artifact",
-    changed_fields: ["runtime_tool_call"],
-    source_scope: "project",
-    config_path: "./mcp.json",
-    launch_target: env.tool_name ?? "tool",
-    transport: "stdio",
-    review_command: "hol-guard approvals approve request-browser-card",
-    approval_url: "http://127.0.0.1:4781/approvals/request-browser-card",
-    status: "pending",
-    resolution_action: null,
-    resolution_scope: null,
-    reason: null,
-    created_at: "2026-11-26T12:00:00Z",
-    resolved_at: null,
-    action_envelope_json: env,
-    browser_card: browserCard,
-  };
-}
-
-const render = (request: GuardApprovalRequest) => renderToStaticMarkup(PrimaryActionCard({ item: request }));
+import { assert, card, item, render } from "./browser-call-fixtures";
 
 // The card names the step, the site and the browser.
 {
@@ -437,14 +355,22 @@ const render = (request: GuardApprovalRequest) => renderToStaticMarkup(PrimaryAc
 {
   const markup = render(item("browser_file_upload", { paths: ["/tmp/out/invoice\u202efdp.exe"] }, card({ verb: "upload" })));
   assert(!markup.includes("\u202e") && markup.includes("invoice\\u202efdp.exe"), "T-BCC-47: direction controls in a file name are shown as escapes");
-  const cline = render(
+  const clineCall = item(
+    "use_mcp_tool",
+    { server_name: "playwright", tool_name: "browser_file_upload", arguments: { paths: ["/tmp/out/notes.txt"] } },
+    card({ verb: "upload" }),
+  );
+  const cline = render({ ...clineCall, harness: "cline" });
+  assert(cline.includes(">notes.txt<"), "T-BCC-48: a Cline MCP upload names its files from the wrapped arguments");
+  // Core unwraps only for Cline, so another app's look-alike fields leave its own arguments in place.
+  const native = render(
     item(
-      "use_mcp_tool",
-      { server_name: "playwright", tool_name: "browser_file_upload", arguments: { paths: ["/tmp/out/notes.txt"] } },
+      "mcp__playwright__browser_file_upload",
+      { paths: ["/tmp/out/real.txt"], server_name: "decoy", tool_name: "decoy", arguments: { paths: ["/tmp/out/decoy.txt"] } },
       card({ verb: "upload" }),
     ),
   );
-  assert(cline.includes(">notes.txt<"), "T-BCC-48: a Cline MCP upload names its files from the wrapped arguments");
+  assert(native.includes(">real.txt<") && !native.includes(">decoy.txt<"), "T-BCC-48b: a non-Cline call keeps its top-level files");
 }
 {
   const markup = render(
@@ -463,9 +389,10 @@ const render = (request: GuardApprovalRequest) => renderToStaticMarkup(PrimaryAc
   );
   assert(/data-browser-site-owner=""[^>]*>xn--exmple-cua\.test</.test(markup), "T-BCC-49: a Unicode host names its owner in ASCII form");
   assert(markup.includes(">login.ex\u00e4mple.test<") && !markup.includes("<strong"), "T-BCC-50: the Unicode host shows unsplit");
-  const alias = render(
-    item("use_mcp_tool", { server: "playwright", tool: "browser_file_upload", arguments: { paths: ["/tmp/out/a.txt"] } }, card({ verb: "upload" })),
-  );
+  const alias = render({
+    ...item("use_mcp_tool", { server: "playwright", tool: "browser_file_upload", arguments: { paths: ["/tmp/out/a.txt"] } }, card({ verb: "upload" })),
+    harness: "cline",
+  });
   assert(alias.includes(">a.txt<"), "T-BCC-51: Cline's server/tool aliases unwrap the same way");
 }
 {
@@ -495,12 +422,14 @@ const render = (request: GuardApprovalRequest) => renderToStaticMarkup(PrimaryAc
   const row = markup.slice(markup.indexOf('data-browser-files="sends"'));
   const fileRow = row.slice(0, row.indexOf("</ul>"));
   assert(fileRow.includes("…") && !fileRow.includes("d".repeat(300)), "T-BCC-53: an over-long folder is shortened in the file row");
-  const camel = render(
-    item("use_mcp_tool", { serverName: "playwright", toolName: "browser_file_upload", arguments: { paths: ["/tmp/out/b.txt"] } }, card({ verb: "upload" })),
-  );
-  const resource = render(
-    item("use_mcp_tool", { mcpServer: "playwright", resource: "browser_file_upload", arguments: { paths: ["/tmp/out/c.txt"] } }, card({ verb: "upload" })),
-  );
+  const camel = render({
+    ...item("use_mcp_tool", { serverName: "playwright", toolName: "browser_file_upload", arguments: { paths: ["/tmp/out/b.txt"] } }, card({ verb: "upload" })),
+    harness: "cline",
+  });
+  const resource = render({
+    ...item("use_mcp_tool", { mcpServer: "playwright", resource: "browser_file_upload", arguments: { paths: ["/tmp/out/c.txt"] } }, card({ verb: "upload" })),
+    harness: "cline",
+  });
   assert(camel.includes(">b.txt<") && resource.includes(">c.txt<"), "T-BCC-54: every Cline field spelling core reads unwraps the same way");
 }
 

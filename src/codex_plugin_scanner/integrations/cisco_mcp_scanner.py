@@ -230,10 +230,9 @@ def _run_cisco_mcp_scan_isolated(
                 message="Cisco MCP scanner timed out before it could finish.",
             )
         if result.returncode != 0:
-            detail = result.stderr.strip() or result.stdout.strip() or f"exit code {result.returncode}"
             return _build_summary(
                 status=CiscoIntegrationStatus.FAILED,
-                message=f"Cisco MCP scanner failed in its isolated process: {detail[:512]}",
+                message=f"Cisco MCP scanner's isolated process ended with exit code {result.returncode}.",
             )
         payload = json.loads(
             read_text_file_within_root(
@@ -243,10 +242,10 @@ def _run_cisco_mcp_scan_isolated(
             )
         )
         return _summary_from_payload(payload)
-    except (OSError, UnicodeError, ValueError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError):
         return _build_summary(
             status=CiscoIntegrationStatus.FAILED,
-            message=f"Cisco MCP scanner isolation failed: {exc}",
+            message="Cisco MCP scanner's isolated process could not run or return a valid report.",
         )
     finally:
         output_path.unlink(missing_ok=True)
@@ -647,11 +646,10 @@ async def _scan_targets_multi(
     plugin_dir: Path,
     targets: tuple[_StaticScanTarget, ...],
     analyzers: tuple[tuple[str, _CiscoAnalyzer], ...],
-) -> tuple[tuple[Finding, ...], int, tuple[str, ...], dict[str, str], tuple[str, ...]]:
+) -> tuple[tuple[Finding, ...], int, tuple[str, ...], tuple[str, ...]]:
     findings: list[Finding] = []
     targets_scanned = 0
     successful_analyzers: set[str] = set()
-    analyzer_errors: dict[str, str] = {}
     analyzer_failures: set[str] = set()
     for target in targets:
         try:
@@ -669,10 +667,8 @@ async def _scan_targets_multi(
                         "file_path": str(target.read_path),
                     },
                 )
-            except Exception as exc:
+            except Exception:
                 analyzer_failures.add(analyzer_name)
-                if analyzer_name not in analyzer_errors:
-                    analyzer_errors[analyzer_name] = str(exc)
                 continue
             successful_analyzers.add(analyzer_name)
             for finding in external_findings:
@@ -680,9 +676,7 @@ async def _scan_targets_multi(
                 findings.append(normalized)
     # Preserve configured order for deterministic output
     ordered_successful = tuple(name for name, _ in analyzers if name in successful_analyzers)
-    # Only report errors for analyzers that never succeeded
-    failed_only = {n: e for n, e in analyzer_errors.items() if n not in successful_analyzers}
-    return tuple(findings), targets_scanned, ordered_successful, failed_only, tuple(sorted(analyzer_failures))
+    return tuple(findings), targets_scanned, ordered_successful, tuple(sorted(analyzer_failures))
 
 
 def _not_installed_summary(mode: str) -> CiscoMcpScanSummary:
@@ -753,10 +747,10 @@ def _run_cisco_mcp_scan_in_process(
             components = _load_mcp_scanner_components()
     except ImportError:
         return _not_installed_summary(mode)
-    except Exception as exc:
+    except Exception:
         return _build_summary(
             status=CiscoIntegrationStatus.FAILED,
-            message=f"Cisco MCP scanner failed to load: {exc}",
+            message="Cisco MCP scanner failed to load its analyzers.",
         )
 
     try:
@@ -768,7 +762,7 @@ def _run_cisco_mcp_scan_in_process(
         scan_awaitable = _scan_targets_multi(plugin_dir, targets, tuple(analyzers))
         if timeout_seconds is not None:
             scan_awaitable = asyncio.wait_for(scan_awaitable, timeout=timeout_seconds)
-        findings, targets_scanned, successful_analyzers, analyzer_errors, analyzer_failures = _run_awaitable(
+        findings, targets_scanned, successful_analyzers, analyzer_failures = _run_awaitable(
             scan_awaitable,
             timeout_seconds=timeout_seconds,
         )
@@ -777,18 +771,17 @@ def _run_cisco_mcp_scan_in_process(
             status=CiscoIntegrationStatus.TIMED_OUT,
             message="Cisco MCP scanner timed out before it could finish.",
         )
-    except Exception as exc:
+    except Exception:
         return _build_summary(
             status=CiscoIntegrationStatus.FAILED,
-            message=f"Cisco MCP scanner failed: {exc}",
+            message="Cisco MCP scanner could not complete static analysis.",
         )
 
     # When all configured analyzers failed, report as failed
-    if not successful_analyzers and analyzer_errors:
-        error_details = "; ".join(f"{n}: {e}" for n, e in analyzer_errors.items())
+    if not successful_analyzers and analyzer_failures:
         return _build_summary(
             status=CiscoIntegrationStatus.FAILED,
-            message=f"All configured analyzers failed: {error_details}",
+            message=f"All configured Cisco MCP analyzers failed ({', '.join(analyzer_failures)}).",
             analyzer_gaps=analyzer_failures,
         )
     # When no targets were scanned, no analyzer actually ran

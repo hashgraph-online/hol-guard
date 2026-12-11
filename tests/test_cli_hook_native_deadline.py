@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 
 import pytest
@@ -11,7 +12,11 @@ from codex_plugin_scanner.guard import hook_execution_environment, native_payloa
 from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.mdm.runtime_request import RequestWithFeatures
-from codex_plugin_scanner.guard.native_payload_facts import native_cli_hook_admission, native_cli_hook_input
+from codex_plugin_scanner.guard.native_payload_facts import (
+    current_hook_execution_environment,
+    native_cli_hook_admission,
+    native_cli_hook_input,
+)
 from codex_plugin_scanner.guard.store import GuardStore
 
 _PAYLOAD = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git status"}}
@@ -92,7 +97,8 @@ def test_cold_cli_lookup_deadline_stays_within_the_harness_budget(monkeypatch, h
     assert result == (None, started, None)
 
 
-def test_cli_projects_lookup_fields_without_forwarding_the_full_environment(monkeypatch):
+@pytest.mark.parametrize("local_projection", [False, True])
+def test_cli_projects_lookup_fields_without_forwarding_the_full_environment(monkeypatch, local_projection):
     for name in hook_execution_environment.LIBRARY_SEARCH_PATH_NAMES:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("HOOK_FIXTURE_PRIVATE", "fixture-value")
@@ -103,11 +109,14 @@ def test_cli_projects_lookup_fields_without_forwarding_the_full_environment(monk
     expected = collect_hook_execution_environment()
     identity_names = {"environment_digest", "environment_names"}
 
-    def answer(_feature, _command, request, **kwargs):
+    def answer(feature, command, request, **kwargs):
+        assert (feature, command) == ("native-hook-cli-admission-v1", "hook-cli-admission")
         assert isinstance(request, RequestWithFeatures)
         assert kwargs["output_limit"] > 512 * 1024
+        assert kwargs["deadline"] == (100.1 if local_projection else 110.0)
+        assert "environment_keys" not in kwargs
         legacy = request.build(())
-        assert legacy == {"hook_event_name": "PreToolUse"}
+        assert legacy == ({} if local_projection else {"hook_event_name": "PreToolUse"})
         current = request.build(("native-hook-cli-environment-v1",))
         assert isinstance(current, str)
         inputs = json.loads(current)["execution_environment_inputs"]
@@ -122,11 +131,32 @@ def test_cli_projects_lookup_fields_without_forwarding_the_full_environment(monk
         }
 
     monkeypatch.setattr(native_payload_facts, "runtime_answer", answer)
+    if local_projection:
+        monkeypatch.setattr(native_payload_facts.time, "monotonic", lambda: 100.0)
+        assert current_hook_execution_environment(deadline=100.1) == expected
+        return
     assert native_cli_hook_admission(_PAYLOAD, started_at=100.0, capture_environment=True) == (
         "PreToolUse",
         102.0,
         expected,
     )
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX environment surrogateescape behavior")
+def test_local_projection_keeps_the_legacy_stamp_for_non_utf_lookup_inputs(monkeypatch):
+    monkeypatch.setenv("LD_LIBRARY_PATH", "fixture-\udcff")
+    expected = collect_hook_execution_environment()
+
+    def answer(_feature, _command, request, **kwargs):
+        assert kwargs["deadline"] == 100.25
+        assert isinstance(request, RequestWithFeatures)
+        assert request.build(("native-hook-cli-environment-v1",)) == {}
+        return {"event_name": "PreToolUse", "budget_seconds": 2.0}
+
+    monkeypatch.setattr(native_payload_facts.time, "monotonic", lambda: 100.0)
+    monkeypatch.setattr(native_payload_facts, "runtime_answer", answer)
+    assert current_hook_execution_environment(deadline=101.0) == expected
+    assert expected["library_search_paths"].get("LD_LIBRARY_PATH") is None
 
 
 def test_cli_keeps_legacy_admission_when_combined_environment_request_is_too_large(monkeypatch):

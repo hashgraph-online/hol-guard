@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
+use super::super::progress;
 use super::{
     backup, invalid, render_full_report, validate_full_report, validate_report, FullReport,
     ReportRequest, ReportedBackup,
@@ -21,8 +22,15 @@ impl From<&backup::BackupEntry> for ReportedBackup {
 }
 
 #[derive(Deserialize)]
+#[serde(untagged)]
+pub(in super::super) enum FinishReport {
+    Prepared(PreparedReport),
+    Workflow(progress::FinishWorkflow),
+}
+
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(in super::super) struct FinishReport {
+pub(in super::super) struct PreparedReport {
     report: ReportRequest,
     harnesses: Vec<Map<String, Value>>,
     backup_dir: PathBuf,
@@ -32,6 +40,13 @@ pub(in super::super) struct FinishReport {
 }
 
 pub(in super::super) fn finish(request: &FinishReport) -> Result<Value, String> {
+    match request {
+        FinishReport::Prepared(report) => finish_prepared(report),
+        FinishReport::Workflow(workflow) => progress::finish(workflow),
+    }
+}
+
+fn finish_prepared(request: &PreparedReport) -> Result<Value, String> {
     if request.report.full.is_some() {
         return Err(invalid());
     }
