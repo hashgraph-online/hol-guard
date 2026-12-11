@@ -234,8 +234,10 @@ def test_release_diff_matches_the_published_schema() -> None:
     result = scan_plugin(fixture, ScanOptions(cisco_skill_scan="off", cisco_mcp_scan="off"))
     baseline = build_json_payload(result, effective_score=80)
     current = build_json_payload(result, effective_score=81)
-    for report in (baseline, current):
-        report["universal"]["coverage"].update(checkCoveragePercent=100, coverageFingerprint="a" * 64)
+    assert (
+        baseline["universal"]["coverage"]["coverageFingerprint"]
+        == current["universal"]["coverage"]["coverageFingerprint"]
+    )
     diff = build_release_diff(current, baseline)
     assert diff["scoreChange"] == 1
     current["releaseDiff"] = diff

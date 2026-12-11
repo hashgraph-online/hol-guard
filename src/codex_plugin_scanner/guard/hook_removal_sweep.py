@@ -27,6 +27,7 @@ _SCOPED_ACTIONS_FEATURE = "native-hook-removal-scoped-actions-v1"
 _PLAN_FEATURE = "native-hook-removal-plan-v1"
 _REPORT_FEATURE = "native-hook-removal-report-v1"
 _FULL_REPORT_FEATURE = "native-hook-removal-full-report-v1"
+_FINISH_REPORT_FEATURE = "native-hook-removal-finish-report-v1"
 _BACKUP_FEATURE = "native-hook-removal-backup-v1"
 _COMMAND = "hook-removal-sweep"
 _SCHEMA = "hook-removal-sweep.v1"
@@ -141,6 +142,36 @@ def full_removal_report(
     return _runtime(
         {"op": "report", "report": {**_roots(context), "outcomes": outcomes, "full": full}},
         feature=_FULL_REPORT_FEATURE,
+    )
+
+
+def finish_removal_report(
+    context: HarnessContext,
+    outcomes: list[dict[str, object]],
+    results: list[dict[str, object]],
+    *,
+    backup_dir: str,
+    entries: list[dict[str, str]],
+    stamp: str,
+    uncertain: bool,
+) -> dict[str, object] | None:
+    """Ask a current runtime to finish backups and verify the removal once."""
+    if not runtime_offers(_FINISH_REPORT_FEATURE):
+        return None
+    return _runtime(
+        {
+            "op": "finish-report",
+            "finish_report": {
+                "report": {**_roots(context), "outcomes": outcomes},
+                "harnesses": results,
+                "backup_dir": backup_dir,
+                "entries": entries,
+                "stamp": stamp,
+                "retain_existing": uncertain,
+            },
+        },
+        feature=_FINISH_REPORT_FEATURE,
+        timeout_seconds=2 * _TIMEOUT_SECONDS,
     )
 
 

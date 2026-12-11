@@ -618,7 +618,11 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 )
             )
             processed_packages.append(package)
-            package_label = package_index if portable else package_root.name
+            package_label = (
+                package_root.relative_to(scan_root_resolved).as_posix()
+                if not portable and package_root.is_relative_to(scan_root_resolved)
+                else str(package_index)
+            )
             integration_label = f"{package.ecosystem.value}:{package_label}"
             if portable or package.ecosystem is Ecosystem.MCP:
                 integrations.extend(_build_mcp_integration_results(mcp_context, integration_label))

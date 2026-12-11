@@ -40,8 +40,16 @@ pub(crate) struct HookPayloadFactsRequestV1 {
     pub(crate) payload: Value,
 }
 
-const HINT_SECONDS: &str = "guard_remaining_seconds";
-const HINT_MILLISECONDS: &str = "guard_remaining_ms";
+pub(crate) const HINT_SECONDS: &str = "guard_remaining_seconds";
+pub(crate) const HINT_MILLISECONDS: &str = "guard_remaining_ms";
+pub(crate) const CLI_EVENT_KEYS: [&str; 6] = [
+    "event",
+    "eventName",
+    "hook_event_name",
+    "hookEventName",
+    "hook_name",
+    "hookName",
+];
 const MIN_HOOK_BUDGET_SECONDS: f64 = 0.1;
 const HOOK_TRANSPORT_RESERVE_SECONDS: f64 = 0.25;
 const MAX_CLI_HOOK_BUDGET_SECONDS: f64 = 10.0;
@@ -83,18 +91,25 @@ pub(crate) fn cli_admission(input: &[u8]) -> Result<Value, String> {
     if environment.is_none() && input.len() > 64 * 1024 {
         return Err("hook_cli_admission_request_too_large".to_owned());
     }
+    Ok(cli_admission_result(&payload, environment))
+}
+
+pub(crate) fn cli_admission_result(
+    payload: &Map<String, Value>,
+    environment: Option<Value>,
+) -> Value {
     let maximum = MAX_CLI_HOOK_BUDGET_SECONDS;
-    let budget = hook_budget_seconds(remaining_hint(&payload, false).unwrap_or(maximum), maximum);
-    let mut result = json!({"event_name": runtime_event(&payload), "budget_seconds": budget});
+    let budget = hook_budget_seconds(remaining_hint(payload, false).unwrap_or(maximum), maximum);
+    let mut result = json!({"event_name": runtime_event(payload), "budget_seconds": budget});
     if let Some(environment) = environment {
         result["execution_environment"] = environment;
     }
-    Ok(result)
+    result
 }
 
 /// Project the lookup fields supplied by the isolated CLI subprocess. The
 /// outer caller owns its full environment commitment.
-fn cli_environment_projection(input: Value) -> Option<Value> {
+pub(crate) fn cli_environment_projection(input: Value) -> Option<Value> {
     use crate::hook_env_stamp::{collect_hook_execution_environment, dumps, environment_from};
     use std::ffi::OsString;
 
@@ -173,14 +188,7 @@ pub(crate) fn availability_response(payload: &Map<String, Value>) -> Value {
 }
 
 pub(crate) fn runtime_event(payload: &Map<String, Value>) -> String {
-    for key in [
-        "event",
-        "eventName",
-        "hook_event_name",
-        "hookEventName",
-        "hook_name",
-        "hookName",
-    ] {
+    for key in CLI_EVENT_KEYS {
         let Some(raw) = payload.get(key).and_then(Value::as_str).map(py_strip) else {
             continue;
         };

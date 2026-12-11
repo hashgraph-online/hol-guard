@@ -5,13 +5,17 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::{
-    absolute, event_names, invalid, load, prune_guard_hooks, split_candidates, sweep_config_file,
-    sweep_results, Candidates, HarnessScope, SweepResult, MAX_CANDIDATES,
+    absolute, backup, event_names, invalid, load, prune_guard_hooks, split_candidates,
+    sweep_config_file, sweep_results, Candidates, HarnessScope, SweepResult, MAX_CANDIDATES,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 const MAX_HARNESSES: usize = 64;
+
+#[path = "hook_removal_finish_report.rs"]
+mod finish_report;
+pub(super) use finish_report::{finish, FinishReport};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -129,30 +133,31 @@ struct ReportedBackup {
     backup_path: PathBuf,
 }
 
-pub(super) fn report(request: &ReportRequest) -> Result<Value, String> {
+fn validate_report(request: &ReportRequest) -> Result<u64, String> {
     validate_roots(
         &request.home,
         request.workspace.as_deref(),
         request.outcomes.len(),
     )?;
     let mut seen = HashSet::new();
-    let initial_count = request.outcomes.iter().try_fold(0_u64, |count, outcome| {
+    request.outcomes.iter().try_fold(0_u64, |count, outcome| {
         if outcome.harness.is_empty() || !seen.insert(outcome.harness.as_str()) {
             return Err(invalid());
         }
         count.checked_add(outcome.hook_count).ok_or_else(invalid)
-    })?;
+    })
+}
+
+pub(super) fn report(request: &ReportRequest) -> Result<Value, String> {
+    let initial_count = validate_report(request)?;
     let Some(full) = &request.full else {
         return verify(request, initial_count);
     };
-    full_report(request, full, initial_count)
+    validate_full_report(request, full)?;
+    Ok(render_full_report(request, full, initial_count))
 }
 
-fn full_report(
-    request: &ReportRequest,
-    full: &FullReport,
-    initial_count: u64,
-) -> Result<Value, String> {
+fn validate_full_report(request: &ReportRequest, full: &FullReport) -> Result<(), String> {
     let directory = full.backup_dir.as_deref();
     if full.harnesses.len() != request.outcomes.len()
         || full.backups.len() > super::backup::MAX_FINALIZE_ENTRIES
@@ -173,6 +178,10 @@ fn full_report(
     {
         return Err(invalid());
     }
+    Ok(())
+}
+
+fn render_full_report(request: &ReportRequest, full: &FullReport, initial_count: u64) -> Value {
     let mut report = verify(request, initial_count).unwrap_or_else(|_| unverified_report(request));
     if full.retain_existing {
         report["status"] = json!("partial");
@@ -187,7 +196,7 @@ fn full_report(
     report["harnesses"] = json!(full.harnesses);
     report["backup_dir"] = json!(full.backup_dir);
     report["backups"] = json!(copies);
-    Ok(report)
+    report
 }
 
 fn unverified_report(request: &ReportRequest) -> Value {
