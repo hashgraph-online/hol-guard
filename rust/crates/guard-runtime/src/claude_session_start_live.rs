@@ -186,16 +186,70 @@ pub(crate) fn verified_daemon_url(
     deadline: Instant,
 ) -> Result<DaemonUrl, String> {
     let state = authenticated_state(state_path)?;
-    current_daemon(&state)?;
-    token_bound(state_path, &state)?;
-    let port = live_port(&state)?;
-    challenge_verified(&state, port, hook_event, deadline)?;
+    verify_daemon(state_path, &state, hook_event, deadline)
+}
+
+fn verify_daemon(
+    state_path: &Path,
+    state: &AuthenticatedState,
+    hook_event: &str,
+    deadline: Instant,
+) -> Result<DaemonUrl, String> {
+    current_daemon(state)?;
+    token_bound(state_path, state)?;
+    let port = live_port(state)?;
+    challenge_verified(state, port, hook_event, deadline)?;
     health_current(port, deadline)?;
     let current = authenticated_state(state_path)?;
-    if !current.same_generation(&state) {
+    if !current.same_generation(state) {
         return Err("daemon state changed during verification".to_owned());
     }
     Ok(format!("http://{LOOPBACK}:{port}"))
+}
+
+pub(crate) struct InstalledDaemon {
+    pub(crate) url: DaemonUrl,
+    state: AuthenticatedState,
+}
+
+impl InstalledDaemon {
+    /// Repeat the read-only identity checks after acquiring installation ownership.
+    pub(crate) fn still_current(&self, state_path: &Path) -> bool {
+        authenticated_state(state_path).is_ok_and(|current| {
+            current.same_generation(&self.state)
+                && current.payload == self.state.payload
+                && token_bound(state_path, &current).is_ok()
+                && live_port(&current).is_ok()
+        })
+    }
+}
+
+/// Verify the live daemon for an owned refresh from its installed Python tree.
+pub(crate) fn verified_installed_daemon(
+    state_path: &Path,
+    executable: &str,
+    source_root: &str,
+    version: &str,
+    deadline: Instant,
+) -> Option<InstalledDaemon> {
+    let state = authenticated_state(state_path).ok()?;
+    current_daemon(&state).ok()?;
+    if !Path::new(executable).is_absolute()
+        || !Path::new(source_root).is_absolute()
+        || state.text("package_version") != version
+        || state.text("executable") != executable
+        || state.text("source_root") != source_root
+        || Instant::now() >= deadline
+        || !crate::runtime_fingerprint::matches_installed_tree_read_only(
+            source_root,
+            version,
+            state.text("runtime_fingerprint"),
+        )
+    {
+        return None;
+    }
+    let url = verify_daemon(state_path, &state, "SessionStart", deadline).ok()?;
+    (Instant::now() < deadline).then_some(InstalledDaemon { url, state })
 }
 
 /// The loopback URL of a daemon that is provably down: its authenticated

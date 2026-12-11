@@ -112,6 +112,15 @@ pub fn process_is_gone_or_replaced(
     process_id: u32,
     expected_creation_time: u64,
 ) -> io::Result<bool> {
+    wait_for_process_exit_or_replacement(process_id, expected_creation_time, Duration::ZERO)
+}
+
+/// Wait on the verified generation without reopening a potentially reused PID.
+pub fn wait_for_process_exit_or_replacement(
+    process_id: u32,
+    expected_creation_time: u64,
+    timeout: Duration,
+) -> io::Result<bool> {
     let process =
         match super::open_process(process_id, SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION) {
             Ok(process) => process,
@@ -120,10 +129,10 @@ pub fn process_is_gone_or_replaced(
             }
             Err(error) => return Err(error),
         };
-    Ok(
-        process_creation_filetime(&process)? != expected_creation_time
-            || !process_is_running(&process)?,
-    )
+    if process_creation_filetime(&process)? != expected_creation_time {
+        return Ok(true);
+    }
+    wait_for_exit(&process, timeout)
 }
 
 /// Image path of a process that has not exited.
@@ -212,6 +221,10 @@ pub fn wait_for_process_exit(process_id: u32, timeout: std::time::Duration) -> i
             }
             Err(error) => return Err(error),
         };
+    wait_for_exit(&process, timeout)
+}
+
+fn wait_for_exit(process: &OwnedHandle, timeout: Duration) -> io::Result<bool> {
     let millis = duration_to_wait_millis(timeout);
     // SAFETY: `process` owns a valid process handle until this call returns.
     let wait = unsafe { WaitForSingleObject(process.as_raw_handle() as HANDLE, millis) };

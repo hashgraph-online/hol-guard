@@ -16,8 +16,10 @@ pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 8] = [
 
 pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::resident_hook_edge_envelope::FEATURE,
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE,
+    #[cfg(windows)]
+    crate::hook_direct_evidence::WINDOWS_EVIDENCE_CONSUMER_FEATURE,
     crate::context_assistance_op::FEATURE,
     crate::hook_review_pause_op::FEATURE,
     crate::hook_review_pause_op::REUSE_FALLBACK_FEATURE,
@@ -303,6 +305,8 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-windows-private-state-v1",
     crate::windows_private_state::COMPARE_DELETE_FEATURE,
     crate::windows_private_state::DIRECT_LANE_ACK_OWNER_FEATURE,
+    #[cfg(windows)]
+    crate::windows_private_state::STOPPED_ACK_PRUNE_FEATURE,
     "native-windows-private-directory-v1",
     crate::windows_private_state::resident::FEATURE,
     "native-device-key-metadata-v1",

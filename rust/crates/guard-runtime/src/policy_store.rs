@@ -224,6 +224,10 @@ pub(crate) struct PolicySnapshotStore {
     authority_changed: Arc<AtomicBool>,
     state: Mutex<PolicyState>,
     direct_lane: Mutex<Option<Arc<policy_store_direct_lane::DirectLaneBinding>>>,
+    /// Serialize Windows ACK writes with binding changes without holding the
+    /// binding read lock during file I/O.
+    #[cfg(windows)]
+    windows_ack_publication: Mutex<()>,
     /// The generation and policy digest the direct lane last admitted a hook
     /// under, so a lane closed to republish can be told apart from one that
     /// never opened at the generation a routed hook names.
@@ -383,6 +387,8 @@ impl PolicySnapshotStore {
                 verified: None,
             }),
             direct_lane: Mutex::new(None),
+            #[cfg(windows)]
+            windows_ack_publication: Mutex::new(()),
             direct_lane_admitted: Mutex::new(None),
             direct_lane_ack_wait: policy_store_direct_lane::DirectLaneAckWait::default(),
             direct_evidence: crate::hook_direct_evidence::DirectEvidenceQueue::default(),

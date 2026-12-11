@@ -102,6 +102,7 @@ def revalidate_codex_live_allow(
     previous: object = None,
     request_id: str | None = None,
     authority_resolved: bool = False,
+    prepared: Mapping[str, object] | None = None,
 ) -> bool:
     """Return true only when the exact original action is freshly allowed.
 
@@ -111,28 +112,41 @@ def revalidate_codex_live_allow(
     the hook reviewer between the resident's precheck and settlement.
     """
 
-    request_mapping: Mapping[str, object] = cast(Mapping[str, object], request) if isinstance(request, Mapping) else {}
-    previous_mapping: Mapping[str, object] = (
-        cast(Mapping[str, object], previous) if isinstance(previous, Mapping) else {}
-    )
     hook_payload = _hook_payload(payload)
     if hook_payload is None:
         return False
-    workspace_value = request_mapping.get("workspace")
+    facts: dict[str, object] | None
+    if prepared is not None and "precheck" in prepared:
+        projection = _mapping(prepared["precheck"])
+        if projection is None:
+            return False
+        facts = _mapping(projection.get("facts"))
+        if (
+            facts is None
+            or facts.get("request_id") != request_id
+            or facts.get("authority_resolved") is not authority_resolved
+        ):
+            return False
+        workspace_value = projection.get("workspace")
+        if workspace_value is not None and not isinstance(workspace_value, str):
+            return False
+    else:
+        request_mapping = _mapping(request) or {}
+        previous_mapping = _mapping(previous) or {}
+        workspace_value = request_mapping.get("workspace")
+        facts = {
+            "resolution_action": _text(request_mapping.get("resolution_action")),
+            "artifact_hash": _text(request_mapping.get("artifact_hash")),
+            "row_request_id": _text(request_mapping.get("request_id")),
+            "stored_envelope": _mapping(request_mapping.get("action_envelope_json")),
+            "previous_resolution_action": _text(previous_mapping.get("resolution_action")),
+            "previous_status": _text(previous_mapping.get("status")),
+            "request_id": request_id,
+            "authority_resolved": authority_resolved,
+            "hook_event_name": None,
+            "fresh_envelope": None,
+        }
     workspace = Path(workspace_value) if isinstance(workspace_value, str) and workspace_value else None
-
-    facts: dict[str, object] = {
-        "resolution_action": _text(request_mapping.get("resolution_action")),
-        "artifact_hash": _text(request_mapping.get("artifact_hash")),
-        "row_request_id": _text(request_mapping.get("request_id")),
-        "stored_envelope": _mapping(request_mapping.get("action_envelope_json")),
-        "previous_resolution_action": _text(previous_mapping.get("resolution_action")),
-        "previous_status": _text(previous_mapping.get("status")),
-        "request_id": request_id,
-        "authority_resolved": authority_resolved,
-        "hook_event_name": None,
-        "fresh_envelope": None,
-    }
     try:
         precheck = _native_precheck(facts, hook_payload, workspace=workspace, home_dir=home_dir, guard_home=guard_home)
         if precheck is None:

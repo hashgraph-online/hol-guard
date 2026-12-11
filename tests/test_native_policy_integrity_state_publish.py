@@ -232,7 +232,7 @@ def test_a_write_after_the_refresh_is_refreshed_on_the_next_reconcile(
 
     def refresh_then_write(target: object) -> bool | None:
         result = _REFRESH(target)
-        if not late:
+        if target is store and not late:
             late.append(_save_decision(store))
         return result
 

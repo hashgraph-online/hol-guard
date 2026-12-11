@@ -96,21 +96,19 @@ impl Hook<'_> {
     }
 
     fn prepare_workspace(&self, workspace: &str, deadline: Instant) -> bool {
-        let args = json!({
-            "workspace": workspace,
-            "workspace_preparation_version": workspace_preparation::VERSION,
-        });
-        #[cfg(unix)]
-        let args = {
-            let mut args = args;
-            args["readiness_proof_version"] = super::library::readiness::PROOF_VERSION.into();
-            args
-        };
-        self.call_within(
-            "hook.ready",
-            args,
-            deadline.saturating_duration_since(Instant::now()),
-        )
-        .is_some_and(|ready| workspace_preparation::ready(&ready))
+        workspace_preparation::converge(deadline, |step, wait| {
+            let args = json!({
+                "workspace": workspace,
+                "workspace_preparation_version": workspace_preparation::VERSION,
+                "workspace_convergence": step,
+            });
+            #[cfg(unix)]
+            let args = {
+                let mut args = args;
+                args["readiness_proof_version"] = super::library::readiness::PROOF_VERSION.into();
+                args
+            };
+            self.call_within("hook.ready", args, wait)
+        })
     }
 }

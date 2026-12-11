@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 
 from ci.guard_daemon_harness import GuardDaemonServer
+from codex_plugin_scanner.guard.hook_review import hook_worker_readiness
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.routes import hook_calls
 from codex_plugin_scanner.guard.store import GuardStore
@@ -39,6 +40,7 @@ def test_workspace_readiness_uses_the_live_publication_then_falls_back_after_rev
     prepared: list[tuple[HookWorker, dict[str, object] | None]] = []
     original = HookWorker.prepare_workspace_policy
     original_facts = HookWorker.workspace_readiness_facts
+    original_step = hook_worker_readiness.workspace_readiness_step
 
     def tapped(
         worker: HookWorker,
@@ -60,6 +62,15 @@ def test_workspace_readiness_uses_the_live_publication_then_falls_back_after_rev
         return answer
 
     monkeypatch.setattr(HookWorker, "workspace_readiness_facts", tapped_facts)
+
+    def tapped_step(
+        worker: HookWorker, workspace: Path, step: object, *, deadline: float, include_proof: bool
+    ) -> dict[str, object]:
+        answer = original_step(worker, workspace, step, deadline=deadline, include_proof=include_proof)
+        prepared.append((worker, answer))
+        return answer
+
+    monkeypatch.setattr(hook_worker_readiness, "workspace_readiness_step", tapped_step)
     daemon = GuardDaemonServer(GuardStore(guard_home), host="127.0.0.1", port=0)
     daemon.start()
     try:
@@ -80,8 +91,8 @@ def test_workspace_readiness_uses_the_live_publication_then_falls_back_after_rev
 
         first = request()
         assert first["workspace_acknowledged"] is True
-        assert len(prepared) == 1
-        _, snapshot = prepared[0]
+        assert prepared
+        _, snapshot = prepared[-1]
         assert snapshot is not None and "direct_lane_proof" in snapshot
         # The debug resident may still be verifying its executable the
         # first time the daemon exercises the short native probe.
@@ -96,7 +107,7 @@ def test_workspace_readiness_uses_the_live_publication_then_falls_back_after_rev
         worker, _ = prepared[-1]
         worker.policy_snapshot_publisher._close_direct_lane_ack()
         assert request() == first
-        assert len(prepared) == prepare_count + 1
+        assert len(prepared) > prepare_count
     finally:
         daemon.stop()
 
