@@ -174,6 +174,8 @@ fn selector_chunks_ok<'a>(mut chunks: impl Iterator<Item = &'a str>) -> bool {
     let number = |part: &str| {
         !part.is_empty() && part.len() <= 9 && part.bytes().all(|byte| byte.is_ascii_digit())
     };
+    // An empty end is the open-ended `N-` form: line N to the end.
+    let bound = |part: &str| part.is_empty() || number(part);
     let (mut raw, mut range) = (false, false);
     chunks.all(|chunk| {
         if chunk.eq_ignore_ascii_case("raw") && !raw {
@@ -182,7 +184,7 @@ fn selector_chunks_ok<'a>(mut chunks: impl Iterator<Item = &'a str>) -> bool {
         }
         let is_range = chunk
             .split_once('-')
-            .is_some_and(|(start, end)| number(start) && (end.is_empty() || number(end)));
+            .is_some_and(|(start, end)| number(start) && bound(end));
         let fresh = is_range && !range;
         range |= is_range;
         fresh

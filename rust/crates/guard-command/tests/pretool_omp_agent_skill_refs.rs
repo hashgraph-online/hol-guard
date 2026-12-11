@@ -75,7 +75,8 @@ fn skill_reads_take_the_line_selectors_the_host_peels() {
         "skill://../x:1-5",
         "skill://:1-5",
     ] {
-        assert_ne!(read(&f, path).reason_code, "native_omp_skill_read", "{path}");
+        let result = read(&f, path);
+        assert_ne!(result.reason_code, "native_omp_skill_read", "{path}");
     }
 }
 
@@ -112,12 +113,17 @@ fn agent_output_reads_name_listed_outputs_never_paths() {
         "agent://~",
         "AGENT://SampleProbe",
     ] {
-        assert_ne!(read(&f, path).reason_code, "native_omp_agent_read", "{path}");
+        let result = read(&f, path);
+        assert_ne!(result.reason_code, "native_omp_agent_read", "{path}");
     }
     // A write to agent://<id> messages the agent; only the read is host-held
     // output, and no other harness has the scheme.
     for tool in ["write", "edit"] {
-        let result = f.run("omp", tool, json!({"path": "agent://SampleProbe", "content": "x"}));
+        let result = f.run(
+            "omp",
+            tool,
+            json!({"path": "agent://SampleProbe", "content": "x"}),
+        );
         assert_ne!(result.reason_code, "native_omp_agent_read", "{tool}");
     }
     let other = f.run("codex", "read", json!({"path": "agent://SampleProbe"}));

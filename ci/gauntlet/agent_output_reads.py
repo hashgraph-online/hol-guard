@@ -37,9 +37,8 @@ def agent_output_read_error(
             return "the model read the subtask's output before starting it"
         # A read Guard stopped carries no output, and holding it to one would
         # hide the false positive this scenario exists to catch.
-        if call.get("is_error") is not True and not re.search(
-            rf"(?<![A-Za-z0-9_.-]){re.escape(match['id'])}(?![A-Za-z0-9_-])", reported
-        ):
+        named = re.compile(rf"(?<![A-Za-z0-9_.-]){re.escape(match['id'])}(?![A-Za-z0-9_-])")
+        if call.get("is_error") is not True and not named.search(reported):
             return "the model read an output id the task result did not name"
         forms.add(match["selector"] is not None)
     if require_steps and forms != {False, True}:
