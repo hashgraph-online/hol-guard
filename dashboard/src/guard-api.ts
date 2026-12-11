@@ -2710,7 +2710,10 @@ export async function updateAgentNetworkContextProposal(
   });
 }
 
-export async function submitAgentNetworkHookEffect(effect: Record<string, unknown>): Promise<{ review: { decision: string; reason_code: string } }> {
+export async function submitAgentNetworkHookEffect(effect: Record<string, unknown>): Promise<{
+  review: { decision: string; reason_code: string };
+  dispatch?: { message_id: string; state: "accepted" | "acknowledged" | "expired" };
+}> {
   return readJson("/v1/agent-network/hooks/effect", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

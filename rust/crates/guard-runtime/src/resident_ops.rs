@@ -195,16 +195,20 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
                 #[cfg(feature = "agent_network_mls")]
                 if let guard_contracts::AgentNetworkHookEffectV1::Submit(binding) = &effect {
                     if binding.content_class == "encrypted_context" && review.decision == "allow" {
-                        let generation = store.network_dispatch_generation().map_err(str::to_owned)?;
-                        let status = crate::agent_network_local::dispatch_context(home, generation, binding)
-                            .map_err(str::to_owned)?;
-                        return crate::resident_protocol::encode_response(&serde_json::json!({
+                        let dispatch = store.network_dispatch_generation().and_then(|generation| {
+                            crate::agent_network_local::dispatch_context(home, generation, binding)
+                        });
+                        let mut response = serde_json::json!({
                             "schema_version": guard_contracts::AGENT_NETWORK_HOOK_SCHEMA_V1,
                             "effect": effect,
                             "effect_digest": effect_digest,
                             "review": review,
-                            "dispatch": status,
-                        }));
+                        });
+                        match dispatch {
+                            Ok(status) => response["dispatch"] = status,
+                            Err(code) => response["dispatch_error"] = serde_json::json!(code),
+                        }
+                        return crate::resident_protocol::encode_response(&response);
                     }
                 }
                 crate::resident_protocol::encode_response(&serde_json::json!({
