@@ -1,3 +1,4 @@
+import { driverArguments } from "../browser-call/browser-files";
 import type { McpFact } from "./mcp-call-types";
 
 /**
@@ -11,16 +12,27 @@ import type { McpFact } from "./mcp-call-types";
  * as a browser does. A long path keeps its start and its file name.
  */
 
-const URL_KEYS = ["url", "uri", "href"] as const;
+/** The navigation URL argument names core reads. */
+const URL_KEYS = ["url", "uri", "href", "link"] as const;
 const SHOWN_MAX = 160;
+/** A remote file's host gets its own share of the shown text, so a long host cannot push out the file name. */
+const HOST_MAX = 48;
 const SCHEME = /^([a-z][a-z0-9+.-]*):/i;
 
-function urlOf(input: Record<string, unknown> | null): string | null {
+function directUrl(input: Record<string, unknown> | null): string | null {
   for (const key of URL_KEYS) {
     const value = input?.[key];
     if (typeof value === "string" && value.trim().length > 0) return value;
   }
   return null;
+}
+
+/** The URL from the step's own keys first, then from a Cline call's wrapped `arguments`. */
+function urlOf(input: Record<string, unknown> | null): string | null {
+  const direct = directUrl(input);
+  if (direct !== null) return direct;
+  const inner = driverArguments(input);
+  return inner === input ? null : directUrl(inner);
 }
 
 /** The URL as a browser reads it: outer controls and spaces trimmed, tabs and line breaks removed. */
@@ -39,9 +51,9 @@ function decoded(text: string): string {
 }
 
 /** Shortens from the middle, so the start of a path and its file name stay visible. */
-function clipped(text: string): string {
-  if (text.length <= SHOWN_MAX) return text;
-  const half = Math.floor((SHOWN_MAX - 1) / 2);
+function clipped(text: string, max = SHOWN_MAX): string {
+  if (text.length <= max) return text;
+  const half = Math.floor((max - 1) / 2);
   return `${text.slice(0, half)}…${text.slice(text.length - half)}`;
 }
 
@@ -51,7 +63,9 @@ function localFile(url: string): string | null {
     if (parsed.protocol !== "file:") return null;
     const path = decoded(parsed.pathname) || "/";
     const host = parsed.hostname.toLowerCase();
-    return host === "" || host === "localhost" ? path : `${path} on ${host}`;
+    if (host === "" || host === "localhost") return clipped(path);
+    // Each part is shortened on its own, so the file name and the start of the host both stay visible.
+    return `${clipped(path, SHOWN_MAX - HOST_MAX - 4)} on ${clipped(host, HOST_MAX)}`;
   } catch {
     return null;
   }
@@ -69,7 +83,7 @@ export function localTargetFacts(
   const scheme = SCHEME.exec(url)?.[1]?.toLowerCase();
   if (scheme === "file") {
     const path = localFile(url);
-    return path === null ? [] : [{ label: "Local file", value: clipped(path), key: "browser_local_file", kind: "text" }];
+    return path === null ? [] : [{ label: "Local file", value: path, key: "browser_local_file", kind: "text" }];
   }
   if (scheme === "javascript") {
     const code = decoded(url.slice(scheme.length + 1)).trim();

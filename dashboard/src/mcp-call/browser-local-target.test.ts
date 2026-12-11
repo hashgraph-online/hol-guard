@@ -44,4 +44,21 @@ assert(localTargetFacts("navigate", { url: "https://shop.example.test/" }, "http
 assert(localTargetFacts("click", { url: "file:///home/sample/notes.txt" }, null).length === 0, "T-BLT-7b: only navigation is read");
 assert(localTargetFacts("navigate", {}, null).length === 0, "T-BLT-7c: no address adds nothing");
 
+// T-BLT-8: a `link` argument is read like `url`.
+assert(localTargetFacts("navigate", { link: "file:///tmp/notes.txt" }, null)[0]?.value === "/tmp/notes.txt", "T-BLT-8: a link argument names the file");
+
+// T-BLT-9: a Cline call's wrapped arguments are read; top-level keys still win.
+const wrapped = { server: "example-pilot", tool: "page_open", arguments: { url: "file:///tmp/notes.txt" } };
+assert(localTargetFacts("navigate", wrapped, null)[0]?.value === "/tmp/notes.txt", "T-BLT-9: a wrapped url names the file");
+assert(
+  localTargetFacts("navigate", { ...wrapped, url: "file:///tmp/top.txt" }, null)[0]?.value === "/tmp/top.txt",
+  "T-BLT-9b: a top-level url is read first",
+);
+assert(localTargetFacts("navigate", { arguments: { url: "file:///tmp/notes.txt" } }, null).length === 0, "T-BLT-9c: an arguments key without a Cline server and tool is not unwrapped");
+
+// T-BLT-10: a long path on a long host keeps the file name and the start of the host.
+const far = shown(`file://${"h".repeat(50)}.${"g".repeat(50)}.example.test/${"d/".repeat(52)}plan.txt`);
+assert(far?.value.includes("plan.txt on ") === true, "T-BLT-10: the file name stays before the host");
+assert(far?.value.endsWith(".example.test") === true && far.value.includes(" on hhh") === true, "T-BLT-10b: the host keeps its start and end");
+
 console.log("browser-local-target tests passed");
