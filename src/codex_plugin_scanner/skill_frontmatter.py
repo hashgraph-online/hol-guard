@@ -34,13 +34,18 @@ def resolve_skill_files(root: Path, skills_dir: Path) -> tuple[tuple[Path, ...],
     return tuple(safe_files), unsafe_entries_detected
 
 
+def skill_frontmatter_end(lines: list[str]) -> int | None:
+    """Locate the closing delimiter of a skill document's YAML frontmatter."""
+    if not lines or lines[0].rstrip(" \t") != "---":
+        return None
+    return next((index for index in range(1, len(lines)) if lines[index].rstrip(" \t") == "---"), None)
+
+
 def read_skill_metadata(root: Path, skill_file: Path) -> dict[str, object] | None:
     """Read bounded frontmatter. File read errors are handled by the caller."""
     content = read_text_file_within_root(root, skill_file)
     lines = content.splitlines()
-    if not lines or lines[0].rstrip(" \t") != "---":
-        return None
-    closing = next((index for index in range(1, len(lines)) if lines[index].rstrip(" \t") == "---"), None)
+    closing = skill_frontmatter_end(lines)
     if closing is None:
         return None
     frontmatter = "\n".join(lines[1:closing])

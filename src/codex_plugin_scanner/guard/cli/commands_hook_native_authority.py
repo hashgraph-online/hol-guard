@@ -349,13 +349,18 @@ def route_native_hook(
     deadline: float | None = None
     event_name: str | None = None
     try:
-        event_name, deadline = native_cli_hook_admission(payload, started_at=time.monotonic())
+        capture_environment = HOOK_EXECUTION_ENVIRONMENT_KEY not in payload
+        event_name, deadline, environment = native_cli_hook_admission(
+            payload, started_at=time.monotonic(), capture_environment=capture_environment
+        )
         response = None
         if time.monotonic() < deadline:
             payload = dict(payload)
             # Capture the caller's context from the shell the command would run in.
-            if HOOK_EXECUTION_ENVIRONMENT_KEY not in payload:
-                payload[HOOK_EXECUTION_ENVIRONMENT_KEY] = collect_hook_execution_environment()
+            if capture_environment:
+                payload[HOOK_EXECUTION_ENVIRONMENT_KEY] = (
+                    environment if environment is not None else collect_hook_execution_environment()
+                )
             response = try_native_hook_authority(
                 payload=payload,
                 harness=args.harness,

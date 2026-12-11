@@ -35,6 +35,8 @@ use serde_json::{json, Map, Value};
 mod opening;
 #[path = "codex_hook_authority_json.rs"]
 pub(crate) mod python_json;
+#[path = "codex_hook_authority_review_request.rs"]
+mod review_request;
 
 use opening::*;
 use python_json::{parse_python_json, python_canonical_json};
@@ -49,6 +51,7 @@ const MAX_REQUEST_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_KEY_BYTES: usize = 1024;
 const MAX_SNAPSHOT: usize = 4 * 1024 * 1024;
 const REVIEW_SECONDS: f64 = 300.0;
+pub(crate) const REVIEW_REQUEST_ASSEMBLY_FEATURE: &str = "codex-hook-review-request-assembly-v1";
 // Canonical JSON preserves each timestamp; subtracting the loaded values can
 // exceed the signed window by a few ulps.
 const REVIEW_TIMESTAMP_SLACK_SECONDS: f64 = 1e-6;
@@ -194,7 +197,7 @@ fn answer(request: &Request) -> Result<Value, String> {
         return Err(invalid());
     }
     Ok(match request.op.as_str() {
-        "seal" => seal(request)?,
+        "seal" | "seal_review_request" => seal(request)?,
         "open" => open(request)?,
         "receipt_manifest" => receipt_manifest(request)?,
         "manifest_build" => match secret(request)? {
@@ -294,7 +297,11 @@ fn seal(request: &Request) -> Result<Value, String> {
         Ok(secret) => secret,
         Err(reason) => return Ok(refused(reason)),
     };
-    let mut payload = request.payload.clone().ok_or_else(invalid)?;
+    let mut payload = if request.op == "seal_review_request" {
+        review_request::payload(request, kind, &secret)?
+    } else {
+        request.payload.clone().ok_or_else(invalid)?
+    };
     if payload.contains_key("authentication")
         || text(payload.get("schema")) != Some(kind.schema())
         || text(payload.get("installation_id")) != Some(secret.installation_id.as_str())

@@ -39,6 +39,7 @@ fn source_digest(documents: &[ContextDocument]) -> Result<String, &'static str> 
             document.id.is_empty()
                 || document.id.len() > 128
                 || !guard_context_assistance::context_document_text_allowed(&document.text)
+                || document.text.trim().is_empty()
                 || document.start_line == 0
                 || !document
                     .id

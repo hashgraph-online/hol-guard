@@ -15,15 +15,36 @@ import os
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from ci.guard_daemon_harness import GuardDaemonServer
+from codex_plugin_scanner.guard.hook_review import hook_worker_readiness
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.routes import hook_calls
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.test_guard_observe_mode_liveness import _review_request
+
+
+@pytest.mark.parametrize("event", [None, "copilotPermissionRequest"])
+def test_hook_review_passes_the_daemons_projected_event_to_the_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str | None
+) -> None:
+    store = GuardStore(tmp_path / "guard-home")
+
+    def review(**kwargs: object) -> dict[str, object]:
+        return {"event": kwargs["event_name"]}
+
+    worker = SimpleNamespace(review_http_payload=review)
+    server = SimpleNamespace(hook_worker=worker, home_dir=tmp_path)
+    monkeypatch.setattr(hook_calls, "_server", lambda _store, _args: server)
+    args: dict[str, object] = {"harness": "copilot", "payload": {"event": "PreToolUse"}}
+    if event is not None:
+        args["event_name"] = event
+
+    assert hook_calls.hook_review(store, args) == {"answer": {"event": event}}
 
 
 @pytest.mark.usefixtures("native_hook_force")
@@ -39,6 +60,7 @@ def test_workspace_readiness_uses_the_live_publication_then_falls_back_after_rev
     prepared: list[tuple[HookWorker, dict[str, object] | None]] = []
     original = HookWorker.prepare_workspace_policy
     original_facts = HookWorker.workspace_readiness_facts
+    original_step = hook_worker_readiness.workspace_readiness_step
 
     def tapped(
         worker: HookWorker,
@@ -60,6 +82,15 @@ def test_workspace_readiness_uses_the_live_publication_then_falls_back_after_rev
         return answer
 
     monkeypatch.setattr(HookWorker, "workspace_readiness_facts", tapped_facts)
+
+    def tapped_step(
+        worker: HookWorker, workspace: Path, step: object, *, deadline: float, include_proof: bool
+    ) -> dict[str, object]:
+        answer = original_step(worker, workspace, step, deadline=deadline, include_proof=include_proof)
+        prepared.append((worker, answer))
+        return answer
+
+    monkeypatch.setattr(hook_worker_readiness, "workspace_readiness_step", tapped_step)
     daemon = GuardDaemonServer(GuardStore(guard_home), host="127.0.0.1", port=0)
     daemon.start()
     try:
@@ -80,8 +111,8 @@ def test_workspace_readiness_uses_the_live_publication_then_falls_back_after_rev
 
         first = request()
         assert first["workspace_acknowledged"] is True
-        assert len(prepared) == 1
-        _, snapshot = prepared[0]
+        assert prepared
+        _, snapshot = prepared[-1]
         assert snapshot is not None and "direct_lane_proof" in snapshot
         # The debug resident may still be verifying its executable the
         # first time the daemon exercises the short native probe.
@@ -96,7 +127,7 @@ def test_workspace_readiness_uses_the_live_publication_then_falls_back_after_rev
         worker, _ = prepared[-1]
         worker.policy_snapshot_publisher._close_direct_lane_ack()
         assert request() == first
-        assert len(prepared) == prepare_count + 1
+        assert len(prepared) > prepare_count
     finally:
         daemon.stop()
 
@@ -122,6 +153,30 @@ def test_the_view_reads_the_worker_that_reviewed_the_daemons_hooks(
         assert daemon._server.request_capacity is seeded
         reviewed: list[dict[str, Any]] = []
         original = worker.review_http_payload
+        prepared_workspaces: list[Path | None] = []
+        preparation_step = hook_worker_readiness.workspace_readiness_step
+
+        def observe_preparation(
+            owner: HookWorker,
+            workspace: Path | None,
+            step: object,
+            *,
+            deadline: float,
+            include_proof: bool,
+            allow_late_ready: bool = False,
+        ) -> dict[str, object]:
+            if not include_proof and step == {"action": "begin"}:
+                prepared_workspaces.append(workspace)
+            return preparation_step(
+                owner,
+                workspace,
+                step,
+                deadline=deadline,
+                include_proof=include_proof,
+                allow_late_ready=allow_late_ready,
+            )
+
+        monkeypatch.setattr(hook_worker_readiness, "workspace_readiness_step", observe_preparation)
 
         def tapped(**kwargs: Any) -> Any:
             reviewed.append(kwargs)
@@ -146,6 +201,7 @@ def test_the_view_reads_the_worker_that_reviewed_the_daemons_hooks(
             assert reviewed[-1]["runtime_harness"] == runtime_harness
             assert "params" not in reviewed[-1]
         assert len(reviewed) == 3
+        assert prepared_workspaces == [workspace.resolve()] * 3
         assert worker.metrics.snapshot()["routes"].get("native_resident", 0) >= 3
         assert daemon._server.hook_worker is worker
     finally:

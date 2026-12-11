@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 /// or under a directory inside the workspace, where a name is no more than
 /// `find .` or Oh My Pi's `glob` would print. Reading a sensitive file it
 /// names stays gated. The pattern must stay inside that directory: relative,
-/// no `..`, no alternation or escapes.
+/// no `..` and no escapes; an `{a,b}` alternation is proven per alternative.
 pub(super) fn bounded_glob_scope_proven(
     payload: &Value,
     expected_tool: &str,
@@ -44,6 +44,26 @@ pub(super) fn bounded_glob_scope_proven(
     let Some(pattern) = input.get("pattern").and_then(Value::as_str) else {
         return false;
     };
+    // `{a,b}` lists what `a` and `b` list together, so each alternative must
+    // pass the whole proof on its own. A group without a comma is literal
+    // text to some hosts, and nested or escaped groups keep their review.
+    if pattern.contains(['{', '}']) {
+        return pattern.contains(',')
+            && brace_groups_have_alternatives(pattern)
+            && crate::pretool::glob_brace_alternatives::brace_expansions(pattern).is_some_and(
+                |expansions| {
+                    expansions.iter().all(|expansion| {
+                        !expansion.contains(['{', '}'])
+                            && bounded_glob_scope_proven(
+                                &with_pattern(payload, expansion),
+                                expected_tool,
+                                home_dir,
+                                cwd,
+                            )
+                    })
+                },
+            );
+    }
     if pattern.is_empty()
         || pattern.len() > 1024
         || pattern.starts_with(['/', '~', '\\'])
@@ -71,6 +91,25 @@ pub(super) fn bounded_glob_scope_proven(
     selected_names_proven(pattern, target, home_dir, cwd)
         || unfiltered_directory_scope_proven(target, home_dir, cwd)
         || super::omp_glob_scope_proven(target, home_dir, cwd, false)
+}
+
+/// Whether every `{...}` group in `pattern` holds a `,`, so it is an
+/// alternation to every host rather than literal braces to some.
+fn brace_groups_have_alternatives(pattern: &str) -> bool {
+    pattern.split('{').skip(1).all(|group| {
+        group
+            .split_once('}')
+            .is_some_and(|(inside, _)| inside.contains(','))
+    })
+}
+
+/// `payload` with its tool input's `pattern` replaced by `pattern`.
+fn with_pattern(payload: &Value, pattern: &str) -> Value {
+    let mut payload = payload.clone();
+    if let Some(input) = payload.get_mut("tool_input").and_then(Value::as_object_mut) {
+        input.insert("pattern".to_owned(), Value::String(pattern.to_owned()));
+    }
+    payload
 }
 
 /// True when no sensitive file below `target` is one `pattern` selects. The
@@ -252,6 +291,42 @@ pub(in crate::pretool) fn claude_glob_scope_proven(
     bounded_glob_scope_proven(payload, "Glob", home_dir, cwd)
 }
 
+/// Every path ripgrep may match a path-shaped `glob` against for an entry
+/// below each of `roots`. Claude Code hands ripgrep an absolute search path
+/// and does not say which directory ripgrep runs in, so the match base is
+/// any ancestor of the root, which strips that much of the path, or none,
+/// which leaves the whole path with or without its leading `/`. `None` when
+/// a root cannot be read as plain names.
+fn match_base_readings<'a>(
+    roots: impl IntoIterator<Item = Option<&'a Path>>,
+) -> Option<Vec<String>> {
+    let mut readings = vec![String::new()];
+    for root in roots.into_iter().flatten() {
+        let names = root
+            .components()
+            .filter(|component| !matches!(component, std::path::Component::CurDir))
+            .map(|component| match component {
+                std::path::Component::RootDir => Some(None),
+                std::path::Component::Normal(name) => name.to_str().map(Some),
+                _ => None,
+            })
+            .collect::<Option<Vec<Option<&str>>>>()?
+            .into_iter()
+            .flatten()
+            .collect::<Vec<&str>>();
+        if names.contains(&"..") {
+            return None;
+        }
+        for start in 0..names.len() {
+            readings.push(names[start..].join("/"));
+        }
+        readings.push(format!("/{}", names.join("/")));
+    }
+    readings.sort();
+    readings.dedup();
+    Some(readings)
+}
+
 /// True when a Claude `Grep` directory search cannot reach a sensitive file.
 /// A single-file target returns false so the existing file-read proof decides.
 pub(in crate::pretool) fn claude_grep_directory_scope_proven(
@@ -267,11 +342,19 @@ pub(in crate::pretool) fn claude_grep_directory_scope_proven(
         Some(Value::String(path)) if !path.is_empty() => path.as_str(),
         Some(_) => return false,
     };
-    let Some(filter) = SearchFilter::from_input(input) else {
-        return false;
-    };
     let Some(root) = verified_directory_root(target, home_dir, cwd) else {
-        return super::absent_search_root(target, home_dir, cwd);
+        return SearchFilter::from_input(input).is_some()
+            && super::absent_search_root(target, home_dir, cwd);
+    };
+    let typed = Path::new(target);
+    let typed = if typed.is_absolute() {
+        Some(typed.to_path_buf())
+    } else {
+        cwd.map(|cwd| Path::new(cwd).join(typed))
+    };
+    let bases = match_base_readings([typed.as_deref(), Some(root.as_path())]);
+    let Some(filter) = SearchFilter::from_input_with_bases(input, bases) else {
+        return false;
     };
     // Claude prints only matching lines and the names of matching files, so
     // a sensitive file a plain pattern provably cannot match adds nothing.
@@ -330,3 +413,11 @@ mod listing_root_follows_grep_tests;
 #[cfg(test)]
 #[path = "skill_tree_search_tests.rs"]
 mod skill_tree_search_tests;
+
+#[cfg(test)]
+#[path = "grep_path_shaped_glob_tests.rs"]
+mod grep_path_shaped_glob_tests;
+
+#[cfg(test)]
+#[path = "glob_brace_alternatives_tests.rs"]
+mod glob_brace_alternatives_tests;

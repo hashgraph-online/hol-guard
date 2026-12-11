@@ -230,11 +230,14 @@ impl DirectLaneBindingV1 {
             .evidence_consumer
             .as_deref()
             .is_some_and(|publication| {
+                let readiness_matches = self
+                    .workspace_readiness_lease
+                    .as_ref()
+                    .is_some_and(|lease| lease.publication == publication);
+                let windows_ack = cfg!(windows) && self.workspace_readiness_lease.is_none();
                 self.evidence_drain != Some(true)
-                    || self
-                        .workspace_readiness_lease
-                        .as_ref()
-                        .is_none_or(|lease| lease.publication != publication)
+                    || !WorkspaceReadinessLease::valid_publication(publication)
+                    || !(readiness_matches || windows_ack)
             })
         {
             return false;

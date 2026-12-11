@@ -544,11 +544,13 @@ mod drain_ops;
 pub(crate) use drain_ops::commit_test_batch;
 #[cfg(test)]
 pub(crate) use drain_ops::drain;
+#[cfg(windows)]
+pub(crate) use drain_ops::WINDOWS_EVIDENCE_CONSUMER_FEATURE;
 pub(crate) use drain_ops::{
     commit_page, drain_managed, HookDirectEvidenceCommitRequestV1,
     HOOK_DIRECT_EVIDENCE_HEALTH_FEATURE,
 };
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub(crate) use drain_ops::{start_native_consumer, HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE};
 
 #[path = "hook_direct_evidence_notice.rs"]

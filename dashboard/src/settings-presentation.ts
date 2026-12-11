@@ -65,6 +65,11 @@ export function buildSettingsUpdatePayload(
   delete payload.context_assistance_requested;
   delete payload.context_assistance_effective_ready;
   delete payload.cigar_apps;
+  delete payload.network_alpha_eligible;
+  if (draft.network_alpha_eligible !== true
+      || draft.experimental_agent_networks_enabled === previous.experimental_agent_networks_enabled) {
+    delete payload.experimental_agent_networks_enabled;
+  }
   // Older cores expose only the restricted value. Never round-trip that value
   // into local consent while saving another preference.
   if (draft.context_assistance_requested === undefined

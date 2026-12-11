@@ -14,7 +14,8 @@ impl Service {
             .map_err(|_| "native_context_assistance_workspace_input_invalid")?;
         let permitted = match &request {
             #[cfg(feature = "agent_network_mls")]
-            WorkspaceRequest::AdmitNetworkContext { .. } => grant_write,
+            WorkspaceRequest::AdmitNetworkContext { .. }
+            | WorkspaceRequest::ApproveNetworkContextSend { .. } => grant_write,
             WorkspaceRequest::Grant { .. }
             | WorkspaceRequest::AuthorizeAgent { .. }
             | WorkspaceRequest::AdmitProposal { .. } => grant_write,
@@ -93,7 +94,24 @@ impl Service {
             | WorkspaceRequest::ForgetHistory => Some(None),
             _ => None,
         };
-        let result = actor.call(move |runtime, engine| engine.workspace(runtime, request, policy));
+        #[cfg(feature = "agent_network_mls")]
+        let network_policy =
+            if matches!(&request, WorkspaceRequest::ApproveNetworkContextSend { .. }) {
+                Some(store.network_dispatch_generation().map_err(str::to_owned)?)
+            } else {
+                None
+            };
+        let result = actor.call(move |runtime, engine| match request {
+            #[cfg(feature = "agent_network_mls")]
+            WorkspaceRequest::ApproveNetworkContextSend { scope_id, envelope } => engine
+                .approve_network_context_send(
+                    runtime,
+                    &scope_id,
+                    network_policy.ok_or(guard_context_assistance::RuntimeError::ScopeDenied)?,
+                    envelope,
+                ),
+            other => engine.workspace(runtime, other, policy),
+        });
         // Reload local/managed consent after work, outside every state lock.
         let current = crate::guard_config_load::context_assistance_config(home)
             .unwrap_or_else(|_| AssistanceSettings::unavailable("configuration_unavailable"));

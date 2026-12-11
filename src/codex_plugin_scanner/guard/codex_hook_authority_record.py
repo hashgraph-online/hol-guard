@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Literal
 
 _FEATURE = "native-codex-hook-authority-record-v1"
+_REVIEW_REQUEST_ASSEMBLY = "codex-hook-review-request-assembly-v1"
 _SCHEMA = "codex-hook-authority-record.v1"
 _TIMEOUT_SECONDS = 10.0
 # Records stay under 24 MiB of ASCII; the answer carries one as a JSON string.
@@ -26,6 +27,7 @@ RecordKind = Literal["recovery", "receipt", "repair_request", "inverse_request"]
 
 if TYPE_CHECKING:
     from .codex_hook_integrity import HookSecretMaterial as HookKey
+    from .mdm.runtime_request import RequestWithFeatures
 
 
 class AuthorityRecordRefusedError(Exception):
@@ -48,7 +50,54 @@ def seal_authority_record(
     request: dict[str, object] = {"payload": dict(payload)}
     if signed_at is not None:
         request["signed_at"] = signed_at
-    answer = _ask("seal", kind, hook_key, request)
+    return _sealed_bytes(_ask("seal", kind, hook_key, request))
+
+
+def seal_review_request(
+    kind: Literal["repair_request", "inverse_request"],
+    hook_key: HookKey,
+    *,
+    guard_home: str,
+    config_path: str,
+    operation_id: str,
+    plan: Mapping[str, object],
+    subject: object,
+) -> bytes:
+    """Have the selected runtime assemble and sign a captured review request."""
+    from .mdm.runtime_request import RequestWithFeatures
+    from .native_transition_files import request_policy
+
+    now = time.monotonic()
+
+    def build(features: tuple[str, ...]) -> dict[str, object]:
+        request = _request_fields("seal_review_request", kind, hook_key)
+        request["signed_at"] = operation_id
+        context = {"guard_home": guard_home, "config_path": config_path}
+        contents = {"plan": dict(plan), "subject": subject}
+        if _REVIEW_REQUEST_ASSEMBLY in features:
+            return {**request, **context, "now_monotonic": now, "payload": contents}
+        # An older package still accepts the original signed-record request.
+        stamp = request_policy("stamp", now=now)
+        schema = "hol-guard.codex-authority-repair-request.v1"
+        if kind == "inverse_request":
+            schema = "hol-guard.codex-publication-inverse-request.v1"
+        return {
+            **request,
+            "op": "seal",
+            "payload": {
+                "schema": schema,
+                **context,
+                **contents,
+                "installation_id": hook_key.installation_id,
+                "created_monotonic": stamp["created"],
+                "expires_monotonic": stamp["expires"],
+            },
+        }
+
+    return _sealed_bytes(_call(RequestWithFeatures(build)))
+
+
+def _sealed_bytes(answer: Mapping[str, object]) -> bytes:
     text = answer.get("text")
     if not isinstance(text, str):
         raise AuthorityRecordRefusedError(RUNTIME_UNAVAILABLE)
@@ -136,17 +185,19 @@ def authenticated_manifest(
     return manifest
 
 
+def _request_fields(op: str, kind: RecordKind, hook_key: HookKey) -> dict[str, object]:
+    return {
+        "schema": _SCHEMA,
+        "op": op,
+        "kind": kind,
+        "key_home": str(hook_key.guard_home),
+        "key_id": hook_key.key_id,
+        "installation_id": hook_key.installation_id,
+    }
+
+
 def _ask(op: str, kind: RecordKind, hook_key: HookKey, request: dict[str, object]) -> dict[str, object]:
-    return _call(
-        {
-            "op": op,
-            "kind": kind,
-            "key_home": str(hook_key.guard_home),
-            "key_id": hook_key.key_id,
-            "installation_id": hook_key.installation_id,
-            **request,
-        }
-    )
+    return _call({**_request_fields(op, kind, hook_key), **request})
 
 
 def hook_key_answer(
@@ -157,7 +208,7 @@ def hook_key_answer(
     return _call({"op": op, "guard_home": guard_home})
 
 
-def _call(request: dict[str, object]) -> dict[str, object]:
+def _call(request: dict[str, object] | RequestWithFeatures) -> dict[str, object]:
     from .codex_hook_file_integrity import active_hook_validation_deadline
     from .mdm.runtime_request import runtime_answer
 
@@ -166,7 +217,7 @@ def _call(request: dict[str, object]) -> dict[str, object]:
         answer = runtime_answer(
             _FEATURE,
             "codex-hook-authority-record",
-            {"schema": _SCHEMA, **request},
+            {"schema": _SCHEMA, **request} if isinstance(request, dict) else request,
             output_limit=_OUTPUT_LIMIT,
             deadline=min(bound for bound in bounds if bound is not None),
         )
@@ -189,4 +240,5 @@ __all__ = [
     "open_authority_record",
     "repair_proof_matches",
     "seal_authority_record",
+    "seal_review_request",
 ]
