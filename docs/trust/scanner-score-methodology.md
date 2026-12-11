@@ -30,6 +30,6 @@ From a repository checkout with test dependencies installed, run `uv run --no-sy
 
 Each fixture runs twice in separate temporary directories with a fixed observation time. The report counts false positives and negatives against the designated rule, reports unavailable scans separately, and shows how many labeled cases were correct at each confidence level. Ambiguous and incomplete fixtures stay outside the error-rate denominators. The report contains rule IDs and decision fields. The fixtures use reserved domains, and the run performs no runtime or remote checks.
 
-The initial set measures the insecure MCP URL rule in standalone MCP configuration and Codex plugins. The Agent Skills fixture exercises ambiguous evidence. Ecosystem-wide accuracy and appeal outcomes require additional labeled cases and reviewed maintainer reports.
+The report breaks out errors by rule and integration type. The labeled cases cover insecure MCP URLs, broad GitHub Actions permissions on Codex plugins, and invalid Agent Skill metadata. Treat those counts as regression checks for the cases in the report. Ecosystem-wide accuracy and appeal outcomes require additional labeled cases and reviewed maintainer reports.
 
 The [version and weights](../../src/codex_plugin_scanner/score_registry.py) and [decision logic](../../src/codex_plugin_scanner/universal_result.py) are available in source.
