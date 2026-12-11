@@ -7,6 +7,7 @@ direct-lane binding.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, cast
@@ -26,6 +27,28 @@ _PERMISSION_PASSTHROUGH_HARNESSES = frozenset({"codex", "copilot", "devin", "zco
 MEDIATION_FIELD = "structured_content_mediation"
 _MEDIATION_SCHEMA = "guard-structured-content-mediation.v1"
 _PI_ALIASES = {"pi-agent": "pi", "pi-coding-agent": "pi", "oh-my-pi": "omp"}
+
+
+def legacy_worker_route(harness: str, event: str, payload: Mapping[str, object]) -> str:
+    """Keep worker routing compatible with a peer that sends no Rust route."""
+    stripped_harness = harness.strip().lower()
+    canonical_harness = stripped_harness.replace("_", "-")
+    tool_name = payload.get("tool_name")
+    if (
+        canonical_harness == "claude-code"
+        and event.strip().lower().replace("_", "") == "posttooluse"
+        and isinstance(tool_name, str)
+        and tool_name.strip().lower() == "askuserquestion"
+    ):
+        return "claude_question"
+    if (
+        event in {"PermissionRequest", "copilotPermissionRequest"}
+        and canonical_harness in _PERMISSION_PASSTHROUGH_HARNESSES
+    ):
+        return "permission_passthrough"
+    if event == "PreToolUse" and stripped_harness == "cursor":
+        return "cursor_pretool"
+    return "hook_review"
 
 
 def withholds_structured_destination(*, harness: str, event_name: str) -> bool:

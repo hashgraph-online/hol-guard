@@ -124,6 +124,41 @@ fn a_payload_without_settings_names_the_route_error() {
 }
 
 #[test]
+fn network_toggle_writes_require_an_eligible_alpha_build() {
+    let edge = edge("network-toggle", "");
+    let save = |enabled| {
+        post(
+            &edge,
+            json!({"settings": {"experimental_agent_networks_enabled": enabled}}),
+            "invalid_settings",
+        )
+        .unwrap()
+    };
+    let (status, enabled) = save(true);
+    if !crate::guard_config_load::network_alpha_eligible() {
+        assert_eq!(status, 400, "{enabled}");
+        assert_eq!(enabled["error"], "invalid_settings");
+        assert!(!edge.home.join("config.toml").exists());
+        return;
+    }
+    assert_eq!(status, 200, "{enabled}");
+    assert_eq!(
+        enabled["settings"]["experimental_agent_networks_enabled"],
+        true
+    );
+    assert!(crate::guard_config_load::agent_networks_enabled(&edge.home));
+    let (status, disabled) = save(false);
+    assert_eq!(status, 200, "{disabled}");
+    assert_eq!(
+        disabled["settings"]["experimental_agent_networks_enabled"],
+        false
+    );
+    assert!(!crate::guard_config_load::agent_networks_enabled(
+        &edge.home
+    ));
+}
+
+#[test]
 fn an_unset_gate_without_a_resident_still_refuses_unentitled_sync() {
     let edge = edge("relay", "mode = \"prompt\"\n");
     let answer = post(

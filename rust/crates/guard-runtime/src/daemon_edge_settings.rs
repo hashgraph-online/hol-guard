@@ -15,7 +15,7 @@ use serde_json::{json, Map, Value};
 use super::ReadConfig;
 use crate::approval_gate_settings::public_config_locked;
 use crate::approval_gate_verify::SessionSignalsScope;
-use crate::guard_config_load::load_under;
+use crate::guard_config_load::{load_under, AGENT_NETWORKS_ENABLED};
 use crate::managed_policy_floor::effective_managed_policy;
 use crate::managed_policy_load::{load_managed_policy, ManagedPolicySource};
 
@@ -95,6 +95,8 @@ pub(super) fn export(config: &ReadConfig) -> Option<(u16, Value)> {
     settings.remove("context_assistance_requested");
     settings.remove("context_assistance_effective_ready");
     settings.remove("cigar_apps");
+    settings.remove("network_alpha_eligible");
+    settings.remove(AGENT_NETWORKS_ENABLED);
     Some((
         200,
         json!({
@@ -318,6 +320,10 @@ impl Loaded {
             "billing",
         ] {
             put(key, self.get(key));
+        }
+        if self.get("network_alpha_eligible") == Value::Bool(true) {
+            put("network_alpha_eligible", Value::Bool(true));
+            put(AGENT_NETWORKS_ENABLED, self.get(AGENT_NETWORKS_ENABLED));
         }
         // The gate reads a recent TOTP proof against the daemon's session.
         let _session = SessionSignalsScope::enter(session_signals);

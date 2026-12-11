@@ -68,6 +68,7 @@ def _load_hook_payload(
     event_file: str | None,
     *,
     input_text: str | None = None,
+    captured_text: str | None = None,
     harness: str | None = None,
     normalize: bool = True,
 ) -> dict[str, object]:
@@ -77,7 +78,7 @@ def _load_hook_payload(
     shape and ignored: Python never rewrites a payload before native authority.
     """
 
-    return _load_hook_payload_impl(event_file, input_text=input_text)
+    return _load_hook_payload_impl(event_file, input_text=input_text, captured_text=captured_text)
 
 _BLOCKING_ACTIONS = frozenset({"review", "require-reapproval", "sandbox-required", "block"})
 

@@ -8,16 +8,45 @@ use crate::supply_chain_package_eval::GuardSyncRequest;
 
 #[derive(Clone, Copy)]
 pub enum BrokerOperation<'a> {
-    Quote { owner_key: &'a str },
-    RegisterOwned { owner_key: &'a str },
+    Quote {
+        owner_key: &'a str,
+    },
+    Register {
+        owner_key: &'a str,
+    },
+    RegistrationStatus {
+        owner_key: &'a str,
+        runtime_id: &'a str,
+    },
+    StartPairing {
+        owner_key: &'a str,
+    },
     Pair,
-    MembershipInbox { token: &'a str },
-    ContextInbox { token: &'a str },
-    SendCiphertext { token: &'a str },
-    MembershipReceipt { token: &'a str, message_id: &'a str },
-    ContextReceipt { token: &'a str, message_id: &'a str },
-    Acknowledge { token: &'a str, message_id: &'a str },
-    ContextDisplayed { token: &'a str, message_id: &'a str },
+    MembershipInbox {
+        token: &'a str,
+    },
+    ContextInbox {
+        token: &'a str,
+    },
+    SendCiphertext {
+        token: &'a str,
+    },
+    MembershipReceipt {
+        token: &'a str,
+        message_id: &'a str,
+    },
+    ContextReceipt {
+        token: &'a str,
+        message_id: &'a str,
+    },
+    Acknowledge {
+        token: &'a str,
+        message_id: &'a str,
+    },
+    ContextDisplayed {
+        token: &'a str,
+        message_id: &'a str,
+    },
 }
 
 pub const MEMBERSHIP_CONVERSATION_ID: &str = "e34f4b83-b572-4b24-86d6-2d96b847399e";
@@ -49,9 +78,29 @@ pub fn request(operation: BrokerOperation<'_>, capability: &str, body: Vec<u8>) 
             headers.insert("X-API-Key".to_owned(), owner_key.to_owned());
             "https://hol.org/registry/api/v1/agent-network/runtimes/quote"
         }
-        BrokerOperation::RegisterOwned { owner_key } => {
+        BrokerOperation::Register { owner_key } => {
             headers.insert("X-API-Key".to_owned(), owner_key.to_owned());
             "https://hol.org/registry/api/v1/agent-network/runtimes/register"
+        }
+        BrokerOperation::RegistrationStatus {
+            owner_key,
+            runtime_id,
+        } => {
+            if !is_uuid(runtime_id) {
+                return BrokerResponse::Unavailable;
+            }
+            headers.insert("X-API-Key".to_owned(), owner_key.to_owned());
+            return exchange(
+                format!("https://hol.org/registry/api/v1/agent-network/runtimes/{runtime_id}/registration"),
+                "GET",
+                headers,
+                None,
+                16 * 1024,
+            );
+        }
+        BrokerOperation::StartPairing { owner_key } => {
+            headers.insert("X-API-Key".to_owned(), owner_key.to_owned());
+            "https://hol.org/registry/api/v1/agent-network/connections"
         }
         BrokerOperation::Pair => {
             headers.insert("X-HOL-Network-Relay-Address".to_owned(), "1".to_owned());
@@ -170,5 +219,49 @@ mod tests {
         assert_eq!(need.headers["X-HOL-Network-Capability"], "test-capability");
         assert_eq!(need.headers["X-HOL-Network-Relay-Address"], "1");
         assert!(!need.headers.contains_key("X-API-Key"));
+    }
+
+    #[test]
+    fn broker_registration_status_and_display_use_separate_credentials() {
+        let id = "68294d43-217b-4e5b-8fac-1ef6759653a8";
+        let cases = [
+            (
+                BrokerOperation::RegistrationStatus {
+                    owner_key: "fixture-owner-key",
+                    runtime_id: id,
+                },
+                format!("https://hol.org/registry/api/v1/agent-network/runtimes/{id}/registration"),
+                "GET",
+                "X-API-Key",
+                "fixture-owner-key",
+                "Authorization",
+            ),
+            (
+                BrokerOperation::ContextDisplayed {
+                    token: "fixture-relay-grant",
+                    message_id: id,
+                },
+                format!("https://hol.org/registry/api/v1/agent-network/envelopes/{id}/displayed"),
+                "POST",
+                "Authorization",
+                "Bearer fixture-relay-grant",
+                "X-API-Key",
+            ),
+        ];
+        for (operation, url, method, credential, value, excluded_credential) in cases {
+            let scope = EgressScope::enter_in_process(&[], None).unwrap();
+            assert!(matches!(
+                request(operation, "test-capability", b"{}".to_vec()),
+                BrokerResponse::Unavailable
+            ));
+            let needs = scope.finish();
+            assert_eq!(needs.len(), 1);
+            let need = &needs[0];
+            assert_eq!(need.url, url);
+            assert_eq!(need.method, method);
+            assert_eq!(need.max_redirects, 0);
+            assert_eq!(need.headers[credential], value);
+            assert!(!need.headers.contains_key(excluded_credential));
+        }
     }
 }

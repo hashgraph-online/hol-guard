@@ -124,11 +124,12 @@ pub(in crate::agent_network_local) fn stamp_envelope(
 }
 
 pub(in crate::agent_network_local) fn valid_recipient_uaid(uaid: &str) -> bool {
+    static ADDRESS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     (6..=512).contains(&uaid.len())
-        && uaid.starts_with("uaid:")
-        && uaid
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'.' | b'_' | b'-'))
+        && ADDRESS.get_or_init(|| {
+            regex::Regex::new(r"^uaid:[A-Za-z0-9:._-]+(?:;[A-Za-z][A-Za-z0-9_-]*=(?:[A-Za-z0-9:._@~-]|%[0-9A-Fa-f]{2})+)*$")
+                .expect("Network UAID format")
+        }).is_match(uaid)
 }
 
 pub(in crate::agent_network_local) fn attach_invited_peer(

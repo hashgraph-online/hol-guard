@@ -53,6 +53,7 @@ class CheckResult:
     message: str
     findings: tuple[Finding, ...] = ()
     applicable: bool = True
+    completed: bool = True
 
 
 @dataclass(frozen=True, slots=True)

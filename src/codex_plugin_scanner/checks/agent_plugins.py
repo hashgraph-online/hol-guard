@@ -27,7 +27,7 @@ def check_agent_plugins(root: Path, package_index: int) -> tuple[CheckResult, In
     if not isinstance(passed, bool) or not isinstance(diagnostics, list):
         message = "The portable plugin conformance validator did not return a result."
         return (
-            CheckResult(name=_CHECK_NAME, passed=False, points=0, max_points=0, message=message),
+            CheckResult(name=_CHECK_NAME, passed=False, points=0, max_points=0, message=message, completed=False),
             IntegrationResult(name=integration_name, status="unavailable", message=message),
         )
 

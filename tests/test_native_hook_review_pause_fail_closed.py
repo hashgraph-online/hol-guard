@@ -5,6 +5,7 @@ import pytest
 
 from codex_plugin_scanner.guard import native_hook_review_pause as pause_transport
 from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
+from codex_plugin_scanner.guard.hook_review import hook_native_review_pause_selection as selection
 
 
 @pytest.mark.parametrize("expired", [False, True])
@@ -16,7 +17,7 @@ def test_unavailable_pause_plan_fails_closed_before_spending(
     settle_calls: list[bool] = []
     now = 10.0
     clock = SimpleNamespace(monotonic=lambda: now, time=lambda: 100.0)
-    monkeypatch.setattr(review, "time", clock)
+    monkeypatch.setattr(selection, "time", clock)
     monkeypatch.setattr(pause_transport, "time", clock)
 
     def settle(*_args: object, **kwargs: object) -> str | None:

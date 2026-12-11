@@ -7,6 +7,7 @@ use guard_command::agent_network_transport::{self, is_uuid, BrokerOperation, Bro
 use zeroize::Zeroize;
 
 pub(super) mod context_dispatch;
+mod enrollment;
 mod membership;
 pub(crate) use membership::broker_membership_poll;
 pub(super) mod membership_outbox;
@@ -102,6 +103,11 @@ fn exchange(
         Ok(BrokerResponse::Refused(404)) => {
             Err((503, json!({"error":"broker_network_unavailable"})))
         }
+        Ok(BrokerResponse::Refused(409))
+            if matches!(operation, BrokerOperation::Register { .. }) =>
+        {
+            Err((409, json!({"error":"broker_enrollment_conflict"})))
+        }
         Ok(BrokerResponse::Refused(429)) => Err((429, json!({"error":"broker_rate_limited"}))),
         _ => Err((503, json!({"error":"broker_unavailable"}))),
     }
@@ -112,7 +118,11 @@ fn pair(home: &Path, body: &Value) -> Reply {
     let Some(code) = bounded_ascii(body.get("pairing_code"), 128).map(Zeroizing::new) else {
         return Err((400, json!({"error":"pairing_code_required"})));
     };
-    if !valid_bearer(&code, "hol_pair_", 32) {
+    complete_pairing(home, &code, None)
+}
+
+fn complete_pairing(home: &Path, code: &str, expected_pair: Option<(&str, &str)>) -> Reply {
+    if !valid_bearer(code, "hol_pair_", 32) {
         return Err((400, json!({"error":"pairing_code_invalid"})));
     }
     let mut store = EncryptedFileSecretStore::new(home);
@@ -125,14 +135,17 @@ fn pair(home: &Path, body: &Value) -> Reply {
             .ensure_ready()
             .map_err(|_| (500, json!({"error":"network_state_write_failed"})))?;
     }
-    let raw = exchange(
-        home,
-        BrokerOperation::Pair,
-        &json!({"pairingCode": code.as_str()}),
-    )?;
+    let raw = exchange(home, BrokerOperation::Pair, &json!({"pairingCode": code}))?;
     let grant: PairedGrant = serde_json::from_slice(&raw)
         .ok()
-        .filter(PairedGrant::validate)
+        .filter(|grant: &PairedGrant| {
+            grant.validate()
+                && expected_pair.is_none_or(|(runtime_id, grant_id)| {
+                    grant.runtime_id == runtime_id
+                        && grant.grant_id == grant_id
+                        && grant.relay_uaid.is_some()
+                })
+        })
         .ok_or_else(|| (502, json!({"error":"broker_grant_invalid"})))?;
     let _state_lock = NETWORK_STATE_LOCK
         .lock()
@@ -236,17 +249,7 @@ struct LinkedRuntime {
     registration: String,
 }
 
-fn register_owned(home: &Path, body: &Value) -> Reply {
-    gate(home)?;
-    let key = owner_key(body)?;
-    let Some(uaid) = bounded_ascii(body.get("link_existing_uaid"), 512).filter(|value| {
-        value.len() >= 4
-            && value
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'.' | b'_' | b'-'))
-    }) else {
-        return Err((400, json!({"error":"owned_uaid_required"})));
-    };
+fn registration_identity(body: &Value) -> Result<(&str, String), (u16, Value)> {
     let Some(display_name) = body
         .get("display_name")
         .and_then(Value::as_str)
@@ -260,9 +263,21 @@ fn register_owned(home: &Path, body: &Value) -> Reply {
     let Some(provider) = bounded_ascii(body.get("declared_provider"), 32) else {
         return Err((400, json!({"error":"declared_provider_required"})));
     };
+    Ok((display_name, provider))
+}
+
+fn register_owned(home: &Path, body: &Value) -> Reply {
+    gate(home)?;
+    let key = owner_key(body)?;
+    let Some(uaid) = bounded_ascii(body.get("link_existing_uaid"), 512)
+        .filter(|value| membership_outbox::valid_recipient_uaid(value))
+    else {
+        return Err((400, json!({"error":"owned_uaid_required"})));
+    };
+    let (display_name, provider) = registration_identity(body)?;
     let raw = exchange(
         home,
-        BrokerOperation::RegisterOwned { owner_key: &key },
+        BrokerOperation::Register { owner_key: &key },
         &json!({"displayName":display_name,"declaredProvider":provider,"linkExistingUaid":&uaid}),
     )?;
     let linked: LinkedRuntime = serde_json::from_slice(&raw)
@@ -275,7 +290,12 @@ fn register_owned(home: &Path, body: &Value) -> Reply {
 }
 
 pub(crate) fn broker_pair(home: &Path, body: &Value) -> (u16, Value) {
-    pair(home, body)
+    let result = if body.get("owner_key").is_some() {
+        enrollment::pair_enrollment(home, body)
+    } else {
+        pair(home, body)
+    };
+    result
         .map(|value| (201, value))
         .unwrap_or_else(|error| error)
 }
@@ -287,7 +307,25 @@ pub(crate) fn broker_quote(home: &Path, body: &Value) -> (u16, Value) {
 }
 
 pub(crate) fn broker_register(home: &Path, body: &Value) -> (u16, Value) {
-    register_owned(home, body)
+    let result = if body.get("quote_id").is_some() {
+        enrollment::enroll_runtime(home, body)
+    } else {
+        register_owned(home, body)
+    };
+    result
+        .map(|value| {
+            let status = if value["registration"] == "pending" {
+                202
+            } else {
+                200
+            };
+            (status, value)
+        })
+        .unwrap_or_else(|error| error)
+}
+
+pub(crate) fn broker_registration_status(home: &Path, body: &Value) -> (u16, Value) {
+    enrollment::enrollment_status(home, body)
         .map(|value| (200, value))
         .unwrap_or_else(|error| error)
 }
@@ -303,6 +341,10 @@ mod tests {
         assert_eq!(broker_quote(home.path(), &json!({})), expected);
         assert_eq!(broker_pair(home.path(), &json!({})), expected);
         assert_eq!(broker_register(home.path(), &json!({})), expected);
+        assert_eq!(
+            broker_registration_status(home.path(), &json!({})),
+            expected
+        );
     }
 
     #[test]

@@ -165,7 +165,11 @@ def test_cli_without_a_worker_withholds_posttool_destination(
     monkeypatch.setattr(authority, "HookWorker", broken_worker)
     if failure != "worker_construction":
         event = "PostToolUse" if failure == "admission_expired" else None
-        monkeypatch.setattr(authority, "native_cli_hook_admission", lambda _payload, *, started_at: (event, started_at))
+        monkeypatch.setattr(
+            authority,
+            "native_cli_hook_admission",
+            lambda _payload, *, started_at, **_kwargs: (event, started_at, None),
+        )
     context = HarnessContext(
         home_dir=tmp_path / "home",
         workspace_dir=tmp_path / "workspace",
