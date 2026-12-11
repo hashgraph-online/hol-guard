@@ -1,10 +1,13 @@
-import type { McpCallExplanation, McpStep } from "./mcp-call-types";
+import type { McpCallExplanation, McpConsequence, McpStep } from "./mcp-call-types";
 import { readComposioCode } from "./composio-code";
 import { classifyMcpEffect, worstMcpEffect } from "./mcp-effects";
 import { codeOf, joinList, recordList, recordOf, scalarFacts, textList, textOf, unique } from "./mcp-input";
 import { serviceDisplayName, splitToolSlug } from "./mcp-services";
 
-export type McpCallBody = Omit<McpCallExplanation, "connector" | "rawInput" | "truncated" | "toolId" | "whyAsked" | "consequence">;
+export type McpCallBody = Omit<McpCallExplanation, "connector" | "rawInput" | "truncated" | "toolId" | "whyAsked" | "consequence"> & {
+  /** Set when the body knows what the call does from more than its name, as a browser card does. */
+  consequence?: McpConsequence;
+};
 
 type ComposioContext = { harness: string; input: Record<string, unknown> | null };
 
