@@ -182,25 +182,10 @@ pub(super) fn add_member_enabled(home: &Path, body: &Value) -> (u16, Value) {
         Ok(signer) => signer,
         Err(answer) => return answer,
     };
-    let (invite_id, invite) = make_invite(
-        &state.device_secret,
-        &network_id,
-        &network.display_name,
-        &encode(signer.public_key().as_ref()),
-    );
     let mut group = match restore_group(&state, &network_id) {
         Ok(group) => group,
         Err(answer) => return answer,
     };
-    let key_package = match group.validate_key_package(&key_package_bytes) {
-        Ok(key_package) => key_package,
-        Err(_) => return (400, json!({"error":"network_mls_key_package_invalid"})),
-    };
-    let credential = key_package.leaf_node().credential();
-    if credential.credential_type() != CredentialType::Basic {
-        return (400, json!({"error":"network_mls_key_package_invalid"}));
-    }
-    let peer = credential.serialized_content();
     let relay_address = if let Some(address) = body.get("confirmed_relay_uaid") {
         let Some(uaid) = address.as_str().filter(|uaid| valid_recipient_uaid(uaid)) else {
             return (400, json!({"error":"network_membership_route_invalid"}));
@@ -221,17 +206,30 @@ pub(super) fn add_member_enabled(home: &Path, body: &Value) -> (u16, Value) {
         chrono::DateTime::parse_from_rfc3339(&receipt.expires_at)
             .is_ok_and(|expires| expires.with_timezone(&chrono::Utc) > chrono::Utc::now())
     });
-    if group.contains_peer(peer) {
-        if let Some(receipt) = state
-            .mls_invite_receipts
-            .iter()
-            .find(|receipt| receipt.request_digest == request_digest)
-        {
-            return (201, receipt.response.clone());
+    if let Some(receipt) = state
+        .mls_invite_receipts
+        .iter()
+        .find(|receipt| receipt.request_digest == request_digest)
+    {
+        // This exact package was validated before the first add. A retry can
+        // recover its unexpired Welcome after the package lifetime ends.
+        if let Some(response) = receipt.response.as_ref().filter(|_| {
+            receipt.network_id == network_id && group.contains_peer(&receipt.recipient_key_id)
+        }) {
+            return (201, response.clone());
         }
-        return (409, json!({"error":"network_mls_member_exists"}));
+        return (409, json!({"error":"network_invite_no_longer_active"}));
     }
-    if peer == state.device_key_id.as_bytes() {
+    let key_package = match group.validate_key_package(&key_package_bytes) {
+        Ok(key_package) => key_package,
+        Err(_) => return (400, json!({"error":"network_mls_key_package_invalid"})),
+    };
+    let credential = key_package.leaf_node().credential();
+    if credential.credential_type() != CredentialType::Basic {
+        return (400, json!({"error":"network_mls_key_package_invalid"}));
+    }
+    let peer = credential.serialized_content();
+    if peer == state.device_key_id.as_bytes() || group.contains_peer(peer) {
         return (409, json!({"error":"network_mls_member_exists"}));
     }
     let relay_peer = match relay_address {
@@ -250,6 +248,12 @@ pub(super) fn add_member_enabled(home: &Path, body: &Value) -> (u16, Value) {
     if state.mls_invite_receipts.len() >= MAX_NETWORK_INVITE_RECEIPTS {
         return (429, json!({"error":"network_invite_limit"}));
     }
+    let (invite_id, invite) = make_invite(
+        &state.device_secret,
+        &network_id,
+        &network.display_name,
+        &encode(signer.public_key().as_ref()),
+    );
     let Ok((commit, welcome)) = group.add_member_with_commit(&key_package) else {
         return (409, json!({"error":"network_mls_membership_change_failed"}));
     };
@@ -299,7 +303,9 @@ pub(super) fn add_member_enabled(home: &Path, body: &Value) -> (u16, Value) {
     state.mls_invite_receipts.push(MlsInviteReceipt {
         request_digest,
         expires_at,
-        response: response.clone(),
+        network_id,
+        recipient_key_id: peer.to_vec(),
+        response: Some(response.clone()),
     });
     if save(home, &state).is_err() {
         return (500, json!({"error":"network_state_write_failed"}));
@@ -359,7 +365,7 @@ pub(super) fn remove_member_enabled(home: &Path, body: &Value) -> (u16, Value) {
         };
         return (
             201,
-            json!({"network_id":network_id,"commit":receipt.commit,"mls_commit_signature":sign_owner_mls(&signer, &network_id, &[&commit]),"mls_epoch":receipt.committed_epoch,"state":"member_removed","deduplicated":true,"plaintext":false}),
+            json!({"network_id":network_id,"commit":receipt.commit,"mls_commit_signature":sign_owner_mls(&signer, &network_id, &[&commit]),"mls_epoch":receipt.committed_epoch,"state":"member_removed","deduplicated":true,"plaintext":false,"relay_queued":receipt.relay_queued}),
         );
     }
     let mut group = match restore_group(&state, &network_id) {
@@ -387,6 +393,11 @@ pub(super) fn remove_member_enabled(home: &Path, body: &Value) -> (u16, Value) {
             Ok(queued) => queued,
             Err(answer) => return answer,
         };
+    for receipt in &mut state.mls_invite_receipts {
+        if receipt.network_id == network_id && !group.contains_peer(&receipt.recipient_key_id) {
+            receipt.response = None;
+        }
+    }
     let network = &mut state.networks[network_index];
     network.mls_snapshot = Some(encode(&snapshot));
     let receipt = MlsRemovalReceipt {
@@ -395,6 +406,7 @@ pub(super) fn remove_member_enabled(home: &Path, body: &Value) -> (u16, Value) {
         epoch: request_epoch,
         committed_epoch,
         commit: commit.clone(),
+        relay_queued: Some(relay_queued),
     };
     network.mls_removal_receipts.push(receipt);
     if network.mls_removal_receipts.len() > MEMBERSHIP_UPDATE_LIMIT {

@@ -70,7 +70,11 @@ pub(crate) struct State {
 struct MlsInviteReceipt {
     request_digest: String,
     expires_at: String,
-    response: Value,
+    #[serde(default)]
+    network_id: String,
+    #[serde(default)]
+    recipient_key_id: Vec<u8>,
+    response: Option<Value>,
 }
 
 #[cfg(feature = "agent_network_mls")]
@@ -129,6 +133,8 @@ pub(crate) struct MlsRemovalReceipt {
     pub(crate) epoch: u64,
     pub(crate) committed_epoch: u64,
     pub(crate) commit: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) relay_queued: Option<bool>,
 }
 
 #[cfg(feature = "agent_network_mls")]

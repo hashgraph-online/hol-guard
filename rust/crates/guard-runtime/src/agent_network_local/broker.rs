@@ -435,6 +435,14 @@ mod tests {
         let (status, bob_removed) = remove(2, "remove-bob", &offline["mls_epoch"]);
         assert_eq!(status, 201, "{bob_removed}");
         assert_eq!(bob_removed["relay_queued"], false);
+        let (status, retry) = remove(2, "remove-bob", &offline["mls_epoch"]);
+        assert_eq!(status, 201, "{retry}");
+        assert_eq!(retry["commit"], bob_removed["commit"]);
+        assert_eq!(retry["relay_queued"], false);
+        assert_eq!(
+            mls_lifecycle::add_member_enabled(home, &bob).1["error"],
+            "network_invite_no_longer_active"
+        );
         let (status, alice_removed) = remove(1, "remove-alice", &bob_removed["mls_epoch"]);
         assert_eq!(status, 201, "{alice_removed}");
         assert!(core::load(home).membership_outbox.is_empty());
