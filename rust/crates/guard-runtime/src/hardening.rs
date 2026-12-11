@@ -36,14 +36,45 @@ pub(crate) fn read_exact_by(
     buffer: &mut [u8],
     deadline: Instant,
 ) -> io::Result<()> {
+    read_exact_before(buffer, deadline, |remaining, left| {
+        stream.set_resident_read_timeout(Some(left))?;
+        stream.read(remaining)
+    })
+}
+
+/// A finished peer can leave a committed reply buffered in the socket.
+pub(crate) fn read_reply_exact_by(
+    stream: &mut dyn crate::resident_transport::ResidentStream,
+    buffer: &mut [u8],
+    deadline: Instant,
+) -> io::Result<()> {
+    read_exact_before(buffer, deadline, |remaining, left| {
+        if let Err(error) = stream.set_resident_read_timeout(Some(left)) {
+            // macOS can reject a timeout change after the peer closes. Drain
+            // what is available without waiting under the previous timeout.
+            let available = stream.try_read_available(remaining)?;
+            return if available == 0 {
+                Err(error)
+            } else {
+                Ok(available)
+            };
+        }
+        stream.read(remaining)
+    })
+}
+
+fn read_exact_before(
+    buffer: &mut [u8],
+    deadline: Instant,
+    mut read: impl FnMut(&mut [u8], Duration) -> io::Result<usize>,
+) -> io::Result<()> {
     let mut filled = 0;
     while filled < buffer.len() {
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Err(deadline_expired());
         }
-        stream.set_resident_read_timeout(Some(left))?;
-        match stream.read(&mut buffer[filled..]) {
+        match read(&mut buffer[filled..], left) {
             Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
             Ok(read) => filled += read,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
