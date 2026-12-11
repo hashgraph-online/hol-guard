@@ -384,6 +384,10 @@ class ResidentEvidenceClient:
     def submit_native_decision_receipt(self, receipt: Mapping[str, object]) -> bool:
         return self._queued({"action": "submit_native_decision_receipt", "receipt": dict(receipt)})
 
+    def submit_contained_failure(self, **fields: object) -> bool:
+        """Record a failed contained run: `harness`, `kind`, `reason_code`, `exit_code`, `payload`."""
+        return self._queued({"action": "submit_contained_failure", **fields})
+
     def submit_post_tool_activity(self, *, harness: str, event: str, payload: Mapping[str, object]) -> bool:
         """Hand the event and its evidence to the same writer as direct hooks."""
 

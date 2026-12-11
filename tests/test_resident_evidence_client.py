@@ -507,3 +507,24 @@ def test_an_unreachable_resident_reads_as_a_writer_that_stopped_running() -> Non
     assert stats["started"] is True
     assert stats["running"] is False
     assert stats["degraded"] is True
+
+
+def test_a_contained_failure_sends_the_native_sink_shape(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    respond = _answer({"queued": True})
+    _install(monkeypatch, respond)
+
+    queued = writer.submit_contained_failure(harness="omp", kind="pytest-v1", reason_code="synthetic", exit_code=126)
+
+    assert queued is True
+    request = respond.sent[0]
+    assert request["action"] == "submit_contained_failure"
+    # The resident refuses unknown fields, and an absent payload is left out.
+    assert {key: request[key] for key in ("harness", "kind", "reason_code", "exit_code")} == {
+        "harness": "omp",
+        "kind": "pytest-v1",
+        "reason_code": "synthetic",
+        "exit_code": 126,
+    }
+    assert "payload" not in request
