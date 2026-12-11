@@ -226,6 +226,7 @@ def try_native_hook_authority(
             store=store,
             activity_writer=ResidentEvidenceClient(store=store),
         )
+        worker_route = direct.get("worker_route") if isinstance(direct, dict) else None
         return worker.review_http_payload(
             payload=payload,
             params={},
@@ -235,6 +236,7 @@ def try_native_hook_authority(
             workspace=workspace,
             deadline=deadline,
             event_name=event_name,
+            worker_route=worker_route if isinstance(worker_route, str) else None,
         )
     except Exception as error:
         _record_native_hook_exception(

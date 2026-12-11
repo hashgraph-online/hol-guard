@@ -211,6 +211,7 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
     with sqlite_operation_deadline(deadline) if deadline is not None else nullcontext():
         try:
             answer = server.hook_worker.review_http_payload(
+                worker_route=_text(args.get("worker_route")),
                 payload=_payload(args),
                 default_harness=default_harness,
                 runtime_harness=runtime_harness,
