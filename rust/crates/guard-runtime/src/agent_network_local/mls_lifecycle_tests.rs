@@ -1,4 +1,5 @@
 use super::*;
+use crate::agent_network_local::broker::membership_outbox::queue_configured_membership;
 use crate::agent_network_local::context::{apply_relay_context_enabled, quarantine_context};
 
 #[test]
