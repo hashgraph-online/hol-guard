@@ -14,11 +14,14 @@ import time
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs
 
 from ..library_call_deadline import LIBRARY_CALL_DEADLINE
 from ..store import GuardStore
+
+if TYPE_CHECKING:
+    from ..hook_review.hook_worker import HookWorker
 
 _SERVERS: dict[str, Any] = {}
 _SERVERS_LOCK = threading.Lock()
@@ -89,32 +92,51 @@ def hook_warm(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
 
 
 def hook_prepare(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
-    """Wait for publication and return the facts the native daemon renders."""
+    """Observe publication for the native daemon, or wait for an older caller."""
 
     server = _server(store, args)
-    workspace = _text(args.get("workspace"))
+    workspace_text = _text(args.get("workspace"))
+    workspace = Path(workspace_text) if workspace_text else None
     worker = server.hook_worker
     deadline = _deadline(args)
-    prepared = worker.prepare_workspace_policy(Path(workspace) if workspace else None, deadline=deadline)
-    if prepared is None:
-        worker.metrics.record_route("native_fail_safe")
-        publisher = getattr(worker, "policy_snapshot_publisher", None)
-        last_error = getattr(publisher, "last_error", None)
-        read_streak = getattr(publisher, "resident_failure_streak", None)
-        streak = read_streak() if callable(read_streak) else 0
-        return {
-            "fail_safe": {
-                # Older native callers still need a complete refusal.
-                "reason": "HOL Guard could not prepare the native policy safely. "
-                "This is usually temporary. Retry this action.",
-                "reason_code": "native_policy_not_ready",
-                "policy_failure": {
-                    "last_error": last_error if isinstance(last_error, str) and len(last_error) <= 128 else None,
-                    "resident_failure_streak": min(max(0, streak), 1_000_000) if type(streak) is int else 0,
-                },
-            }
+    version = args.get("workspace_preparation_version")
+    if type(version) is int and version == 2:
+        from ..hook_review.hook_worker import WORKSPACE_POLICY_READINESS_TIMEOUT_SECONDS
+        from ..hook_review.hook_worker_readiness import workspace_readiness_step
+
+        step = args.get("workspace_convergence")
+        if step == {"action": "refuse"}:
+            return _hook_prepare_refusal(worker)
+        deadline = min(deadline, time.monotonic() + WORKSPACE_POLICY_READINESS_TIMEOUT_SECONDS)
+        caller_deadline = LIBRARY_CALL_DEADLINE.get()
+        if caller_deadline is not None:
+            deadline = min(deadline, caller_deadline)
+        # An expired current step must remain distinguishable from the older
+        # worker's empty success, even when it cannot make an observation.
+        return workspace_readiness_step(worker, workspace, step, deadline=deadline, include_proof=False) or {
+            "workspace_convergence": None
         }
-    return {}
+    prepared = worker.prepare_workspace_policy(workspace, deadline=deadline)
+    return _hook_prepare_refusal(worker) if prepared is None else {}
+
+
+def _hook_prepare_refusal(worker: HookWorker) -> dict[str, object]:
+    worker.metrics.record_route("native_fail_safe")
+    publisher = getattr(worker, "policy_snapshot_publisher", None)
+    last_error = getattr(publisher, "last_error", None)
+    read_streak = getattr(publisher, "resident_failure_streak", None)
+    streak = read_streak() if callable(read_streak) else 0
+    return {
+        "fail_safe": {
+            "reason": "HOL Guard could not prepare the native policy safely. "
+            "This is usually temporary. Retry this action.",
+            "reason_code": "native_policy_not_ready",
+            "policy_failure": {
+                "last_error": last_error if isinstance(last_error, str) and len(last_error) <= 128 else None,
+                "resident_failure_streak": min(max(0, streak), 1_000_000) if type(streak) is int else 0,
+            },
+        }
+    }
 
 
 def hook_ready(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:

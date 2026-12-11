@@ -301,7 +301,7 @@ def workspace_readiness_facts(
 
 
 def workspace_readiness_step(
-    worker: HookWorker, workspace: Path, step: object, *, deadline: float, include_proof: bool
+    worker: HookWorker, workspace: Path | None, step: object, *, deadline: float, include_proof: bool
 ) -> dict[str, object]:
     """Execute one registration or condition wait requested by the Rust edge."""
 
@@ -364,7 +364,7 @@ def workspace_readiness_step(
 
 
 def _readiness_observation(
-    worker: HookWorker, workspace: Path, *, covered: bool, include_proof: bool
+    worker: HookWorker, workspace: Path | None, *, covered: bool, include_proof: bool
 ) -> dict[str, object]:
     overlay_pending = _overlay_pending(worker, workspace)
     binding = _publication_binding(worker, workspace, for_readiness=include_proof)
