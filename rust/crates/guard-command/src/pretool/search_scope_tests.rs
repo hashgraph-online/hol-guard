@@ -177,7 +177,7 @@ fn reincluded_secrets_and_unparseable_reincludes_keep_review() {
 fn basename_globs_narrow_the_scope_conservatively() {
     let (home, project) = fixture();
     write(project.join(".env"), "TOKEN=canary\n");
-    for glob in ["*.py", "*.{py,md}", "!.env*"] {
+    for glob in ["*.py", "*.{py,md}", "!.env*", "src/*.py"] {
         assert!(
             scope_allowed(
                 serde_json::json!({"pattern": "TOKEN", "glob": glob}),
@@ -191,7 +191,9 @@ fn basename_globs_narrow_the_scope_conservatively() {
         "*",
         ".env",
         "*.{env,py}",
-        "src/*.py",
+        // ripgrep may match a path-shaped glob from an ancestor of the root.
+        "*/.env",
+        "**/.env",
         "*.py *.env",
         "*.py,.env",
         "[unterminated",
@@ -288,8 +290,20 @@ fn include_globs_override_ignore_files_like_ripgrep() {
             "{glob} searches the gitignored secret in ripgrep"
         );
     }
-    // A path-shaped inclusion cannot be modeled against ignore files.
-    assert!(!scope_allowed(
+    // A path-shaped inclusion overrides ignore files the same way: one that
+    // can select the ignored secret from any reading of the match base
+    // keeps its review, and one that cannot is proven.
+    for glob in ["**/.env", "*/.env", "**/.{env,npmrc}"] {
+        assert!(
+            !scope_allowed(
+                serde_json::json!({"pattern": "TOKEN", "glob": glob}),
+                &home,
+                &project
+            ),
+            "{glob} searches the gitignored secret in ripgrep"
+        );
+    }
+    assert!(scope_allowed(
         serde_json::json!({"pattern": "TOKEN", "glob": "src/*.py"}),
         &home,
         &project,
