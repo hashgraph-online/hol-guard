@@ -98,10 +98,13 @@ def prune_windows_ack(guard_home: Path, path: Path) -> None:
     from .native_runtime import native_runtime_status
 
     status = native_runtime_status()
-    if not status.available or not status.compatible or status.capabilities is None:
-        return
-    if _ACK_OWNER_FEATURE not in status.capabilities.features:
-        unlink_windows_ack(guard_home, path)
+    if (
+        not status.available
+        or not status.compatible
+        or status.capabilities is None
+        or _ACK_OWNER_FEATURE not in status.capabilities.features
+    ):
+        # An older peer's live lease can expire or be renewed by its owner.
         return
     _private_state(
         "prune_direct_lane_ack",

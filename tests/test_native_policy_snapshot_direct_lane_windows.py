@@ -11,6 +11,7 @@ import pytest
 
 from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane as direct_lane
 from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane_windows as windows_ack
+from codex_plugin_scanner.guard import native_runtime
 from codex_plugin_scanner.guard.live_process_identity import process_start_token
 from codex_plugin_scanner.guard.mdm import runtime_request
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
@@ -21,6 +22,7 @@ from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane import (
     direct_lane_binding,
 )
 from codex_plugin_scanner.guard.native_policy_snapshot_windows_atomic import PRIVATE_STATE_COMPARE_DELETE_FEATURE
+from codex_plugin_scanner.guard.native_runtime_values import NativeRuntimeCapabilities, NativeRuntimeStatus
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="the Windows direct-lane ACK writer")
 
@@ -152,6 +154,27 @@ def test_windows_startup_keeps_another_live_publishers_ack(tmp_path: Path) -> No
     _Publisher(publisher.guard_home)._withdraw_abandoned_direct_lane_ack()
     assert path.read_bytes() == body
     publisher._acked = False
+
+
+def test_windows_startup_keeps_ack_when_owner_checks_are_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "ack.json"
+    body = b"existing publisher acknowledgement"
+    path.write_bytes(body)
+    old_runtime = NativeRuntimeStatus(
+        mode="auto",
+        available=True,
+        compatible=True,
+        reason="native_available",
+        capabilities=NativeRuntimeCapabilities(1, "0.0.0", DIGEST, "test", "test", ()),
+    )
+    monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: old_runtime)
+    monkeypatch.setattr(windows_ack, "unlink_windows_ack", lambda _home, path: path.unlink())
+
+    windows_ack.prune_windows_ack(tmp_path, path)
+
+    assert path.read_bytes() == body
 
 
 def test_windows_startup_withdraws_the_ack_of_an_exited_publisher(tmp_path: Path) -> None:
