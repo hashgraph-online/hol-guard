@@ -41013,7 +41013,7 @@
       ],
       "tool": "read",
       "tool_input": {
-        "path": "README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md"
+        "path": "src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts"
       },
       "cwd": "worktree",
       "expect": "allow"
