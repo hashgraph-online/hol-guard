@@ -25,6 +25,7 @@ async function settingsFixture(page: Page, eligible: boolean, delayFirstSave = f
     else if (path === "/v1/receipts") json = emptyReceiptsPayload;
     else if (path === "/v1/policy") json = emptyPoliciesPayload;
     else if (path === "/v1/inventory") json = emptyInventoryPayload;
+    else if (path === "/v1/agent-network/status") json = { enabled, networks: 0, local_networks: [] };
     else if (path === "/v1/settings") {
       if (request.method() === "POST") {
         const draft = request.postDataJSON().settings;
@@ -46,6 +47,7 @@ async function settingsFixture(page: Page, eligible: boolean, delayFirstSave = f
     toggle: page.getByRole("switch", { name: "Enable Agent Networks" }),
     save: page.getByRole("button", { name: "Save settings", exact: true }),
     networks: page.locator('[data-navigation-item="networks"]'),
+    disableElsewhere: () => { enabled = false; },
     release: () => { released = true; releaseFirstSave(); },
     readsAfterRelease: () => readsAfterRelease,
     writes,
@@ -54,16 +56,63 @@ async function settingsFixture(page: Page, eligible: boolean, delayFirstSave = f
 
 test("alpha saves Network opt-in and updates the shell immediately", async ({ page }) => {
   const { toggle, save, networks, writes } = await settingsFixture(page, true);
+  const swarm = page.locator('[data-navigation-item="swarm"]');
+  await expect(swarm.first()).toBeAttached();
   await expect(toggle).not.toBeChecked();
   await expect(networks).toHaveCount(0);
   await toggle.click();
   await save.click();
   await expect(networks.first()).toBeAttached();
+  await expect(swarm).toHaveCount(0);
   await toggle.click();
   await save.click();
   await expect(networks).toHaveCount(0);
+  await expect(swarm.first()).toBeAttached();
   expect(writes).toEqual([true, false]);
 });
+
+for (const width of [375, 1280]) {
+  test(`Networks opens local Swarm first and preserves history at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 820 });
+    const remote: string[] = [];
+    page.on("request", request => {
+      if (request.url().includes("/v1/agent-network/")) remote.push(request.url());
+    });
+    const { toggle, save, networks, disableElsewhere } = await settingsFixture(page, true);
+    await toggle.click();
+    await save.click();
+    await expect(networks.first()).toBeAttached();
+    const mobile = width < 768;
+    const menu = page.getByTestId("mobile-more-navigation");
+    if (mobile) await menu.click();
+    const entry = page.locator(`[data-navigation-item="networks"][data-navigation-variant="${mobile ? "drawer" : "sidebar"}"]`);
+    await entry.press("Enter");
+    await expect(page).toHaveURL(/\/swarm(\?|$)/);
+    const scope = page.getByRole("navigation", { name: "Swarm scope" });
+    await expect(scope.getByText("This device")).toHaveAttribute("aria-current", "location");
+    await expect(page.getByRole("heading", { name: /^Swarm/ })).toBeVisible();
+    if (mobile) await menu.click();
+    await expect(entry).toHaveAttribute("aria-current", "page");
+    if (mobile) await page.keyboard.press("Escape");
+    expect(remote).toEqual([]);
+    await scope.getByText("Browse Networks").press("Enter");
+    await expect(page).toHaveURL(/\/networks(\?|$)/);
+    await expect(scope.getByText("Browse Networks")).toHaveAttribute("aria-current", "location");
+    await expect.poll(() => remote.length).toBeGreaterThan(0);
+    await page.goBack();
+    await expect(scope.getByText("This device")).toHaveAttribute("aria-current", "location");
+    await expect(page.getByRole("heading", { name: /^Swarm/ })).toBeVisible();
+    await page.goForward();
+    await expect(scope.getByText("Browse Networks")).toHaveAttribute("aria-current", "location");
+    disableElsewhere();
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(scope).toHaveCount(0);
+    await expect(page).toHaveURL(/\/swarm(\?|$)/);
+    await expect(page.getByText(/Local Swarm agents are still available/)).toBeVisible();
+    await expect(networks).toHaveCount(0);
+    await expect(page.locator('[data-navigation-item="swarm"]').first()).toBeAttached();
+  });
+}
 
 test("a stale Settings response cannot restore Networks after a newer save", async ({ page }) => {
   const { toggle, save, networks, release, readsAfterRelease, writes } = await settingsFixture(page, true, true);

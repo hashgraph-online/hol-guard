@@ -26022,7 +26022,7 @@ const SHELL_NAV_ITEMS = [
     href: "/networks",
     label: "Networks",
     shortLabel: "Networks",
-    description: "Endpoint-encrypted agent collaboration",
+    description: "Manage local Swarm agents and encrypted Networks",
     view: "networks",
     group: "primary",
     icon: HiMiniGlobeAlt,
@@ -26130,8 +26130,13 @@ function navigationItemForView(view) {
 function isNavigationItemActive(item, view) {
   return item.view === canonicalNavigationView(view);
 }
-function mobilePrimaryNavigationItems() {
-  return SHELL_NAV_ITEMS.filter((item) => MOBILE_PRIMARY_VIEWS.has(item.view));
+const standaloneItems = SHELL_NAV_ITEMS.filter((item) => item.view !== "networks");
+const nestedItems = SHELL_NAV_ITEMS.filter((item) => item.view !== "swarm").map((item) => item.view === "networks" ? { ...item, href: "/swarm" } : item);
+function visibleNavigationItems(networkAvailable = false) {
+  return networkAvailable ? nestedItems : standaloneItems;
+}
+function mobilePrimaryNavigationItems(networkAvailable = false) {
+  return visibleNavigationItems(networkAvailable).filter((item) => MOBILE_PRIMARY_VIEWS.has(item.view));
 }
 function isMobilePrimaryView(view) {
   return MOBILE_PRIMARY_VIEWS.has(canonicalNavigationView(view));
@@ -26342,7 +26347,7 @@ function NavigationDrawer(props) {
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "guard-navigation-drawer__body", children: [
             NAVIGATION_GROUPS.map((group) => /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-labelledby": `guard-navigation-group-${group.id}`, children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { id: `guard-navigation-group-${group.id}`, children: group.label }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { "aria-label": `${group.label} sections`, children: SHELL_NAV_ITEMS.filter((item) => item.group === group.id && (item.view !== "networks" || props.networkAvailable === true)).map((item) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+              /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { "aria-label": `${group.label} sections`, children: visibleNavigationItems(props.networkAvailable).filter((item) => item.group === group.id).map((item) => /* @__PURE__ */ jsxRuntimeExports.jsx(
                 NavigationLink,
                 {
                   item,
@@ -26554,7 +26559,7 @@ function PersistentSidebar(props) {
               "data-navigation-group": group.id,
               children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "guard-shell-sidebar__group-label guard-shell-sidebar__expanded-only", children: group.label }),
-                SHELL_NAV_ITEMS.filter((item) => item.group === group.id && (item.view !== "networks" || props.networkAvailable === true)).map((item) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+                visibleNavigationItems(props.networkAvailable).filter((item) => item.group === group.id).map((item) => /* @__PURE__ */ jsxRuntimeExports.jsx(
                   NavigationLink,
                   {
                     item,
@@ -26648,7 +26653,7 @@ function MobileBottomNavigation(props) {
       "data-testid": "mobile-bottom-navigation",
       "data-navigation-surface": "persistent",
       children: [
-        mobilePrimaryNavigationItems().filter((item) => item.view !== "networks" || props.networkAvailable === true).map((item) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+        mobilePrimaryNavigationItems(props.networkAvailable).map((item) => /* @__PURE__ */ jsxRuntimeExports.jsx(
           NavigationLink,
           {
             item,
@@ -26683,13 +26688,14 @@ function MobileBottomNavigation(props) {
     }
   );
 }
-function ShellNavigation(props) {
+function ShellNavigation(input) {
+  const props = input.networkAvailable && input.view === "swarm" ? { ...input, view: "networks" } : input;
   const [drawerOpen, setDrawerOpen] = reactExports.useState(false);
   const openDrawer = reactExports.useCallback(() => setDrawerOpen(true), []);
   const closeDrawer = reactExports.useCallback(() => setDrawerOpen(false), []);
   reactExports.useEffect(() => {
     setDrawerOpen(false);
-  }, [props.view]);
+  }, [input.view, input.networkAvailable]);
   reactExports.useEffect(() => {
     const persistentQuery = window.matchMedia("(min-width: 48rem)");
     const expandedQuery = window.matchMedia("(min-width: 80rem)");
@@ -44717,6 +44723,19 @@ function renderInboxContent(props) {
     }
   );
 }
+function NetworkScope(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { "aria-label": "Swarm scope", className: "mb-5 flex gap-4 border-b border-slate-200", children: [["swarm", "This device"], ["networks", "Browse Networks"]].map(([view, label]) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+    "a",
+    {
+      href: shellHref("/" + view),
+      "aria-current": view === props.view ? "location" : void 0,
+      className: `inline-flex min-h-11 items-center border-b-2 px-1 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-brand-blue ${view === props.view ? "border-brand-blue text-brand-blue" : "border-transparent text-slate-600 hover:text-brand-dark"}`,
+      onClick: (event) => navigateFromAnchor(event, "/" + view, props),
+      children: label
+    },
+    view
+  )) });
+}
 function renderViewContent(props) {
   if (props.view === "swarm") return props.swarmContent ?? null;
   if (props.view === "home") {
@@ -44864,6 +44883,7 @@ function ApprovalCenterLayout(props) {
                 onOpenSettings: handleOpenSettings
               }
             ) }) : null,
+            props.networkAvailable && (props.view === "swarm" || props.view === "networks") && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkScope, { view: props.view, onNavigate: props.onNavigate }),
             /* @__PURE__ */ jsxRuntimeExports.jsx(ErrorBoundary, { onReset: props.onGoHome, children: renderViewContent(props) }, props.view)
           ] }) }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(ShellFooter, {})
@@ -45676,6 +45696,18 @@ function App() {
   const [clearConfirm, setClearConfirm] = reactExports.useState(null);
   const [approvalGate, setApprovalGate] = reactExports.useState(null);
   const [networkAccess, setNetworkAccess] = reactExports.useState({ alphaEligible: false, enabled: false });
+  const networkAvailable = networkAccess.alphaEligible && networkAccess.enabled;
+  const wasAvailable = reactExports.useRef(false);
+  const [returnedToDevice, setReturnedToDevice] = reactExports.useState(false);
+  reactExports.useEffect(() => {
+    if (wasAvailable.current && !networkAvailable && view === "networks") {
+      setReturnedToDevice(true);
+      navigate("/swarm");
+    } else if (networkAvailable || view !== "swarm") {
+      setReturnedToDevice(false);
+    }
+    wasAvailable.current = networkAvailable;
+  }, [networkAvailable, view]);
   const networkSettings = reactExports.useRef({ version: 0, pendingWrites: 0, reconcile: false });
   const updateNetworkAccess = reactExports.useCallback((settings) => {
     setNetworkAccess({
@@ -45859,14 +45891,20 @@ function App() {
   }, [view]);
   reactExports.useEffect(() => {
     let cancelled = false;
-    const { version: version2, pendingWrites } = networkSettings.current;
-    fetchSettings().then((payload) => {
-      if (!cancelled) {
-        if (payload.settings.approval_gate !== void 0) setApprovalGate(payload.settings.approval_gate);
-        if (pendingWrites === 0 && version2 === networkSettings.current.version) updateNetworkAccess(payload.settings);
-      }
-    }).catch(() => {
-    });
+    let latest = 0;
+    function refreshSettings() {
+      const { version: version2, pendingWrites } = networkSettings.current;
+      const request2 = ++latest;
+      void fetchSettings().then(({ settings }) => {
+        if (cancelled || request2 !== latest) return;
+        if (settings.approval_gate !== void 0) setApprovalGate(settings.approval_gate);
+        if (pendingWrites === 0 && version2 === networkSettings.current.version) updateNetworkAccess(settings);
+      }).catch(() => {
+      });
+    }
+    refreshSettings();
+    const checkScope = view === "networks" || view === "swarm";
+    if (checkScope) window.addEventListener("focus", refreshSettings);
     if (view === "about" || view === "releases") {
       fetchGuardUpdateStatus().then((status) => {
         if (!cancelled && status.current_version) {
@@ -45877,6 +45915,7 @@ function App() {
     }
     return () => {
       cancelled = true;
+      if (checkScope) window.removeEventListener("focus", refreshSettings);
     };
   }, [view, updateNetworkAccess]);
   reactExports.useEffect(() => {
@@ -46356,7 +46395,10 @@ function App() {
         codexResume,
         approvalGate,
         onRetryResume: handleRetryResume,
-        swarmContent: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(SwarmWorkspace, { onNavigate: navigate, onOpenRequest: handleOpenRequest, reviews: requests.kind === "ready" ? requests.items : null }) }),
+        swarmContent: /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          returnedToDevice && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Networks is off. Local Swarm agents are still available." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(SwarmWorkspace, { onNavigate: navigate, onOpenRequest: handleOpenRequest, reviews: requests.kind === "ready" ? requests.items : null }) })
+        ] }),
         homeContent: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
           HomeWorkspace,
           {
@@ -46428,7 +46470,7 @@ function App() {
           view === "cigar" ? "cigar" : "settings"
         ) }),
         networkContent: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkWorkspace, { route: pathname, alphaEligible: networkAccess.alphaEligible, enabled: networkAccess.enabled, onNavigate: navigate }) }),
-        networkAvailable: networkAccess.alphaEligible && networkAccess.enabled,
+        networkAvailable,
         vaultContent: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(VaultWorkspace, { onNavigate: navigate }) }),
         supplyChainHubContent: /* @__PURE__ */ jsxRuntimeExports.jsx(
           RuntimeGate,

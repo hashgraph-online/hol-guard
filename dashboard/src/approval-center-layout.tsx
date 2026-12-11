@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import type { AppView } from "./approval-center-primitives";
 import { ShellFooter } from "./shell-footer";
 import { ShellNavigation } from "./shell-navigation";
+import { navigateFromAnchor, shellHref } from "./shell-navigation-link";
 import { ReceiptsWorkspace } from "./receipts-workspace";
 import { ReviewWorkspace } from "./review-workspace";
 import { QueueConnectionError } from "./queue-connection-error";
@@ -203,6 +204,24 @@ function renderInboxContent(props: LayoutProps): ReactNode {
   );
 }
 
+function NetworkScope(props: Pick<LayoutProps, "view" | "onNavigate">) {
+  return (
+    <nav aria-label="Swarm scope" className="mb-5 flex gap-4 border-b border-slate-200">
+      {([["swarm", "This device"], ["networks", "Browse Networks"]] as const).map(([view, label]) => (
+        <a
+          key={view}
+          href={shellHref("/" + view)}
+          aria-current={view === props.view ? "location" : undefined}
+          className={`inline-flex min-h-11 items-center border-b-2 px-1 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-brand-blue ${
+            view === props.view ? "border-brand-blue text-brand-blue" : "border-transparent text-slate-600 hover:text-brand-dark"
+          }`}
+          onClick={event => navigateFromAnchor(event, "/" + view, props)}
+        >{label}</a>
+      ))}
+    </nav>
+  );
+}
+
 function renderViewContent(props: LayoutProps): ReactNode {
   if (props.view === "swarm") return props.swarmContent ?? null;
   if (props.view === "home") {
@@ -374,6 +393,9 @@ export function ApprovalCenterLayout(props: LayoutProps) {
                 />
               </div>
             ) : null}
+            {props.networkAvailable && (props.view === "swarm" || props.view === "networks") && (
+              <NetworkScope view={props.view} onNavigate={props.onNavigate} />
+            )}
             <ErrorBoundary key={props.view} onReset={props.onGoHome}>
               {renderViewContent(props)}
             </ErrorBoundary>
