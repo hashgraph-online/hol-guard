@@ -60919,7 +60919,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "for d in app dashboard; do [ -d \"$d\" ] && (cd \"$d\" && ls); done"
+        "command": "for d in dashboard src; do [ -d \"$d\" ] && (cd \"$d\" && ls); done"
       },
       "cwd": "worktree",
       "expect": "allow"
@@ -60935,7 +60935,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "for d in app dashboard; do if [ -d $d ]; then (cd $d && pwd && ls); fi; done"
+        "command": "for d in dashboard src; do if [ -d $d ]; then (cd $d && pwd && ls); fi; done"
       },
       "cwd": "worktree",
       "expect": "allow"
