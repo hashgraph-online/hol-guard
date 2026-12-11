@@ -167,7 +167,11 @@ const WRITE_PATH_KEYS: [&str; 4] = ["file_path", "filePath", "path", "target_fil
 #[cfg(all(test, unix))]
 #[test]
 fn checked_globs_leave_only_unproven_words_for_the_tracked_document_screen() {
-    let root = tempfile::tempdir().unwrap();
+    // A hidden temporary ancestor would independently refuse this read.
+    let root = tempfile::Builder::new()
+        .prefix("reader-fixture-")
+        .tempdir()
+        .unwrap();
     let home = root.path().canonicalize().unwrap();
     let cwd = home.join("project");
     std::fs::create_dir_all(cwd.join(".git")).unwrap();
@@ -177,6 +181,7 @@ fn checked_globs_leave_only_unproven_words_for_the_tracked_document_screen() {
         cwd: cwd.to_str(),
         ..Default::default()
     };
+    assert!(crate::pretool::safe_reads::glob_file_matches("password_*.ts", context).is_some());
     for (command, cleared) in [
         ("wc -l password_*.ts", true),
         ("wc -l password_*.ts && cat password_*.ts", true),
