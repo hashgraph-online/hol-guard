@@ -595,7 +595,13 @@ function NetworkEnrollmentPanel() {
         setConfirmationRejected(false);
         setQuote(void 0);
         const registered2 = await confirmAgentNetworkEnrollment(ownerKey, exact);
-        if (version !== enrollmentVersion) return;
+        if (version !== enrollmentVersion) {
+          const saved = loadConfirmation();
+          if (registered2.registration === "pending" && saved?.quote_id === exact.quote_id && !saved.runtime_id) {
+            saveConfirmation({ ...saved, runtime_id: registered2.runtime_id });
+          }
+          return;
+        }
         if (registered2.registration === "pending") {
           const pendingConfirmation = { ...exact, runtime_id: registered2.runtime_id };
           saveConfirmation(pendingConfirmation);

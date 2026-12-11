@@ -12,7 +12,7 @@ const confirmation = {
   accepted_fee_credits: 7,
 };
 
-async function enrollFixture(page: Page, mode: "recover" | "refuse" | "stale" | "manual" = "recover") {
+async function enrollFixture(page: Page, mode: "recover" | "refuse" | "stale" | "stale-pending" | "manual" = "recover") {
   const calls: Array<{ action: string; body: unknown }> = [];
   const expiresAt = new Date(Date.now() + 60_000).toISOString();
   let registrationRequests = 0;
@@ -43,10 +43,12 @@ async function enrollFixture(page: Page, mode: "recover" | "refuse" | "stale" | 
       } else if (action === "register") {
         registrationRequests += 1;
         if (registrationRequests === 1) {
-          if (mode !== "stale") return route.fulfill({ status: 503, json: { error: "unavailable" } });
+          if (mode !== "stale" && mode !== "stale-pending") return route.fulfill({ status: 503, json: { error: "unavailable" } });
           await delayFirst;
         } else if (mode === "stale") {
           return route.fulfill({ json: { runtime_id: runtimeId, registration: "registered", uaid, awaiting_credits: false } });
+        } else if (mode === "stale-pending") {
+          return route.fulfill({ status: 503, json: { error: "unavailable" } });
         }
         if (mode === "refuse") return route.fulfill({ status: 409, json: { error: "broker_enrollment_conflict" } });
         return route.fulfill({ status: 202, json: { runtime_id: runtimeId, registration: "pending", uaid: null, awaiting_credits: false } });
@@ -163,28 +165,43 @@ test("a refused receipt keeps the exact confirmation until the user clears it", 
   ]);
 });
 
-test("an older confirmation response cannot restore completed recovery", async ({ page }) => {
-  const { calls, openTab, panel, readSaved, releaseFirst } = await enrollFixture(page, "stale");
-  try {
-    await expect.poll(() => calls).toHaveLength(2);
-    await openTab("Activity");
-    await openTab("Agents");
-    await panel.getByLabel("Broker API key").fill(ownerKey);
-    await panel.getByRole("button", { name: "Retry saved registration" }).click();
-    await expect(panel.getByText(uaid, { exact: true })).toBeVisible();
-    expect(await readSaved()).toBeNull();
+for (const { mode, title } of [
+  { mode: "stale", title: "an older confirmation response cannot restore completed recovery" },
+  { mode: "stale-pending", title: "a pending identity survives a newer failed retry" },
+] as const) {
+  test(title, async ({ page }) => {
+    const { calls, openTab, panel, readSaved, releaseFirst } = await enrollFixture(page, mode);
+    try {
+      await expect.poll(() => calls).toHaveLength(2);
+      await openTab("Activity");
+      await openTab("Agents");
+      await panel.getByLabel("Broker API key").fill(ownerKey);
+      await panel.getByRole("button", { name: "Retry saved registration" }).click();
+      if (mode === "stale") {
+        await expect(panel.getByText(uaid, { exact: true })).toBeVisible();
+        expect(await readSaved()).toBeNull();
+      } else {
+        await expect(panel.getByRole("alert")).toContainText("Guard could not confirm the outcome");
+        expect(await readSaved()).toEqual(confirmation);
+      }
 
-    const delayed = page.waitForResponse((response) => response.url().endsWith("/broker/register") && response.status() === 202);
-    releaseFirst();
-    await (await delayed).finished();
-    await openTab("Activity");
-    await openTab("Agents");
-    await expect(panel.getByRole("button", { name: "Get registration quote" })).toBeVisible();
-    expect(await readSaved()).toBeNull();
-  } finally {
-    releaseFirst();
-  }
-});
+      const delayed = page.waitForResponse((response) => response.url().endsWith("/broker/register") && response.status() === 202);
+      releaseFirst();
+      await (await delayed).finished();
+      await openTab("Activity");
+      await openTab("Agents");
+      if (mode === "stale") {
+        await expect(panel.getByRole("button", { name: "Get registration quote" })).toBeVisible();
+        expect(await readSaved()).toBeNull();
+      } else {
+        await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
+        expect(await readSaved()).toEqual({ ...confirmation, runtime_id: runtimeId });
+      }
+    } finally {
+      releaseFirst();
+    }
+  });
+}
 
 test("a manually resolved registration requires explicit confirmation cleanup", async ({ page }) => {
   const { calls, panel, readSaved } = await enrollFixture(page, "manual");
