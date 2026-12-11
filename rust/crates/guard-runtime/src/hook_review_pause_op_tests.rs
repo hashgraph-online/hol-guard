@@ -1,6 +1,8 @@
 use super::{evaluate, render_response, Request};
+use crate::guard_store_native_review_consume_tests::{call, settle_home};
 use guard_command::hook_responses::Object;
-use serde_json::Value;
+use rusqlite::Connection;
+use serde_json::{json, Value};
 
 fn base_request() -> Request {
     Request {
@@ -38,6 +40,60 @@ fn blocks_and_binding_failures_precede_every_later_disposition() {
     req.policy_binding_valid = false;
     req.saved_decision = true;
     assert_eq!(action(req), "policy_binding");
+}
+
+#[test]
+fn a_store_peek_can_choose_the_pause_without_spending_or_taking_the_write_lock() {
+    for (block, saved, action) in [
+        (false, false, "reuse"),
+        (false, true, "saved_decision"),
+        (true, false, "reuse"),
+    ] {
+        let (home, mut args) = settle_home(&format!("combined-review-plan-{block}-{saved}"), block);
+        args["spend"] = json!(false);
+        args["peek"] = json!(true);
+        let reuse = if block { "blocked" } else { "pending" };
+        let ordinary = call(&home, &args, "settle_native_review_reuse");
+        assert_eq!(ordinary["payload"], reuse, "{ordinary}");
+        args["pause_plan"] = json!({
+            "saved_decision": saved,
+            "custom_response": false,
+            "containment_receipt_only": false,
+            "package_response": false,
+        });
+        let effect = |args: &Value| {
+            call(
+                &home,
+                &json!({"action": "reuse", "method": "settle_native_review_reuse", "args": args}),
+                "hook_review_pause_effect",
+            )
+        };
+        let writer = Connection::open(home.join("guard.db")).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let reply = effect(&args);
+        assert_eq!(reply["status"], "ok", "{reply}");
+        assert_eq!(
+            reply["payload"],
+            json!({"reuse": reuse, "action": action, "without_reuse": (!saved).then_some("queue")})
+        );
+        writer.execute_batch("ROLLBACK").unwrap();
+        drop(writer);
+
+        args["spend"] = json!(true);
+        let invalid = effect(&args);
+        assert_eq!(invalid["status"], "error", "{invalid}");
+        assert_eq!(
+            invalid["payload"]["message"],
+            "native_hook_review_pause_plan_invalid"
+        );
+        args.as_object_mut().unwrap().remove("pause_plan");
+        let final_reply = call(&home, &args, "settle_native_review_reuse");
+        assert_eq!(
+            final_reply["payload"],
+            if block { "blocked" } else { "allowed" }
+        );
+        std::fs::remove_dir_all(home).unwrap();
+    }
 }
 
 #[test]

@@ -193,6 +193,19 @@ def native_review_policy_binding(
     return binding
 
 
+def _review_settle_identity(
+    harness: str, artifact_id: str, tool_name: str, launch_target: str, workspace: Path | None
+) -> dict[str, object]:
+    return {
+        "harness": harness,
+        "artifact_id": artifact_id,
+        "artifact_name": tool_name,
+        "launch_target": launch_target,
+        "workspace": str(workspace) if workspace is not None else None,
+        "now": datetime.now(tz=timezone.utc).isoformat(),
+    }
+
+
 def native_review_settle(
     store: object,
     *,
@@ -227,14 +240,7 @@ def native_review_settle(
         return None
     if identity is None or not (launch_target or claimed):
         return None
-    identity_args: dict[str, object] = {
-        "harness": harness,
-        "artifact_id": artifact_id,
-        "artifact_name": tool_name,
-        "launch_target": launch_target,
-        "workspace": str(workspace) if workspace is not None else None,
-        "now": datetime.now(tz=timezone.utc).isoformat(),
-    }
+    identity_args = _review_settle_identity(harness, artifact_id, tool_name, launch_target, workspace)
     if claimed:
         identity_args.update(
             identity=identity,

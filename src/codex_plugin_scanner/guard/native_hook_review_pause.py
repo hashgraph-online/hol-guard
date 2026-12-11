@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import time
 import uuid
 from collections.abc import Mapping
@@ -9,6 +10,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from .native_execution import _resident_request
+from .native_hook_review_binding import _review_settle_identity
 from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
 
@@ -38,6 +40,52 @@ class NativeHookReviewPauseError(RuntimeError):
 class PausePlan(NamedTuple):
     action: str
     without_reuse: str | None = None
+
+
+def native_hook_review_pause_preview(
+    store: object,
+    *,
+    harness: str,
+    artifact_id: str,
+    tool_name: str,
+    launch_target: str,
+    workspace: Path | None,
+    identity: str | None,
+    inputs: Mapping[str, object],
+) -> tuple[str | None, PausePlan | None] | None:
+    """Read reuse and its disposition together, or keep an earlier peer's peek."""
+    effect = getattr(store, "native_review_pause_effect", None)
+    if not callable(effect) or identity is None or not launch_target:
+        return None
+    facts = _review_settle_identity(harness, artifact_id, tool_name, launch_target, workspace)
+    facts.update(artifact_hash=identity, spend=False, peek=True)
+    method = "settle_native_review_reuse"
+    try:
+        try:
+            result = effect(action="reuse", method=method, args={**facts, "pause_plan": dict(inputs)})
+        except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error) as error:
+            settle = getattr(store, method, None)
+            if not callable(settle) or getattr(error, "reason", None) != "native_guard_store_method_unknown":
+                raise
+            result = settle(**facts)
+    except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
+        return None, None
+    if not isinstance(result, Mapping):
+        return (result if result in ("blocked", "allowed", "pending") else None), None
+    reuse = result.get("reuse")
+    action = result.get("action")
+    fallback = result.get("without_reuse")
+    continuation = ("containment", "package_response", "queue")
+    if (
+        set(result) != {"reuse", "action", "without_reuse"}
+        or reuse not in (None, "blocked", "allowed", "pending")
+        or not isinstance(action, str)
+        or action not in ("reuse", "saved_decision", "custom_response", *continuation)
+        or (action == "reuse" and (reuse is None or fallback not in continuation))
+        or (action != "reuse" and fallback is not None)
+    ):
+        raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
+    return reuse if isinstance(reuse, str) else None, PausePlan(action, fallback if isinstance(fallback, str) else None)
 
 
 def native_hook_review_pause(
@@ -97,4 +145,10 @@ def native_hook_review_pause(
     return PausePlan(action, fallback if isinstance(fallback, str) else None)
 
 
-__all__ = ["FEATURE", "NativeHookReviewPauseError", "PausePlan", "native_hook_review_pause"]
+__all__ = [
+    "FEATURE",
+    "NativeHookReviewPauseError",
+    "PausePlan",
+    "native_hook_review_pause",
+    "native_hook_review_pause_preview",
+]

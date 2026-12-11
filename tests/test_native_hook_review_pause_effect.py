@@ -1,11 +1,13 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from codex_plugin_scanner.guard import store_approval_facade
-from codex_plugin_scanner.guard.hook_review import hook_native_review_approval
+from codex_plugin_scanner.guard.hook_review import hook_native_review_approval, hook_native_review_pause_selection
 from codex_plugin_scanner.guard.native_guard_store import NativeGuardStoreUnavailable
 from codex_plugin_scanner.guard.native_hook_review_binding import admit_accepted_call, native_review_settle
+from codex_plugin_scanner.guard.native_hook_review_pause import PausePlan
 from codex_plugin_scanner.guard.store_approval_facade import StoreApprovalsMixin
 
 
@@ -17,6 +19,89 @@ class _PauseStore:
     def native_review_pause_effect(self, **kwargs: object) -> object:
         self.calls.append(kwargs)
         return self.result
+
+
+@pytest.mark.parametrize("projected", [True, False])
+@pytest.mark.parametrize("case", ["saved_deny", "expired_pending", "reuse", "disappeared"])
+def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, projected: bool, case: str
+) -> None:
+    review = hook_native_review_approval
+    clock = SimpleNamespace(monotonic=lambda: 10.0, time=lambda: 100.0)
+    monkeypatch.setattr(hook_native_review_pause_selection, "time", clock)
+    lookups: list[dict[str, object]] = []
+    standalone: list[object] = []
+
+    class Store:
+        def native_review_pause_effect(self, *, action: str, method: str, args: dict[str, object]) -> object:
+            assert action == "reuse" and method == "settle_native_review_reuse"
+            assert args["artifact_hash"] == "review-hash"
+            lookups.append(args)
+            if args["spend"] is True:
+                return None if case == "disappeared" else "allowed"
+            if projected and "pause_plan" in args:
+                if case == "saved_deny":
+                    return {"reuse": "pending", "action": "saved_decision", "without_reuse": None}
+                fallback = "containment" if case == "disappeared" else "queue"
+                return {"reuse": "pending", "action": "reuse", "without_reuse": fallback}
+            return "pending"
+
+    def plan(inputs: dict[str, object], **_kwargs: object) -> PausePlan:
+        standalone.append(inputs["reuse"])
+        if inputs["saved_decision"]:
+            return PausePlan("saved_decision")
+        return PausePlan("reuse") if inputs["reuse"] else PausePlan("containment")
+
+    monkeypatch.setattr(review, "native_hook_review_pause", plan)
+    monkeypatch.setattr(review, "native_exact_command_block_response", lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        review,
+        "native_saved_decision_response",
+        lambda *_a, **_k: {"decision": "deny", "status": "saved"} if case == "saved_deny" else None,
+    )
+    monkeypatch.setattr(review, "admit_accepted_call", lambda *_a, **kwargs: kwargs["response"])
+    monkeypatch.setattr(review, "kept_for_retry", lambda *_a, **_k: {"decision": "deny", "status": "pending"})
+    monkeypatch.setattr(review, "native_render_cli", lambda *_a, **_k: ("document", {"decision": "allow"}))
+    monkeypatch.setattr(review, "native_render_containment_review", lambda *_a, **_k: {"decision": "deny"})
+
+    verdict = review.pause_native_pre_tool_for_approval(
+        Store(),
+        harness="codex",
+        payload={"tool_name": "Bash", "tool_input": {"command": "make build"}},
+        native_result={"decision": "deny", "policy_action": "review"},
+        native_receipt=None,
+        workspace=tmp_path,
+        guard_home=tmp_path,
+        deadline=9.0 if case == "expired_pending" else 11.0,
+        review_evidence={
+            "policy_binding_valid": True,
+            "binding": "review-hash",
+            "token": "exact-token",
+            "once_only_reason": None,
+            "payload_facts": {
+                "is_command": True,
+                "tool_name": "Bash",
+                "launch_target": "make build",
+                "artifact_id": "artifact",
+                "connector_candidate": False,
+                "receipt_only": case == "disappeared",
+                "package_review_reason": None,
+            },
+        },
+    )
+    assert verdict["decision"] == ("allow" if case == "reuse" else "deny")
+    assert lookups[0]["peek"] is True and lookups[0]["spend"] is False
+    assert ("pause_plan" in lookups[0]) is (case != "expired_pending")
+    if case in {"reuse", "disappeared"}:
+        assert len(lookups) == 2 and lookups[1]["spend"] is True
+        assert lookups[1]["spend_before_ms"] == 101000
+        assert "pause_plan" not in lookups[1]
+    else:
+        assert len(lookups) == 1
+    if projected or case == "expired_pending":
+        assert standalone == []
+    else:
+        assert standalone == (["pending", None] if case == "disappeared" else ["pending"])
 
 
 def test_reuse_settle_prefers_the_pause_effect_bridge() -> None:
