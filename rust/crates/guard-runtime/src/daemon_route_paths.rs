@@ -416,6 +416,10 @@ pub(crate) fn agent_network_dashboard_path(method: &str, path: &str) -> bool {
                     | "agents"
                     | "recovery"
                     | "connect-relay"
+                    | "broker/quote"
+                    | "broker/register"
+                    | "broker/registration"
+                    | "broker/pair"
                     | "encrypt"
                     | "hooks/effect"
             ) {
@@ -423,7 +427,7 @@ pub(crate) fn agent_network_dashboard_path(method: &str, path: &str) -> bool {
             }
             let parts: Vec<_> = path.split('/').collect();
             match parts.as_slice() {
-                ["context", "proposals", package, "admit" | "reject" | "report"] => {
+                ["context", "proposals", package, "admit" | "reject" | "report" | "preview"] => {
                     !package.is_empty()
                 }
                 ["agents", agent, "approve" | "pause" | "revoke"] => !agent.is_empty(),
