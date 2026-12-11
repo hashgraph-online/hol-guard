@@ -335,6 +335,53 @@ fn a_symlink_out_of_the_plugin_is_rejected() {
     assert!(codes(&result).contains(&"manifest_outside_root".to_owned()));
 }
 
+#[cfg(unix)]
+#[test]
+fn a_cwd_through_an_outside_or_dangling_symlink_is_rejected() {
+    let outside = repo(&[]);
+    let root = repo(&[
+        ("plugin.json", &manifest(json!({}))),
+        (
+            "mcp.json",
+            &mcp(json!({
+                "outside-child": {
+                    "type": "stdio",
+                    "command": "node",
+                    "cwd": "./escape/missing-work"
+                },
+                "dangling-link": {
+                    "type": "stdio",
+                    "command": "node",
+                    "cwd": "./dangling"
+                },
+                "self-bounce": {
+                    "type": "stdio",
+                    "command": "node",
+                    "cwd": "./self-link/missing/../../outside"
+                }
+            })),
+        ),
+    ]);
+    std::os::unix::fs::symlink(&outside, root.join("escape")).expect("outside symlink");
+    std::os::unix::fs::symlink(outside.join("absent"), root.join("dangling"))
+        .expect("dangling symlink");
+    std::os::unix::fs::symlink(&root, root.join("self-link")).expect("self symlink");
+
+    let result = conformance(&root, false);
+    assert_eq!(result["passed"], json!(false), "{result}");
+    assert_eq!(result["components"]["mcp_servers"], json!([]), "{result}");
+    let diagnostics = result["diagnostics"].as_array().expect("diagnostics");
+    for server in ["outside-child", "dangling-link", "self-bounce"] {
+        let path = format!("mcp.json#/mcpServers/{server}");
+        assert!(
+            diagnostics.iter().any(|finding| {
+                finding["code"] == json!("mcp_cwd_outside_root") && finding["path"] == json!(path)
+            }),
+            "expected mcp_cwd_outside_root for {server}: {result}"
+        );
+    }
+}
+
 #[test]
 fn an_unknown_spec_is_an_error() {
     let root = repo(&[("plugin.json", &manifest(json!({})))]);
