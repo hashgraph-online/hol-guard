@@ -61,11 +61,21 @@ impl VerifiedRuntime {
         source: &str,
         expected_digest: &str,
     ) -> Result<(), RuntimeError> {
-        self.require_network_context(handle, package_id)?;
-        if !self.can_install_network_context_source(handle)? || !valid_id(source) {
+        if !source.starts_with("network:") || !valid_id(source) {
             return Err(RuntimeError::ScopeDenied);
         }
         let epoch = self.brokers.domain(handle)?.epoch.clone();
+        // Only a source verified in this call may remain readable.
+        self.brokers
+            .domains
+            .get_mut(&handle.id)
+            .ok_or(RuntimeError::ScopeDenied)?
+            .sources
+            .remove(source);
+        self.require_network_context(handle, package_id)?;
+        if !self.can_install_network_context_source(handle)? {
+            return Err(RuntimeError::ScopeDenied);
+        }
         let result = self.rpc(
             json!({
                 "op":"broker_network_context_read_source","domain":handle.id,

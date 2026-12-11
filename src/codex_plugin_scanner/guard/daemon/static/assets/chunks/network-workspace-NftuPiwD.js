@@ -756,10 +756,13 @@ function NetworkWorkspace(props) {
       if (generation !== collectionRequests.current.proposals) refreshProposals();
     });
   }, []);
-  function confirmContextReview(id, state) {
+  function refreshAfterContextReview() {
     collectionRequests.current.proposals += 1;
-    setProposals((items) => items.map((item) => item.package.package_id === id ? { ...item, state } : item));
     refreshNetworkContext();
+  }
+  function confirmContextReview(id, state) {
+    setProposals((items) => items.map((item) => item.package.package_id === id ? { ...item, state } : item));
+    refreshAfterContextReview();
   }
   reactExports.useEffect(() => {
     if (!props.alphaEligible || !props.enabled || activeTab !== "context") return;
@@ -830,7 +833,7 @@ function NetworkWorkspace(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: tabs.find(([value]) => value === activeTab)?.[1] ?? "Activity" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "mt-2 text-xl font-semibold text-brand-dark", children: activeTab === "activity" ? "Encrypted activity, at a glance" : activeTab === "agents" ? "Members and trust" : activeTab === "context" ? "Quarantined context proposals" : activeTab === "work" ? "Bounded delegation" : activeTab === "policies" ? "Admission policy" : "Local audit" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-2xl text-sm leading-6 text-slate-500", children: activeTab === "activity" ? "Accepted, delivered, decrypted, displayed, and acknowledged remain separate states." : activeTab === "agents" ? "Verify fingerprints and capabilities before an agent can share context." : activeTab === "context" ? "Review packages from verified Network members before keeping them in CIGAR." : activeTab === "work" ? "Every Plan or Run has a capability pack, budget, deadline, pause, and stop control." : activeTab === "policies" ? "Choose who may join, what may be shared, and which actions require approval." : "Receipts contain decisions and digests without conversation content." }),
-      activeTab === "context" && selectedNetwork ? /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkContextPanel, { proposals, networkId: selectedNetwork.network_id, onRefresh: refreshNetworkContext, onUpdate: confirmContextReview }, selectedNetwork.network_id) : null,
+      activeTab === "context" && selectedNetwork ? /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkContextPanel, { proposals, networkId: selectedNetwork.network_id, onRefresh: refreshAfterContextReview, onUpdate: confirmContextReview }, selectedNetwork.network_id) : null,
       activeTab === "work" ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-5 space-y-3", children: workItems.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: "No delegated work has been requested." }) : workItems.map((work) => /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-xl border border-slate-200 p-4", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-medium text-brand-dark", children: work.work_id }),

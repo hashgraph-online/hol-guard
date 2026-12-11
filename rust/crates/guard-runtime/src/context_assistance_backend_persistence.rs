@@ -63,18 +63,30 @@ impl Backend {
             return Ok(false);
         }
         let removed = !self.network_sources.is_subset(&sources);
+        self.revoke_network_source_clients(runtime)?;
+        self.network_sources = sources;
+        Ok(removed)
+    }
+
+    #[cfg(feature = "agent_network_mls")]
+    fn revoke_network_source_clients(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+    ) -> Result<(), RuntimeError> {
+        let mut first_error = None;
         for view in self.views.values_mut() {
             if let View::Shared { client, .. } = view {
                 if let Some(handle) = client.take() {
                     match runtime.revoke_broker_client(&handle) {
                         Ok(()) | Err(RuntimeError::ScopeDenied) => {}
-                        Err(error) => return Err(error),
+                        Err(error) => {
+                            first_error.get_or_insert(error);
+                        }
                     }
                 }
             }
         }
-        self.network_sources = sources;
-        Ok(removed)
+        first_error.map_or(Ok(()), Err)
     }
 
     #[cfg(feature = "agent_network_mls")]
@@ -112,7 +124,8 @@ impl Backend {
             .network_workspace_id
             .as_deref()
             .ok_or(RuntimeError::ScopeDenied)?;
-        crate::agent_network_local::admit_verified_context(
+        let mut failed_source = None;
+        let result = crate::agent_network_local::admit_verified_context(
             home,
             package_id,
             workspace_id,
@@ -121,8 +134,12 @@ impl Backend {
                     BrokerNetworkContextDecision, BrokerNetworkContextReview,
                 };
                 if let Some((source, digest)) = admission.existing_source {
-                    return runtime
+                    let verification = runtime
                         .restore_network_context_source(domain, package_id, &source, &digest);
+                    if verification.is_err() {
+                        failed_source = Some(source);
+                    }
+                    return verification;
                 }
                 if admission.documents.is_some()
                     && !runtime.can_install_network_context_source(domain)?
@@ -146,7 +163,12 @@ impl Backend {
                 }
                 Ok(())
             },
-        )
+        );
+        if let Some(source) = failed_source {
+            self.network_sources.remove(&source);
+            let _ = self.revoke_network_source_clients(runtime);
+        }
+        result
     }
 
     pub(in super::super) fn expire_cache(

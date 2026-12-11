@@ -171,11 +171,18 @@ impl Registry {
             .get(&handle.id)
             .filter(|c| c.domain == handle.domain && c.expires > Instant::now())
             .ok_or(RuntimeError::ScopeDenied)?;
-        if let Some(storage) = self
+        let domain = self
             .domains
             .get(&client.domain)
-            .and_then(|d| d.storage.as_ref())
+            .ok_or(RuntimeError::ScopeDenied)?;
+        if client
+            .sources
+            .iter()
+            .any(|source| !domain.sources.contains_key(source))
         {
+            return Err(RuntimeError::ContextStale);
+        }
+        if let Some(storage) = &domain.storage {
             storage.revalidate()?;
         }
         Ok(client)
