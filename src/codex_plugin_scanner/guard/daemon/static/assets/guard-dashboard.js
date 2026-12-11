@@ -15123,16 +15123,22 @@ function siteText(sites, page) {
   const elsewhere = page !== null && sites.some((site) => !covers(site, page));
   return elsewhere ? `${text2}, not the open page's site` : text2;
 }
-const URL_KEYS = ["url", "uri", "href", "link"];
+const URL_KEYS = ["targetUrl", "url", "uri", "href", "link"];
 const SHOWN_MAX = 160;
 const HOST_MAX = 48;
 const SCHEME = /^([a-z][a-z0-9+.-]*):/i;
 function directUrl(input) {
+  const values = /* @__PURE__ */ new Set();
+  let raw = null;
   for (const key of URL_KEYS) {
     const value = input?.[key];
-    if (typeof value === "string" && value.trim().length > 0) return value;
+    if (typeof value !== "string") continue;
+    values.add(value.trim());
+    raw ??= value;
   }
-  return null;
+  if (values.size !== 1) return null;
+  const [only] = values;
+  return only.length > 0 ? raw : null;
 }
 const CDP_DESTINATION = /* @__PURE__ */ new Set(["Page.navigate", "Target.createTarget"]);
 function urlOf(input, harness, mcpServer) {
