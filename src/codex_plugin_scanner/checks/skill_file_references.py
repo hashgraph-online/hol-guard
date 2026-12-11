@@ -48,7 +48,7 @@ def _local_markdown_targets(content: str) -> Iterator[tuple[str, int | None]]:
             if child.type not in {"link_open", "image"}:
                 continue
             target = child.attrGet("href" if child.type == "link_open" else "src")
-            if target is None:
+            if not isinstance(target, str):
                 continue
             local = _local_path(target)
             if local is not None:

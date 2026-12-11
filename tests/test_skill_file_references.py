@@ -79,7 +79,9 @@ def test_scan_limit_reports_partial_coverage_without_a_false_pass(tmp_path: Path
     assert check.max_points == 0
     assert check.findings == ()
     payload = build_json_payload(result, source_revision="a" * 40)
-    coverage = payload["universal"]["coverage"]
+    universal = payload["universal"]
+    assert isinstance(universal, dict)
+    coverage = universal["coverage"]
     assert any(
         gap["status"] == "partial" and gap["name"].startswith("skill-file-references:")
         for gap in coverage["analyzerGaps"]
