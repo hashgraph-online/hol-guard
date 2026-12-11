@@ -215,17 +215,14 @@ fn dispatch_context_enabled(
     drop(lock);
     // A receipt lookup cannot spend an approval. Check it first so retries
     // after policy or membership changes can still observe prior delivery.
-    let lookup = load_grant(home, &json!({"runtime_id":entry.runtime_id}))
-        .map_err(|_| "network_context_grant_unavailable")
-        .and_then(|grant| receipt(&grant, entry).map(|status| (grant, status)));
-    let grant = match lookup {
-        Ok((_, Some(status))) => return save_phase(home, binding, relay_phase(&status)),
-        _ if !not_expired(&entry.envelope.expires_at) => {
-            return save_phase(home, binding, Phase::Expired)
-        }
-        Ok((grant, None)) => grant,
-        Err(code) => return Err(code),
-    };
+    let grant = load_grant(home, &json!({"runtime_id":entry.runtime_id}))
+        .map_err(|_| "network_context_grant_unavailable")?;
+    if let Some(status) = receipt(&grant, entry)? {
+        return save_phase(home, binding, relay_phase(&status));
+    }
+    if !not_expired(&entry.envelope.expires_at) {
+        return save_phase(home, binding, Phase::Expired);
+    }
     if entry.phase == Phase::Stale {
         return Err("network_context_approval_stale");
     }
@@ -485,15 +482,25 @@ mod tests {
             .unwrap();
         stale.envelope.expires_at = "2000-01-01T00:00:00Z".into();
         save(home.path(), &latest).unwrap();
-        let expired = dispatch_context_enabled(
+        assert_eq!(
+            dispatch_context_enabled(
+                home.path(),
+                no_policy,
+                &stale_binding,
+                |_, _| Err("network_context_delivery_pending"),
+                no_send
+            ),
+            Err("network_context_delivery_pending")
+        );
+        let recovered = dispatch_context_enabled(
             home.path(),
             no_policy,
             &stale_binding,
-            |_, _| Err("network_context_delivery_pending"),
+            |_, _| Ok(Some("acknowledged".into())),
             no_send,
         )
         .unwrap();
-        assert_eq!(expired["state"], "expired");
+        assert_eq!(recovered["state"], "acknowledged");
 
         latest = load(home.path());
         latest.networks[0].membership_routing = None;
