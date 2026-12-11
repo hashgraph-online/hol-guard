@@ -35,6 +35,7 @@ _CLI_ENVIRONMENT_FEATURE = "native-hook-cli-environment-v1"
 _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES = 512 * 1024
 # A full projection adds response keys to the lookup values sent in the request.
 _CLI_ADMISSION_MAX_ENVIRONMENT_RESPONSE_BYTES = _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES + 4 * 1024
+_CLI_ENVIRONMENT_LOOKUP_SECONDS = 0.25
 _CLI_INPUT_FEATURE = "native-hook-cli-input-v1"
 _CLI_INPUT_WIRE_LIMIT = 12 * 1024 * 1024 + _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES
 
@@ -166,7 +167,11 @@ def _cli_admission_wire(payload: Mapping[str, object]) -> tuple[dict[str, object
 
 
 def native_cli_hook_admission(
-    payload: Mapping[str, object], *, started_at: float, capture_environment: bool = False
+    payload: Mapping[str, object],
+    *,
+    started_at: float,
+    capture_environment: bool = False,
+    deadline: float | None = None,
 ) -> CliAdmission:
     """Read CLI admission facts before a resident is necessarily available."""
     from .hook_execution_environment import cli_hook_environment_inputs
@@ -192,14 +197,36 @@ def native_cli_hook_admission(
     request: Mapping[str, object] | RequestWithFeatures = (
         RequestWithFeatures(with_environment) if capture_environment and transport_seconds > 0 else wire
     )
+    lookup_deadline = started_at + transport_seconds
+    if deadline is not None:
+        lookup_deadline = min(lookup_deadline, deadline)
     facts = runtime_answer(
         "native-hook-cli-admission-v1",
         "hook-cli-admission",
         request,
         output_limit=(_CLI_ADMISSION_MAX_ENVIRONMENT_RESPONSE_BYTES if capture_environment else 64 * 1024),
-        deadline=started_at + transport_seconds,
+        deadline=lookup_deadline,
     )
     return _cli_admission_answer(facts, started_at, environment_identity)
+
+
+def current_hook_execution_environment(*, deadline: float) -> dict[str, object]:
+    """Project the local caller's stamp within an existing review deadline."""
+
+    from .hook_execution_environment import collect_hook_execution_environment
+
+    started = time.monotonic()
+    if started < deadline:
+        _, _, environment = native_cli_hook_admission(
+            {},
+            started_at=started,
+            capture_environment=True,
+            deadline=min(deadline, started + _CLI_ENVIRONMENT_LOOKUP_SECONDS),
+        )
+        if environment is not None:
+            return environment
+    # Older runtimes and non-UTF lookup inputs still need the local stamp.
+    return collect_hook_execution_environment()
 
 
 def native_cli_hook_input(*, raw_text: str, started_at: float) -> tuple[dict[str, object], CliAdmission] | None:
@@ -286,6 +313,7 @@ def _cli_admission_answer(
 
 __all__ = [
     "NativePayloadFacts",
+    "current_hook_execution_environment",
     "native_cli_hook_admission",
     "native_hook_facts",
     "native_hook_facts_payload",
