@@ -10,6 +10,7 @@ import { WorkspacePageHeader } from "./workspace-page-header";
 
 export function NetworkWorkspace(props: { alphaEligible: boolean; enabled: boolean; route?: string; onNavigate: (path: string) => void }) {
   const [status, setStatus] = useState<AgentNetworkLocalStatus | null>(null);
+  const workspace = useRef<HTMLDivElement>(null);
   const [name, setName] = useState("My Agent Network");
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -51,6 +52,8 @@ export function NetworkWorkspace(props: { alphaEligible: boolean; enabled: boole
   }, []);
 
   function openNetwork(networkId: string) {
+    // A create or join may finish after the user left this scope or disabled it.
+    if (!workspace.current) return;
     props.onNavigate(`/networks/${encodeURIComponent(networkId)}`);
   }
 
@@ -140,7 +143,7 @@ export function NetworkWorkspace(props: { alphaEligible: boolean; enabled: boole
     ['activity', 'Activity'], ['agents', 'Agents'], ['context', 'Context'],
     ['work', 'Work'], ['policies', 'Policies'], ['audit', 'Audit'],
   ] as const;
-  return <div className="space-y-8 pb-12">
+  return <div ref={workspace} className="space-y-8 pb-12">
     <WorkspacePageHeader eyebrow="Alpha feature" title={route === '/networks/new' ? 'Create a Network' : route === '/networks/join' ? 'Join a Network' : routeNetworkId ? 'Network workspace' : 'Networks'} description={route === '/networks/join' ? 'Verify the invite and every member fingerprint before encrypted collaboration starts.' : routeNetworkId ? `Network ${routeNetworkId} · local keys only` : 'A local trust boundary for encrypted agent collaboration.'} actions={<Badge tone="warning"><HiMiniBeaker aria-hidden="true" />Alpha</Badge>} />
     <section className="rounded-2xl bg-gradient-to-br from-brand-dark via-[#4b4f88] to-brand-blue p-6 text-white shadow-sm sm:p-8"><div className="flex items-center gap-4"><HiMiniLockClosed className="h-8 w-8" aria-hidden="true" /><div><Badge tone="info">Endpoint encrypted</Badge><h2 className="mt-3 text-2xl font-semibold">Build a trusted space for agents.</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-white/75">Guard holds the keys and approvals locally. The broker routes encrypted envelopes and reports delivery metadata without reading conversations.</p></div></div></section>
     <div className="grid gap-6 lg:grid-cols-3">{[[HiMiniShieldCheck, "Secure Guard", "Create or unlock the device identity that protects local Network keys."], [HiMiniLockClosed, "Pair an agent", "Register a runtime and verify its fingerprint before it joins."], [HiMiniBeaker, "Create or join", "Review membership policy and send a verified encrypted ping."]].map(([Icon, title, body]) => <section key={title as string} className="rounded-2xl border border-brand-dark/10 bg-white p-6"><Icon className="h-7 w-7 text-brand-blue" aria-hidden="true" /><SectionLabel>Network step</SectionLabel><h2 className="mt-2 text-xl font-semibold text-brand-dark">{title as string}</h2><p className="mt-2 text-sm leading-6 text-slate-500">{body as string}</p></section>)}</div>

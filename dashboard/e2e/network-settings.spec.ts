@@ -104,9 +104,23 @@ for (const width of [375, 1280]) {
     await expect(page.getByRole("heading", { name: /^Swarm/ })).toBeVisible();
     await page.goForward();
     await expect(scope.getByText("Browse Networks")).toHaveAttribute("aria-current", "location");
+    let release!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    await page.route("**/v1/agent-network/networks", async route => {
+      await hold;
+      await route.fulfill({ json: { network_id: "late" } });
+    });
+    await page.getByRole("button", { name: "Create a Network", exact: true }).click();
+    const creating = page.waitForRequest("**/v1/agent-network/networks");
+    await page.getByRole("button", { name: "Create Network", exact: true }).click();
+    await creating;
     disableElsewhere();
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect(scope).toHaveCount(0);
+    const finished = page.waitForEvent("requestfinished", req => req.url().endsWith("/v1/agent-network/networks"));
+    release();
+    await finished;
+    await page.getByRole("heading", { name: /^Swarm/ }).waitFor();
     await expect(page).toHaveURL(/\/swarm(\?|$)/);
     await expect(page.getByText(/Local Swarm agents are still available/)).toBeVisible();
     await expect(networks).toHaveCount(0);

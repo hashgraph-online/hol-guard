@@ -1227,7 +1227,7 @@ export function App() {
             contextOnly={view === "cigar"} onNavigate={navigate} onApprovalGateChange={setApprovalGate} performSettingsWrite={performSettingsWrite} />
         </Suspense>
       }
-      networkContent={<Suspense fallback={<LazyFallback />}><NetworkWorkspace route={pathname} alphaEligible={networkAccess.alphaEligible} enabled={networkAccess.enabled} onNavigate={navigate} /></Suspense>}
+      networkContent={<Suspense fallback={<LazyFallback />}><NetworkWorkspace key={pathname} route={pathname} alphaEligible={networkAccess.alphaEligible} enabled={networkAccess.enabled} onNavigate={navigate} /></Suspense>}
       networkAvailable={networkAvailable}
       vaultContent={
         <Suspense fallback={<LazyFallback />}>

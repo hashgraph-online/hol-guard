@@ -1177,6 +1177,7 @@ function NetworkMembershipUpdateHistory({ networkId, rekeyEpoch, rekeyRequired, 
 }
 function NetworkWorkspace(props) {
   const [status, setStatus] = reactExports.useState(null);
+  const workspace = reactExports.useRef(null);
   const [name, setName] = reactExports.useState("My Agent Network");
   const [open, setOpen] = reactExports.useState(false);
   const [creating, setCreating] = reactExports.useState(false);
@@ -1216,6 +1217,7 @@ function NetworkWorkspace(props) {
     });
   }, []);
   function openNetwork(networkId) {
+    if (!workspace.current) return;
     props.onNavigate(`/networks/${encodeURIComponent(networkId)}`);
   }
   async function createNetwork() {
@@ -1318,7 +1320,7 @@ function NetworkWorkspace(props) {
     ["policies", "Policies"],
     ["audit", "Audit"]
   ];
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-8 pb-12", children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: workspace, className: "space-y-8 pb-12", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(WorkspacePageHeader, { eyebrow: "Alpha feature", title: route === "/networks/new" ? "Create a Network" : route === "/networks/join" ? "Join a Network" : routeNetworkId ? "Network workspace" : "Networks", description: route === "/networks/join" ? "Verify the invite and every member fingerprint before encrypted collaboration starts." : routeNetworkId ? `Network ${routeNetworkId} · local keys only` : "A local trust boundary for encrypted agent collaboration.", actions: /* @__PURE__ */ jsxRuntimeExports.jsxs(Badge, { tone: "warning", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniBeaker, { "aria-hidden": "true" }),
       "Alpha"
