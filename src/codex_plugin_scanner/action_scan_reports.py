@@ -117,6 +117,17 @@ def action_report_findings(result: ScanResult, workspace: str = "") -> tuple[Fin
     return _portable_findings(result, root, prefix)
 
 
+def _sarif_finding(finding: Finding) -> Finding:
+    if not finding.file_path:
+        return finding
+    try:
+        # POSIX decodes non-UTF-8 filename bytes using surrogateescape.
+        uri = quote(finding.file_path, errors="surrogateescape")
+    except UnicodeEncodeError:
+        uri = None
+    return replace(finding, file_path=uri)
+
+
 def _portable_scan_result(result: ScanResult, root: Path) -> ScanResult:
     return replace(
         result,
@@ -152,10 +163,7 @@ def render_action_scan_output(
             indent=2,
         )
     if output_format == "sarif":
-        findings = tuple(
-            replace(finding, file_path=quote(finding.file_path)) if finding.file_path else finding
-            for finding in action_report_findings(result, workspace)
-        )
+        findings = tuple(_sarif_finding(finding) for finding in action_report_findings(result, workspace))
         return format_sarif(replace(result, findings=findings))
     portable = _portable_scan_result(result, Path(result.plugin_dir))
     if output_format == "markdown":

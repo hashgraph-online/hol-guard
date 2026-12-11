@@ -138,3 +138,19 @@ def test_posix_report_paths_preserve_native_filename_characters(tmp_path):
         for location in finding.get("locations", [])
     ]
     assert sarif_uris == ["docs%3Aold/tool", "notes%5C..%5Cexamples/tool"]
+
+
+def test_sarif_encodes_filename_bytes_and_keeps_findings_with_unsupported_locations(tmp_path):
+    paths = ("résumé.py", "filename-\udcff", "unsupported-\ud800")
+    findings = tuple(
+        Finding(f"RULE_{index}", Severity.HIGH, "security", "Fixture", "Fixture", file_path=path)
+        for index, path in enumerate(paths)
+    )
+    result = ScanResult(90, "A", (), "2026-11-30T00:00:00Z", str(tmp_path), findings=findings)
+
+    output = render_action_scan_output(result, output_format="sarif", profile="default", policy_pass=True, raw_score=90)
+    entries = json.loads(output)["runs"][0]["results"]
+    assert [finding["ruleId"] for finding in entries] == ["RULE_0", "RULE_1", "RULE_2"]
+    assert entries[0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == "r%C3%A9sum%C3%A9.py"
+    assert entries[1]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == "filename-%FF"
+    assert "locations" not in entries[2]
