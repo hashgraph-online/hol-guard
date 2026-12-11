@@ -18,6 +18,7 @@ const SCHEMA: &str = "guard-agent-network-local-state/v1";
 const MAX_NETWORKS: usize = 64;
 const MAX_PENDING_ENVELOPES: usize = 1000;
 const MAX_CONTEXT_PROPOSALS: usize = 1000;
+const MAX_CONTEXT_RECEIPTS: usize = 1024;
 const MAX_REPLAY_RECORDS: usize = 4096;
 const MAX_HOOK_EFFECTS: usize = 4096;
 const MAX_AUDIT_RECORDS: usize = 4096;
@@ -36,6 +37,8 @@ pub(crate) struct State {
     pending: Vec<AgentNetworkCiphertextEnvelopeV1>,
     #[serde(default)]
     context_proposals: Vec<ContextProposal>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    context_receipts: Vec<RetiredContextReceipt>,
     #[serde(default)]
     replay: Vec<ReplayRecord>,
     #[serde(default)]
@@ -99,6 +102,14 @@ struct VerifiedContextSource {
     network_id: String,
     sender_key_id: String,
     ciphertext_digest: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RetiredContextReceipt {
+    source: VerifiedContextSource,
+    package_id: String,
+    state: String,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

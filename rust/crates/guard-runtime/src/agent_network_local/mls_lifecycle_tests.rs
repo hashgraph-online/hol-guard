@@ -265,6 +265,49 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
         (202, retry.clone())
     );
 
+    let mut incoming = delivery;
+    incoming["package"]["package_id"] = json!("current-context");
+    let mut new_request = request.clone();
+    new_request["mls_ciphertext"] = json!(encode(
+        &owner
+            .encrypt(&serde_json::to_vec(&incoming).unwrap())
+            .unwrap()
+    ));
+    assert_eq!(
+        quarantine_context(recipient_home.path(), &new_request).0,
+        202
+    );
+    let pruned = load(recipient_home.path());
+    assert_eq!(pruned.context_proposals.len(), 1);
+    assert_eq!(pruned.context_receipts[0].package_id, "context-example");
+    assert_eq!(
+        quarantine_context(recipient_home.path(), &request),
+        (202, retry.clone())
+    );
+
+    incoming["package"]["package_id"] = json!("expired-in-transit");
+    incoming["package"]["expires_at"] = json!("2000-01-01T00:00:00Z");
+    new_request["mls_ciphertext"] = json!(encode(
+        &owner
+            .encrypt(&serde_json::to_vec(&incoming).unwrap())
+            .unwrap()
+    ));
+    let (status, discarded) = quarantine_context(recipient_home.path(), &new_request);
+    assert_eq!(status, 202);
+    assert_eq!(
+        discarded,
+        json!({"package_id":"expired-in-transit","state":"expired","deduplicated":false})
+    );
+    let (status, expired_retry) = quarantine_context(recipient_home.path(), &new_request);
+    assert_eq!(status, 202);
+    assert_eq!(expired_retry["deduplicated"], true);
+    let mut expired = load(recipient_home.path());
+    assert_eq!(expired.context_proposals.len(), 1);
+    assert_ne!(
+        expired.networks[0].mls_snapshot,
+        pruned.networks[0].mls_snapshot
+    );
+
     expired.networks.clear();
     save(recipient_home.path(), &expired).unwrap();
     assert_eq!(

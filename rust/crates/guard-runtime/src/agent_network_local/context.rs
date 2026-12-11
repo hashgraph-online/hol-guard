@@ -42,7 +42,19 @@ pub(super) fn record_context(
 ) -> (u16, Value, bool) {
     let now = chrono::Utc::now();
     if !context_is_current(&package, now) {
-        return (409, json!({"error":"context_expired"}), false);
+        let Some(source) = verified_source else {
+            return (409, json!({"error":"context_expired"}), false);
+        };
+        let receipt = context_receipt(&package.package_id, "expired", false);
+        push_retired_receipt(
+            &mut state.context_receipts,
+            RetiredContextReceipt {
+                source,
+                package_id: package.package_id,
+                state: "expired".into(),
+            },
+        );
+        return (202, receipt, true);
     }
     if let Some(existing) = state
         .context_proposals
@@ -54,13 +66,34 @@ pub(super) fn record_context(
         }
         return (
             202,
-            json!({"package_id":package.package_id,"state":existing.state,"deduplicated":true}),
+            context_receipt(&package.package_id, &existing.state, true),
             false,
         );
     }
-    state
-        .context_proposals
-        .retain(|proposal| context_is_current(&proposal.package, now));
+    if state
+        .context_receipts
+        .iter()
+        .any(|receipt| receipt.package_id == package.package_id && receipt.state != "expired")
+    {
+        return (409, json!({"error":"context_package_conflict"}), false);
+    }
+    let receipts = &mut state.context_receipts;
+    state.context_proposals.retain_mut(|proposal| {
+        if context_is_current(&proposal.package, now) {
+            return true;
+        }
+        if let Some(source) = proposal.verified_source.take() {
+            push_retired_receipt(
+                receipts,
+                RetiredContextReceipt {
+                    source,
+                    package_id: std::mem::take(&mut proposal.package.package_id),
+                    state: std::mem::take(&mut proposal.state),
+                },
+            );
+        }
+        false
+    });
     if state.context_proposals.len() >= MAX_CONTEXT_PROPOSALS {
         return (429, json!({"error":"context_quota"}), false);
     }
@@ -72,9 +105,20 @@ pub(super) fn record_context(
     });
     (
         202,
-        json!({"package_id":package_id,"state":"quarantined","deduplicated":false}),
+        context_receipt(&package_id, "quarantined", false),
         true,
     )
+}
+
+fn context_receipt(package_id: &str, state: &str, deduplicated: bool) -> Value {
+    json!({"package_id":package_id,"state":state,"deduplicated":deduplicated})
+}
+
+fn push_retired_receipt(receipts: &mut Vec<RetiredContextReceipt>, receipt: RetiredContextReceipt) {
+    if receipts.len() == MAX_CONTEXT_RECEIPTS {
+        receipts.remove(0);
+    }
+    receipts.push(receipt);
 }
 
 pub(super) fn context_is_current(
@@ -130,7 +174,17 @@ pub(super) fn quarantine_context(home: &Path, body: &Value) -> (u16, Value) {
     {
         return (
             202,
-            json!({"package_id":record.package.package_id,"state":record.state,"deduplicated":true}),
+            context_receipt(&record.package.package_id, &record.state, true),
+        );
+    }
+    if let Some(receipt) = state
+        .context_receipts
+        .iter()
+        .find(|receipt| receipt.source == source)
+    {
+        return (
+            202,
+            context_receipt(&receipt.package_id, &receipt.state, true),
         );
     }
     let mut group = match restore_group(&state, &source.network_id) {

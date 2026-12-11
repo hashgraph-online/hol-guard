@@ -16,6 +16,7 @@ pub(crate) fn fresh() -> State {
         networks: Vec::new(),
         pending: Vec::new(),
         context_proposals: Vec::new(),
+        context_receipts: Vec::new(),
         replay: Vec::new(),
         epochs: Vec::new(),
         hook_effects: Vec::new(),
@@ -60,6 +61,7 @@ pub(crate) fn load(home: &Path) -> State {
                 && state.networks.len() <= MAX_NETWORKS
                 && state.pending.len() <= MAX_PENDING_ENVELOPES
                 && state.context_proposals.len() <= MAX_CONTEXT_PROPOSALS
+                && state.context_receipts.len() <= MAX_CONTEXT_RECEIPTS
                 && state.replay.len() <= MAX_REPLAY_RECORDS
                 && state.epochs.len() <= MAX_NETWORKS
                 && state.hook_effects.len() <= MAX_HOOK_EFFECTS
