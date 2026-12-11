@@ -126,9 +126,9 @@ def hook_ready(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
     workspace = _text(args.get("workspace"))
     if workspace is None:
         return {"prepared": False}
+    proof_version = args.get("readiness_proof_version")
+    supports_proof = type(proof_version) is int and proof_version == 1
     try:
-        proof_version = args.get("readiness_proof_version")
-        supports_proof = type(proof_version) is int and proof_version == 1
         prepared = server.hook_worker.prepare_workspace_policy(
             Path(workspace),
             deadline=time.monotonic() + WORKSPACE_POLICY_READINESS_TIMEOUT_SECONDS,

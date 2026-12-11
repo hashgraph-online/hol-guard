@@ -279,7 +279,8 @@ class NativePolicySnapshotPublicationMixin:
             else:
                 return
             identity, capabilities, master_key, config, command_extensions, client = context
-            evidence_owned = publisher.direct_evidence_bound() and EVIDENCE_BATCH_FEATURE in capabilities.features
+            features = getattr(capabilities, "features", ())
+            evidence_owned = publisher.direct_evidence_bound() and EVIDENCE_BATCH_FEATURE in features
             bound_postures = valid_harness_postures(config.get(HARNESS_POSTURES_BINDING_KEY))
             bound_watch_ends = signed_watch_ends(bound_postures, publisher._compiled_watch_ends)
             # A posture-only change keeps the materialized generation. Move
@@ -312,7 +313,7 @@ class NativePolicySnapshotPublicationMixin:
                 view=publisher._compiled_structured_output_view,
             )
             direct_lane = publisher._with_mcp_relay_view(direct_lane)
-            if direct_lane is not None and WORKSPACE_READINESS_LEASE_FEATURE in capabilities.features:
+            if direct_lane is not None and WORKSPACE_READINESS_LEASE_FEATURE in features:
                 readiness_lease = publisher._new_workspace_readiness_lease()
                 if readiness_lease is not None:
                     direct_lane = {**direct_lane, "workspace_readiness_lease": readiness_lease.binding}
@@ -329,15 +330,11 @@ class NativePolicySnapshotPublicationMixin:
                     client=client,
                     renew_after_generation=renew_after_generation,
                     direct_lane=direct_lane,
-                    **({"readiness_receipt": readiness_lease.confirm} if readiness_lease is not None else {}),
-                    **(
-                        {
-                            "business_policy": cast(
-                                Mapping[str, object], _strict_json_loads_v3(business_source.binding_bytes)
-                            )
-                        }
+                    readiness_receipt=readiness_lease.confirm if readiness_lease is not None else None,
+                    business_policy=(
+                        cast(Mapping[str, object], _strict_json_loads_v3(business_source.binding_bytes))
                         if business_source is not None
-                        else {}
+                        else None
                     ),
                 )
             finally:
