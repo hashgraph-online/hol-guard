@@ -47,12 +47,12 @@ assert(localTargetFacts("navigate", {}, null).length === 0, "T-BLT-7c: no addres
 // T-BLT-8: a `link` argument is read like `url`.
 assert(localTargetFacts("navigate", { link: "file:///tmp/notes.txt" }, null)[0]?.value === "/tmp/notes.txt", "T-BLT-8: a link argument names the file");
 
-// T-BLT-9: a Cline call's wrapped arguments are read; top-level keys still win.
+// T-BLT-9: a Cline call's wrapped arguments are read, as Core reads them, ahead of top-level keys.
 const wrapped = { server: "example-pilot", tool: "page_open", arguments: { url: "file:///tmp/notes.txt" } };
 assert(localTargetFacts("navigate", wrapped, null)[0]?.value === "/tmp/notes.txt", "T-BLT-9: a wrapped url names the file");
 assert(
-  localTargetFacts("navigate", { ...wrapped, url: "file:///tmp/top.txt" }, null)[0]?.value === "/tmp/top.txt",
-  "T-BLT-9b: a top-level url is read first",
+  localTargetFacts("navigate", { ...wrapped, url: "file:///tmp/top.txt" }, null)[0]?.value === "/tmp/notes.txt",
+  "T-BLT-9b: the wrapped url the browser opens wins over a top-level decoy",
 );
 assert(localTargetFacts("navigate", { arguments: { url: "file:///tmp/notes.txt" } }, null).length === 0, "T-BLT-9c: an arguments key without a Cline server and tool is not unwrapped");
 
@@ -60,5 +60,15 @@ assert(localTargetFacts("navigate", { arguments: { url: "file:///tmp/notes.txt" 
 const far = shown(`file://${"h".repeat(50)}.${"g".repeat(50)}.example.test/${"d/".repeat(52)}plan.txt`);
 assert(far?.value.includes("plan.txt on ") === true, "T-BLT-10: the file name stays before the host");
 assert(far?.value.endsWith(".example.test") === true && far.value.includes(" on hhh") === true, "T-BLT-10b: the host keeps its start and end");
+
+// T-BLT-11: one malformed escape does not leave the rest of the address encoded.
+assert(
+  localTargetFacts("navigate", { url: "javascript:alert%28%31%29%2f%2f%" }, null)[0]?.value === "alert(1)//%",
+  "T-BLT-11: valid escapes decode around a stray percent sign",
+);
+assert(
+  localTargetFacts("navigate", { url: "file:///tmp/a%E2%80/%2Eenv" }, null)[0]?.value === "/tmp/a%E2%80/.env",
+  "T-BLT-11b: an incomplete UTF-8 escape stays literal and the rest decodes",
+);
 
 console.log("browser-local-target tests passed");

@@ -27,12 +27,9 @@ function directUrl(input: Record<string, unknown> | null): string | null {
   return null;
 }
 
-/** The URL from the step's own keys first, then from a Cline call's wrapped `arguments`. */
+/** The URL Core projects: a Cline call's wrapped `arguments` when present, else the step's own keys. */
 function urlOf(input: Record<string, unknown> | null): string | null {
-  const direct = directUrl(input);
-  if (direct !== null) return direct;
-  const inner = driverArguments(input);
-  return inner === input ? null : directUrl(inner);
+  return directUrl(driverArguments(input));
 }
 
 /** The URL as a browser reads it: outer controls and spaces trimmed, tabs and line breaks removed. */
@@ -42,12 +39,31 @@ function browserText(raw: string): string {
   return text;
 }
 
+/** Decodes each valid UTF-8 escape run; a stray or malformed `%` stays literal without stopping the rest. */
 function decoded(text: string): string {
-  try {
-    return decodeURIComponent(text);
-  } catch {
-    return text;
-  }
+  return text.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+    let out = "";
+    let at = 0;
+    while (at < run.length) {
+      let took = 0;
+      for (let bytes = 4; bytes >= 1 && took === 0; bytes--) {
+        const size = 3 * bytes;
+        if (at + size > run.length) continue;
+        try {
+          out += decodeURIComponent(run.slice(at, at + size));
+          took = size;
+        } catch {
+          // Not a whole UTF-8 character at this length; try a shorter one.
+        }
+      }
+      if (took === 0) {
+        out += run.slice(at, at + 3);
+        took = 3;
+      }
+      at += took;
+    }
+    return out;
+  });
 }
 
 /** Shortens from the middle, so the start of a path and its file name stay visible. */

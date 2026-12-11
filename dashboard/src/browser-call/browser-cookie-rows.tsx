@@ -1,6 +1,7 @@
 import type { IconType } from "react-icons";
 import { HiMiniCircleStack, HiMiniCodeBracket, HiMiniDocument, HiMiniGlobeAlt } from "react-icons/hi2";
 import type { McpFact } from "../mcp-call/mcp-call-types";
+import { escapeBidi } from "../mcp-call/mcp-input";
 import { CardRow } from "./browser-call-parts";
 
 /** The explanation facts the browser card shows as rows, with the icon each one takes. */
@@ -30,7 +31,7 @@ export function BrowserCookieRows({ facts }: { facts: McpFact[] }) {
                   : "break-words text-brand-dark"
               }
             >
-              {fact.value}
+              {escapeBidi(fact.value)}
             </span>
           </CardRow>
         </div>

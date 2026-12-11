@@ -23,6 +23,10 @@ import { assert, card, item, render } from "./browser-call-fixtures";
   const page = open("data:text/html,<h1>sample</h1>");
   assert(page.includes('data-browser-fact="browser_local_page"'), "T-BLC-3: a page written into the address gets a row");
 
+  // A decoded right-to-left override would reverse the shown extension, so the row writes it out.
+  const flipped = open("file:///tmp/invoice%E2%80%AEfdp.exe");
+  assert(flipped.includes("/tmp/invoice\\u202efdp.exe"), "T-BLC-5: a bidi control in a local path is shown escaped");
+
   const web = render(item("page_open", { url: "https://shop.example.test/" }, card({})));
   assert(!web.includes("data-browser-fact=\"browser_local_"), "T-BLC-4: a web page shows no local-target row");
 }
