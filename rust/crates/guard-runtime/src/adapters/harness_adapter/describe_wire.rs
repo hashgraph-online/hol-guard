@@ -94,6 +94,7 @@ const INSTALL_PROBE_TIMEOUT: u64 = 90;
 pub(crate) fn describe() -> Value {
     json!({
         "adapters": SPECS.iter().map(Spec::describe).collect::<Vec<_>>(),
+        "hook_removal_target": true,
         "env_names": ENV_NAMES.as_slice(),
         "env_prefixes": ENV_PREFIXES,
     })
