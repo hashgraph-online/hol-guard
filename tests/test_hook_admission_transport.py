@@ -44,9 +44,7 @@ def test_hook_prepare_reports_publisher_readiness(monkeypatch, tmp_path: Path, r
         worker.metrics.record_route.assert_called_once_with("native_fail_safe")
 
 
-def test_hook_review_uses_the_resident_unavailable_renderer_on_worker_failure(
-    monkeypatch, tmp_path: Path
-) -> None:
+def test_hook_review_uses_the_resident_unavailable_renderer_on_worker_failure(monkeypatch, tmp_path: Path) -> None:
     worker = SimpleNamespace(
         review_http_payload=Mock(side_effect=RuntimeError("worker failed")),
         metrics=SimpleNamespace(record_failure=Mock()),
@@ -84,8 +82,16 @@ def test_hook_review_uses_the_resident_unavailable_renderer_on_worker_failure(
     worker.metrics.record_failure.assert_called_once_with(stage="server", exception_type="RuntimeError")
 
 
-def test_hook_review_uses_runtime_harness_for_resident_unavailable_renderer(
-    monkeypatch, tmp_path: Path
+@pytest.mark.parametrize(
+    ("resolved", "runtime_harness"),
+    [
+        ({}, "claude-code"),
+        ({"runtime_harness": "Claude_Code"}, "Claude_Code"),
+        ({"runtime_harness": None}, None),
+    ],
+)
+def test_hook_review_uses_the_same_runtime_harness_for_review_and_unavailable_renderer(
+    monkeypatch, tmp_path: Path, resolved: dict[str, str | None], runtime_harness: str | None
 ) -> None:
     worker = SimpleNamespace(
         review_http_payload=Mock(side_effect=RuntimeError("worker failed")),
@@ -99,6 +105,8 @@ def test_hook_review_uses_runtime_harness_for_resident_unavailable_renderer(
         "codex_plugin_scanner.guard.hook_review.hook_worker_unavailable.unavailable_event_response",
         unavailable_event_response,
     )
+    if resolved:
+        monkeypatch.setattr(hook_calls, "parse_qs", Mock(side_effect=AssertionError("unexpected legacy query")))
 
     result = hook_calls.hook_review(
         store,
@@ -107,11 +115,34 @@ def test_hook_review_uses_runtime_harness_for_resident_unavailable_renderer(
             "harness": "cursor",
             "query": "runtime-harness=claude-code",
             "remaining_seconds": 2,
+            **resolved,
         },
     )
 
     assert result == {"answer": {"guard_permission_passthrough": True}}
-    assert unavailable_event_response.call_args.kwargs["harness"] == "claude-code"
+    assert worker.review_http_payload.call_args.kwargs["default_harness"] == "cursor"
+    assert worker.review_http_payload.call_args.kwargs["runtime_harness"] == runtime_harness
+    assert unavailable_event_response.call_args.kwargs["harness"] == (runtime_harness or "cursor")
+
+
+@pytest.mark.parametrize("invalid", ["", " Claude_Code ", False, {"name": "omp"}])
+def test_hook_review_fails_closed_on_an_invalid_resolved_runtime_harness(monkeypatch, invalid: object) -> None:
+    worker = SimpleNamespace(review_http_payload=Mock())
+    monkeypatch.setattr(hook_calls, "_server", lambda *_args: SimpleNamespace(hook_worker=worker))
+    monkeypatch.setattr(hook_calls, "parse_qs", Mock(side_effect=AssertionError("unexpected legacy query")))
+
+    result = hook_calls.hook_review(
+        Mock(),
+        {"harness": "cursor", "query": "runtime-harness=claude-code", "runtime_harness": invalid},
+    )
+
+    assert result == {
+        "fail_safe": {
+            "reason": "HOL Guard could not complete local hook review safely.",
+            "reason_code": "daemon_worker_exception",
+        }
+    }
+    worker.review_http_payload.assert_not_called()
 
 
 def test_hook_review_keeps_the_fixed_fail_safe_when_resident_unavailable_renderer_fails(
