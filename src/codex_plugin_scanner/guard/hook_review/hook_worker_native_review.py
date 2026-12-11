@@ -22,7 +22,12 @@ from ..native_policy_fence_window import (
 )
 from ..native_policy_snapshot_constants import NativePolicySnapshotError
 from ..native_resident_client import native_resident_client_failure_code
-from .hook_worker_native_evidence import ReviewDelivery, final_pre_tool_handoff_supported, submit_edge_receipt
+from .hook_worker_native_evidence import (
+    ReviewDelivery,
+    StructuredOutage,
+    final_pre_tool_handoff_supported,
+    submit_edge_receipt,
+)
 from .hook_worker_readiness import observed_workspace_policy_binding
 
 if TYPE_CHECKING:
@@ -345,20 +350,14 @@ def _review_native_edge_once(
                 # Reached without the lease, and a control mutation published
                 # across it. Honouring this response could allow a command, or
                 # claim a saved approval, against the policy being replaced.
-                return worker._apply_structured_unavailable_overlay(
-                    _record_unavailable_native(
-                        worker,
-                        payload,
-                        harness=harness,
-                        event_name=event_name,
-                        reason_code="native_command_control_fence_unavailable",
-                        guard_home=guard_home,
-                    ),
+                return _record_unavailable_native(
+                    worker,
+                    payload,
                     harness=harness,
                     event_name=event_name,
+                    reason_code="native_command_control_fence_unavailable",
                     guard_home=guard_home,
-                    workspace=workspace,
-                    deadline=deadline,
+                    structured_outage=StructuredOutage(workspace, deadline),
                 )
         if claimed_saved_allow_hash is not None:
             from .hook_worker_native import _record_native_pre_activity
@@ -388,20 +387,14 @@ def _review_native_edge_once(
                 if spent not in ("allowed", "unchanged"):
                     if not separate_receipt:
                         submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)
-                    return worker._apply_structured_unavailable_overlay(
-                        _record_unavailable_native(
-                            worker,
-                            payload,
-                            harness=harness,
-                            event_name=event_name,
-                            reason_code="native_saved_approval_unavailable",
-                            guard_home=guard_home,
-                        ),
+                    return _record_unavailable_native(
+                        worker,
+                        payload,
                         harness=harness,
                         event_name=event_name,
+                        reason_code="native_saved_approval_unavailable",
                         guard_home=guard_home,
-                        workspace=workspace,
-                        deadline=deadline,
+                        structured_outage=StructuredOutage(workspace, deadline),
                     )
             response = _record_native_pre_activity(
                 worker,
@@ -432,36 +425,24 @@ def _review_native_edge_once(
             )
         return response
     except TimeoutError:
-        return worker._apply_structured_unavailable_overlay(
-            _record_unavailable_native(
-                worker,
-                payload,
-                harness=harness,
-                event_name=event_name,
-                reason_code="native_review_deadline_exceeded",
-                guard_home=guard_home,
-            ),
+        return _record_unavailable_native(
+            worker,
+            payload,
             harness=harness,
             event_name=event_name,
+            reason_code="native_review_deadline_exceeded",
             guard_home=guard_home,
-            workspace=workspace,
-            deadline=deadline,
+            structured_outage=StructuredOutage(workspace, deadline),
         )
     except (OSError, NativePolicySnapshotError):
         if fenced is False:
             raise
-        return worker._apply_structured_unavailable_overlay(
-            _record_unavailable_native(
-                worker,
-                payload,
-                harness=harness,
-                event_name=event_name,
-                reason_code="native_command_control_fence_unavailable",
-                guard_home=guard_home,
-            ),
+        return _record_unavailable_native(
+            worker,
+            payload,
             harness=harness,
             event_name=event_name,
+            reason_code="native_command_control_fence_unavailable",
             guard_home=guard_home,
-            workspace=workspace,
-            deadline=deadline,
+            structured_outage=StructuredOutage(workspace, deadline),
         )
