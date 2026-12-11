@@ -102,7 +102,7 @@ fn context_proposal_transitions_are_restart_safe_and_terminal() {
         ciphertext: "opaque".into(),
         provenance_signature: "sig".into(),
     };
-    let (status, _, changed) = super::delivery::record_context(&mut state, package.clone());
+    let (status, _, changed) = super::context::record_context(&mut state, package.clone());
     assert_eq!(status, 202);
     assert!(changed);
     save(dir.path(), &state).unwrap();
@@ -115,20 +115,27 @@ fn context_proposal_transitions_are_restart_safe_and_terminal() {
     );
     save(dir.path(), &state).unwrap();
     let mut restored = load(dir.path());
-    let (status, receipt, changed) =
-        super::delivery::record_context(&mut restored, package.clone());
+    let (status, receipt, changed) = super::context::record_context(&mut restored, package.clone());
     assert_eq!(status, 202);
     assert_eq!(receipt["state"], "admitted");
     assert!(!changed);
     let mut different = package.clone();
     different.ciphertext = "different".into();
-    let (status, response, changed) = super::delivery::record_context(&mut restored, different);
+    let (status, response, changed) = super::context::record_context(&mut restored, different);
     assert_eq!(status, 409);
     assert_eq!(response["error"], "context_package_conflict");
     assert!(!changed);
     restored.context_proposals[0].package.expires_at = "2000-01-01T00:00:00Z".into();
+    restored.context_proposals[0].state = "quarantined".into();
+    assert_eq!(
+        transition_context(&mut restored, "pkg-1", "admitted")
+            .unwrap_err()
+            .0,
+        409
+    );
+    transition_context(&mut restored, "pkg-1", "rejected").unwrap();
     let expired = restored.context_proposals[0].package.clone();
-    let (_, response, changed) = super::delivery::record_context(&mut restored, expired);
+    let (_, response, changed) = super::context::record_context(&mut restored, expired);
     assert_eq!(response["error"], "context_expired");
     assert!(!changed);
     let fresh_package = AgentNetworkContextPackageV1 {
@@ -136,7 +143,7 @@ fn context_proposal_transitions_are_restart_safe_and_terminal() {
         ..package
     };
     assert_eq!(
-        super::delivery::record_context(&mut restored, fresh_package).0,
+        super::context::record_context(&mut restored, fresh_package).0,
         202
     );
     assert_eq!(restored.context_proposals.len(), 1);
