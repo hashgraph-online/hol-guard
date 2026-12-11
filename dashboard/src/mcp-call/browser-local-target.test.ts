@@ -99,4 +99,11 @@ assert(
   "T-BLT-13e: a Cline-wrapped CDP call reads params.url after unwrapping",
 );
 
+
+// T-BLT-14: keys that disagree name no address; harness builtins read targetUrl first.
+assert(localTargetFacts("navigate", { targetUrl: "file:///tmp/notes.txt" }, null)[0]?.value === "/tmp/notes.txt", "T-BLT-14: targetUrl names the file");
+assert(localTargetFacts("navigate", { targetUrl: "javascript:alert(1)", url: "file:///tmp/notes.txt" }, null).length === 0, "T-BLT-14b: targetUrl and url disagree, no row");
+assert(localTargetFacts("navigate", { url: "", href: "file:///tmp/notes.txt" }, null).length === 0, "T-BLT-14c: an empty url beside href names no row");
+assert(localTargetFacts("navigate", { url: "file:///tmp/notes.txt", href: " file:///tmp/notes.txt " }, null)[0]?.value === "/tmp/notes.txt", "T-BLT-14d: keys that agree name the file");
+
 console.log("browser-local-target tests passed");

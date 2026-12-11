@@ -13,19 +13,31 @@ import { recordOf } from "./mcp-input";
  * as a browser does. A long path keeps its start and its file name.
  */
 
-/** The navigation URL argument names core reads. */
-const URL_KEYS = ["url", "uri", "href", "link"] as const;
+/**
+ * The navigation URL argument names the driver profiles and core read.
+ * Profiles differ in order (`targetUrl` before `url` for harness builtins), so
+ * the card names an address only when every named key agrees on it.
+ */
+const URL_KEYS = ["targetUrl", "url", "uri", "href", "link"] as const;
 const SHOWN_MAX = 160;
 /** A remote file's host gets its own share of the shown text, so a long host cannot push out the file name. */
 const HOST_MAX = 48;
 const SCHEME = /^([a-z][a-z0-9+.-]*):/i;
 
 function directUrl(input: Record<string, unknown> | null): string | null {
+  const values = new Set<string>();
+  let raw: string | null = null;
   for (const key of URL_KEYS) {
     const value = input?.[key];
-    if (typeof value === "string" && value.trim().length > 0) return value;
+    if (typeof value !== "string") continue;
+    values.add(value.trim());
+    raw ??= value;
   }
-  return null;
+  // Two keys naming different addresses (an empty one included) leave it open which one
+  // the driver loads, so the card names neither rather than the wrong one.
+  if (values.size !== 1) return null;
+  const [only] = values;
+  return only.length > 0 ? raw : null;
 }
 
 /** CDP commands that take a destination; `Page.reload` and `Page.navigateToHistoryEntry` take none. */
