@@ -124,9 +124,13 @@ impl VerifiedRuntime {
                         .any(|value| value == guard_cigar_native::NETWORK_CONTEXT_CAPABILITY)
                 }),
                 #[cfg(feature = "agent_network_context")]
-                network_context_source_admission: cap["capabilities"].as_array().is_some_and(|values| {
-                    values.iter().any(|value| value == guard_cigar_native::NETWORK_CONTEXT_SOURCE_CAPABILITY)
-                }),
+                network_context_source_admission: cap["capabilities"].as_array().is_some_and(
+                    |values| {
+                        values.iter().any(|value| {
+                            value == guard_cigar_native::NETWORK_CONTEXT_SOURCE_CAPABILITY
+                        })
+                    },
+                ),
             },
         );
         Ok(BrokerDomainHandle {
