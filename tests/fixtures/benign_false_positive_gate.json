@@ -53174,6 +53174,40 @@
       "expect": "allow"
     },
     {
+      "id": "sqlite-catalog-query-with-secret-word-string",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sqlite3 notes.db \"select count(*) from sqlite_master where name like '%secret%'\""
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "sqlite-catalog-readonly-query-with-password-word-string",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sqlite3 -readonly -json notes.db \"select name from sqlite_master where name not like '%password%'\""
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
       "id": "session-neg-sqlite-literal-then-delete-statement",
       "fix_area": "negative",
       "harnesses": [
