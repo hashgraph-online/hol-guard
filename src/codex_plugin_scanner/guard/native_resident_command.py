@@ -30,11 +30,13 @@ def resident_command_answer(
     *,
     operation: str,
     feature: str,
+    executable: Path,
+    runtime_sha256: str,
     guard_home: Path,
     request: Mapping[str, object],
     deadline_monotonic: float,
 ) -> dict[str, Any] | None:
-    """The resident's response to ``request``, or ``None`` to spawn the command."""
+    """Borrow a resident matching the caller's selected runtime, if idle."""
 
     if not guard_home.is_absolute() or deadline_monotonic - time.monotonic() <= 0:
         return None
@@ -46,6 +48,8 @@ def resident_command_answer(
         not status.available
         or not status.compatible
         or status.identity is None
+        or status.identity.path != executable
+        or status.identity.sha256 != runtime_sha256
         or status.capabilities is None
         or feature not in status.capabilities.features
     ):
@@ -55,7 +59,7 @@ def resident_command_answer(
     except (TypeError, ValueError):
         return None
     response = native_resident_client_request(
-        executable=status.identity.path,
+        executable=executable,
         guard_home=Path(os.path.abspath(guard_home)),
         environment=_isolated_environment(),
         payload=payload.encode("utf-8"),

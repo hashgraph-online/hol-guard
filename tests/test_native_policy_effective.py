@@ -364,3 +364,19 @@ def test_snapshot_effective_policy_takes_an_idle_resident_answer(monkeypatch) ->
     assert spawned == []
     assert [envelope["operation"] for envelope in sent] == ["policy_effective"]
     assert sent[0]["request"]["op"] == "effective"
+
+
+def test_snapshot_ignores_an_idle_resident_with_a_different_runtime_digest(monkeypatch, tmp_path: Path) -> None:
+    old_runtime = _status(features=_RESIDENT_STATUS)
+    new_runtime = _status(features=_RESIDENT_STATUS)
+    new_runtime.identity.sha256 = "b" * 64
+    spawned = _install(monkeypatch, {"ok": True, "policy": {"default_action": "warn"}})
+    sent = _resident(monkeypatch, b'{"ok":true,"policy":{"default_action":"allow"}}')
+    statuses = iter((old_runtime, new_runtime))
+    monkeypatch.setattr(native_runtime, "native_runtime_status", lambda **_kwargs: next(statuses))
+
+    result = client.effective_native_policy_v3(dict(_BASE), guard_home=tmp_path)
+
+    assert result == {"default_action": "warn"}
+    assert sent == []
+    assert len(spawned) == 1

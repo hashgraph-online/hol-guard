@@ -144,6 +144,8 @@ def _call(
         response = resident_command_answer(
             operation="policy_effective",
             feature=POLICY_EFFECTIVE_RESIDENT_FEATURE,
+            executable=path,
+            runtime_sha256=identity.sha256,
             guard_home=guard_home,
             request=json.loads(text),
             deadline_monotonic=deadline,
