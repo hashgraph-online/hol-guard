@@ -41078,6 +41078,34 @@
       "expect": "allow"
     },
     {
+      "id": "omp-grep-path-list-longer-than-one-name",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "one",
+        "path": "README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md; README.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-read-path-list-longer-than-one-name",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "read",
+      "tool_input": {
+        "path": "src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "omp-grep-dot",
       "fix_area": "omp",
       "harnesses": [
