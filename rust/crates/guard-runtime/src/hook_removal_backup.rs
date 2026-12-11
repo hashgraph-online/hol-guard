@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 use super::{absolute, invalid, Request};
 
 const MAX_BACKUP_FILES: usize = 64;
-const MAX_FINALIZE_ENTRIES: usize = 1024;
+pub(super) const MAX_FINALIZE_ENTRIES: usize = 1024;
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_ERROR_CHARS: usize = 160;
 const MANIFEST_NAME: &str = "manifest.json";

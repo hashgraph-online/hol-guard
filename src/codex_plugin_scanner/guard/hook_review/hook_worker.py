@@ -238,7 +238,10 @@ class HookWorker(HookWorkerNativeMixin):
         from ..resident_evidence_drain import ResidentEvidenceDrain
 
         self._direct_evidence_drain = ResidentEvidenceDrain(self)
-        enable(True)
+        if callable(getattr(self.activity_writer, "recover_drain_store_fatal", None)):
+            enable(True, native_consumer=True)
+        else:
+            enable(True)
         self._direct_evidence_drain.start()
 
     def _stop_direct_evidence_drain(self, *, deadline_monotonic: float | None = None) -> bool:
@@ -246,14 +249,22 @@ class HookWorker(HookWorkerNativeMixin):
         if drain is None:
             return True
         # Close the lane first, then collect what the resident already queued.
-        enable = getattr(self.policy_snapshot_publisher, "enable_direct_evidence_drain", None)
-        if callable(enable):
-            with suppress(Exception):
-                enable(False)
-        if deadline_monotonic is None:
-            stopped = drain.stop()
+        quiesce = getattr(self.policy_snapshot_publisher, "quiesce_direct_evidence", None)
+        if callable(quiesce):
+            deadline = time.monotonic() + 1.0
+            if deadline_monotonic is not None:
+                deadline = min(deadline, deadline_monotonic)
+            stopped = quiesce(drain.stop, deadline_monotonic=deadline)
         else:
-            stopped = drain.stop(timeout_seconds=min(1.0, max(0.0, deadline_monotonic - time.monotonic())))
+            enable = getattr(self.policy_snapshot_publisher, "enable_direct_evidence_drain", None)
+            if callable(enable):
+                with suppress(Exception):
+                    enable(False)
+            stopped = (
+                drain.stop()
+                if deadline_monotonic is None
+                else drain.stop(timeout_seconds=min(1.0, max(0.0, deadline_monotonic - time.monotonic())))
+            )
         if stopped is not True:
             return False
         self._direct_evidence_drain = None

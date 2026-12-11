@@ -61,7 +61,7 @@ fn readiness(
     let (_snapshot, binding) = policy_store
         .admit_direct_hook_or_subdirectory(&workspace)
         .map_err(|defer| defer.code())?;
-    if binding.evidence_drain != Some(true) {
+    if !binding.accepts_evidence() {
         return Err(EVIDENCE_UNDRAINED);
     }
     if binding.exact_action_control_digest.is_none() {

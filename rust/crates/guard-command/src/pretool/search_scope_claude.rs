@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 /// or under a directory inside the workspace, where a name is no more than
 /// `find .` or Oh My Pi's `glob` would print. Reading a sensitive file it
 /// names stays gated. The pattern must stay inside that directory: relative,
-/// no `..`, no alternation or escapes.
+/// no `..` and no escapes; an `{a,b}` alternation is proven per alternative.
 pub(super) fn bounded_glob_scope_proven(
     payload: &Value,
     expected_tool: &str,
@@ -44,6 +44,26 @@ pub(super) fn bounded_glob_scope_proven(
     let Some(pattern) = input.get("pattern").and_then(Value::as_str) else {
         return false;
     };
+    // `{a,b}` lists what `a` and `b` list together, so each alternative must
+    // pass the whole proof on its own. A group without a comma is literal
+    // text to some hosts, and nested or escaped groups keep their review.
+    if pattern.contains(['{', '}']) {
+        return pattern.contains(',')
+            && brace_groups_have_alternatives(pattern)
+            && crate::pretool::glob_brace_alternatives::brace_expansions(pattern).is_some_and(
+                |expansions| {
+                    expansions.iter().all(|expansion| {
+                        !expansion.contains(['{', '}'])
+                            && bounded_glob_scope_proven(
+                                &with_pattern(payload, expansion),
+                                expected_tool,
+                                home_dir,
+                                cwd,
+                            )
+                    })
+                },
+            );
+    }
     if pattern.is_empty()
         || pattern.len() > 1024
         || pattern.starts_with(['/', '~', '\\'])
@@ -71,6 +91,25 @@ pub(super) fn bounded_glob_scope_proven(
     selected_names_proven(pattern, target, home_dir, cwd)
         || unfiltered_directory_scope_proven(target, home_dir, cwd)
         || super::omp_glob_scope_proven(target, home_dir, cwd, false)
+}
+
+/// Whether every `{...}` group in `pattern` holds a `,`, so it is an
+/// alternation to every host rather than literal braces to some.
+fn brace_groups_have_alternatives(pattern: &str) -> bool {
+    pattern.split('{').skip(1).all(|group| {
+        group
+            .split_once('}')
+            .is_some_and(|(inside, _)| inside.contains(','))
+    })
+}
+
+/// `payload` with its tool input's `pattern` replaced by `pattern`.
+fn with_pattern(payload: &Value, pattern: &str) -> Value {
+    let mut payload = payload.clone();
+    if let Some(input) = payload.get_mut("tool_input").and_then(Value::as_object_mut) {
+        input.insert("pattern".to_owned(), Value::String(pattern.to_owned()));
+    }
+    payload
 }
 
 /// True when no sensitive file below `target` is one `pattern` selects. The
@@ -378,3 +417,7 @@ mod skill_tree_search_tests;
 #[cfg(test)]
 #[path = "grep_path_shaped_glob_tests.rs"]
 mod grep_path_shaped_glob_tests;
+
+#[cfg(test)]
+#[path = "glob_brace_alternatives_tests.rs"]
+mod glob_brace_alternatives_tests;

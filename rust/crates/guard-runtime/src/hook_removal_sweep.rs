@@ -30,6 +30,7 @@ const SCHEMA: &str = "hook-removal-sweep.v1";
 pub(crate) const DISCOVERY_FEATURE: &str = "native-hook-removal-discovery-v1";
 pub(crate) const PLAN_FEATURE: &str = "native-hook-removal-plan-v1";
 pub(crate) const REPORT_FEATURE: &str = "native-hook-removal-report-v1";
+pub(crate) const FULL_REPORT_FEATURE: &str = "native-hook-removal-full-report-v1";
 pub(crate) const SCOPED_ACTIONS_FEATURE: &str = "native-hook-removal-scoped-actions-v1";
 const MAX_REQUEST_BYTES: u64 = 1024 * 1024;
 const MAX_CANDIDATES: usize = 512;

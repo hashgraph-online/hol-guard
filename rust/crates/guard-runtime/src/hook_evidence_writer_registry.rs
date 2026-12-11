@@ -289,13 +289,49 @@ pub(crate) fn record_drained<T>(
 /// A slot busy starting or draining a writer is not waited on, and no writer
 /// is started.
 pub(crate) fn drained_fatal(guard_home: &Path) -> Option<Value> {
+    match drained_writer_health(guard_home) {
+        DrainedWriterHealth::Observed(fatal) => fatal,
+        DrainedWriterHealth::Busy => None,
+    }
+}
+
+pub(crate) enum DrainedWriterHealth {
+    Observed(Option<Value>),
+    Busy,
+}
+
+/// A drain that is about to confirm shutdown must distinguish inability to
+/// inspect the writer from an observed clear slot.
+pub(crate) fn drained_writer_health(guard_home: &Path) -> DrainedWriterHealth {
+    match with_drained_writer(guard_home, |writer| {
+        writer.map(|writer| writer.fatal.peek())
+    }) {
+        Some(fatal) => DrainedWriterHealth::Observed(fatal),
+        None => DrainedWriterHealth::Busy,
+    }
+}
+
+/// Apply the ACK without starting a writer or waiting on a busy slot.
+pub(crate) fn acknowledge_drained_fatal(guard_home: &Path, id: &str) -> bool {
+    with_drained_writer(guard_home, |writer| {
+        if let Some(writer) = writer {
+            writer.fatal.acknowledge(id);
+        }
+    })
+    .is_some()
+}
+
+fn with_drained_writer<T>(
+    guard_home: &Path,
+    act: impl FnOnce(Option<&ResidentWriter>) -> T,
+) -> Option<T> {
     let slot = slot(&canonical_home(guard_home));
     let held = match slot.writer.try_lock() {
         Ok(held) => held,
         Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
         Err(TryLockError::WouldBlock) => return None,
     };
-    held.as_ref().map(|resident| resident.fatal.peek())
+    Some(act(held.as_ref()))
 }
 
 /// Run `act` while this Guard home's writer slot is held, as starting a
