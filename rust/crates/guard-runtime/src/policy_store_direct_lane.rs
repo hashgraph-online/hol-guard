@@ -18,6 +18,8 @@
 
 use super::*;
 use base64ct::{Base64UrlUnpadded, Encoding};
+#[cfg(unix)]
+use guard_policy_snapshot::WorkspaceReadinessLease;
 use guard_policy_snapshot::{
     DirectLaneBindingV1, DirectLaneEnvironmentV1, DirectLaneInputV1,
     DirectLanePolicyIntegrityStateV1, DirectLaneSecretV1, DirectLaneStatV1,
@@ -57,6 +59,8 @@ const DIRECT_LANE_ACK_SETTLE_POLL: Duration = Duration::from_millis(5);
 pub(crate) struct DirectLaneBinding {
     generation: u64,
     policy_digest: String,
+    #[cfg(unix)]
+    workspace_readiness_lease: Option<WorkspaceReadinessLease>,
     workspaces: BTreeSet<String>,
     inputs: Vec<DirectLaneInputV1>,
     pub(crate) home_dir: Option<String>,
@@ -114,6 +118,8 @@ impl DirectLaneBinding {
         Self {
             generation: 1,
             policy_digest: String::new(),
+            #[cfg(unix)]
+            workspace_readiness_lease: None,
             workspaces: BTreeSet::new(),
             inputs: Vec::new(),
             home_dir: None,
@@ -181,6 +187,8 @@ impl PolicySnapshotStore {
             Arc::new(DirectLaneBinding {
                 generation,
                 policy_digest: policy_digest.to_owned(),
+                #[cfg(unix)]
+                workspace_readiness_lease: binding.workspace_readiness_lease,
                 workspaces: binding.workspaces.into_iter().collect(),
                 inputs: binding.inputs,
                 home_dir: binding.home_dir,
@@ -298,6 +306,17 @@ impl PolicySnapshotStore {
         file_less_covered: bool,
         deadline: Option<Instant>,
     ) -> Result<(Arc<AdmittedPolicySnapshot>, Arc<DirectLaneBinding>), DirectLaneDefer> {
+        let (snapshot, binding) = self.check_direct(workspace, file_less_covered, deadline)?;
+        self.note_direct_lane_admitted(&binding);
+        Ok((snapshot, binding))
+    }
+
+    fn check_direct(
+        &self,
+        workspace: &str,
+        file_less_covered: bool,
+        deadline: Option<Instant>,
+    ) -> Result<(Arc<AdmittedPolicySnapshot>, Arc<DirectLaneBinding>), DirectLaneDefer> {
         let binding = self
             .direct_lane
             .lock()
@@ -318,7 +337,6 @@ impl PolicySnapshotStore {
         {
             return Err(DirectLaneDefer::InputChanged);
         }
-        self.note_direct_lane_admitted(&binding);
         Ok((snapshot, binding))
     }
 
@@ -557,6 +575,10 @@ fn live_publisher_ack(ack: &DirectLaneAckV1) -> bool {
 
 #[path = "policy_store_direct_lane_reopen.rs"]
 mod reopen;
+
+#[cfg(unix)]
+#[path = "policy_store_direct_lane_readiness_lease.rs"]
+mod readiness_lease;
 
 #[path = "policy_store_direct_lane_subdirectory.rs"]
 pub(crate) mod subdirectory;

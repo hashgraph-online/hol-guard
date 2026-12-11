@@ -126,14 +126,21 @@ def hook_ready(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
     workspace = _text(args.get("workspace"))
     if workspace is None:
         return {"prepared": False}
+    proof_version = args.get("readiness_proof_version")
+    supports_proof = type(proof_version) is int and proof_version == 1
     try:
         prepared = server.hook_worker.prepare_workspace_policy(
-            Path(workspace), deadline=time.monotonic() + WORKSPACE_POLICY_READINESS_TIMEOUT_SECONDS
+            Path(workspace),
+            deadline=time.monotonic() + WORKSPACE_POLICY_READINESS_TIMEOUT_SECONDS,
+            **({"for_readiness": True} if supports_proof else {}),
         )
     except Exception:
         server.diagnostics.record_exception("native_workspace_readiness_failed")
         prepared = None
-    return {"prepared": isinstance(prepared, dict)}
+    if not isinstance(prepared, dict):
+        return {"prepared": False}
+    proof = prepared.get("direct_lane_proof") if supports_proof else None
+    return {"prepared": True} if proof is None else {"prepared": True, "direct_lane_proof": proof}
 
 
 def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:

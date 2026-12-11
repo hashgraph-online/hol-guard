@@ -280,9 +280,11 @@ class HookWorker(HookWorkerNativeMixin):
         return hook_processes_contained(deadline_monotonic=deadline_monotonic)
 
     def prepare_workspace_policy(
-        self, workspace: Path | None = None, *, deadline: float | None = None
+        self, workspace: Path | None = None, *, deadline: float | None = None, for_readiness: bool = False
     ) -> dict[str, object] | None:
-        return prepare_workspace_policy(self, workspace, deadline=deadline, now=time.monotonic())
+        return prepare_workspace_policy(
+            self, workspace, deadline=deadline, now=time.monotonic(), for_readiness=for_readiness
+        )
 
     def _native_policy_snapshot(
         self,
