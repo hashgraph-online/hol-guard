@@ -185,6 +185,17 @@ fn a_passthrough_permission_request_is_left_to_the_harness() {
             assert_eq!(result["edge"], passthrough, "{harness} {payload}");
         }
     }
+    let copilot = run_as(
+        &lane,
+        "copilot",
+        Some(HOME),
+        json!({"hookName": "copilotPermissionRequest"}),
+    );
+    assert_eq!(copilot["outcome"], "answer");
+    assert_eq!(
+        copilot["edge"],
+        json!({"harness_response": {"hookSpecificOutput": {"hookEventName": "copilotPermissionRequest"}}})
+    );
     // The answer carries no decision and records nothing.
     assert_eq!(drain(&lane, None)["records"], json!([]));
 }

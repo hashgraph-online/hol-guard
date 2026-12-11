@@ -78,7 +78,7 @@ const PERMISSION_PROMPT: &str = "permission_prompt";
 /// The Claude event the daemon ends a turn on.
 const STOP: &str = "Stop";
 /// Harnesses whose `PermissionRequest` the daemon passes through.
-const PASSTHROUGH_PERMISSION_HARNESSES: [&str; 4] = ["codex", "copilot", "devin", "zcode"];
+const PASSTHROUGH_PERMISSION_HARNESSES: [&str; 5] = ["codex", "copilot", "devin", "zcode", "muse"];
 /// The events `runtime_hook_event_name` names `PermissionRequest`.
 const CLAUDE_PERMISSION_EVENTS: [&str; 2] = ["permissionrequest", "permissionrequestv2"];
 /// A longer or unusual name is left to the daemon.
@@ -126,8 +126,13 @@ pub(crate) fn constant_response(harness: &str, event: &str) -> Value {
 
 /// The daemon's passthrough `PermissionRequest` answer: no decision, so the
 /// harness uses its normal approval flow.
-fn passthrough_permission_response() -> Value {
-    json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest" } })
+pub(crate) fn passthrough_permission_response(harness: &str, event: &str) -> Option<Value> {
+    let passthrough = match event {
+        "PermissionRequest" => PASSTHROUGH_PERMISSION_HARNESSES.contains(&harness),
+        "copilotPermissionRequest" => harness == "copilot",
+        _ => false,
+    };
+    passthrough.then(|| json!({ "hookSpecificOutput": { "hookEventName": event } }))
 }
 
 /// The answer for a hook whose event the edge does not review, when the
@@ -167,10 +172,17 @@ pub(super) fn answer(
     crate::browser_debug_ports::on_lifecycle_event(&compact, guard_home, harness, payload);
     let claude_permission =
         harness == CLAUDE_CODE && CLAUDE_PERMISSION_EVENTS.contains(&compact.as_str());
-    let passthrough_permission = PASSTHROUGH_PERMISSION_HARNESSES.contains(&harness)
-        && CLAUDE_PERMISSION_EVENTS.contains(&compact.as_str());
+    let passthrough_permission = match compact.as_str() {
+        "permissionrequest" | "permissionrequestv2" => {
+            passthrough_permission_response(harness, "PermissionRequest")
+        }
+        "copilotpermissionrequest" => {
+            passthrough_permission_response(harness, "copilotPermissionRequest")
+        }
+        _ => None,
+    };
     if !claude_permission
-        && !passthrough_permission
+        && passthrough_permission.is_none()
         && (DAEMON_EVENTS.contains(&compact.as_str()) || compact.starts_with("before"))
     {
         return Err(HookDirectDefer::EventUnsupported);
@@ -197,8 +209,8 @@ pub(super) fn answer(
     if claude_permission {
         return claude_permission_answer(guard_home, payload, policy_store);
     }
-    if passthrough_permission {
-        return Ok(json!({ "harness_response": passthrough_permission_response() }));
+    if let Some(response) = passthrough_permission {
+        return Ok(json!({ "harness_response": response }));
     }
     // Claude Code's `SessionEnd` cannot be blocked: the daemon answers it with `{}`.
     if harness == CLAUDE_CODE && compact == "sessionend" {
