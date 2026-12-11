@@ -18,7 +18,7 @@ use batch_outcome::{commit_while, CommittedPage};
 
 #[path = "hook_direct_evidence_consumer.rs"]
 mod consumer;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub(crate) use consumer::start_native_consumer;
 pub(crate) use consumer::NativeEvidenceConsumer;
 
@@ -26,8 +26,11 @@ const DEFAULT_DRAIN_RECORDS: usize = 256;
 const MAX_BATCH_MS: u64 = 2_000;
 const UNHANDLED: &str = "direct_hook_evidence_unhandled";
 pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_FEATURE: &str = "hook-direct-evidence-health-v1";
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub(crate) const HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE: &str = "hook-direct-evidence-consumer-v1";
+#[cfg(windows)]
+pub(crate) const WINDOWS_EVIDENCE_CONSUMER_FEATURE: &str =
+    "hook-direct-evidence-consumer-windows-v1";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

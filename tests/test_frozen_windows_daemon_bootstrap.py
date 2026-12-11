@@ -22,6 +22,19 @@ def _require(condition: bool, detail: object = "") -> None:
         pytest.fail(repr(detail) if detail != "" else "requirement failed", pytrace=False)
 
 
+def _assert_native_evidence_ack(path: Path) -> None:
+    deadline = time.monotonic() + 25.0
+    while time.monotonic() < deadline:
+        with suppress(FileNotFoundError, PermissionError):
+            ack = json.loads(path.read_bytes())
+            publication = ack.get("evidence_consumer")
+            if isinstance(publication, str) and re.fullmatch(r"[0-9a-f]{32}", publication):
+                _require(isinstance(ack.get("windows_owner"), dict), "missing Windows ACK owner")
+                return
+        time.sleep(0.1)
+    pytest.fail("Packaged worker did not publish a native Windows evidence ACK", pytrace=False)
+
+
 # A packaged Windows start waits out the runtime it has to unpack, which the
 # native budget now allows up to 75 seconds for. A step that outruns the
 # subprocess timeout raises ``TimeoutExpired`` and prints no diagnostics, so
@@ -456,6 +469,8 @@ def test_packaged_windows_core_bootstrap_retry_and_repair(tmp_path: Path, native
         first_status = _json_result(_run_core(executable, status_args, env=env))
         _require(first_status["running"] is True, (first_status, bootstrap, _diagnostics(env)))
         first_pid = first_status["pid"]
+        ack_path = guard_home / "native-runtime" / "direct-lane" / "ack.json"
+        _assert_native_evidence_ack(ack_path)
 
         _stop_and_assert_process_stopped(
             executable,
@@ -463,6 +478,7 @@ def test_packaged_windows_core_bootstrap_retry_and_repair(tmp_path: Path, native
             env=env,
             pid=first_pid,
         )
+        _require(not ack_path.exists(), "Packaged worker left its native evidence ACK after stop")
 
         retry_bootstrap = _json_result(_run_core(executable, bootstrap_args, env=env))
         _require(retry_bootstrap["schema"] == "guard-desktop-bootstrap.v1")

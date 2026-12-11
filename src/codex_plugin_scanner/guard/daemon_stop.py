@@ -41,6 +41,11 @@ def stop_guard_daemon(guard_home: Path) -> dict[str, object]:
             pass
     with suppress(OSError):
         clear_guard_daemon_state(guard_home)
+    if stopped and os.name == "nt":
+        from .native_policy_snapshot_direct_lane_windows import prune_stopped_windows_ack
+
+        with suppress(OSError, RuntimeError):
+            prune_stopped_windows_ack(guard_home)
     payload: dict[str, object] = {"stopped": stopped, "running": False}
     if pid is not None:
         payload["pid"] = pid

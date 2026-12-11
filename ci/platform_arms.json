@@ -2659,11 +2659,11 @@
    "body": "bd274947247d"
   },
   {
-   "verdict": "windows-unsupported",
-   "note": "Native drain ownership requires the publisher's exact Unix lease. The Windows resident advertises only the existing drain modes and cannot admit or finish a Unix consumer.",
+   "verdict": "other-platform",
+   "note": "Unix and Windows verify ownership through their own ACK mechanisms. Other platforms decline native consumer ownership.",
    "file": "rust/crates/guard-runtime/src/policy_store_direct_lane.rs",
    "item": "pub(crate) fn evidence_consumer_binding( &self, _publication: &str, _after_withdrawal: bool, ) -> Option<Arc<DirectLaneBinding>>",
-   "cfg": "not(unix)",
+   "cfg": "not(any(unix, windows))",
    "body": "55d1fdd74008"
   },
   {
@@ -2683,18 +2683,10 @@
    "body": "5dfaf7ec07bc"
   },
   {
-   "verdict": "windows-unsupported",
-   "note": "Windows rejects a binding that asks for the Unix evidence consumer. Capability negotiation omits this field for the Windows publisher, which keeps the legacy batch route.",
+   "verdict": "windows-equivalent",
+   "note": "Only Unix issues a workspace readiness receipt. Windows acknowledges evidence ownership separately, without claiming a POSIX lock.",
    "file": "rust/crates/guard-runtime/src/policy_store_push.rs",
    "item": "fn push_locked_with_admission -- cfg! expression",
-   "cfg": "unix",
-   "body": "6a6348e00a93"
-  },
-  {
-   "verdict": "windows-equivalent",
-   "note": "Windows acknowledges the published snapshot with the legacy wire fields. A publication receipt requires the POSIX lock path.",
-   "file": "rust/crates/guard-runtime/src/policy_store_push.rs",
-   "item": "fn push_locked_with_admission -- cfg! expression #2",
    "cfg": "unix",
    "body": "3f741de7a7c7"
   },
