@@ -6,7 +6,7 @@
 use super::seen::Span;
 use crate::context_assistance_prompt_words::test_file;
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::Instant;
 
 /// Test files named for one edited file.
@@ -43,11 +43,16 @@ pub(super) fn covering(
         return None;
     }
     let edited = Path::new(input.get("file_path").and_then(Value::as_str)?);
-    let relative = edited.strip_prefix(root).ok()?.to_str()?.replace('\\', "/");
+    // A `..` could lead outside the project while still passing the prefix check.
+    if edited.components().any(|part| part == Component::ParentDir) {
+        return None;
+    }
+    let relative = slashed(edited.strip_prefix(root).ok()?.to_str()?);
     if !relative.ends_with(".py") || test_file(&relative) {
         return None;
     }
-    let stem = edited.file_stem()?.to_str()?.trim_matches('_');
+    let literal = edited.file_stem()?.to_str()?;
+    let stem = literal.trim_matches('_');
     if stem.len() < 3 || stem == "init" || stem == "main" || stem == "conftest" {
         return None;
     }
@@ -55,7 +60,7 @@ pub(super) fn covering(
     if shown(&span) {
         return None;
     }
-    let tests = tests_for(root, stem, until)?;
+    let tests = tests_for(root, &[literal, stem], until)?;
     let listed = tests.join(" ");
     let arguments: Vec<String> = tests.iter().map(|test| quoted(test)).collect();
     let arguments = arguments.join(" ");
@@ -65,20 +70,40 @@ pub(super) fn covering(
     Some((span, line))
 }
 
-/// `path` as one shell argument: as is when it holds only safe characters,
+/// `path` with `/` separators. Only Windows uses `\` as a separator; on
+/// other hosts it is part of a file name and is kept.
+fn slashed(path: &str) -> String {
+    if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.to_owned()
+    }
+}
+
+/// `path` as one shell argument that pytest reads as a file: `./` in front
+/// when it starts with `-`, then as is when it holds only safe characters,
 /// otherwise in single quotes.
 fn quoted(path: &str) -> String {
+    let path = if path.starts_with('-') {
+        format!("./{path}")
+    } else {
+        path.to_owned()
+    };
     let safe = |c: char| c.is_ascii_alphanumeric() || "/._-+".contains(c);
     if !path.is_empty() && path.chars().all(safe) {
-        return path.to_owned();
+        return path;
     }
     format!("'{}'", path.replace('\'', r"'\''"))
 }
 
-/// Test files named for `stem` (`test_<stem>.py` or `<stem>_test.py`),
-/// shortest path first, or `None` when there are none or the walk ran out.
-fn tests_for(root: &Path, stem: &str, until: Instant) -> Option<Vec<String>> {
-    let wanted = [format!("test_{stem}.py"), format!("{stem}_test.py")];
+/// Test files named for one of `stems` (`test_<stem>.py` or `<stem>_test.py`),
+/// matches for an earlier stem first, then shortest path first, or `None`
+/// when there are none or the walk ran out.
+fn tests_for(root: &Path, stems: &[&str], until: Instant) -> Option<Vec<String>> {
+    let wanted: Vec<String> = stems
+        .iter()
+        .flat_map(|stem| [format!("test_{stem}.py"), format!("{stem}_test.py")])
+        .collect();
     let mut found = Vec::new();
     let mut pending: Vec<PathBuf> = vec![root.to_path_buf()];
     let mut seen = 0usize;
@@ -93,15 +118,20 @@ fn tests_for(root: &Path, stem: &str, until: Instant) -> Option<Vec<String>> {
             }
             let name = entry.file_name();
             let Some(name) = name.to_str() else { continue };
-            let Ok(kind) = entry.file_type() else { continue };
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
             if kind.is_dir() {
                 if !name.starts_with('.') && !SKIPPED.contains(&name) {
                     pending.push(entry.path());
                 }
-            } else if kind.is_file() && wanted.iter().any(|w| w == name) {
+            } else if let Some(rank) = wanted.iter().position(|w| w == name) {
+                if !kind.is_file() {
+                    continue;
+                }
                 let path = entry.path();
                 if let Some(rel) = path.strip_prefix(root).ok().and_then(Path::to_str) {
-                    found.push(rel.replace('\\', "/"));
+                    found.push((rank / 2, slashed(rel)));
                 }
             }
         }
@@ -109,9 +139,14 @@ fn tests_for(root: &Path, stem: &str, until: Instant) -> Option<Vec<String>> {
     if found.is_empty() {
         return None;
     }
-    found.sort_by_key(|path| (path.len(), path.clone()));
-    found.truncate(MAX_TESTS);
-    Some(found)
+    found.sort_by_key(|(rank, path)| (*rank, path.len(), path.clone()));
+    Some(
+        found
+            .into_iter()
+            .take(MAX_TESTS)
+            .map(|(_, path)| path)
+            .collect(),
+    )
 }
 
 #[cfg(test)]
@@ -156,6 +191,25 @@ From the project root, run: python -m pytest -q 'integration tests/test_cache.py
     }
 
     #[test]
+    fn prefers_the_literal_name_and_keeps_dash_paths_as_files() {
+        let dir = tree(&["src/_cache.py", "tests/test__cache.py", "a/test_cache.py"]);
+        let edit = input(dir.path(), "src/_cache.py");
+        let (_, line) = covering("Edit", &edit, dir.path(), later(), fresh).expect("pointer");
+        assert!(
+            line.starts_with("Tests covering src/_cache.py: tests/test__cache.py a/test_cache.py.")
+        );
+        assert_eq!(quoted("-suite/test_cache.py"), "./-suite/test_cache.py");
+    }
+
+    #[test]
+    fn says_nothing_for_paths_that_climb_out_of_the_project() {
+        let dir = tree(&["src/cache.py", "tests/test_cache.py"]);
+        let root = dir.path();
+        let climbing = json!({"file_path": format!("{}/src/../../other/cache.py", root.display())});
+        assert!(covering("Edit", &climbing, root, later(), fresh).is_none());
+    }
+
+    #[test]
     fn skips_the_walk_once_the_pointer_was_shown() {
         let dir = tree(&["src/util.py", "tests/test_util.py"]);
         let root = dir.path();
@@ -167,7 +221,11 @@ From the project root, run: python -m pytest -q 'integration tests/test_cache.py
 
     #[test]
     fn names_the_tests_for_an_edited_source_file() {
-        let dir = tree(&["src/pkg/_cache.py", "tests/test_cache.py", "tests/unit/test_cache.py"]);
+        let dir = tree(&[
+            "src/pkg/_cache.py",
+            "tests/test_cache.py",
+            "tests/unit/test_cache.py",
+        ]);
         let edit = input(dir.path(), "src/pkg/_cache.py");
         let (_, line) = covering("Edit", &edit, dir.path(), later(), fresh).expect("pointer");
         assert_eq!(
@@ -181,7 +239,14 @@ From the project root, run: python -m pytest -q tests/test_cache.py tests/unit/t
     fn says_nothing_for_tests_other_tools_or_untested_files() {
         let dir = tree(&["src/util.py", "tests/test_util.py", "src/lonely.py"]);
         let root = dir.path();
-        assert!(covering("Edit", &input(root, "tests/test_util.py"), root, later(), fresh).is_none());
+        assert!(covering(
+            "Edit",
+            &input(root, "tests/test_util.py"),
+            root,
+            later(),
+            fresh
+        )
+        .is_none());
         assert!(covering("Edit", &input(root, "src/lonely.py"), root, later(), fresh).is_none());
         assert!(covering("Read", &input(root, "src/util.py"), root, later(), fresh).is_none());
     }
@@ -200,6 +265,13 @@ From the project root, run: python -m pytest -q tests/test_cache.py tests/unit/t
     fn gives_up_when_the_budget_is_spent() {
         let dir = tree(&["src/util.py", "tests/test_util.py"]);
         let root = dir.path();
-        assert!(covering("Edit", &input(root, "src/util.py"), root, Instant::now(), fresh).is_none());
+        assert!(covering(
+            "Edit",
+            &input(root, "src/util.py"),
+            root,
+            Instant::now(),
+            fresh
+        )
+        .is_none());
     }
 }

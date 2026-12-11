@@ -142,8 +142,7 @@ pub(super) fn note(
         }
     }
     let shown_before = |span: &Span| earlier.contains(span);
-    if let Some((span, line)) = covering::covering(tool, input, place.root, until, shown_before)
-    {
+    if let Some((span, line)) = covering::covering(tool, input, place.root, until, shown_before) {
         lines.push((Some(span), line));
     }
     let kept = fit(&lines);
