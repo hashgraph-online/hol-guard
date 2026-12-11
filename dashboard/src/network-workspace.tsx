@@ -1,4 +1,4 @@
-import { createRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "react-qr-code";
 import { HiMiniBeaker, HiMiniLockClosed, HiMiniShieldCheck } from "react-icons/hi2";
 import { ActionButton, Badge, EmptyState, SectionLabel } from "./approval-center-primitives";
@@ -11,8 +11,11 @@ import { WorkspacePageHeader } from "./workspace-page-header";
 
 export function NetworkWorkspace(props: { alphaEligible: boolean; enabled: boolean; route?: string; onNavigate: (path: string) => void }) {
   const [status, setStatus] = useState<AgentNetworkLocalStatus | null>(null);
-  // React detaches the previous route's ref without resetting the create draft.
-  const workspace = useMemo(() => createRef<HTMLDivElement>(), [props.route, props.alphaEligible, props.enabled]);
+  const scope = useMemo(() => Symbol(), [props.route, props.alphaEligible, props.enabled]);
+  const activeScope = useRef<symbol | null>(null);
+  const workspace = useCallback((node: HTMLDivElement | null) => {
+    activeScope.current = node ? scope : null;
+  }, [scope]);
   const [name, setName] = useState("My Agent Network");
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -54,7 +57,12 @@ export function NetworkWorkspace(props: { alphaEligible: boolean; enabled: boole
 
   function openNetwork(networkId: string) {
     // A create or join may finish after the user left this scope or disabled it.
-    if (!workspace.current) return;
+    if (!activeScope.current) return;
+    if (activeScope.current !== scope) {
+      refreshNetworkStatus();
+      setMessage("Network saved. You can open it from All Networks.");
+      return;
+    }
     props.onNavigate(`/networks/${encodeURIComponent(networkId)}`);
   }
 

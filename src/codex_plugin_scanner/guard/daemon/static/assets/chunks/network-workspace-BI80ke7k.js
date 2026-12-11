@@ -1306,7 +1306,11 @@ function NetworkMembershipUpdateHistory({ networkId, rekeyEpoch, rekeyRequired, 
 }
 function NetworkWorkspace(props) {
   const [status, setStatus] = reactExports.useState(null);
-  const workspace = reactExports.useMemo(() => reactExports.createRef(), [props.route, props.alphaEligible, props.enabled]);
+  const scope = reactExports.useMemo(() => /* @__PURE__ */ Symbol(), [props.route, props.alphaEligible, props.enabled]);
+  const activeScope = reactExports.useRef(null);
+  const workspace = reactExports.useCallback((node) => {
+    activeScope.current = node ? scope : null;
+  }, [scope]);
   const [name, setName] = reactExports.useState("My Agent Network");
   const [open, setOpen] = reactExports.useState(false);
   const [creating, setCreating] = reactExports.useState(false);
@@ -1345,7 +1349,12 @@ function NetworkWorkspace(props) {
     });
   }, []);
   function openNetwork(networkId) {
-    if (!workspace.current) return;
+    if (!activeScope.current) return;
+    if (activeScope.current !== scope) {
+      refreshNetworkStatus();
+      setMessage("Network saved. You can open it from All Networks.");
+      return;
+    }
     props.onNavigate(`/networks/${encodeURIComponent(networkId)}`);
   }
   async function createNetwork() {

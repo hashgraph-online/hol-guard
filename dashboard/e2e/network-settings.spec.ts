@@ -134,6 +134,45 @@ for (const width of [375, 1280]) {
   });
 }
 
+test("a completed join refreshes All Networks without taking over navigation", async ({ page }) => {
+  const { toggle, save, networks } = await settingsFixture(page, true);
+  await toggle.click();
+  await save.click();
+  await networks.first().click();
+  let joined = false;
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: Number(joined),
+    local_networks: joined ? [{ network_id: "team", display_name: "New team", can_invite: false }] : [],
+  } }));
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/v1/agent-network/join", async route => {
+    await hold;
+    joined = true;
+    await route.fulfill({ json: { network_id: "team" } });
+  });
+  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.getByRole("button", { name: "Join a Network", exact: true }).click();
+  await page.getByRole("textbox", { name: "Paste the invite from the owner" }).fill(JSON.stringify({
+    network_id: "team", display_name: "New team", invite_id: "invite",
+    expires_at: "2099-01-01T00:00:00Z", owner_public_key: "fixture",
+    owner_fingerprint_sha256: "a".repeat(64), signature: "fixture",
+    mls_welcome: "welcome", mls_ratchet_tree: "tree", mls_material_signature: "test",
+  }));
+  await page.getByLabel("The full owner fingerprint matches.").check();
+  const pending = page.waitForRequest("**/v1/agent-network/join");
+  await page.getByRole("button", { name: "Join Network", exact: true }).click();
+  await pending;
+  const listed = page.waitForResponse("**/v1/agent-network/status");
+  await page.getByRole("button", { name: "All Networks" }).click();
+  await listed;
+  await expect(page.getByRole("button", { name: "New team" })).toHaveCount(0);
+  release();
+  await expect(page.getByRole("button", { name: "New team" })).toBeVisible();
+  await expect(page.getByText(/Network saved/)).toBeVisible();
+  await expect(page).toHaveURL(/\/networks(\?|$)/);
+});
+
 test("a stale Settings response cannot restore Networks after a newer save", async ({ page }) => {
   const { toggle, save, networks, release, readsAfterRelease, writes } = await settingsFixture(page, true, true);
   try {
