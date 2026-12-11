@@ -194,6 +194,23 @@ fn render_request(
             "-c",
             windows_recovery_bootstrap(root, &guard_home, &path_text(&ctx.home)),
         ]);
+        if variant == "active" && !caller::frozen(ctx)? {
+            if let Some(command) = proxy_launch::bridge(
+                ctx,
+                crate::daemon_manage::LIVE_RECOVERY_FEATURE,
+                Some(&ctx.guard_home),
+            )? {
+                let identity = &ctx.caller["native_runtime"];
+                request["native_live_recovery"] = json!({
+                    "command": command,
+                    "executable": python,
+                    "source_root": root,
+                    "package_version": caller::version(ctx)?,
+                    "size": identity["size"],
+                    "sha256": identity["sha256"],
+                });
+            }
+        }
         request["taskkill_path"] = windows.get("taskkill").cloned().unwrap_or(Value::Null);
         (
             windows

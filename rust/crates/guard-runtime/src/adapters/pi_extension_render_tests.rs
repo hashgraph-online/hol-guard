@@ -73,6 +73,29 @@ fn a_placeholder_spelled_in_a_value_is_not_rescanned() {
 }
 
 #[test]
+fn native_live_recovery_is_optional_and_active_only() {
+    let facts = json!({
+        "command": "C:\\Guard\\hol-guard-runtime.exe",
+        "executable": "C:\\Guard\\python.exe",
+        "source_root": "C:\\Guard\\site-packages",
+        "package_version": "1.0.0",
+        "size": 1024,
+        "sha256": "a".repeat(64),
+    });
+    let mut active = case_args("active_omp_posix");
+    assert!(!source(&active).contains("recover_live"));
+    active["native_live_recovery"] = facts.clone();
+    let rendered = source(&active);
+    assert!(rendered.contains("op: 'recover_live'"));
+    assert!(rendered.contains("outcome !== 'legacy_recovery_required'"));
+    active["native_live_recovery"]["sha256"] = json!("unverified");
+    assert_eq!(render(&active), Err(ERR_INVALID));
+    let mut previous = case_args("previous_pi_posix");
+    previous["native_live_recovery"] = facts;
+    assert_eq!(render(&previous), Err(ERR_INVALID));
+}
+
+#[test]
 fn values_are_spelled_as_python_json() {
     let mut args = case_args("active_pi_posix");
     args["guard_home"] = json!("/h\u{e9}/\u{1f600}\u{7f}");

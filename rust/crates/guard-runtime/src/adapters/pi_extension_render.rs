@@ -203,6 +203,36 @@ fn placeholder_values(
             "contained_request_root",
             json_text(string(fields, "contained_request_root")?)?,
         );
+        if let Some(recovery) = fields.get("native_live_recovery") {
+            let facts = recovery.as_object().ok_or(ERR_INVALID)?;
+            let keys = ["command", "executable", "source_root", "package_version"];
+            let valid_hash = facts
+                .get("sha256")
+                .and_then(Value::as_str)
+                .is_some_and(|hash| {
+                    hash.len() == 64
+                        && hash
+                            .bytes()
+                            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+                });
+            let valid_size = facts
+                .get("size")
+                .and_then(Value::as_u64)
+                .is_some_and(|size| (1..(1_u64 << 53)).contains(&size));
+            if facts.len() != keys.len() + 2
+                || !valid_hash
+                || !valid_size
+                || !keys.iter().all(|key| {
+                    facts
+                        .get(*key)
+                        .and_then(Value::as_str)
+                        .is_some_and(|value| !value.is_empty())
+                })
+            {
+                return Err(ERR_INVALID);
+            }
+            values.insert("native_live_recovery", json_text(recovery)?);
+        }
     }
     Ok(values)
 }
@@ -248,7 +278,10 @@ fn render_lines(
         if marker(line, "@@begin ").is_some() || marker(line, "@@end ").is_some() {
             continue;
         }
-        if selected.is_some_and(|name| name != harness) {
+        if selected.is_some_and(|name| {
+            name != harness
+                && !(name == "native_live_recovery" && values.contains_key("native_live_recovery"))
+        }) {
             continue;
         }
         if !first {
@@ -277,9 +310,14 @@ pub(crate) fn render(args: &Value) -> KindResult {
         .and_then(Value::as_str)
         .filter(|harness| matches!(*harness, "omp" | "pi"))
         .ok_or(ERR_INVALID)?;
-    let expected = COMMON_FIELDS.len() + if active { ACTIVE_FIELDS.len() } else { 0 };
+    let configured_recovery = active && fields.contains_key("native_live_recovery");
+    let expected = COMMON_FIELDS.len()
+        + if active { ACTIVE_FIELDS.len() } else { 0 }
+        + usize::from(configured_recovery);
     let known = |key: &String| {
-        COMMON_FIELDS.contains(&key.as_str()) || (active && ACTIVE_FIELDS.contains(&key.as_str()))
+        COMMON_FIELDS.contains(&key.as_str())
+            || (active && ACTIVE_FIELDS.contains(&key.as_str()))
+            || (configured_recovery && key == "native_live_recovery")
     };
     if fields.len() != expected || !fields.keys().all(known) {
         return Err(ERR_INVALID);

@@ -94,3 +94,27 @@ runs:
     run: uv run --no-sync pytest tests/test_codex_hook_fallback_isolation.py -k "isolated_process_timeout_kills_descendants
       or isolated_process_closes_descendant_held_pipes_after_parent_exit" --tb=short
     shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
+  - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+    if: runner.os == 'Windows'
+    with:
+      node-version: 22.22.2
+  - name: Check Pi recovery with the installed Windows package
+    if: runner.os == 'Windows'
+    env:
+      HOL_GUARD_NATIVE_BINARY: ${{ runner.temp }}/hol-guard-native-runtime/hol-guard-runtime.exe
+      HOL_GUARD_NATIVE: force
+      HOL_GUARD_NATIVE_REGRESSION: "1"
+      HOL_GUARD_TEST_USE_INSTALLED: "1"
+    shell: pwsh
+    run: |
+      $ErrorActionPreference = 'Stop'
+      $PSNativeCommandUseErrorActionPreference = $true
+      $wheelDir = Join-Path $env:RUNNER_TEMP "hol-guard-pi-recovery-wheel"
+      $env:HOL_GUARD_PI_TEST_WHEEL_ROOT = Join-Path $env:RUNNER_TEMP "hol-guard-pi-recovery-install"
+      $env:HOL_GUARD_BUILD_SOURCE_COMPILER = $env:HOL_GUARD_NATIVE_BINARY
+      $env:HOL_GUARD_NATIVE_SOURCE_COMPILER = $env:HOL_GUARD_NATIVE_BINARY
+      uv build --wheel --out-dir $wheelDir
+      $wheel = (Get-ChildItem -LiteralPath $wheelDir -Filter 'hol_guard-*.whl').FullName
+      uv pip install --no-deps --target $env:HOL_GUARD_PI_TEST_WHEEL_ROOT $wheel
+      $env:PYTHONPATH = $env:HOL_GUARD_PI_TEST_WHEEL_ROOT
+      uv run --no-sync python -m pytest tests/test_pi_windows_packaged_recovery.py --tb=short

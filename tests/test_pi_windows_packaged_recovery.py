@@ -1,0 +1,158 @@
+"""Exercise the rendered Pi recovery code with a packaged Windows runtime."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from codex_plugin_scanner.guard.cli.update_commands import _repair_pi_family_install
+from codex_plugin_scanner.guard.harness_context import HarnessContext
+from codex_plugin_scanner.guard.native_daemon_manage import retire_all_guard_daemons_for_home
+from codex_plugin_scanner.guard.store import GuardStore
+from tests.pi_extension_support import managed_extension_source
+from tests.pi_managed_extension_client import enable_managed_extension
+
+pytestmark = pytest.mark.skipif(
+    os.name != "nt" or os.environ.get("HOL_GUARD_TEST_USE_INSTALLED") != "1",
+    reason="requires the installed Windows recovery lane",
+)
+
+_RUN_RECOVERY = """
+const runOriginal = runGuardCliCommand;
+const calls = [];
+runGuardCliCommand = async (command, args, body, timeout, readOnlyRecovery) => {
+  const isNative = args[0] === 'daemon-manage';
+  const result = isNative && process.argv.includes('--expire-probe')
+    ? await runOriginal(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], '', 100, readOnlyRecovery)
+    : await runOriginal(command, args, body, timeout, readOnlyRecovery);
+  calls.push({
+    isNative, timeout, status: result.status, errorCode: guardCliProcessErrorCode(result.error),
+    outcome: isNative && result.status === 0 ? JSON.parse(result.stdout).outcome : null,
+  });
+  if (result.error || result.status !== 0) console.error(result.error, result.stderr);
+  return result;
+};
+const recovered = await recoverGuardDaemon(GUARD_DAEMON_READINESS_TIMEOUT_MS, 'transport-failure');
+console.log(JSON.stringify({ recovered, calls, budget: GUARD_DAEMON_READINESS_TIMEOUT_MS }));
+"""
+_BINDING_PREFIX = "const GUARD_NATIVE_LIVE_RECOVERY = "
+
+
+def _extension(home: Path, guard_home: Path, harness: str) -> str:
+    source = managed_extension_source(
+        guard_home=guard_home,
+        home_dir=home,
+        settings_path=home / "settings.json",
+        harness=harness,
+    )
+    assert "const GUARD_NATIVE_LIVE_RECOVERY =" in source
+    return source
+
+
+def _attempt(source: str, fixture: Path, *options: str) -> tuple[dict[str, object], str]:
+    fixture.write_text(source + "\n" + _RUN_RECOVERY, encoding="utf-8")
+    result = subprocess.run(
+        ["node", "--experimental-strip-types", str(fixture), *options],
+        capture_output=True,
+        text=True,
+        timeout=35,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout), result.stderr
+
+
+def _recover(tmp_path: Path, home: Path, guard_home: Path, harness: str) -> tuple[dict[str, object], dict[str, object]]:
+    outcome, stderr = _attempt(_extension(home, guard_home, harness), tmp_path / f"{harness}-recovery.mts")
+    assert outcome["recovered"] is True, (outcome, stderr)
+    return outcome, json.loads((guard_home / "daemon-state.json").read_text(encoding="utf-8"))
+
+
+def test_packaged_windows_pi_recovery_refuses_a_changed_executable(tmp_path: Path) -> None:
+    source = _extension(tmp_path, tmp_path / "guard-home", "pi")
+    binding_line = next(line for line in source.splitlines() if line.startswith(_BINDING_PREFIX))
+    binding = json.loads(binding_line.removeprefix(_BINDING_PREFIX).removesuffix(";"))
+    replacement = tmp_path / "changed-runtime.exe"
+    shutil.copyfile(binding["command"], replacement)
+    with replacement.open("r+b") as binary:
+        binary.seek(-1, os.SEEK_END)
+        last_byte = binary.read(1)
+        binary.seek(-1, os.SEEK_END)
+        binary.write(bytes([last_byte[0] ^ 1]))
+    assert replacement.stat().st_size == binding["size"]
+    binding["command"] = str(replacement)
+    checked = source.replace(binding_line, f"{_BINDING_PREFIX}{json.dumps(binding)};", 1)
+    outcome, stderr = _attempt(checked, tmp_path / "changed-recovery.mts")
+    assert outcome["recovered"] is False and outcome["calls"] == [], (outcome, stderr)
+
+
+@pytest.mark.parametrize(("harness", "display_name"), [("pi", "Pi"), ("omp", "Oh My Pi")])
+def test_packaged_windows_update_refreshes_the_pinned_runtime(tmp_path: Path, harness: str, display_name: str) -> None:
+    guard_home = tmp_path / ".hol-guard"
+    context = HarnessContext(home_dir=tmp_path, workspace_dir=None, guard_home=guard_home)
+    store = GuardStore(guard_home, prime_policy_integrity=False)
+    agent_root = tmp_path / f".{harness}" / "agent"
+    extension = agent_root / "extensions" / "hol-guard.ts"
+    settings = agent_root / "settings.json"
+    extension.parent.mkdir(parents=True)
+    source = managed_extension_source(guard_home=guard_home, home_dir=tmp_path, settings_path=settings, harness=harness)
+    binding_line = next(line for line in source.splitlines() if line.startswith(_BINDING_PREFIX))
+    binding = json.loads(binding_line.removeprefix(_BINDING_PREFIX).removesuffix(";"))
+    old_digest = "1" * 64 if binding["sha256"] == "0" * 64 else "0" * 64
+    stale_binding = binding_line.replace(binding["sha256"], old_digest)
+    extension.write_text(source.replace(binding_line, stale_binding, 1), encoding="utf-8")
+    enable_managed_extension(settings_path=settings, extension_path=extension)
+    now = "2026-12-11T00:00:00+00:00"
+    store.set_managed_install(harness, True, None, {"config_path": str(extension)}, now)
+
+    repaired, warning = _repair_pi_family_install(
+        harness=harness, display_name=display_name, context=context, store=store, workspace=None, now=now
+    )
+    assert warning is None
+    assert repaired is not None
+    assert extension.read_text(encoding="utf-8") == source
+
+
+def test_packaged_windows_pi_recovery_starts_and_then_retains_the_daemon(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import codex_plugin_scanner
+
+    assert (
+        Path(codex_plugin_scanner.__file__)
+        .resolve()
+        .is_relative_to(Path(os.environ["HOL_GUARD_PI_TEST_WHEEL_ROOT"]).resolve())
+    )
+    home = tmp_path / "user"
+    home.mkdir()
+    guard_home = home / ".hol-guard"
+    monkeypatch.setenv("HOL_GUARD_HOME", str(guard_home))
+    monkeypatch.setenv("GUARD_DAEMON_IDLE_TIMEOUT_SECONDS", "300")
+    GuardStore(guard_home, prime_policy_integrity=False)
+    try:
+        started, first_state = _recover(tmp_path, home, guard_home, "omp")
+        first, launch = started["calls"]
+        assert first["isNative"] is True and first["outcome"] == "legacy_recovery_required"
+        assert launch["isNative"] is False and launch["status"] == 0
+        assert 0 < first["timeout"] <= started["budget"] // 2
+        assert 0 < launch["timeout"] < started["budget"]
+
+        retained, second_state = _recover(tmp_path, home, guard_home, "pi")
+        (live,) = retained["calls"]
+        assert live["isNative"] is True and live["outcome"] == "retained"
+        assert (second_state["pid"], second_state["state_id"]) == (first_state["pid"], first_state["state_id"])
+
+        recovered, stderr = _attempt(
+            _extension(home, guard_home, "pi"), tmp_path / "expired-recovery.mts", "--expire-probe"
+        )
+        assert recovered["recovered"] is True, (recovered, stderr)
+        expired, legacy = recovered["calls"]
+        assert expired["isNative"] is True and expired["errorCode"] == "ETIMEDOUT"
+        assert legacy["isNative"] is False and legacy["status"] == 0 and 0 < legacy["timeout"] < recovered["budget"]
+    finally:
+        retire_all_guard_daemons_for_home(guard_home)
