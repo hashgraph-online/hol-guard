@@ -157,7 +157,9 @@ pub(super) fn respond_resident(
             return Some(answer);
         }
     }
-    respond(args, payload, |args| library::call_resident(config, name, args))
+    respond(args, payload, |args| {
+        library::call_resident(config, name, args)
+    })
 }
 
 /// `POST` paths the extension-control service answers in the resident
