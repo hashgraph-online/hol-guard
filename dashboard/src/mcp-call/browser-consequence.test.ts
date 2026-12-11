@@ -24,3 +24,6 @@ for (const verb of ["cookie_read", "evaluate", "upload", "intercept"] as const) 
 assert(browserConsequence("screenshot", "shop.example").tone === "calm", "T-BCQ-5: looking at a page stays calm");
 assert(browserConsequence("read", "shop.example").text.includes("private"), "T-BCQ-6: reading a page says it can see private content");
 assert(browserConsequence("click", "shop.example").text.includes("shop.example"), "T-BCQ-7: the note names the site it acts on");
+assert(/check the code below/.test(browserConsequence("evaluate", "shop.example").text), "T-BCQ-8: page code with a code panel points to it");
+const hidden = browserConsequence("evaluate", "shop.example", false).text;
+assert(!/below/.test(hidden) && /exact input/.test(hidden), "T-BCQ-9: page code with no code panel points to the exact input instead");

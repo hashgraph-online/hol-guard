@@ -15090,7 +15090,7 @@ function scriptText(input) {
 ${text2}`).join("\n\n");
 }
 const ACT_AS_YOU = "Where you are signed in, it can do what you can, like buy, post or change settings.";
-function browserConsequence(verb, site) {
+function browserConsequence(verb, site, hasCode = true) {
   const on = site ?? "the page";
   switch (verb) {
     case "read":
@@ -15112,7 +15112,7 @@ function browserConsequence(verb, site) {
     case "evaluate":
       return {
         tone: "danger",
-        text: `Runs code on ${on}. Page code can read what you see there and act as you, so check the code below.`
+        text: hasCode ? `Runs code on ${on}. Page code can read what you see there and act as you, so check the code below.` : `Runs code on ${on}. Page code can read what you see there and act as you. Guard could not show this code, so check the exact input before you allow it.`
       };
     case "upload":
       return { tone: "danger", text: `Sends a file from this computer to ${on}. Once sent, it may not be possible to take back.` };
@@ -15159,7 +15159,7 @@ function explainBrowserCard(card, context) {
     aside: null,
     effect,
     effectBasis: BASIS,
-    consequence: browserConsequence(card.verb, site),
+    consequence: browserConsequence(card.verb, site, code !== null),
     facts,
     steps: [],
     quotes: thought !== null ? { caption: THOUGHT_CAPTION, items: [thought] } : null,
