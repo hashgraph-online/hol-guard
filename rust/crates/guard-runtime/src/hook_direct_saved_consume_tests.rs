@@ -200,7 +200,19 @@ fn consume_with(
 /// The answer the hook receives spends the approval.
 #[cfg(unix)]
 fn final_answer(_ledger: SpendLedger) {
-    assert!(commit(), "the final answer could not spend its approval");
+    assert!(commit(None), "the final answer could not spend its approval");
+}
+
+/// A spend that reaches the store after the bridge's answer-by time leaves the
+/// approval for the daemon's retry instead of spending it on a lost answer.
+#[cfg(unix)]
+#[test]
+fn a_spend_past_the_answer_by_time_leaves_the_approval() {
+    let (first, second) = consume_with("consume-late", true, false, |_ledger| {
+        assert!(!commit(Some(std::time::Instant::now())));
+    });
+    assert!(first.is_ok());
+    assert!(second.is_ok());
 }
 
 /// A final answer whose evidence has no room defers with its approval
@@ -215,11 +227,11 @@ fn a_full_evidence_queue_leaves_the_approval_unspent() {
         let guard_home = PENDING.with(|pending| pending.borrow().clone()).unwrap().guard_home;
         let home = Path::new(&guard_home);
         let record = || json!({"event": "PreToolUse"});
-        let full = spend_and_offer(&queue, home, record(), false);
+        let full = spend_and_offer(&queue, home, record(), false, None);
         assert!(matches!(full, Err(HookDirectDefer::EvidenceFull)));
         assert!(PENDING.with(|pending| pending.borrow().is_some()));
         drop(held);
-        assert!(spend_and_offer(&queue, home, record(), false).is_ok());
+        assert!(spend_and_offer(&queue, home, record(), false, None).is_ok());
         assert!(PENDING.with(|pending| pending.borrow().is_none()));
     });
     assert!(first.is_ok());
@@ -251,7 +263,7 @@ fn an_answer_the_daemon_beat_defers() {
         daemon.request_id = "daemon-settle".to_owned();
         let settled = crate::guard_store_op::evaluate(&daemon).map(|(payload, _)| payload);
         assert!(matches!(settled, Ok(Value::String(outcome)) if outcome == "allowed"));
-        assert!(!commit());
+        assert!(!commit(None));
         drop(ledger);
     });
     assert!(first.is_ok());

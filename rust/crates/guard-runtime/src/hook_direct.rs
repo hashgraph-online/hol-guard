@@ -135,7 +135,7 @@ pub(crate) fn evaluate(
     let outcome = crate::hook_direct_counters::counted(request, policy_store, |request, store| {
         // Every answer that reaches the hook has spent what it rests on.
         let answered = answer(request, store)?;
-        saved_decision::consume::commit()
+        saved_decision::consume::commit(None)
             .then_some(answered)
             .ok_or(HookDirectDefer::SavedDecision)
     });
@@ -695,6 +695,7 @@ fn answer(
         Path::new(&guard_home),
         evidence,
         binding.resident_activity == Some(true),
+        caller_waits_for_budget.then(|| defer::answer_by(started, deadline_budget_ms)),
     )?;
     if let Some(snapshot) = snapshot {
         snapshot.keep();
