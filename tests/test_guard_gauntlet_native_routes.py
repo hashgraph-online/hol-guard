@@ -86,8 +86,16 @@ def test_the_resident_count_comes_from_this_harness_alone() -> None:
 
 
 def test_a_missing_observation_is_distinct_from_zero_direct_answers() -> None:
-    assert resident_direct_answers(object()) == -1
+    assert resident_direct_answers(object()) is None
     assert resident_direct_answers(_Worker(_Snapshot({}), _Snapshot({"resident": {}}))) == 0
+
+
+def test_an_unanswered_native_diagnostic_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    readings = iter([None, _counters(2)])
+    monkeypatch.setattr("ci.gauntlet.native_routes.resident_counter_snapshot", lambda _: next(readings))
+    worker = _Worker(_Snapshot({"routes": {"native_resident": 1}}), _Snapshot({}))
+
+    assert await_native_routes(worker, 3) == ({"native_resident": 1}, 2)
 
 
 def test_a_malformed_resident_answer_is_not_treated_as_zero() -> None:

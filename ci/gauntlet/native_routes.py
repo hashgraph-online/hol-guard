@@ -228,12 +228,12 @@ class SinkReceiptTally:
             return {"routes": dict(self._routes), "calls": dict(self._calls)}
 
 
-def resident_direct_answers(worker: Any, harness: str = OMP_HARNESS) -> int:
+def resident_direct_answers(worker: Any, harness: str = OMP_HARNESS) -> int | None:
     """Hooks a live resident answered for ``harness`` without the daemon deciding."""
 
     counters = resident_counter_snapshot(worker)
     if counters is None:
-        return -1
+        return None
     resident = counters.get("resident")
     answers = resident.get(harness) if isinstance(resident, Mapping) else None
     if not isinstance(answers, Mapping) or "answer" not in answers:
@@ -256,12 +256,10 @@ def await_native_routes(
 ) -> tuple[Any, int] | tuple[Any, int, dict[str, dict[str, int]]]:
     """The case's route metrics and resident direct answers, once they reconcile.
 
-    The resident reports its direct answers to the daemon on its own schedule,
-    so a reading taken the moment the harness exits can still be short. Reading
-    until the counts account for every observation keeps that lag out of the
-    judge; an unreconcilable case returns its last reading for the judge to
-    report. With a ``tally`` the sink's receipt-only routes are returned too and
-    left out of the count being waited for.
+    Retry an unanswered diagnostic or a count that is still short until the
+    deadline. The judge sees missing evidence if no reading arrived. With a
+    ``tally`` the sink's receipt-only routes are returned too and left out of
+    the count being waited for.
     """
 
     deadline = time.monotonic() + timeout_seconds
@@ -269,9 +267,12 @@ def await_native_routes(
         tallied = tally.snapshot() if tally is not None else None
         routes = worker.metrics.snapshot().get("routes", {})
         direct = resident_direct_answers(worker)
-        answers = _native_answers(routes, direct, tallied["routes"] if tallied is not None else None)
-        # Only a count still short of the observations can grow; anything else
-        # is as final as it will get, and the judge reports it.
-        if isinstance(answers, str) or answers >= observed or time.monotonic() >= deadline:
-            return (routes, direct) if tallied is None else (routes, direct, tallied)
+        if direct is not None:
+            answers = _native_answers(routes, direct, tallied["routes"] if tallied is not None else None)
+            if isinstance(answers, str) or answers >= observed:
+                break
+        if observed == 0 or time.monotonic() >= deadline:
+            break
         time.sleep(_DRAIN_POLL)
+    direct = -1 if direct is None else direct
+    return (routes, direct) if tallied is None else (routes, direct, tallied)
