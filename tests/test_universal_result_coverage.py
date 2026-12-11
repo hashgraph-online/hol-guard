@@ -2,11 +2,13 @@
 
 from dataclasses import replace
 from datetime import datetime, timezone
+from pathlib import Path
 
 from codex_plugin_scanner.checks.security import _resource_budget_failure
 from codex_plugin_scanner.checks.security_failures import unreadable_scan_input_failure
-from codex_plugin_scanner.models import CategoryResult, CheckResult, IntegrationResult, ScanResult
+from codex_plugin_scanner.models import CategoryResult, CheckResult, IntegrationResult, ScanOptions, ScanResult
 from codex_plugin_scanner.reporting import build_json_payload
+from codex_plugin_scanner.scanner import scan_plugin
 
 NOW = datetime(2026, 11, 30, tzinfo=timezone.utc)
 MANIFEST = CheckResult("Review manifest", True, 10, 10, "Check passed")
@@ -86,3 +88,20 @@ def test_check_identity_and_profile_change_the_basis() -> None:
     assert renamed["checkCoveragePercent"] == baseline["checkCoveragePercent"]
     assert renamed["coverageFingerprint"] != baseline["coverageFingerprint"]
     assert strict["coverageFingerprint"] != baseline["coverageFingerprint"]
+
+
+def test_standalone_mcp_coverage_and_analyzer_gap_ids_survive_checkout_rename(tmp_path: Path) -> None:
+    options = ScanOptions(cisco_mcp_scan="off")
+    coverages = []
+    for checkout_name in ("server-a", "server-b"):
+        checkout = tmp_path / checkout_name
+        checkout.mkdir()
+        (checkout / ".mcp.json").write_text('{"mcpServers":{"example":{"command":"example-server"}}}', encoding="utf-8")
+        result = scan_plugin(checkout, options)
+        assert result.ecosystems == ("mcp",)
+        coverages.append(build_json_payload(result, now=NOW)["universal"]["coverage"])
+
+    first, second = coverages
+    assert first["analyzerGapCount"] == second["analyzerGapCount"] == 1
+    assert first["analyzerGaps"] == second["analyzerGaps"]
+    assert first["coverageFingerprint"] == second["coverageFingerprint"]
