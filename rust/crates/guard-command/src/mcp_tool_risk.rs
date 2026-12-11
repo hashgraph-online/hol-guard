@@ -249,16 +249,17 @@ fn contains_ip(text: &str) -> Result<bool, &'static str> {
 /// URL's path before opening it, so `file:///home/user/.%65nv` opens the same file as `.env`.
 /// String arguments are read as JSON first, the way `browser_risk_facts` reads them.
 /// The percent-decoded, lowercased text of a `file:` URL, with its scheme read the way a browser reads it: leading
-/// and trailing controls and spaces are dropped, tabs and line breaks anywhere are removed, and
+/// and trailing controls and spaces are dropped, tabs and line breaks anywhere are removed before decoding, and
 /// `view-source:` wrappers are unwrapped. Any other scheme, or a web URL that only mentions `file:`
 /// in its query, yields nothing.
 fn file_url_path(text: &str) -> Option<String> {
-    let decoded = percent_encoding::percent_decode_str(text).decode_utf8_lossy();
-    let cleaned: String = decoded
-        .trim_matches(|c: char| c <= ' ')
+    let joined: String = text
         .chars()
         .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
-        .collect::<String>()
+        .collect();
+    let cleaned = percent_encoding::percent_decode_str(&joined)
+        .decode_utf8_lossy()
+        .trim_matches(|c: char| c <= ' ')
         .to_lowercase();
     let mut url = cleaned.as_str();
     while let Some(inner) = url.strip_prefix("view-source:") {

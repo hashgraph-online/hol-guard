@@ -83,6 +83,8 @@ fn a_percent_encoded_file_url_names_the_secret_file_it_opens() {
         "fi\tle:///home/sample/project/.%65nv",
         " \nfile:///home/sample/project/.%65nv",
         "view-source:fi\nle:///home/sample/project/.%65nv",
+        "file:///home/sample/project/.%6\t5nv",
+        "file:///home/sample/project/.%\n65nv",
     ] {
         assert!(names_a_secret(serde_json::json!({"url": url})), "{url}");
         let text = serde_json::json!({"url": url}).to_string();
