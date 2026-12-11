@@ -198,7 +198,7 @@ Runtimes: `claude-code`, `codex`, `gemini-cli`, `cursor`, `vscode`, `opencode`, 
 
 ### GitHub Actions
 
-Add the scanner to a plugin repository:
+Add the scanner to a repository that ships an MCP server, plugin, or Agent Skill. The workflow uses read-only permissions and writes the results to the job summary.
 
 ```yaml
 name: Plugin security
@@ -212,14 +212,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
-      - uses: hashgraph-online/ai-plugin-scanner-action@fdb49f9d85321a2ced2933301b395dd3c1ce9c8f # v1.2.631
+      - uses: hashgraph-online/ai-plugin-scanner-action@66a786b6ae4d10838e8e019102e2313e59909e28 # v1.2.824
         with:
           plugin_dir: "."
           min_score: 80
           fail_on_severity: high
+          pr_comment: "off"
 ```
 
-See the [action documentation](https://github.com/hashgraph-online/ai-plugin-scanner-action) for SARIF uploads, submission workflows, and machine-readable outputs. The action source is maintained in [`action/`](action/).
+See the [action documentation](https://github.com/hashgraph-online/ai-plugin-scanner-action) for pull request comments, SARIF uploads, submission workflows, and machine-readable outputs. The action source is maintained in [`action/`](action/).
 
 <a id="install-the-package-you-need"></a>
 <a id="resolver-safe-cisco-extra"></a>
