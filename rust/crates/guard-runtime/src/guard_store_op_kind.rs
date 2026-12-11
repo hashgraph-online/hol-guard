@@ -218,7 +218,6 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         "consume_native_review_approval"
         | "settle_native_review_reuse"
         | "spend_native_review_live_resume"
-        | "refund_native_review_reuse"
         | crate::native_admitted_call::RECORD_METHOD
         | crate::native_admitted_call::REVIEW_METHOD
         | "resolve_matching_approval_requests"

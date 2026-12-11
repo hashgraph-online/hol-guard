@@ -153,7 +153,7 @@ fn consume_with(
     tag: &str,
     seed: bool,
     block: bool,
-    between: impl FnOnce(),
+    between: impl FnOnce(SpendLedger),
 ) -> (
     Result<Value, HookDirectDefer>,
     Result<Value, HookDirectDefer>,
@@ -189,26 +189,47 @@ fn consume_with(
         binding: &full,
         hint: None,
     };
+    let ledger = SpendLedger::begin();
     let first = super::super::answer(&edge, &context);
-    between();
-    (first, super::super::answer(&edge, &context))
+    between(ledger);
+    let second = super::super::answer(&edge, &context);
+    SpendLedger::begin().deferred();
+    (first, second)
 }
 
-/// A spend whose answer then deferred to the daemon goes back, so the retry
-/// the daemon settles is still allowed instead of asked about again; an
-/// answer that reached the hook keeps its spend.
+/// The answer the hook receives spends the approval.
+#[cfg(unix)]
+fn final_answer(ledger: SpendLedger) {
+    assert!(ledger.commit(), "the final answer could not spend its approval");
+}
+
+/// Building an answer only looks at the approval: one that then defers to the
+/// daemon leaves it unspent, so the retry the daemon settles is still allowed
+/// instead of being asked about again.
 #[cfg(unix)]
 #[test]
-fn a_deferred_answer_refunds_its_approve_once() {
-    let ledger = SpendLedger::begin();
-    let (first, second) = consume_with("consume-refund", true, false, move || ledger.deferred());
+fn a_deferred_answer_leaves_its_approve_once() {
+    let (first, second) = consume_with("consume-deferred", true, false, SpendLedger::deferred);
     for answer in [first, second] {
-        let answered = answer.unwrap_or_else(|_| panic!("the refunded approval was lost"));
+        let answered = answer.unwrap_or_else(|_| panic!("the deferred approval was lost"));
         let response = &answered["harness_response"];
         assert_eq!(response["approval_reuse_status"], json!("accepted"));
     }
-    let ledger = SpendLedger::begin();
-    let (first, second) = consume_with("consume-kept", true, false, move || ledger.answered());
+}
+
+/// When the daemon spent the approval first, as it does once a stalled
+/// direct call lets the bridge start it, the late direct answer cannot spend
+/// it again and defers.
+#[cfg(unix)]
+#[test]
+fn an_answer_the_daemon_beat_defers() {
+    let (first, second) = consume_with("consume-raced", true, false, |ledger| {
+        let mut daemon = PENDING.with(|pending| pending.borrow().clone()).unwrap();
+        daemon.request_id = "daemon-settle".to_owned();
+        let settled = crate::guard_store_op::evaluate(&daemon).map(|(payload, _)| payload);
+        assert!(matches!(settled, Ok(Value::String(outcome)) if outcome == "allowed"));
+        assert!(!ledger.commit());
+    });
     assert!(first.is_ok());
     assert!(matches!(second, Err(HookDirectDefer::ReviewQueue)));
 }
@@ -216,7 +237,7 @@ fn a_deferred_answer_refunds_its_approve_once() {
 #[cfg(unix)]
 #[test]
 fn an_approve_once_answers_one_retry() {
-    let (first, second) = consume_with("consume-once", true, false, || ());
+    let (first, second) = consume_with("consume-once", true, false, final_answer);
     let answered = first.unwrap_or_else(|_| panic!("the approve-once retry deferred"));
     let response = &answered["harness_response"];
     assert_eq!(response["approval_reuse_status"], json!("accepted"));
@@ -232,7 +253,7 @@ fn an_approve_once_answers_one_retry() {
 #[cfg(unix)]
 #[test]
 fn a_review_without_an_approval_defers() {
-    let (first, second) = consume_with("consume-none", false, false, || ());
+    let (first, second) = consume_with("consume-none", false, false, final_answer);
     assert!(matches!(first, Err(HookDirectDefer::SavedDecision)));
     assert!(matches!(second, Err(HookDirectDefer::SavedDecision)));
 }
@@ -240,7 +261,7 @@ fn a_review_without_an_approval_defers() {
 #[cfg(unix)]
 #[test]
 fn a_keep_blocked_answers_repeated_retries_without_queueing() {
-    let (first, second) = consume_with("consume-block", true, true, || ());
+    let (first, second) = consume_with("consume-block", true, true, final_answer);
     for answer in [first, second] {
         let response = answer.expect("a matching refusal must not defer");
         let response = &response["harness_response"];

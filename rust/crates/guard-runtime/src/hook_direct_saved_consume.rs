@@ -74,7 +74,9 @@ pub(super) fn answer(
     }
     let now = super::super::lifecycle::utc_now_isoformat().ok_or(HookDirectDefer::SavedDecision)?;
     args.insert("now".to_owned(), json!(now));
-    args.insert("spend".to_owned(), json!(true));
+    // Only a look: `SpendLedger::commit` spends it once the answer is final.
+    args.insert("spend".to_owned(), json!(false));
+    args.insert("peek".to_owned(), json!(true));
     let request = GuardStoreRequestV1 {
         schema: GUARD_STORE_REQUEST_SCHEMA.to_owned(),
         request_id: "direct-hook-review-consume".to_owned(),
@@ -95,59 +97,64 @@ pub(super) fn answer(
     match settled {
         Ok(Value::Null) => Ok(None),
         Ok(Value::String(outcome)) if outcome == "blocked" => Ok(Some(blocked_response)),
-        Ok(Value::String(outcome)) if outcome == "allowed" => {
-            SPENT.with(|spent| *spent.borrow_mut() = Some(request));
+        Ok(Value::String(outcome)) if outcome == "pending" => {
+            let mut spend = request;
+            spend.args.insert("spend".to_owned(), json!(true));
+            spend.args.remove("peek");
+            PENDING.with(|pending| *pending.borrow_mut() = Some(spend));
             Ok(Some(response))
         }
         _ => Err(HookDirectDefer::SavedDecision),
     }
 }
 
-/// The refund of a spend, made from the spend's own request.
-const REFUND_METHOD: &str = "refund_native_review_reuse";
-
 thread_local! {
-    /// The settle that spent an Allow once for the hook this thread answers.
-    static SPENT: RefCell<Option<GuardStoreRequestV1>> = const { RefCell::new(None) };
+    /// The spend of the Allow once the answer this thread is building rests on.
+    static PENDING: RefCell<Option<GuardStoreRequestV1>> = const { RefCell::new(None) };
 }
 
-/// The Allow once a direct answer spent, until that answer is known to reach
-/// the hook.
+/// The Allow once a direct answer rests on, spent only once that answer is
+/// final.
 ///
-/// Steps after the spend (the custom rule check, the deadline, the evidence
-/// offer) can still hand the hook to the daemon. The daemon settles the same
-/// retry again; with the approval already spent it queues a fresh review, so
-/// the user approves and is asked again for the identical call. A deferred
-/// answer therefore takes its spend back, leaving the approval for the
-/// daemon's own settle.
+/// Steps after the settle (the custom rule check, the deadline, the evidence
+/// offer) can still hand the hook to the daemon, and a direct call that
+/// stalls lets the bridge start the daemon while it is still running. Had
+/// the settle spent the approval, the daemon would find it spent and queue a
+/// fresh review, so the user approves and is asked again for the identical
+/// call. The settle therefore only looks, and the spend waits for the end of
+/// the answer: whichever of the two lanes spends first answers, and the
+/// other defers or is discarded.
 pub(crate) struct SpendLedger(());
 
 impl SpendLedger {
     pub(crate) fn begin() -> Self {
-        SPENT.with(|spent| spent.borrow_mut().take());
+        PENDING.with(|pending| pending.borrow_mut().take());
         Self(())
     }
 
-    /// The answer reached the hook, so its spend stands.
-    pub(crate) fn answered(self) {
-        SPENT.with(|spent| spent.borrow_mut().take());
-    }
-
-    /// The answer deferred to the daemon: refund the spend it made, if any.
-    /// A refund that cannot run leaves the approval spent, as before.
-    pub(crate) fn deferred(self) {
-        let Some(mut request) = SPENT.with(|spent| spent.borrow_mut().take()) else {
-            return;
+    /// The answer is final: spend the approval it rests on. False when the
+    /// approval was already spent elsewhere, or the spend could not run, so
+    /// the answer must defer instead.
+    pub(crate) fn commit(self) -> bool {
+        let Some(mut request) = PENDING.with(|pending| pending.borrow_mut().take()) else {
+            return true;
         };
-        request.method = REFUND_METHOD.to_owned();
-        request.request_id = "direct-hook-review-refund".to_owned();
-        request.args.remove("spend");
+        let Some(now) = super::super::lifecycle::utc_now_isoformat() else {
+            return false;
+        };
+        request.args.insert("now".to_owned(), json!(now));
         let guard_home = std::path::PathBuf::from(&request.guard_home);
         let Ok(_gate) = storage_gate(&guard_home) else {
-            return;
+            return false;
         };
-        let _ = crate::guard_store_op::evaluate(&request);
+        let settled = crate::guard_store_op::evaluate(&request).map(|(payload, _)| payload);
         repair_store_permissions(&guard_home);
+        matches!(settled, Ok(Value::String(outcome)) if outcome == "allowed")
+    }
+
+    /// The answer deferred to the daemon, which settles the approval itself.
+    pub(crate) fn deferred(self) {
+        PENDING.with(|pending| pending.borrow_mut().take());
     }
 }
 
