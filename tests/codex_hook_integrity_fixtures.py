@@ -13,6 +13,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from codex_plugin_scanner.guard.codex_hook_file_integrity import _native
 from codex_plugin_scanner.guard.codex_hook_integrity import (
     HOOK_MANIFEST_MAC_ALGORITHM,
     HookSecretMaterial,
@@ -28,6 +29,32 @@ from tests.codex_hook_paths_support import canonical_manifest_bytes, hook_manife
 
 _HOOK_MANIFEST_INTEGRITY_PURPOSE = "codex-managed-hook-manifest"
 _PRIVATE_FILE_MODE = 0o600
+
+
+def _identity(answer: dict[str, object]) -> dict[str, object]:
+    identity = answer["identity"]
+    assert isinstance(identity, dict)
+    return identity
+
+
+def describe_regular_file(path: Path, *, role: str, executable_required: bool) -> dict[str, object]:
+    return _identity(
+        _native(
+            "describe_regular",
+            path=str(path.expanduser()),
+            role=role,
+            executable_required=executable_required,
+        )
+    )
+
+
+def describe_executable_file(path: Path, *, role: str) -> dict[str, object]:
+    return _identity(_native("describe_executable", path=str(path.expanduser()), role=role))
+
+
+def validate_regular_file(path: Path, *, role: str, executable_required: bool) -> os.stat_result:
+    _native("validate", path=str(path), role=role, executable_required=executable_required)
+    return path.lstat()
 
 
 @contextmanager
