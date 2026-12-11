@@ -140,7 +140,7 @@ fn commit_batch(
             "more": pages > 0 && remaining > 0 && !failed,
             "failed": failed,
             "failure": failure,
-            "counters": queue.counters.snapshot(),
+            "counters": queue.counters.batch_snapshot(),
         }),
         store_fatal,
     )
