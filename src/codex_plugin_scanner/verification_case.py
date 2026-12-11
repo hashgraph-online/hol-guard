@@ -1,6 +1,7 @@
 """Verification checks and traces shared by the scanner's probes."""
 
 from dataclasses import dataclass
+from typing import Literal
 
 
 @dataclass(frozen=True, slots=True)
@@ -10,6 +11,18 @@ class VerificationCase:
     passed: bool
     message: str
     classification: str = "pass"
+
+
+@dataclass(frozen=True, slots=True)
+class RemoteRateLimit:
+    stage: Literal["endpoint", "resource-metadata", "issuer-metadata"]
+    retry_after_seconds: int | None
+
+    def to_payload(self) -> dict[str, object]:
+        return {
+            "stage": self.stage,
+            **({"retryAfterSeconds": self.retry_after_seconds} if self.retry_after_seconds is not None else {}),
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +40,7 @@ class RuntimeTrace:
     evidence_hash: str | None = None
     redacted: bool = True
     evidence_type: str = "behavior"
+    remote_rate_limit: RemoteRateLimit | None = None
 
 
 def rate_limited_case(name: str, message: str, rate_limit: dict[str, int]) -> VerificationCase:

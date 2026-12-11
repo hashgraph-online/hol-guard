@@ -8,7 +8,9 @@ import pytest
 
 from codex_plugin_scanner import pinned_https, verification
 from codex_plugin_scanner.cli_ui import build_verification_text
+from codex_plugin_scanner.models import ScanResult
 from codex_plugin_scanner.pinned_https import PinnedHTTPSResponse
+from codex_plugin_scanner.reporting import build_json_payload
 
 
 @pytest.mark.parametrize(
@@ -88,10 +90,16 @@ def test_rate_limit_stops_metadata_fallback_and_same_origin_probes(monkeypatch, 
         assert report["authRequired"] is True
         assert report["authorization"]["rateLimit"] == {"retryAfterSeconds": 42}
     assert "synthetic private text" not in traces[0].stdout
-    payload = verification.build_verification_payload(
-        verification.VerificationResult(False, tuple(cases), "sample", tuple(traces))
-    )
+    result = verification.VerificationResult(False, tuple(cases), "sample", tuple(traces))
+    payload = verification.build_verification_payload(result)
     assert "Retry after 42 seconds." in build_verification_text(payload)
+    scan = ScanResult(score=94, grade="A", categories=(), timestamp="2026-11-30T00:00:00Z", plugin_dir="sample")
+    evidence = build_json_payload(scan, verification=result)["universal"]["evidence"]
+    remote = next(entry for entry in evidence if entry["type"] == "remote")
+    stage = {"/mcp": "endpoint", resource_path: "resource-metadata", issuer_path: "issuer-metadata"}[limited_path]
+    assert remote["receipts"][0]["rateLimit"] == {"stage": stage, "retryAfterSeconds": 42}
+    assert remote["receipts"][0]["statusCode"] == (429 if limited_path == "/mcp" else 401)
+    assert "rateLimit" not in remote["receipts"][1]
 
 
 def test_equivalent_ipv6_literals_share_a_rate_limit(monkeypatch):

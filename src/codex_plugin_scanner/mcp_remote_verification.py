@@ -12,7 +12,7 @@ from typing import Protocol
 
 from .mcp_oauth_metadata import MetadataProbe, probe_remote_authorization_metadata
 from .pinned_https import rate_limit_details
-from .verification_case import RuntimeTrace, VerificationCase, rate_limited_case
+from .verification_case import RemoteRateLimit, RuntimeTrace, VerificationCase, rate_limited_case
 
 MCP_REMOTE_TIMEOUT_SECONDS = 3.0
 
@@ -58,6 +58,15 @@ def _remote_probe_trace(
         payload["authorization"] = details
     if rate_limit is not None:
         payload["rateLimit"] = rate_limit
+    observed_limit = None
+    if rate_limit is not None:
+        observed_limit = RemoteRateLimit("endpoint", rate_limit.get("retryAfterSeconds"))
+    elif details is not None and isinstance(metadata_limit := details.get("rateLimit"), dict):
+        delay = metadata_limit.get("retryAfterSeconds")
+        observed_limit = RemoteRateLimit(
+            "resource-metadata" if details.get("metadataStatus") == "rate-limited" else "issuer-metadata",
+            delay if type(delay) is int else None,
+        )
     summary = json.dumps(
         payload,
         sort_keys=True,
@@ -74,6 +83,7 @@ def _remote_probe_trace(
         transport="streamable-http",
         evidence_hash=evidence_hash,
         evidence_type="remote",
+        remote_rate_limit=observed_limit,
     )
 
 
