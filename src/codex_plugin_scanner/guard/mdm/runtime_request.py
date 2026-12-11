@@ -16,7 +16,7 @@ _STATUS_TIMEOUT_SECONDS = 10.0
 class RequestWithFeatures:
     """Build a wire request using the selected runtime's capabilities."""
 
-    build: Callable[[tuple[str, ...]], Mapping[str, object] | None]
+    build: Callable[[tuple[str, ...]], Mapping[str, object] | str | None]
 
 
 def runtime_answer(

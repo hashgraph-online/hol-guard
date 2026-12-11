@@ -44,6 +44,10 @@ jobs:
           bun src/native-review-contract.test.ts
           bun run build
 
+      - name: Verify Agent Networks alpha Settings and stable gating
+        working-directory: dashboard
+        run: bunx playwright test e2e/network-settings.spec.ts --project chromium
+
       - name: Verify approval details and password/Authenticator Enter submission
         working-directory: dashboard
         run: bunx playwright test e2e/approval-scope-ui.spec.ts --project chromium

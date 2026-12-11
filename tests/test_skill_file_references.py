@@ -1,0 +1,170 @@
+"""Defensive validation of local links in standalone Agent Skills."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from codex_plugin_scanner.checks import skill_file_references
+from codex_plugin_scanner.models import ScanOptions
+from codex_plugin_scanner.reporting import build_json_payload
+from codex_plugin_scanner.scanner import scan_plugin
+
+_FRONTMATTER = "---\nname: guide\ndescription: Guides the reader.\n---\n"
+
+
+def _skill(tmp_path: Path, body: str) -> Path:
+    root = tmp_path / "guide"
+    root.mkdir()
+    (root / "SKILL.md").write_text(_FRONTMATTER + body, encoding="utf-8")
+    return root
+
+
+def test_checks_commonmark_links_and_images_without_visiting_external_or_example_targets(tmp_path: Path) -> None:
+    root = _skill(
+        tmp_path,
+        "[Guide](references/getting%20started.md#setup)\n\n"
+        "![Icon][icon]\n\n"
+        "[icon]: assets/sample.svg\n\n"
+        "[Scripts](scripts/)\n\n"
+        "[Remote](https://scanner-fixture.invalid/docs) and [section](#setup)\n\n"
+        "`[Example](missing-inline.md)`\n\n"
+        "```md\n[Example](missing-fenced.md)\n```\n\n"
+        "<!-- [Comment](missing-comment.md) -->\n",
+    )
+    for directory in ("references", "assets", "scripts"):
+        (root / directory).mkdir()
+    (root / "references/getting started.md").touch()
+    (root / "assets/sample.svg").touch()
+
+    check, gap = skill_file_references.check_skill_file_references(root, "skill-file-references:0")
+    assert gap is None
+    assert check.passed
+    assert check.message == "Checked 3 local Markdown reference(s)."
+    assert check.findings == ()
+
+
+def test_scanner_reports_missing_and_unbundled_targets_without_retaining_destinations(tmp_path: Path) -> None:
+    root = _skill(
+        tmp_path,
+        "[Guide](references/retired.md)\n\n[Related notes](../shared-notes.md)\n\n![Preview](assets/local-note.md)\n",
+    )
+    sibling = tmp_path / "shared-notes.md"
+    sibling.write_text("Sample shared notes", encoding="utf-8")
+    (root / "assets").mkdir()
+    (root / "assets/local-note.md").symlink_to(sibling)
+
+    result = scan_plugin(root, ScanOptions(cisco_skill_scan="off", cisco_mcp_scan="off"))
+    findings = [finding for finding in result.findings if finding.rule_id == "SKILL_LOCAL_REFERENCE_UNAVAILABLE"]
+    assert [finding.line_number for finding in findings] == [5, 7, 9]
+    assert all(finding.file_path == "SKILL.md" for finding in findings)
+    assert "missing" in findings[0].description
+    assert all("outside" in finding.description for finding in findings[1:])
+    assert all(target not in repr(findings) for target in ("retired.md", "shared-notes.md", "local-note.md"))
+
+
+def test_scan_limit_reports_partial_coverage_without_a_false_pass(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(skill_file_references, "_MAX_LOCAL_TARGETS", 1)
+    root = _skill(tmp_path, "[One](one.md)\n\n[Two](two.md)\n")
+    (root / "one.md").touch()
+    (root / "two.md").touch()
+
+    result = scan_plugin(root, ScanOptions(cisco_skill_scan="off", cisco_mcp_scan="off"))
+    check = next(
+        check
+        for category in result.categories
+        for check in category.checks
+        if check.name == "Local skill file references"
+    )
+    assert not check.passed
+    assert check.max_points == 0
+    assert check.findings == ()
+    payload = build_json_payload(result, source_revision="a" * 40)
+    universal = payload["universal"]
+    assert isinstance(universal, dict)
+    coverage = universal["coverage"]
+    assert any(
+        gap["status"] == "partial" and gap["name"].startswith("skill-file-references:")
+        for gap in coverage["analyzerGaps"]
+    )
+
+
+def test_unreadable_skill_reports_coverage_gap_without_the_error_contents(tmp_path: Path, monkeypatch) -> None:
+    root = _skill(tmp_path, "[Guide](references/guide.md)\n")
+
+    def unavailable(*args, **kwargs):
+        raise OSError("private fixture text")
+
+    monkeypatch.setattr(skill_file_references, "read_text_file_within_root", unavailable)
+    check, gap = skill_file_references.check_skill_file_references(root, "skill-file-references:0")
+    assert not check.passed
+    assert gap is not None and gap.status == "unavailable"
+    assert "private fixture text" not in repr((check, gap))
+
+
+def test_nested_markdown_limit_preserves_findings_and_reports_partial_coverage(tmp_path: Path) -> None:
+    depth = skill_file_references._MARKDOWN.options.maxNesting
+    root = _skill(tmp_path, f"{'> ' * (depth - 1)}[Example](notes.md)\n")
+    (root / "notes.md").touch()
+    check, gap = skill_file_references.check_skill_file_references(root, "skill-file-references:0")
+    assert gap is None
+    assert check.message == "Checked 1 local Markdown reference(s)."
+
+    (root / "SKILL.md").write_text(
+        _FRONTMATTER + f"[Guide](guide.md)\n\n{'> ' * depth}[Example](notes.md)\n",
+        encoding="utf-8",
+    )
+    check, gap = skill_file_references.check_skill_file_references(root, "skill-file-references:0")
+    assert not check.passed
+    assert [finding.line_number for finding in check.findings] == [5]
+    assert gap is not None and gap.status == "partial"
+    assert "nesting limit" in gap.message
+
+
+def test_nested_inline_label_limit_reports_partial_coverage(tmp_path: Path) -> None:
+    depth = skill_file_references._MARKDOWN.options.maxNesting
+    root = _skill(tmp_path, f"{'[' * depth}Notes{']' * depth}(notes.md)\n")
+    (root / "notes.md").touch()
+    check, gap = skill_file_references.check_skill_file_references(root, "skill-file-references:0")
+    assert gap is None
+    assert check.message == "Checked 1 local Markdown reference(s)."
+
+    (root / "SKILL.md").write_text(
+        _FRONTMATTER + f"[Guide](guide.md)\n\n{'[' * (depth + 1)}Notes{']' * (depth + 1)}(notes.md)\n",
+        encoding="utf-8",
+    )
+    check, gap = skill_file_references.check_skill_file_references(root, "skill-file-references:0")
+    assert not check.passed
+    assert [finding.line_number for finding in check.findings] == [5]
+    assert gap is not None and gap.status == "partial"
+    assert "nesting limit" in gap.message
+
+
+def test_checks_nested_markdown_references_inside_image_descriptions(tmp_path: Path) -> None:
+    root = _skill(
+        tmp_path,
+        "![![Preview](assets/local.svg) [Guide](references/guide.md)](https://scanner-fixture.invalid/preview.png)\n",
+    )
+    check, gap = skill_file_references.check_skill_file_references(root, "skill-file-references:0")
+    assert gap is None
+    assert [finding.line_number for finding in check.findings] == [5, 5]
+    assert all("missing" in finding.description for finding in check.findings)
+    assert "local.svg" not in repr(check.findings)
+    assert "guide.md" not in repr(check.findings)
+
+
+def test_markdown_input_limit_applies_before_parse_and_counts_utf8_bytes(tmp_path: Path, monkeypatch) -> None:
+    def unexpected_parse(*args, **kwargs):
+        raise AssertionError("oversized Markdown should not reach the parser")
+
+    monkeypatch.setattr(skill_file_references, "_MAX_MARKDOWN_BYTES", 8)
+    root = _skill(tmp_path, "Shëlle!")
+    check, gap = skill_file_references.check_skill_file_references(root, "skill-file-references:0")
+    assert check.passed
+    assert gap is None
+
+    monkeypatch.setattr(skill_file_references._MARKDOWN, "parse", unexpected_parse)
+    (root / "SKILL.md").write_text(_FRONTMATTER + "Shëlle ü", encoding="utf-8")
+    check, gap = skill_file_references.check_skill_file_references(root, "skill-file-references:0")
+    assert not check.passed
+    assert gap is not None and gap.status == "partial"
+    assert "input limit" in gap.message

@@ -180,6 +180,7 @@ fn the_drain_records_a_fence_wait_once_as_the_daemon_window_would() {
 #[test]
 fn the_drain_seals_a_codex_receipt_once_while_the_capture_is_on() {
     use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
 
     let home = store_home("drain-records-capture");
     std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -208,7 +209,25 @@ fn the_drain_seals_a_codex_receipt_once_while_the_capture_is_on() {
     record["payload"] = payload;
     let queue = DirectEvidenceQueue::default();
     assert!(offer_direct(&queue, &home, record, true));
-    assert_settled(&drained(&queue, &home, Some("guard")));
+    // A cold writer can spend the first page's capture budget before it seals
+    // the receipt. Keep testing the same cursor so deferred capture is retried.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let settled = loop {
+        let page = drained(&queue, &home, Some("guard"));
+        let records = page["records"].as_array().unwrap();
+        if records.is_empty() {
+            break page;
+        }
+        assert_eq!(records.len(), 1, "{page}");
+        assert_eq!(records[0]["harness"], json!("codex"), "{page}");
+        assert!(records[0].get("capture_recorded").is_none(), "{page}");
+        assert!(
+            Instant::now() < deadline,
+            "capture was never settled: {page}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_settled(&settled);
     // A page sent again seals nothing twice.
     assert_settled(&drained(&queue, &home, Some("guard")));
     let rows = std::fs::read_to_string(home.join("diagnostics/codex-binding-capture.run-1.jsonl"))

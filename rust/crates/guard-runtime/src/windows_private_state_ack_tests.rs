@@ -19,14 +19,16 @@ fn ack(publication: char, creation: &str) -> Vec<u8> {
 #[test]
 fn prune_is_scoped_to_the_direct_lane_ack() {
     let store = FakeStore::default();
-    let mut request = json!({"op":"prune_direct_lane_ack", "directory": DIRECTORY,
-        "name": "other.json", "private_root": ROOT});
-    assert_eq!(ask(&store, request.clone()), Err(invalid()));
-    request["name"] = json!(DIRECT_LANE_ACK_FILE_NAME);
-    request["directory"] = json!(ROOT);
-    assert_eq!(ask(&store, request.clone()), Err(invalid()));
-    request["directory"] = json!(DIRECTORY);
-    assert_eq!(ask(&store, request), Ok(json!({"deleted": false})));
+    for op in ["prune_direct_lane_ack", "prune_stopped_direct_lane_ack"] {
+        let mut request = json!({"op": op, "directory": DIRECTORY,
+            "name": "other.json", "private_root": ROOT});
+        assert_eq!(ask(&store, request.clone()), Err(invalid()));
+        request["name"] = json!(DIRECT_LANE_ACK_FILE_NAME);
+        request["directory"] = json!(ROOT);
+        assert_eq!(ask(&store, request.clone()), Err(invalid()));
+        request["directory"] = json!(DIRECTORY);
+        assert_eq!(ask(&store, request), Ok(json!({"deleted": false})));
+    }
 }
 
 #[test]

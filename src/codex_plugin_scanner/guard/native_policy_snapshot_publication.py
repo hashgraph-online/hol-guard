@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hashlib
+import os
+import secrets
 import sqlite3
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, cast
@@ -38,7 +40,12 @@ from .native_policy_snapshot_harness_postures import (
 from .native_policy_snapshot_reconcile import reconcile_policy_inputs
 from .native_process_stop_scope import native_process_stop_scope
 from .native_resident_client_pool import background_resident_lane
-from .resident_evidence_drain import EVIDENCE_BATCH_FEATURE, EVIDENCE_CONSUMER_FEATURE, EVIDENCE_HEALTH_FEATURE
+from .resident_evidence_drain import (
+    EVIDENCE_BATCH_FEATURE,
+    EVIDENCE_CONSUMER_FEATURE,
+    EVIDENCE_HEALTH_FEATURE,
+    WINDOWS_EVIDENCE_CONSUMER_FEATURE,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -318,20 +325,42 @@ class NativePolicySnapshotPublicationMixin:
                 view=publisher._compiled_structured_output_view,
             )
             direct_lane = publisher._with_mcp_relay_view(direct_lane)
+            native_consumer = (
+                evidence_owned
+                and EVIDENCE_CONSUMER_FEATURE in features
+                and EVIDENCE_HEALTH_FEATURE in features
+                and publisher.native_evidence_consumer_enabled()
+                # Preserve an unconfirmed nonce for shutdown until a
+                # replacement binding is itself confirmed.
+                and publisher.direct_evidence_consumer_attempt() is None
+            )
+            windows_publication: str | None = None
+            accepted_windows_publication: str | None = None
+
+            def confirm_windows_consumer(publication: object) -> None:
+                nonlocal accepted_windows_publication
+                if publication == windows_publication:
+                    accepted_windows_publication = windows_publication
+
             if direct_lane is not None and WORKSPACE_READINESS_LEASE_FEATURE in features:
                 readiness_lease = publisher._new_workspace_readiness_lease()
                 if readiness_lease is not None:
                     direct_lane = {**direct_lane, "workspace_readiness_lease": readiness_lease.binding}
-                    # A lost reply leaves its nonce available for shutdown until
-                    # this publisher confirms a replacement binding.
-                    if (
-                        evidence_owned
-                        and EVIDENCE_CONSUMER_FEATURE in features
-                        and EVIDENCE_HEALTH_FEATURE in features
-                        and publisher.native_evidence_consumer_enabled()
-                        and publisher.direct_evidence_consumer_attempt() is None
-                    ):
+                    if native_consumer:
                         direct_lane["evidence_consumer"] = readiness_lease.publication
+            elif (
+                direct_lane is not None
+                and os.name == "nt"
+                and native_consumer
+                and WINDOWS_EVIDENCE_CONSUMER_FEATURE in features
+            ):
+                windows_publication = secrets.token_hex(16)
+                direct_lane = {**direct_lane, "evidence_consumer": windows_publication}
+            consumer_receipt: Callable[[object], None] | None = None
+            if readiness_lease is not None:
+                consumer_receipt = readiness_lease.confirm_consumer
+            elif windows_publication is not None:
+                consumer_receipt = confirm_windows_consumer
             resident_fingerprint_before = publisher._current_input_fingerprint()[1]
             try:
                 business_source = publisher._compiled_business_source()
@@ -355,11 +384,11 @@ class NativePolicySnapshotPublicationMixin:
                     renew_after_generation=renew_after_generation,
                     direct_lane=direct_lane,
                     readiness_receipt=readiness_lease.confirm if readiness_lease is not None else None,
-                    consumer_receipt=readiness_lease.confirm_consumer if readiness_lease is not None else None,
                     consumer_attempt=lambda publication: publisher._record_direct_evidence_consumer_attempt(
                         publication,
                         resident_generation=publisher._live_resident_generation() if publication is not None else None,
                     ),
+                    consumer_receipt=consumer_receipt,
                     business_policy=(
                         cast(Mapping[str, object], _strict_json_loads_v3(business_source.binding_bytes))
                         if business_source is not None
@@ -371,6 +400,8 @@ class NativePolicySnapshotPublicationMixin:
                     if readiness_lease is not None and readiness_lease.consumer_confirmed
                     else None
                 )
+                if accepted_windows_publication is not None:
+                    consumer = (resident_generation, accepted_windows_publication)
                 publisher._record_direct_evidence_consumer(consumer)
             finally:
                 # The master is only an ephemeral input to derivation/signing;

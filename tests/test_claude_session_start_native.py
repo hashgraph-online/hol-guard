@@ -7,7 +7,7 @@ import os
 import re
 import subprocess
 import sys
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 import pytest
@@ -232,6 +232,7 @@ def test_python_refresh_moves_an_upgraded_install_back_onto_the_native_lane(
         "registered_owner",
         "lifecycle_lease",
         "owned",
+        "resident_facts",
         "write_failed",
         "malformed_reply",
         "malformed_capability",
@@ -272,6 +273,11 @@ def test_refresh_negotiates_ownership_and_only_retries_a_facts_challenge(
         if op == "describe":
             assert bounds["guard_home"] == resident_home
             return description
+        if op == "claude_refresh_owned":
+            assert request["native_live_facts"] is (mode == "resident_facts")
+        if mode == "resident_facts":
+            assert "facts" not in request
+            return {"path": str(tmp_path / "settings.json"), "text": "{}"}
         if "facts" not in request:
             return {"reply": {"facts": None}}
         assert json.loads(request["facts"]) == {"daemon_url": "http://127.0.0.1:43123"}
@@ -283,7 +289,8 @@ def test_refresh_negotiates_ownership_and_only_retries_a_facts_challenge(
 
     monkeypatch.setattr(native_owned, "codex_install_transaction", legacy_transaction)
     monkeypatch.setattr(authority, "native_runner_authority", answer)
-    with claude_hook_entry.serving_daemon_url("http://127.0.0.1:43123"):
+    serving = nullcontext() if mode == "resident_facts" else claude_hook_entry.serving_daemon_url("http://127.0.0.1:43123")
+    with serving:
         if mode == "write_failed":
             with pytest.raises(authority.NativeRunnerAuthorityError, match="unbound"):
                 claude_hook_entry._refresh_owned(context)
@@ -299,6 +306,8 @@ def test_refresh_negotiates_ownership_and_only_retries_a_facts_challenge(
     ops = [op for op, _, _ in observed]
     if mode == "malformed_capability":
         assert ops == ["describe"]
+    elif mode == "resident_facts":
+        assert ops == ["describe", "claude_refresh_owned"]
     elif mode in {"old_peer", "registered_owner", "lifecycle_lease"}:
         assert ops == (["describe"] if mode == "old_peer" else []) + ["refresh", "refresh"]
         assert transactions == [

@@ -15,8 +15,11 @@ pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 8] = [
 ];
 
 pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
-    #[cfg(unix)]
+    crate::resident_hook_edge_envelope::FEATURE,
+    #[cfg(any(unix, windows))]
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE,
+    #[cfg(windows)]
+    crate::hook_direct_evidence::WINDOWS_EVIDENCE_CONSUMER_FEATURE,
     crate::context_assistance_op::FEATURE,
     crate::hook_review_pause_op::FEATURE,
     crate::hook_review_pause_op::REUSE_FALLBACK_FEATURE,
@@ -302,6 +305,8 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-windows-private-state-v1",
     crate::windows_private_state::COMPARE_DELETE_FEATURE,
     crate::windows_private_state::DIRECT_LANE_ACK_OWNER_FEATURE,
+    #[cfg(windows)]
+    crate::windows_private_state::STOPPED_ACK_PRUNE_FEATURE,
     "native-windows-private-directory-v1",
     crate::windows_private_state::resident::FEATURE,
     "native-device-key-metadata-v1",
@@ -332,6 +337,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-policy-file-io-v1",
     "native-hook-removal-sweep-v1",
     crate::hook_payload_facts_op::CLI_ADMISSION_FEATURE,
+    crate::hook_payload_facts_op::CLI_ENVIRONMENT_FEATURE,
     crate::hook_payload_facts_op::CLI_AVAILABILITY_FEATURE,
     crate::hook_render_op::unavailable_event::CLI_FEATURE,
     crate::hook_removal_sweep::DISCOVERY_FEATURE,
@@ -369,6 +375,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-grok-executable-v1",
     "native-process-identity-v1",
     "daemon-manage-v1",
+    crate::daemon_manage::stop::FEATURE,
     crate::daemon_manage::LIVE_RECOVERY_FEATURE,
     "daemon-manage-launcher-env-facts-v1",
     "daemon-recovery-v1",
