@@ -57,8 +57,7 @@ def _incomplete_integrations(result: ScanResult) -> list[str]:
 
 
 def _integration_analyzers(integration: IntegrationResult) -> tuple[str, ...]:
-    names = {name.strip() for name in integration.metadata.get("analyzers", "").split(",")}
-    return tuple(sorted(names - {""}))
+    return tuple(name.strip() for name in integration.metadata.get("analyzers", "").split(",") if name.strip())
 
 
 def _analyzer_gaps(result: ScanResult) -> list[dict[str, object]]:
@@ -123,7 +122,7 @@ def _coverage(result: ScanResult, incomplete_integrations: list[str], profile: s
             if check.applicable
         ),
         "integrations": sorted(
-            (integration.name, _integration_analyzers(integration))
+            (integration.name, sorted(set(_integration_analyzers(integration))))
             for integration in result.integrations
             if integration.metadata.get("applicability") != "not_applicable"
         ),
