@@ -158,25 +158,24 @@ def test_universal_gate_uses_unsuppressed_findings(
     raw_result = ScanResult(
         score=40,
         grade="F",
-        categories=(),
-        timestamp="2026-11-28T00:00:00Z",
-        plugin_dir="plugin",
-        findings=(finding,),
-        severity_counts=build_severity_counts((finding,)),
-    )
-    filtered_result = replace(
-        raw_result,
-        score=100,
-        grade="A",
         categories=(
             CategoryResult(
                 name="Best Practices",
                 checks=(CheckResult(name="README found", passed=True, points=100, max_points=100, message="Found"),),
             ),
         ),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        findings=(finding,),
+        severity_counts=build_severity_counts((finding,)),
+        integrations=(IntegrationResult("optional", "unavailable", "Not installed"),) if missing_analyzer else (),
+    )
+    filtered_result = replace(
+        raw_result,
+        score=100,
+        grade="A",
         findings=(),
         severity_counts=build_severity_counts(()),
-        integrations=(IntegrationResult("optional", "unavailable", "Not installed"),) if missing_analyzer else (),
     )
 
     control = build_json_payload(filtered_result, source_revision="fixture-revision", now=TEST_NOW)["universal"]
@@ -194,6 +193,8 @@ def test_universal_gate_uses_unsuppressed_findings(
     assert decision["weightedScore"] == 0
     assert decision["safetyGate"] == decision["tier"] == "blocked"
     assert {"critical_finding", "repository_policy_applied"} <= set(decision["reasonCodes"])
+    assert universal["coverage"]["coveragePercent"] == 100
+    assert universal["coverage"]["incompleteIntegrationCount"] == int(missing_analyzer)
 
 
 def test_universal_gate_downgrades_failed_verification() -> None:
