@@ -11,7 +11,7 @@ fn object(value: Value) -> Map<String, Value> {
 
 #[test]
 fn keyless_lifecycle_requires_an_uncontested_absence_of_session_state() {
-    use crate::hook_authority_state_op::evaluate_keyless_claude_lifecycle;
+    use crate::hook_authority_state_op::evaluate_local_claude_lifecycle;
 
     let home = tempfile::tempdir().unwrap();
     let path = home.path().join("guard.db");
@@ -30,7 +30,7 @@ fn keyless_lifecycle_requires_an_uncontested_absence_of_session_state() {
             &payload,
         )
         .unwrap();
-        evaluate_keyless_claude_lifecycle(&request)
+        evaluate_local_claude_lifecycle(&request, None, std::time::Duration::ZERO)
     };
     assert!(run(PERMISSION_REQUEST, "session").is_none());
 
@@ -56,13 +56,23 @@ fn keyless_lifecycle_requires_an_uncontested_absence_of_session_state() {
 }
 
 const LIFECYCLE_STORE_SCHEMA: &str = "
-    create table sync_state (state_key text primary key, state_value text);
+    create table sync_state (state_key text primary key, payload_json text, updated_at text);
     create table guard_events (event_name text, payload_json text, occurred_at text);";
 
-#[cfg(unix)]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
-fn claude_lifecycle_without_session_state_does_not_start_the_library_worker() {
+fn local_claude_lifecycle_does_not_start_the_library_worker() {
+    use std::time::Duration;
+
+    use base64ct::{Base64UrlUnpadded, Encoding};
+
     use crate::daemon_edge::reads::{NativeReads, ReadConfig, HANDSHAKE_SCHEMA};
+    use crate::encrypted_secret_store::EncryptedFileSecretStore;
+    use crate::hook_authority_state_op::{evaluate, evaluate_local_claude_lifecycle};
+    use crate::policy_integrity_resolver::{
+        build_scoped_secret_ref, existing_vault_material, PolicyIntegrityMaterial,
+        POLICY_INTEGRITY_KEY_REF,
+    };
 
     let home = tempfile::tempdir().unwrap();
     let store = home.path().join("guard.db");
@@ -107,6 +117,68 @@ fn claude_lifecycle_without_session_state_does_not_start_the_library_worker() {
             .lifecycle("claude-code", event, &payload, expires)
             .is_some_and(|reply| reply.is_object()));
     }
+
+    let resolved_home = home.path().canonicalize().unwrap();
+    assert!(existing_vault_material(&resolved_home).is_none());
+    assert!(!resolved_home.join("secrets").exists());
+    let key_ref = build_scoped_secret_ref(POLICY_INTEGRITY_KEY_REF, &resolved_home);
+    let mut vault = EncryptedFileSecretStore::new(&resolved_home);
+    let key_b64 = Base64UrlUnpadded::encode_string(&[7; 32]);
+    vault.set_secret(&key_ref, &key_b64).unwrap();
+    #[cfg(target_os = "linux")]
+    {
+        assert!(existing_vault_material(&resolved_home).is_none());
+        vault
+            .set_secret(&format!("hol-guard:fallback-preferred:{key_ref}"), "1")
+            .unwrap();
+    }
+    let material = existing_vault_material(&resolved_home).unwrap();
+    let key = object(json!({
+        "integrity_key_b64": key_b64,
+        "integrity_key_id": material.key_id,
+    }));
+    let now = super::now_isoformat().unwrap();
+    let build_request = |op, key| {
+        request(
+            store.to_str().unwrap(),
+            resolved_home.to_str().unwrap(),
+            op,
+            &now,
+            key,
+            &payload,
+        )
+        .unwrap()
+    };
+    let mut notice = build_request("claude_record_notice", Some(&key));
+    notice.tool_name = Some("Bash".to_owned());
+    notice.payload = Some(json!({
+        "session_id": "session",
+        "tool_name": "Bash",
+        "artifact_id": "artifact",
+        "artifact_hash": "hash",
+        "command": "printf hello",
+        "reason": "Approval required",
+        "saved_at": now,
+    }));
+    evaluate(&notice).unwrap();
+
+    let foreign_key = PolicyIntegrityMaterial {
+        raw_key: vec![8; 32],
+        key_id: "foreign-key".to_owned(),
+    };
+    assert!(evaluate_local_claude_lifecycle(
+        &build_request(PERMISSION_PROMPT, None),
+        Some(foreign_key),
+        Duration::ZERO,
+    )
+    .is_none());
+
+    let expires = super::super::hook_scheduler::shared().now() + 5.0;
+    let signed = hook
+        .lifecycle("claude-code", "PermissionRequest", &payload, expires)
+        .unwrap();
+    assert!(signed["systemMessage"].is_string());
+
     let mut events = connection
         .prepare("select event_name from guard_events order by rowid")
         .unwrap();

@@ -121,6 +121,20 @@ impl EncryptedFileSecretStore {
         Some(legacy)
     }
 
+    /// Read an authenticated vault value without creating or upgrading files.
+    pub(crate) fn get_existing_authenticated(&mut self, secret_id: &str) -> Option<String> {
+        let payload = serde_json::from_slice(&fs::read(self.path_for(secret_id)).ok()?).ok()?;
+        if self.fernet_key.is_none() {
+            let encoded = fs::read(&self.key_path).ok()?;
+            let key = b64url_decode(encoded.trim_ascii()).ok()?;
+            if key.len() != FERNET_KEY_LEN {
+                return None;
+            }
+            self.fernet_key = Some(key);
+        }
+        self.decrypt_fernet(&payload)
+    }
+
     /// `set_secret` — Fernet-encrypt + atomic-write `{version,ciphertext}`.
     pub fn set_secret(&mut self, secret_id: &str, value: &str) -> std::io::Result<()> {
         self.ensure_ready()?;

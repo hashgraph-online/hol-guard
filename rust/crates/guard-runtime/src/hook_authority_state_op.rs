@@ -444,7 +444,7 @@ fn required(value: &Option<String>) -> Result<&str, &'static str> {
 }
 
 mod claude_lifecycle;
-pub(crate) use claude_lifecycle::{claude_turn_stop_direct, evaluate_keyless_claude_lifecycle};
+pub(crate) use claude_lifecycle::{claude_turn_stop_direct, evaluate_local_claude_lifecycle};
 pub(crate) mod direct_record;
 mod dispatch;
 mod flows;

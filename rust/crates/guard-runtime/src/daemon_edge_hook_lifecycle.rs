@@ -3,9 +3,8 @@
 //! `PermissionRequest` other harnesses ask after their own `PreToolUse`.
 //!
 //! Each Claude event is one hook-authority-state op on the Guard store, run
-//! here in the daemon. The policy-integrity key stays in the Python secret
-//! store, so the daemon reads it through the `hook.integrity_key` library
-//! step for every op that signs or verifies state.
+//! here in the daemon. Lifecycle events can use the active vault key locally.
+//! The shared secret store resolves material for the other backends.
 //!
 //! A Claude `PostToolUse` that answers the HOL Guard approval question is
 //! settled here too. Saving the answer holds the policy-integrity generation
@@ -13,6 +12,7 @@
 //! own library operation, so a timed-out daemon call cannot write after the
 //! coordinator releases the first lock.
 
+use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use guard_contracts::{HookAuthorityStateRequestV1, HOOK_AUTHORITY_STATE_REQUEST_SCHEMA};
@@ -22,6 +22,7 @@ use super::Hook;
 use crate::claude_hook_bridge_render::py_strip;
 use crate::hook_direct::lifecycle::passthrough_permission_response;
 use crate::policy_bundle_time::micros_to_utc_isoformat;
+use crate::policy_integrity_resolver::existing_vault_material;
 
 /// The payload fields a Claude lifecycle op records.
 const LIFECYCLE_FIELDS: [&str; 5] = [
@@ -341,14 +342,30 @@ impl Hook<'_> {
                 payload,
             )?;
             if serde_json::to_vec(&keyless).ok()?.len() <= MAX_REQUEST_BYTES {
-                if let Some(reply) =
-                    crate::hook_authority_state_op::evaluate_keyless_claude_lifecycle(&keyless)
-                {
+                if let Some(reply) = self.local_authority_state(&keyless, expires) {
                     return Some(reply);
                 }
             }
         }
         self.authority_op(op, payload, expires, |_| {})
+    }
+
+    fn local_authority_state(
+        &self,
+        request: &HookAuthorityStateRequestV1,
+        expires: f64,
+    ) -> Option<Value> {
+        use crate::hook_authority_state_op::evaluate_local_claude_lifecycle;
+
+        if let Some(reply) = evaluate_local_claude_lifecycle(request, None, Duration::ZERO) {
+            return Some(reply);
+        }
+        let material = existing_vault_material(Path::new(&self.config.guard_home))?;
+        let wait = super::budget_left(expires);
+        if wait < Duration::from_millis(1) {
+            return None;
+        }
+        evaluate_local_claude_lifecycle(request, Some(material), wait)
     }
 
     /// Runs `op` with the request `shape` finishes.
