@@ -86,8 +86,12 @@ function pageHost(origin: string | null): string | null {
 }
 
 /** The tool's own arguments: a Cline wrapper's `arguments`, or a CDP call's `params`, as Core reads them. */
-function cookieInput(input: Record<string, unknown>, harness: string | null | undefined): Record<string, unknown> {
-  const inner = driverArguments(input, harness) ?? input;
+function cookieInput(
+  input: Record<string, unknown>,
+  harness: string | null | undefined,
+  mcpServer: string | null,
+): Record<string, unknown> {
+  const inner = driverArguments(input, harness, mcpServer) ?? input;
   return typeof inner.method === "string" && isRecord(inner.params) ? inner.params : inner;
 }
 
@@ -103,11 +107,12 @@ export function cookieFacts(
   origin: string | null,
   unread = false,
   harness: string | null = null,
+  mcpServer: string | null = null,
 ): McpFact[] {
   if (!COOKIE_VERBS.has(verb)) return [];
   // No record at all is an unknown scope too; only a real, empty record names no site.
   if (unread || record === null) return [{ label: "Cookie site", value: UNREAD_COOKIE_SITE, key: "browser_cookie_sites" }];
-  const input = cookieInput(record, harness);
+  const input = cookieInput(record, harness, mcpServer);
   const entries = [input, ...list(input.cookies).filter(isRecord)];
   const names: string[] = [];
   const sites: string[] = [];

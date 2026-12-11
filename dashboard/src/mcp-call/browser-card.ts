@@ -243,16 +243,17 @@ export function browserSiteLabel(origin: string | null): string | null {
 
 export function explainBrowserCard(
   card: GuardBrowserCardV1,
-  context: { connector: string; input: Record<string, unknown> | null; inputUnread?: boolean; harness?: string | null },
+  context: { connector: string; input: Record<string, unknown> | null; inputUnread?: boolean; harness?: string | null; mcpServer?: string | null },
 ): McpCallBody {
   const { title, effect } = VERBS[card.verb];
   const { input } = context;
   const harness = context.harness ?? null;
+  const mcpServer = context.mcpServer ?? null;
   const facts = [
     ...fact("Web page", card.site.origin, "browser_site", "url"),
-    ...localTargetFacts(card.verb, input, card.site.origin, harness),
+    ...localTargetFacts(card.verb, input, card.site.origin, harness, mcpServer),
     ...fact("On", card.detail.element_preview, "browser_element"),
-    ...cookieFacts(card.verb, input, card.site.origin, context.inputUnread === true, harness),
+    ...cookieFacts(card.verb, input, card.site.origin, context.inputUnread === true, harness, mcpServer),
     ...fact(INPUT_FACT_LABELS[card.detail.input_kind ?? "text"], browserInputSummary(card), "browser_input"),
     ...fact("Browser", PROFILES[card.profile_line], "browser_profile"),
     ...fact("Touches", card.risk_chips.map((chip) => SURFACES[chip]).join(", "), "browser_surfaces"),

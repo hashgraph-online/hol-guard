@@ -57,6 +57,7 @@ export function explainMcpCall(item: GuardApprovalRequest): McpCallExplanation |
           input,
           inputUnread: input === null && selected.text !== null,
           harness: item.harness,
+          mcpServer: item.action_envelope_json?.mcp_server ?? null,
         }) : null) ??
     (host !== null ? explainHostAppTool(host, input) : null) ??
     (ref.server.toLowerCase() === "composio" ? explainComposioTool(shortTool, { harness, input }) : null) ??

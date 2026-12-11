@@ -1,5 +1,6 @@
 import { driverArguments } from "../browser-call/browser-files";
 import type { McpFact } from "./mcp-call-types";
+import { recordOf } from "./mcp-input";
 
 /**
  * What a browser navigation opens when it has no web origin.
@@ -27,9 +28,20 @@ function directUrl(input: Record<string, unknown> | null): string | null {
   return null;
 }
 
-/** The URL Core projects: a Cline call's wrapped `arguments` when present, else the step's own keys. */
-function urlOf(input: Record<string, unknown> | null, harness: string | null): string | null {
-  return directUrl(driverArguments(input, harness));
+/** CDP commands that take a destination; `Page.reload` and `Page.navigateToHistoryEntry` take none. */
+const CDP_DESTINATION = new Set(["Page.navigate", "Target.createTarget"]);
+
+/**
+ * The URL Core projects: a Cline call's wrapped `arguments` when present, else the step's own keys.
+ * A CDP call names its destination in `params.url`, and only for the commands that load a page.
+ */
+function urlOf(input: Record<string, unknown> | null, harness: string | null, mcpServer: string | null): string | null {
+  const args = driverArguments(input, harness, mcpServer);
+  if (typeof args?.method === "string") {
+    const params = recordOf(args.params);
+    return CDP_DESTINATION.has(args.method) && params !== null ? directUrl({ url: params.url }) : null;
+  }
+  return directUrl(args);
 }
 
 /** The URL as a browser reads it: outer controls and spaces trimmed, tabs and line breaks removed. */
@@ -92,9 +104,10 @@ export function localTargetFacts(
   input: Record<string, unknown> | null,
   origin: string | null,
   harness: string | null = null,
+  mcpServer: string | null = null,
 ): McpFact[] {
   if (verb !== "navigate" || origin !== null) return [];
-  const raw = urlOf(input, harness);
+  const raw = urlOf(input, harness, mcpServer);
   if (raw === null) return [];
   const url = browserText(raw);
   const scheme = SCHEME.exec(url)?.[1]?.toLowerCase();

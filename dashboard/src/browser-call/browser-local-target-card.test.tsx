@@ -31,6 +31,9 @@ import { assert, card, item, render } from "./browser-call-fixtures";
   const hidden = open("javascript:// harmless%0Aalert(1)");
   const codeRow = hidden.slice(hidden.indexOf('data-browser-fact="browser_local_code"'));
   assert(codeRow.includes("whitespace-pre-wrap") && codeRow.includes("harmless↵\nalert(1)"), "T-BLC-6: a line break in run code stays a marked break");
+  const returned = open("javascript:// harmless%0Dalert(1)");
+  const crRow = returned.slice(returned.indexOf('data-browser-fact="browser_local_code"'));
+  assert(crRow.includes("harmless↵\nalert(1)"), "T-BLC-8: a lone carriage return in run code stays a marked break");
   const tabbed = open("file:///tmp/a%09b.txt");
   assert(tabbed.includes("/tmp/a\\u0009b.txt"), "T-BLC-7: other control characters in a local path are shown escaped");
 

@@ -80,4 +80,23 @@ assert(
   "T-BLT-11b: an incomplete UTF-8 escape stays literal and the rest decodes",
 );
 
+// T-BLT-12: a Cline call named only by its tool name still unwraps, because Core names its server.
+const bare = { arguments: { url: "file:///tmp/notes.txt" } };
+assert(
+  localTargetFacts("navigate", bare, null, "cline", "playwright")[0]?.value === "/tmp/notes.txt",
+  "T-BLT-12: the server Core named unwraps a Cline call with no identity fields",
+);
+assert(localTargetFacts("navigate", bare, null, "claude-code", "playwright").length === 0, "T-BLT-12b: a named server alone unwraps only for Cline");
+
+// T-BLT-13: a CDP call names its destination in params.url, only for commands that load a page.
+const cdp = (method: string) => ({ method, params: { url: "file:///tmp/notes.txt" } });
+assert(localTargetFacts("navigate", cdp("Page.navigate"), null)[0]?.value === "/tmp/notes.txt", "T-BLT-13: Page.navigate names the file");
+assert(localTargetFacts("navigate", cdp("Target.createTarget"), null)[0]?.value === "/tmp/notes.txt", "T-BLT-13b: Target.createTarget names the file");
+assert(localTargetFacts("navigate", cdp("Page.reload"), null).length === 0, "T-BLT-13c: Page.reload's url names no destination");
+assert(localTargetFacts("navigate", cdp("Page.navigateToHistoryEntry"), null).length === 0, "T-BLT-13d: a history entry's url names no destination");
+assert(
+  localTargetFacts("navigate", { server: "relay", tool: "cdp", arguments: cdp("Page.navigate") }, null, "cline")[0]?.value === "/tmp/notes.txt",
+  "T-BLT-13e: a Cline-wrapped CDP call reads params.url after unwrapping",
+);
+
 console.log("browser-local-target tests passed");

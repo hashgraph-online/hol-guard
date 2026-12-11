@@ -20,7 +20,7 @@ const FACT_ICONS: Record<string, IconType> = {
  */
 export function visibleControls(text: string): string {
   return text.replace(/\r\n|[\u0000-\u001f\u007f-\u009f]/g, (ch) =>
-    ch === "\n" || ch === "\r\n" ? "↵\n" : `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`,
+    ch === "\n" || ch === "\r" || ch === "\r\n" ?"↵\n" : `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`,
   );
 }
 
