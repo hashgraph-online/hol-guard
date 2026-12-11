@@ -172,6 +172,8 @@ struct DirectLaneAckV1 {
     generation: u64,
     policy_digest: String,
     lease_expires_at_ms: u64,
+    #[serde(default, rename = "windows_publication")]
+    _windows_publication: Option<String>,
 }
 
 impl PolicySnapshotStore {

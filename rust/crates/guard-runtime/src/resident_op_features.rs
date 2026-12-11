@@ -293,6 +293,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-boot-observation-v1",
     "native-machine-state-files-v1",
     "native-windows-private-state-v1",
+    crate::windows_private_state::COMPARE_DELETE_FEATURE,
     "native-windows-private-directory-v1",
     crate::windows_private_state::resident::FEATURE,
     "native-device-key-metadata-v1",

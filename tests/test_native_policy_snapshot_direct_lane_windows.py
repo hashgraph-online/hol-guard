@@ -68,7 +68,9 @@ def test_windows_ack_withdrawal_failure_closes_the_lease(tmp_path: Path, monkeyp
     publisher._publish_direct_lane_ack({"generation": 3, "policy_digest": DIGEST})
     assert publisher._direct_lane_lease_expires_at_ms > 0
 
-    def refuse(_guard_home: Path, _path: Path) -> None:
+    def refuse(
+        _guard_home: Path, _path: Path, *, expected: bytes | None = None, target: tuple[int, str] | None = None
+    ) -> None:
         raise NativePolicySnapshotError("native_resident_windows_access_denied")
 
     monkeypatch.setattr(direct_lane, "unlink_windows_ack", refuse)
@@ -76,3 +78,26 @@ def test_windows_ack_withdrawal_failure_closes_the_lease(tmp_path: Path, monkeyp
 
     assert publisher._direct_lane_ack_target is None
     assert publisher._direct_lane_lease_expires_at_ms == 0
+
+
+def test_windows_ack_withdrawal_leaves_a_same_generation_replacement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Equal timestamps and policy identities used to make the ACKs indistinguishable.
+    monkeypatch.setattr(direct_lane, "_now_ms", lambda: 1000)
+    first = _Publisher(tmp_path / "guard-home")
+    second = _Publisher(first.guard_home)
+    snapshot = {"generation": 3, "policy_digest": DIGEST}
+    ack = first._direct_lane_ack_path()
+    first._acked = True
+    first._publish_direct_lane_ack(snapshot)
+    original = ack.read_bytes()
+    second._acked = True
+    second._publish_direct_lane_ack(snapshot)
+    replacement = ack.read_bytes()
+    assert json.loads(replacement)["windows_publication"] != json.loads(original)["windows_publication"]
+
+    first._acked = False
+    assert ack.read_bytes() == replacement
+    second._acked = False
+    assert not ack.exists()
