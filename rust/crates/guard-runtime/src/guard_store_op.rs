@@ -323,6 +323,12 @@ fn evaluate_mode(
             owner,
         )
     };
+    // Codex completion owns an inner transaction. Its resume or outbox read
+    // can fail after that transaction commits. A change count can also include
+    // a rollback, so treat a changed connection as unsafe to retry.
+    if method == "complete_codex_live_decision" && connection.total_changes() > initial_changes {
+        *committed_write = true;
+    }
     let mut payload = match outcome {
         Ok(payload) => payload,
         Err(error) => {
@@ -347,7 +353,7 @@ fn evaluate_mode(
         let committed = finalize_and_commit(&connection, writes);
         guard_store_approval_backfill::settle(committed.is_ok());
         committed?;
-        *committed_write = writes;
+        *committed_write |= writes;
     }
     let generation =
         (report_generation && !isolated && connection.total_changes() > initial_changes)

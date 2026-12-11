@@ -109,36 +109,36 @@ fn codex_live_without_review(
     config: &ReadConfig,
     reads: &NativeReads,
 ) -> Option<(u16, Value, bool)> {
-    let answer = args
+    let Some((id, now)) = args
         .get("request_id")
         .and_then(Value::as_str)
         .filter(|id| !id.is_empty())
         .zip(now_isoformat())
-        .and_then(|(id, now)| {
-            reads
-                .store_write(
-                    config,
-                    "complete_codex_live_decision",
-                    json!({
-                        "request_id": id,
-                        "now": now,
-                        "cwd": config.daemon_cwd.as_deref(),
-                        "fresh_allow_authorized": false,
-                    }),
-                )
-                .ok()
-        });
+    else {
+        return Some((DROPPED, Value::Null, false));
+    };
+    let answer = reads.store_write(
+        config,
+        "complete_codex_live_decision",
+        json!({
+            "request_id": id,
+            "now": now,
+            "cwd": config.daemon_cwd.as_deref(),
+            "fresh_allow_authorized": false,
+        }),
+    );
     match answer {
-        Some(body)
+        Err(false) => None,
+        Ok(body)
             if body["completed"] == false
                 && body["error"] == "fresh_policy_revalidation_failed" =>
         {
             None
         }
-        Some(body) if body["completed"] == true && body["action"] == "block" => {
+        Ok(body) if body["completed"] == true && body["action"] == "block" => {
             Some((200, body, false))
         }
-        Some(body) if body["completed"] == false => Some((409, body, false)),
+        Ok(body) if body["completed"] == false => Some((409, body, false)),
         // Completion may already have committed. Do not send a second write.
         _ => Some((DROPPED, Value::Null, false)),
     }
