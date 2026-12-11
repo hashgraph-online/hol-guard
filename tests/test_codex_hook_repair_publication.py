@@ -1,5 +1,7 @@
 """Provisional repair is crash reversible and cannot claim native completion."""
 
+import hashlib
+import json
 import multiprocessing
 import os
 import time
@@ -52,6 +54,18 @@ def test_provisional_manifest_only_and_ordinary_commit_refused(prepared_repair):
             replace(pending, publication_monotonic=0).compare("after")
         assert wrong_time.value.reason == "codex_hook_recovery_repair_owner_mismatch"
         assert manifest.read_bytes() == prepared.manifest_change.after
+        journal = context.guard_home / "managed/codex/authority-mutations.jsonl"
+        manifest_digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        manifest_records = [
+            event
+            for event in map(json.loads, journal.read_text(encoding="utf-8").splitlines())
+            if event["operation_id"] == owner.operation_id and event["after_digest"] == manifest_digest
+        ]
+        assert len(manifest_records) == 1
+        assert manifest_records[0]["operation"] == "publish"
+        assert manifest_records[0]["actor"] == CODEX_AUTHORITY_REPAIR_ACTION
+        assert manifest_records[0]["before_present"] is False
+        assert manifest_records[0]["after_present"] is True
         assert hook_publication_pending(context.guard_home)
         with pytest.raises(CodexHookIntegrityError) as refusal:
             commit_hook_publication(context.guard_home)

@@ -20,7 +20,7 @@ from codex_plugin_scanner.guard.codex_hook_integrity import (
     atomic_write_bytes,
 )
 from codex_plugin_scanner.guard.local_authority_integrity import sign_local_authority_payload
-from codex_plugin_scanner.guard.native_owned import record_codex_mutation
+from codex_plugin_scanner.guard.native_owned import record_codex_mutation_identities
 from codex_plugin_scanner.guard.native_transition_files import publication
 from tests.codex_hook_paths_support import canonical_manifest_bytes, hook_manifest_path, hook_secret_path
 
@@ -70,7 +70,18 @@ def remove_hook_secret_if_unused(guard_home: Path) -> None:
 
     with _ordinary_hook_writer(guard_home, hook_secret_path(guard_home), actor="codex.remove-unused-key"):
         if _hook_key_answer("key_remove_if_unused", guard_home).get("removed") is True:
-            record_codex_mutation("remove_unused_key", hook_secret_path(guard_home), b"", None)
+            record_codex_mutation_identities(
+                [
+                    {
+                        "operation": "remove_unused_key",
+                        "path": str(hook_secret_path(guard_home)),
+                        "before_present": True,
+                        "after_present": False,
+                        "before_digest": None,
+                        "after_digest": None,
+                    }
+                ]
+            )
 
 
 def restore_private_file(path: Path, payload: bytes | None) -> None:
