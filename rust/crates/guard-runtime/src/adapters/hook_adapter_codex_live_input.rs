@@ -20,6 +20,28 @@ const MAX_ORDERED_FIELDS: usize = (4_096 - 1) / 2;
 const INPUT_UNREPRESENTABLE: &str = "native_hook_adapter_raw_input_unrepresentable";
 
 pub(crate) const FEATURE: &str = "hook-adapter-codex-live-input-v1";
+const MAX_STORE_INPUT_BYTES: usize = 1024 * 1024;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoreInput {
+    adapter: ActionEnvelopeQueryV1,
+    hook_input: String,
+}
+
+/// Resolve the original action using facts from the same store observation.
+/// A payload this combined reply cannot carry can still try the older adapter.
+pub(crate) fn store_projection(input: &Value, prepared: &Value) -> Option<Value> {
+    let raw = input.get("hook_input")?.as_str()?;
+    if raw.len() > MAX_STORE_INPUT_BYTES {
+        return None;
+    }
+    let mut input: StoreInput = serde_json::from_value(input.clone()).ok()?;
+    let facts = serde_json::from_value(prepared.get("facts")?.clone()).ok()?;
+    // Only the persisted approval may choose the workspace for this review.
+    input.adapter.workspace = prepared.get("workspace")?.as_str().map(str::to_owned);
+    precheck(&input.adapter, &facts, &input.hook_input).ok()
+}
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

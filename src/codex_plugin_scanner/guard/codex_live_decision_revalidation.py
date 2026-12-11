@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import cast
 
 from .mdm.runtime_request import _STATUS_TIMEOUT_SECONDS, runtime_offers
+from .native_guard_store import GUARD_STORE_MAX_REQUEST_BYTES
 from .native_hook_adapter import (
     _INVALID,
     _MAX_PLAIN_BYTES,
@@ -52,6 +53,32 @@ def _hook_payload(payload: Mapping[str, object]) -> dict[str, object] | None:
     return cast(dict[str, object], decoded) if isinstance(decoded, dict) else None
 
 
+def codex_live_store_input(payload: Mapping[str, object], *, home_dir: Path) -> dict[str, object] | None:
+    """Carry the original input into the store that reads the approved action."""
+    raw = payload.get("hook_input")
+    if not isinstance(raw, str) or len(raw) > _MAX_PLAIN_BYTES:
+        return None
+    build = _envelope_builder(
+        "codex",
+        "PreToolUse",
+        {},
+        lambda adapter: {"adapter": adapter, "hook_input": raw},
+        workspace=None,
+        home_dir=home_dir,
+    )
+    try:
+        if len(raw.encode()) > _MAX_PLAIN_BYTES:
+            return None
+        built = build(False)
+        if built is None:
+            return None
+        request, _ = built
+        json.dumps(request, ensure_ascii=False).encode()
+    except (NativeHookAdapterError, ValueError):
+        return None
+    return request if len(json.dumps(request)) < GUARD_STORE_MAX_REQUEST_BYTES - 64 * 1024 else None
+
+
 def _native_input(
     facts: dict[str, object],
     hook_input: str,
@@ -93,6 +120,10 @@ def _native_input(
         if error.code in _INPUT_COMPATIBILITY_CODES:
             return None
         raise
+    return _unpack_native_input(answer)
+
+
+def _unpack_native_input(answer: object) -> tuple[dict[str, object] | None, dict[str, object] | None]:
     if answer == {"hook_payload": None}:
         return None, None
     if not isinstance(answer, dict) or set(answer) != {"precheck", "hook_payload"}:
@@ -221,7 +252,12 @@ def revalidate_codex_live_allow(
         }
     workspace = Path(workspace_value) if isinstance(workspace_value, str) and workspace_value else None
     try:
-        native_input = _native_input(facts, hook_input, workspace=workspace, home_dir=home_dir, guard_home=guard_home)
+        if prepared is not None and "original_input" in prepared:
+            native_input = _unpack_native_input(prepared["original_input"])
+        else:
+            native_input = _native_input(
+                facts, hook_input, workspace=workspace, home_dir=home_dir, guard_home=guard_home
+            )
         if native_input is None:
             hook_payload = _hook_payload(payload)
             if hook_payload is None:
@@ -265,4 +301,4 @@ def revalidate_codex_live_allow(
     return settled.get("fresh_allow_authorized") is True
 
 
-__all__ = ["FreshHookReviewer", "revalidate_codex_live_allow"]
+__all__ = ["FreshHookReviewer", "codex_live_store_input", "revalidate_codex_live_allow"]
