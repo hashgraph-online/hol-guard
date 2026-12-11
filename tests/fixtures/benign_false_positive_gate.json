@@ -41011,6 +41011,7 @@
       "harnesses": [
         "omp"
       ],
+      "mirror_pi": false,
       "tool": "read",
       "tool_input": {
         "path": "src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts; src/report-window.ts"
