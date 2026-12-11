@@ -7415,6 +7415,10 @@ function buildSettingsUpdatePayload(draft, saved) {
   delete payload.context_assistance_requested;
   delete payload.context_assistance_effective_ready;
   delete payload.cigar_apps;
+  delete payload.network_alpha_eligible;
+  if (draft.network_alpha_eligible !== true || draft.experimental_agent_networks_enabled === previous.experimental_agent_networks_enabled) {
+    delete payload.experimental_agent_networks_enabled;
+  }
   if (draft.context_assistance_requested === void 0 || settingsValueEquals(draft.context_assistance, previous.context_assistance)) {
     delete payload.context_assistance;
   }
@@ -7848,7 +7852,7 @@ function saveStatusText(saveSuccess, saveError) {
   }
   return saveError ?? "";
 }
-function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, onNavigate }) {
+function SettingsWorkspace({ onApprovalGateChange, onSettingsSaved, contextOnly = false, onNavigate }) {
   const [returnToExtensions] = reactExports.useState(() => new URLSearchParams(window.location.search).get("returnTo") === "extensions");
   const approvalSetupRef = reactExports.useRef(null);
   const [state, setState] = reactExports.useState({ kind: "loading" });
@@ -8175,6 +8179,7 @@ function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, onNaviga
     setState({ kind: "ready", payload: normalizedPayload });
     setDraft(normalizedPayload.settings);
     savedSettingsRef.current = normalizedPayload.settings;
+    onSettingsSaved?.(normalizedPayload.settings);
     const gate = normalizedPayload.settings.approval_gate;
     if (gate !== void 0) {
       setApprovalGateEnabled(gate.enabled);
@@ -8182,7 +8187,7 @@ function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, onNaviga
       setApprovalGateStrictAllDecisions(gate.strict_all_decisions);
       onApprovalGateChange?.(gate);
     }
-  }, [onApprovalGateChange]);
+  }, [onApprovalGateChange, onSettingsSaved]);
   const handleContextAssistanceChange = reactExports.useCallback((config) => {
     setDraft((current) => current ? { ...current, context_assistance: config } : current);
     setSaveSuccess(false);
@@ -8275,17 +8280,7 @@ function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, onNaviga
         }
       }
       const payload = await updateSettings(settingsToSave);
-      const normalizedPayload = normalizeSettingsPayload(payload);
-      setState({ kind: "ready", payload: normalizedPayload });
-      setDraft(normalizedPayload.settings);
-      savedSettingsRef.current = normalizedPayload.settings;
-      if (normalizedPayload.settings.approval_gate !== void 0) {
-        const gate = normalizedPayload.settings.approval_gate;
-        setApprovalGateEnabled(gate.enabled);
-        setApprovalGateCooldown(gate.cooldown_seconds);
-        setApprovalGateStrictAllDecisions(gate.strict_all_decisions);
-        onApprovalGateChange?.(gate);
-      }
+      applyLoadedSettingsPayload(normalizeSettingsPayload(payload));
       if (!fromModal) {
         setSaveSuccess(true);
         if (saveSuccessTimerRef.current !== null) clearTimeout(saveSuccessTimerRef.current);
@@ -8311,7 +8306,7 @@ function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, onNaviga
     approvalGateEnabled,
     approvalGateCooldown,
     approvalGateStrictAllDecisions,
-    onApprovalGateChange
+    applyLoadedSettingsPayload
   ]);
   const executeMaintenanceWithProof = reactExports.useCallback(async (action, proof) => {
     const password = proof.currentPassword?.trim() ?? "";

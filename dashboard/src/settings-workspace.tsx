@@ -526,11 +526,12 @@ function saveStatusText(saveSuccess: boolean, saveError: string | null): string 
 
 type SettingsWorkspaceProps = {
   onApprovalGateChange?: (gate: GuardApprovalGatePublicConfig) => void;
+  onSettingsSaved?: (settings: GuardSettings) => void;
   contextOnly?: boolean;
   onNavigate?: (pathname: string) => void;
 };
 
-export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, onNavigate }: SettingsWorkspaceProps) {
+export function SettingsWorkspace({ onApprovalGateChange, onSettingsSaved, contextOnly = false, onNavigate }: SettingsWorkspaceProps) {
   const [returnToExtensions] = useState(() => new URLSearchParams(window.location.search).get("returnTo") === "extensions");
   const approvalSetupRef = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<SettingsState>({ kind: "loading" });
@@ -905,6 +906,7 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
     setState({ kind: "ready", payload: normalizedPayload });
     setDraft(normalizedPayload.settings);
     savedSettingsRef.current = normalizedPayload.settings;
+    onSettingsSaved?.(normalizedPayload.settings);
     const gate = normalizedPayload.settings.approval_gate;
     if (gate !== undefined) {
       setApprovalGateEnabled(gate.enabled);
@@ -912,7 +914,7 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
       setApprovalGateStrictAllDecisions(gate.strict_all_decisions);
       onApprovalGateChange?.(gate);
     }
-  }, [onApprovalGateChange]);
+  }, [onApprovalGateChange, onSettingsSaved]);
 
   const handleContextAssistanceChange = useCallback((config: GuardContextAssistanceConfig) => {
     setDraft((current) => current ? { ...current, context_assistance: config } : current);
@@ -1020,17 +1022,7 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
         }
       }
       const payload = await updateSettings(settingsToSave);
-      const normalizedPayload = normalizeSettingsPayload(payload);
-      setState({ kind: "ready", payload: normalizedPayload });
-      setDraft(normalizedPayload.settings);
-      savedSettingsRef.current = normalizedPayload.settings;
-      if (normalizedPayload.settings.approval_gate !== undefined) {
-        const gate = normalizedPayload.settings.approval_gate;
-        setApprovalGateEnabled(gate.enabled);
-        setApprovalGateCooldown(gate.cooldown_seconds);
-        setApprovalGateStrictAllDecisions(gate.strict_all_decisions);
-        onApprovalGateChange?.(gate);
-      }
+      applyLoadedSettingsPayload(normalizeSettingsPayload(payload));
       if (!fromModal) {
         setSaveSuccess(true);
         if (saveSuccessTimerRef.current !== null) clearTimeout(saveSuccessTimerRef.current);
@@ -1056,7 +1048,7 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
     approvalGateEnabled,
     approvalGateCooldown,
     approvalGateStrictAllDecisions,
-    onApprovalGateChange,
+    applyLoadedSettingsPayload,
   ]);
 
   const executeMaintenanceWithProof = useCallback(async (

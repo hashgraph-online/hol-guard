@@ -80,6 +80,7 @@ function LazyFallback() {
 }
 import type {
   GuardApprovalGatePublicConfig,
+  GuardSettings,
   GuardApprovalRequest,
   GuardArtifactDiff,
   GuardCodexResumeResult,
@@ -330,6 +331,14 @@ export function App() {
   const [clearConfirm, setClearConfirm] = useState<{ harness?: string; all?: boolean } | null>(null);
   const [approvalGate, setApprovalGate] = useState<GuardApprovalGatePublicConfig | null>(null);
   const [networkAccess, setNetworkAccess] = useState({ alphaEligible: false, enabled: false });
+  const networkSettingsVersion = useRef(0);
+  const updateNetworkAccess = useCallback((settings: GuardSettings) => {
+    networkSettingsVersion.current += 1;
+    setNetworkAccess({
+      alphaEligible: settings.network_alpha_eligible === true,
+      enabled: settings.experimental_agent_networks_enabled === true,
+    });
+  }, []);
   const [guardVersion, setGuardVersion] = useState<string | null>(null);
   const resolutionInFlight = useRef(false);
   const refreshSequence = useRef(0);
@@ -505,11 +514,12 @@ export function App() {
 
   useEffect(() => {
     let cancelled = false;
+    const version = networkSettingsVersion.current;
     fetchSettings()
       .then((payload) => {
         if (!cancelled) {
           if (payload.settings.approval_gate !== undefined) setApprovalGate(payload.settings.approval_gate);
-          setNetworkAccess({ alphaEligible: payload.settings.network_alpha_eligible === true, enabled: payload.settings.experimental_agent_networks_enabled === true });
+          if (version === networkSettingsVersion.current) updateNetworkAccess(payload.settings);
         }
       })
       .catch(() => {});
@@ -523,7 +533,7 @@ export function App() {
         .catch(() => {});
     }
     return () => { cancelled = true; };
-  }, [view]);
+  }, [view, updateNetworkAccess]);
 
   useEffect(() => {
     const needsReceipts =
@@ -1169,7 +1179,7 @@ export function App() {
       settingsContent={
         <Suspense fallback={<LazyFallback />}>
           <SettingsWorkspace key={view === "cigar" ? "cigar" : "settings"}
-            contextOnly={view === "cigar"} onNavigate={navigate} onApprovalGateChange={setApprovalGate} />
+            contextOnly={view === "cigar"} onNavigate={navigate} onApprovalGateChange={setApprovalGate} onSettingsSaved={updateNetworkAccess} />
         </Suspense>
       }
       networkContent={<Suspense fallback={<LazyFallback />}><NetworkWorkspace route={pathname} alphaEligible={networkAccess.alphaEligible} enabled={networkAccess.enabled} onNavigate={navigate} /></Suspense>}

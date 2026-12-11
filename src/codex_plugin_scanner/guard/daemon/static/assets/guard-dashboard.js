@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-QOPgXK97.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/network-workspace-UA7TYu4A.js","assets/chunks/index-BP7Ohe_Y.js","assets/chunks/home-dashboard-Ch18gi-U.js","assets/chunks/home-protection-module-D8Qkqz-0.js","assets/chunks/supply-chain-protection-stats-CYV-VaDs.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-CLgetync.js","assets/chunks/harness-version-label-Dx3_GN1H.js","assets/chunks/connect-guard-cloud-button-7h5WNhXb.js","assets/chunks/guard-repair-control-L2ofGMKS.js","assets/chunks/settings-workspace-C-Mk0ZuT.js","assets/chunks/integrations-workspace-BARwADXd.js","assets/chunks/vault-workspace-CgORjvJE.js","assets/chunks/extensions-workspace-DAFk52WW.js","assets/chunks/app-detail-workspace-BGsHNHzv.js","assets/chunks/harness-action-errors-DMXrBYp4.js","assets/chunks/supply-chain-hub-workspace-BIfBYf4T.js","assets/chunks/policy-workspace-page-BAUBKzZm.js","assets/chunks/about-workspace-D5XHwV2X.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-QOPgXK97.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/network-workspace-UA7TYu4A.js","assets/chunks/index-BP7Ohe_Y.js","assets/chunks/home-dashboard-Ch18gi-U.js","assets/chunks/home-protection-module-D8Qkqz-0.js","assets/chunks/supply-chain-protection-stats-CYV-VaDs.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-CLgetync.js","assets/chunks/harness-version-label-Dx3_GN1H.js","assets/chunks/connect-guard-cloud-button-7h5WNhXb.js","assets/chunks/guard-repair-control-L2ofGMKS.js","assets/chunks/settings-workspace-3IyWG3kO.js","assets/chunks/integrations-workspace-BARwADXd.js","assets/chunks/vault-workspace-CgORjvJE.js","assets/chunks/extensions-workspace-DAFk52WW.js","assets/chunks/app-detail-workspace-BGsHNHzv.js","assets/chunks/harness-action-errors-DMXrBYp4.js","assets/chunks/supply-chain-hub-workspace-BIfBYf4T.js","assets/chunks/policy-workspace-page-BAUBKzZm.js","assets/chunks/about-workspace-D5XHwV2X.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -45153,7 +45153,7 @@ const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() =
 const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-UA7TYu4A.js"), true ? __vite__mapDeps([3,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
 const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-Ch18gi-U.js"), true ? __vite__mapDeps([5,6,7,8,9,10,11]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
 const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-CLgetync.js"), true ? __vite__mapDeps([12,13,14,11,15]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
-const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-C-Mk0ZuT.js"), true ? __vite__mapDeps([16,15,11,17,4,14,1,8]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
+const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-3IyWG3kO.js"), true ? __vite__mapDeps([16,15,11,17,4,14,1,8]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
 const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-CgORjvJE.js"), true ? __vite__mapDeps([18,9]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
@@ -45360,6 +45360,14 @@ function App() {
   const [clearConfirm, setClearConfirm] = reactExports.useState(null);
   const [approvalGate, setApprovalGate] = reactExports.useState(null);
   const [networkAccess, setNetworkAccess] = reactExports.useState({ alphaEligible: false, enabled: false });
+  const networkSettingsVersion = reactExports.useRef(0);
+  const updateNetworkAccess = reactExports.useCallback((settings) => {
+    networkSettingsVersion.current += 1;
+    setNetworkAccess({
+      alphaEligible: settings.network_alpha_eligible === true,
+      enabled: settings.experimental_agent_networks_enabled === true
+    });
+  }, []);
   const [guardVersion, setGuardVersion] = reactExports.useState(null);
   const resolutionInFlight = reactExports.useRef(false);
   const refreshSequence = reactExports.useRef(0);
@@ -45512,10 +45520,11 @@ function App() {
   }, [view]);
   reactExports.useEffect(() => {
     let cancelled = false;
+    const version2 = networkSettingsVersion.current;
     fetchSettings().then((payload) => {
       if (!cancelled) {
         if (payload.settings.approval_gate !== void 0) setApprovalGate(payload.settings.approval_gate);
-        setNetworkAccess({ alphaEligible: payload.settings.network_alpha_eligible === true, enabled: payload.settings.experimental_agent_networks_enabled === true });
+        if (version2 === networkSettingsVersion.current) updateNetworkAccess(payload.settings);
       }
     }).catch(() => {
     });
@@ -45530,7 +45539,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [view]);
+  }, [view, updateNetworkAccess]);
   reactExports.useEffect(() => {
     const needsReceipts = view === "home" || view === "evidence" || view === "app-detail" || view === "supply-chain" || view === "audit" || view === "feed-health";
     const needsPolicies = view === "home" || view === "fleet" || view === "app-detail" || view === "supply-chain" || view === "audit" || view === "feed-health" || view === "policy";
@@ -46074,7 +46083,8 @@ function App() {
           {
             contextOnly: view === "cigar",
             onNavigate: navigate,
-            onApprovalGateChange: setApprovalGate
+            onApprovalGateChange: setApprovalGate,
+            onSettingsSaved: updateNetworkAccess
           },
           view === "cigar" ? "cigar" : "settings"
         ) }),
