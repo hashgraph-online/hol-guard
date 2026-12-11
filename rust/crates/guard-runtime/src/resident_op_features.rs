@@ -15,8 +15,10 @@ pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 8] = [
 ];
 
 pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE,
+    #[cfg(windows)]
+    crate::hook_direct_evidence::WINDOWS_EVIDENCE_CONSUMER_FEATURE,
     crate::context_assistance_op::FEATURE,
     crate::hook_review_pause_op::FEATURE,
     crate::hook_review_pause_op::REUSE_FALLBACK_FEATURE,
@@ -114,6 +116,8 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     guard_command::cloud_catalog::CAPABILITY,
     crate::discovery_placement_op::DISCOVERY_PLACEMENT_FEATURE,
     crate::release_feed_op::RELEASE_FEED_FEATURE,
+    crate::policy_effective::RESIDENT_FEATURE,
+    crate::guard_config_load::RESIDENT_FEATURE,
     guard_contracts::GIT_EXECUTION_SAFETY_FEATURE,
     guard_contracts::COMPOUND_GIT_INSPECTION_FEATURE,
     guard_contracts::POLICY_BUNDLE_AUTHORITY_FEATURE,
@@ -181,6 +185,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     guard_contracts::CONSUMER_ARTIFACT_COMPOSE_FEATURE,
     guard_contracts::CONSUMER_ARTIFACT_PROJECT_FEATURE,
     guard_contracts::HOOK_ADAPTER_FEATURE,
+    "hook-adapter-restart-wait-v1",
     guard_contracts::HOOK_ADAPTER_CODEX_LIVE_PRECHECK_FEATURE,
     guard_contracts::MCP_TOOL_EVIDENCE_FEATURE,
     guard_contracts::LOCAL_MCP_GRANT_FEATURE,
@@ -299,6 +304,8 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-windows-private-state-v1",
     crate::windows_private_state::COMPARE_DELETE_FEATURE,
     crate::windows_private_state::DIRECT_LANE_ACK_OWNER_FEATURE,
+    #[cfg(windows)]
+    crate::windows_private_state::STOPPED_ACK_PRUNE_FEATURE,
     "native-windows-private-directory-v1",
     crate::windows_private_state::resident::FEATURE,
     "native-device-key-metadata-v1",
@@ -334,6 +341,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::hook_removal_sweep::DISCOVERY_FEATURE,
     crate::hook_removal_sweep::PLAN_FEATURE,
     crate::hook_removal_sweep::REPORT_FEATURE,
+    crate::hook_removal_sweep::FULL_REPORT_FEATURE,
     crate::hook_removal_sweep::SCOPED_ACTIONS_FEATURE,
     "native-harness-version-compatibility-v1",
     "native-hook-removal-backup-v1",
@@ -355,6 +363,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::policy_integrity_resolver::key_mint::KEYRING_FEATURE,
     "native-local-authority-integrity-v1",
     "native-codex-hook-authority-record-v1",
+    crate::codex_hook_authority_record::REVIEW_REQUEST_ASSEMBLY_FEATURE,
     "native-runtime-transition-record-v1",
     "native-storage-retention-v1",
     "native-resident-state-prune-v1",

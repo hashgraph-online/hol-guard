@@ -416,6 +416,8 @@ pub(crate) fn agent_network_dashboard_path(method: &str, path: &str) -> bool {
                     | "agents"
                     | "recovery"
                     | "connect-relay"
+                    | "encrypt"
+                    | "hooks/effect"
             ) {
                 return true;
             }

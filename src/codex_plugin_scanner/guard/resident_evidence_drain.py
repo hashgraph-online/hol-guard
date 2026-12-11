@@ -12,6 +12,7 @@ from typing import Protocol, cast
 
 EVIDENCE_BATCH_FEATURE = "hook-direct-evidence-batch-v1"
 EVIDENCE_CONSUMER_FEATURE = "hook-direct-evidence-consumer-v1"
+WINDOWS_EVIDENCE_CONSUMER_FEATURE = "hook-direct-evidence-consumer-windows-v1"
 EVIDENCE_HEALTH_FEATURE = "hook-direct-evidence-health-v1"
 _DRAIN_SCHEMA = "guard-hook-direct-evidence-batch.v1"
 _DRAIN_INTERVAL_SECONDS = 0.25
@@ -350,4 +351,10 @@ class ResidentEvidenceDrain:
         return min(max(previous * 2, self._interval_seconds), max(_IDLE_INTERVAL_MAX_SECONDS, self._interval_seconds))
 
 
-__all__ = ["EVIDENCE_BATCH_FEATURE", "EVIDENCE_CONSUMER_FEATURE", "EVIDENCE_HEALTH_FEATURE", "ResidentEvidenceDrain"]
+__all__ = [
+    "EVIDENCE_BATCH_FEATURE",
+    "EVIDENCE_CONSUMER_FEATURE",
+    "EVIDENCE_HEALTH_FEATURE",
+    "WINDOWS_EVIDENCE_CONSUMER_FEATURE",
+    "ResidentEvidenceDrain",
+]

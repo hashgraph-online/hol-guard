@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 #[path = "managed_resident_store_fallback.rs"]
 mod fallback;
+#[path = "managed_resident_client_restart_wait.rs"]
+mod restart_wait;
 #[path = "managed_resident_start_wait.rs"]
 mod start_wait;
 
@@ -50,11 +52,20 @@ fn publication_scoped_evidence(envelope: &serde_json::Value) -> bool {
             || !envelope["request"]["batch"]["consumer_candidates"].is_null())
 }
 
-/// A new resident cannot answer diagnostics about an existing instance or
-/// complete a handoff for its publication.
+fn opportunistic_config_command(envelope: &serde_json::Value) -> bool {
+    matches!(
+        envelope["operation"].as_str(),
+        Some("guard_config_load" | "policy_effective")
+    )
+}
+
+/// Diagnostics and publication handoffs need the existing resident. Config
+/// and policy commands can fall back to their one-shot equivalents.
 fn requires_live_resident(payload: &[u8]) -> bool {
     crate::strict_json_value(payload).is_ok_and(|envelope| {
-        envelope["operation"] == "resident_health" || publication_scoped_evidence(&envelope)
+        envelope["operation"] == "resident_health"
+            || publication_scoped_evidence(&envelope)
+            || opportunistic_config_command(&envelope)
     })
 }
 
@@ -174,10 +185,11 @@ fn try_state(
     }
     let same_runtime = runtime_digest == state.runtime_sha256;
     if !same_runtime
-        && crate::strict_json_value(payload).is_ok_and(|value| publication_scoped_evidence(&value))
+        && crate::strict_json_value(payload).is_ok_and(|envelope| {
+            publication_scoped_evidence(&envelope) || opportunistic_config_command(&envelope)
+        })
     {
-        // The publication is bound to a resident of this runtime. Do not
-        // send its request to unfamiliar peers or try to retire them.
+        // Both operations require this runtime and must leave other peers running.
         return Ok(StateOutcome::Next);
     }
     // Hand the home over from an older resident nothing of its runtime
@@ -439,14 +451,28 @@ pub(super) fn client_request_with_deadline(
     client_lease: &lease::ClientLease,
 ) -> Result<Vec<u8>, String> {
     let mut last_failure = None;
-    client_request_with_deadline_inner(
+    let mut result = client_request_with_deadline_inner(
         state_base,
         payload,
         overall_deadline,
         client_lease,
         &mut last_failure,
-    )
-    .inspect_err(|_| {
+    );
+    let retry_deadline = result
+        .as_ref()
+        .err()
+        .filter(|error| error.as_str() == restart_budget::CIRCUIT_OPEN)
+        .and_then(|_| restart_wait::wait_if_budgeted(state_base, payload, overall_deadline));
+    if let Some(deadline) = retry_deadline {
+        result = client_request_with_deadline_inner(
+            state_base,
+            payload,
+            deadline,
+            client_lease,
+            &mut last_failure,
+        );
+    }
+    result.inspect_err(|_| {
         if let Some(cause) = last_failure.as_deref() {
             // Keep the finite wire error vocabulary unchanged. The native CLI
             // exposes this bounded diagnostic separately on stderr, followed
@@ -617,9 +643,15 @@ mod startup_limit_tests {
     use std::time::{Duration, Instant};
 
     #[test]
-    fn only_diagnostics_and_existing_publication_handoffs_require_a_live_resident() {
+    fn diagnostics_publication_handoffs_and_config_commands_require_a_live_resident() {
         assert!(requires_live_resident(
             br#"{"operation":"resident_health"}"#
+        ));
+        assert!(requires_live_resident(
+            br#"{"operation":"guard_config_load"}"#
+        ));
+        assert!(requires_live_resident(
+            br#"{"operation":"policy_effective"}"#
         ));
         assert!(requires_live_resident(br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"consumer":{"resident_generation":7}}}}"#));
         assert!(requires_live_resident(br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"consumer_candidates":{"attempted":"test"}}}}"#));
@@ -642,7 +674,9 @@ mod startup_limit_tests {
         let client_lease = lease::acquire(&root).unwrap();
         let health = br#"{"operation":"resident_health"}"#.as_slice();
         let drain = br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"shutdown":true,"consumer":{"resident_generation":7}}}}"#.as_slice();
-        for payload in [health, drain] {
+        let config = br#"{"operation":"guard_config_load"}"#.as_slice();
+        let policy = br#"{"operation":"policy_effective"}"#.as_slice();
+        for payload in [health, drain, config, policy] {
             let result = client_request_with_deadline(
                 &root,
                 payload,

@@ -266,6 +266,7 @@ class _PersistentNativeClientPool:
         diagnostic: bool = False,
         idle_only: bool = False,
         idle_wait_seconds: float = 0.0,
+        native_restart_wait: bool = False,
     ) -> bytes | None:
         """Send one request. ``diagnostic`` asks a question about the resident
         rather than giving it work: the answer must not arm or clear the hold
@@ -280,7 +281,12 @@ class _PersistentNativeClientPool:
         if native_process_stop_requested():
             _LAST_FAILURE_CODE.set("native_client_timed_out")
             return None
-        if not idle_only and restart_hold_active(self._hold_key) and not self.has_idle_client():
+        if (
+            not idle_only
+            and not native_restart_wait
+            and restart_hold_active(self._hold_key)
+            and not self.has_idle_client()
+        ):
             # The Rust client just refused to respawn a crash-looping resident.
             # Answer the same bounded refusal instead of spawning a client per call.
             _LAST_FAILURE_CODE.set(RESTART_BLOCKED_CODE)
@@ -292,6 +298,7 @@ class _PersistentNativeClientPool:
         if client is None:
             return None
         response: bytes | None = None
+        reusable_refusal = False
         try:
             _record_resident_request(payload)
             response = (
@@ -301,9 +308,14 @@ class _PersistentNativeClientPool:
             )
             if response is not None and not diagnostic:
                 if is_restart_blocked_frame(response):
-                    arm_restart_hold(self._hold_key)
                     _LAST_FAILURE_CODE.set(RESTART_BLOCKED_CODE)
-                    _LAST_HOLD_KEY.set(self._hold_key)
+                    if native_restart_wait:
+                        # The client stream remains available to check the
+                        # circuit on the next request without another launch.
+                        reusable_refusal = True
+                    else:
+                        arm_restart_hold(self._hold_key)
+                        _LAST_HOLD_KEY.set(self._hold_key)
                 else:
                     clear_restart_hold(self._hold_key)
             return response
@@ -312,7 +324,12 @@ class _PersistentNativeClientPool:
             with self._condition:
                 if client not in self._clients:
                     close_client = True
-                elif self._closed or diagnostic or response is None or _is_resident_startup_error(response):
+                elif (
+                    self._closed
+                    or diagnostic
+                    or response is None
+                    or (not reusable_refusal and _is_resident_startup_error(response))
+                ):
                     self._retiring.add(client)
                     close_client = True
                 else:

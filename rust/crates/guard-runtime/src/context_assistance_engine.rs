@@ -77,6 +77,11 @@ pub(crate) enum Request {
         scope_id: String,
         package_id: String,
     },
+    #[cfg(feature = "agent_network_mls")]
+    ApproveNetworkContextSend {
+        scope_id: String,
+        envelope: guard_contracts::AgentNetworkCiphertextEnvelopeV1,
+    },
     RejectProposal {
         scope_id: String,
         proposal_id: String,
@@ -279,6 +284,33 @@ impl Engine {
         result
     }
 
+    #[cfg(feature = "agent_network_mls")]
+    pub(crate) fn approve_network_context_send(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        scope_id: &str,
+        policy_generation: u64,
+        envelope: guard_contracts::AgentNetworkCiphertextEnvelopeV1,
+    ) -> Result<Value, RuntimeError> {
+        self.restore_picked(runtime);
+        self.expire_notes(runtime)?;
+        let scope = self
+            .scopes
+            .get_mut(scope_id)
+            .ok_or(RuntimeError::ScopeDenied)?;
+        policy_current(&self.home, scope, runtime)?;
+        if scope.revoked || scope.app != "dashboard" {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        crate::agent_network_local::approve_context_envelope(
+            &self.home,
+            scope_id,
+            policy_generation,
+            envelope,
+        )
+        .map_err(|_| RuntimeError::ScopeDenied)
+    }
+
     fn handle(
         &mut self,
         runtime: &mut VerifiedRuntime,
@@ -331,6 +363,8 @@ impl Engine {
                     .graph
                     .admit_network_context(runtime, &self.home, &package_id)
             }
+            #[cfg(feature = "agent_network_mls")]
+            Request::ApproveNetworkContextSend { .. } => Err(RuntimeError::ScopeDenied),
             Request::List => {
                 for scope in self.scopes.values_mut().filter(|scope| !scope.revoked) {
                     match policy_current(&self.home, scope, runtime) {
