@@ -214,8 +214,20 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
         "ciphertext":"opaque-content",
         "provenance_signature":"opaque-signature",
     });
+    let wrong_target = json!({"recipient_key_id":"other-member","package":package});
+    let wrong_ciphertext = owner
+        .encrypt(&serde_json::to_vec(&wrong_target).unwrap())
+        .unwrap();
+    let wrong_request = json!({"network_id":network_id,"mls_ciphertext":encode(&wrong_ciphertext),
+        "sender_key_id":owner_state.device_key_id});
+    let (status, receipt) = quarantine_context(recipient_home.path(), &wrong_request);
+    assert_eq!(status, 403);
+    assert_eq!(receipt["error"], "network_mls_context_recipient_mismatch");
+    assert!(load(recipient_home.path()).context_proposals.is_empty());
+
+    let delivery = json!({"recipient_key_id":recipient_state.device_key_id,"package":package});
     let ciphertext = owner
-        .encrypt(&serde_json::to_vec(&package).unwrap())
+        .encrypt(&serde_json::to_vec(&delivery).unwrap())
         .unwrap();
     let mut request = json!({"network_id":network_id,"mls_ciphertext":encode(&ciphertext),
         "sender_key_id":"other-member"});

@@ -142,14 +142,22 @@ pub(super) fn quarantine_context(home: &Path, body: &Value) -> (u16, Value) {
         return (403, json!({"error":"network_mls_context_unverified"}));
     };
     let plaintext = Zeroizing::new(plaintext);
-    let Ok(package) = serde_json::from_slice::<AgentNetworkContextPackageV1>(&plaintext) else {
+    let Ok(delivery) =
+        serde_json::from_slice::<guard_contracts::AgentNetworkContextDeliveryV1>(&plaintext)
+    else {
         return invalid();
     };
-    if package.validate().is_err() {
+    if delivery.recipient_key_id != state.device_key_id {
+        return (
+            403,
+            json!({"error":"network_mls_context_recipient_mismatch"}),
+        );
+    }
+    if delivery.package.validate().is_err() {
         return invalid();
     }
     let network_id = source.network_id.clone();
-    let (status, response, changed) = record_context(&mut state, package, Some(source));
+    let (status, response, changed) = record_context(&mut state, delivery.package, Some(source));
     if !changed {
         return (status, response);
     }
