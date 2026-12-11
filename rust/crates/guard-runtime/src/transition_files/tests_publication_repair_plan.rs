@@ -223,19 +223,18 @@ fn a_verified_plan_rechecks_runtime_metadata_after_authenticating_the_receipt() 
     use std::time::{Duration, UNIX_EPOCH};
 
     use super::{publication_receipt, publication_repair_plan::checked_before, Ask};
+    use crate::codex_hook_file_identity_op::FileFacts;
 
     let home = Home::new();
     let mut files = home.live_files();
     let runtime_path = home.0.join("runtime");
     let bytes = b"fixture runtime";
     write_private(&runtime_path, bytes, &mut Vec::new()).unwrap();
-    let modified = fs::metadata(&runtime_path).unwrap().modified().unwrap();
+    let metadata = fs::metadata(&runtime_path).unwrap();
+    let modified = metadata.modified().unwrap();
     let mtime_ns = u64::try_from(modified.duration_since(UNIX_EPOCH).unwrap().as_nanos()).unwrap();
     let digest = sha256_hex(bytes);
-    #[cfg(unix)]
-    let owner = json!(nix::unistd::geteuid().as_raw());
-    #[cfg(not(unix))]
-    let owner = Value::Null;
+    let owner = FileFacts::of(&runtime_path, &metadata).uid;
     let mut runtime = dependency(&runtime_path);
     runtime["expected_digest"] = json!(digest);
     runtime["artifact_identity"] = json!({"size": bytes.len(), "owner_uid": owner});
