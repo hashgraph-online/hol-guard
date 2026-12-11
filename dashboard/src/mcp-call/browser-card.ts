@@ -184,6 +184,12 @@ const ACT_AS_YOU = "Where you are signed in, it can do what you can, like buy, p
 export function browserConsequence(verb: GuardBrowserVerbV1, site: string | null, hasCode = true, inputShown = true): McpConsequence {
   const on = site ?? "the page";
   switch (verb) {
+    case "navigate":
+      // A visit carries the user's sign-in, but opening a page does not itself buy, post or change settings.
+      return {
+        tone: "care",
+        text: `Opens ${site ?? "a page"} in the browser. Where you are signed in, the site sees the visit as you.`,
+      };
     case "read":
     case "screenshot":
       return { tone: "calm", text: `Lets the agent see ${on}, including anything private shown there.` };

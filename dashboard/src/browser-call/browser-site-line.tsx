@@ -52,7 +52,14 @@ function SiteName({ label, domain }: { label: string; domain: string | null }) {
 export function BrowserSiteLine({ site }: { site: GuardBrowserCardV1["site"] }) {
   const label = browserSiteLabel(site.origin);
   const addressFlags = site.address_flags ?? [];
-  const showFlags = site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
+  // The label drops the scheme, so a page sent without encryption would otherwise read like any other.
+  // Traffic to this computer or a private network does not cross the public web, so it is not flagged.
+  const plaintext =
+    site.origin !== null &&
+    /^http:\/\//i.test(site.origin) &&
+    !addressFlags.includes("local_network") &&
+    !/^http:\/\/(localhost|[^/:]*\.localhost|127(?:\.\d{1,3}){3}|\[::1\])(?:[:/]|$)/i.test(site.origin);
+  const showFlags = plaintext || site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
   return (
     <CardRow icon={HiMiniGlobeAlt} label="Site">
       {label !== null ? (
@@ -67,6 +74,11 @@ export function BrowserSiteLine({ site }: { site: GuardBrowserCardV1["site"] }) 
               <span data-browser-address-flag={flag}>{browserAddressFlagLabel(flag)}</span>
             </Flag>
           ))}
+          {plaintext && (
+            <Flag tone="attention">
+              <span data-browser-plaintext="">Not encrypted (http). Others on the network can see it</span>
+            </Flag>
+          )}
           {site.first_visit_in_task && <Flag tone="note">First visit in this task</Flag>}
           {site.left_granted_site && <Flag tone="attention">Outside the site you allowed</Flag>}
         </span>

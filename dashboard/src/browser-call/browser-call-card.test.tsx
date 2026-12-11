@@ -363,6 +363,25 @@ const render = (request: GuardApprovalRequest) => renderToStaticMarkup(PrimaryAc
   assert(!markup.includes("unknown_flag"), "T-BCC-33: an unknown flag is dropped");
 }
 
+// A page sent without encryption says so; a local dev server or private-network page does not.
+{
+  const at = (origin: string, address_flags: ("international" | "ip_address" | "local_network")[] = []) =>
+    render(
+      item(
+        "page_open",
+        { url: `${origin}/` },
+        card({ site: { origin, first_visit_in_task: false, left_granted_site: false, address_flags } }),
+      ),
+    );
+  assert(at("http://shop.example.test").includes("data-browser-plaintext"), "T-BCC-74: a plain http page is flagged as not encrypted");
+  assert(!at("https://shop.example.test").includes("data-browser-plaintext"), "T-BCC-75: an https page is not flagged");
+  for (const local of ["http://localhost:3000", "http://app.localhost", "http://127.0.0.1:8080", "http://[::1]:5173"]) {
+    assert(!at(local).includes("data-browser-plaintext"), `T-BCC-76 ${local}: a page on this computer is not flagged`);
+  }
+  assert(!at("http://intranet.example.test", ["local_network"]).includes("data-browser-plaintext"), "T-BCC-77: a private-network page is not flagged");
+  assert(at("HTTP://shop.example.test").includes("data-browser-plaintext"), "T-BCC-78: the scheme is read without case");
+}
+
 // A registrable domain that is not the end of the host is ignored rather than shown as the owner.
 {
   const markup = render(
