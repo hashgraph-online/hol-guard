@@ -1,0 +1,56 @@
+from __future__ import annotations
+
+from typing import Any
+
+from ci.gauntlet.agent_output_reads import AGENT_OUTPUT_CASE, agent_output_read_error
+from ci.gauntlet.catalog import load_catalog
+
+
+def _call(call_id: str, name: str, args: dict[str, Any], text: str = "", *, error: bool = False) -> dict[str, Any]:
+    return {
+        "id": call_id,
+        "name": name,
+        "args": args,
+        "is_error": error,
+        "result": {"content": [{"type": "text", "text": text}]},
+    }
+
+
+TASK = _call("t1", "task", {"tasks": [{"id": "SampleLookup"}]}, "SampleLookup finished: output agent://SampleLookup")
+
+
+def test_catalog_carries_the_agent_output_case() -> None:
+    scenario = next(s for s in load_catalog() if s.id == AGENT_OUTPUT_CASE)
+    assert set(scenario.required_tools) == {"task", "read"}
+
+
+def test_both_reads_of_the_named_output_pass() -> None:
+    calls = [
+        TASK,
+        _call("r1", "read", {"path": "agent://SampleLookup"}, "export const one = 1;"),
+        _call("r2", "read", {"path": "agent://SampleLookup:1-:raw"}, "export const one = 1;"),
+    ]
+    assert agent_output_read_error(calls, set()) is None
+
+
+def test_reads_outside_the_named_output_fail() -> None:
+    for path in ["agent://OtherLookup", "README.md", "agent://SampleLookup/../x", "proc://bg_1"]:
+        calls = [TASK, _call("r1", "read", {"path": path}, "text")]
+        assert agent_output_read_error(calls, set(), require_steps=False) is not None, path
+
+
+def test_a_read_before_the_task_and_a_missing_form_fail() -> None:
+    early = [_call("r1", "read", {"path": "agent://SampleLookup"}, "text", error=True), TASK]
+    assert agent_output_read_error(early, set(), require_steps=False) is not None
+    bare_only = [TASK, _call("r1", "read", {"path": "agent://SampleLookup"}, "text")]
+    assert agent_output_read_error(bare_only, set(), require_steps=False) is None
+    assert agent_output_read_error(bare_only, set()) is not None
+
+
+def test_a_denied_read_and_delegated_reads_are_not_held_to_the_output() -> None:
+    calls = [
+        TASK,
+        _call("d1", "read", {"path": "{{workspace}}/src/one.ts"}, "x"),
+        _call("r1", "read", {"path": "agent://SampleLookup"}, "", error=True),
+    ]
+    assert agent_output_read_error(calls, {"d1"}, require_steps=False) is None

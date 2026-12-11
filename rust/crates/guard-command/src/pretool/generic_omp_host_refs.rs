@@ -3,12 +3,38 @@
 //! filesystem path, so a read of one is answered from the host's own tables.
 
 /// `skill://<name>[/<relative.md>]` names a skill the host resolves from its
-/// own registered skill roots; the name is a bounded token, never a path.
+/// own registered skill roots; the name is a bounded token, never a path. The
+/// scheme takes line selectors, so the same `:N-M` / `:raw` tail as
+/// `local://` may follow.
 fn skill_reference(value: &str) -> bool {
     let Some(rest) = value.strip_prefix("skill://") else {
         return false;
     };
-    rest.len() <= 512 && rest.split('/').all(host_name_token)
+    let mut chunks = rest.split(':');
+    let name = chunks.next().unwrap_or_default();
+    rest.len() <= 512 && name.split('/').all(host_name_token) && selector_chunks_ok(chunks)
+}
+
+/// `agent://<id>` reads a subagent's published output: the host lists its
+/// session artifact directories and serves `<id>.md` only when that exact name
+/// is listed, or the running agent's progress when none is yet. A `/`-joined
+/// tail picks a value out of the output's JSON sidecar. `agent://all` is a
+/// write-only broadcast target, so it stays out.
+fn agent_reference(value: &str) -> bool {
+    let Some(rest) = value.strip_prefix("agent://") else {
+        return false;
+    };
+    let mut chunks = rest.split(':');
+    let target = chunks.next().unwrap_or_default();
+    let mut parts = target.split('/');
+    let id = parts.next().unwrap_or_default();
+    let below: Vec<&str> = parts.collect();
+    rest.len() <= 512
+        && host_name_token(id)
+        && !id.eq_ignore_ascii_case("all")
+        && below.len() <= 8
+        && below.iter().copied().all(host_name_token)
+        && selector_chunks_ok(chunks)
 }
 
 /// One `/`-separated part of a `skill://` or `local://` name: a bounded,
@@ -30,6 +56,8 @@ pub(in crate::pretool) fn host_reference_reason(value: &str) -> Option<&'static 
         Some("native_omp_skill_read")
     } else if proc_reference(value) {
         Some("native_omp_proc_read")
+    } else if agent_reference(value) {
+        Some("native_omp_agent_read")
     } else if local_reference(value) {
         Some("native_omp_local_read")
     } else if device_docs_reference(value) || help_docs_reference(value) {
@@ -141,7 +169,7 @@ pub(in crate::pretool) fn tool_docs_url(path: &str) -> bool {
 }
 
 /// The `:`-separated tail the host peels from a reference: at most one `N-M`
-/// line range and one `raw`, in either order.
+/// line range (or open-ended `N-`) and one `raw`, in either order.
 fn selector_chunks_ok<'a>(mut chunks: impl Iterator<Item = &'a str>) -> bool {
     let number = |part: &str| {
         !part.is_empty() && part.len() <= 9 && part.bytes().all(|byte| byte.is_ascii_digit())
@@ -154,7 +182,7 @@ fn selector_chunks_ok<'a>(mut chunks: impl Iterator<Item = &'a str>) -> bool {
         }
         let is_range = chunk
             .split_once('-')
-            .is_some_and(|(start, end)| number(start) && number(end));
+            .is_some_and(|(start, end)| number(start) && (end.is_empty() || number(end)));
         let fresh = is_range && !range;
         range |= is_range;
         fresh

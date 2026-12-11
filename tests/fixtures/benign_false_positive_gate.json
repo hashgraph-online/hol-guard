@@ -89945,6 +89945,71 @@
       "expect": "not_allow"
     },
     {
+      "id": "omp-read-skill-line-range-raw",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "skill://example-review-loop:1-48:raw"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-read-skill-open-range-raw",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "skill://example-review-loop:49-:raw"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-read-agent-output",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "agent://SampleProbe"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-read-agent-output-json-field",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "agent://SampleProbe/model"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-read-agent-traversal-stays-reviewed",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "agent://SampleProbe/../../.ssh/id_rsa"
+      },
+      "cwd": "org",
+      "expect": "not_allow"
+    },
+    {
       "id": "queue-sleep-cd-sibling-gh-pr-view-jq",
       "fix_area": "queue",
       "harnesses": [
