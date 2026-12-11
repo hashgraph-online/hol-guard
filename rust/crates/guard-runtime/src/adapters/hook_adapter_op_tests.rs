@@ -69,6 +69,14 @@ fn codex_live_precheck_uses_the_adapter_payload_and_rebuilds_the_envelope() {
         matching["payload"]["hook_payload"],
         query["adapter"]["payload"]
     );
+    let mut store_input =
+        json!({"adapter": raw_query["adapter"], "hook_input": raw_query["hook_input"]});
+    store_input["adapter"]["workspace"] = json!("/caller-supplied-workspace");
+    let row_facts = json!({"facts": raw_query["facts"], "workspace": null});
+    assert_eq!(
+        super::codex_live_input::store_projection(&store_input, &row_facts),
+        Some(matching["payload"].clone())
+    );
     raw_query["hook_input"] = json!(raw_input("echo changed"));
     let changed = raw_check(raw_query.clone());
     assert_eq!(changed["payload"]["precheck"]["review_required"], false);
