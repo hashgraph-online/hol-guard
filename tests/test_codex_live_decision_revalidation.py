@@ -92,6 +92,40 @@ def test_fresh_allow_requires_the_exact_original_action(tmp_path: Path, native_l
     assert authorized is False
 
 
+def test_oversized_combined_precheck_keeps_the_saved_allow(
+    tmp_path: Path, native_live_allow: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    request, hook_payload, home_dir = _fixture(tmp_path)
+    monkeypatch.setattr(revalidation_module, "runtime_offers", lambda _feature: True)
+    attempts: list[str] = []
+
+    def oversized(_build, *, guard_home, deadline, shape):
+        attempts.append(shape)
+        raise NativeHookAdapterError(revalidation_module._REQUEST_TOO_LARGE)
+
+    monkeypatch.setattr(revalidation_module, "_call", oversized)
+    claims: list[tuple[str | None, str | None]] = []
+
+    def reviewer(
+        payload: dict[str, object], workspace: Path | None, claimed_hash: str | None, claimed_id: str | None
+    ) -> dict[str, object]:
+        assert payload == hook_payload
+        assert workspace == tmp_path / "workspace"
+        claims.append((claimed_hash, claimed_id))
+        return {}
+
+    assert revalidate_codex_live_allow(
+        request,
+        {"hook_input": json.dumps(hook_payload)},
+        home_dir=home_dir,
+        request_id="request-replay",
+        authority_resolved=True,
+        reviewer=reviewer,
+    )
+    assert attempts == ["json"]
+    assert claims == [("approval-context-hash", "request-replay")]
+
+
 def test_a_decision_completes_when_the_action_adapter_cannot_build_an_envelope(
     tmp_path: Path, native_live_allow: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
