@@ -225,3 +225,40 @@ fn a_fixture_response_keeps_its_failure_class() {
     );
     let _ = stub.join();
 }
+
+#[test]
+fn a_fixture_request_forwards_a_valid_query_and_refuses_bad_queries_or_headers() {
+    let (port, stub) = stub(r#"{"verdict":"clean"}"#);
+    let origin = FixtureOrigin::parse(&format!("http://127.0.0.1:{port}")).unwrap();
+    let transport = FixtureProviderTransport::new(FIXTURE, origin, &DirectPolicy).unwrap();
+    let mut with_query = request("/v1/check");
+    with_query.query = Some("version=2".to_owned());
+    let response = transport.send(&with_query, LIMITS).unwrap();
+    assert_eq!(response.status, 200);
+    let seen = stub.join().unwrap();
+    assert!(
+        seen.starts_with("POST /v1/check?version=2 HTTP/1.1\r\n"),
+        "{seen}"
+    );
+
+    let closed = FixtureOrigin::parse("http://127.0.0.1:9").unwrap();
+    let refused_transport = FixtureProviderTransport::new(FIXTURE, closed, &DirectPolicy).unwrap();
+    for query in ["token=fixture", "version", "version=2%00"] {
+        let mut bad = request("/v1/check");
+        bad.query = Some(query.to_owned());
+        assert_eq!(
+            refused_transport.send(&bad, LIMITS).err(),
+            Some(ProviderClientError::PathInvalid),
+            "{query}"
+        );
+    }
+    for header in ["host", "accept", "content-type", "X-Api-Key"] {
+        let mut bad = request("/v1/check");
+        bad.header = header.to_owned();
+        assert_eq!(
+            refused_transport.send(&bad, LIMITS).err(),
+            Some(ProviderClientError::CredentialInvalid),
+            "{header}"
+        );
+    }
+}
