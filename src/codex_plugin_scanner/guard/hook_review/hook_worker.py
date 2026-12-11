@@ -317,8 +317,8 @@ class HookWorker(HookWorkerNativeMixin):
         PostToolUse continue without claiming evaluated protection. Local
         inspection needs the same trusted decision boundary.
 
-        The native policy checks still use the route identity in
-        ``default_harness`` when a runtime override selects another spelling.
+        Native external source-reference permission uses the route identity
+        in ``default_harness``.
         """
         # Keep caller metadata intact across the resident boundary. The outer
         # hook bridge stamps this field; a direct daemon caller has no trusted
