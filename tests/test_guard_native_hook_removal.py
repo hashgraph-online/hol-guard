@@ -44,10 +44,11 @@ def test_native_removal_keeps_progress_without_replaying_an_unanswered_target(
         assert [outcome["adapter_uninstall"] for outcome in outcomes] == ["ok", "error", "skipped"]
         return {"status": "partial", "removed_hook_count": 1, "affected_harness_count": 1, "remaining": []}
 
-    def native_report(request, *, feature):
+    def native_report(feature, command, request, **_kwargs):
         assert feature == "native-hook-removal-full-report-v1"
+        assert command == "hook-removal-sweep"
         if report_mode == "older-peer":
-            raise hook_removal.SweepUnavailableError("unsupported by older runtime")
+            return None
         assert request["op"] == "report"
         report_input = request["report"]
         assert [outcome["adapter_uninstall"] for outcome in report_input["outcomes"]] == ["ok", "error", "skipped"]
@@ -71,7 +72,7 @@ def test_native_removal_keeps_progress_without_replaying_an_unanswered_target(
     monkeypatch.setattr(hook_removal, "plan_hook_removal", lambda *_args: plans)
     monkeypatch.setattr(hook_removal, "_supports_native_targets", lambda: True)
     monkeypatch.setattr(hook_removal, "_native_target", target)
-    monkeypatch.setattr(hook_removal, "_runtime", native_report)
+    monkeypatch.setattr(hook_removal, "runtime_answer", native_report)
     monkeypatch.setattr(hook_removal, "removal_report", report)
     monkeypatch.setattr(hook_removal, "_legacy_target", lambda *_a, **_k: pytest.fail("mutation replayed"))
     monkeypatch.setattr(hook_removal, "finalize_backups", lambda *_a, **_k: pytest.fail("backups pruned"))

@@ -24,8 +24,6 @@ from .harness_context import HarnessContext
 from .hook_removal_sweep import (
     BackupError,
     SweepUnavailableError,
-    _roots,
-    _runtime,
     backup_entries,
     backup_harness_files,
     finalize_backups,
@@ -34,6 +32,7 @@ from .hook_removal_sweep import (
     retained_backups,
     sweep_harness,
 )
+from .mdm.runtime_request import runtime_answer
 from .native_harness_ops import list_harnesses
 
 if TYPE_CHECKING:
@@ -207,8 +206,10 @@ def _full_native_report(
     uncertain: bool,
 ) -> dict[str, object] | None:
     files = [{key: copy[key] for key in ("harness", "original_path", "backup_path")} for copy in backups]
+    workspace = context.workspace_dir
     request = {
-        **_roots(context),
+        "home": str(context.home_dir.absolute()),
+        "workspace": str(workspace.absolute()) if workspace is not None else None,
         "outcomes": outcomes,
         "full": {
             "harnesses": results,
@@ -218,8 +219,16 @@ def _full_native_report(
         },
     }
     try:
-        answer = _runtime({"op": "report", "report": request}, feature=_FULL_REPORT_FEATURE)
-    except SweepUnavailableError:
+        answer = runtime_answer(
+            _FULL_REPORT_FEATURE,
+            "hook-removal-sweep",
+            {"schema": "hook-removal-sweep.v1", "op": "report", "report": request},
+            output_limit=4 * 1024 * 1024,
+            timeout_seconds=_TARGET_TIMEOUT_SECONDS,
+        )
+    except (OSError, RuntimeError, ValueError):
+        return None
+    if answer is None:
         return None
     copies = answer.get("backups")
     if (
@@ -236,7 +245,7 @@ def _full_native_report(
             for count in (answer.get("removed_hook_count"), answer.get("affected_harness_count"))
         )
         or not isinstance(copies, list)
-        or (any(copy not in files for copy in copies) if uncertain else copies != files)
+        or (any(copy not in files for copy in cast("list[object]", copies)) if uncertain else copies != files)
     ):
         return None
     return answer
