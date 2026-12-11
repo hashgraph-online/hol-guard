@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-BUg-3ek9.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/network-workspace-DcCV4e5d.js","assets/chunks/index-NkBxSRHd.js","assets/chunks/home-dashboard-CXKhpNYo.js","assets/chunks/home-protection-module-4KnZPFMW.js","assets/chunks/supply-chain-protection-stats-C5r2kiqc.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-CH2C4ZdN.js","assets/chunks/harness-version-label-B06wLGnx.js","assets/chunks/connect-guard-cloud-button-BBaUaRSD.js","assets/chunks/guard-repair-control-CFWw30QD.js","assets/chunks/settings-workspace-BxlkcBQa.js","assets/chunks/integrations-workspace-C3NYlvkc.js","assets/chunks/vault-workspace-BtvaFps7.js","assets/chunks/extensions-workspace-POCIKy3M.js","assets/chunks/app-detail-workspace-BAwi99vP.js","assets/chunks/harness-action-errors-XHzVDpCN.js","assets/chunks/supply-chain-hub-workspace-CZpfyBXi.js","assets/chunks/policy-workspace-page-Dj0-w2ek.js","assets/chunks/about-workspace-C7pZcOZu.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-BUg-3ek9.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/network-workspace-DcCV4e5d.js","assets/chunks/index-NkBxSRHd.js","assets/chunks/home-dashboard-CXKhpNYo.js","assets/chunks/home-protection-module-4KnZPFMW.js","assets/chunks/supply-chain-protection-stats-C5r2kiqc.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-CH2C4ZdN.js","assets/chunks/harness-version-label-B06wLGnx.js","assets/chunks/connect-guard-cloud-button-BBaUaRSD.js","assets/chunks/guard-repair-control-CFWw30QD.js","assets/chunks/settings-workspace-BSiSKiLS.js","assets/chunks/integrations-workspace-C3NYlvkc.js","assets/chunks/vault-workspace-BtvaFps7.js","assets/chunks/extensions-workspace-POCIKy3M.js","assets/chunks/app-detail-workspace-BAwi99vP.js","assets/chunks/harness-action-errors-XHzVDpCN.js","assets/chunks/supply-chain-hub-workspace-CZpfyBXi.js","assets/chunks/policy-workspace-page-Dj0-w2ek.js","assets/chunks/about-workspace-C7pZcOZu.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -45186,7 +45186,7 @@ const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() =
 const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-DcCV4e5d.js"), true ? __vite__mapDeps([3,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
 const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-CXKhpNYo.js"), true ? __vite__mapDeps([5,6,7,8,9,10,11]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
 const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-CH2C4ZdN.js"), true ? __vite__mapDeps([12,13,14,11,15]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
-const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-BxlkcBQa.js"), true ? __vite__mapDeps([16,15,11,17,4,14,1,8]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
+const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-BSiSKiLS.js"), true ? __vite__mapDeps([16,15,11,17,4,14,1,8]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
 const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-BtvaFps7.js"), true ? __vite__mapDeps([18,9]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
@@ -45393,6 +45393,37 @@ function App() {
   const [clearConfirm, setClearConfirm] = reactExports.useState(null);
   const [approvalGate, setApprovalGate] = reactExports.useState(null);
   const [networkAccess, setNetworkAccess] = reactExports.useState({ alphaEligible: false, enabled: false });
+  const networkSettings = reactExports.useRef({ version: 0, pendingWrites: 0, reconcile: false });
+  const updateNetworkAccess = reactExports.useCallback((settings) => {
+    setNetworkAccess({
+      alphaEligible: settings.network_alpha_eligible === true,
+      enabled: settings.experimental_agent_networks_enabled === true
+    });
+  }, []);
+  const performSettingsWrite = reactExports.useCallback(async (write) => {
+    const state = networkSettings.current;
+    const version2 = ++state.version;
+    state.pendingWrites += 1;
+    if (state.pendingWrites > 1) state.reconcile = true;
+    try {
+      const payload = await write();
+      if (version2 === state.version) updateNetworkAccess(payload.settings);
+      return payload;
+    } catch (error) {
+      state.reconcile = true;
+      throw error;
+    } finally {
+      state.pendingWrites -= 1;
+      if (state.pendingWrites === 0 && state.reconcile) {
+        state.reconcile = false;
+        const readVersion = ++state.version;
+        void fetchSettings().then(({ settings }) => {
+          if (readVersion === state.version) updateNetworkAccess(settings);
+        }).catch(() => {
+        });
+      }
+    }
+  }, [updateNetworkAccess]);
   const [guardVersion, setGuardVersion] = reactExports.useState(null);
   const resolutionInFlight = reactExports.useRef(false);
   const refreshSequence = reactExports.useRef(0);
@@ -45545,10 +45576,11 @@ function App() {
   }, [view]);
   reactExports.useEffect(() => {
     let cancelled = false;
+    const { version: version2, pendingWrites } = networkSettings.current;
     fetchSettings().then((payload) => {
       if (!cancelled) {
         if (payload.settings.approval_gate !== void 0) setApprovalGate(payload.settings.approval_gate);
-        setNetworkAccess({ alphaEligible: payload.settings.network_alpha_eligible === true, enabled: payload.settings.experimental_agent_networks_enabled === true });
+        if (pendingWrites === 0 && version2 === networkSettings.current.version) updateNetworkAccess(payload.settings);
       }
     }).catch(() => {
     });
@@ -45563,7 +45595,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [view]);
+  }, [view, updateNetworkAccess]);
   reactExports.useEffect(() => {
     const needsReceipts = view === "home" || view === "evidence" || view === "app-detail" || view === "supply-chain" || view === "audit" || view === "feed-health";
     const needsPolicies = view === "home" || view === "fleet" || view === "app-detail" || view === "supply-chain" || view === "audit" || view === "feed-health" || view === "policy";
@@ -46107,7 +46139,8 @@ function App() {
           {
             contextOnly: view === "cigar",
             onNavigate: navigate,
-            onApprovalGateChange: setApprovalGate
+            onApprovalGateChange: setApprovalGate,
+            performSettingsWrite
           },
           view === "cigar" ? "cigar" : "settings"
         ) }),

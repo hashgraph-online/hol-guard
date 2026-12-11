@@ -31,7 +31,8 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
     policy_store: Option<&PolicySnapshotStore>,
     cancellation: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 ) -> Result<Vec<u8>, String> {
-    let value = strict_json_value(bytes)?;
+    let mut value = strict_json_value(bytes)?;
+    crate::resident_hook_edge_envelope::materialize(&mut value)?;
     if matches!(
         value.get("operation").and_then(Value::as_str),
         Some(
@@ -889,8 +890,9 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             // Owner-private Windows state files inside the pinned Guard home,
             // through the same held handles as `windows-private-state --stdin`.
             ResidentOperationV1::WindowsPrivateState(request) => {
-                policy_store.ok_or_else(|| "native_windows_private_state_resident_required".to_owned())?;
-                crate::windows_private_state::resident::evaluate(&request)
+                let store = policy_store
+                    .ok_or_else(|| "native_windows_private_state_resident_required".to_owned())?;
+                crate::windows_private_state::resident::evaluate(&request, store)
             }
             ResidentOperationV1::DataFlowAnalyze(request) => {
                 crate::data_flow_analyze_op::evaluate_data_flow_analyze(&request)

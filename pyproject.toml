@@ -45,6 +45,7 @@ classifiers = [
 ]
 dependencies = [
     "rich>=14.0,<15",
+    "markdown-it-py>=4.0,<5",
     "cryptography>=50.0.0",
     "sigstore>=4.5,<5",
     "keyring>=25.0",

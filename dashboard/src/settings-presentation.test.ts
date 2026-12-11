@@ -31,6 +31,14 @@ function baseSettings(overrides: Partial<GuardSettings> = {}): GuardSettings {
 }
 
 const saved = baseSettings();
+const alpha = baseSettings({ network_alpha_eligible: true, experimental_agent_networks_enabled: false });
+const enabled = { ...alpha, experimental_agent_networks_enabled: true };
+assert.equal(buildSettingsUpdatePayload(enabled, alpha).experimental_agent_networks_enabled, true);
+assert.equal(buildSettingsUpdatePayload(alpha, enabled).experimental_agent_networks_enabled, false);
+assert.equal(buildSettingsUpdatePayload(enabled, alpha).network_alpha_eligible, undefined);
+assert.equal(buildSettingsUpdatePayload(enabled, enabled).experimental_agent_networks_enabled, undefined);
+assert.equal(buildSettingsUpdatePayload({ ...enabled, network_alpha_eligible: false }, alpha).experimental_agent_networks_enabled, undefined);
+
 const presentationOnlyDraft = baseSettings({
   presentation_mode: "technical",
   presentation_mode_explicit: true,

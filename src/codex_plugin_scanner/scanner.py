@@ -20,6 +20,7 @@ from .checks.mcp_security import resolve_mcp_security_context, run_mcp_security_
 from .checks.opencode import run_opencode_checks
 from .checks.operational_security import run_operational_security_checks
 from .checks.security import run_security_checks
+from .checks.skill_file_references import check_skill_file_references
 from .checks.skill_security import resolve_skill_security_context, run_skill_security_checks
 from .ecosystems.base import EcosystemAdapter
 from .ecosystems.detect import detect_packages
@@ -595,8 +596,18 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                     (conformance,), package_root, scan_root_resolved, needs_rebase
                 )
                 integrations.append(integration)
+            elif package.ecosystem is Ecosystem.SKILL:
+                label = "Agent Skill"
+                references, reference_gap = check_skill_file_references(
+                    package_root, f"skill-file-references:{package_index}"
+                )
+                compatibility_checks = _maybe_rebase_checks(
+                    (references,), package_root, scan_root_resolved, needs_rebase
+                )
+                if reference_gap is not None:
+                    integrations.append(reference_gap)
             else:
-                label = "MCP Server" if package.ecosystem is Ecosystem.MCP else "Agent Skill"
+                label = "MCP Server"
             categories.extend(
                 (
                     CategoryResult(name=f"{prefix}{label}", checks=compatibility_checks),

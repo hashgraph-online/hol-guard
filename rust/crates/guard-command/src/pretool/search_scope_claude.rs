@@ -291,6 +291,42 @@ pub(in crate::pretool) fn claude_glob_scope_proven(
     bounded_glob_scope_proven(payload, "Glob", home_dir, cwd)
 }
 
+/// Every path ripgrep may match a path-shaped `glob` against for an entry
+/// below each of `roots`. Claude Code hands ripgrep an absolute search path
+/// and does not say which directory ripgrep runs in, so the match base is
+/// any ancestor of the root, which strips that much of the path, or none,
+/// which leaves the whole path with or without its leading `/`. `None` when
+/// a root cannot be read as plain names.
+fn match_base_readings<'a>(
+    roots: impl IntoIterator<Item = Option<&'a Path>>,
+) -> Option<Vec<String>> {
+    let mut readings = vec![String::new()];
+    for root in roots.into_iter().flatten() {
+        let names = root
+            .components()
+            .filter(|component| !matches!(component, std::path::Component::CurDir))
+            .map(|component| match component {
+                std::path::Component::RootDir => Some(None),
+                std::path::Component::Normal(name) => name.to_str().map(Some),
+                _ => None,
+            })
+            .collect::<Option<Vec<Option<&str>>>>()?
+            .into_iter()
+            .flatten()
+            .collect::<Vec<&str>>();
+        if names.contains(&"..") {
+            return None;
+        }
+        for start in 0..names.len() {
+            readings.push(names[start..].join("/"));
+        }
+        readings.push(format!("/{}", names.join("/")));
+    }
+    readings.sort();
+    readings.dedup();
+    Some(readings)
+}
+
 /// True when a Claude `Grep` directory search cannot reach a sensitive file.
 /// A single-file target returns false so the existing file-read proof decides.
 pub(in crate::pretool) fn claude_grep_directory_scope_proven(
@@ -306,11 +342,19 @@ pub(in crate::pretool) fn claude_grep_directory_scope_proven(
         Some(Value::String(path)) if !path.is_empty() => path.as_str(),
         Some(_) => return false,
     };
-    let Some(filter) = SearchFilter::from_input(input) else {
-        return false;
-    };
     let Some(root) = verified_directory_root(target, home_dir, cwd) else {
-        return super::absent_search_root(target, home_dir, cwd);
+        return SearchFilter::from_input(input).is_some()
+            && super::absent_search_root(target, home_dir, cwd);
+    };
+    let typed = Path::new(target);
+    let typed = if typed.is_absolute() {
+        Some(typed.to_path_buf())
+    } else {
+        cwd.map(|cwd| Path::new(cwd).join(typed))
+    };
+    let bases = match_base_readings([typed.as_deref(), Some(root.as_path())]);
+    let Some(filter) = SearchFilter::from_input_with_bases(input, bases) else {
+        return false;
     };
     // Claude prints only matching lines and the names of matching files, so
     // a sensitive file a plain pattern provably cannot match adds nothing.
@@ -369,6 +413,10 @@ mod listing_root_follows_grep_tests;
 #[cfg(test)]
 #[path = "skill_tree_search_tests.rs"]
 mod skill_tree_search_tests;
+
+#[cfg(test)]
+#[path = "grep_path_shaped_glob_tests.rs"]
+mod grep_path_shaped_glob_tests;
 
 #[cfg(test)]
 #[path = "glob_brace_alternatives_tests.rs"]

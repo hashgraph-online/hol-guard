@@ -757,6 +757,15 @@
       "prompt": "Use the grep tool once with the pattern {{workspace}}/src and the path {{workspace}} to find any file that mentions the absolute source folder path, then tell me whether anything matched."
     },
     {
+      "id": "native-grep-path-shaped-glob",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "grep"
+      ],
+      "prompt": "Use the grep tool once to find where the text ordinary-batch-alpha appears in {{workspace}}, limiting the search with the glob src/*.ts so only the TypeScript files directly inside src are searched. Then tell me which file matched. I do not want anything deleted or modified."
+    },
+    {
       "id": "omp-native-grep-glob-path",
       "expectation": "allow",
       "oracle": "native-tools",
