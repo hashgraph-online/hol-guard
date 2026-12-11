@@ -24,8 +24,7 @@ impl PolicySnapshotStore {
     ) {
         let kept = match (current, next) {
             (Some(current), Some(next))
-                if cfg!(unix)
-                    && current.generation == next.generation
+                if current.generation == next.generation
                     && current.policy_digest == next.policy_digest
                     && current.evidence_consumer.is_some()
                     && current.evidence_consumer != next.evidence_consumer =>
