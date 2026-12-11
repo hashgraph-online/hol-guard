@@ -358,38 +358,16 @@ fn unkeyed_notice_present(
 
 /// The store, opened for the direct lane with its write lock held.
 fn begin_direct(store_path: &std::path::Path) -> Result<Connection, DirectNoticeDefer> {
-    begin_notice_transaction(store_path, Duration::from_millis(DIRECT_BUSY_TIMEOUT_MS))
-}
-
-fn begin_notice_transaction(
-    store_path: &std::path::Path,
-    busy: Duration,
-) -> Result<Connection, DirectNoticeDefer> {
     let connection = Connection::open_with_flags(store_path, OpenFlags::SQLITE_OPEN_READ_WRITE)
         .map_err(|_| DirectNoticeDefer::StoreUnavailable)?;
+    // A held write lock sends the hook to the daemon, which waits for it.
     connection
-        .busy_timeout(busy)
+        .busy_timeout(Duration::from_millis(DIRECT_BUSY_TIMEOUT_MS))
         .map_err(|_| DirectNoticeDefer::StoreUnavailable)?;
     connection
         .execute_batch("BEGIN IMMEDIATE")
         .map_err(|_| DirectNoticeDefer::StoreUnavailable)?;
     Ok(connection)
-}
-
-/// Resolve the no-notice case without opening the integrity keyring. Check
-/// under the same writer lock as the ordinary notice lookup so a concurrent
-/// notice write stays on the ordinary path with the hook's full budget.
-pub(crate) fn claude_permission_without_notice(
-    store_path: &std::path::Path,
-    session_id: Option<&str>,
-) -> bool {
-    let Some(session_id) = session_id else {
-        return true;
-    };
-    begin_notice_transaction(store_path, Duration::ZERO).is_ok_and(|connection| {
-        matches!(unkeyed_notice_present(&connection, session_id), Ok(false))
-            && connection.execute_batch("ROLLBACK").is_ok()
-    })
 }
 
 fn direct_notice_transaction(
@@ -466,7 +444,7 @@ fn required(value: &Option<String>) -> Result<&str, &'static str> {
 }
 
 mod claude_lifecycle;
-pub(crate) use claude_lifecycle::claude_turn_stop_direct;
+pub(crate) use claude_lifecycle::{claude_turn_stop_direct, evaluate_keyless_claude_lifecycle};
 pub(crate) mod direct_record;
 mod dispatch;
 mod flows;

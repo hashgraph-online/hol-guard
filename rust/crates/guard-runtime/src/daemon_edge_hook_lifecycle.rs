@@ -13,7 +13,6 @@
 //! own library operation, so a timed-out daemon call cannot write after the
 //! coordinator releases the first lock.
 
-use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use guard_contracts::{HookAuthorityStateRequestV1, HOOK_AUTHORITY_STATE_REQUEST_SCHEMA};
@@ -244,14 +243,6 @@ impl Hook<'_> {
                 return self.settle_question(payload, expires);
             }
             if let Some(op) = claude_op(event, payload) {
-                if op == PERMISSION_REQUEST
-                    && crate::hook_authority_state_op::claude_permission_without_notice(
-                        Path::new(&self.config.store_path),
-                        session_id(payload),
-                    )
-                {
-                    return fallback(op);
-                }
                 return self
                     .authority_state(op, payload, expires)
                     .and_then(|reply| reply.get("harness_response").cloned())
@@ -278,11 +269,7 @@ impl Hook<'_> {
     /// `_settle_claude_guard_question`: `{}` once the question settled the
     /// session's pending review, `None` when the hook goes on to the review.
     fn settle_question(&self, payload: &Map<String, Value>, expires: f64) -> Option<Value> {
-        let session_id = payload
-            .get("session_id")
-            .and_then(Value::as_str)
-            .map(py_strip)
-            .filter(|value| !value.is_empty())?;
+        let session_id = session_id(payload)?;
         let question = question(payload)?;
         let reply = self.authority_op(QUESTION_SETTLE, payload, expires, |request| {
             request.payload = Some(Value::Object(question));
@@ -344,6 +331,23 @@ impl Hook<'_> {
         payload: &Map<String, Value>,
         expires: f64,
     ) -> Option<Value> {
+        if super::budget_left(expires) >= Duration::from_millis(1) {
+            let keyless = request(
+                &self.config.store_path,
+                &self.config.guard_home,
+                op,
+                &now_isoformat()?,
+                None,
+                payload,
+            )?;
+            if serde_json::to_vec(&keyless).ok()?.len() <= MAX_REQUEST_BYTES {
+                if let Some(reply) =
+                    crate::hook_authority_state_op::evaluate_keyless_claude_lifecycle(&keyless)
+                {
+                    return Some(reply);
+                }
+            }
+        }
         self.authority_op(op, payload, expires, |_| {})
     }
 
