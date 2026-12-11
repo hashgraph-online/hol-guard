@@ -100,3 +100,42 @@ def submit_hook_edge_evidence(
         settled=activity_settled,
         receipt_id=receipt_id,
     )
+
+
+def submit_post_tool_edge_evidence(
+    client: ResidentEvidenceClient,
+    *,
+    harness: str,
+    payload: Mapping[str, object] | None,
+    receipt: Mapping[str, object] | None,
+) -> bool:
+    from .resident_evidence_client import _POST_TOOL_EDGE_FEATURE, ResidentEvidenceUnavailableError
+
+    if payload is None:
+        return receipt is not None and client.submit_native_decision_receipt(receipt)
+    if receipt is None:
+        return client.submit_post_tool_activity(harness=harness, event="PostToolUse", payload=payload)
+    try:
+        return client._queued(
+            {
+                "action": "submit_post_tool_activity",
+                "harness": harness,
+                "event": "PostToolUse",
+                "payload": dict(payload),
+                "receipt": dict(receipt),
+            },
+            required_feature=_POST_TOOL_EDGE_FEATURE,
+        )
+    except ResidentEvidenceUnavailableError as error:
+        if error.reason not in {
+            "resident_evidence_client_post_tool_edge_feature_missing",
+            "resident_evidence_client_post_tool_edge_request_too_large",
+        }:
+            raise
+    # These refusals occur before transport. A lost reply may have recorded
+    # evidence already, so it must never cause a split submission.
+    try:
+        client.submit_native_decision_receipt(receipt)
+    finally:
+        queued = client.submit_post_tool_activity(harness=harness, event="PostToolUse", payload=payload)
+    return queued
