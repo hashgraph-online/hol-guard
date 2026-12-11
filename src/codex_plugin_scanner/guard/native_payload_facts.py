@@ -34,6 +34,10 @@ _CLI_ENVIRONMENT_FEATURE = "native-hook-cli-environment-v1"
 _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES = 512 * 1024
 # A full projection adds response keys to the lookup values sent in the request.
 _CLI_ADMISSION_MAX_ENVIRONMENT_RESPONSE_BYTES = _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES + 4 * 1024
+_CLI_INPUT_FEATURE = "native-hook-cli-input-v1"
+_CLI_INPUT_WIRE_LIMIT = 12 * 1024 * 1024 + _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES
+
+CliAdmission = tuple[str | None, float, dict[str, object] | None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,7 +146,7 @@ def native_hook_facts(
 
 def native_cli_hook_admission(
     payload: Mapping[str, object], *, started_at: float, capture_environment: bool = False
-) -> tuple[str | None, float, dict[str, object] | None]:
+) -> CliAdmission:
     """Read CLI admission facts before a resident is necessarily available."""
     wire: dict[str, object] = {key: value for key in _HOOK_EVENT_KEYS if isinstance(value := payload.get(key), str)}
     transport_seconds = None
@@ -189,6 +193,62 @@ def native_cli_hook_admission(
         output_limit=(_CLI_ADMISSION_MAX_ENVIRONMENT_RESPONSE_BYTES if capture_environment else 64 * 1024),
         deadline=started_at + transport_seconds,
     )
+    return _cli_admission_answer(facts, started_at, environment_identity)
+
+
+def native_cli_hook_input(
+    *, event_file: Path | None, raw_text: str | None, started_at: float
+) -> tuple[dict[str, object], CliAdmission] | None:
+    """Read and admit the hook in one native call when the executable supports it."""
+    from .hook_execution_environment import cli_hook_environment_inputs
+
+    source = (
+        {"kind": "file", "value": str(event_file.absolute())}
+        if event_file is not None
+        else {"kind": "stdin", "value": raw_text or ""}
+    )
+    identity: dict[str, object] = {}
+
+    def request() -> Mapping[str, object] | str | None:
+        capture = cli_hook_environment_inputs()
+        wire: dict[str, object] = {"source": source}
+        if capture is not None:
+            inputs, captured = capture
+            if len(json.dumps(inputs)) <= _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES:
+                wire["execution_environment_inputs"] = inputs
+                identity.update(captured)
+        encoded = json.dumps(wire, ensure_ascii=False, separators=(",", ":"))
+        try:
+            return encoded if len(encoded.encode("utf-8")) <= _CLI_INPUT_WIRE_LIMIT else None
+        except UnicodeEncodeError:
+            return None
+
+    facts = runtime_answer(
+        _CLI_INPUT_FEATURE,
+        "hook-cli-input",
+        request,
+        output_limit=_CLI_INPUT_WIRE_LIMIT,
+        deadline=started_at + _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS,
+    )
+    if facts is None:
+        return None
+    payload = facts.get("payload")
+    if payload is None:
+        raw_payload = facts.get("payload_json")
+        if not isinstance(raw_payload, str):
+            return None
+        try:
+            payload = cast("object", json.loads(raw_payload))
+        except ValueError:
+            return None
+    if not isinstance(payload, dict):
+        return None
+    return cast("dict[str, object]", payload), _cli_admission_answer(facts, started_at, identity)
+
+
+def _cli_admission_answer(
+    facts: Mapping[str, object] | None, started_at: float, environment_identity: Mapping[str, object]
+) -> CliAdmission:
     if facts is None:
         return None, started_at, None
     event, budget = facts.get("event_name"), facts.get("budget_seconds")

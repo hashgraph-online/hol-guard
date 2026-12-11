@@ -11,7 +11,7 @@ from codex_plugin_scanner.guard import hook_execution_environment, native_payloa
 from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.mdm.runtime_request import RequestWithFeatures
-from codex_plugin_scanner.guard.native_payload_facts import native_cli_hook_admission
+from codex_plugin_scanner.guard.native_payload_facts import native_cli_hook_admission, native_cli_hook_input
 from codex_plugin_scanner.guard.store import GuardStore
 
 _PAYLOAD = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git status"}}
@@ -145,3 +145,29 @@ def test_cli_keeps_legacy_admission_when_combined_environment_request_is_too_lar
 
     monkeypatch.setattr(native_payload_facts, "runtime_answer", answer)
     assert native_cli_hook_admission(payload, started_at=100.0, capture_environment=True) == ("PreToolUse", 102.0, None)
+
+
+def test_cli_input_returns_payload_and_admission_together(monkeypatch):
+    monkeypatch.setenv("HOOK_FIXTURE_PRIVATE", "fixture-value")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.quotePath")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "fixture-configuration")
+    raw = '{"hook_event_name":"PreToolUse","guard_remaining_ms":1000}'
+    start = 100.0
+
+    def answer(feature, command, request, **kwargs):
+        assert (feature, command) == ("native-hook-cli-input-v1", "hook-cli-input")
+        assert kwargs["deadline"] == start + 10.0
+        encoded = request()
+        assert isinstance(encoded, str)
+        packet = json.loads(encoded)
+        assert packet["source"] == {"kind": "stdin", "value": raw}
+        inputs = packet["execution_environment_inputs"]
+        assert "HOOK_FIXTURE_PRIVATE" not in inputs
+        assert inputs["GIT_CONFIG_VALUE_0"] == ""
+        return {"event_name": "PreToolUse", "budget_seconds": 0.75, "payload": json.loads(raw)}
+
+    monkeypatch.setattr(native_payload_facts, "runtime_answer", answer)
+    assert native_cli_hook_input(event_file=None, raw_text=raw, started_at=start) == (
+        json.loads(raw),
+        ("PreToolUse", 100.75, None),
+    )
