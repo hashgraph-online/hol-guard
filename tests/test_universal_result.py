@@ -26,41 +26,6 @@ from codex_plugin_scanner.verification import RuntimeTrace, VerificationResult
 TEST_NOW = datetime(2026, 11, 30, tzinfo=timezone.utc)
 
 
-def test_coverage_fingerprint_tracks_checks_and_analyzers_instead_of_earned_points() -> None:
-    passing = CheckResult("Review manifest", True, 10, 10, "Check passed")
-    pending = CheckResult("Check declared scope", False, 0, 0, "Check unavailable")
-    integration = IntegrationResult("fixture analyzer", "completed", "Analyzer completed")
-    result = ScanResult(
-        score=100,
-        grade="A",
-        categories=(CategoryResult("manifest", (passing, pending)),),
-        timestamp="2026-11-30T00:00:00Z",
-        plugin_dir="example-plugin",
-        integrations=(integration,),
-    )
-
-    def coverage(scan: ScanResult, profile: str = "default") -> dict:
-        return build_json_payload(scan, profile=profile, now=TEST_NOW)["universal"]["coverage"]
-
-    baseline = coverage(result)
-    failed = replace(passing, passed=False, points=0, message="Check failed")
-    lower = coverage(replace(result, categories=(CategoryResult("manifest", (pending, failed)),)))
-
-    assert baseline["coveragePercent"] == 100
-    assert lower["coveragePercent"] == 0
-    assert baseline["checkCoveragePercent"] == lower["checkCoveragePercent"] == 50
-    assert baseline["coverageFingerprint"] == lower["coverageFingerprint"]
-
-    different_check = replace(passing, name="Review plugin metadata")
-    changed = coverage(replace(result, categories=(CategoryResult("manifest", (different_check, pending)),)))
-    missing = coverage(replace(result, integrations=(replace(integration, status="unavailable"),)))
-    assert changed["checkCoveragePercent"] == baseline["checkCoveragePercent"]
-    assert changed["coverageFingerprint"] != baseline["coverageFingerprint"]
-    assert missing["analyzerGapCount"] == 1
-    assert missing["coverageFingerprint"] != baseline["coverageFingerprint"]
-    assert coverage(result, profile="strict-security")["coverageFingerprint"] != baseline["coverageFingerprint"]
-
-
 def test_universal_result_keeps_identity_and_security_decision_separate() -> None:
     finding = Finding(
         rule_id="SEC-CRITICAL",

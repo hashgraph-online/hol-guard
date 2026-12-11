@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .artifact_graph import build_artifact_graph
-from .models import ScanResult, Severity
+from .models import IntegrationResult, ScanResult, Severity
 from .score_registry import SCORE_DIMENSION_WEIGHTS, SECURITY_SCORE_VERSION
 from .version import __version__
 
@@ -56,6 +56,11 @@ def _incomplete_integrations(result: ScanResult) -> list[str]:
     ]
 
 
+def _integration_analyzers(integration: IntegrationResult) -> tuple[str, ...]:
+    names = {name.strip() for name in integration.metadata.get("analyzers", "").split(",")}
+    return tuple(sorted(names - {""}))
+
+
 def _analyzer_gaps(result: ScanResult) -> list[dict[str, object]]:
     """Expose unavailable analyzer coverage without treating it as a pass."""
 
@@ -77,7 +82,7 @@ def _analyzer_gaps(result: ScanResult) -> list[dict[str, object]]:
             "error": "analyzer_failed",
             "skipped": "analyzer_skipped",
         }.get(status, "analyzer_incomplete")
-        analyzers = tuple(item.strip() for item in integration.metadata.get("analyzers", "").split(",") if item.strip())
+        analyzers = _integration_analyzers(integration)
         if failed_analyzers:
             for analyzer in failed_analyzers:
                 gaps.append(
@@ -104,7 +109,7 @@ def _analyzer_gaps(result: ScanResult) -> list[dict[str, object]]:
 
 def _coverage(result: ScanResult, incomplete_integrations: list[str], profile: str) -> dict[str, Any]:
     checks = [check for category in result.categories for check in category.checks if check.applicable]
-    completed_checks = [check for check in checks if check.max_points > 0]
+    completed_checks = sum(check.completed for check in checks)
     total_points = sum(check.max_points for check in checks)
     covered_points = sum(min(check.max_points, max(0, check.points)) for check in checks)
     analyzer_gaps = _analyzer_gaps(result)
@@ -112,13 +117,13 @@ def _coverage(result: ScanResult, incomplete_integrations: list[str], profile: s
         "version": "coverage-basis.v1",
         "profile": profile,
         "checks": sorted(
-            (category.name, check.name, check.max_points)
+            (category.name, check.name, check.max_points, check.completed)
             for category in result.categories
             for check in category.checks
             if check.applicable
         ),
         "integrations": sorted(
-            integration.name
+            (integration.name, _integration_analyzers(integration))
             for integration in result.integrations
             if integration.metadata.get("applicability") != "not_applicable"
         ),
@@ -126,13 +131,13 @@ def _coverage(result: ScanResult, incomplete_integrations: list[str], profile: s
     }
     return {
         "applicableCheckCount": len(checks),
-        "completedCheckCount": len(completed_checks),
+        "completedCheckCount": completed_checks,
         "integrationCount": len(result.integrations),
         "incompleteIntegrationCount": len(incomplete_integrations),
         "pointsCovered": covered_points,
         "pointsAvailable": total_points,
         "coveragePercent": round(100 * covered_points / total_points) if total_points else 0,
-        "checkCoveragePercent": round(100 * len(completed_checks) / len(checks)) if checks else 0,
+        "checkCoveragePercent": round(100 * completed_checks / len(checks)) if checks else 0,
         "coverageFingerprint": _json_hash(comparison_basis),
         "analyzerGapCount": len(analyzer_gaps),
         "analyzerGaps": analyzer_gaps,
@@ -291,7 +296,8 @@ def build_universal_result(
     if remote_evidence:
         evidence_freshness.append(_evidence_freshness(remote_expires_at, now=now))
     freshness = "stale" if "stale" in evidence_freshness else "unknown" if "unknown" in evidence_freshness else "fresh"
-    coverage_complete = not incomplete_integrations and coverage["analyzerGapCount"] == 0
+    checks_complete = coverage["completedCheckCount"] == coverage["applicableCheckCount"]
+    coverage_complete = checks_complete and not incomplete_integrations and coverage["analyzerGapCount"] == 0
     confidence = "medium" if has_identity else "low"
     if has_identity and runtime_verified and coverage_complete and freshness == "fresh":
         confidence = "high"
@@ -328,8 +334,10 @@ def build_universal_result(
         reason_codes.append("high_finding")
     if incomplete_integrations:
         reason_codes.append("incomplete_integration")
-    elif not coverage_complete:
+    elif coverage["analyzerGapCount"] > 0:
         reason_codes.append("analyzer_coverage_incomplete")
+    if not checks_complete:
+        reason_codes.append("check_coverage_incomplete")
     if not has_identity:
         reason_codes.append("source_identity_missing")
     elif not incomplete_integrations:

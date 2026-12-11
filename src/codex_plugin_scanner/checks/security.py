@@ -828,6 +828,7 @@ def check_credential_access(
         max_points=0,
         message=message if complete else f"Runtime credential review incomplete: {literal_check.message}",
         findings=tuple(runtime_findings),
+        completed=complete,
     )
 
 

@@ -1,0 +1,73 @@
+"""Check coverage measures completed work across score changes."""
+
+from dataclasses import replace
+from datetime import datetime, timezone
+
+from codex_plugin_scanner.models import CategoryResult, CheckResult, IntegrationResult, ScanResult
+from codex_plugin_scanner.reporting import build_json_payload
+
+NOW = datetime(2026, 11, 30, tzinfo=timezone.utc)
+MANIFEST = CheckResult("Review manifest", True, 10, 10, "Check passed")
+ADVISORY = CheckResult("Check declared scope", True, 0, 0, "Check completed")
+ANALYZER = IntegrationResult("fixture scanner", "completed", "Analyzer completed", metadata={"analyzers": "alpha"})
+RESULT = ScanResult(
+    score=100,
+    grade="A",
+    categories=(CategoryResult("manifest", (MANIFEST, ADVISORY)),),
+    timestamp="2026-11-30T00:00:00Z",
+    plugin_dir="example-plugin",
+    integrations=(ANALYZER,),
+)
+
+
+def test_successful_unscored_checks_count_when_earned_points_change() -> None:
+    baseline = build_json_payload(RESULT, now=NOW)["universal"]["coverage"]
+    failed = replace(MANIFEST, passed=False, points=0)
+    result = replace(RESULT, categories=(CategoryResult("manifest", (ADVISORY, failed)),))
+    lower = build_json_payload(result, now=NOW)["universal"]["coverage"]
+
+    assert baseline["coveragePercent"] == 100
+    assert lower["coveragePercent"] == 0
+    assert baseline["checkCoveragePercent"] == lower["checkCoveragePercent"] == 100
+    assert baseline["coverageFingerprint"] == lower["coverageFingerprint"]
+
+
+def test_unfinished_checks_lower_coverage_and_change_the_basis() -> None:
+    pending = replace(ADVISORY, passed=False, completed=False)
+    result = replace(RESULT, categories=(CategoryResult("manifest", (MANIFEST, pending)),))
+    baseline = build_json_payload(RESULT, now=NOW)["universal"]["coverage"]
+    universal = build_json_payload(result, now=NOW)["universal"]
+
+    assert universal["coverage"]["completedCheckCount"] == 1
+    assert universal["coverage"]["checkCoveragePercent"] == 50
+    assert universal["coverage"]["coverageFingerprint"] != baseline["coverageFingerprint"]
+    assert "check_coverage_incomplete" in universal["decision"]["reasonCodes"]
+
+
+def test_either_analyzer_availability_or_successful_analyzer_selection_changes_the_basis() -> None:
+    baseline = build_json_payload(RESULT, now=NOW)["universal"]["coverage"]
+    extended = replace(ANALYZER, metadata={"analyzers": "beta,alpha"})
+    reordered = replace(ANALYZER, metadata={"analyzers": "alpha, beta"})
+    unavailable = replace(ANALYZER, status="unavailable")
+    before, after, missing = (
+        build_json_payload(replace(RESULT, integrations=(integration,)), now=NOW)["universal"]["coverage"]
+        for integration in (extended, reordered, unavailable)
+    )
+
+    assert before["coverageFingerprint"] == after["coverageFingerprint"]
+    assert before["analyzerGapCount"] == baseline["analyzerGapCount"] == 0
+    assert before["coverageFingerprint"] != baseline["coverageFingerprint"]
+    assert missing["analyzerGapCount"] == 1
+    assert missing["coverageFingerprint"] != baseline["coverageFingerprint"]
+
+
+def test_check_identity_and_profile_change_the_basis() -> None:
+    baseline = build_json_payload(RESULT, now=NOW)["universal"]["coverage"]
+    different_check = replace(MANIFEST, name="Review plugin metadata")
+    result = replace(RESULT, categories=(CategoryResult("manifest", (different_check, ADVISORY)),))
+    renamed = build_json_payload(result, now=NOW)["universal"]["coverage"]
+    strict = build_json_payload(RESULT, profile="strict-security", now=NOW)["universal"]["coverage"]
+
+    assert renamed["checkCoveragePercent"] == baseline["checkCoveragePercent"]
+    assert renamed["coverageFingerprint"] != baseline["coverageFingerprint"]
+    assert strict["coverageFingerprint"] != baseline["coverageFingerprint"]
