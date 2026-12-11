@@ -355,6 +355,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::policy_integrity_resolver::key_mint::KEYRING_FEATURE,
     "native-local-authority-integrity-v1",
     "native-codex-hook-authority-record-v1",
+    crate::codex_hook_authority_record::REVIEW_REQUEST_ASSEMBLY_FEATURE,
     "native-runtime-transition-record-v1",
     "native-storage-retention-v1",
     "native-resident-state-prune-v1",

@@ -49,6 +49,7 @@ const MAX_REQUEST_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_KEY_BYTES: usize = 1024;
 const MAX_SNAPSHOT: usize = 4 * 1024 * 1024;
 const REVIEW_SECONDS: f64 = 300.0;
+pub(crate) const REVIEW_REQUEST_ASSEMBLY_FEATURE: &str = "codex-hook-review-request-assembly-v1";
 // Canonical JSON preserves each timestamp; subtracting the loaded values can
 // exceed the signed window by a few ulps.
 const REVIEW_TIMESTAMP_SLACK_SECONDS: f64 = 1e-6;
@@ -194,7 +195,7 @@ fn answer(request: &Request) -> Result<Value, String> {
         return Err(invalid());
     }
     Ok(match request.op.as_str() {
-        "seal" => seal(request)?,
+        "seal" | "seal_review_request" => seal(request)?,
         "open" => open(request)?,
         "receipt_manifest" => receipt_manifest(request)?,
         "manifest_build" => match secret(request)? {
@@ -287,6 +288,43 @@ fn secret(request: &Request) -> Result<Result<Secret, &'static str>, String> {
     }))
 }
 
+fn review_request_payload(
+    request: &Request,
+    kind: Kind,
+    secret: &Secret,
+) -> Result<Map<String, Value>, String> {
+    if !matches!(kind, Kind::RepairRequest | Kind::InverseRequest) {
+        return Err(invalid());
+    }
+    let fields = request.payload.as_ref().ok_or_else(invalid)?;
+    let plan = fields.get("plan").ok_or_else(invalid)?;
+    let subject = fields.get("subject").ok_or_else(invalid)?;
+    let signed_at = request.signed_at.as_deref().ok_or_else(invalid)?;
+    if fields.len() != 2 || plan.get("operation_id").and_then(Value::as_str) != Some(signed_at) {
+        return Err(invalid());
+    }
+    let home = request.guard_home.as_deref().ok_or_else(invalid)?;
+    let config = request.config_path.as_deref().ok_or_else(invalid)?;
+    let created = request
+        .now_monotonic
+        .filter(|now| now.is_finite())
+        .ok_or_else(invalid)?;
+    let expires = created + REVIEW_SECONDS;
+    let Value::Object(payload) = json!({
+        "schema": kind.schema(),
+        "guard_home": home,
+        "config_path": config,
+        "installation_id": secret.installation_id,
+        "created_monotonic": created,
+        "expires_monotonic": expires,
+        "plan": plan,
+        "subject": subject,
+    }) else {
+        unreachable!();
+    };
+    Ok(payload)
+}
+
 /// Sign `payload` and answer the record's exact bytes.
 fn seal(request: &Request) -> Result<Value, String> {
     let kind = kind(request)?;
@@ -294,7 +332,11 @@ fn seal(request: &Request) -> Result<Value, String> {
         Ok(secret) => secret,
         Err(reason) => return Ok(refused(reason)),
     };
-    let mut payload = request.payload.clone().ok_or_else(invalid)?;
+    let mut payload = if request.op == "seal_review_request" {
+        review_request_payload(request, kind, &secret)?
+    } else {
+        request.payload.clone().ok_or_else(invalid)?
+    };
     if payload.contains_key("authentication")
         || text(payload.get("schema")) != Some(kind.schema())
         || text(payload.get("installation_id")) != Some(secret.installation_id.as_str())
