@@ -101,9 +101,9 @@ def test_case_homes_default_to_a_folder_a_real_home_could_be(monkeypatch: pytest
     home = Path("/home/gauntlet-operator")
     cache_root = home / ".cache" / "hol-guard-gauntlet"
     monkeypatch.setattr(qualify_roots, "DEFAULT_CACHE_ROOT", cache_root)
-    monkeypatch.setattr(qualify_roots, "DEFAULT_WORK_PARENT", home / "hol-guard-gauntlet-work")
+    monkeypatch.setattr(qualify_roots, "DEFAULT_WORK_PARENT", home / "gw")
     work_parent = qualify_roots.default_work_parent(cache_root)
-    assert work_parent == home / "hol-guard-gauntlet-work"
+    assert work_parent == home / "gw"
     assert qualify_roots.hidden_component(work_parent) is None
     assert not work_parent.is_relative_to(qualify_roots.default_tmp_root())
     assert not work_parent.is_relative_to(Path("/tmp"))
@@ -116,7 +116,7 @@ def test_default_work_parent_resolves_symlinked_home(tmp_path: Path, monkeypatch
     alias = tmp_path / "home-link"
     alias.symlink_to(home, target_is_directory=True)
     cache_root = alias / ".cache" / "hol-guard-gauntlet"
-    work_parent = alias / "hol-guard-gauntlet-work"
+    work_parent = alias / "gw"
     monkeypatch.setattr(qualify_roots, "DEFAULT_CACHE_ROOT", cache_root)
     monkeypatch.setattr(qualify_roots, "DEFAULT_WORK_PARENT", work_parent)
     # main resolves the cache path before asking for a default work parent.

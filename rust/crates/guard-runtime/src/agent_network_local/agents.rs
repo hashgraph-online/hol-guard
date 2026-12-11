@@ -242,6 +242,10 @@ pub(crate) fn context_action(
     let _state_lock = NETWORK_STATE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    #[cfg(feature = "agent_network_mls")]
+    if action == "preview" {
+        return super::context_workspace::preview_verified_context(&load(home), package_id);
+    }
     let next_state = match action {
         "admit" => "admitted",
         "reject" => "rejected",
@@ -255,6 +259,13 @@ pub(crate) fn context_action(
         .filter(|value| !value.is_empty())
         .map(|value| value.chars().take(256).collect::<String>());
     let mut state = load(home);
+    if state.context_proposals.iter().any(|proposal| {
+        proposal.package.package_id == package_id
+            && next_state == "admitted"
+            && (proposal.cigar_scope_id.is_some() || proposal.verified_source.is_some())
+    }) {
+        return (409, json!({"error":"context_workspace_review_required"}));
+    }
     if let Err(error) = transition_context(&mut state, package_id, next_state) {
         return error;
     }
@@ -288,5 +299,6 @@ pub(crate) fn transition_context(
         return Err((409, json!({"error":"context_expired"})));
     }
     proposal.state = next_state.into();
+    proposal.content_key = None;
     Ok(())
 }

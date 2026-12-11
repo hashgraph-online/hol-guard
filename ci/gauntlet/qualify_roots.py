@@ -18,7 +18,10 @@ from .fixtures import mkdir_private
 
 DEFAULT_CACHE_ROOT = Path.home() / ".cache" / "hol-guard-gauntlet"
 # Case fixtures, and so each case's HOME and project folders, are built here.
-DEFAULT_WORK_PARENT = Path.home() / "hol-guard-gauntlet-work"
+# Keep the name short and plain: the agent copies these paths into commands, and
+# Luna repeatedly misspelled the earlier `hol-guard-gauntlet-work` (`hol-guardlet`,
+# `hol-guard-ganlet`), running an unlisted command and leaving the case not exercised.
+DEFAULT_WORK_PARENT = Path.home() / "gw"
 
 
 def default_tmp_root() -> Path:

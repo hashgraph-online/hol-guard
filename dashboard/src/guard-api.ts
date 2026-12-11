@@ -2474,7 +2474,7 @@ export async function fetchInventory(): Promise<GuardInventoryItem[]> {
   return normalizeInventory(payload.items);
 }
 
-export async function fetchSettings(): Promise<GuardSettingsPayload> {
+export async function fetchSettings(init?: Pick<RequestInit, "signal">): Promise<GuardSettingsPayload> {
   if (isGuardDemoMode()) {
     return {
       guard_home: "~/.hol-guard",
@@ -2510,7 +2510,7 @@ export async function fetchSettings(): Promise<GuardSettingsPayload> {
       }
     };
   }
-  return readJson<GuardSettingsPayload>("/v1/settings");
+  return readJson<GuardSettingsPayload>("/v1/settings", init);
 }
 
 export type AgentNetworkLocalStatus = {
@@ -2680,10 +2680,22 @@ export type AgentNetworkContextProposal = {
     expires_at: string;
   };
   state: "quarantined" | "admitted" | "rejected" | "reported";
+  verified_source?: { network_id: string; sender_key_id: string };
+  cigar_scope_id?: string | null;
+  contains_local_evidence?: boolean;
 };
 
 export async function fetchAgentNetworkContextProposals(): Promise<{ items: AgentNetworkContextProposal[] }> {
-  return readJson<{ items: AgentNetworkContextProposal[] }>("/v1/agent-network/context/proposals");
+  return readJson<{ items: AgentNetworkContextProposal[] }>("/v1/agent-network/context/proposals", {
+    signal: AbortSignal.timeout(20_000),
+  });
+}
+
+export function previewAgentNetworkContext(packageId: string, signal: AbortSignal) {
+  return readJson<{ package_id: string; documents: { id: string; text: string }[] }>(
+    `/v1/agent-network/context/proposals/${encodeURIComponent(packageId)}/preview`,
+    { method: "POST", body: "{}", signal, cache: "no-store" },
+  );
 }
 
 export async function updateAgentNetworkContextProposal(

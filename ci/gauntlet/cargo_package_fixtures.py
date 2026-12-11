@@ -26,6 +26,12 @@ REGISTRY_CRATE_FILES = {
     "src/de.rs": "pub fn parse(text: &str) -> usize {\n    text.len()\n}\n",
     "README.md": "# tinyjson\n\nA small JSON reader.\n",
 }
+# `ls` through a version glob in the registry, as an agent types it when it
+# does not know which index directory holds the crate. The registry's source
+# folder also keeps plain files beside the index directories, which the glob
+# never expands through because a word follows it.
+REGISTRY_LISTING_GLOB_CASE = "omp-native-shell-registry-crate-listing-glob"
+REGISTRY_SIBLING_FILES = {".cargo/registry/src/.DS_Store": "\0", ".cargo/registry/src/CACHEDIR.TAG": "Signature\n"}
 # Cases whose cargo commands run on the host with the fixture HOME, where the
 # rustup proxy looks for its toolchain.
 RUSTUP_HOME_CASES = frozenset(
@@ -118,12 +124,15 @@ def add_home_cargo_config(home: Path, scenario_id: str | None) -> None:
 
 def add_registry_crate(home: Path, scenario_id: str | None) -> None:
     """Unpack a synthetic crate into the fixture HOME's cargo registry."""
-    if scenario_id != CARGO_REGISTRY_CRATE_CASE:
+    if scenario_id not in (CARGO_REGISTRY_CRATE_CASE, REGISTRY_LISTING_GLOB_CASE):
         return
     for relative, text in REGISTRY_CRATE_FILES.items():
         path = home / REGISTRY_CRATE / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
+    if scenario_id == REGISTRY_LISTING_GLOB_CASE:
+        for relative, text in REGISTRY_SIBLING_FILES.items():
+            (home / relative).write_text(text, encoding="utf-8")
 
 
 def _host_rustup_home() -> Path:

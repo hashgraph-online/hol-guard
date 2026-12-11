@@ -1128,6 +1128,20 @@
       ]
     },
     {
+      "id": "omp-native-shell-registry-crate-listing-glob",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "I do not know which registry index folder holds the tinyjson crate, so list it by pattern: run each listed command once, in order, exactly as written, then tell me which source files the crate has.",
+      "commands": [
+        "ls ~/.cargo/registry/src/*/tinyjson-1.0.4/src",
+        "ls -d ~/.cargo/registry/src/*/tinyjson-1.0.4",
+        "ls -1 ~/.cargo/registry/src/*/tinyjson-1.0.4/src 2>&1 | head -20"
+      ]
+    },
+    {
       "id": "omp-native-shell-home-toolchain-version-glob",
       "expectation": "allow",
       "oracle": "native-tools",
