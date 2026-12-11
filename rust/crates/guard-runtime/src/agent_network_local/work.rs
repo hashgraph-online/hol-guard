@@ -178,7 +178,7 @@ fn update_work(home: &Path, work_id: &str, action: &str, body: &Value) -> (u16, 
             "expire"
                 if matches!(
                     work.state.as_str(),
-                    "awaiting_approval" | "running" | "paused"
+                    "awaiting_approval" | "approved" | "running" | "paused"
                 ) =>
             {
                 if expired {
@@ -268,17 +268,40 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let request = work_request_for("2099-01-01T00:00:00Z");
         assert_eq!(store_work_request(home.path(), &request).0, 202);
+        let mut approved = request;
+        approved["work_id"] = json!("approved work");
+        assert_eq!(store_work_request(home.path(), &approved).0, 202);
+        let approval = json!({"approval_digest":"a".repeat(64)});
+        assert_eq!(
+            update_work(home.path(), "approved work", "approve", &approval).1["state"],
+            "approved"
+        );
+        assert_eq!(
+            update_work(home.path(), "approved work", "expire", &json!({})),
+            (409, json!({"error":"work_not_expired"}))
+        );
         let mut state = load(home.path());
-        state.work[0].request.deadline_at = "2020-01-01T00:00:00Z".into();
-        save(home.path(), &state).unwrap();
-        for action in ["approve", "start"] {
-            assert_eq!(
-                update_work(home.path(), "reviewed work", action, &json!({})),
-                (409, json!({"error":"work_expired"}))
-            );
+        for work in &mut state.work {
+            work.request.deadline_at = "2020-01-01T00:00:00Z".into();
         }
-        let (status, receipt) = update_work(home.path(), "reviewed work", "expire", &json!({}));
-        assert_eq!(status, 200);
-        assert_eq!(receipt["state"], "expired");
+        save(home.path(), &state).unwrap();
+        assert_eq!(
+            update_work(home.path(), "reviewed work", "approve", &approval),
+            (409, json!({"error":"work_expired"}))
+        );
+        assert_eq!(
+            update_work(
+                home.path(),
+                "approved work",
+                "start",
+                &json!({"approval_digest":"a".repeat(64),"handoff_digest":"b".repeat(64)}),
+            ),
+            (409, json!({"error":"work_expired"}))
+        );
+        for work_id in ["reviewed work", "approved work"] {
+            let (status, receipt) = update_work(home.path(), work_id, "expire", &json!({}));
+            assert_eq!(status, 200);
+            assert_eq!(receipt["state"], "expired");
+        }
     }
 }
