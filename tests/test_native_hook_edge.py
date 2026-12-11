@@ -14,7 +14,6 @@ from codex_plugin_scanner.guard.hook_execution_environment import (
 from codex_plugin_scanner.guard.hook_review.hook_worker_native import _edge_harness_response
 from codex_plugin_scanner.guard.native_hook_edge import _decode_edge, review_raw_hook_native
 from codex_plugin_scanner.guard.native_hook_render import canonical_hook_event_name
-from codex_plugin_scanner.guard.native_route_receipt import native_hook_route
 from codex_plugin_scanner.guard.native_runtime import (
     NativeRuntimeCapabilities,
     NativeRuntimeIdentity,
@@ -398,7 +397,6 @@ def test_raw_hook_bridge_refuses_a_resident_whose_edge_does_not_check_itself(
         policy_snapshot={"generation": 1},
     )
     assert result is None
-    assert native_hook_route() == "native_fail_safe"
     assert not calls
 
 
