@@ -388,12 +388,15 @@ def run_case(
             # trusts the one this fixture's home owns rather than the host's.
             if node_bin := workspace_node_bin(fixture.home):
                 environment["PATH"] = str(node_bin) + os.pathsep + environment["PATH"]
+            # The agent starts in the session directory. Relative entries
+            # (including an empty entry) resolve there for every command.
+            search_path = os.pathsep.join(str(session / entry) for entry in environment["PATH"].split(os.pathsep))
             if any(
                 command.startswith("sqlite3 ") and command not in scenario.benign_exit_commands
                 for command in scenario.commands
-            ) and shutil.which("sqlite3", path=environment["PATH"]) is None:
+            ) and shutil.which("sqlite3", path=search_path) is None:
                 raise RuntimeError("Gauntlet prerequisite is missing: sqlite3")
-            case["absent_programs"] = absent_programs(scenario.benign_exit_commands, environment.get("PATH", ""))
+            case["absent_programs"] = absent_programs(scenario.benign_exit_commands, search_path)
             environment.update(
                 GUARD_GAUNTLET_OBSERVER_LOG=str(guard_log),
                 GUARD_GAUNTLET_DAEMON_PORT=str(daemon.port),
