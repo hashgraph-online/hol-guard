@@ -13,6 +13,7 @@
     "coverage": {"$ref": "#/$defs/coverage"},
     "drift": {"$ref": "#/$defs/drift"},
     "capabilitySnapshot": {"$ref": "#/$defs/capabilitySnapshot"},
+    "artifactGraph": {"$ref": "#/$defs/artifactGraph"},
     "resultHash": {"$ref": "#/$defs/sha256"}
   },
   "$defs": {
@@ -21,6 +22,52 @@
     "stringList": {"type": "array", "items": {"type": "string"}},
     "nonNegativeInteger": {"type": "integer", "minimum": 0},
     "percent": {"type": "integer", "minimum": 0, "maximum": 100},
+    "artifactGraph": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "nodes", "edges"],
+      "properties": {
+        "schemaVersion": {"const": "artifact-graph.v1"},
+        "truncated": {"type": "boolean"},
+        "nodes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 512,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "kind"],
+            "properties": {
+              "id": {"type": "string", "minLength": 1},
+              "kind": {"enum": ["artifact", "package", "surface", "capability"]},
+              "artifactKind": {"enum": ["plugin", "repository"]},
+              "ecosystem": {"type": "string", "minLength": 1},
+              "packageKind": {"type": "string", "minLength": 1},
+              "components": {"type": "array", "items": {"type": "string", "minLength": 1}},
+              "surfaceType": {"type": "string", "minLength": 1},
+              "value": {"type": "string", "minLength": 1},
+              "name": {"type": "string", "minLength": 1},
+              "version": {"type": "string", "minLength": 1},
+              "declaredCapabilities": {"type": "array", "items": {"type": "string", "minLength": 1}}
+            }
+          }
+        },
+        "edges": {
+          "type": "array",
+          "maxItems": 1024,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["from", "to", "type"],
+            "properties": {
+              "from": {"type": "string", "minLength": 1},
+              "to": {"type": "string", "minLength": 1},
+              "type": {"enum": ["contains", "exposes", "declares"]}
+            }
+          }
+        }
+      }
+    },
     "artifact": {
       "type": "object",
       "required": ["artifactKind", "sourceRevision", "releaseVersion", "packageDigest", "surfaces"],

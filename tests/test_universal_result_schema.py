@@ -80,6 +80,7 @@ def test_scan_json_matches_schema(tmp_path, capsys, validator, fixture, surface,
     )
     universal = json.loads(capsys.readouterr().out)["universal"]
     validator.validate(universal)
+    assert universal["artifactGraph"]["schemaVersion"] == "artifact-graph.v1"
     assert universal["artifact"]["artifactKind"] == kind
     assert surface in universal["artifact"]["surfaces"]
     assert universal["artifact"]["sourceRevision"] == "a" * 40
@@ -161,3 +162,20 @@ def test_schema_rejects_invalid_evidence_fields(validator, field, invalid):
     universal = build_json_payload(scan)["universal"]
     universal["evidence"][0][field] = invalid
     assert {tuple(error.path) for error in validator.iter_errors(universal)} == {("evidence", 0, field)}
+
+
+def test_artifact_graph_contract_matches_scan_report_and_preserves_graphless_reports(validator):
+    scan_schema_path = TESTS.parent / "schemas" / "scan-result.v1.json"
+    scan_schema = json.loads(scan_schema_path.read_text(encoding="utf-8"))
+    assert validator.schema["$defs"]["artifactGraph"] == scan_schema["$defs"]["artifactGraph"]
+
+    scan = ScanResult(score=94, grade="A", categories=(), timestamp="2026-11-30T00:00:00Z", plugin_dir="sample")
+    universal = build_json_payload(scan)["universal"]
+    graph = universal["artifactGraph"]
+    graph["nodes"] *= 513
+    graph["edges"] = [{"from": "root", "to": "root", "type": "contains"}] * 1025
+    assert {tuple(error.path) for error in validator.iter_errors(universal)} == {
+        ("artifactGraph", "nodes"), ("artifactGraph", "edges"),
+    }
+    del universal["artifactGraph"]
+    validator.validate(universal)
