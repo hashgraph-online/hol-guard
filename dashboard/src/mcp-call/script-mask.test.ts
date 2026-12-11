@@ -104,4 +104,16 @@ const commentsStarted = Date.now();
 maskScriptSecrets(`${CALLED}/*${"*//*".repeat(50000)}`);
 assert(Date.now() - commentsStarted < 2000, "T-SMK 12: repeated comments stay fast");
 
+// T-SMK-13: unclosed comments after many words stay linear.
+const lineStarted = Date.now();
+maskScriptSecrets(`${CALLED}//`.repeat(20000));
+maskScriptSecrets(`${CALLED}/*`.repeat(20000));
+assert(Date.now() - lineStarted < 2000, "T-SMK 13: unclosed comments after words stay fast");
+
+// T-SMK-14: a token-shaped member chain that is called stays visible.
+const chain = ["eyJ", "abc12.", "decoder12.", "callMethod", "1234567890ab"].join("");
+const chainShown = maskScriptSecrets(`()=>${chain}(document.cookie)`);
+assert(chainShown.includes(chain) && !chainShown.includes(MASKED_VALUE), "T-SMK 14: a called chain stays visible");
+assert(maskScriptSecrets(`const t = "${chain}";`).includes(MASKED_VALUE), "T-SMK 14b: the same chain as a value is hidden");
+
 console.log("script-mask tests passed");

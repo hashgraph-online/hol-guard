@@ -5,9 +5,10 @@
  * digits or the user name and password of a URL. A hidden word never holds
  * a `.`, never names a property and is never the name of a called function,
  * so the person approving still sees what the script reads, what it calls
- * and where it sends data. The script is not parsed, so comments, regular
- * expressions, template literals and joined fields cannot shift what gets
- * hidden.
+ * and which host it sends to. A hidden word can still be a path, a host label
+ * inside a string or encoded code, so the card says so. The script is not
+ * parsed, so comments, regular expressions, template literals and joined
+ * fields cannot shift what gets hidden.
  */
 
 export const MASKED_VALUE = "•••• hidden";
@@ -46,29 +47,50 @@ function keyShaped(word: string): boolean {
   return /\d/.test(word) && word.split("-").some((part) => part.length >= 16);
 }
 
-/** A word right before `(`, even with comments between, names the called function and stays visible. */
-function called(text: string, end: number): boolean {
-  let at = end;
-  while (at < text.length) {
-    if (/\s/.test(text[at])) {
-      at += 1;
-    } else if (text.startsWith("/*", at)) {
-      const close = text.indexOf("*/", at + 2);
-      if (close < 0) {
-        return false;
-      }
-      at = close + 2;
-    } else if (text.startsWith("//", at)) {
-      const close = text.indexOf("\n", at + 2);
-      if (close < 0) {
-        return false;
-      }
-      at = close + 1;
-    } else {
-      return text[at] === "(";
+/**
+ * Finds the next `needle` at or after `from`. Each search remembers where it
+ * started and what it found, so a later search inside that span reuses it and
+ * a script of many unclosed comments is still read in linear time.
+ */
+function finder(text: string, needle: string): (from: number) => number {
+  let start = Number.POSITIVE_INFINITY;
+  let found = -1;
+  return (from) => {
+    if (from < start || (found >= 0 && found < from)) {
+      start = from;
+      found = text.indexOf(needle, from);
     }
-  }
-  return false;
+    return found;
+  };
+}
+
+/** A word right before `(`, even with comments between, names the called function and stays visible. */
+function callChecker(text: string): (end: number) => boolean {
+  const closeComment = finder(text, "*/");
+  const lineEnd = finder(text, "\n");
+  return (end) => {
+    let at = end;
+    while (at < text.length) {
+      if (/\s/.test(text[at])) {
+        at += 1;
+      } else if (text.startsWith("/*", at)) {
+        const close = closeComment(at + 2);
+        if (close < 0) {
+          return false;
+        }
+        at = close + 2;
+      } else if (text.startsWith("//", at)) {
+        const close = lineEnd(at + 2);
+        if (close < 0) {
+          return false;
+        }
+        at = close + 1;
+      } else {
+        return text[at] === "(";
+      }
+    }
+    return false;
+  };
 }
 
 /** Each part of a token is hidden on its own, so its dots stay where they were. */
@@ -78,12 +100,20 @@ function maskToken(token: string): string {
 }
 
 function maskWords(text: string): string {
-  const mask = (pattern: RegExp, keep: (word: string) => boolean) => (source: string) =>
-    source.replace(pattern, (word: string, at: number) =>
-      keep(word) && !called(source, at + word.length) ? MASKED_VALUE : word,
+  const mask = (pattern: RegExp, keep: (word: string) => boolean) => (source: string) => {
+    const called = callChecker(source);
+    return source.replace(pattern, (word: string, at: number) =>
+      keep(word) && !called(at + word.length) ? MASKED_VALUE : word,
     );
+  };
+  const tokens = (source: string) => {
+    const called = callChecker(source);
+    return source.replace(JWT, (token: string, at: number) =>
+      called(at + token.length) ? token : maskToken(token),
+    );
+  };
   const steps = [
-    (source: string) => source.replace(JWT, maskToken),
+    tokens,
     mask(PREFIXED_KEY, keyShaped),
     mask(OPAQUE_WORD, opaque),
     (source: string) => source.replace(CARD_DIGITS, MASKED_VALUE),

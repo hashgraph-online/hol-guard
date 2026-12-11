@@ -23,7 +23,7 @@ import { BrowserSiteLine } from "./browser-site-line";
 const MASKED_INPUT_NOTE = "This step types into a hidden field, so Guard does not show its input.";
 /** A masked script keeps its code on the card; only secret-shaped values are hidden. */
 const MASKED_SCRIPT_NOTE =
-  "Guard hid values in this script that look like keys or card numbers. A long script may also be cut short, so what runs can differ from what is shown.";
+  "Guard hid values in this script that look like keys or card numbers. A hidden value can also be a path, part of a web address or encoded code, and a long script may be cut short, so what runs can differ from what is shown.";
 
 /** Why the footer leaves the exact input out, or undefined when it shows it. */
 function withheldNote(card: GuardBrowserCardV1): string | undefined {

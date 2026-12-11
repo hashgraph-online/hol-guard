@@ -199,6 +199,7 @@ const render = (request: GuardApprovalRequest) => renderToStaticMarkup(PrimaryAc
   assert(markup.includes("sample.send("), "T-BCC-19c: a masked script still shows the code that runs");
   assert(markup.includes("58 characters of code · secret values hidden"), "T-BCC-19d: the summary says values were hidden, not the code");
   assert(markup.includes("look like keys or card numbers"), "T-BCC-19e: the withheld note describes a script, not a hidden field");
+  assert(markup.includes("encoded code"), "T-BCC-19f: the note says a hidden value can be code or a destination");
   assert(!markup.includes("types into a hidden field"), "T-BCC-19f: a script is never described as a hidden field");
 }
 
