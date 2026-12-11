@@ -16,7 +16,6 @@ from .native_resident_client import (
     record_native_resident_client_failure_code,
 )
 from .native_review_payload_facts import review_payload_facts
-from .native_route_receipt import record_native_hook_result
 from .native_runtime import NativeRuntimeStatus, _isolated_environment, native_runtime_status
 from .native_runtime_resilience import (
     native_record_resident_failure,
@@ -324,7 +323,7 @@ def review_raw_hook_native(
     if request_id is not None and (
         not isinstance(request_id, str) or re.fullmatch(r"[a-z0-9][a-z0-9_.:-]{0,255}", request_id) is None
     ):
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     status = runtime_status if runtime_status is not None else native_runtime_status()
     event_key = event.strip().lower().replace("_", "").replace("-", "")
     required_features = {_EDGE_FEATURE, _CLIENT_FEATURE, _RESPONSE_FEATURE, _SELF_CHECK_FEATURE}
@@ -377,12 +376,12 @@ def review_raw_hook_native(
         or status.capabilities is None
         or not required_features <= set(status.capabilities.features)
     ):
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     if local_cli_rules is not None and _REVIEW_PAYLOAD_FACTS_FEATURE in required_features:
         local_cli_rules = {**local_cli_rules, "review_payload_facts": True}
     rust_probe_request_id = _rust_probe_request_id(payload)
     if rust_probe_request_id == "":
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     # Older residents have the envelope field but cannot queue daemon activity
     # from the edge. Leave the request unasked so Python keeps its compatibility
     # fallback instead of sending an unsupported capability.
@@ -404,11 +403,11 @@ def review_raw_hook_native(
         bound_request_id = uuid.uuid4().hex
     deadline_monotonic, deadline_budget_ms = _capture_deadline(deadline)
     if policy_snapshot is None:
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     snapshot = dict(policy_snapshot)
     generation = snapshot.get("generation")
     if isinstance(generation, bool) or not isinstance(generation, int) or generation <= 0:
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     sink_command: tuple[str, ...] | None = None
     if containment_sink and tool_call and cwd is not None:
         # Without a workspace there is no snapshot to write, and the receipt stands.
@@ -440,7 +439,7 @@ def review_raw_hook_native(
         native_sink=harness == "cursor",
     )
     if encoded is None:
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     output = native_resident_client_request(
         executable=status.identity.path,
         guard_home=guard_home,
@@ -455,7 +454,7 @@ def review_raw_hook_native(
             guard_home,
             reason="native_hook_edge_unavailable",
         )
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     error_code: str | None = None
     try:
         response_payload = json.loads(output)
@@ -463,7 +462,7 @@ def review_raw_hook_native(
         if error_code == _UNSUPPORTED_EVENT_CODE:
             # A lifecycle event the edge does not review. The resident
             # answered, so this neither counts against its health nor proves it.
-            return record_native_hook_result("native_fail_safe", None)
+            return None
         if error_code is not None:
             record_native_resident_client_failure_code(error_code)
         decoded = _decode_edge(response_payload)
@@ -481,9 +480,9 @@ def review_raw_hook_native(
             guard_home,
             reason="native_hook_edge_invalid_response",
         )
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     native_record_resident_success(status.identity.sha256, guard_home)
-    return record_native_hook_result("native_resident", decoded)
+    return decoded
 
 
 __all__ = ["review_raw_hook_native"]
