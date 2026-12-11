@@ -207,4 +207,15 @@ mod tests {
             assert!(!hidden(declaring), "{declaring}");
         }
     }
+
+    /// `<<'EOF'foo` declares `EOFfoo`, so a line reading `EOF` stays in the
+    /// body and the command after `EOFfoo` is seen, with or without a step
+    /// before the cat.
+    #[test]
+    fn a_joined_delimiter_word_keeps_later_commands_visible() {
+        for prefix in ["", "cd src && "] {
+            let text = format!("{prefix}cat > f <<'EOF'foo\nEOF\ncat <<'Z'\nEOFfoo\n{BODY}\nZ");
+            assert!(without_data_bodies(&text).contains(BODY), "{text}");
+        }
+    }
 }

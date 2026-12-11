@@ -1,0 +1,53 @@
+//! The rest of a heredoc delimiter word after its first part.
+//!
+//! Bash joins quoted and unquoted parts into one word, so `<<'EOF'foo` and
+//! `<<EOF'foo'` both declare `EOFfoo`, and any quoted part makes the body
+//! literal. Reading only the first part would close the heredoc at a line bash
+//! keeps in its body, and read the lines after it as commands, or the reverse.
+
+/// The parts of the delimiter word from `cursor` to its end: the text they
+/// add, whether any part was quoted, and where the word ends. `None` for a
+/// quote or escape the line never completes.
+pub(super) fn word_tail(line: &[char], mut cursor: usize) -> Option<(String, bool, usize)> {
+    let mut text = String::new();
+    let mut quoted = false;
+    while let Some(&character) = line.get(cursor) {
+        match character {
+            ' ' | '\t' | ';' | '&' | '|' | '<' | '>' | '(' | ')' => break,
+            '\'' => {
+                let close = cursor + 1 + line[cursor + 1..].iter().position(|ch| *ch == '\'')?;
+                text.extend(&line[cursor + 1..close]);
+                quoted = true;
+                cursor = close + 1;
+            }
+            '"' => {
+                cursor += 1;
+                loop {
+                    match line.get(cursor).copied()? {
+                        '"' => break,
+                        '\\' if matches!(line.get(cursor + 1), Some('"' | '\\' | '$' | '`')) => {
+                            text.push(line[cursor + 1]);
+                            cursor += 2;
+                        }
+                        other => {
+                            text.push(other);
+                            cursor += 1;
+                        }
+                    }
+                }
+                quoted = true;
+                cursor += 1;
+            }
+            '\\' => {
+                text.push(*line.get(cursor + 1)?);
+                quoted = true;
+                cursor += 2;
+            }
+            other => {
+                text.push(other);
+                cursor += 1;
+            }
+        }
+    }
+    Some((text, quoted, cursor))
+}

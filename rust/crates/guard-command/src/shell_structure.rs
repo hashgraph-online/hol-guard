@@ -256,11 +256,14 @@ fn heredoc_declaration(
         }
         cursor += 1;
     }
+    let (tail, tail_quoted, end) = heredoc_word::word_tail(line, cursor)?;
+    let mut delimiter: String = line[delimiter_start..delimiter_end].iter().collect();
+    delimiter.push_str(&tail);
     Some(HeredocDecl {
         start: operator_start,
-        end: cursor,
-        delimiter: line[delimiter_start..delimiter_end].iter().collect(),
-        quoted: quote.is_some(),
+        end,
+        delimiter,
+        quoted: quote.is_some() || tail_quoted,
         strip_tabs,
     })
 }
@@ -568,6 +571,8 @@ fn find_newline(chars: &[char], from: usize) -> Option<usize> {
 #[path = "shell_structure_heredoc_bodies.rs"]
 mod heredoc_bodies;
 pub use heredoc_bodies::{mask_closed_heredoc_bodies, mask_shell_comments};
+#[path = "shell_structure_heredoc_word.rs"]
+mod heredoc_word;
 
 #[cfg(test)]
 #[path = "shell_structure_tests.rs"]

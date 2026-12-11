@@ -16,6 +16,33 @@ fn here_strings_do_not_mask_following_package_commands() {
     }
 }
 
+/// Bash joins every part of the delimiter word, quoted or not, so the
+/// heredoc closes only on the whole word.
+#[test]
+fn a_delimiter_joins_every_part_of_its_word() {
+    for (declaration, delimiter, quoted) in [
+        ("'EOF'foo", "EOFfoo", true),
+        ("EOF'foo'", "EOFfoo", true),
+        ("EOF\"foo\"", "EOFfoo", true),
+        ("E\\OF", "EOF", true),
+        ("EOF.txt", "EOF.txt", false),
+        ("'EOF'", "EOF", true),
+        ("EOF", "EOF", false),
+    ] {
+        let command = format!("cat <<{declaration} > f\nEOF\nbody\n{delimiter}\nls");
+        let heredocs = extract_heredocs(&command);
+        assert_eq!(heredocs.len(), 1, "{command}");
+        assert_eq!(heredocs[0].delimiter, delimiter, "{command}");
+        assert_eq!(heredocs[0].quoted, quoted, "{command}");
+        let body = if delimiter == "EOF" {
+            ""
+        } else {
+            "EOF\nbody\n"
+        };
+        assert_eq!(heredocs[0].body, body, "{command}");
+    }
+}
+
 #[test]
 fn real_heredocs_mask_bodies_and_preserve_following_commands() {
     for (declaration, quoted, strip_tabs, body, closing) in [
