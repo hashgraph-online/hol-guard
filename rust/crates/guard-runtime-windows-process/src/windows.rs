@@ -69,7 +69,8 @@ pub use capture::{
     CapturePipes, CapturedOutput, InheritWindow,
 };
 pub use child_tree::{
-    disinherit_standard_handles, ChildTree, ChildTreeOptions, CHILD_TREE_CREATION_FLAGS,
+    disinherit_standard_handles, spawn_contained_file_child, ChildTree, ChildTreeOptions,
+    CHILD_TREE_CREATION_FLAGS,
 };
 pub use directory_binding::{
     bind_directory, bind_private_directory, bind_readonly_directory, create_private_directory,

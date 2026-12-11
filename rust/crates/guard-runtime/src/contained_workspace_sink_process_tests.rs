@@ -1,6 +1,36 @@
 use super::*;
 
 #[test]
+fn a_tracked_command_reports_its_exit_and_releases_tracking() {
+    let signals = Signals::idle();
+    let mut command = Command::new("/bin/sh");
+    command.args(["-c", "exit 23"]).process_group(0);
+    let (status, timed_out) = run_tracked(&mut command, &signals, 5, true).unwrap();
+    assert!(!timed_out);
+    assert_eq!(exit_code(status.unwrap()), 23);
+    assert!(signals.running.lock().unwrap().child.is_none());
+}
+
+#[test]
+fn a_failed_launch_leaves_no_tracked_child() {
+    let scratch = tempfile::tempdir().unwrap();
+    let signals = Signals::idle();
+    let mut command = Command::new(scratch.path().join("absent-program"));
+    let error = run_tracked(&mut command, &signals, 5, true).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    assert!(signals.running.lock().unwrap().child.is_none());
+}
+
+#[test]
+fn a_deadline_reaps_a_child_that_has_not_created_its_session() {
+    let mut command = Command::new("/bin/sleep");
+    command.arg("10");
+    let (status, timed_out) = run_tracked(&mut command, &Signals::idle(), 1, true).unwrap();
+    assert!(timed_out);
+    assert_eq!(exit_code(status.unwrap()), 137);
+}
+
+#[test]
 fn a_captured_command_reports_its_output_and_exit() {
     let scratch = tempfile::tempdir().unwrap();
     let command = [

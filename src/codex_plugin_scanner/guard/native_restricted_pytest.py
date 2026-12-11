@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import base64
+import contextlib
 import hashlib
 import json
 import os
+import signal
 import stat
+import subprocess
 import sys
 import tempfile
+import threading
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -180,6 +185,148 @@ def _request(operation: str, wire_input: Mapping[str, Any], expected: type | tup
         PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,
         f"Native restricted execution preparation is unavailable ({code}); execution was not started.",
     )
+
+
+def run_restricted_backend(fields: Mapping[str, Any]) -> dict[str, Any]:
+    from .codex_hook_launch_runtime import launcher_popen_options, native_launcher_path
+    from .native_runtime import _isolated_environment
+
+    if threading.current_thread() is not threading.main_thread():
+        raise RestrictedPytestError(
+            PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,
+            "Restricted execution requires the main thread for signal forwarding; execution was not started.",
+        )
+    path = native_launcher_path()
+    if path is None:
+        raise RestrictedPytestError(
+            PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,
+            "Native restricted execution is unavailable; execution was not started.",
+        )
+    body = json.dumps(_wire(fields), separators=(",", ":")).encode() + b"\n"
+    if len(body) > 16 * 1024 * 1024:
+        raise RestrictedPytestError(
+            PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE, "Restricted execution request is too large."
+        )
+    chunks: list[bytes] = []
+    handlers = {}
+    try:
+        with subprocess.Popen(
+            [path, "restricted-backend", "--stdin"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            bufsize=0,
+            env=_isolated_environment(),
+            **launcher_popen_options(),
+        ) as process:
+            stdin, stdout = process.stdin, process.stdout
+            assert stdin is not None and stdout is not None
+
+            def read_answer() -> None:
+                with contextlib.suppress(OSError, ValueError):
+                    answer = bytearray()
+                    while len(answer) <= 12 * 1024 * 1024:
+                        chunk = stdout.read(min(65536, 12 * 1024 * 1024 + 1 - len(answer)))
+                        if not chunk:
+                            break
+                        answer.extend(chunk)
+                    chunks.append(bytes(answer))
+
+            write_errors: list[Exception] = []
+
+            def write_request() -> None:
+                try:
+                    remaining = memoryview(body)
+                    while remaining:
+                        written = stdin.write(remaining)
+                        if not written:
+                            raise OSError("Native supervisor request pipe closed.")
+                        remaining = remaining[written:]
+                except (OSError, ValueError) as error:
+                    write_errors.append(error)
+
+            def forward_signal(signum: int, _frame: object) -> None:
+                with contextlib.suppress(OSError, ValueError):
+                    os.write(stdin.fileno(), f"{signum}\n".encode())
+
+            reader = threading.Thread(target=read_answer, daemon=True)
+            writer = threading.Thread(target=write_request, daemon=True)
+            reader_started = writer_started = False
+            try:
+                try:
+                    reader.start()
+                    reader_started = True
+                    writer.start()
+                    writer_started = True
+                except RuntimeError as error:
+                    raise OSError("Native supervisor transport thread is unavailable.") from error
+                writer.join(timeout=10)
+                if writer.is_alive():
+                    raise subprocess.TimeoutExpired("restricted-backend request", 10)
+                if write_errors:
+                    raise write_errors[0]
+                for signum in (signal.SIGINT, signal.SIGTERM):
+                    handlers[signum] = signal.signal(signum, forward_signal)
+                process.wait(timeout=float(fields["timeout_seconds"]) + 10)
+            finally:
+                with contextlib.suppress(OSError):
+                    stdin.close()
+                for signum, handler in handlers.items():
+                    signal.signal(signum, handler)
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+                if writer_started:
+                    writer.join(timeout=1)
+                if reader_started:
+                    reader.join(timeout=1)
+            if process.returncode != 0 or not chunks or len(chunks[0]) > 12 * 1024 * 1024:
+                raise ValueError("invalid native supervisor response")
+        result = json.loads(chunks[0])
+        if (
+            isinstance(result, dict)
+            and set(result) == {"reason_code", "message"}
+            and result["reason_code"] == PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE
+            and isinstance(result["message"], str)
+        ):
+            raise RestrictedPytestError(result["reason_code"], result["message"])
+        return _backend_result(result)
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError) as error:
+        raise RestrictedPytestError(
+            PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,
+            "Native restricted execution did not return a valid result; no Python fallback was run.",
+        ) from error
+
+
+def _backend_result(result: Any) -> dict[str, Any]:
+    if (
+        not isinstance(result, dict)
+        or set(result) != {"schema", "exit_code", "timed_out", "stdout", "stderr", "write_denied"}
+        or result["schema"] != "guard-restricted-backend-result.v1"
+        or type(result["exit_code"]) is not int
+        or not 0 <= result["exit_code"] <= 2**32 - 1
+        or type(result["timed_out"]) is not bool
+        or type(result["write_denied"]) is not bool
+    ):
+        raise ValueError("invalid native supervisor response")
+    for name in ("stdout", "stderr"):
+        stream = result[name]
+        if (
+            not isinstance(stream, dict)
+            or set(stream) != {"base64", "text", "truncated"}
+            or not isinstance(stream["base64"], str)
+            or not isinstance(stream["text"], str)
+            or len(stream["text"]) > 1024 * 1024 + 128
+            or type(stream["truncated"]) is not bool
+        ):
+            raise ValueError("invalid native supervisor stream")
+        raw = base64.b64decode(stream["base64"], validate=True)
+        if len(raw) > 1024 * 1024:
+            raise ValueError("invalid native supervisor stream bound")
+        stream["bytes"] = raw
+    return result
 
 
 def contained_target(command: str, *, cwd: Path | None = None, home_dir: Path | None = None) -> str | None:

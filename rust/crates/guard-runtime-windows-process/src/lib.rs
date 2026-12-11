@@ -44,8 +44,9 @@ pub use windows::ManagedChild;
 #[cfg(windows)]
 pub use windows::{
     attach_suspended_process, capture_managed_child, capture_owned_child, capture_pipes,
-    disinherit_standard_handles, CaptureCommand, CapturePipes, CapturedOutput, ChildJobGuard,
-    ChildTree, ChildTreeOptions, InheritWindow, ResourceLimits, CHILD_TREE_CREATION_FLAGS,
+    disinherit_standard_handles, spawn_contained_file_child, CaptureCommand, CapturePipes,
+    CapturedOutput, ChildJobGuard, ChildTree, ChildTreeOptions, InheritWindow, ResourceLimits,
+    CHILD_TREE_CREATION_FLAGS,
 };
 
 #[cfg(windows)]

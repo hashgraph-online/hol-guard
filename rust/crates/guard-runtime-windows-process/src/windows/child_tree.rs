@@ -1,4 +1,5 @@
 use super::*;
+use std::fs::File;
 use std::process::Child;
 use winapi::um::jobapi2::{AssignProcessToJobObject, SetInformationJobObject};
 use winapi::um::processenv::GetStdHandle;
@@ -10,11 +11,113 @@ use winapi::um::winbase::{
     CREATE_NO_WINDOW, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
 };
 use winapi::um::winnt::{
-    JobObjectExtendedLimitInformation, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JobObjectExtendedLimitInformation, GENERIC_READ, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_JOB_MEMORY,
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
     THREAD_SUSPEND_RESUME,
 };
+
+/// Launch with raw file output and atomic, kill-on-close job membership.
+///
+/// The job never permits breakaway and stays kill-on-close after resume. A
+/// failed JOB_LIST launch is an error, never a retry with post-creation assignment.
+pub fn spawn_contained_file_child(
+    command: CaptureCommand<'_>,
+    stdout: &File,
+    stderr: &File,
+) -> io::Result<ChildJobGuard> {
+    let (mut child, thread) = create_contained_file_child(command, stdout, stderr)?;
+    if let Err(error) = process_lifecycle::resume_thread(&thread) {
+        let _ =
+            child.terminate_and_wait(std::time::Instant::now() + std::time::Duration::from_secs(2));
+        return Err(error);
+    }
+    Ok(child)
+}
+
+fn create_contained_file_child(
+    command: CaptureCommand<'_>,
+    stdout: &File,
+    stderr: &File,
+) -> io::Result<(ChildJobGuard, OwnedHandle)> {
+    let executable = wide_path(command.executable)?;
+    let mut line = command_line(command.executable.as_os_str(), command.args)?;
+    let cwd = wide_path(command.cwd)?;
+    let mut environment = capture::environment_block(command.environment)?;
+    let job = limited_job(ChildTreeOptions::default())?;
+    let mut security = SECURITY_ATTRIBUTES {
+        nLength: size_of::<SECURITY_ATTRIBUTES>() as DWORD,
+        lpSecurityDescriptor: null_mut(),
+        bInheritHandle: FALSE,
+    };
+    let stdin = create_null_handle(GENERIC_READ, &mut security)?;
+    // File clones are non-inheritable, share the file cursor (including merged
+    // stderr), and leave the caller's handles untouched by the launch window.
+    let stdout: OwnedHandle = stdout.try_clone()?.into();
+    let stderr: OwnedHandle = stderr.try_clone()?.into();
+    let handles = [&stdin, &stdout, &stderr];
+    let inherited = handles.map(|handle| handle.as_raw_handle() as HANDLE);
+    let jobs = [job.as_raw_handle() as HANDLE];
+    let mut attributes = AttributeList::new(2)?;
+    attributes.set_handle_list(&inherited)?;
+    attributes.set_job_list(&jobs)?;
+    // SAFETY: Both startup structs are plain C data with a valid zero value.
+    let mut startup = unsafe { zeroed::<STARTUPINFOEXW>() };
+    startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as DWORD;
+    startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    startup.StartupInfo.hStdInput = inherited[0];
+    startup.StartupInfo.hStdOutput = inherited[1];
+    startup.StartupInfo.hStdError = inherited[2];
+    startup.lpAttributeList = attributes.as_mut_ptr();
+    let mut information = unsafe { zeroed::<PROCESS_INFORMATION>() };
+    let window = InheritWindow::new(handles)?;
+    // SAFETY: All buffers, handle owners and attribute arrays outlive this call.
+    // JOB_LIST places the child in our job before it can exist outside it.
+    let created = unsafe {
+        CreateProcessW(
+            executable.as_ptr(),
+            line.as_mut_ptr(),
+            null_mut(),
+            null_mut(),
+            TRUE,
+            CREATE_NO_WINDOW
+                | CREATE_SUSPENDED
+                | CREATE_UNICODE_ENVIRONMENT
+                | EXTENDED_STARTUPINFO_PRESENT,
+            environment.as_mut_ptr().cast(),
+            cwd.as_ptr(),
+            &mut startup.StartupInfo,
+            &mut information,
+        )
+    };
+    if created == FALSE {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: CreateProcessW returned each handle exactly once. The already
+    // attached kill-on-close job covers every subsequent error/unwind path.
+    let process = unsafe { OwnedHandle::from_raw_handle(information.hProcess as RawHandle) };
+    let thread = unsafe { OwnedHandle::from_raw_handle(information.hThread as RawHandle) };
+    drop(window);
+    Ok((
+        ChildJobGuard {
+            process,
+            job: Some(job),
+            process_id: information.dwProcessId,
+        },
+        thread,
+    ))
+}
+
+// Tests may stop before resume, but cannot disable or defer atomic membership.
+#[cfg(test)]
+pub(super) fn create_suspended_contained_file_child(
+    command: CaptureCommand<'_>,
+    stdout: &File,
+    stderr: &File,
+) -> io::Result<ChildJobGuard> {
+    let (child, _thread) = create_contained_file_child(command, stdout, stderr)?;
+    Ok(child)
+}
 
 /// The `CreateProcess` flags a `std::process::Command` sets, through
 /// `CommandExt::creation_flags`, before `ChildTree::adopt_suspended`:

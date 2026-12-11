@@ -19,6 +19,7 @@ winapi = { workspace = true, features = [
     "fileapi",
     "handleapi",
     "ioapiset",
+    "jobapi",
     "jobapi2",
     "knownfolders",
     "namedpipeapi",

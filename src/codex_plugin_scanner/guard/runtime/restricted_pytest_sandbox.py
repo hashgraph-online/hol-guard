@@ -1,43 +1,21 @@
-"""Operating-system sandbox construction and execution for restricted pytest."""
+"""Operating-system sandbox construction and native execution for restricted pytest."""
 
 from __future__ import annotations
 
 import contextlib
-import os
-import signal
-import subprocess
 import sys
-import tempfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
-from types import FrameType
-from typing import BinaryIO, TextIO
+from typing import TextIO
 
-from ..native_restricted_pytest import restricted_native
+from ..native_restricted_pytest import restricted_native, run_restricted_backend
 from .restricted_pytest_model import (
-    _DEFAULT_CPU_SECONDS,
-    _DEFAULT_FILE_BYTES,
-    _DEFAULT_MEMORY_BYTES,
-    _DEFAULT_OPEN_FILES,
-    _DEFAULT_PROCESSES,
     PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,
     READ_ONLY_ROOT_PROFILES,
     READ_ONLY_TEST_PROFILES,
     RestrictedPytestError,
     RestrictedPytestPlan,
 )
-
-_RESOURCE_AVAILABLE = os.name == "posix"
-_MAX_REPLAY_BYTES = 1_048_576
-# Output that names a denied file operation. A failed contained run that
-# prints one of these gets the sandbox's own explanation appended, so the
-# agent can move the write instead of treating the failure as a test bug.
-_WRITE_DENIAL_MARKERS = (b"eperm", b"erofs", b"operation not permitted", b"read-only file system")
-_NODE_VIRTUAL_ADDRESS_BYTES = 16 * 1024 * 1024 * 1024
-if _RESOURCE_AVAILABLE:
-    import resource as _resource
-else:
-    _resource = None
 
 
 def _restricted_environment(
@@ -145,12 +123,6 @@ def _bubblewrap_argv(plan: RestrictedPytestPlan, *, private_root: Path) -> list[
     return restricted_native("bubblewrap_argv", _profile_fields(plan, private_root), list)
 
 
-def _current_user_process_ceiling() -> int:
-    if sys.platform not in {"darwin", "linux"}:
-        return _DEFAULT_PROCESSES
-    return restricted_native("process_ceiling", {}, int)
-
-
 def _run_backend_process(
     argv: Sequence[str],
     *,
@@ -162,162 +134,45 @@ def _run_backend_process(
     merge_stderr: bool = False,
     write_denial_note: str | Callable[[Iterable[bytes]], str | None] | None = None,
 ) -> int:
-    if (
-        node_virtual_address_space
-        and sys.platform == "linux"
-        and (not _RESOURCE_AVAILABLE or _resource is None or not hasattr(_resource, "RLIMIT_DATA"))
-    ):
+    result = run_restricted_backend(
+        {
+            "command": list(argv),
+            "environment": dict(env),
+            "cwd": cwd or Path.cwd(),
+            "timeout_seconds": timeout_seconds,
+            "node_virtual_address_space": node_virtual_address_space,
+            "merge_stderr": merge_stderr,
+        }
+    )
+    if stdout_capture is None:
+        _write_sandbox_text(result["stdout"]["text"], sys.stdout)
+    else:
+        stdout_capture.extend(result["stdout"]["bytes"])
+    if not merge_stderr:
+        _write_sandbox_text(result["stderr"]["text"], sys.stderr)
+    if result["timed_out"]:
         raise RestrictedPytestError(
-            PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,
-            "Linux Node memory limits are unavailable; execution was not started.",
+            "pytest_restricted_timeout",
+            f"Restricted pytest exceeded its {timeout_seconds}-second execution deadline.",
+            exit_code=124,
         )
-    # RLIMIT_NPROC counts the whole user, not this run. A static 64-process
-    # ceiling prevents Node from spawning even one test worker on busy desktops.
-    process_ceiling = _current_user_process_ceiling() if _RESOURCE_AVAILABLE else _DEFAULT_PROCESSES
-
-    def apply_limits() -> None:
-        resource_module = _resource
-        if resource_module is None:
-            return
-        _set_resource_limit(resource_module.RLIMIT_CPU, _DEFAULT_CPU_SECONDS)
-        if node_virtual_address_space and sys.platform == "linux":
-            # V8/Wasm reserves inaccessible cages larger than its working heap.
-            # DATA bounds heap/private writable maps on the required Linux kernel;
-            # it is not an aggregate RSS/cgroup limit. Never widen AS without it.
-            if not hasattr(resource_module, "RLIMIT_DATA"):
-                raise RuntimeError("Linux Node data limits are unavailable.")
-            _set_resource_limit(resource_module.RLIMIT_DATA, _DEFAULT_MEMORY_BYTES, required=True)
-            _set_resource_limit(resource_module.RLIMIT_AS, _NODE_VIRTUAL_ADDRESS_BYTES, required=True)
+    code = result["exit_code"]
+    if code != 0 and write_denial_note is not None:
+        outputs = [result["stdout"]["bytes"]]
+        if not merge_stderr:
+            outputs.append(result["stderr"]["bytes"])
+        if callable(write_denial_note):
+            note = write_denial_note(outputs)
+        elif result["write_denied"]:
+            note = write_denial_note
         else:
-            _set_resource_limit(resource_module.RLIMIT_AS, _DEFAULT_MEMORY_BYTES)
-        _set_resource_limit(resource_module.RLIMIT_FSIZE, _DEFAULT_FILE_BYTES)
-        _set_resource_limit(resource_module.RLIMIT_NOFILE, _DEFAULT_OPEN_FILES)
-        if hasattr(resource_module, "RLIMIT_NPROC"):
-            _set_resource_limit(resource_module.RLIMIT_NPROC, process_ceiling)
-
-    with (
-        tempfile.TemporaryFile(mode="w+b") as stdout_file,
-        tempfile.TemporaryFile(mode="w+b") as stderr_file,
-    ):
-        try:
-            process = subprocess.Popen(
-                list(argv),
-                env=dict(env),
-                cwd=cwd,
-                stdin=subprocess.DEVNULL,
-                stdout=stdout_file,
-                stderr=stdout_file if merge_stderr else stderr_file,
-                close_fds=True,
-                start_new_session=True,
-                preexec_fn=apply_limits if _RESOURCE_AVAILABLE else None,
-            )
-        except (OSError, subprocess.SubprocessError) as error:
-            raise RestrictedPytestError(
-                PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,
-                f"Restricted pytest sandbox could not start; execution was not started: {error}",
-            ) from error
-
-        previous_handlers: dict[
-            int,
-            int | signal.Handlers | Callable[[int, FrameType | None], object] | None,
-        ] = {}
-
-        def signal_run(signum: int | None = None) -> None:
-            if os.name == "posix":
-                os.killpg(process.pid, signal.SIGKILL if signum is None else signum)
-            else:
-                # The Windows runner's kill-on-close job ends its descendants.
-                process.kill()
-
-        def forward_signal(signum: int, _frame: object) -> None:
-            with contextlib.suppress(OSError):
-                signal_run(signum)
-
-        for signum in (signal.SIGINT, signal.SIGTERM):
-            previous_handlers[signum] = signal.getsignal(signum)
-            _ = signal.signal(signum, forward_signal)
-        try:
-            try:
-                return_code = process.wait(timeout=timeout_seconds)
-            except subprocess.TimeoutExpired as error:
-                with contextlib.suppress(OSError):
-                    signal_run()
-                _ = process.wait()
-                raise RestrictedPytestError(
-                    "pytest_restricted_timeout",
-                    f"Restricted pytest exceeded its {timeout_seconds}-second execution deadline.",
-                    exit_code=124,
-                ) from error
-        finally:
-            # The run owns this new session/group. Stop lingering workers even
-            # if the launcher exited successfully before all descendants did.
-            with contextlib.suppress(OSError):
-                signal_run()
-            for signum, handler in previous_handlers.items():
-                _ = signal.signal(signum, handler)
-            if stdout_capture is None:
-                _replay_sandbox_output(stdout_file, sys.stdout)
-            else:
-                stdout_file.seek(0)
-                stdout_capture.extend(stdout_file.read(_MAX_REPLAY_BYTES))
-            if not merge_stderr:
-                _replay_sandbox_output(stderr_file, sys.stderr)
-        note = (
-            _denial_note(write_denial_note, stdout_file, None if merge_stderr else stderr_file)
-            if return_code != 0
-            else None
-        )
+            note = None
         if note is not None:
-            destination = sys.stdout if merge_stderr else sys.stderr
-            destination.write(f"\n[HOL Guard] {note}\n")
-            destination.flush()
-        return return_code if return_code >= 0 else 128 + abs(return_code)
+            _write_sandbox_text(f"\n[HOL Guard] {note}\n", sys.stdout if merge_stderr else sys.stderr)
+    return code
 
 
-def _denial_note(note: str | Callable[[Iterable[bytes]], str | None] | None, *sources: BinaryIO | None) -> str | None:
-    """`note` for output that names a denial: a fixed note, or one chosen from the output."""
-    if note is None:
-        return None
-    outputs = []
-    for source in sources:
-        if source is not None:
-            source.seek(0)
-            outputs.append(source.read(_MAX_REPLAY_BYTES))
-    if callable(note):
-        return note(outputs)
-    denied = any(marker in output.lower() for output in outputs for marker in _WRITE_DENIAL_MARKERS)
-    return note if denied else None
-
-
-def _replay_sandbox_output(source: BinaryIO, destination: TextIO) -> None:
-    source.seek(0)
-    raw = source.read(_MAX_REPLAY_BYTES + 1)
-    truncated = len(raw) > _MAX_REPLAY_BYTES
-    # Windows programs end lines with CRLF; a lone CR stays replaced.
-    text = raw[:_MAX_REPLAY_BYTES].decode("utf-8", errors="replace").replace("\r\n", "\n")
-    safe_text = "".join(character if character in {"\n", "\t"} or ord(character) >= 32 else "�" for character in text)
-    if truncated:
-        safe_text += "\n[HOL Guard truncated restricted pytest output]\n"
-    # A Windows pipe may use a code page without the replacement character.
+def _write_sandbox_text(text: str, destination: TextIO) -> None:
     encoding = getattr(destination, "encoding", None) or "utf-8"
-    destination.write(safe_text.encode(encoding, errors="replace").decode(encoding))
+    destination.write(text.encode(encoding, errors="replace").decode(encoding))
     destination.flush()
-
-
-def _set_resource_limit(resource_name: int, requested: int, *, required: bool = False) -> None:
-    resource_module = _resource
-    if resource_module is None:
-        if required:
-            raise RuntimeError("Required resource limits are unavailable.")
-        return
-    try:
-        current_soft, current_hard = resource_module.getrlimit(resource_name)
-        hard = requested if current_hard < 0 else min(requested, current_hard)
-        soft = hard if current_soft < 0 else min(requested, current_soft, hard)
-        resource_module.setrlimit(resource_name, (soft, hard))
-        if required and any(value < 0 or value > requested for value in resource_module.getrlimit(resource_name)):
-            raise RuntimeError("Required resource limits were not enforced.")
-    except (OSError, ValueError) as error:
-        if required:
-            raise RuntimeError("Required resource limits could not be enforced.") from error
-        return

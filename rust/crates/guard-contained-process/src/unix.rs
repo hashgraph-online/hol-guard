@@ -28,6 +28,7 @@ pub(crate) use launch::CaptureMode;
 mod owner;
 #[path = "unix/io.rs"]
 mod process_io;
+pub(crate) mod restricted;
 mod source_input;
 use launch::{cstring, ChildSetup, LaunchDeadline, RequestWindow};
 use owner::{require_wait_custody, ChildOwner};
