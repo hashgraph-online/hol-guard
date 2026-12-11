@@ -118,14 +118,15 @@ class ResidentEvidenceDrain:
             return False
         while True:
             more = self.drain_once(deadline_monotonic=deadline)
-            if not more and self._consumer_quiesced is not False:
+            handoff_complete = self._consumer_quiesced is not False and self._store_fatal_ack is None
+            if not more and handoff_complete:
                 return True
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                return self._consumer_quiesced is not False
+                return handoff_complete
             if not more:
-                # A managed resident may still be completing an admitted
-                # page, or a direct hook may still hold a queue reservation.
+                # The resident may still be committing a page or waiting for a
+                # producer reservation, or the fatal ACK may need another poll.
                 time.sleep(min(remaining, 0.01))
 
     def drain_once(self, *, deadline_monotonic: float | None = None) -> bool:

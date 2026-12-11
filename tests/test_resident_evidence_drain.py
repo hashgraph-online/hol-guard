@@ -242,6 +242,42 @@ def test_drain_reuses_the_live_transport_for_fatal_acknowledgements(tmp_path: Pa
     ]
 
 
+@pytest.mark.parametrize("acknowledged", [False, True])
+def test_legacy_shutdown_waits_for_the_recovered_fatal_acknowledgement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, acknowledged: bool
+) -> None:
+    executable = tmp_path / "runtime"
+    host = _host(tmp_path)
+    host.policy_snapshot_publisher = SimpleNamespace(
+        _last_runtime_status=SimpleNamespace(
+            identity=SimpleNamespace(path=executable),
+            capabilities=SimpleNamespace(features=[resident_evidence_drain.EVIDENCE_HEALTH_FEATURE]),
+        )
+    )
+    host.activity_writer = SimpleNamespace(recover_drain_store_fatal=lambda fatal: fatal["id"])
+    clock = [0.0]
+
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    monkeypatch.setattr(resident_evidence_drain, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=sleep))
+    requests: list[dict[str, str] | None] = []
+
+    def client(*, payload: bytes, **_kwargs: object) -> bytes | None:
+        requests.append(json.loads(payload)["request"]["batch"].get("store_fatal_ack"))
+        if len(requests) == 1:
+            return _batch(record_count=0, pages=0, store_fatal={"id": "fatal"})
+        if acknowledged and len(requests) == 3:
+            return _batch(record_count=0, pages=0, store_fatal_ack="fatal")
+        return None
+
+    drain = ResidentEvidenceDrain(host, transport=lambda: (executable, client))
+
+    assert drain.stop(timeout_seconds=0.025) is acknowledged
+    ack = {"epoch": "e1", "id": "fatal"}
+    assert requests == [None, ack, ack]
+
+
 @pytest.mark.parametrize("advertised", [False, True])
 def test_older_drain_peer_still_uses_the_existing_writer_recovery(tmp_path: Path, advertised: bool) -> None:
     host = _host(tmp_path)
