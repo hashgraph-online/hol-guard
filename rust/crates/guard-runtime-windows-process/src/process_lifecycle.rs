@@ -107,6 +107,25 @@ pub fn running_process_start_marker(process_id: u32) -> io::Result<String> {
     process_start_marker_for_handle(&process)
 }
 
+/// Check the expected creation time and exit status through one process handle.
+pub fn process_is_gone_or_replaced(
+    process_id: u32,
+    expected_creation_time: u64,
+) -> io::Result<bool> {
+    let process =
+        match super::open_process(process_id, SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION) {
+            Ok(process) => process,
+            Err(error) if error.raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32) => {
+                return Ok(true)
+            }
+            Err(error) => return Err(error),
+        };
+    Ok(
+        process_creation_filetime(&process)? != expected_creation_time
+            || !process_is_running(&process)?,
+    )
+}
+
 /// Image path of a process that has not exited.
 ///
 /// One `OpenProcess` call answers this directly. A sysinfo refresh snapshots
