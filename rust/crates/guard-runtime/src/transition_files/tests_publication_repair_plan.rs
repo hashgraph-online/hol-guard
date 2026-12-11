@@ -219,6 +219,62 @@ fn a_verified_plan_refuses_a_manifest_different_from_its_authenticated_receipt()
 }
 
 #[test]
+fn a_verified_plan_rechecks_runtime_metadata_after_authenticating_the_receipt() {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    use super::{publication_receipt, publication_repair_plan::checked_before, Ask};
+
+    let home = Home::new();
+    let mut files = home.live_files();
+    let runtime_path = home.0.join("runtime");
+    let bytes = b"fixture runtime";
+    write_private(&runtime_path, bytes, &mut Vec::new()).unwrap();
+    let modified = fs::metadata(&runtime_path).unwrap().modified().unwrap();
+    let mtime_ns = u64::try_from(modified.duration_since(UNIX_EPOCH).unwrap().as_nanos()).unwrap();
+    let digest = sha256_hex(bytes);
+    #[cfg(unix)]
+    let owner = json!(nix::unistd::geteuid().as_raw());
+    #[cfg(not(unix))]
+    let owner = Value::Null;
+    let mut runtime = dependency(&runtime_path);
+    runtime["expected_digest"] = json!(digest);
+    runtime["artifact_identity"] = json!({"size": bytes.len(), "owner_uid": owner});
+    files.push(runtime);
+    let request = json!({
+        "home": home.guard(),
+        "config": home.config(),
+        "operation_id": OPERATION,
+        "change": files[0],
+        "files": files,
+        "native_runtime": {
+            "path": runtime_path,
+            "size": bytes.len(),
+            "mtime_ns": mtime_ns,
+            "sha256": digest,
+        },
+        "verification_workspace": home.0,
+    });
+    let args = request.as_object().unwrap();
+    let ask = Ask::parse(args).unwrap();
+    let result = checked_before(args, &ask, |call| {
+        let receipt = publication_receipt::load(call)?;
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&runtime_path)
+            .unwrap()
+            .set_modified(modified + Duration::from_secs(5))
+            .unwrap();
+        Ok(receipt)
+    });
+    let fault = result.expect_err("the bound runtime timestamp changed");
+    assert_eq!(
+        fault.to_json()["transition"],
+        "native_runtime_generation_changed"
+    );
+    assert_eq!(fs::read(runtime_path).unwrap(), bytes);
+}
+
+#[test]
 fn a_noncanonical_operation_is_refused() {
     let home = Home::new();
     let error = home

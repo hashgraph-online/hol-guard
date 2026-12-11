@@ -42,20 +42,23 @@ pub(super) fn plan(call: &mut Call<'_>) -> Step<Value> {
 /// Bind the retained authority receipt to the plan while the before
 /// generation still holds. Return only the checked plan and the check result.
 pub(super) fn verify_before(args: &Map<String, Value>, ask: &Ask) -> Value {
-    match checked_before(args, ask) {
+    match checked_before(args, ask, super::publication_receipt::load) {
         Ok(value) => json!({"ok": true, "events": [], "value": value}),
         Err(fault) => json!({"error": fault.to_json(), "events": []}),
     }
 }
 
-fn checked_before(args: &Map<String, Value>, ask: &Ask) -> Step<Value> {
+pub(super) fn checked_before(
+    args: &Map<String, Value>,
+    ask: &Ask,
+    load_receipt: impl FnOnce(&mut Call<'_>) -> Step<Value>,
+) -> Step<Value> {
     let mut answer = plan(&mut Call {
         args,
         budget: &ask.budget,
         events: Vec::new(),
     })?;
-    let payload = &answer["payload"];
-    let files = payload["files"].as_array().ok_or(INVALID)?;
+    let files = answer["payload"]["files"].as_array().ok_or(INVALID)?;
     super::compare(files, "before", false, ask)?;
     let receipt = json!({
         "home": args["home"],
@@ -68,7 +71,11 @@ fn checked_before(args: &Map<String, Value>, ask: &Ask) -> Step<Value> {
         budget: &ask.budget,
         events: Vec::new(),
     };
-    super::publication_receipt::load(&mut receipt_call)?;
+    load_receipt(&mut receipt_call)?;
+    // The plan's binding checks live runtime metadata independently of the
+    // file digests. Repeat them after receipt authentication.
+    let rechecked = payload(args)?;
+    let files = rechecked["files"].as_array().ok_or(INVALID)?;
     super::compare(files, "before", false, ask)?;
     answer["before_verified"] = Value::Bool(true);
     Ok(answer)
