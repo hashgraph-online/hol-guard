@@ -27,7 +27,7 @@ impl GenericSignals {
         if self.sensitive_target
             && !self.non_path_sensitive_target
             && !self.declares_secret_object
-            && self.names_only_tracked_documents(decision, context.cwd)
+            && self.names_only_tracked_documents(decision, context)
         {
             self.sensitive_target = false;
             self.independent_sensitive_target = false;
@@ -39,8 +39,9 @@ impl GenericSignals {
     fn names_only_tracked_documents(
         &self,
         decision: Option<&Result<PreToolDecisionV1, String>>,
-        cwd: Option<&str>,
+        context: PathContext<'_>,
     ) -> bool {
+        let cwd = context.cwd;
         let paths_proven = self
             .path_values
             .iter()
@@ -74,10 +75,25 @@ impl GenericSignals {
             );
             let listing = crate::pretool::search_scope_tracked::listing::listing_only(model);
             let words: Vec<&String> = command_words(model).collect();
-            let command = crate::pretool::source_file_words::without_source_file_names(
+            let mut command = crate::pretool::source_file_words::without_source_file_names(
                 command.to_owned(),
                 &words,
             );
+            if !moves && decision.explicitly_benign && decision.decision == "allow" {
+                for segment in &model.segments {
+                    if crate::pretool::source_reads::source_glob_read_segment(segment, context) {
+                        for word in segment
+                            .arguments
+                            .iter()
+                            .filter(|word| word.contains(['*', '?']))
+                        {
+                            if let Some(at) = names::standalone(&command, word) {
+                                command.replace_range(at..at + word.len(), " ");
+                            }
+                        }
+                    }
+                }
+            }
             without_tracked_words(&command, words, cwd, moves, &refs, templates, listing)
                 .is_some_and(|rest| !sensitive_command_input(&rest))
         }

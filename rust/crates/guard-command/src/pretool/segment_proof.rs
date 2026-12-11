@@ -543,7 +543,7 @@ pub(super) fn exact_safe_segment_with_context(
             filter_expression.and_then(|index| jq_filter_text::without_jq_filter(segment, index))
         });
     if (!inert_search
-        && !super::source_file_read_segment(segment)
+        && !super::source_reads::bounded_source_read(segment, context)
         && super::git_search_text::segment_sensitive(model, segment, sensitive_text, context.cwd))
         || (!matches!(basename, "rg" | "grep" | "egrep" | "fgrep" | "fd")
             && !catalog_lookup

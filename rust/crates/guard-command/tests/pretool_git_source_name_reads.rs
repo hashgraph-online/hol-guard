@@ -94,6 +94,40 @@ fn classify(home: &Path, harness: &str, command: &str) -> guard_contracts::PreTo
 const HARNESSES: [&str; 4] = ["omp", "zcode", "claude-code", "codex"];
 
 #[test]
+fn source_glob_reads_check_every_match_before_ignoring_a_keyword() {
+    let home = home();
+    let src = home.join("org/app/src");
+    for harness in HARNESSES {
+        for command in [
+            "wc -l src/secrets_*.ts",
+            "head -n 1 src/password-*.tsx | wc -c",
+            "cat src/auth/api_key_*.py && wc --lines src/secrets_*.ts",
+        ] {
+            let result = classify(&home, harness, command);
+            assert_eq!(
+                result.decision, "allow",
+                "{command}: {}",
+                result.reason_code
+            );
+        }
+    }
+    std::os::unix::fs::symlink("../.env", src.join("secrets_link.ts")).unwrap();
+    std::fs::write(src.join("password-data.txt"), "sample").unwrap();
+    for command in [
+        "wc -l src/secrets_*.ts",
+        "cat src/password-*",
+        "cat src/auth/api_key_*.py .env",
+        "head src/password-*.tsx && cat .env",
+    ] {
+        assert_ne!(
+            classify(&home, "codex", command).decision,
+            "allow",
+            "{command}"
+        );
+    }
+}
+
+#[test]
 fn git_reads_of_credential_named_sources_proceed() {
     let home = home();
     for harness in HARNESSES {

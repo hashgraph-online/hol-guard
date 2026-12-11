@@ -4388,7 +4388,9 @@
         "cd src/scanner && wc -l literal_secrets.rs url_secrets.rs && sed -n 1,5p literal_secrets.rs",
         "cd src/scanner && cat literal_secrets.rs | head -5",
         "ls -la src/billing/password_reset.py && stat src/billing/password_reset.py",
-        "cd src/billing; wc -l password_reset.py"
+        "cd src/billing; wc -l password_reset.py",
+        "wc -l src/scanner/*_secrets.rs",
+        "head -n 1 src/billing/password_*.py | wc -c"
       ]
     },
     {
