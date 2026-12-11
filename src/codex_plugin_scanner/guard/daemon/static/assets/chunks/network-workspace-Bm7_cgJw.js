@@ -310,7 +310,7 @@ function NetworkInvitePanel({ networkId }) {
     error ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-sm text-brand-dark", role: "alert", children: error }) : null
   ] });
 }
-function NetworkMembershipUpdatePanel({ networkId }) {
+function NetworkMembershipUpdatePanel({ networkId, onApplied }) {
   const [text, setText] = reactExports.useState("");
   const [pending, setPending] = reactExports.useState(false);
   const [result, setResult] = reactExports.useState("");
@@ -327,6 +327,7 @@ function NetworkMembershipUpdatePanel({ networkId }) {
       await applyAgentNetworkMembershipUpdate({ network_id, commit, mls_commit_signature });
       setText("");
       setResult("Membership updated.");
+      onApplied?.();
     } catch {
       setResult("Guard could not apply this update. Ask the owner for the next update for this Network.");
     } finally {
@@ -355,7 +356,7 @@ function NetworkMembershipUpdatePanel({ networkId }) {
     result ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3", role: "status", children: result }) : null
   ] });
 }
-function NetworkMembershipUpdateHistory({ networkId, rekeyEpoch, onRekey }) {
+function NetworkMembershipUpdateHistory({ networkId, rekeyEpoch, rekeyRequired, onRekey }) {
   const [updates, setUpdates] = reactExports.useState(null);
   const [error, setError] = reactExports.useState(false);
   const [rekeyPending, setRekeyPending] = reactExports.useState(false);
@@ -376,18 +377,17 @@ function NetworkMembershipUpdateHistory({ networkId, rekeyEpoch, onRekey }) {
     try {
       const result = await refreshAgentNetworkKeys(networkId, epoch);
       setRekeyMessage(result.relay_queued ? "The key update is queued for members." : "Copy the latest membership update below and share it with each member.");
-      onRekey?.();
-      await refresh();
     } catch {
       setRekeyMessage("Guard could not confirm the key update. Check Recent membership updates before trying again.");
-      onRekey?.();
     } finally {
+      onRekey?.();
+      await refresh();
       setRekeyPending(false);
     }
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     typeof rekeyEpoch === "number" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 flex flex-wrap items-center gap-3", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-700", children: "Refresh the Network keys to keep sending context." }),
+      rekeyRequired && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-700", children: "Refresh the Network keys to keep sending context." }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: rekeyPending, onClick: () => void rekey(rekeyEpoch), children: rekeyPending ? "Refreshing keys…" : "Refresh Network keys" })
     ] }),
     rekeyMessage && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-sm text-slate-700", role: "status", children: rekeyMessage }),
@@ -667,7 +667,8 @@ function NetworkWorkspace(props) {
           NetworkMembershipUpdateHistory,
           {
             networkId: selectedNetwork.network_id,
-            rekeyEpoch: selectedNetwork.mls_epoch_update_required ? selectedNetwork.mls_epoch : void 0,
+            rekeyEpoch: selectedNetwork.mls_epoch,
+            rekeyRequired: selectedNetwork.mls_epoch_update_required,
             onRekey: refreshNetworkStatus
           },
           `updates-${selectedNetwork.network_id}`
@@ -686,7 +687,14 @@ function NetworkWorkspace(props) {
       ] }) : null,
       selectedNetwork && !selectedNetwork.can_invite ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         selectedNetwork.mls_epoch_update_required && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-sm text-slate-700", role: "status", children: "Ask the Network owner to refresh its keys before you send more context." }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkMembershipUpdatePanel, { networkId: selectedNetwork.network_id }, selectedNetwork.network_id)
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          NetworkMembershipUpdatePanel,
+          {
+            networkId: selectedNetwork.network_id,
+            onApplied: refreshNetworkStatus
+          },
+          selectedNetwork.network_id
+        )
       ] }) : null,
       open && route === "/networks" || route === "/networks/new" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { className: "mt-5 border-t border-brand-dark/15 pt-5", onSubmit: (event) => {
         event.preventDefault();

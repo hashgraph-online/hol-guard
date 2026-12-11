@@ -267,7 +267,7 @@ pub(in crate::agent_network_local) fn queue_configured_membership(
         .find(|network| network.network_id == network_id)
         .and_then(|network| network.membership_routing.clone())
     else {
-        return Ok(true);
+        return Ok(false);
     };
     let wire = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(ciphertext)
@@ -284,6 +284,9 @@ pub(in crate::agent_network_local) fn queue_configured_membership(
         .find(|network| network.network_id == network_id)
     {
         network.membership_routing = (!routing.recipients.is_empty()).then(|| routing.clone());
+    }
+    if routing.recipients.is_empty() {
+        return Ok(false);
     }
     let unacknowledged = state
         .membership_outbox

@@ -302,6 +302,7 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     let (status, update) = rotate_application_epoch_enabled(owner_home.path(), &rekey_request);
     assert_eq!(status, 201, "{update}");
     assert_eq!(update["mls_epoch"], epoch + 1);
+    assert_eq!(update["relay_queued"], false);
     assert_eq!(
         load(owner_home.path()).mls_send_windows[network_id].prepared,
         0

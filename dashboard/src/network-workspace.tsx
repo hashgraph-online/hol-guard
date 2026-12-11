@@ -152,7 +152,7 @@ export function NetworkWorkspace(props: { alphaEligible: boolean; enabled: boole
         <>
           <NetworkInvitePanel key={selectedNetwork.network_id} networkId={selectedNetwork.network_id} />
           <NetworkMembershipUpdateHistory key={`updates-${selectedNetwork.network_id}`} networkId={selectedNetwork.network_id}
-            rekeyEpoch={selectedNetwork.mls_epoch_update_required ? selectedNetwork.mls_epoch : undefined}
+            rekeyEpoch={selectedNetwork.mls_epoch} rekeyRequired={selectedNetwork.mls_epoch_update_required}
             onRekey={refreshNetworkStatus} />
           <details className="mt-4 text-sm text-brand-dark">
             <summary className="cursor-pointer font-medium">Open the join screen on another device</summary>
@@ -168,7 +168,8 @@ export function NetworkWorkspace(props: { alphaEligible: boolean; enabled: boole
           {selectedNetwork.mls_epoch_update_required && <p className="mt-4 text-sm text-slate-700" role="status">
             Ask the Network owner to refresh its keys before you send more context.
           </p>}
-          <NetworkMembershipUpdatePanel key={selectedNetwork.network_id} networkId={selectedNetwork.network_id} />
+          <NetworkMembershipUpdatePanel key={selectedNetwork.network_id} networkId={selectedNetwork.network_id}
+            onApplied={refreshNetworkStatus} />
         </>
       ) : null}
       {(open && route === "/networks") || route === "/networks/new" ? (
