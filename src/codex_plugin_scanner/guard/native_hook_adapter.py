@@ -64,7 +64,7 @@ _DEADLINE = "native_hook_adapter_deadline_expired"
 _REQUEST_TOO_LARGE = "native_hook_adapter_request_too_large"
 _TIMEOUT_SECONDS = 5.0
 _RETRY_MIN_SECONDS = 1.0
-_CLIENT_TIMED_OUT = "native_client_timed_out"
+_CLIENT_TIMEOUT_CODES = frozenset({"native_client_timed_out", "native_client_deadline_exceeded"})
 _MAX_REQUEST_BYTES = 4 * 1024 * 1024
 # Transport framing around ``request`` (operation name, deadline budget).
 _ENVELOPE_OVERHEAD_BYTES = 256
@@ -264,11 +264,14 @@ def _send(request: dict[str, object], home: Path, deadline: float | None) -> tup
         raise NativeHookAdapterError("native_hook_adapter_request_invalid") from None
     record_native_resident_client_failure_code(None)
     record_native_resident_client_failure_hold_key(None)
+    timeout = _remaining_seconds(deadline)
+    transport_deadline = time.monotonic() + timeout
     response = _resident_request(
         operation="hook_adapter",
         request=request,
         guard_home=home,
-        timeout_seconds=_remaining_seconds(deadline),
+        timeout_seconds=timeout,
+        deadline_monotonic=transport_deadline if deadline is None else min(deadline, transport_deadline),
         required_feature=HOOK_ADAPTER_FEATURE,
         response_schema=_RESULT_SCHEMA,
         max_request_bytes=_MAX_REQUEST_BYTES,
@@ -279,21 +282,17 @@ def _send(request: dict[str, object], home: Path, deadline: float | None) -> tup
 def _retry_delay(deadline: float | None) -> float | None:
     """How long to wait before one more attempt, or ``None`` to fail closed.
 
-    A timeout already spent the budget, so it gets nothing. A refused respawn is
-    different from a dropped round trip: retrying inside the hold reads the same
-    refusal back, but the hold is bounded, so a caller with budget for the rest
-    of it plus an attempt waits it out instead of reporting the runtime
-    unavailable while seconds of its own budget are still unspent. That is what
-    a digest handoff looks like from here, and failing it closed costs a hook
-    its answer for no reason. The wait is measured against the hold this request
-    was refused under, which the client records with the code; another runtime's
-    pacing is none of this hook's business and must not spend its budget.
+    An older client records its local hold so this caller can wait it out
+    when there is still time. A refusal without a hold has already been
+    handled by the native restart budget.
     """
 
     code = native_resident_client_failure_code()
-    if code == _CLIENT_TIMED_OUT:
+    if code in _CLIENT_TIMEOUT_CODES:
         return None
     key = native_resident_client_failure_hold_key()
+    if code == RESTART_BLOCKED_CODE and key is None:
+        return None
     remaining = math.inf if deadline is None else deadline - time.monotonic()
     hold = restart_hold_seconds_remaining(key) if code == RESTART_BLOCKED_CODE and key is not None else 0.0
     return hold if remaining >= hold + _RETRY_MIN_SECONDS else None

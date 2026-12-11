@@ -403,6 +403,22 @@
    "body": "a7b8cd6c3dcf"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "Windows has no Unix owner id. The stub returns `None`, and its only caller, `another_user_may_write`, ignores it off Unix, so it changes nothing on Windows.",
+   "file": "rust/crates/guard-command/src/pretool/listing_glob_matches.rs",
+   "item": "fn home_owner(_home: &str) -> Option<u32>",
+   "cfg": "not(unix)",
+   "body": "b8c98276ee4c"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Windows directories carry ACLs, not Unix group and other write bits, so the group and ownership rule has nothing to read. The stub returns `false`, the same as `writable_by_anyone` off Unix, so a Windows listing glob keeps the decision it had before this check was added; the link, hidden-directory and match-count refusals still apply there.",
+   "file": "rust/crates/guard-command/src/pretool/listing_glob_matches.rs",
+   "item": "fn another_user_may_write(_directory: &Path, _home_owner: Option<u32>) -> bool",
+   "cfg": "not(unix)",
+   "body": "1fefcce91a68"
+  },
+  {
    "verdict": "windows-equivalent",
    "note": "The same rule as `bounded_read_target_with_brackets`: off Unix a rooted spelling holding `..` is refused outright, because Windows normalizes `..` lexically before the filesystem sees it, so the canonicalized path is not the proof of the spelling that it is on Unix. The non-Unix arm is the stricter one.",
    "file": "rust/crates/guard-command/src/pretool/listing_metadata.rs",
@@ -1739,14 +1755,6 @@
    "body": "c3c5b0aec95d"
   },
   {
-   "verdict": "windows-equivalent",
-   "note": "The Windows route sends the settled workspace to hook.ready and consumes its preparation status. The optional receipt is negotiated on POSIX.",
-   "file": "rust/crates/guard-runtime/src/daemon_edge_hook_readiness.rs",
-   "item": "fn prepare_workspace -- non-Unix block",
-   "cfg": "not(unix)",
-   "body": "ec27ec250d5e"
-  },
-  {
    "verdict": "windows-permissive",
    "note": "The lifecycle journal is private on Unix by file mode; on Windows the files inherit the Guard home's ACL, as the Python journal's files did. Nothing reads the mode back, so the record and its readers behave the same.",
    "file": "rust/crates/guard-runtime/src/daemon_edge_lifecycle.rs",
@@ -2211,6 +2219,14 @@
    "body": "4928f1f2006e"
   },
   {
+   "verdict": "posix-primitive",
+   "note": "The backup and recovery record are both flushed with sync_all before uninstall on all platforms. Directory fsync is POSIX-only and is skipped on Windows, matching the removal evidence writer. The platform-neutral managed_target_skips_failed_backups_and_sweeps_after_adapter_failure test reopens both files before uninstall.",
+   "file": "rust/crates/guard-runtime/src/hook_removal_backup.rs",
+   "item": "fn sync_directory -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "4792471c9913"
+  },
+  {
    "verdict": "other-platform",
    "note": "Unix turns echo off with termios and Windows clears the console echo flag in their own arms; a platform Guard does not ship for refuses to read a key rather than echo it.",
    "file": "rust/crates/guard-runtime/src/integrations_providers_cli_hidden.rs",
@@ -2644,6 +2660,14 @@
   },
   {
    "verdict": "other-platform",
+   "note": "Unix and Windows verify ownership through their own ACK mechanisms. Other platforms decline native consumer ownership.",
+   "file": "rust/crates/guard-runtime/src/policy_store_direct_lane.rs",
+   "item": "pub(crate) fn evidence_consumer_binding( &self, _publication: &str, _after_withdrawal: bool, ) -> Option<Arc<DirectLaneBinding>>",
+   "cfg": "not(any(unix, windows))",
+   "body": "55d1fdd74008"
+  },
+  {
+   "verdict": "other-platform",
    "note": "Windows stats through its own arm; elsewhere `None` drops the direct lane and the caller takes the full path.",
    "file": "rust/crates/guard-runtime/src/policy_store_direct_lane.rs",
    "item": "fn observe_input(_path: &str) -> Option<DirectLaneStatV1>",
@@ -2660,7 +2684,7 @@
   },
   {
    "verdict": "windows-equivalent",
-   "note": "Windows acknowledges the published snapshot with the legacy wire fields. A publication receipt requires the POSIX lock path.",
+   "note": "Only Unix issues a workspace readiness receipt. Windows acknowledges evidence ownership separately, without claiming a POSIX lock.",
    "file": "rust/crates/guard-runtime/src/policy_store_push.rs",
    "item": "fn push_locked_with_admission -- cfg! expression",
    "cfg": "unix",

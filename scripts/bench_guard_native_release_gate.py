@@ -34,7 +34,6 @@ from codex_plugin_scanner.guard.native_resident_client import (  # noqa: E402
     close_native_residents,
     native_resident_client_request,
 )
-from codex_plugin_scanner.guard.native_route_receipt import native_hook_route, reset_native_hook_route  # noqa: E402
 from codex_plugin_scanner.guard.native_runtime import native_runtime_status  # noqa: E402
 from scripts.native_bench_requests import (  # noqa: E402
     _BROWSER_TOOL,
@@ -67,6 +66,8 @@ def _load_ci_module(name: str) -> ModuleType:
 
 _POST_TOOL_REVIEW = _load_ci_module("post_tool_review")
 review_post_tool_native = _POST_TOOL_REVIEW.review_post_tool_native
+native_hook_route = _POST_TOOL_REVIEW.native_hook_route
+reset_native_hook_route = _POST_TOOL_REVIEW.reset_native_hook_route
 HookReviewRequest = _POST_TOOL_REVIEW.HookReviewRequest
 native_policy_snapshot = _load_ci_module("native_policy_test_support").native_policy_snapshot
 

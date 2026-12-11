@@ -480,14 +480,7 @@ impl Hook<'_> {
         // The policy barrier runs inside the admitted slot: it can hold a
         // library worker for most of the hook's deadline, so a burst must
         // queue for it here, bounded, rather than all at once in the library.
-        let Some(prepared) = self.call_by(
-            "hook.prepare",
-            json!({
-                "workspace": workspace,
-                "remaining_seconds": remaining(),
-            }),
-            expires,
-        ) else {
+        let Some(prepared) = self.prepare_hook(workspace.as_deref(), expires) else {
             return unanswered();
         };
         if let Some(refused) = prepared.get("fail_safe") {
@@ -522,6 +515,7 @@ impl Hook<'_> {
             "hook.review",
             json!({
                 "payload": payload,
+                "event_name": event,
                 "runtime_harness": runtime_harness,
                 "workspace": workspace,
                 "home_dir_effective": home_dir,

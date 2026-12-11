@@ -72,6 +72,16 @@ pub(crate) enum Request {
         scope_id: String,
         proposal_id: String,
     },
+    #[cfg(feature = "agent_network_mls")]
+    AdmitNetworkContext {
+        scope_id: String,
+        package_id: String,
+    },
+    #[cfg(feature = "agent_network_mls")]
+    ApproveNetworkContextSend {
+        scope_id: String,
+        envelope: guard_contracts::AgentNetworkCiphertextEnvelopeV1,
+    },
     RejectProposal {
         scope_id: String,
         proposal_id: String,
@@ -274,6 +284,33 @@ impl Engine {
         result
     }
 
+    #[cfg(feature = "agent_network_mls")]
+    pub(crate) fn approve_network_context_send(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        scope_id: &str,
+        policy_generation: u64,
+        envelope: guard_contracts::AgentNetworkCiphertextEnvelopeV1,
+    ) -> Result<Value, RuntimeError> {
+        self.restore_picked(runtime);
+        self.expire_notes(runtime)?;
+        let scope = self
+            .scopes
+            .get_mut(scope_id)
+            .ok_or(RuntimeError::ScopeDenied)?;
+        policy_current(&self.home, scope, runtime)?;
+        if scope.revoked || scope.app != "dashboard" {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        crate::agent_network_local::approve_context_envelope(
+            &self.home,
+            scope_id,
+            policy_generation,
+            envelope,
+        )
+        .map_err(|_| RuntimeError::ScopeDenied)
+    }
+
     fn handle(
         &mut self,
         runtime: &mut VerifiedRuntime,
@@ -309,6 +346,25 @@ impl Engine {
             | Request::AdmitProposal { .. }
             | Request::RejectProposal { .. }
             | Request::ClearNotes { .. } => self.proposal_request(runtime, request),
+            #[cfg(feature = "agent_network_mls")]
+            Request::AdmitNetworkContext {
+                scope_id,
+                package_id,
+            } => {
+                let scope = self
+                    .scopes
+                    .get_mut(&scope_id)
+                    .ok_or(RuntimeError::ScopeDenied)?;
+                policy_current(&self.home, scope, runtime)?;
+                if scope.revoked {
+                    return Err(RuntimeError::ScopeDenied);
+                }
+                scope
+                    .graph
+                    .admit_network_context(runtime, &self.home, &package_id)
+            }
+            #[cfg(feature = "agent_network_mls")]
+            Request::ApproveNetworkContextSend { .. } => Err(RuntimeError::ScopeDenied),
             Request::List => {
                 for scope in self.scopes.values_mut().filter(|scope| !scope.revoked) {
                     match policy_current(&self.home, scope, runtime) {
@@ -316,10 +372,29 @@ impl Engine {
                         Err(error) => return Err(error),
                     }
                 }
-                Ok(
-                    json!({"scopes":self.scopes.iter().map(|(id, scope)| metadata(id,scope)).collect::<Vec<_>>(),
-                    "agent_sessions":self.agents.metadata(std::time::Instant::now())}),
-                )
+                #[cfg(feature = "agent_network_mls")]
+                let networks_enabled = crate::guard_config_load::network_alpha_eligible()
+                    && crate::guard_config_load::agent_networks_enabled(&self.home);
+                let scopes = self
+                    .scopes
+                    .iter()
+                    .map(|(id, scope)| {
+                        let result = metadata(id, scope);
+                        #[cfg(feature = "agent_network_mls")]
+                        if networks_enabled {
+                            let mut result = result;
+                            result["network_context_admission"] = json!(
+                                !scope.revoked && scope.graph.can_admit_network_context(runtime)
+                            );
+                            result["network_context_workspace_id"] =
+                                json!(scope.graph.network_workspace_id());
+                            return result;
+                        }
+                        result
+                    })
+                    .collect::<Vec<_>>();
+                Ok(json!({"scopes":scopes,
+                    "agent_sessions":self.agents.metadata(std::time::Instant::now())}))
             }
             Request::Grant {
                 workspace,

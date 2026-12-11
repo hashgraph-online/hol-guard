@@ -54,17 +54,22 @@ def run_hook_removal(
             except ApprovalGateError as error:
                 return print_approval_gate_error(error, as_json=as_json, output_stream=output_stream)
     report = remove_all_guard_hooks(context=context, store=store, dry_run=dry_run)
+    stop_failure: str | None = None
     if bool(getattr(args, "stop_daemon", False)) and not dry_run:
-        from ..daemon_stop import stop_guard_daemon
+        from ..daemon_stop import DaemonStopUnconfirmedError, stop_guard_daemon
 
-        report["daemon"] = stop_guard_daemon(guard_home)
+        try:
+            report["daemon"] = stop_guard_daemon(guard_home)
+        except DaemonStopUnconfirmedError as error:
+            report["daemon"] = error.as_payload()
+            stop_failure = str(error)
     if as_json:
         print(json.dumps(report, sort_keys=True), file=output_stream or sys.stdout)
     else:
         print(format_removal_summary(report), file=output_stream or sys.stdout)
         if isinstance(report.get("daemon"), dict):
-            print("Guard daemon stopped.", file=output_stream or sys.stdout)
-    return 0 if report.get("status") != "partial" else 1
+            print(stop_failure or "Guard daemon stopped.", file=output_stream or sys.stdout)
+    return int(report.get("status") == "partial" or stop_failure is not None)
 
 
 def _run_guard_hooks_command(

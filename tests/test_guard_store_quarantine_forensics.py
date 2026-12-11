@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard import store_connection_schema
+from codex_plugin_scanner.guard.sqlite_recovery import SQLiteStoreProbe, SQLiteStoreProbeDetail
 from codex_plugin_scanner.guard.store import GuardStore
 
 
@@ -78,11 +79,37 @@ def test_recovery_runs_a_single_probe_sequence(tmp_path: Path, monkeypatch: pyte
     assert calls == 1
 
 
+@pytest.mark.parametrize(
+    ("first", "second", "stable", "confirmed"),
+    [
+        ("healthy", None, True, True),
+        ("fatal", "healthy", True, True),
+        ("healthy", None, False, False),
+        ("io", None, True, False),
+    ],
+)
+def test_recovery_can_confirm_a_healthy_store_without_quarantine(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    first: SQLiteStoreProbe,
+    second: SQLiteStoreProbe | None,
+    stable: bool,
+    confirmed: bool,
+) -> None:
+    guard_home = tmp_path / "guard"
+    store = GuardStore(guard_home, prime_policy_integrity=False)
+    probe = SQLiteStoreProbeDetail(False, first, second, None, stable)
+    monkeypatch.setattr(store_connection_schema, "sqlite_store_probe_detail", lambda **_kwargs: probe)
+    error = sqlite3.DatabaseError("database disk image is malformed")
+    assert store._recover_fatal_sqlite_store(error) is False
+    assert store._recover_fatal_sqlite_store(error, accept_healthy=True) is confirmed
+    assert not _quarantined_databases(guard_home)
+
+
 def test_forensics_error_message_redacts_guard_home(tmp_path: Path) -> None:
     from datetime import datetime, timezone
 
     from codex_plugin_scanner.guard.sqlite_quarantine_forensics import write_quarantine_forensics
-    from codex_plugin_scanner.guard.sqlite_recovery import SQLiteStoreProbeDetail
 
     guard_home = tmp_path / "guard"
     guard_home.mkdir()

@@ -1,12 +1,12 @@
 //! The installs that stand alone, each under its own native installation
 //! transaction: one harness's launcher shim, the shell profile's PATH block
-//! and Cursor's native hooks.
+//! and Cursor's and Claude's native hooks.
 //!
 //! The request carries what `managed_install` does (`client_pid`, `thread`,
 //! `transition`, `interpreter` and `shell_profile`, plus `actor`,
 //! `process_identity` and `deadline_ms`, or the `owner` token of a transaction
-//! the caller already holds). Each op answers `{ok: true, manifest}` after
-//! journaling every write under the owner, or `{ok: false, failure}`.
+//! the caller already holds). Each install answers `{ok: true, manifest}` after
+//! journaling every write under the owner. An owned failure answers `{ok: false, failure}`.
 //!
 //! - `shim_install` takes `harness`, `launcher_name` and `display_name`.
 //! - `profile_install` takes nothing more. It answers the profile's manifest
@@ -15,16 +15,23 @@
 //!   the hooks Cursor now reads to be Guard's.
 //! - `cursor_hooks_rebind` repeats the stale check as the installation owner
 //!   before publishing the same hooks-only plan.
+//! - `claude_refresh_owned` can supply verified daemon facts and answers
+//!   with the refreshed settings like `refresh`.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
-use super::managed_install::{finish, within};
+use super::managed_install::{finish, within, MAX_WAIT};
 use super::managed_install_target::{published, stopped, Owned, INVALID};
-use super::{answer, describe, route, shim_profile, shims_apply, Ctx, Spec};
+use super::{answer, caller, describe, route, shim_profile, shims_apply, Ctx, Failure, Spec};
+use crate::claude_session_start_live::{verified_installed_daemon, InstalledDaemon};
 use crate::runner_authority_op::{KindResult, ERR_INVALID};
 use crate::transition_files::Owner;
 
 const SHIM_KEYS: [&str; 3] = ["harness", "launcher_name", "display_name"];
+const CLAUDE_FACT_PROBE_BUDGET: Duration = Duration::from_millis(250);
 
 /// The fields `apply_guard_shims` takes from the caller's process.
 fn process_fields(fields: &Map<String, Value>) -> Map<String, Value> {
@@ -136,4 +143,86 @@ pub(super) fn cursor_rebind(ctx: &Ctx, fields: &Map<String, Value>) -> KindResul
         apply_cursor_hooks(spec, ctx, fields, owner, true)?;
         Ok(json!({"rebound": true, "reason": "cursor_hook_script_rebound"}))
     }))
+}
+
+/// Refresh Claude's settings under the same owner that admits the write.
+pub(super) fn claude_refresh(ctx: &Ctx, fields: &Map<String, Value>) -> KindResult {
+    let started = Instant::now();
+    if fields.contains_key("owner")
+        || fields
+            .get("held_dirs")
+            .is_some_and(|held| !matches!(held, Value::Array(leases) if leases.is_empty()))
+    {
+        return finish(Err(INVALID));
+    }
+    let spec = describe::spec("claude-code").ok_or(ERR_INVALID)?;
+    let initial = claude_refresh_transaction(ctx, fields, spec, None);
+    if fields.get("native_live_facts") != Some(&Value::Bool(true))
+        || !matches!(&initial, Ok(answer) if answer == &json!({"reply": {"facts": null}}))
+    {
+        return finish(initial);
+    }
+    let Some(end) = fields
+        .get("deadline_ms")
+        .and_then(Value::as_u64)
+        .and_then(|millis| started.checked_add(Duration::from_millis(millis).min(MAX_WAIT)))
+    else {
+        return finish(initial);
+    };
+    let probe_end = end.min(Instant::now() + CLAUDE_FACT_PROBE_BUDGET);
+    let Some((daemon, state_path)) = claude_installed_daemon(ctx, probe_end) else {
+        return finish(initial);
+    };
+    let remaining = end.saturating_duration_since(Instant::now()).as_millis() as u64;
+    if remaining == 0 {
+        return finish(initial);
+    }
+    let mut followup = fields.clone();
+    followup.insert("deadline_ms".into(), json!(remaining));
+    followup.insert(
+        "facts".into(),
+        json!(json!({"daemon_url": daemon.url}).to_string()),
+    );
+    finish(claude_refresh_transaction(
+        ctx,
+        &followup,
+        spec,
+        Some((&daemon, &state_path, end)),
+    ))
+}
+
+fn claude_installed_daemon(ctx: &Ctx, end: Instant) -> Option<(InstalledDaemon, PathBuf)> {
+    if caller::frozen(ctx).ok()? || Instant::now() >= end {
+        return None;
+    }
+    let state_path = ctx.absolute(&ctx.guard_home).join("daemon-state.json");
+    let daemon = verified_installed_daemon(
+        &state_path,
+        caller::resolved_executable(ctx).ok()?,
+        caller::package_root(ctx).ok()?,
+        caller::version(ctx).ok()?,
+        end,
+    )?;
+    Some((daemon, state_path))
+}
+
+fn claude_refresh_transaction(
+    ctx: &Ctx,
+    fields: &Map<String, Value>,
+    spec: &Spec,
+    verified: Option<(&InstalledDaemon, &Path, Instant)>,
+) -> Owned<Value> {
+    within(ctx, fields, &ctx.guard_home.join("managed"), |_| {
+        if verified.is_some_and(|(daemon, state_path, end)| {
+            !daemon.still_current(state_path) || Instant::now() >= end
+        }) {
+            return Ok(json!({"reply": {"facts": null}}));
+        }
+        match route(spec, "refresh", ctx, fields) {
+            // The writer asks for daemon facts before touching the settings.
+            // A second request with those facts must pass ownership again.
+            Err(Failure::Reply(needed)) => Ok(json!({"reply": needed})),
+            result => result.map_err(stopped),
+        }
+    })
 }

@@ -2474,7 +2474,7 @@ export async function fetchInventory(): Promise<GuardInventoryItem[]> {
   return normalizeInventory(payload.items);
 }
 
-export async function fetchSettings(): Promise<GuardSettingsPayload> {
+export async function fetchSettings(init?: Pick<RequestInit, "signal">): Promise<GuardSettingsPayload> {
   if (isGuardDemoMode()) {
     return {
       guard_home: "~/.hol-guard",
@@ -2510,8 +2510,17 @@ export async function fetchSettings(): Promise<GuardSettingsPayload> {
       }
     };
   }
-  return readJson<GuardSettingsPayload>("/v1/settings");
+  return readJson<GuardSettingsPayload>("/v1/settings", init);
 }
+
+export type AgentNetworkContextRecipient = { key_id: string; uaid: string };
+export type AgentNetworkContextApproval = Record<string, unknown> & { effect_digest: string };
+export type AgentNetworkPendingContextSend = {
+  message_id: string;
+  state: "approved" | "accepted";
+  recipient_uaid: string;
+  binding: AgentNetworkContextApproval;
+};
 
 export type AgentNetworkLocalStatus = {
   schema_version: string;
@@ -2519,7 +2528,15 @@ export type AgentNetworkLocalStatus = {
   enabled: boolean;
   device_key_id: string | null;
   networks: number;
-  local_networks?: { network_id: string; display_name: string; can_invite: boolean }[];
+  local_networks?: {
+    network_id: string;
+    display_name: string;
+    can_invite: boolean;
+    mls_epoch?: number | null;
+    mls_epoch_update_required?: boolean;
+    context_recipients?: AgentNetworkContextRecipient[];
+    pending_context_sends?: AgentNetworkPendingContextSend[];
+  }[];
   pending_envelopes: number;
   agents?: number;
   work?: number;
@@ -2632,6 +2649,16 @@ export async function applyAgentNetworkMembershipUpdate(update: AgentNetworkMemb
   });
 }
 
+export function refreshAgentNetworkKeys(networkId: string, epoch: number) {
+  return readJson<AgentNetworkMembershipUpdate & { mls_epoch: number; relay_queued: boolean }>(
+    "/v1/agent-network/commits/rekey", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ network_id: networkId, mls_epoch: epoch }),
+    },
+  );
+}
+
 export async function listAgentNetworkMembershipUpdates(networkId: string): Promise<{
   items: (AgentNetworkMembershipUpdate & { mls_epoch: number })[];
 }> {
@@ -2664,10 +2691,43 @@ export type AgentNetworkContextProposal = {
     expires_at: string;
   };
   state: "quarantined" | "admitted" | "rejected" | "reported";
+  verified_source?: { network_id: string; sender_key_id: string };
+  cigar_scope_id?: string | null;
+  contains_local_evidence?: boolean;
 };
 
 export async function fetchAgentNetworkContextProposals(): Promise<{ items: AgentNetworkContextProposal[] }> {
-  return readJson<{ items: AgentNetworkContextProposal[] }>("/v1/agent-network/context/proposals");
+  return readJson<{ items: AgentNetworkContextProposal[] }>("/v1/agent-network/context/proposals", {
+    signal: AbortSignal.timeout(20_000),
+  });
+}
+
+export function prepareAgentNetworkContext(input: {
+  networkId: string;
+  recipientKeyId: string;
+  packageId: string;
+  expiresAt: string;
+  text: string;
+}) {
+  return readJson<{ envelope: Record<string, unknown> }>("/v1/agent-network/encrypt", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      network_id: input.networkId,
+      context_documents: {
+        recipient_key_id: input.recipientKeyId, package_id: input.packageId,
+        disclosure_class: "summary", expires_at: input.expiresAt,
+        documents: [{ id: "context-note", text: input.text, start_line: 1 }],
+      },
+    }),
+  });
+}
+
+export function previewAgentNetworkContext(packageId: string, signal: AbortSignal) {
+  return readJson<{ package_id: string; documents: { id: string; text: string }[] }>(
+    `/v1/agent-network/context/proposals/${encodeURIComponent(packageId)}/preview`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal, cache: "no-store" },
+  );
 }
 
 export async function updateAgentNetworkContextProposal(
@@ -2682,12 +2742,25 @@ export async function updateAgentNetworkContextProposal(
   });
 }
 
-export async function submitAgentNetworkHookEffect(effect: Record<string, unknown>): Promise<{ review: { decision: string; reason_code: string } }> {
-  return readJson("/v1/agent-network/hooks/effect", {
+export class AgentNetworkContextApprovalStaleError extends Error {
+  constructor() {
+    super("This approval expired. Review and approve the note again before sending.");
+    this.name = "AgentNetworkContextApprovalStaleError";
+  }
+}
+
+export async function submitAgentNetworkHookEffect(effect: Record<string, unknown>): Promise<{
+  review: { decision: string; reason_code: string };
+  dispatch?: { message_id: string; state: "accepted" | "acknowledged" | "expired" };
+}> {
+  const response = await fetchWithGuardAuth("/v1/agent-network/hooks/effect", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(effect),
   });
+  if (response.status === 409) throw new AgentNetworkContextApprovalStaleError();
+  if (!response.ok) throw new Error(await requestErrorMessage(response, "Guard is waiting for relay confirmation."));
+  return response.json();
 }
 
 export type AgentNetworkWorkItem = {

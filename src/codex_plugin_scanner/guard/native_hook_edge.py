@@ -16,7 +16,6 @@ from .native_resident_client import (
     record_native_resident_client_failure_code,
 )
 from .native_review_payload_facts import review_payload_facts
-from .native_route_receipt import record_native_hook_result
 from .native_runtime import NativeRuntimeStatus, _isolated_environment, native_runtime_status
 from .native_runtime_resilience import (
     native_record_resident_failure,
@@ -24,6 +23,7 @@ from .native_runtime_resilience import (
 )
 
 _EDGE_FEATURE = "hook-envelope-v2"
+_NATIVE_ENVELOPE_FEATURE = "native-hook-edge-envelope-v1"
 _CLIENT_FEATURE = "native-resident-client-v1"
 _RESPONSE_FEATURE = "hook-harness-response-v1"
 # Python no longer re-checks the edge result or receipt; only a resident that
@@ -226,19 +226,19 @@ def _encode_hook_envelope(
     structured_output_config: Mapping[str, object] | None = None,
     containment_sink: Sequence[str] | None = None,
     native_sink: bool = False,
+    native_envelope: bool = False,
 ) -> bytes | None:
     from .hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY, collect_hook_execution_environment
 
     raw_payload = dict(payload)
     caller_context = raw_payload.pop(HOOK_EXECUTION_ENVIRONMENT_KEY, ...)
-    envelope = {
-        "schema": "guard-hook-envelope.v2",
+    envelope: dict[str, object] = {
+        "schema": "guard-hook-edge-client.v1" if native_envelope else "guard-hook-envelope.v2",
         "request_id": request_id,
         "harness": harness,
         "event": event,
         "raw_payload": raw_payload,
         "deadline_budget_ms": deadline_budget_ms,
-        "policy_generation": snapshot["generation"],
         # The resident already authenticated and cached the full snapshot at
         # push/startup. Keep the request binding compact so each hook only
         # carries the generation and identity it must match, rather than
@@ -255,6 +255,8 @@ def _encode_hook_envelope(
             "source_ref_external_allowed": source_ref_external_allowed,
         },
     }
+    if not native_envelope:
+        envelope["policy_generation"] = snapshot["generation"]
     if recording_only:
         envelope["recording_only"] = True
     if local_cli_rules is not None:
@@ -262,20 +264,19 @@ def _encode_hook_envelope(
     if observe_local_cli:
         envelope["observe_local_cli"] = True
     if record_receipt:
-        # The caller that asks for its receipt also skips a tool activity the
-        # edge says it queued.
         envelope["record_receipt"] = True
-        envelope["record_activity"] = True
-    if record_receipt or record_pre_tool_activity:
+    # Legacy peers need the caller to expand the receipt's activity flags.
+    if record_pre_tool_activity or (record_receipt and not native_envelope):
         envelope["record_pre_tool_activity"] = True
-    if record_activity:
+    if record_activity or (record_receipt and not native_envelope):
         envelope["record_activity"] = True
     if structured_output_config is not None:
         envelope["structured_output_config"] = dict(structured_output_config)
     if containment_sink is not None:
-        envelope["containment_sink"] = {"sink_command": list(containment_sink)}
-        if native_sink:
-            envelope["containment_sink"]["native_sink"] = True
+        sink: dict[str, object] = {"sink_command": list(containment_sink)}
+        if native_sink and not native_envelope:
+            sink["native_sink"] = True
+        envelope["containment_sink"] = sink
     if execution_context_supported:
         # Direct CLI calls capture locally; daemon workers explicitly pass
         # None when caller context is unavailable instead of using daemon env.
@@ -324,7 +325,7 @@ def review_raw_hook_native(
     if request_id is not None and (
         not isinstance(request_id, str) or re.fullmatch(r"[a-z0-9][a-z0-9_.:-]{0,255}", request_id) is None
     ):
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     status = runtime_status if runtime_status is not None else native_runtime_status()
     event_key = event.strip().lower().replace("_", "").replace("-", "")
     required_features = {_EDGE_FEATURE, _CLIENT_FEATURE, _RESPONSE_FEATURE, _SELF_CHECK_FEATURE}
@@ -377,12 +378,13 @@ def review_raw_hook_native(
         or status.capabilities is None
         or not required_features <= set(status.capabilities.features)
     ):
-        return record_native_hook_result("native_fail_safe", None)
-    if local_cli_rules is not None and _REVIEW_PAYLOAD_FACTS_FEATURE in required_features:
+        return None
+    native_envelope = _NATIVE_ENVELOPE_FEATURE in status.capabilities.features
+    if local_cli_rules is not None and _REVIEW_PAYLOAD_FACTS_FEATURE in required_features and not native_envelope:
         local_cli_rules = {**local_cli_rules, "review_payload_facts": True}
     rust_probe_request_id = _rust_probe_request_id(payload)
     if rust_probe_request_id == "":
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     # Older residents have the envelope field but cannot queue daemon activity
     # from the edge. Leave the request unasked so Python keeps its compatibility
     # fallback instead of sending an unsupported capability.
@@ -404,11 +406,11 @@ def review_raw_hook_native(
         bound_request_id = uuid.uuid4().hex
     deadline_monotonic, deadline_budget_ms = _capture_deadline(deadline)
     if policy_snapshot is None:
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     snapshot = dict(policy_snapshot)
     generation = snapshot.get("generation")
     if isinstance(generation, bool) or not isinstance(generation, int) or generation <= 0:
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     sink_command: tuple[str, ...] | None = None
     if containment_sink and tool_call and cwd is not None:
         # Without a workspace there is no snapshot to write, and the receipt stands.
@@ -438,9 +440,10 @@ def review_raw_hook_native(
         # Cursor's route probe may name the runtime's own sink, which this
         # daemon admits on `beforeShellExecution` (`cursor_shell_route`).
         native_sink=harness == "cursor",
+        native_envelope=native_envelope,
     )
     if encoded is None:
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     output = native_resident_client_request(
         executable=status.identity.path,
         guard_home=guard_home,
@@ -455,7 +458,7 @@ def review_raw_hook_native(
             guard_home,
             reason="native_hook_edge_unavailable",
         )
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     error_code: str | None = None
     try:
         response_payload = json.loads(output)
@@ -463,7 +466,7 @@ def review_raw_hook_native(
         if error_code == _UNSUPPORTED_EVENT_CODE:
             # A lifecycle event the edge does not review. The resident
             # answered, so this neither counts against its health nor proves it.
-            return record_native_hook_result("native_fail_safe", None)
+            return None
         if error_code is not None:
             record_native_resident_client_failure_code(error_code)
         decoded = _decode_edge(response_payload)
@@ -481,9 +484,9 @@ def review_raw_hook_native(
             guard_home,
             reason="native_hook_edge_invalid_response",
         )
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     native_record_resident_success(status.identity.sha256, guard_home)
-    return record_native_hook_result("native_resident", decoded)
+    return decoded
 
 
 __all__ = ["review_raw_hook_native"]

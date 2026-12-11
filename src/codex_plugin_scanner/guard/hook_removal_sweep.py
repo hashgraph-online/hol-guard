@@ -22,11 +22,11 @@ from pathlib import Path
 from .harness_context import HarnessContext
 from .mdm.runtime_request import runtime_answer, runtime_offers
 
-_FEATURE = "native-hook-removal-sweep-v1"
 _DISCOVERY_FEATURE = "native-hook-removal-discovery-v1"
 _SCOPED_ACTIONS_FEATURE = "native-hook-removal-scoped-actions-v1"
 _PLAN_FEATURE = "native-hook-removal-plan-v1"
 _REPORT_FEATURE = "native-hook-removal-report-v1"
+_FULL_REPORT_FEATURE = "native-hook-removal-full-report-v1"
 _BACKUP_FEATURE = "native-hook-removal-backup-v1"
 _COMMAND = "hook-removal-sweep"
 _SCHEMA = "hook-removal-sweep.v1"
@@ -52,7 +52,7 @@ class SweepFileResult:
 
 
 def _runtime(
-    request: Mapping[str, object], *, feature: str = _FEATURE, timeout_seconds: float = _TIMEOUT_SECONDS
+    request: Mapping[str, object], *, feature: str, timeout_seconds: float = _TIMEOUT_SECONDS
 ) -> dict[str, object]:
     answer = runtime_answer(
         feature,
@@ -66,7 +66,7 @@ def _runtime(
     return answer
 
 
-def _answer(request: Mapping[str, object], key: str, *, feature: str = _FEATURE) -> object:
+def _answer(request: Mapping[str, object], key: str, *, feature: str) -> object:
     answer = _runtime(request, feature=feature)
     if key not in answer:
         raise SweepUnavailableError("native hook sweep unavailable")
@@ -93,15 +93,6 @@ def _result(value: object) -> SweepFileResult:
     ):
         raise SweepUnavailableError("native hook sweep answer malformed")
     return SweepFileResult(path=Path(path), removed=removed, wrote=wrote, error=error, event_names=tuple(events))
-
-
-def sweep_config_file(path: Path, *, dry_run: bool) -> SweepFileResult:
-    """Remove Guard hook handlers from one file.
-
-    Raises ``SweepUnavailableError`` when the native runtime cannot answer.
-    """
-
-    return _result(_answer({"op": "sweep-file", "path": str(path.absolute()), "dry_run": dry_run}, "file"))
 
 
 def _roots(context: HarnessContext) -> dict[str, object]:
@@ -141,6 +132,16 @@ def removal_report(context: HarnessContext, outcomes: list[dict[str, object]]) -
     ):
         raise SweepUnavailableError("native hook removal report malformed")
     return answer
+
+
+def full_removal_report(
+    context: HarnessContext, outcomes: list[dict[str, object]], full: Mapping[str, object]
+) -> dict[str, object]:
+    """Ask the read-only verifier to assemble the complete report."""
+    return _runtime(
+        {"op": "report", "report": {**_roots(context), "outcomes": outcomes, "full": full}},
+        feature=_FULL_REPORT_FEATURE,
+    )
 
 
 def sweep_harness(harness: str, context: HarnessContext, *, dry_run: bool) -> dict[str, object]:
@@ -188,6 +189,14 @@ def _entries(value: object, keys: frozenset[str]) -> list[dict[str, str]]:
 _BACKUP_KEYS = frozenset({"harness", "original_path", "backup_path"})
 
 
+def backup_entries(value: object) -> list[dict[str, str]]:
+    return _entries(value, _BACKUP_KEYS | {"sha256"})
+
+
+def retained_backups(entries: list[dict[str, str]]) -> list[dict[str, str]]:
+    return [{key: entry[key] for key in _BACKUP_KEYS} for entry in entries if os.path.lexists(entry["backup_path"])]
+
+
 def backup_harness_files(
     backup_dir: Path, harness: str, context: HarnessContext, *, skip: Collection[str]
 ) -> list[dict[str, str]]:
@@ -215,7 +224,7 @@ def backup_harness_files(
         raise BackupError(str(answer.get("error", "backup_failed")))
     if answer.get("outcome") != "ok":
         raise SweepUnavailableError("native hook sweep answer malformed")
-    return _entries(answer.get("entries"), _BACKUP_KEYS | {"sha256"})
+    return backup_entries(answer.get("entries"))
 
 
 def finalize_backups(
@@ -234,7 +243,7 @@ def finalize_backups(
         answer = _runtime(request, feature=_BACKUP_FEATURE)
         kept = _entries(answer.get("files"), _BACKUP_KEYS)
     except SweepUnavailableError:
-        kept = [{key: entry[key] for key in _BACKUP_KEYS} for entry in entries if os.path.lexists(entry["backup_path"])]
+        kept = retained_backups(entries)
         return (backup_dir if kept else None), kept
     directory = answer.get("backup_dir")
     return (Path(directory) if isinstance(directory, str) else None), kept
@@ -248,6 +257,5 @@ __all__ = [
     "finalize_backups",
     "removal_plans",
     "removal_report",
-    "sweep_config_file",
     "sweep_harness",
 ]

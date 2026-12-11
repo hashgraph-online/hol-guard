@@ -38,7 +38,9 @@ _IDLE_WAIT_SECONDS = 1.0
 _STARTING_HOME: ContextVar[Path | None] = ContextVar("native_private_state_starting_home", default=None)
 
 
-def resident_private_state_answer(request: Mapping[str, object], *, output_limit: int) -> dict[str, object] | None:
+def resident_private_state_answer(
+    request: Mapping[str, object], *, output_limit: int, deadline_monotonic: float | None = None
+) -> dict[str, object] | None:
     """The resident's answer to one private-state request, or ``None`` to use the command."""
 
     if os.name != "nt":
@@ -50,7 +52,12 @@ def resident_private_state_answer(request: Mapping[str, object], *, output_limit
     )
     from .native_runtime import _isolated_environment, native_runtime_status
 
-    deadline = time.monotonic() + _TIMEOUT_SECONDS
+    now = time.monotonic()
+    deadline = now + _TIMEOUT_SECONDS
+    if deadline_monotonic is not None:
+        deadline = min(deadline, deadline_monotonic)
+    if deadline <= now:
+        return None
     status = native_runtime_status(deadline_monotonic=deadline)
     if (
         not status.available

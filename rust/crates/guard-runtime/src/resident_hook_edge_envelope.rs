@@ -1,0 +1,85 @@
+//! Materialize a daemon hook request into the resident's admitted edge envelope.
+
+use guard_contracts::{GUARD_HOOK_ENVELOPE_V2_SCHEMA, MAX_NATIVE_REQUEST_BYTES};
+use serde_json::{json, Value};
+
+pub(crate) const FEATURE: &str = "native-hook-edge-envelope-v1";
+pub(crate) const CLIENT_SCHEMA: &str = "guard-hook-edge-client.v1";
+
+pub(crate) fn is_hook_envelope(schema: Option<&str>) -> bool {
+    matches!(schema, Some(GUARD_HOOK_ENVELOPE_V2_SCHEMA | CLIENT_SCHEMA))
+}
+
+pub(crate) fn materialize(value: &mut Value) -> Result<bool, String> {
+    if value.get("schema").and_then(Value::as_str) != Some(CLIENT_SCHEMA) {
+        return Ok(false);
+    }
+    let invalid = || "native_request_schema_unsupported".to_owned();
+    let wire = value.as_object_mut().ok_or_else(invalid)?;
+    if ["operation", "policy_generation"]
+        .iter()
+        .any(|key| wire.contains_key(*key))
+    {
+        return Err(invalid());
+    }
+    let generation = wire
+        .get("policy_snapshot")
+        .and_then(|snapshot| snapshot.get("generation"))
+        .and_then(Value::as_u64)
+        .filter(|generation| *generation > 0)
+        .ok_or_else(invalid)?;
+    wire.insert("schema".to_owned(), json!(GUARD_HOOK_ENVELOPE_V2_SCHEMA));
+    wire.insert("policy_generation".to_owned(), json!(generation));
+
+    if wire.get("record_receipt") == Some(&Value::Bool(true)) {
+        for field in ["record_activity", "record_pre_tool_activity"] {
+            if wire.get(field).is_some_and(|flag| !flag.is_boolean()) {
+                return Err(invalid());
+            }
+            wire.insert(field.to_owned(), Value::Bool(true));
+        }
+    }
+
+    let cursor = wire.get("harness").and_then(Value::as_str) == Some("cursor");
+    if let Some(sink) = wire
+        .get_mut("containment_sink")
+        .and_then(Value::as_object_mut)
+    {
+        if sink.contains_key("native_sink") {
+            return Err(invalid());
+        }
+        if cursor {
+            sink.insert("native_sink".to_owned(), Value::Bool(true));
+        }
+    }
+    if let Some(rules) = wire
+        .get_mut("local_cli_rules")
+        .and_then(Value::as_object_mut)
+    {
+        if rules.contains_key("review_payload_facts") {
+            return Err(invalid());
+        }
+        if rules
+            .get("exact_action_control_digest")
+            .is_some_and(|digest| !digest.is_null())
+        {
+            rules.insert("review_payload_facts".to_owned(), Value::Bool(true));
+        }
+    }
+    Ok(true)
+}
+
+pub(crate) fn for_foreign_peer(value: &mut Value) -> Result<Option<Vec<u8>>, String> {
+    if !materialize(value)? {
+        return Ok(None);
+    }
+    let bytes = serde_json::to_vec(value).map_err(|_| "native_request_schema_unsupported")?;
+    if bytes.len() > MAX_NATIVE_REQUEST_BYTES {
+        return Err("native_client_stream_request_too_large".to_owned());
+    }
+    Ok(Some(bytes))
+}
+
+#[cfg(test)]
+#[path = "resident_hook_edge_envelope_tests.rs"]
+mod tests;

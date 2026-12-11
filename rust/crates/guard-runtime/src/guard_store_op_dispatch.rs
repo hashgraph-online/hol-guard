@@ -31,6 +31,7 @@ use crate::guard_store_cmd_feedback as feedback;
 use crate::guard_store_cmd_lifecycle as lifecycle;
 use crate::guard_store_cmd_maintenance as maintenance;
 use crate::guard_store_cmd_privacy as privacy;
+use crate::guard_store_codex_live_authority as codex_live;
 use crate::guard_store_composio_catalog as composio_catalog;
 use crate::guard_store_connect as connect;
 use crate::guard_store_connector_context as connector_context;
@@ -226,7 +227,10 @@ pub(crate) fn dispatch(
         "list_cached_advisories" => advisory_cache::list(connection, args),
         "consume_native_review_approval" => native_review_consume::consume(connection, args),
         "matching_native_review_block" => native_review_consume::matching_block(connection, args),
-        "settle_native_review_reuse" => native_review_consume::settle(connection, args),
+        "settle_native_review_reuse" => crate::hook_review_pause_op::settle_reuse(connection, args),
+        crate::hook_review_reuse_completion::METHOD => {
+            crate::hook_review_reuse_completion::complete(connection, guard_home, args)
+        }
         "spend_native_review_live_resume" => native_review_consume::live_resume(connection, args),
         crate::native_admitted_call::RECORD_METHOD | crate::native_admitted_call::REVIEW_METHOD => {
             crate::native_admitted_call::record_method(connection, guard_home, method, args)
@@ -386,9 +390,8 @@ pub(crate) fn dispatch(
         "finish_claimed_native_review" => {
             crate::guard_store_claimed_native_allow::finish_review(connection, guard_home, args)
         }
-        "codex_live_allow_authority" => {
-            crate::guard_store_codex_live_authority::op(connection, guard_home, args, owner)
-        }
+        "codex_live_allow_authority" => codex_live::op(connection, guard_home, args, owner),
+        "prepare_codex_live_decision" => codex_live::prepare(connection, guard_home, args, owner),
         "complete_codex_live_decision" => {
             crate::guard_store_codex_live_completion::complete(connection, guard_home, args, owner)
         }

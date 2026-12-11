@@ -89,6 +89,7 @@ mod brace_group;
 mod contained_wrapper;
 mod contained_wrapper_plan;
 mod git_format_value;
+mod glob_brace_alternatives;
 pub mod windows_workspace;
 pub use contained_wrapper_plan::{
     contained_wrapper_plan, ContainedOutput, ContainedWorktreeAdd, ContainedWrapperCore,

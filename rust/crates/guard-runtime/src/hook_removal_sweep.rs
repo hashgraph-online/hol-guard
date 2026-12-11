@@ -30,6 +30,7 @@ const SCHEMA: &str = "hook-removal-sweep.v1";
 pub(crate) const DISCOVERY_FEATURE: &str = "native-hook-removal-discovery-v1";
 pub(crate) const PLAN_FEATURE: &str = "native-hook-removal-plan-v1";
 pub(crate) const REPORT_FEATURE: &str = "native-hook-removal-report-v1";
+pub(crate) const FULL_REPORT_FEATURE: &str = "native-hook-removal-full-report-v1";
 pub(crate) const SCOPED_ACTIONS_FEATURE: &str = "native-hook-removal-scoped-actions-v1";
 const MAX_REQUEST_BYTES: u64 = 1024 * 1024;
 const MAX_CANDIDATES: usize = 512;
@@ -65,11 +66,13 @@ struct Request {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct HarnessScope {
-    harness: String,
-    home: String,
-    workspace: Option<String>,
+pub(crate) struct HarnessScope {
+    pub(crate) harness: String,
+    pub(crate) home: String,
+    pub(crate) workspace: Option<String>,
 }
+
+pub(crate) use scoped::remove_target;
 
 impl HarnessScope {
     fn candidates(&self) -> Result<(Candidates, Vec<PathBuf>), String> {

@@ -5,7 +5,6 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
-import tomllib
 
 from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard import hook_removal_sweep
@@ -15,9 +14,8 @@ from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.harness_disconnect_gate import disconnect_requires_fresh_authenticator
 from codex_plugin_scanner.guard.hook_removal import remove_all_guard_hooks
 from codex_plugin_scanner.guard.hook_removal_presence import CONFIRMATION_PHRASE, require_typed_presence
-from codex_plugin_scanner.guard.hook_removal_sweep import finalize_backups, sweep_config_file
+from codex_plugin_scanner.guard.hook_removal_sweep import finalize_backups
 from codex_plugin_scanner.guard.store import GuardStore
-from tests.codex_toml_support import dump_toml
 
 GUARD_COMMAND = "hol-guard hook --harness claude-code --event PreToolUse"
 USER_COMMAND = "/usr/local/bin/my-audit-hook --log"
@@ -34,42 +32,6 @@ def _claude_settings() -> dict[str, object]:
             "Stop": [{"hooks": [{"type": "command", "command": GUARD_COMMAND}]}],
         },
     }
-
-
-def test_sweep_dry_run_does_not_write_and_json_rewrite_preserves_other_keys(tmp_path: Path) -> None:
-    path = tmp_path / "settings.json"
-    path.write_text(json.dumps(_claude_settings()))
-    before = path.read_bytes()
-    assert sweep_config_file(path, dry_run=True).removed == 2
-    assert path.read_bytes() == before
-    result = sweep_config_file(path, dry_run=False)
-    assert result.wrote and result.removed == 2
-    written = json.loads(path.read_text())
-    assert written["model"] == "opus"
-    assert GUARD_COMMAND not in path.read_text()
-    assert USER_COMMAND in path.read_text()
-
-
-def test_sweep_toml_is_lossless_or_refused(tmp_path: Path) -> None:
-    payload = {
-        "model": "gpt",
-        "projects": {"/work": {"trust_level": "trusted"}},
-        "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": GUARD_COMMAND}]}]},
-    }
-    path = tmp_path / "config.toml"
-    path.write_text(dump_toml(payload))
-    result = sweep_config_file(path, dry_run=False)
-    assert result.removed == 1 and result.wrote
-    reloaded = tomllib.loads(path.read_text())
-    assert reloaded == {"model": "gpt", "projects": {"/work": {"trust_level": "trusted"}}}
-
-
-def test_sweep_refuses_unparseable_files(tmp_path: Path) -> None:
-    path = tmp_path / "settings.json"
-    path.write_text("{not json")
-    result = sweep_config_file(path, dry_run=False)
-    assert result.removed == 0 and result.error == "unparseable"
-    assert path.read_text() == "{not json"
 
 
 def _context(tmp_path: Path) -> HarnessContext:
@@ -226,6 +188,7 @@ def test_remove_all_backs_up_before_editing(tmp_path: Path, monkeypatch: pytest.
         return real_sweep(harness, ctx, dry_run=dry_run)
 
     monkeypatch.setattr(hook_removal, "sweep_harness", sweep_after_backup_check)
+    monkeypatch.setattr(hook_removal, "_supports_native_targets", lambda: False)
     report = remove_all_guard_hooks(context=context, store=GuardStore(context.guard_home))
 
     assert report["status"] == "removed"

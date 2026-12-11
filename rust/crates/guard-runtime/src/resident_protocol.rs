@@ -38,8 +38,7 @@ use guard_contracts::{
 };
 use serde::Deserialize;
 use serde_json::Value;
-// Evaluation lives in `resident_ops.rs`; re-exported so `crate::resident_protocol::`
-// call sites and the approval-contract token surface stay stable.
+// Keep the resident protocol call sites and approval contract tokens stable.
 pub(crate) use crate::resident_ops::evaluate_resident_bytes;
 
 pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
@@ -94,8 +93,7 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
         "hook-harness-response-v1".into(),
         // The edge checks its own result and receipt before it answers.
         "edge-self-check-v1".into(),
-        // The edge answers with the request id the envelope carried, on the
-        // result and on the receipt alike.
+        // The result and receipt echo the request ID from the envelope.
         crate::edge::REQUEST_BINDING_FEATURE.into(),
         // The edge mediates a Pi or Oh My Pi `PostToolUse` against the managed
         // structured-output policy the envelope carries.
@@ -392,6 +390,8 @@ pub(crate) enum ResidentOperationV1 {
     DiscoveryPlacementProject(crate::discovery_placement_op::DiscoveryPlacementProjectRequest),
     ReleaseFeedProject(crate::release_feed_op::ReleaseFeedProjectRequest),
     WindowsPrivateState(crate::windows_private_state::resident::ResidentRequest),
+    PolicyEffective(Value),
+    GuardConfigLoad(Value),
     DataFlowAnalyze(DataFlowAnalyzeRequestV1),
     ToolActionRequestIdentity(guard_contracts::ToolActionRequestIdentityRequestV1),
     RuntimeArtifactIdentity(guard_contracts::RuntimeArtifactIdentityRequestV1),

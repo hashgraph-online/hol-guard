@@ -77,8 +77,9 @@ def ask_install_plan(
     ordinary writer, as the generation always has. The runtime names the
     failure the answer ends in; this only raises it."""
     from codex_plugin_scanner.guard.codex_hook_file_integrity import check_hook_validation_deadline
-    from codex_plugin_scanner.guard.codex_hook_integrity import _ordinary_hook_writer, hook_secret_file
+    from codex_plugin_scanner.guard.codex_hook_integrity import hook_secret_file
     from codex_plugin_scanner.guard.native_transition_files import _budget, _package_roots, _replay
+    from tests.codex_hook_integrity_fixtures import ordinary_hook_writer
 
     request["package_roots"] = _package_roots()
     request["budget"] = _budget()
@@ -86,7 +87,7 @@ def ask_install_plan(
     if enroll_home is None:
         answer = ask(op, context, harness="codex", timeout_seconds=_PUBLISH_TIMEOUT_SECONDS, **request)
     else:
-        with _ordinary_hook_writer(enroll_home, hook_secret_file(enroll_home), actor="codex.authority-key"):
+        with ordinary_hook_writer(enroll_home, hook_secret_file(enroll_home), actor="codex.authority-key"):
             answer = ask(op, context, harness="codex", timeout_seconds=_PUBLISH_TIMEOUT_SECONDS, **request)
     if isinstance(answer.get("reply"), Mapping):
         raise RuntimeError(f"{op} did not settle its replies")

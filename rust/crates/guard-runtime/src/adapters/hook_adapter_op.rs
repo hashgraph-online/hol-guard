@@ -19,8 +19,9 @@ use guard_command::hook_adapter_prepare::{prepare_payload, AdapterError};
 use guard_command::hook_adapter_value::{OMap, OValue};
 use guard_command::package_intent_parser::parse_package_intent;
 use guard_contracts::{
-    ActionEnvelopeQueryV1, HookAdapterHostV1, HookAdapterQueryV1, HookAdapterRequestV1,
-    HookAdapterResultV1, HOOK_ADAPTER_REQUEST_SCHEMA, HOOK_ADAPTER_RESULT_SCHEMA,
+    ActionEnvelopeQueryV1, CodexLivePrecheckAdapterQueryV1, HookAdapterHostV1, HookAdapterQueryV1,
+    HookAdapterRequestV1, HookAdapterResultV1, HOOK_ADAPTER_REQUEST_SCHEMA,
+    HOOK_ADAPTER_RESULT_SCHEMA,
 };
 use serde_json::{json, Value};
 
@@ -139,6 +140,7 @@ fn answer(query: &HookAdapterQueryV1) -> Result<Value, Failure> {
             Ok(OValue::Map(prepared).to_wire_with_refs(&known))
         }
         HookAdapterQueryV1::ActionEnvelope(query) => action_envelope(query),
+        HookAdapterQueryV1::CodexLivePrecheck(query) => codex_live_precheck(query),
         HookAdapterQueryV1::CommandDetail {
             text,
             home_dir,
@@ -182,6 +184,18 @@ fn answer(query: &HookAdapterQueryV1) -> Result<Value, Failure> {
 fn action_envelope(query: &ActionEnvelopeQueryV1) -> Result<Value, Failure> {
     let (envelope, payload) = envelope_map(query)?;
     Ok(OValue::Map(envelope).to_wire_with_refs(&ref_digests(&payload)))
+}
+
+fn codex_live_precheck(query: &CodexLivePrecheckAdapterQueryV1) -> Result<Value, Failure> {
+    if query.adapter.harness != "codex" || query.adapter.event_name != "PreToolUse" {
+        return Err(Failure::code("native_hook_adapter_payload_invalid"));
+    }
+    let (envelope, payload) = envelope_map(&query.adapter)?;
+    let mut facts = query.facts.clone();
+    facts.hook_event_name = json!(payload.get("hook_event_name").and_then(OValue::as_str));
+    facts.fresh_envelope = serde_json::from_str(&OValue::Map(envelope).compact_json())
+        .map_err(|_| Failure::code("native_hook_adapter_payload_invalid"))?;
+    Ok(crate::hook_artifact_compose_codex_live_allow::codex_live_allow_precheck(&facts))
 }
 
 /// The typed action envelope for `query`, with the decoded payload it read.

@@ -14,7 +14,6 @@ from codex_plugin_scanner.guard.hook_execution_environment import (
 from codex_plugin_scanner.guard.hook_review.hook_worker_native import _edge_harness_response
 from codex_plugin_scanner.guard.native_hook_edge import _decode_edge, review_raw_hook_native
 from codex_plugin_scanner.guard.native_hook_render import canonical_hook_event_name
-from codex_plugin_scanner.guard.native_route_receipt import native_hook_route
 from codex_plugin_scanner.guard.native_runtime import (
     NativeRuntimeCapabilities,
     NativeRuntimeIdentity,
@@ -398,7 +397,6 @@ def test_raw_hook_bridge_refuses_a_resident_whose_edge_does_not_check_itself(
         policy_snapshot={"generation": 1},
     )
     assert result is None
-    assert native_hook_route() == "native_fail_safe"
     assert not calls
 
 
@@ -747,6 +745,18 @@ def test_the_envelope_can_request_pre_tool_activity_without_a_receipt(
     )
     assert sent.get("record_activity") is (record_receipt or None)
     assert sent.get("record_pre_tool_activity") is (record_receipt or record_pre_tool_activity or None)
+
+
+def test_current_resident_derives_policy_generation_and_receipt_activity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured = _advertise(tmp_path, monkeypatch, "native-hook-edge-envelope-v1")
+    sent = _sent_envelope(tmp_path, captured, record_receipt=True)
+
+    assert sent["schema"] == "guard-hook-edge-client.v1"
+    assert sent["policy_snapshot"] == {"generation": 1, "policy_digest": None, "runtime_identity": None}
+    assert sent["record_receipt"] is True
+    assert not {"policy_generation", "record_activity", "record_pre_tool_activity"} & sent.keys()
 
 
 @pytest.mark.parametrize(

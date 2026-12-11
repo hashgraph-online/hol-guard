@@ -112,6 +112,7 @@ pub(super) fn encode_ack(
     idempotent: bool,
     resident_generation: u64,
     workspace_readiness_publication: Option<String>,
+    windows_evidence_publication: Option<String>,
 ) -> Result<Vec<u8>, String> {
     serde_json::to_vec(&PolicySnapshotAckV1 {
         status: "accepted".to_owned(),
@@ -120,6 +121,7 @@ pub(super) fn encode_ack(
         idempotent,
         resident_generation,
         workspace_readiness_publication,
+        windows_evidence_publication,
     })
     .map_err(|_| "native_policy_snapshot_ack_encode_failed".to_owned())
 }
@@ -141,6 +143,7 @@ pub(super) fn encode_requires_new_generation(
         idempotent: false,
         resident_generation,
         workspace_readiness_publication: None,
+        windows_evidence_publication: None,
     })
     .map_err(|_| "native_policy_snapshot_ack_encode_failed".to_owned())
 }
@@ -190,11 +193,8 @@ pub(super) fn authorities_unchanged(store: &PolicySnapshotStore) -> bool {
     policy_matches && approval_matches && approval_v4_matches
 }
 
-/// Whether the authority file still has the fingerprint last recorded for
-/// it, sampled while holding the record's lock as the watcher does. A push
-/// replaces the file and its recorded fingerprint under that lock, so a
-/// sample taken before it could pair the old file with the new record and
-/// mark the store changed until the next push.
+/// Compare the authority file with its recorded fingerprint under the watcher lock.
+/// A push updates both under that lock so the check samples a consistent pair.
 fn sampled_under_lock(
     observed: &Mutex<Option<String>>,
     sample: impl FnOnce() -> Option<String>,

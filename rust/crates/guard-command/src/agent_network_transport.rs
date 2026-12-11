@@ -12,12 +12,16 @@ pub enum BrokerOperation<'a> {
     RegisterOwned { owner_key: &'a str },
     Pair,
     MembershipInbox { token: &'a str },
-    SendMembership { token: &'a str },
+    ContextInbox { token: &'a str },
+    SendCiphertext { token: &'a str },
     MembershipReceipt { token: &'a str, message_id: &'a str },
+    ContextReceipt { token: &'a str, message_id: &'a str },
     Acknowledge { token: &'a str, message_id: &'a str },
+    ContextDisplayed { token: &'a str, message_id: &'a str },
 }
 
 pub const MEMBERSHIP_CONVERSATION_ID: &str = "e34f4b83-b572-4b24-86d6-2d96b847399e";
+pub const CONTEXT_CONVERSATION_ID: &str = "26d10227-3903-40cd-8c09-35b71e0bb79b";
 pub const MEMBERSHIP_INBOX_LIMIT: usize = 8;
 
 pub fn is_uuid(value: &str) -> bool {
@@ -53,11 +57,15 @@ pub fn request(operation: BrokerOperation<'_>, capability: &str, body: Vec<u8>) 
             headers.insert("X-HOL-Network-Relay-Address".to_owned(), "1".to_owned());
             "https://hol.org/registry/api/v1/agent-network/connections/pair"
         }
-        BrokerOperation::MembershipInbox { token } => {
+        BrokerOperation::MembershipInbox { token } | BrokerOperation::ContextInbox { token } => {
+            let conversation_id = match operation {
+                BrokerOperation::ContextInbox { .. } => CONTEXT_CONVERSATION_ID,
+                _ => MEMBERSHIP_CONVERSATION_ID,
+            };
             headers.insert("Authorization".to_owned(), format!("Bearer {token}"));
             return exchange(
                 format!(
-                    "https://hol.org/registry/api/v1/agent-network/envelopes?limit={MEMBERSHIP_INBOX_LIMIT}&conversation_id={MEMBERSHIP_CONVERSATION_ID}"
+                    "https://hol.org/registry/api/v1/agent-network/envelopes?limit={MEMBERSHIP_INBOX_LIMIT}&conversation_id={conversation_id}"
                 ),
                 "GET",
                 headers,
@@ -65,30 +73,45 @@ pub fn request(operation: BrokerOperation<'_>, capability: &str, body: Vec<u8>) 
                 768 * 1024,
             );
         }
-        BrokerOperation::SendMembership { token } => {
+        BrokerOperation::SendCiphertext { token } => {
             headers.insert("Authorization".to_owned(), format!("Bearer {token}"));
             "https://hol.org/registry/api/v1/agent-network/envelopes"
         }
-        BrokerOperation::MembershipReceipt { token, message_id } => {
+        BrokerOperation::MembershipReceipt { token, message_id }
+        | BrokerOperation::ContextReceipt { token, message_id } => {
             if !is_uuid(message_id) {
                 return BrokerResponse::Unavailable;
             }
             headers.insert("Authorization".to_owned(), format!("Bearer {token}"));
+            let suffix = match operation {
+                BrokerOperation::ContextReceipt { .. } => "context-receipt",
+                _ => "membership-receipt",
+            };
             return exchange(
-                format!("https://hol.org/registry/api/v1/agent-network/envelopes/{message_id}/membership-receipt"),
+                format!(
+                    "https://hol.org/registry/api/v1/agent-network/envelopes/{message_id}/{suffix}"
+                ),
                 "GET",
                 headers,
                 None,
                 16 * 1024,
             );
         }
-        BrokerOperation::Acknowledge { token, message_id } => {
+        BrokerOperation::Acknowledge { token, message_id }
+        | BrokerOperation::ContextDisplayed { token, message_id } => {
             if !is_uuid(message_id) {
                 return BrokerResponse::Unavailable;
             }
             headers.insert("Authorization".to_owned(), format!("Bearer {token}"));
+            let suffix = if matches!(operation, BrokerOperation::ContextDisplayed { .. }) {
+                "displayed"
+            } else {
+                "ack"
+            };
             return exchange(
-                format!("https://hol.org/registry/api/v1/agent-network/envelopes/{message_id}/ack"),
+                format!(
+                    "https://hol.org/registry/api/v1/agent-network/envelopes/{message_id}/{suffix}"
+                ),
                 "POST",
                 headers,
                 Some(body),

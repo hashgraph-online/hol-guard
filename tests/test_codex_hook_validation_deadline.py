@@ -43,10 +43,10 @@ def test_a_runtime_answer_after_the_original_budget_is_refused(monkeypatch):
 
     monkeypatch.setattr(authority, "native_runner_authority", slow_runtime)
     with pytest.raises(files.CodexHookIntegrityError, match="exhausted"), files.hook_validation_deadline(10):
-        files.verify_regular_file_identity({})
+        files._native("verify_regular", identity={})
     assert asked == [10]
     # A failed validator cannot leave a deadline attached to later operations.
-    files.verify_regular_file_identity({})
+    files._native("verify_regular", identity={})
     assert asked == [10, None]
 
 

@@ -18,6 +18,7 @@ const SCHEMA: &str = "guard-agent-network-local-state/v1";
 const MAX_NETWORKS: usize = 64;
 const MAX_PENDING_ENVELOPES: usize = 1000;
 const MAX_CONTEXT_PROPOSALS: usize = 1000;
+const MAX_CONTEXT_RECEIPTS: usize = 1024;
 const MAX_REPLAY_RECORDS: usize = 4096;
 const MAX_HOOK_EFFECTS: usize = 4096;
 const MAX_AUDIT_RECORDS: usize = 4096;
@@ -36,6 +37,8 @@ pub(crate) struct State {
     pending: Vec<AgentNetworkCiphertextEnvelopeV1>,
     #[serde(default)]
     context_proposals: Vec<ContextProposal>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    context_receipts: Vec<RetiredContextReceipt>,
     #[serde(default)]
     replay: Vec<ReplayRecord>,
     #[serde(default)]
@@ -61,7 +64,21 @@ pub(crate) struct State {
     membership_runtimes: Vec<String>,
     #[cfg(feature = "agent_network_mls")]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    context_dispatches: Vec<broker::context_dispatch::ContextDispatch>,
+    #[cfg(feature = "agent_network_mls")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     mls_invite_receipts: Vec<MlsInviteReceipt>,
+    #[cfg(feature = "agent_network_mls")]
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    mls_send_windows: std::collections::BTreeMap<String, MlsSendWindow>,
+}
+
+#[cfg(feature = "agent_network_mls")]
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MlsSendWindow {
+    epoch: u64,
+    prepared: u16,
 }
 
 #[cfg(feature = "agent_network_mls")]
@@ -89,6 +106,67 @@ impl Drop for State {
 struct ContextProposal {
     package: AgentNetworkContextPackageV1,
     state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    verified_source: Option<VerifiedContextSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    content_key: Option<ContextContentKey>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cigar_scope_id: Option<String>,
+    #[serde(default)]
+    cigar_source_installed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    relay_receipt: Option<ContextRelayReceipt>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ContextRelayReceipt {
+    runtime_id: String,
+    message_id: String,
+    #[serde(default)]
+    expires_at: String,
+    #[serde(default)]
+    last_attempt_sequence: u64,
+    displayed: bool,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(transparent)]
+struct ContextContentKey(String);
+
+impl std::fmt::Debug for ContextContentKey {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("ContextContentKey")
+    }
+}
+
+impl Drop for ContextContentKey {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.0.zeroize();
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VerifiedContextSource {
+    network_id: String,
+    sender_key_id: String,
+    ciphertext_digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    relay_envelope_digest: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RetiredContextReceipt {
+    source: VerifiedContextSource,
+    package_id: String,
+    state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cigar_scope_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    relay_receipt: Option<ContextRelayReceipt>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -230,21 +308,31 @@ mod agents;
 #[cfg(feature = "agent_network_mls")]
 mod broker;
 mod context;
+#[cfg(feature = "agent_network_mls")]
+mod context_documents;
+#[cfg(feature = "agent_network_mls")]
+mod context_workspace;
 mod core;
 mod delivery;
 #[cfg(feature = "agent_network_mls")]
 mod mls_lifecycle;
+mod network_status;
+mod release_capability;
 
 pub(crate) use agents::{
     context_action, list_agents, list_audit, recovery, register_agent, review_agent,
 };
+#[cfg(feature = "agent_network_mls")]
+pub(crate) use broker::context_dispatch::{approve_context_envelope, dispatch_context};
 #[cfg(feature = "agent_network_mls")]
 pub(crate) use broker::{
     broker_membership_configure, broker_membership_flush, broker_membership_poll,
     broker_membership_queue, broker_pair, broker_quote, broker_register, kick_membership_relay,
 };
 pub(crate) use context::{list_context, propose_context};
-pub(crate) use core::{capability, create, join, status};
+#[cfg(feature = "agent_network_mls")]
+pub(crate) use context_workspace::{admit_verified_context, reviewed_workspace_sources};
+pub(crate) use core::{create, join};
 pub(crate) use delivery::{
     admit, effect_digest, hook_effect, hook_effect_action, list, list_work, work_action,
     work_request,
@@ -252,8 +340,10 @@ pub(crate) use delivery::{
 #[cfg(feature = "agent_network_mls")]
 pub(crate) use mls_lifecycle::{
     add_member, apply_commit, decrypt_message, encrypt, join_material, key_package,
-    membership_updates, remove_member,
+    membership_updates, remove_member, rotate_application_epoch,
 };
+pub(crate) use network_status::status;
+pub(crate) use release_capability::capability;
 
 #[cfg(not(feature = "agent_network_mls"))]
 pub(crate) fn broker_pair(_home: &Path, _body: &Value) -> (u16, Value) {
@@ -301,6 +391,10 @@ pub(crate) fn membership_updates(_home: &Path, _network_id: &str) -> (u16, Value
 }
 #[cfg(not(feature = "agent_network_mls"))]
 pub(crate) fn apply_commit(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn rotate_application_epoch(_home: &Path, _body: &Value) -> (u16, Value) {
     (404, json!({"error":"not_found"}))
 }
 #[cfg(not(feature = "agent_network_mls"))]

@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { readNetworkJoinRequest } from "./network-pairing";
+import { NetworkMembershipUpdateHistory, readNetworkJoinRequest } from "./network-pairing";
 import { NetworkWorkspace } from "./network-workspace";
+import { NetworkContextComposer } from "./network-context-composer";
 
 function assert(condition: boolean, message: string): void {
   if (!condition) throw new Error(message);
@@ -37,6 +38,27 @@ assert(join.includes("One-time relay pairing code"), "the enabled join route off
 assert(join.includes('type="password"'), "the code input masks the credential");
 assert(!stable.includes("One-time relay pairing code"), "stable never shows relay pairing");
 assert(!disabled.includes("One-time relay pairing code"), "alpha defaults to hidden relay pairing");
+
+const ownerRecovery = renderToStaticMarkup(<NetworkMembershipUpdateHistory networkId="fixture" rekeyEpoch={7} />);
+assert(ownerRecovery.includes("Refresh Network keys"), "owners can refresh keys if another member exhausts its send window");
+assert(!ownerRecovery.includes("to keep sending context"), "only an exhausted owner gets a send-window warning");
+
+const unpairedContext = renderToStaticMarkup(
+  <NetworkContextComposer networkId="fixture-network" recipients={[]} workspaces={[]} gate={null} />,
+);
+assert(unpairedContext === "", "context sharing is hidden until a recipient has a verified relay address");
+const pairedContext = renderToStaticMarkup(
+  <NetworkContextComposer networkId="fixture-network" recipients={[{ key_id: "fixture-peer", uaid: "uaid:aid:fixture-peer" }]} workspaces={[]} gate={null} />,
+);
+assert(pairedContext.includes("Open a CIGAR project to approve a send"), "context sharing requires a CIGAR project");
+assert(pairedContext.includes("uaid:aid:fixture-peer"), "the recipient address is visible for review");
+const pendingContext = renderToStaticMarkup(
+  <NetworkContextComposer networkId="fixture-network" recipients={[]} workspaces={[]} gate={null}
+    pendingSends={[{ message_id: "fixture-message", state: "approved", recipient_uaid: "uaid:aid:fixture-peer",
+      binding: { effect_digest: "a".repeat(64) } }]} />,
+);
+assert(pendingContext.includes("Resume delivery"), "an already-approved send can resume when the composer remounts");
+assert(!pendingContext.includes("Approve and send"), "recovering a saved approval does not enable a new send");
 
 const address = "uaid:aid:member-example";
 assert(readNetworkJoinRequest(" abc123-_ ")?.key_package === "abc123-_",

@@ -1,5 +1,6 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use super::membership::{poll, InboxLane};
 use super::*;
 use crate::agent_network_local::core::{load, save};
 
@@ -98,5 +99,6 @@ pub(crate) fn kick_membership_relay(home: &Path) {
             let _busy = busy;
             let _ = broker_membership_poll(&home, &body);
             let _ = broker_membership_flush(&home, &body);
+            let _ = poll(&home, &body, InboxLane::Context);
         });
 }
