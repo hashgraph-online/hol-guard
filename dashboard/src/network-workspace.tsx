@@ -217,10 +217,12 @@ export function NetworkWorkspace(props: { alphaEligible: boolean; enabled: boole
     void fetchAgentNetworkRecovery().then((value) => { if (request === collectionRequests.current.recovery) setRecovery(value); }).catch(() => setMessage("Guard could not read Network recovery state."));
   }, [props.alphaEligible, props.enabled]);
   const changeAgent = async (agentId: string, action: 'pause' | 'revoke') => {
+    const updateError = "Guard could not confirm the update. Check the refreshed roster.";
+    setMessage(current => current === updateError ? null : current);
     try {
       await updateAgentNetworkAgent(agentId, action);
     } catch {
-      setMessage("Guard could not confirm the update. Check the refreshed roster.");
+      setMessage(updateError);
     } finally {
       collectionRequests.current.agents++;
       setRosterRevision(value => value + 1);

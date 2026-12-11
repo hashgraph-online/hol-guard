@@ -153,19 +153,25 @@ test("a focus read cannot restore a revoked agent or report a failed read as emp
   });
   await page.route("**/v1/agent-network/agents", async route => {
     const state = revoked ? "revoked" : "paired";
-    if (++reads === 2) await reading;
+    if (++reads === 3) await reading;
     await route.fulfill({ json: { items: [{ agent_id: "agent-0", display_name: "Planner", state }] } });
   });
   await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Agents" }).click();
   const revoke = page.getByRole("button", { name: "Revoke" });
+  await page.route("**/v1/agent-network/agents/agent-0/pause", route => route.abort());
+  await page.getByRole("button", { name: "Pause" }).click();
+  const updateError = page.getByText(/Guard could not confirm the update/);
+  await expect(updateError).toBeVisible();
+  await expect(revoke).toBeVisible();
   const submitted = page.waitForRequest("**/v1/agent-network/agents/agent-0/revoke");
   await revoke.click();
   await submitted;
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect.poll(() => reads).toBe(2);
+  await expect.poll(() => reads).toBe(3);
   await expect(page.getByText("Loading registered runtimes…")).toBeVisible();
   releaseWrite();
   await expect(page.getByText("revoked", { exact: true })).toBeVisible();
+  await expect(updateError).toHaveCount(0);
   const received = page.waitForResponse("**/v1/agent-network/agents");
   releaseRead();
   await received;
