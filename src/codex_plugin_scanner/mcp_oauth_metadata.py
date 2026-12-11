@@ -231,15 +231,18 @@ def _probe_authorization_server_metadata(
         details["authorizationEndpointHttps"] = https_metadata_url(document.get("authorization_endpoint")) is not None
         details["tokenEndpointHttps"] = https_metadata_url(document.get("token_endpoint")) is not None
         response_types = document.get("response_types_supported")
-        grant_types = document.get("grant_types_supported", ["authorization_code"])
-        valid_grant_types = isinstance(grant_types, list) and all(isinstance(item, str) for item in grant_types)
-        client_credentials = valid_grant_types and "client_credentials" in grant_types
+        advertised_grants = document.get("grant_types_supported", ["authorization_code"])
+        grant_types = (
+            advertised_grants
+            if isinstance(advertised_grants, list) and all(isinstance(item, str) for item in advertised_grants)
+            else []
+        )
+        client_credentials = "client_credentials" in grant_types
         details["clientCredentialsAdvertised"] = client_credentials
         details["authorizationCodeAdvertised"] = (
             isinstance(response_types, list)
             and all(isinstance(item, str) for item in response_types)
             and "code" in response_types
-            and valid_grant_types
             and "authorization_code" in grant_types
         )
         scope_error = None
