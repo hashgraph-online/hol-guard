@@ -38,6 +38,27 @@ pub(super) fn restricted_pythonpath(
     Ok(entries.join(":"))
 }
 
+/// The entries of an inherited `PYTHONPATH` that stay inside `workspace`.
+///
+/// A harness (or the user's shell profile) can put its own search path into
+/// every command's environment; Oh My Pi adds a `sitecustomize` hook below its
+/// cache, for example. The command never asked for it, so a contained run
+/// drops each entry outside the workspace rather than refusing to start. A
+/// `PYTHONPATH` the command sets itself still goes through
+/// [`restricted_pythonpath`] and fails closed.
+pub(super) fn inherited_pythonpath(value: &str, workspace: &Path, cwd: &Path) -> Option<String> {
+    let mut entries: Vec<String> = Vec::new();
+    for raw_entry in value.split(':') {
+        let Ok(text) = restricted_pythonpath(raw_entry, workspace, cwd) else {
+            continue;
+        };
+        if !entries.contains(&text) {
+            entries.push(text);
+        }
+    }
+    (!entries.is_empty()).then(|| entries.join(":"))
+}
+
 /// `_first_symlink_expansion` (:437-455).
 pub(super) fn first_symlink_expansion(path: &Path) -> Option<PathBuf> {
     let parts: Vec<PathBuf> = path

@@ -61,6 +61,7 @@ OUTPUTS = {
     "checksum-list-verifies-workspace-file": ["", "src/one.ts: OK\n"],
     "stdin-sed-transformation": ["ordinary-workflow-public\nsecond-line\n"],
     "script-node-project-report": [report_output()],
+    "script-node-project-report-harness-touch-hook": [report_output()],
     "script-python-project-report": [report_output()],
     "runtime-patched-launch-quiet": [RUNTIME_OUTPUT],
     "runtime-unknown-balanced-quiet": [RUNTIME_OUTPUT],
@@ -248,7 +249,7 @@ def test_real_ordinary_shell_outputs_survive_the_live_redaction_boundary(tmp_pat
     """Execute public fixture commands and verify their normalized output independently."""
     if os.name != "posix":
         pytest.skip("The live Gauntlet shell runner requires POSIX")
-    if identifier == "script-node-project-report" and shutil.which("node") is None:
+    if identifier.startswith("script-node-project-report") and shutil.which("node") is None:
         pytest.skip("This report script requires node on PATH")
     if identifier == "search-pipeline-options" and shutil.which("rg") is None:
         pytest.skip("This fixture requires the real ripgrep executable")

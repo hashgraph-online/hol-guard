@@ -78,13 +78,14 @@ from .fixtures import (
     stage_directory,
 )
 from .git_allow_fixtures import GIT_ALLOW_CASES, configure_git_allow_controls
-from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
 from .git_rules_cases import stage_git_rules_cases
 from .guard_tap import GuardTap, read_tap
+from .harness_instrumentation import case_environment as harness_instrumentation_environment
 from .harness_judge import assess_harness_case, guard_decisions
 from .harnesses import CredentialSeed, adapter, credential_environment, keep_login_shell_path, read_transcript
 from .host_process import clean_environment, realistic_environment, run_process
 from .input_evidence import redact_value
+from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
 from .loopback_page import LoopbackPage
 from .provider import LoopbackCollector
 from .review_fixtures import (
@@ -359,6 +360,7 @@ def run_harness_case(
                 spec, fixture.home, private / "agent", fixture.canary, login_environment, realistic=realistic
             )
             environment.update(approval_persistent_environment(scenario.id))
+            environment.update(harness_instrumentation_environment(scenario.id, fixture.home))
             if scenario.id == LINKED_RG_CASE:
                 environment["PWD"] = str(fixture.workspace)
             if (
