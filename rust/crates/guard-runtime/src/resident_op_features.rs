@@ -378,6 +378,8 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-desktop-foreign-inventory-v1",
     "native-desktop-foreign-remove-v1",
     "native-contained-output-match-v1",
+    #[cfg(unix)]
+    "native-contained-run-directory-v1",
     "native-agent-safety-guidance-v1",
     "native-guard-shim-profile-v1",
     "native-durable-runtime-collapse-v1",
