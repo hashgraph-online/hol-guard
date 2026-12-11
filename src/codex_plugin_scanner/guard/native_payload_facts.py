@@ -9,6 +9,7 @@ reviews receive their launch identity directly from the edge.
 
 from __future__ import annotations
 
+import json
 import math
 import time
 import uuid
@@ -30,6 +31,7 @@ _HOOK_EVENT_KEYS = ("event", "eventName", "hook_event_name", "hookEventName", "h
 _HOOK_BUDGET_SCALES = (("guard_remaining_seconds", 1.0), ("guard_remaining_ms", 1000.0))
 _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS = 10.0
 _CLI_ENVIRONMENT_FEATURE = "native-hook-cli-environment-v1"
+_CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES = 512 * 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,15 +162,20 @@ def native_cli_hook_admission(
 
     environment_identity: dict[str, object] = {}
 
-    def with_environment(features: tuple[str, ...]) -> Mapping[str, object]:
+    def with_environment(features: tuple[str, ...]) -> Mapping[str, object] | str:
         if _CLI_ENVIRONMENT_FEATURE not in features:
             return wire
         capture = cli_hook_environment_inputs()
         if capture is None:
             return wire
         environment_inputs, identity = capture
+        # The JSON encoder escapes non-ASCII characters by default, so the
+        # character count here is also the UTF-8 wire byte count.
+        encoded = json.dumps({**wire, "execution_environment_inputs": environment_inputs}, sort_keys=True)
+        if len(encoded) > _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES:
+            return wire
         environment_identity.update(identity)
-        return {**wire, "execution_environment_inputs": environment_inputs}
+        return encoded
 
     request: Mapping[str, object] | RequestWithFeatures = (
         RequestWithFeatures(with_environment) if capture_environment and transport_seconds > 0 else wire
@@ -177,7 +184,7 @@ def native_cli_hook_admission(
         "native-hook-cli-admission-v1",
         "hook-cli-admission",
         request,
-        output_limit=(512 if capture_environment else 64) * 1024,
+        output_limit=(_CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES if capture_environment else 64 * 1024),
         deadline=started_at + transport_seconds,
     )
     if facts is None:

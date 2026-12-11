@@ -177,8 +177,6 @@ def cli_hook_environment_inputs() -> tuple[dict[str, str], dict[str, object]] | 
             value.encode("utf-8")
     except UnicodeEncodeError:
         return None
-    if len(json.dumps(inputs)) > 448 * 1024:
-        return None
     environment_names, environment_digest = _environment_identity(environment)
     return inputs, {"environment_names": environment_names, "environment_digest": environment_digest}
 

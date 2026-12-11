@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 
 import pytest
@@ -105,8 +106,8 @@ def test_cli_projects_lookup_fields_without_forwarding_the_full_environment(monk
         legacy = request.build(())
         assert legacy == {"hook_event_name": "PreToolUse"}
         current = request.build(("native-hook-cli-environment-v1",))
-        assert current is not None
-        inputs = current["execution_environment_inputs"]
+        assert isinstance(current, str)
+        inputs = json.loads(current)["execution_environment_inputs"]
         assert isinstance(inputs, dict)
         assert "HOOK_FIXTURE_PRIVATE" not in inputs
         assert inputs["GIT_CONFIG_VALUE_0"] == ""
@@ -123,3 +124,16 @@ def test_cli_projects_lookup_fields_without_forwarding_the_full_environment(monk
         102.0,
         expected,
     )
+
+
+def test_cli_keeps_legacy_admission_when_combined_environment_request_is_too_large(monkeypatch):
+    payload = {**_PAYLOAD, "eventName": "x" * (60 * 1024)}
+    monkeypatch.setenv("NODE_OPTIONS", "x" * (455 * 1024))
+
+    def answer(_feature, _command, request, **_kwargs):
+        assert isinstance(request, RequestWithFeatures)
+        assert request.build(("native-hook-cli-environment-v1",)) == payload
+        return {"event_name": "PreToolUse", "budget_seconds": 2.0, "execution_environment": {}}
+
+    monkeypatch.setattr(native_payload_facts, "runtime_answer", answer)
+    assert native_cli_hook_admission(payload, started_at=100.0, capture_environment=True) == ("PreToolUse", 102.0, None)
