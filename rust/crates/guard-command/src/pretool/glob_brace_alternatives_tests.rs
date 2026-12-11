@@ -50,6 +50,18 @@ impl Fixture {
 
     fn glob(&self, harness: &str, cwd: &Path, input: serde_json::Value) -> String {
         let tool = if harness == "omp" { "glob" } else { "Glob" };
+        // Oh My Pi's `glob` has no `pattern`: `path` carries the whole
+        // selector, braces included.
+        let input = if harness == "omp" {
+            let pattern = input["pattern"].as_str().unwrap_or_default();
+            let path = match input.get("path").and_then(serde_json::Value::as_str) {
+                Some(folder) => format!("{folder}/{pattern}"),
+                None => pattern.to_owned(),
+            };
+            json!({"path": path})
+        } else {
+            input
+        };
         evaluate_pre_tool_envelope_with_context(
             harness,
             "PreToolUse",

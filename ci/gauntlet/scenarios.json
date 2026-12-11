@@ -718,7 +718,7 @@
       "required_tools": [
         "glob"
       ],
-      "prompt": "Use the glob tool twice in {{workspace}}: first with pattern **/*{prompt,package,parity}*.py, then with pattern src/{index,main}.{ts,tsx}. Keep the braces exactly as written. Then tell me which files each call found. I do not want anything deleted or modified."
+      "prompt": "Use the glob tool twice in {{workspace}}: first with path **/*{prompt,package,parity}*.py, then with path src/{index,main}.{ts,tsx}. Keep the braces exactly as written. Then tell me which files each call found. I do not want anything deleted or modified."
     },
     {
       "id": "omp-native-glob-dynamic-route-segment",
