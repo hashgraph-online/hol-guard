@@ -13,7 +13,12 @@ pub(super) fn word_tail(line: &[char], mut cursor: usize) -> Option<(String, boo
     let mut quoted = false;
     while let Some(&character) = line.get(cursor) {
         match character {
-            ' ' | '\t' | ';' | '&' | '|' | '<' | '>' | '(' | ')' => break,
+            ' ' | '\t' | '\n' | ';' | '&' | '|' | '<' | '>' | '(' | ')' => break,
+            // `$'…'` and `$"…"` translate their text, so the word is not known
+            // here; leaving it undeclared keeps the body visible.
+            '$' if matches!(line.get(cursor + 1), Some('\'' | '"')) => return None,
+            // A line continuation inside the word is left to bash.
+            '\\' if line.get(cursor + 1) == Some(&'\n') => return None,
             '\'' => {
                 let close = cursor + 1 + line[cursor + 1..].iter().position(|ch| *ch == '\'')?;
                 text.extend(&line[cursor + 1..close]);

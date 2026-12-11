@@ -218,4 +218,15 @@ mod tests {
             assert!(without_data_bodies(&text).contains(BODY), "{text}");
         }
     }
+
+    /// `$'…'` and `$"…"` translate their text, so bash closes this body at
+    /// `EOFfoo` and runs the read below it. The scan cannot spell that word,
+    /// so it declares nothing and the read stays visible.
+    #[test]
+    fn a_translated_delimiter_part_keeps_later_commands_visible() {
+        for part in ["$'foo'", "$\"foo\"", "$'\\x66oo'"] {
+            let text = format!("cat <<'EOF'{part}\nEOF\nEOFfoo\n{BODY}");
+            assert!(without_data_bodies(&text).contains(BODY), "{text}");
+        }
+    }
 }

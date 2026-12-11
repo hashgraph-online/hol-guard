@@ -321,6 +321,15 @@ fn heredoc_bodies_inside_a_substitution_are_text() {
             "git commit -m \"$(cat <<'EOF'\nit's done\nEOF\n)\" && ls",
             vec!["cat <<'EOF'\nit's done\nEOF"],
         ),
+        // The delimiter word ends at the newline, so the body's `)` is text.
+        (
+            "echo \"$(cat <<'EOF'\nline )\nEOF\n)\"",
+            vec!["cat <<'EOF'\nline )\nEOF"],
+        ),
+        (
+            "echo \"$(cat <<EOF\nline )\nEOF\n)\"",
+            vec!["cat <<EOF\nline )\nEOF"],
+        ),
         (
             "x=$(cat <<-EOF\n\t) it's\n\tEOF\n) && ls",
             vec!["cat <<-EOF\n\t) it's\n\tEOF"],
