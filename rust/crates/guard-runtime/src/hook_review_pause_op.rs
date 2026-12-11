@@ -40,7 +40,7 @@ pub(crate) struct Request {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct PauseContinuation {
+pub(crate) struct PauseContinuation {
     saved_decision: bool,
     custom_response: bool,
     containment_receipt_only: bool,
@@ -48,7 +48,7 @@ struct PauseContinuation {
 }
 
 impl PauseContinuation {
-    fn action(&self, has_reuse: bool) -> &'static str {
+    pub(crate) fn action(&self, has_reuse: bool) -> &'static str {
         if self.saved_decision {
             "saved_decision"
         } else if self.custom_response {

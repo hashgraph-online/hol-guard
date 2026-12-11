@@ -15344,6 +15344,12 @@ function scriptText(input) {
 ${text2}`).join("\n\n");
 }
 const ACT_AS_YOU = "Where you are signed in, it can do what you can, like buy, post or change settings.";
+function browserSecretUploadConsequence(site) {
+  return {
+    tone: "danger",
+    text: `Sends what looks like a key or sign-in file to ${site ?? "the page"}. Whoever receives it may be able to sign in as you, and it cannot be taken back once sent.`
+  };
+}
 function browserConsequence(verb, site, hasCode = true, inputShown = true, runsCode = false) {
   const on = site ?? "the page";
   switch (verb) {
@@ -36841,7 +36847,9 @@ function CardRow(props) {
 }
 const FLAG_TONES = {
   note: "border-slate-200 bg-slate-50 text-brand-dark/80",
-  attention: "border-brand-attention/30 bg-brand-attention/[0.08] text-brand-dark"
+  attention: "border-brand-attention/30 bg-brand-attention/[0.08] text-brand-dark",
+  /** For the one fact that should stop a reader: a key or sign-in file leaving this computer. */
+  danger: "border-red-300 bg-red-50 font-semibold text-red-900"
 };
 function Flag({ tone, children }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${FLAG_TONES[tone]}`, children });
@@ -36932,14 +36940,14 @@ function BrowserFileRow({ files }) {
         escapeBidi(file.folder)
       ] }),
       file.cut && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-cut": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Path may be cut short. The real name may differ." }) }),
-      file.looksSensitive && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Looks like a key or sign-in file" }) })
+      file.looksSensitive && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "danger", children: "Looks like a key or sign-in file" }) })
     ] }, `${index}:${file.name}`)),
     files.more > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "text-xs text-brand-dark/60", children: [
       "and ",
       files.more,
       " more ",
       files.more === 1 ? "file" : "files",
-      files.moreSensitive > 0 && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-more-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Flag, { tone: "attention", children: [
+      files.moreSensitive > 0 && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-more-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Flag, { tone: "danger", children: [
         files.moreSensitive === 1 ? "One of them looks" : `${files.moreSensitive} of them look`,
         " like a key or sign-in file"
       ] }) }),
@@ -37440,11 +37448,15 @@ function listedChip(files) {
   if (files.direction === "sends") return "upload";
   return "download";
 }
+function sendsSecret(files) {
+  return files?.direction === "sends" && (files.moreSensitive > 0 || files.files.some((file) => file.looksSensitive));
+}
 function BrowserCallCard(props) {
   const { item, card, explanation } = props;
   const files = browserFiles(item, card);
   const listed = listedChip(files);
   const chips = card.risk_chips.filter((chip) => chip !== listed);
+  const note = sendsSecret(files) ? { ...explanation, consequence: browserSecretUploadConsequence(browserSiteLabel(card.site.origin)) } : explanation;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "section",
     {
@@ -37461,7 +37473,7 @@ function BrowserCallCard(props) {
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "col-start-2 row-start-2 sm:col-start-3 sm:row-start-1", children: /* @__PURE__ */ jsxRuntimeExports.jsx(EffectPill, { effect: explanation.effect }) })
         ] }),
         isWatchOnlyObservation(item) && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mx-4 mb-3 text-sm font-medium text-brand-dark sm:mx-5", children: "Watch let this call through. Guard would have stopped it." }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ConsequenceNote, { explanation }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ConsequenceNote, { explanation: note }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-slate-100 px-4 py-2.5 sm:px-5", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSiteLine, { site: card.site }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserCookieRows, { facts: explanation.facts }),

@@ -316,6 +316,12 @@ import { assert, card, item, render } from "./browser-call-fixtures";
   assert(markup.split("data-browser-file-sensitive").length === 2, "T-BCC-39: only the key file carries the hint");
   assert(markup.includes("Looks like a key or sign-in file"), "T-BCC-40: the key-file hint is in words");
   assert(!markup.includes("characters of file path"), "T-BCC-41: the file list replaces the path length");
+  assert(markup.includes("Sends what looks like a key or sign-in file to shop.example.test"), "T-BCC-74: a key file leads the warning");
+  assert(markup.includes("bg-red-50 font-semibold text-red-900"), "T-BCC-75: the key-file hint uses the danger tone");
+  const plain = render(
+    item("browser_file_upload", { paths: ["/home/dev/photos/cat.png"] }, card({ verb: "upload", risk_chips: ["upload"] })),
+  );
+  assert(plain.includes("Sends a file from this computer") && !plain.includes("looks like a key"), "T-BCC-76: an ordinary upload keeps the plain warning");
 }
 {
   const markup = render(

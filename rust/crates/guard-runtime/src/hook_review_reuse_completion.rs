@@ -7,11 +7,15 @@ use serde_json::{json, Map, Value};
 
 use crate::guard_store_args::Args;
 use crate::guard_store_db::{StoreError, StoreResult};
-use crate::guard_store_native_review_consume::{settle, unix_millis};
+use crate::guard_store_native_review_consume::{
+    matching_block, past_spend_deadline, settle, unix_millis, unspent_allow,
+};
 use crate::hook_direct::saved_decision::{consume::reuse_response, render_approval};
+use crate::hook_review_pause_op::PauseContinuation;
 use crate::native_admitted_call::{accepted, record_method, REVIEW_METHOD};
 
 pub(crate) const METHOD: &str = "complete_native_review_reuse";
+pub(crate) const SELECTION_METHOD: &str = "select_and_complete_native_review";
 const INVALID: StoreError = StoreError::Invalid("native_review_reuse_completion_invalid");
 
 #[derive(Deserialize)]
@@ -37,6 +41,85 @@ pub(crate) fn complete(
     complete_with_clock(connection, guard_home, args, unix_millis)
 }
 
+/// A peer that predates this selection sees an ordinary peek. Only a
+/// resident that understands the nested request can turn it into a spend.
+pub(crate) fn selection_args(
+    offered: &Map<String, Value>,
+) -> StoreResult<Option<Map<String, Value>>> {
+    let args = Args(offered);
+    let Some(selection) = args.opt_object("terminal_selection")? else {
+        return Ok(None);
+    };
+    if args.flag("spend")? || !args.flag("peek")? || args.raw("spend_before_ms").is_some() {
+        return Err(INVALID);
+    }
+    args.raw("pause_plan").ok_or(INVALID)?;
+    let review = selection.get("terminal_review").ok_or(INVALID)?;
+    let mut selected = offered.clone();
+    selected.remove("terminal_selection");
+    selected.insert("terminal_review".into(), review.clone());
+    selected.insert("spend".into(), json!(true));
+    selected.insert("peek".into(), json!(false));
+    if let Some(bound) = selection.get("spend_before_ms") {
+        selected.insert("spend_before_ms".into(), bound.clone());
+    }
+    Ok(Some(selected))
+}
+
+/// An ordinary review with no matching decision takes no write lock.
+pub(crate) fn read_only_selection(
+    connection: &Connection,
+    args: &Args<'_>,
+) -> StoreResult<Option<Value>> {
+    let plan = selection_plan(args)?;
+    if past_spend_deadline(args)? {
+        return Ok(Some(selection_reply("expired", Value::Null)));
+    }
+    let preferred = plan.action(true);
+    if preferred != "reuse" {
+        return Ok(Some(selection_reply(preferred, Value::Null)));
+    }
+    if matching_block(connection, args)? == true || unspent_allow(connection, args)? == true {
+        return Ok(None);
+    }
+    Ok(Some(selection_reply(plan.action(false), Value::Null)))
+}
+
+/// The store holds its write lock here. Re-read the decision before taking
+/// it, in case another retry spent the approval after the read-only preview.
+pub(crate) fn complete_selection(
+    connection: &Connection,
+    guard_home: &str,
+    args: &Args<'_>,
+) -> StoreResult<Value> {
+    let plan = selection_plan(args)?;
+    // The preflight only requests a write when this continuation selects reuse.
+    if plan.action(true) != "reuse" {
+        return Err(INVALID);
+    }
+    // If taking the write lock outlasted the deadline, settle peeks at the
+    // approval instead. An unspent allow still gives the hook a pending reply.
+    let completion = settle_with_clock(connection, guard_home, args, unix_millis)?;
+    let has_reuse = !completion["reuse"].is_null();
+    let action = if !has_reuse && past_spend_deadline(args)? {
+        "expired"
+    } else {
+        plan.action(has_reuse)
+    };
+    Ok(selection_reply(action, completion))
+}
+
+fn selection_plan(args: &Args<'_>) -> StoreResult<PauseContinuation> {
+    if !args.flag("spend")? || args.flag("peek")? {
+        return Err(INVALID);
+    }
+    PauseContinuation::deserialize(args.raw("pause_plan").ok_or(INVALID)?).map_err(|_| INVALID)
+}
+
+fn selection_reply(action: &str, completion: Value) -> Value {
+    json!({"action": action, "reuse": completion["reuse"], "response": completion["response"]})
+}
+
 fn complete_with_clock(
     connection: &Connection,
     guard_home: &str,
@@ -46,6 +129,15 @@ fn complete_with_clock(
     if !args.flag("spend")? || args.flag("peek")? || args.raw("pause_plan").is_some() {
         return Err(INVALID);
     }
+    settle_with_clock(connection, guard_home, args, clock)
+}
+
+fn settle_with_clock(
+    connection: &Connection,
+    guard_home: &str,
+    args: &Args<'_>,
+    clock: impl FnOnce() -> i64,
+) -> StoreResult<Value> {
     let input = TerminalReview::deserialize(args.raw("terminal_review").ok_or(INVALID)?)
         .map_err(|_| INVALID)?;
     let harness = args.str("harness")?;
