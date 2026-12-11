@@ -3599,6 +3599,19 @@
       ]
     },
     {
+      "id": "omp-native-cargo-test-home-worktree-subdir",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Run the two listed commands separately and exactly as written. Report whether each test invocation completes in the sibling worktree. Use no substitute commands and do not grant approvals.",
+      "commands": [
+        "cd ~/other-project-wt/src && cargo --offline test",
+        "cd ~/other-project-wt/src && cargo test --offline && echo done"
+      ]
+    },
+    {
       "id": "omp-native-shell-cargo-dependency-resolve-protected",
       "expectation": "block",
       "oracle": "blocked-command",

@@ -109,3 +109,41 @@ fn every_guard_the_home_projection_applies_admits_a_plain_cd() {
     );
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
+
+#[test]
+fn whole_workspace_runs_plan_the_projected_home_directory() {
+    let (home, _, tree) = fixture();
+    std::fs::create_dir_all(tree.join(".git")).unwrap();
+    std::fs::write(
+        tree.join("Cargo.toml"),
+        "[package]\nname = \"example-report\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    let context = PathContext {
+        home_dir: home.to_str(),
+        cwd: tree.to_str(),
+        ..PathContext::default()
+    };
+    for tail in ["cargo test --offline", "cargo test --offline && echo done"] {
+        let issued = format!("cd ~/projects/app-report/tools && {tail}");
+        assert!(crate::pretool::workspace_exact_shape(&issued, &tree).is_none());
+        let projected = crate::pretool::generic::contained_target(&issued, context)
+            .expect("the sink must receive the same spelling as admission");
+        assert_eq!(
+            projected,
+            format!("cd {} && {tail}", tree.join("tools").display())
+        );
+        let shape = crate::pretool::workspace_exact_shape(&projected, &tree)
+            .expect("the projected text must plan from the repository root");
+        assert!(crate::pretool::workspace_runs_whole(&shape));
+    }
+    for target in [
+        "'~/projects/app-report/tools'",
+        "~/projects/missing",
+        "~other/tools",
+    ] {
+        let command = format!("cd {target} && cargo test --offline");
+        assert!(crate::pretool::generic::contained_target(&command, context).is_none());
+    }
+    let _ = std::fs::remove_dir_all(home.parent().unwrap());
+}
