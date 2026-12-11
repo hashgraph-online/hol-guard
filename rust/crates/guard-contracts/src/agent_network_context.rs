@@ -1,5 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+/// Maximum serialized context delivery before MLS framing and authentication.
+pub const AGENT_NETWORK_MAX_RELAY_CONTEXT_BYTES: usize = 60 * 1024;
+
 pub const AGENT_NETWORK_CONTEXT_PACKAGE_SCHEMA_V1: &str = "guard-agent-network-context-package/v1";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

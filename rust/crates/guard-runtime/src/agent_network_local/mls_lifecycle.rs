@@ -7,6 +7,8 @@ use crate::agent_network_mls::{
 use base64::Engine;
 
 const MEMBERSHIP_UPDATE_LIMIT: usize = 32;
+/// OpenMLS's default forward-distance window covers 1,000 skipped generations.
+pub(super) const APPLICATION_SENDS_PER_EPOCH: u16 = 1000;
 
 pub(super) fn decode(value: Option<&Value>, max: usize) -> Option<Vec<u8>> {
     let value = bounded_ascii(value, max)?;
@@ -105,9 +107,11 @@ pub(super) fn restore_group(
 
 #[path = "mls_administration.rs"]
 mod administration;
-pub(crate) use administration::{add_member, key_package, remove_member};
+pub(crate) use administration::{add_member, key_package, remove_member, rotate_application_epoch};
 #[cfg(test)]
-pub(super) use administration::{add_member_enabled, remove_member_enabled};
+pub(super) use administration::{
+    add_member_enabled, remove_member_enabled, rotate_application_epoch_enabled,
+};
 
 #[path = "mls_update_history.rs"]
 mod update_history;
@@ -116,6 +120,12 @@ pub(crate) use update_history::membership_updates;
 #[cfg(test)]
 #[path = "mls_lifecycle_tests.rs"]
 mod tests;
+
+pub(super) fn reset_send_window(state: &mut State, id: &str, epoch: u64) {
+    state
+        .mls_send_windows
+        .insert(id.into(), MlsSendWindow { epoch, prepared: 0 });
+}
 
 pub(crate) fn apply_commit(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
@@ -262,6 +272,7 @@ fn persist_membership_update(
             network.mls_received_updates.remove(0);
         }
     }
+    reset_send_window(state, network_id, mls_epoch);
     if save(home, state).is_err() {
         return (500, json!({"error":"network_state_write_failed"}));
     }
@@ -306,6 +317,7 @@ pub(crate) fn join_material(
     let network = network_mut(state, network_id)
         .ok_or_else(|| (404, json!({"error":"network_not_found"})))?;
     network.mls_snapshot = Some(encode(&snapshot));
+    reset_send_window(state, network_id, group.current_epoch());
     Ok(())
 }
 

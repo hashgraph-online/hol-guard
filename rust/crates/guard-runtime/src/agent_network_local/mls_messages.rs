@@ -45,6 +45,17 @@ pub(super) fn encrypt_enabled(home: &Path, body: &Value) -> (u16, Value) {
         Ok(group) => group,
         Err(answer) => return answer,
     };
+    let epoch = group.current_epoch();
+    let Some(window) = state
+        .mls_send_windows
+        .get_mut(&network_id)
+        .filter(|window| window.epoch == epoch && window.prepared < APPLICATION_SENDS_PER_EPOCH)
+    else {
+        return (
+            409,
+            json!({"error":"network_mls_epoch_update_required","mls_epoch":epoch}),
+        );
+    };
     if context
         .as_ref()
         .is_some_and(|delivery| !group.contains_peer(delivery.recipient_key_id.as_bytes()))
@@ -54,9 +65,18 @@ pub(super) fn encrypt_enabled(home: &Path, body: &Value) -> (u16, Value) {
             json!({"error":"network_context_recipient_unavailable"}),
         );
     }
+    if context.is_some() && plaintext.len() > guard_contracts::AGENT_NETWORK_MAX_RELAY_CONTEXT_BYTES
+    {
+        return (
+            400,
+            json!({"error":"network_context_ciphertext_too_large",
+            "max_context_bytes":guard_contracts::AGENT_NETWORK_MAX_RELAY_CONTEXT_BYTES}),
+        );
+    }
     let Ok(ciphertext) = group.encrypt(&plaintext) else {
         return (409, json!({"error":"network_mls_encrypt_failed"}));
     };
+    window.prepared += 1;
     let mls_epoch = group.current_epoch();
     let response = if let Some(delivery) = context {
         let envelope = match super::super::context::prepare_context_envelope(

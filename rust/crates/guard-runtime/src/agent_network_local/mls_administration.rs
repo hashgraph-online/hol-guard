@@ -188,6 +188,7 @@ pub(in super::super) fn add_member_enabled(home: &Path, body: &Value) -> (u16, V
     } else {
         return (404, json!({"error":"network_not_found"}));
     }
+    reset_send_window(&mut state, &network_id, group.current_epoch());
     let Some(expires_at) = invite["expires_at"].as_str().map(str::to_owned) else {
         return (500, json!({"error":"network_invite_invalid"}));
     };
@@ -311,11 +312,87 @@ pub(in super::super) fn remove_member_enabled(home: &Path, body: &Value) -> (u16
     if network.mls_removal_receipts.len() > MEMBERSHIP_UPDATE_LIMIT {
         network.mls_removal_receipts.remove(0);
     }
+    reset_send_window(&mut state, &network_id, committed_epoch);
     if save(home, &state).is_err() {
         return (500, json!({"error":"network_state_write_failed"}));
     }
     (
         201,
         json!({"network_id":network_id,"commit":commit,"mls_commit_signature":commit_signature,"mls_epoch":committed_epoch,"state":"member_removed","deduplicated":false,"plaintext":false,"relay_queued":relay_queued}),
+    )
+}
+
+pub(crate) fn rotate_application_epoch(home: &Path, body: &Value) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    rotate_application_epoch_enabled(home, body)
+}
+
+pub(in super::super) fn rotate_application_epoch_enabled(
+    home: &Path,
+    body: &Value,
+) -> (u16, Value) {
+    let _lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(network_id) = bounded_ascii(body.get("network_id"), 128) else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    let Some(expected_epoch) = body.get("mls_epoch").and_then(Value::as_u64) else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    let mut state = load(home);
+    if state.recovery.required {
+        return (409, json!({"error":"network_recovery_required"}));
+    }
+    let Some(network) = state
+        .networks
+        .iter()
+        .find(|network| network.network_id == network_id)
+    else {
+        return (404, json!({"error":"network_not_found"}));
+    };
+    let signer = match owner_signer(&state, network) {
+        Ok(signer) => signer,
+        Err(answer) => return answer,
+    };
+    let mut group = match restore_group(&state, &network_id) {
+        Ok(group) => group,
+        Err(answer) => return answer,
+    };
+    if group.current_epoch() != expected_epoch {
+        return (409, json!({"error":"network_mls_epoch_changed"}));
+    }
+    let Ok(commit) = group.self_update() else {
+        return (409, json!({"error":"network_mls_update_failed"}));
+    };
+    let Ok(snapshot) = group.snapshot() else {
+        return (500, json!({"error":"network_mls_snapshot_failed"}));
+    };
+    let epoch = group.current_epoch();
+    let update = signed_update(&signer, &network_id, epoch, &commit);
+    let relay_queued =
+        match queue_configured_membership(&mut state, &network_id, &group, &update.commit, &signer)
+        {
+            Ok(queued) => queued,
+            Err(answer) => return answer,
+        };
+    let Some(network) = network_mut(&mut state, &network_id) else {
+        return (404, json!({"error":"network_not_found"}));
+    };
+    network.mls_snapshot = Some(encode(&snapshot));
+    network.mls_add_updates.push(update.clone());
+    if network.mls_add_updates.len() > MEMBERSHIP_UPDATE_LIMIT {
+        network.mls_add_updates.remove(0);
+    }
+    reset_send_window(&mut state, &network_id, epoch);
+    if let Err(error) = save(home, &state) {
+        return (500, json!({"error":error}));
+    }
+    (
+        201,
+        json!({"network_id":network_id,"state":"committed","mls_epoch":epoch,"commit":update.commit,
+        "mls_commit_signature":update.mls_commit_signature,"relay_queued":relay_queued,"plaintext":false}),
     )
 }

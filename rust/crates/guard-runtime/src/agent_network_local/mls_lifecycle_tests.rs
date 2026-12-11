@@ -262,7 +262,57 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     relayed["package"]["package_id"] = json!("relayed-context");
     let mut sending = load(owner_home.path());
     sending.networks[0].mls_snapshot = Some(encode(&owner.snapshot().unwrap()));
+    let epoch = owner.current_epoch();
+    reset_send_window(&mut sending, network_id, epoch);
     save(owner_home.path(), &sending).unwrap();
+    let mut too_large = relayed.clone();
+    too_large["package"]["ciphertext"] = json!("A".repeat(64 * 1024));
+    let (status, blocked) = encrypt_enabled(
+        owner_home.path(),
+        &json!({"network_id":network_id,"context":too_large}),
+    );
+    assert_eq!(status, 400);
+    assert_eq!(
+        blocked["max_context_bytes"],
+        guard_contracts::AGENT_NETWORK_MAX_RELAY_CONTEXT_BYTES
+    );
+    assert_eq!(
+        load(owner_home.path()).mls_send_windows[network_id].prepared,
+        0
+    );
+
+    sending
+        .mls_send_windows
+        .get_mut(network_id)
+        .unwrap()
+        .prepared = APPLICATION_SENDS_PER_EPOCH;
+    save(owner_home.path(), &sending).unwrap();
+    let (status, limit) = encrypt_enabled(
+        owner_home.path(),
+        &json!({"network_id":network_id,"context":relayed}),
+    );
+    assert_eq!(status, 409);
+    assert_eq!(limit["error"], "network_mls_epoch_update_required");
+    assert_eq!(limit["mls_epoch"], epoch);
+    let rekey_request = json!({"network_id":network_id,"mls_epoch":epoch});
+    assert_eq!(
+        rotate_application_epoch_enabled(recipient_home.path(), &rekey_request).0,
+        403
+    );
+    let (status, update) = rotate_application_epoch_enabled(owner_home.path(), &rekey_request);
+    assert_eq!(status, 201, "{update}");
+    assert_eq!(update["mls_epoch"], epoch + 1);
+    assert_eq!(
+        load(owner_home.path()).mls_send_windows[network_id].prepared,
+        0
+    );
+    assert_eq!(
+        rotate_application_epoch_enabled(owner_home.path(), &rekey_request).0,
+        409
+    );
+    let (status, updated) = apply_membership_update(recipient_home.path(), &update);
+    assert_eq!(status, 202, "{updated}");
+    assert_eq!(updated["mls_epoch"], epoch + 1);
     let mut wrong_target = relayed.clone();
     wrong_target["recipient_key_id"] = json!("absent-peer");
     assert_eq!(
