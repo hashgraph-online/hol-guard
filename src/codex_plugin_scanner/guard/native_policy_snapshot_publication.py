@@ -356,6 +356,11 @@ class NativePolicySnapshotPublicationMixin:
             ):
                 windows_publication = secrets.token_hex(16)
                 direct_lane = {**direct_lane, "evidence_consumer": windows_publication}
+            consumer_receipt: Callable[[object], None] | None = None
+            if readiness_lease is not None:
+                consumer_receipt = readiness_lease.confirm_consumer
+            elif windows_publication is not None:
+                consumer_receipt = confirm_windows_consumer
             resident_fingerprint_before = publisher._current_input_fingerprint()[1]
             try:
                 business_source = publisher._compiled_business_source()
@@ -383,13 +388,7 @@ class NativePolicySnapshotPublicationMixin:
                         publication,
                         resident_generation=publisher._live_resident_generation() if publication is not None else None,
                     ),
-                    consumer_receipt=(
-                        readiness_lease.confirm_consumer
-                        if readiness_lease is not None
-                        else confirm_windows_consumer
-                        if windows_publication is not None
-                        else None
-                    ),
+                    consumer_receipt=consumer_receipt,
                     business_policy=(
                         cast(Mapping[str, object], _strict_json_loads_v3(business_source.binding_bytes))
                         if business_source is not None

@@ -237,9 +237,13 @@ def test_windows_managed_worker_retires_the_native_evidence_consumer(tmp_path: P
             time.sleep(0.02)
         accepted = publisher.direct_evidence_consumer()
         assert accepted is not None
-        generation, publication = accepted
+        resident_generation, publication = accepted
+        assert resident_generation == publisher._live_resident_generation()
+        snapshot = publisher.current_snapshot()
+        assert snapshot is not None
         ack = json.loads(ack_path.read_bytes())
-        assert (ack["generation"], ack["evidence_consumer"]) == (generation, publication)
+        assert ack["generation"] == snapshot["generation"]
+        assert ack["evidence_consumer"] == publication
         assert ack["windows_owner"]["pid"] == os.getpid()
     finally:
         assert worker.close_contained(deadline_monotonic=time.monotonic() + 5.0)
