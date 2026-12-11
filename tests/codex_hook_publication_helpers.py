@@ -93,15 +93,15 @@ def prepare_authenticated_hook_publication(
     import base64
     import json
 
-    from codex_plugin_scanner.guard.codex_hook_integrity import _ordinary_hook_writer
     from codex_plugin_scanner.guard.native_transition_files import publication
     from codex_plugin_scanner.guard.runtime_transition import RuntimeTransition, TransitionError, TransitionFile
+    from tests.codex_hook_integrity_fixtures import ordinary_hook_writer
 
     request = generation_request(spec, previous_manifest=previous_manifest, create_key=create_key)
     request["rendered_config"] = rendered_config
     check_hook_validation_deadline()
     if create_key:
-        with _ordinary_hook_writer(spec.guard_home, hook_secret_path(spec.guard_home), actor="codex.authority-key"):
+        with ordinary_hook_writer(spec.guard_home, hook_secret_path(spec.guard_home), actor="codex.authority-key"):
             answer = publication("generation", spec.guard_home, **request)
     else:
         answer = publication("generation", spec.guard_home, **request)

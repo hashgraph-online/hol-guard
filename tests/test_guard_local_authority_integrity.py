@@ -12,8 +12,7 @@ import pytest
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError, hook_validation_deadline
 from codex_plugin_scanner.guard.codex_hook_integrity import (
     HOOK_MANIFEST_MAC_ALGORITHM,
-    HookSecretMaterial,
-    authenticate_hook_manifest_text,
+    load_authenticated_hook_manifest_path,
 )
 from codex_plugin_scanner.guard.local_authority_integrity import (
     LOCAL_AUTHORITY_INTEGRITY_UNAVAILABLE,
@@ -208,13 +207,11 @@ def test_an_unverifiable_hook_manifest_is_not_reported_as_foreign(
     from codex_plugin_scanner.guard.mdm import runtime_request
 
     monkeypatch.setattr(runtime_request, "runtime_answer", lambda *_args, **_kwargs: None)
-    manifest = json.dumps({"authentication": {"algorithm": HOOK_MANIFEST_MAC_ALGORITHM}})
-    secret = HookSecretMaterial(
-        installation_id="install-1", key_id="key-1", fingerprint="f" * 64, guard_home=tmp_path
-    )
+    manifest = tmp_path / "hook-manifest.json"
+    manifest.write_text(json.dumps({"authentication": {"algorithm": HOOK_MANIFEST_MAC_ALGORITHM}}), encoding="utf-8")
 
     with pytest.raises(CodexHookIntegrityError) as error:
-        _ = authenticate_hook_manifest_text(tmp_path, manifest, _secret=secret)
+        _ = load_authenticated_hook_manifest_path(tmp_path, manifest)
 
     assert error.value.reason == "codex_hook_manifest_verification_unavailable"
 
