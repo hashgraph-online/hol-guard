@@ -40,7 +40,11 @@ def test_shareable_quality_artifact_omits_local_verification_diagnostics(tmp_pat
     scan = ScanResult(94, "A", (), "2026-11-30T00:00:00Z", workspace, severity_counts=build_severity_counts(()))
     verification = VerificationResult(
         verify_pass=True,
-        cases=(VerificationCase("mcp", f"stdio launch:{marker}", True, workspace),),
+        cases=(
+            VerificationCase("mcp", f"stdio launch:{marker}", True, workspace),
+            VerificationCase("mcp", "remote list", False, workspace, "schema"),
+            VerificationCase("mcp", "server registry", False, workspace, "schema"),
+        ),
         workspace=workspace,
         traces=(
             RuntimeTrace(
@@ -64,6 +68,7 @@ def test_shareable_quality_artifact_omits_local_verification_diagnostics(tmp_pat
     Draft202012Validator(json.loads(schema.read_text(encoding="utf-8"))).validate(artifact)
     assert marker not in json.dumps(artifact)
     assert artifact["verify"]["workspace"] == "."
+    assert [case["name"] for case in artifact["verify"]["cases"]] == ["stdio launch", "remote list", "server registry"]
     assert artifact["verify"]["cases"][0]["passed"] is True
     assert artifact["verify"]["traces"][0]["returncode"] == 0
     assert artifact["scan"]["universal"]["evidence"][1]["receipts"][0]["evidenceHash"] == "a" * 64
