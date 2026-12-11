@@ -6,16 +6,41 @@ use std::path::{Path, PathBuf};
 use crate::walk::MAX_TEXT_BYTES;
 
 /// Whether a path below the plugin root stays inside it, both by its
-/// components and, when it exists, after resolving symlinks.
+/// components and after resolving every existing prefix and symlink.
 pub(super) fn package_path_inside(root: &Path, relative: &str) -> bool {
     if !lexically_inside(relative) {
         return false;
     }
-    let target = root.join(relative);
-    match target.canonicalize() {
-        Ok(resolved) => resolved.starts_with(root),
-        Err(_) => true,
+    let mut current = root.to_path_buf();
+    for part in relative.split(['/', '\\']) {
+        match part {
+            "" | "." => {}
+            ".." => {
+                if current == root || !current.pop() {
+                    return false;
+                }
+            }
+            name => {
+                let next = current.join(name);
+                match fs::symlink_metadata(&next) {
+                    Ok(_) => {
+                        let Ok(resolved) = next.canonicalize() else {
+                            return false;
+                        };
+                        if !resolved.starts_with(root) {
+                            return false;
+                        }
+                        current = resolved;
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        current = next;
+                    }
+                    Err(_) => return false,
+                }
+            }
+        }
     }
+    true
 }
 
 pub(super) fn lexically_inside(relative: &str) -> bool {
