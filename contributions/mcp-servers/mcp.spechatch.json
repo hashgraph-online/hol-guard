@@ -25,7 +25,7 @@
     { "name": "spechatch_verify", "state": "review" },
     { "name": "spechatch_inspect", "state": "inherit" },
     { "name": "spechatch_doctor", "state": "inherit" },
-    { "name": "spechatch_healthcheck", "state": "inherit" },
+    { "name": "spechatch_healthcheck", "state": "review" },
     { "name": "spechatch_epic_status", "state": "inherit" },
     { "name": "spechatch_epic_next", "state": "inherit" },
     { "name": "spechatch_security_audit", "state": "inherit" },
