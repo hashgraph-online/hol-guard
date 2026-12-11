@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import cast
 
-from .mdm.runtime_request import runtime_offers
+from .mdm.runtime_request import _STATUS_TIMEOUT_SECONDS, runtime_offers
 from .native_hook_adapter import (
     _INVALID,
     _MAX_PLAIN_BYTES,
@@ -19,6 +20,7 @@ from .native_hook_adapter import (
 )
 from .native_hook_adapter_wire import _Tagger, _UnrepresentableError
 from .native_hook_artifact_compose import NativeHookComposeError, _answer_valid, native_hook_compose
+from .native_runtime import native_runtime_status
 
 FreshHookReviewer = Callable[
     [dict[str, object], Path | None, str | None, str | None],
@@ -58,8 +60,15 @@ def _native_input(
     home_dir: Path,
     guard_home: Path | None,
 ) -> tuple[dict[str, object] | None, dict[str, object] | None] | None:
-    if not runtime_offers(_INPUT_FEATURE) or (
-        len(hook_input) > _MAX_PLAIN_CHARS and len(hook_input.encode("utf-8", "replace")) > _MAX_PLAIN_BYTES
+    if len(hook_input) > _MAX_PLAIN_CHARS and len(hook_input.encode("utf-8", "replace")) > _MAX_PLAIN_BYTES:
+        return None
+    status = native_runtime_status(deadline_monotonic=time.monotonic() + _STATUS_TIMEOUT_SECONDS)
+    if (
+        not status.available
+        or not status.compatible
+        or status.identity is None
+        or status.capabilities is None
+        or _INPUT_FEATURE not in status.capabilities.features
     ):
         return None
     build = _envelope_builder(
@@ -71,7 +80,14 @@ def _native_input(
         home_dir=home_dir,
     )
     try:
-        answer = _call(build, guard_home=guard_home, deadline=None, shape="json")
+        answer = _call(
+            build,
+            guard_home=guard_home,
+            deadline=None,
+            shape="json",
+            runtime_status=status,
+            required_feature=_INPUT_FEATURE,
+        )
     except NativeHookAdapterError as error:
         if error.code in _INPUT_COMPATIBILITY_CODES:
             return None

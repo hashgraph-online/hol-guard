@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -20,6 +21,15 @@ from codex_plugin_scanner.guard.native_hook_adapter import NativeHookAdapterErro
 from codex_plugin_scanner.guard.store import GuardStore
 
 pytestmark = pytest.mark.usefixtures("approval_questionnaire_mode")
+
+
+def _raw_input_runtime() -> SimpleNamespace:
+    return SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(sha256="a" * 64),
+        capabilities=SimpleNamespace(features=(revalidation_module._INPUT_FEATURE,)),
+    )
 
 
 @pytest.fixture
@@ -101,10 +111,13 @@ def test_fresh_allow_requires_the_exact_original_action(tmp_path: Path, native_l
 def test_fresh_review_receives_the_payload_decoded_by_the_resident(monkeypatch, tmp_path: Path) -> None:
     hook_input = '{"hook_event_name":"PreToolUse","tool_input":{"command":"git status"}}'
     hook_payload = {"hook_event_name": "PreToolUse", "tool_input": {"command": "git status"}}
+    runtime = _raw_input_runtime()
 
     def precheck(build, **_kwargs):
         query, tagger = build(False)
         assert query["hook_input"] == hook_input
+        assert _kwargs["runtime_status"] is runtime
+        assert _kwargs["required_feature"] == revalidation_module._INPUT_FEATURE
         return {
             "hook_payload": tagger.tag(hook_payload),
             "precheck": {
@@ -123,9 +136,7 @@ def test_fresh_review_receives_the_payload_decoded_by_the_resident(monkeypatch, 
     def no_legacy_decode(_payload):
         pytest.fail("The Python payload decoder ran after native decoding")
 
-    monkeypatch.setattr(
-        revalidation_module, "runtime_offers", lambda feature: feature == revalidation_module._INPUT_FEATURE
-    )
+    monkeypatch.setattr(revalidation_module, "native_runtime_status", lambda **_kwargs: runtime)
     monkeypatch.setattr(revalidation_module, "_call", precheck)
     monkeypatch.setattr(revalidation_module, "_hook_payload", no_legacy_decode)
     monkeypatch.setattr(
@@ -159,9 +170,10 @@ def test_oversized_combined_precheck_keeps_the_saved_allow(
         },
     }
     monkeypatch.setattr(revalidation_module, "runtime_offers", lambda _feature: True)
+    monkeypatch.setattr(revalidation_module, "native_runtime_status", lambda **_kwargs: _raw_input_runtime())
     attempts: list[str] = []
 
-    def oversized(build, *, guard_home, deadline, shape):
+    def oversized(build, *, shape, **_kwargs):
         query, _tagger = build(False)
         attempts.append("raw" if "hook_input" in query else shape)
         raise NativeHookAdapterError(revalidation_module._REQUEST_TOO_LARGE)
@@ -224,6 +236,7 @@ def test_a_decision_completes_when_the_action_adapter_cannot_build_an_envelope(
 
     request, hook_payload, home_dir = _fixture(tmp_path)
     monkeypatch.setattr(revalidation_module, "runtime_offers", lambda _feature: False)
+    monkeypatch.setattr(revalidation_module, "_native_input", lambda *_args, **_kwargs: None)
 
     def unavailable(**_kwargs: object) -> None:
         raise NativeHookAdapterError("native_hook_adapter_unavailable")
