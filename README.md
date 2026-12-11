@@ -198,7 +198,7 @@ Runtimes: `claude-code`, `codex`, `gemini-cli`, `cursor`, `vscode`, `opencode`, 
 
 ### GitHub Actions
 
-Add the scanner to a repository that ships an MCP server, plugin, or Agent Skill. The workflow uses read-only permissions and writes the results to the job summary.
+Add the scanner to a repository that ships an MCP server, plugin, or Agent Skill. The workflow uses read-only permissions and writes the results to the job summary. It fails on high or critical findings. Set `min_score` if your team also wants a numeric score threshold.
 
 ```yaml
 name: Plugin security
@@ -215,7 +215,6 @@ jobs:
       - uses: hashgraph-online/ai-plugin-scanner-action@66a786b6ae4d10838e8e019102e2313e59909e28 # v1.2.824
         with:
           plugin_dir: "."
-          min_score: 80
           fail_on_severity: high
           pr_comment: "off"
 ```
