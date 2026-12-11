@@ -1321,13 +1321,9 @@ function GroupRoster({ agents, networkId }) {
     /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-sm text-slate-600", children: agent.state === "paused" ? "Paused" : agent.state === "paired" && agent.capability_state === "verified" ? "Paired · capabilities verified" : "Verification pending" })
   ] }, agent.agent_id)) });
 }
+let notifyNetworkSaved;
 function NetworkWorkspace(props) {
   const [status, setStatus] = reactExports.useState(null);
-  const scope = reactExports.useMemo(() => /* @__PURE__ */ Symbol(), [props.route, props.alphaEligible, props.enabled]);
-  const activeScope = reactExports.useRef(null);
-  const workspace = reactExports.useCallback((node) => {
-    activeScope.current = node ? scope : null;
-  }, [scope]);
   const [name, setName] = reactExports.useState("My Agent Network");
   const [open, setOpen] = reactExports.useState(false);
   const [creating, setCreating] = reactExports.useState(false);
@@ -1369,11 +1365,17 @@ function NetworkWorkspace(props) {
       if (request === collectionRequests.current.status) setStatusUnavailable(true);
     });
   }, []);
+  const refreshSaved = reactExports.useCallback(() => {
+    refreshNetworkStatus();
+    setMessage("Network saved. You can open it from All Networks.");
+  }, [refreshNetworkStatus, route, props.enabled, props.alphaEligible]);
+  const workspace = reactExports.useCallback((node) => {
+    if (node) notifyNetworkSaved = refreshSaved;
+    else if (notifyNetworkSaved === refreshSaved) notifyNetworkSaved = void 0;
+  }, [refreshSaved]);
   function openNetwork(networkId) {
-    if (!activeScope.current) return;
-    if (activeScope.current !== scope) {
-      refreshNetworkStatus();
-      setMessage("Network saved. You can open it from All Networks.");
+    if (notifyNetworkSaved !== refreshSaved) {
+      notifyNetworkSaved?.();
       return;
     }
     props.onNavigate(`/networks/${encodeURIComponent(networkId)}`);

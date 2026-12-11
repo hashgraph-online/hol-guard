@@ -179,7 +179,8 @@ test("Network Swarm isolates memberships and clears unavailable peers", async ({
   expect(writes).toEqual([]);
 });
 
-test("a completed join refreshes All Networks without taking over navigation", async ({ page }) => {
+for (const viaDevice of [false, true]) {
+test(`a completed join refreshes All Networks after ${viaDevice ? "a visit to This device" : "leaving the form"}`, async ({ page }) => {
   const { toggle, save, networks } = await settingsFixture(page, true);
   await toggle.click();
   await save.click();
@@ -208,8 +209,10 @@ test("a completed join refreshes All Networks without taking over navigation", a
   const pending = page.waitForRequest("**/v1/agent-network/join");
   await page.getByRole("button", { name: "Join Network", exact: true }).click();
   await pending;
+  if (viaDevice) await page.getByText("This device", { exact: true }).first().click();
   const listed = page.waitForResponse("**/v1/agent-network/status");
-  await page.getByRole("button", { name: "All Networks" }).click();
+  if (viaDevice) await page.getByText("Browse Networks", { exact: true }).click();
+  else await page.getByRole("button", { name: "All Networks" }).click();
   await listed;
   await expect(page.getByRole("button", { name: "New team" })).toHaveCount(0);
   release();
@@ -217,6 +220,7 @@ test("a completed join refreshes All Networks without taking over navigation", a
   await expect(page.getByText(/Network saved/)).toBeVisible();
   await expect(page).toHaveURL(/\/networks(\?|$)/);
 });
+}
 
 test("a stale Settings response cannot restore Networks after a newer save", async ({ page }) => {
   const { toggle, save, networks, release, readsAfterRelease, writes } = await settingsFixture(page, true, true);

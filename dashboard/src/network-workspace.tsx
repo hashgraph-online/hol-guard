@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "react-qr-code";
 import { HiMiniBeaker, HiMiniLockClosed, HiMiniShieldCheck } from "react-icons/hi2";
 import { ActionButton, Badge, EmptyState, SectionLabel } from "./approval-center-primitives";
@@ -28,13 +28,12 @@ function GroupRoster({ agents, networkId }: { agents: AgentNetworkAgent[]; netwo
   </ul>;
 }
 
+// The lazy workspace can remount while a save is in flight. Only its current
+// instance may react to completion. No membership or credentials are retained.
+let notifyNetworkSaved: (() => void) | undefined;
+
 export function NetworkWorkspace(props: { alphaEligible: boolean; enabled: boolean; route?: string; onNavigate: (path: string) => void }) {
   const [status, setStatus] = useState<AgentNetworkLocalStatus | null>(null);
-  const scope = useMemo(() => Symbol(), [props.route, props.alphaEligible, props.enabled]);
-  const activeScope = useRef<symbol | null>(null);
-  const workspace = useCallback((node: HTMLDivElement | null) => {
-    activeScope.current = node ? scope : null;
-  }, [scope]);
   const [name, setName] = useState("My Agent Network");
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -79,12 +78,19 @@ export function NetworkWorkspace(props: { alphaEligible: boolean; enabled: boole
     });
   }, []);
 
+  // A route change creates a distinct callback even when the form stays mounted.
+  const refreshSaved = useCallback(() => {
+    refreshNetworkStatus();
+    setMessage("Network saved. You can open it from All Networks.");
+  }, [refreshNetworkStatus, route, props.enabled, props.alphaEligible]);
+  const workspace = useCallback((node: HTMLDivElement | null) => {
+    if (node) notifyNetworkSaved = refreshSaved;
+    else if (notifyNetworkSaved === refreshSaved) notifyNetworkSaved = undefined;
+  }, [refreshSaved]);
+
   function openNetwork(networkId: string) {
-    // A create or join may finish after the user left this scope or disabled it.
-    if (!activeScope.current) return;
-    if (activeScope.current !== scope) {
-      refreshNetworkStatus();
-      setMessage("Network saved. You can open it from All Networks.");
+    if (notifyNetworkSaved !== refreshSaved) {
+      notifyNetworkSaved?.();
       return;
     }
     props.onNavigate(`/networks/${encodeURIComponent(networkId)}`);
