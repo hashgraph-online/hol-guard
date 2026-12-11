@@ -15129,10 +15129,7 @@ function directUrl(input) {
   return null;
 }
 function urlOf(input) {
-  const direct = directUrl(input);
-  if (direct !== null) return direct;
-  const inner = driverArguments(input);
-  return inner === input ? null : directUrl(inner);
+  return directUrl(driverArguments(input));
 }
 function browserText(raw) {
   let text2 = raw.replace(/[\t\n\r]/g, "").replace(/^[\u0000- ]+|[\u0000- ]+$/g, "");
@@ -15140,11 +15137,28 @@ function browserText(raw) {
   return text2;
 }
 function decoded(text2) {
-  try {
-    return decodeURIComponent(text2);
-  } catch {
-    return text2;
-  }
+  return text2.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+    let out = "";
+    let at = 0;
+    while (at < run.length) {
+      let took = 0;
+      for (let bytes = 4; bytes >= 1 && took === 0; bytes--) {
+        const size = 3 * bytes;
+        if (at + size > run.length) continue;
+        try {
+          out += decodeURIComponent(run.slice(at, at + size));
+          took = size;
+        } catch {
+        }
+      }
+      if (took === 0) {
+        out += run.slice(at, at + 3);
+        took = 3;
+      }
+      at += took;
+    }
+    return out;
+  });
 }
 function clipped(text2, max = SHOWN_MAX) {
   if (text2.length <= max) return text2;
@@ -36769,7 +36783,7 @@ function BrowserCookieRows({ facts }) {
     "span",
     {
       className: fact2.key?.startsWith("browser_local_") ? "break-all font-mono text-[13px] text-brand-dark" : "break-words text-brand-dark",
-      children: fact2.value
+      children: escapeBidi(fact2.value)
     }
   ) }) }, `${fact2.key}:${fact2.label}`)) });
 }
