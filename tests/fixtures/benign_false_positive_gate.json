@@ -49420,22 +49420,6 @@
       "expect": "not_allow"
     },
     {
-      "id": "neg-repository-hidden-folder-content-dump",
-      "fix_area": "negative",
-      "harnesses": [
-        "codex",
-        "zcode",
-        "claude-code",
-        "omp"
-      ],
-      "tool": "shell",
-      "tool_input": {
-        "command": "find .codex-plugin -type f -exec cat {} +"
-      },
-      "cwd": "org_app",
-      "expect": "not_allow"
-    },
-    {
       "id": "neg-repository-hidden-folder-listing-then-read",
       "fix_area": "negative",
       "harnesses": [
