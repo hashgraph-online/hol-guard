@@ -29,9 +29,11 @@ export type BrowserFiles = {
  * Names and folders that usually hold keys or sign-in data. The card only words
  * this as a hint: an upload always asks, so this changes no decision.
  */
-const SENSITIVE_FOLDER = /(^|[\\/])(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.azure|\.config[\\/]gcloud)([\\/]|$)/i;
+const SENSITIVE_FOLDER =
+  /(^|[\\/])(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.azure|\.config[\\/]gcloud|\.password-store|Keychains)([\\/]|$)/i;
+// Browser profiles keep sign-ins in `Cookies` and saved passwords in `Login Data`; shell history often holds pasted secrets.
 const SENSITIVE_NAME =
-  /^(id_(rsa|dsa|ecdsa|ed25519)(_sk)?|\.env(\.(?!example$|sample$|template$)[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|credentials(\.json)?|.*\.(pem|key|p12|pfx|kdbx|keychain(-db)?|ovpn))$/i;
+  /^(id_(rsa|dsa|ecdsa|ed25519)(_sk)?|\.env(\.(?!example$|sample$|template$)[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.vault-token|\.git-credentials|credentials(\.json)?|kubeconfig|Cookies|Login Data|cookies\.sqlite|logins\.json|key[34]\.db|wallet\.dat|\.(bash|zsh)_history|.*\.(pem|key|p12|pfx|jks|keystore|kdbx|keychain(-db)?|ovpn))$/i;
 
 function tail(text: string): string {
   return text.length > MAX_SHOWN_PART ? `…${text.slice(text.length - MAX_SHOWN_PART + 1)}` : text;

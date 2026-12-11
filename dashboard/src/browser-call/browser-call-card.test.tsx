@@ -382,6 +382,29 @@ const render = (request: GuardApprovalRequest) => renderToStaticMarkup(PrimaryAc
   assert(at("HTTP://shop.example.test").includes("data-browser-plaintext"), "T-BCC-78: the scheme is read without case");
 }
 
+// Browser sign-in stores, saved passwords and shell history count as sign-in files; ordinary files do not.
+{
+  const sends = (path: string) =>
+    render(item("browser_file_upload", { paths: [path] }, card({ verb: "upload" }))).includes("data-browser-file-sensitive");
+  for (const path of [
+    "/tmp/profile/Default/Cookies",
+    "/tmp/profile/Default/Login Data",
+    "/tmp/ff/cookies.sqlite",
+    "/tmp/ff/logins.json",
+    "/tmp/home/.zsh_history",
+    "/tmp/home/.pgpass",
+    "/tmp/home/.vault-token",
+    "/tmp/home/kubeconfig",
+    "/tmp/release.jks",
+    "/tmp/home/.password-store/site.gpg",
+  ]) {
+    assert(sends(path), `T-BCC-79 ${path}: a sign-in store is flagged on upload`);
+  }
+  for (const path of ["/tmp/out/report.pdf", "/tmp/out/cookies.md", "/tmp/out/history.txt"]) {
+    assert(!sends(path), `T-BCC-80 ${path}: an ordinary file is not flagged`);
+  }
+}
+
 // A registrable domain that is not the end of the host is ignored rather than shown as the owner.
 {
   const markup = render(
