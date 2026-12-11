@@ -265,6 +265,7 @@ mod pytest_contained;
 mod shell_limits;
 mod sqlite_reads;
 mod status_facts;
+mod subshell_list;
 mod tool_bin_listing;
 mod trailing_group;
 mod trusted_location;
@@ -1378,6 +1379,19 @@ fn evaluate_rewritten(
     // there admits the construct, a block is never softened, and a review
     // carries the rewritten model so later layers judge modeled commands.
     if let Some(allowed) = piped_group::decision(
+        request,
+        home_dir,
+        cwd,
+        deadline,
+        execution_environment,
+        guard_home,
+        round,
+    ) {
+        return Ok(allowed);
+    }
+    // `(cd web && ls); (cd api && ls)`: no element of a list of subshells
+    // and tests changes where a later one runs, so each is read alone.
+    if let Some(allowed) = subshell_list::decision(
         request,
         home_dir,
         cwd,

@@ -24,6 +24,36 @@ const TURN_STOP_EVENT: &str = "claude/turn_stop";
 const CLAUDE_CODE: &str = "claude-code";
 const STOP: &str = "Stop";
 
+/// Answer a lifecycle request whose session has no state to verify or drop.
+/// A busy store or a matching row leaves the usual keyed request in charge.
+pub(crate) fn evaluate_keyless_claude_lifecycle(
+    request: &HookAuthorityStateRequestV1,
+) -> Option<Value> {
+    if request.schema != HOOK_AUTHORITY_STATE_REQUEST_SCHEMA
+        || request.integrity_key_b64.is_some()
+        || request.integrity_key_id.is_some()
+    {
+        return None;
+    }
+    let has_state: fn(&Connection, &str) -> Result<bool, DirectNoticeDefer> =
+        match request.op.as_str() {
+            "claude_permission_request" | "claude_permission_prompt" => unkeyed_notice_present,
+            "claude_turn_stop" => unkeyed_index_present,
+            _ => return None,
+        };
+    transaction::write(request, Duration::ZERO, |env| {
+        if let Some(session_id) = request.session_id.as_deref() {
+            // Check on the write transaction's connection. A notice or index
+            // must not appear between the probe and the lifecycle operation.
+            if !matches!(has_state(env.connection, session_id), Ok(false)) {
+                return Err(ERROR_STORE);
+            }
+        }
+        env.dispatch(request)
+    })
+    .ok()
+}
+
 impl Env<'_> {
     /// Selects and answers one Claude lifecycle hook in the same transaction
     /// that reads and updates its pending authority state.
