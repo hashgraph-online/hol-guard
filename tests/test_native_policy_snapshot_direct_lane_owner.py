@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -11,6 +12,8 @@ from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane import (
     DIRECT_LANE_ACK_LEASE_MS,
     NativePolicySnapshotDirectLaneAck,
 )
+from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane_owner import WORKSPACE_READINESS_LEASE_FEATURE
+from codex_plugin_scanner.guard.resident_evidence_drain import EVIDENCE_CONSUMER_FEATURE
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the direct lane is Unix-only")
 
@@ -32,6 +35,71 @@ def clock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[int]:
 
 def _ack(publisher: _Publisher) -> dict[str, object]:
     return json.loads(publisher._direct_lane_ack_path().read_bytes())
+
+
+def test_evidence_consumer_cannot_renew_or_withdraw_same_generation_replacement(
+    tmp_path: Path, clock: list[int]
+) -> None:
+    first, second = _Publisher(tmp_path, 3), _Publisher(tmp_path, 3)
+    snapshot = {"generation": 3, "policy_digest": "3" * 64}
+    first.enable_direct_evidence_drain(True)
+    second.enable_direct_evidence_drain(True)
+    first._publish_direct_lane_ack(snapshot, evidence_drain=True, consumer=(17, "a" * 32))
+    second._publish_direct_lane_ack(snapshot, evidence_drain=True, consumer=(17, "b" * 32))
+    clock[0] += DIRECT_LANE_ACK_LEASE_MS
+    first._renew_direct_lane_ack()
+    assert _ack(second)["evidence_consumer"] == "b" * 32
+    first.enable_direct_evidence_drain(False)
+    assert _ack(second)["evidence_consumer"] == "b" * 32
+    assert first.direct_evidence_consumer() == (17, "a" * 32)
+    second.enable_direct_evidence_drain(False)
+    assert not second._direct_lane_ack_path().exists()
+
+
+@pytest.mark.parametrize("readiness,consumer", [(False, False), (True, False), (True, True)])
+def test_evidence_consumer_requires_selected_compiler_capability_and_publication_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, readiness: bool, consumer: bool
+) -> None:
+    from codex_plugin_scanner.guard import native_policy_snapshot_publisher_transport as transport
+
+    publication = "a" * 32
+    features = frozenset(
+        name
+        for name, supported in ((WORKSPACE_READINESS_LEASE_FEATURE, readiness), (EVIDENCE_CONSUMER_FEATURE, consumer))
+        if supported
+    )
+    readiness_receipts: list[object] = []
+    consumer_receipts: list[object] = []
+    monkeypatch.setattr(transport, "native_policy_snapshot_publish_request_v3", lambda **_kwargs: {})
+
+    def publish(make_head, _relay, *, business, readiness_receipt):
+        assert not business
+        head, _ = make_head(features)
+        binding = json.loads(head.splitlines()[0])["direct_lane"]
+        assert ("workspace_readiness_lease" in binding) is readiness
+        assert ("evidence_consumer" in binding) is consumer
+        readiness_receipt(publication if readiness else None)
+        return {}, 17
+
+    monkeypatch.setattr(transport, "_run_publish", publish)
+    transport._publish_snapshot_v3(
+        publisher=SimpleNamespace(guard_home=tmp_path, _wall_clock=lambda: 1.0),
+        identity=SimpleNamespace(sha256="b" * 64),
+        capabilities=SimpleNamespace(rule_digest="c" * 64),
+        config={},
+        command_extensions={},
+        master_key=b"",
+        client=lambda **_values: None,
+        renew_after_generation=None,
+        direct_lane={
+            "workspace_readiness_lease": {"publication": publication, "device": 4, "inode": 2},
+            "evidence_consumer": publication,
+        },
+        readiness_receipt=readiness_receipts.append,
+        consumer_receipt=consumer_receipts.append,
+    )
+    assert readiness_receipts == [publication if readiness else None]
+    assert consumer_receipts == ([publication] if consumer else [])
 
 
 def test_readiness_lease_requires_its_own_receipt_and_revokes_if_the_file_remains(

@@ -3,7 +3,7 @@
 //! approval features. Kept here so the approval-active protocol file stays
 //! small as operations are added.
 
-pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 7] = [
+pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 8] = [
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_WRITER_FEATURE,
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_POST_TOOL_FEATURE,
     crate::hook_evidence_writer_op::HOOK_POST_TOOL_EDGE_EVIDENCE_FEATURE,
@@ -11,6 +11,7 @@ pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 7] = [
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_PRE_TOOL_FEATURE,
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_FINAL_PRE_TOOL_FEATURE,
     crate::hook_evidence_writer_op::HOOK_EDGE_EVIDENCE_FEATURE,
+    crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_HEALTH_FEATURE,
 ];
 
 pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[

@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Protocol, cast
 
 EVIDENCE_BATCH_FEATURE = "hook-direct-evidence-batch-v1"
+EVIDENCE_CONSUMER_FEATURE = "hook-direct-evidence-consumer-v1"
+_HEALTH_HANDOFF_FEATURE = "hook-direct-evidence-health-v1"
 _DRAIN_SCHEMA = "guard-hook-direct-evidence-batch.v1"
 _DRAIN_INTERVAL_SECONDS = 0.25
 # While the queue stays empty the poll interval doubles up to this. Each poll
@@ -35,7 +37,7 @@ class _DrainHost(Protocol):
 def _decode_batch(
     output: bytes | None,
     counters: object | None = None,
-    on_store_fatal: Callable[[], object] | None = None,
+    on_store_fatal: Callable[[str, dict[str, object]], object] | None = None,
 ) -> tuple[int, int, bool, bool] | None:
     """Read the resident's aggregate commit diagnostics."""
 
@@ -69,9 +71,10 @@ def _decode_batch(
         observe = getattr(counters, "observe_page", None)
         if callable(observe):
             observe(epoch, page.get("counters"))
-    if on_store_fatal is not None and isinstance(page.get("store_fatal"), dict):
+    fatal = page.get("store_fatal")
+    if on_store_fatal is not None and isinstance(fatal, dict):
         with suppress(Exception):
-            on_store_fatal()
+            on_store_fatal(epoch, fatal)
     return pages, record_count, more, failed
 
 
@@ -95,6 +98,9 @@ class ResidentEvidenceDrain:
         self.failures = 0
         self.last_failure: str | None = None
         self._counters = getattr(host, "hook_counters", None)
+        self._store_fatal_ack: tuple[str, str] | None = None
+        self._consumer_totals: tuple[str, int, int, int] | None = None
+        self._consumer_quiesced: bool | None = None
 
     def start(self) -> None:
         if self._thread is not None:
@@ -110,15 +116,25 @@ class ResidentEvidenceDrain:
             thread.join(timeout=max(0.0, deadline - time.monotonic()))
         if thread is not None and thread.is_alive():
             return False
-        while self.drain_once(deadline_monotonic=deadline):
-            # Rust reports an unfinished batch. Keep using the caller's
-            # original shutdown deadline across requests.
-            pass
-        return True
+        while True:
+            more = self.drain_once(deadline_monotonic=deadline)
+            if not more and self._consumer_quiesced is not False:
+                return True
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return self._consumer_quiesced is not False
+            if not more:
+                # A managed resident may still be completing an admitted
+                # page, or a direct hook may still hold a queue reservation.
+                time.sleep(min(remaining, 0.01))
 
     def drain_once(self, *, deadline_monotonic: float | None = None) -> bool:
         from .native_runtime import _isolated_environment
 
+        consumer = self._consumer_publication()
+        shutdown = deadline_monotonic is not None
+        if shutdown:
+            self._consumer_quiesced = False if consumer is not None else None
         if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
             return False
         transport = self._transport()
@@ -134,13 +150,22 @@ class ResidentEvidenceDrain:
         budget_ms = max(1, int(remaining * 1_000))
         # Give the final page and the reply time before the client times out.
         batch_budget_ms = budget_ms - min(250, budget_ms // 4)
+        health_handoff = self._supports_health_handoff(executable)
+        ack = self._store_fatal_ack if health_handoff else None
+        batch_request: dict[str, object] = {"budget_ms": batch_budget_ms, "shutdown": shutdown}
+        if consumer is not None:
+            if not self._supports_feature(executable, EVIDENCE_CONSUMER_FEATURE):
+                return False
+            batch_request["consumer"] = {"resident_generation": consumer[0], "publication": consumer[1]}
+        if ack is not None:
+            batch_request["store_fatal_ack"] = {"epoch": ack[0], "id": ack[1]}
         payload = json.dumps(
             {
                 "operation": "hook_direct_evidence_commit",
                 "deadline_budget_ms": budget_ms,
                 "request": {
                     "guard_home": str(self._host.guard_home),
-                    "batch": {"budget_ms": batch_budget_ms, "shutdown": deadline_monotonic is not None},
+                    "batch": batch_request,
                 },
             },
             separators=(",", ":"),
@@ -158,7 +183,9 @@ class ResidentEvidenceDrain:
         batch = _decode_batch(
             output,
             self._counters,
-            lambda: self._recover_writer_store(deadline_monotonic),
+            lambda epoch, fatal: self._recover_writer_store(
+                epoch, fatal, deadline_monotonic, health_handoff=health_handoff
+            ),
         )
         if batch is None:
             self.failures += 1
@@ -169,21 +196,99 @@ class ResidentEvidenceDrain:
                 decoded = json.loads(output)
             except (TypeError, ValueError):
                 decoded = None
+        if (
+            ack is not None
+            and self._store_fatal_ack == ack
+            and isinstance(decoded, dict)
+            and (decoded.get("epoch") != ack[0] or decoded.get("store_fatal_ack") == ack[1])
+        ):
+            self._store_fatal_ack = None
         self.last_failure = (
             decoded.get("failure") if isinstance(decoded, dict) and isinstance(decoded.get("failure"), str) else None
         )
         pages, count, more, failed = batch
-        self.pages += pages
-        self.records += count
-        self.failures += int(failed)
+        if consumer is None:
+            self.pages += pages
+            self.records += count
+            self.failures += int(failed)
+        elif isinstance(decoded, dict):
+            self._observe_consumer(decoded, shutdown=shutdown)
         return more
 
-    def _recover_writer_store(self, deadline_monotonic: float | None = None) -> None:
+    def _observe_consumer(self, decoded: dict[str, object], *, shutdown: bool) -> None:
+        raw_status = decoded.get("consumer")
+        epoch = decoded.get("epoch")
+        if not isinstance(raw_status, dict) or not isinstance(epoch, str):
+            return
+        status = cast("dict[str, object]", raw_status)
+        raw_totals = status.get("totals")
+        if not isinstance(raw_totals, dict):
+            return
+        totals = cast("dict[str, object]", raw_totals)
+        pages, records, failures = (totals.get(field) for field in ("pages", "records", "failures"))
+        if (
+            type(pages) is not int
+            or pages < 0
+            or type(records) is not int
+            or records < 0
+            or type(failures) is not int
+            or failures < 0
+        ):
+            return
+        previous = self._consumer_totals
+        if previous is not None and previous[0] == epoch:
+            if pages < previous[1] or records < previous[2] or failures < previous[3]:
+                return
+            self.pages += pages - previous[1]
+            self.records += records - previous[2]
+            self.failures += failures - previous[3]
+        else:
+            self.pages += pages
+            self.records += records
+            self.failures += failures
+        self._consumer_totals = (epoch, pages, records, failures)
+        if shutdown:
+            self._consumer_quiesced = status.get("quiesced") is True
+
+    def _consumer_publication(self) -> tuple[int, str] | None:
+        reader = getattr(self._host.policy_snapshot_publisher, "direct_evidence_consumer", None)
+        return cast("tuple[int, str] | None", reader()) if callable(reader) else None
+
+    def _recover_writer_store(
+        self,
+        epoch: str,
+        fatal: dict[str, object],
+        deadline_monotonic: float | None,
+        *,
+        health_handoff: bool,
+    ) -> None:
         if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+            return
+        if health_handoff:
+            identifier = fatal.get("id")
+            recover = getattr(self._host.activity_writer, "recover_drain_store_fatal", None)
+            if (
+                callable(recover)
+                and isinstance(identifier, str)
+                and (epoch, identifier) != self._store_fatal_ack
+                and recover(fatal) == identifier
+            ):
+                self._store_fatal_ack = (epoch, identifier)
             return
         stats = getattr(self._host.activity_writer, "stats", None)
         if callable(stats):
             _ = stats()
+
+    def _supports_health_handoff(self, executable: Path) -> bool:
+        return self._supports_feature(executable, _HEALTH_HANDOFF_FEATURE) and callable(
+            getattr(self._host.activity_writer, "recover_drain_store_fatal", None)
+        )
+
+    def _supports_feature(self, executable: Path, feature: str) -> bool:
+        status = getattr(self._host.policy_snapshot_publisher, "_last_runtime_status", None)
+        identity = getattr(status, "identity", None)
+        capabilities = getattr(status, "capabilities", None)
+        return getattr(identity, "path", None) == executable and feature in getattr(capabilities, "features", ())
 
     def _publisher_transport(self) -> tuple[Path, Callable[..., bytes | None]] | None:
         transport = getattr(self._host.policy_snapshot_publisher, "direct_evidence_transport", None)

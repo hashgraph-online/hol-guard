@@ -4,14 +4,10 @@
 queue, a journal and a draining thread per Guard home. All of that now lives in
 the resident, which builds one writer per Guard home from its own store,
 correlation, receipt, Composio and journal seams. This module is the client:
-it shapes the same calls Python made on the writer object, sends them to the
-resident, and keeps the two concerns the resident has no handle on.
+it shapes the same calls Python made on the writer object and sends them to the
+resident.
 
-The first is waking the in-process snapshot publishers after a write that moved
-provider policy. The resident counts those mutations and reports them; the
-caller wakes its own publishers.
-
-The second is fatal-store recovery. ``GuardStore._recover_fatal_sqlite_store``
+Fatal-store recovery uses ``GuardStore._recover_fatal_sqlite_store``, which
 quarantines a store a probe has proven unusable, writes the forensics beside it
 and rebuilds the database. That belongs to the ``GuardStore`` object this
 process owns, so the resident reports the failure instead and the recovery runs
@@ -23,10 +19,6 @@ counters would otherwise keep writing to a store it has already lost. It holds
 the failure until this client acknowledges the identifier it recovered from, so
 a reply lost in transport, or a recovery that itself fails, is retried rather
 than forgotten.
-
-A resident that is unavailable, replies unbound, or violates the contract never
-yields a silent default: the call raises ``ResidentEvidenceUnavailableError``
-rather than reporting evidence as queued when nothing was.
 """
 
 from __future__ import annotations
@@ -423,6 +415,13 @@ class ResidentEvidenceClient:
         self._consume_signals(payload)
         return payload
 
+    def recover_drain_store_fatal(self, fatal: Mapping[str, object]) -> str | None:
+        """Recover a failure the live direct drain reported and return its ACK."""
+        identifier, code = fatal.get("id"), fatal.get("code")
+        if not isinstance(identifier, str) or not isinstance(code, str):
+            return None
+        return identifier if self._try_recover_store(code) else None
+
     def stop(self, *, timeout_seconds: float = 1.0) -> bool:
         """Drain the resident's writer for this home and drop it.
 
@@ -460,21 +459,16 @@ class ResidentEvidenceClient:
         self._recover_store()
 
     def _recover_store(self) -> None:
-        """Run the store's own recovery for the failure the resident reported.
-
-        The resident names the failure in the ``native_guard_store_*`` codes the
-        store client already maps, so the exception the recovery inspects is
-        built by that same mapping rather than a second classifier here.
-
-        A recovery that raises leaves the failure pending, so the next reply
-        tries it again. Only a recovery that returns acknowledges the failure,
-        and only the acknowledgement lets the resident drop it.
-        """
-
+        """Acknowledge a writer reply only when its local recovery returns."""
         pending = self._pending_fatal
         if pending is None:
             return
         identifier, code = pending
+        if self._try_recover_store(code):
+            self._pending_fatal, self._fatal_ack = None, identifier
+
+    def _try_recover_store(self, code: str) -> bool:
+        """Use the store's own error mapping and recovery."""
         if code in _FATAL_STORE_CODES:
             try:
                 _raise_for_code(code, None)
@@ -485,8 +479,8 @@ class ResidentEvidenceClient:
                     # The store is still broken. Keep the failure pending; the
                     # next reply from the resident asks for it again.
                     _LOGGER.exception("Guard store recovery failed for %s.", code)
-                    return
-        self._pending_fatal, self._fatal_ack = None, identifier
+                    return False
+        return True
 
 
 __all__ = [

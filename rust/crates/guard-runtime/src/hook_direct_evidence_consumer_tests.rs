@@ -1,0 +1,219 @@
+use super::super::commit_page;
+use super::*;
+use crate::policy_store::policy_store_direct_lane::tests::{
+    binding, fixture, push, write_current_ack, Fixture,
+};
+use guard_policy_snapshot::POLICY_SNAPSHOT_PUSH_SCHEMA;
+use std::fs::{self, File, OpenOptions};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+
+const FIRST: &str = "11111111111111111111111111111111";
+const SECOND: &str = "22222222222222222222222222222222";
+const GENERATION: u64 = 77;
+
+fn managed_fixture(label: &str) -> Fixture {
+    let mut fixture = fixture(label);
+    fixture.store = PolicySnapshotStore::new_with_resident_generation(
+        &fixture.root,
+        &"a".repeat(64),
+        GENERATION,
+    )
+    .unwrap();
+    fixture
+        .store
+        .direct_evidence()
+        .consumer
+        .running
+        .store(true, Ordering::Release);
+    fixture
+}
+
+fn bind(fixture: &Fixture, publication: &str) -> File {
+    let lease = hold_lease(fixture, publication);
+    push(fixture, Some(lane(fixture, publication, &lease))).unwrap();
+    lease
+}
+
+fn hold_lease(fixture: &Fixture, publication: &str) -> File {
+    let directory = fixture.root.join("direct-lane");
+    fs::create_dir_all(&directory).unwrap();
+    fs::set_permissions(&directory, fs::Permissions::from_mode(0o700)).unwrap();
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(directory.join(format!(".workspace-readiness-{publication}.live")))
+        .unwrap();
+    fs2::FileExt::lock_exclusive(&file).unwrap();
+    file
+}
+
+fn lane(fixture: &Fixture, publication: &str, lease: &File) -> Value {
+    let mut lane = binding(fixture, fixture.root.to_str().unwrap());
+    let identity = lease.metadata().unwrap();
+    lane["evidence_drain"] = json!(true);
+    lane["evidence_consumer"] = json!(publication);
+    lane["workspace_readiness_lease"] = json!({
+        "publication": publication, "device": identity.dev(), "inode": identity.ino(),
+    });
+    lane
+}
+
+#[test]
+fn managed_worker_consumes_without_a_poll_and_stops_with_its_lifetime() {
+    let fixture = fixture("native-evidence-worker");
+    let store = Arc::new(
+        PolicySnapshotStore::new_with_resident_generation(
+            &fixture.root,
+            &"a".repeat(64),
+            GENERATION,
+        )
+        .unwrap(),
+    );
+    let lease = hold_lease(&fixture, FIRST);
+    store
+        .push(&json!({
+            "schema": POLICY_SNAPSHOT_PUSH_SCHEMA,
+            "snapshot": fixture.snapshot,
+            "direct_lane": lane(&fixture, FIRST, &lease),
+        }))
+        .unwrap();
+    write_ack(&fixture, FIRST);
+    let queue = store.direct_evidence();
+    assert!(queue.offer(json!({"kind": "settled-evidence"})));
+    let worker = start_native_consumer(&store).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while queue.pending_len() > 0 && Instant::now() < deadline {
+        thread::sleep(RETRY);
+    }
+    assert_eq!(queue.pending_len(), 0);
+    drop(worker);
+    assert!(!queue.consumer.running.load(Ordering::Acquire));
+    assert!(queue.offer(json!({"kind": "settled-evidence"})));
+    assert!(!queue.consumer.tick(&store));
+    assert_eq!(queue.pending_len(), 1);
+}
+
+fn ack_path(fixture: &Fixture) -> std::path::PathBuf {
+    fixture.root.join("direct-lane").join("ack.json")
+}
+
+fn write_ack(fixture: &Fixture, publication: &str) {
+    write_current_ack(fixture);
+    let path = ack_path(fixture);
+    let mut ack: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    ack["evidence_consumer"] = json!(publication);
+    std::fs::write(path, serde_json::to_vec(&ack).unwrap()).unwrap();
+}
+
+fn request(
+    fixture: &Fixture,
+    generation: u64,
+    publication: &str,
+    shutdown: bool,
+) -> Result<Value, String> {
+    let request = serde_json::from_value(json!({
+        "guard_home": fixture.store.guard_home(),
+        "batch": {
+            "budget_ms": 10,
+            "shutdown": shutdown,
+            "consumer": {"resident_generation": generation, "publication": publication}
+        }
+    }))
+    .unwrap();
+    commit_page(&request, &fixture.store).map(|bytes| serde_json::from_slice(&bytes).unwrap())
+}
+
+#[test]
+fn an_observer_never_consumes_and_the_native_scheduler_reports_each_record_once() {
+    let fixture = managed_fixture("native-evidence-observer");
+    let _lease = bind(&fixture, FIRST);
+    write_ack(&fixture, FIRST);
+    let queue = fixture.store.direct_evidence();
+    assert!(queue.offer(json!({"kind": "settled-evidence"})));
+    let inflight = queue.consumer.try_exclusive().unwrap();
+    let observed = request(&fixture, GENERATION, FIRST, false).unwrap();
+    assert_eq!(observed["consumer"]["totals"]["records"], 0);
+    assert_eq!(queue.pending_len(), 1);
+    drop(inflight);
+    assert!(queue.consumer.tick(&fixture.store));
+    assert!(!queue.consumer.tick(&fixture.store));
+    assert_eq!(queue.pending_len(), 0);
+    for _ in 0..2 {
+        let observed = request(&fixture, GENERATION, FIRST, false).unwrap();
+        assert_eq!(observed["record_count"], 0);
+        assert_eq!(observed["consumer"]["totals"]["records"], 1);
+    }
+    assert_eq!(
+        request(&fixture, GENERATION + 1, FIRST, false).unwrap_err(),
+        STALE
+    );
+}
+
+#[test]
+fn withdrawal_stops_scheduling_and_final_flush_waits_for_exclusive_ownership() {
+    let fixture = managed_fixture("native-evidence-withdrawal");
+    let lease = bind(&fixture, FIRST);
+    write_ack(&fixture, FIRST);
+    let queue = fixture.store.direct_evidence();
+    assert!(queue.offer(json!({"kind": "settled-evidence"})));
+    assert_eq!(
+        request(&fixture, GENERATION, FIRST, true).unwrap_err(),
+        STALE
+    );
+
+    let inflight = queue.consumer.try_exclusive().unwrap();
+    std::fs::remove_file(ack_path(&fixture)).unwrap();
+    assert_eq!(
+        request(&fixture, GENERATION, FIRST, true).unwrap_err(),
+        BUSY
+    );
+    assert_eq!(queue.pending_len(), 1);
+    drop(inflight);
+    assert_eq!(
+        request(&fixture, GENERATION, FIRST, true).unwrap_err(),
+        STALE
+    );
+    fs2::FileExt::unlock(&lease).unwrap();
+    assert!(!queue.consumer.tick(&fixture.store));
+    assert_eq!(queue.pending_len(), 1);
+
+    let reservation = queue.reserve().unwrap();
+    let pending = request(&fixture, GENERATION, FIRST, true).unwrap();
+    assert_eq!(pending["consumer"]["quiesced"], false);
+    assert_eq!(pending["consumer"]["totals"]["records"], 1);
+    drop(reservation);
+    let complete = request(&fixture, GENERATION, FIRST, true).unwrap();
+    assert_eq!(complete["consumer"]["quiesced"], true);
+    assert_eq!(complete["consumer"]["totals"]["records"], 1);
+    assert!(queue.offer(json!({"kind": "settled-evidence"})));
+    write_ack(&fixture, FIRST);
+    fs2::FileExt::lock_exclusive(&lease).unwrap();
+    assert!(!queue.consumer.tick(&fixture.store));
+    assert_eq!(queue.pending_len(), 1);
+}
+
+#[test]
+fn same_snapshot_replacement_cannot_use_the_old_ack_or_retire_the_new_owner() {
+    let fixture = managed_fixture("native-evidence-replacement");
+    let _first = bind(&fixture, FIRST);
+    write_ack(&fixture, FIRST);
+    let _second = bind(&fixture, SECOND);
+    let queue = fixture.store.direct_evidence();
+    assert!(queue.offer(json!({"kind": "settled-evidence"})));
+    assert!(!queue.consumer.tick(&fixture.store));
+    assert_eq!(
+        request(&fixture, GENERATION, FIRST, true).unwrap_err(),
+        STALE
+    );
+    assert_eq!(
+        request(&fixture, GENERATION, SECOND, true).unwrap_err(),
+        STALE
+    );
+    assert_eq!(queue.pending_len(), 1);
+
+    write_ack(&fixture, SECOND);
+    assert!(queue.consumer.tick(&fixture.store));
+    assert_eq!(queue.pending_len(), 0);
+}

@@ -67,6 +67,7 @@ pub(crate) struct DirectLaneBinding {
     pub(crate) harness_postures: Option<BTreeMap<String, String>>,
     pub(crate) local_cli_block_rules: Option<bool>,
     pub(crate) evidence_drain: Option<bool>,
+    evidence_consumer: Option<String>,
     pub(crate) contained_sink_command: Option<Vec<String>>,
     pub(crate) integrity_key: Option<DirectLaneIntegrityKey>,
     /// The daemon's process environment for exact-action proofs.
@@ -126,6 +127,7 @@ impl DirectLaneBinding {
             harness_postures: None,
             local_cli_block_rules: None,
             evidence_drain: None,
+            evidence_consumer: None,
             contained_sink_command: None,
             integrity_key: None,
             exact_action_environment: None,
@@ -172,6 +174,8 @@ struct DirectLaneAckV1 {
     generation: u64,
     policy_digest: String,
     lease_expires_at_ms: u64,
+    #[serde(default)]
+    evidence_consumer: Option<String>,
 }
 
 impl PolicySnapshotStore {
@@ -195,6 +199,7 @@ impl PolicySnapshotStore {
                 harness_postures: binding.harness_postures,
                 local_cli_block_rules: binding.local_cli_block_rules,
                 evidence_drain: binding.evidence_drain,
+                evidence_consumer: binding.evidence_consumer,
                 contained_sink_command: binding.contained_sink_command,
                 integrity_key: DirectLaneIntegrityKey::decode(
                     binding.integrity_key_b64,
@@ -268,6 +273,68 @@ impl PolicySnapshotStore {
                 .filter(|binding| binding.evidence_drain == Some(true))
                 .and_then(|binding| binding.review.review_oauth_source.clone())
         })
+    }
+
+    pub(crate) fn evidence_consumer_publication(&self) -> Option<String> {
+        self.direct_lane
+            .lock()
+            .ok()?
+            .as_ref()?
+            .evidence_consumer
+            .clone()
+    }
+
+    pub(crate) fn evidence_consumer_generation(&self) -> u64 {
+        self.resident_generation
+    }
+
+    /// Authorize a single page against the current accepted binding and ACK.
+    #[cfg(unix)]
+    pub(crate) fn evidence_consumer_binding(
+        &self,
+        publication: &str,
+        after_withdrawal: bool,
+    ) -> Option<Arc<DirectLaneBinding>> {
+        let binding = self.direct_lane.lock().ok()?.as_ref()?.clone();
+        if binding.evidence_consumer.as_deref() != Some(publication) {
+            return None;
+        }
+        let lease = binding.workspace_readiness_lease.as_ref()?;
+        if after_withdrawal {
+            // An expired, malformed or foreign ACK is not proof of withdrawal.
+            if !matches!(
+                self.read_direct_lane_ack(),
+                Err(DirectLaneDefer::AckMissing)
+            ) {
+                return None;
+            }
+            if readiness_lease::held(&self.state_base, lease) {
+                return None;
+            }
+        } else {
+            self.admit_binding_lease(&binding, Some(Instant::now()))
+                .ok()?;
+            if !readiness_lease::held(&self.state_base, lease) {
+                return None;
+            }
+        }
+        // The snapshot check takes the policy-state lock, which a concurrent
+        // publication may hold while replacing the direct binding.
+        self.direct_lane
+            .lock()
+            .ok()?
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, &binding))
+            .then_some(binding)
+    }
+
+    #[cfg(not(unix))]
+    pub(crate) fn evidence_consumer_binding(
+        &self,
+        _publication: &str,
+        _after_withdrawal: bool,
+    ) -> Option<Arc<DirectLaneBinding>> {
+        None
     }
 
     /// Admission of a settled workspace alone, with its binding.
@@ -404,6 +471,7 @@ impl PolicySnapshotStore {
         if ack.schema != DIRECT_LANE_ACK_SCHEMA
             || ack.generation != binding.generation
             || ack.policy_digest != binding.policy_digest
+            || ack.evidence_consumer != binding.evidence_consumer
             || ack.lease_expires_at_ms > now.saturating_add(DIRECT_LANE_ACK_MAX_LEASE_MS)
         {
             return Err(DirectLaneDefer::AckMismatch);

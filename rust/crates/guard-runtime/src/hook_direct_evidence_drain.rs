@@ -11,11 +11,22 @@ use crate::mcp_relay_receipt;
 
 #[path = "hook_direct_evidence_batch.rs"]
 mod batch_outcome;
-use batch_outcome::{commit_batch, CommittedPage};
+#[cfg(test)]
+use batch_outcome::commit_batch;
+use batch_outcome::{commit_while, CommittedPage};
+
+#[path = "hook_direct_evidence_consumer.rs"]
+mod consumer;
+#[cfg(unix)]
+pub(crate) use consumer::start_native_consumer;
+pub(crate) use consumer::NativeEvidenceConsumer;
 
 const DEFAULT_DRAIN_RECORDS: usize = 256;
 const MAX_BATCH_MS: u64 = 2_000;
 const UNHANDLED: &str = "direct_hook_evidence_unhandled";
+pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_FEATURE: &str = "hook-direct-evidence-health-v1";
+#[cfg(unix)]
+pub(crate) const HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE: &str = "hook-direct-evidence-consumer-v1";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,6 +40,36 @@ pub(crate) struct HookDirectEvidenceCommitRequestV1 {
 struct Batch {
     budget_ms: u64,
     shutdown: bool,
+    #[serde(default)]
+    store_fatal_ack: Option<FatalAcknowledgement>,
+    #[serde(default)]
+    consumer: Option<ConsumerPublication>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConsumerPublication {
+    resident_generation: u64,
+    publication: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FatalAcknowledgement {
+    epoch: String,
+    id: String,
+}
+
+pub(crate) fn drain_managed(
+    request: &HookDirectEvidenceDrainRequestV1,
+    store: &crate::policy_store::PolicySnapshotStore,
+) -> Result<Vec<u8>, String> {
+    let queue = store.direct_evidence();
+    let _consumer = queue.consumer.legacy_exclusive()?;
+    if store.evidence_consumer_publication().is_some() {
+        return Err("direct_hook_evidence_native_consumer".to_owned());
+    }
+    drain(request, queue, store.direct_lane_writer_source().as_deref())
 }
 
 pub(crate) fn drain(
@@ -80,22 +121,62 @@ pub(crate) fn commit_page(
         return Err("direct_hook_evidence_batch_budget_invalid".to_owned());
     }
     let deadline = Instant::now() + Duration::from_millis(batch.budget_ms);
-    let result = commit_batch(batch.shutdown, deadline, || {
+    if let Some(publication) = &batch.consumer {
+        store.require_guard_home(&request.guard_home)?;
+        return queue.consumer.request(store, publication, batch, deadline);
+    }
+    if batch.store_fatal_ack.is_some() {
+        store.require_guard_home(&request.guard_home)?;
+    }
+    // A relay can still request its synchronous response-to-inbox barrier.
+    // It runs the current native owner's commit under the same exclusive gate.
+    let mut consumer = queue.consumer.exclusive_until(deadline)?;
+    if let Some(publication) = store.evidence_consumer_publication() {
+        if batch.shutdown {
+            return Err("direct_hook_evidence_native_consumer".to_owned());
+        }
+        return queue
+            .consumer
+            .flush_relay(store, &mut consumer, &publication, deadline);
+    }
+    let acknowledged = acknowledge(store, batch);
+    let result = commit_while(batch.shutdown, deadline, || {
+        if store.evidence_consumer_publication().is_some() {
+            return Ok(None);
+        }
         commit_queued(
             &request.guard_home,
             queue,
             store.direct_lane_writer_source().as_deref(),
         )
+        .map(Some)
     })
-    .and_then(|outcome| outcome.into_wire(queue));
+    .and_then(|outcome| outcome.into_wire(queue, acknowledged));
     if result.is_ok() {
-        crate::daemon_edge::note_resident_hook_counters(
-            Path::new(&request.guard_home),
-            &queue.epoch,
-            &queue.counters.snapshot(),
-        );
+        note_counters(Path::new(&request.guard_home), queue);
     }
     result
+}
+
+fn acknowledge<'a>(
+    store: &crate::policy_store::PolicySnapshotStore,
+    batch: &'a Batch,
+) -> Option<&'a str> {
+    let queue = store.direct_evidence();
+    if let Some(ack) = &batch.store_fatal_ack {
+        (ack.epoch == queue.epoch
+            && crate::hook_evidence_writer_op::acknowledge_drained_fatal(
+                store.guard_home(),
+                &ack.id,
+            ))
+        .then_some(ack.id.as_str())
+    } else {
+        None
+    }
+}
+
+fn note_counters(home: &Path, queue: &DirectEvidenceQueue) {
+    crate::daemon_edge::note_resident_hook_counters(home, &queue.epoch, &queue.counters.snapshot());
 }
 
 #[cfg(test)]
@@ -109,7 +190,7 @@ pub(crate) fn commit_test_batch(
         Instant::now() + Duration::from_millis(MAX_BATCH_MS),
         || commit_queued(home, queue, writer_source),
     )
-    .and_then(|outcome| outcome.into_wire(queue))
+    .and_then(|outcome| outcome.into_wire(queue, None))
 }
 
 fn commit_queued(
@@ -380,7 +461,7 @@ mod tests {
         let bytes = commit_batch(false, Instant::now() + Duration::from_secs(2), || {
             commit_queued(home, &queue, None)
         })
-        .and_then(|outcome| outcome.into_wire(&queue))
+        .and_then(|outcome| outcome.into_wire(&queue, None))
         .unwrap();
         let batch: Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(batch["pages"], 2);

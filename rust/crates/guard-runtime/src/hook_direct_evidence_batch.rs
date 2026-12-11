@@ -26,33 +26,59 @@ pub(super) struct CommittedBatch {
 }
 
 impl CommittedBatch {
-    pub(super) fn into_wire(self, queue: &DirectEvidenceQueue) -> Result<Vec<u8>, String> {
+    pub(super) fn into_wire(
+        self,
+        queue: &DirectEvidenceQueue,
+        acknowledged: Option<&str>,
+    ) -> Result<Vec<u8>, String> {
+        self.into_wire_with_consumer(queue, acknowledged, None)
+    }
+
+    pub(super) fn into_wire_with_consumer(
+        self,
+        queue: &DirectEvidenceQueue,
+        acknowledged: Option<&str>,
+        consumer: Option<Value>,
+    ) -> Result<Vec<u8>, String> {
         let failed = self.failure.is_some();
-        encode(
-            json!({
-                "schema": "guard-hook-direct-evidence-batch.v1",
-                "epoch": queue.epoch,
-                "pages": self.pages,
-                "record_count": self.record_count,
-                "more": self.pages > 0 && self.remaining > 0 && !failed,
-                "failed": failed,
-                "failure": self.failure,
-                "counters": queue.counters.batch_snapshot(),
-            }),
-            self.store_fatal,
-        )
+        let mut page = json!({
+            "schema": "guard-hook-direct-evidence-batch.v1",
+            "epoch": queue.epoch,
+            "pages": self.pages,
+            "record_count": self.record_count,
+            "more": self.pages > 0 && self.remaining > 0 && !failed,
+            "failed": failed,
+            "failure": self.failure,
+            "counters": queue.counters.batch_snapshot(),
+        });
+        if let Some(id) = acknowledged {
+            page["store_fatal_ack"] = json!(id);
+        }
+        if let Some(consumer) = consumer {
+            page["consumer"] = consumer;
+        }
+        encode(page, self.store_fatal)
     }
 }
 
+#[cfg(test)]
 pub(super) fn commit_batch(
     shutdown: bool,
     deadline: Instant,
     mut next: impl FnMut() -> Result<CommittedPage, String>,
 ) -> Result<CommittedBatch, String> {
+    commit_while(shutdown, deadline, || next().map(Some))
+}
+
+pub(super) fn commit_while(
+    shutdown: bool,
+    deadline: Instant,
+    mut next: impl FnMut() -> Result<Option<CommittedPage>, String>,
+) -> Result<CommittedBatch, String> {
     let mut outcome = CommittedBatch::default();
     while Instant::now() < deadline && (shutdown || outcome.pages < PAGES_PER_WAKE) {
         match next() {
-            Ok(page) => {
+            Ok(Some(page)) => {
                 outcome.pages += 1;
                 outcome.record_count = outcome.record_count.saturating_add(page.record_count);
                 outcome.remaining = page.remaining;
@@ -61,6 +87,7 @@ pub(super) fn commit_batch(
                     break;
                 }
             }
+            Ok(None) => break,
             Err(error) if outcome.pages == 0 => return Err(error),
             Err(error) => {
                 outcome.failure = Some(error);
@@ -122,11 +149,15 @@ mod tests {
         assert_eq!(batch.record_count, 3);
         assert_eq!(batch.pages, 1);
         assert_eq!(batch.failure.as_deref(), Some(UNHANDLED));
-        let wire: Value =
-            serde_json::from_slice(&batch.into_wire(&DirectEvidenceQueue::default()).unwrap())
-                .unwrap();
+        let wire: Value = serde_json::from_slice(
+            &batch
+                .into_wire(&DirectEvidenceQueue::default(), None)
+                .unwrap(),
+        )
+        .unwrap();
         assert_eq!(wire["failed"], true);
         assert_eq!(wire["more"], false);
+        assert!(wire.get("store_fatal_ack").is_none());
     }
 
     #[test]
@@ -143,12 +174,16 @@ mod tests {
         assert_eq!(batch.pages, 1);
         assert_eq!(batch.remaining, 1);
         assert_eq!(batch.store_fatal.as_ref(), Some(&fatal));
-        let wire: Value =
-            serde_json::from_slice(&batch.into_wire(&DirectEvidenceQueue::default()).unwrap())
-                .unwrap();
+        let wire: Value = serde_json::from_slice(
+            &batch
+                .into_wire(&DirectEvidenceQueue::default(), Some("previous-failure"))
+                .unwrap(),
+        )
+        .unwrap();
         assert_eq!(wire["record_count"], 2);
         assert_eq!(wire["more"], true);
         assert_eq!(wire["failed"], false);
         assert_eq!(wire["store_fatal"], fatal);
+        assert_eq!(wire["store_fatal_ack"], "previous-failure");
     }
 }

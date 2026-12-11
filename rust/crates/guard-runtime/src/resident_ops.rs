@@ -147,13 +147,7 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
                 crate::hook_direct_readiness::evaluate(&request, require_policy_store()?)
             }
             ResidentOperationV1::HookDirectEvidenceDrain(request) => {
-                let policy_store = require_policy_store()?;
-                let source = policy_store.direct_lane_writer_source();
-                crate::hook_direct_evidence::drain(
-                    &request,
-                    policy_store.direct_evidence(),
-                    source.as_deref(),
-                )
+                crate::hook_direct_evidence::drain_managed(&request, require_policy_store()?)
             }
             ResidentOperationV1::HookDirectEvidenceCommit(request) => {
                 let store =

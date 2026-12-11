@@ -129,7 +129,7 @@ def test_native_publish_stops_when_its_owner_closes(tmp_path: Path, monkeypatch)
     started = time.monotonic()
     with native_process_stop_scope(stop), pytest.raises(NativePolicySnapshotError) as stopped:
         transport._run_publish(
-            lambda _supports_readiness: (bytearray(b"{}\n{}\n"), 60.0),
+            lambda _features: (bytearray(b"{}\n{}\n"), 60.0),
             lambda _payload, _timeout: None,
             business=False,
         )

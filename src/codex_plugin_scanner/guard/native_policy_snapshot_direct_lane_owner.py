@@ -29,6 +29,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 _MAX_ACK_BYTES = 4096
+AckTarget = tuple[int, str] | tuple[int, str, str]
 
 
 @contextlib.contextmanager
@@ -61,7 +62,7 @@ def ensure_private_ack_directory(directory: Path) -> None:
         os.chmod(directory, 0o700)
 
 
-def renewable(ack_path: Path, target: tuple[int, str] | None) -> bool:
+def renewable(ack_path: Path, target: AckTarget | None) -> bool:
     """Whether the lease for `target` may be renewed.
 
     A missing or unreadable ACK keeps the lease renewing as before.
@@ -79,10 +80,14 @@ def renewable(ack_path: Path, target: tuple[int, str] | None) -> bool:
     written = ack.get("generation") if isinstance(ack, dict) else None
     if isinstance(written, bool) or not isinstance(written, int):
         return True
+    if written == target[0] and isinstance(ack, dict):
+        consumer = ack.get("evidence_consumer")
+        if consumer is not None or len(target) == 3:
+            return (written, ack.get("policy_digest"), consumer) == target
     return written <= target[0]
 
 
-def names_target(ack_path: Path, target: tuple[int, str]) -> bool:
+def names_target(ack_path: Path, target: AckTarget) -> bool:
     """Whether the ACK on disk is the one written for `target`.
 
     A publisher withdraws only its own ACK. A missing or malformed file names
@@ -97,7 +102,7 @@ def names_target(ack_path: Path, target: tuple[int, str]) -> bool:
     except FileNotFoundError:
         return False
     except OSError:
-        return True
+        return len(target) == 2
     try:
         ack = json.loads(text) if len(text) <= _MAX_ACK_BYTES else None
     except ValueError:
@@ -107,6 +112,9 @@ def names_target(ack_path: Path, target: tuple[int, str]) -> bool:
     generation = ack.get("generation")
     if isinstance(generation, bool) or not isinstance(generation, int):
         return False
+    consumer = ack.get("evidence_consumer")
+    if consumer is not None or len(target) == 3:
+        return (generation, ack.get("policy_digest"), consumer) == target
     return (generation, ack.get("policy_digest")) == target
 
 
@@ -129,6 +137,7 @@ class WorkspaceReadinessLease:
             "inode": metadata.st_ino,
         }
         self.confirmed = False
+        self.consumer_confirmed = False
 
     @property
     def _name(self) -> str:
@@ -136,6 +145,9 @@ class WorkspaceReadinessLease:
 
     def confirm(self, receipt: object) -> None:
         self.confirmed = receipt == self.publication
+
+    def confirm_consumer(self, receipt: object) -> None:
+        self.consumer_confirmed = receipt == self.publication
 
     def close(self) -> None:
         import fcntl

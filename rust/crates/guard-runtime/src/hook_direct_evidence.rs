@@ -219,6 +219,7 @@ pub(crate) struct DirectEvidenceQueue {
     /// Held while a drain records a page, so two drains never record the
     /// same record's activity, which the writer does not dedupe.
     recording: Mutex<()>,
+    consumer: drain_ops::NativeEvidenceConsumer,
 }
 
 /// Returns acknowledged records whose receipts the resident could not write
@@ -264,6 +265,7 @@ impl Default for DirectEvidenceQueue {
             state: Arc::new(Mutex::new(QueueState::default())),
             counters: DirectHookCounters::default(),
             recording: Mutex::new(()),
+            consumer: drain_ops::NativeEvidenceConsumer::default(),
         }
     }
 }
@@ -292,6 +294,12 @@ impl DirectEvidenceQueue {
             .lock()
             .map(|state| state.records.len())
             .unwrap_or(0)
+    }
+
+    fn has_unsettled_work(&self) -> bool {
+        self.state.lock().map_or(true, |state| {
+            !state.records.is_empty() || state.reserved > 0
+        })
     }
 
     /// Queue one record, or refuse it when the queue cannot hold it.
@@ -514,7 +522,14 @@ impl DirectEvidenceQueue {
 mod drain_ops;
 #[cfg(test)]
 pub(crate) use drain_ops::commit_test_batch;
-pub(crate) use drain_ops::{commit_page, drain, HookDirectEvidenceCommitRequestV1};
+#[cfg(test)]
+pub(crate) use drain_ops::drain;
+pub(crate) use drain_ops::{
+    commit_page, drain_managed, HookDirectEvidenceCommitRequestV1,
+    HOOK_DIRECT_EVIDENCE_HEALTH_FEATURE,
+};
+#[cfg(unix)]
+pub(crate) use drain_ops::{start_native_consumer, HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE};
 
 #[path = "hook_direct_evidence_notice.rs"]
 pub(crate) mod notice;

@@ -60,6 +60,7 @@ pub(super) fn serve_unix_managed(
     listener
         .set_nonblocking(true)
         .map_err(|_| "native_socket_nonblocking_failed".to_owned())?;
+    let evidence = crate::hook_direct_evidence::start_native_consumer(&policy_store)?;
     let published = publish_state(
         scope,
         generation,
@@ -82,7 +83,9 @@ pub(super) fn serve_unix_managed(
         return Err("native_socket_identity_changed".to_owned());
     }
     on_ready();
-    let result = managed_accept_loop(listener, Arc::new(token), owner_alive, policy_store);
+    let result = managed_accept_loop(listener, Arc::new(token), owner_alive, policy_store, || {
+        drop(evidence);
+    });
     drop(ownership);
     resident_state_retirement::retire_state(
         scope,
@@ -116,6 +119,7 @@ fn managed_accept_loop(
     token: Arc<[u8; crate::AUTH_TOKEN_BYTES]>,
     owner_alive: Arc<AtomicBool>,
     policy_store: std::sync::Arc<crate::policy_store::PolicySnapshotStore>,
+    stop_evidence: impl FnOnce(),
 ) -> Result<(), String> {
     let admission =
         crate::resident_transport::start_resident_workers(token, Some(Arc::clone(&policy_store)));
@@ -153,6 +157,7 @@ fn managed_accept_loop(
         }
         Ok(())
     })();
+    stop_evidence();
     #[cfg(target_os = "macos")]
     policy_store.bash_launches().shutdown();
     crate::resident_transport::drain_resident_workers(admission);
@@ -181,6 +186,8 @@ pub(super) fn serve_loopback_managed(
     listener
         .set_nonblocking(true)
         .map_err(|_| "native_resident_loopback_nonblocking_failed".to_owned())?;
+    #[cfg(unix)]
+    let evidence = crate::hook_direct_evidence::start_native_consumer(&policy_store)?;
     let published = publish_state(
         scope,
         generation,
@@ -238,6 +245,8 @@ pub(super) fn serve_loopback_managed(
             Err(_) => break Err("native_resident_loopback_accept_failed".to_owned()),
         }
     };
+    #[cfg(unix)]
+    drop(evidence);
     #[cfg(target_os = "macos")]
     policy_store.bash_launches().shutdown();
     crate::resident_transport::drain_resident_workers(admission);

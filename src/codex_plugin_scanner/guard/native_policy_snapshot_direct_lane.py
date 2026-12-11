@@ -29,6 +29,7 @@ from pathlib import Path
 from .native_command_control_authority import AUTHORITY_FILE_NAME
 from .native_policy_snapshot_constants import NATIVE_RUNTIME_STATE_DIRECTORY
 from .native_policy_snapshot_direct_lane_owner import (
+    AckTarget,
     WorkspaceReadinessLease,
     ack_file_lock,
     ensure_private_ack_directory,
@@ -282,9 +283,9 @@ class NativePolicySnapshotDirectLaneAck:
 
     guard_home: Path  # pyright: ignore[reportUninitializedInstanceVariable]
     _acked_value: bool = False
-    _direct_lane_ack_target: tuple[int, str] | None = None
+    _direct_lane_ack_target: AckTarget | None = None
     # The ACK this publisher last wrote. Only that one is ever withdrawn.
-    _direct_lane_written_target: tuple[int, str] | None = None
+    _direct_lane_written_target: AckTarget | None = None
     # A shared lock held while this publisher keeps an ACK, so a new
     # publisher can tell a live peer's ACK from one a dead process left.
     _direct_lane_liveness_fd: int | None = None
@@ -297,6 +298,8 @@ class NativePolicySnapshotDirectLaneAck:
     _direct_evidence_drain_enabled: bool = False
     # The open ACK was published for a resident that queues evidence.
     _direct_lane_evidence_bound: bool = False
+    # Retained after withdrawal so shutdown can name the exact former owner.
+    _direct_evidence_consumer: tuple[int, str] | None = None
     # The home the serving daemon gives a hook that names none.
     _direct_lane_daemon_home: str | None = None
     # The approval center origin and working directory the open lane bound.
@@ -349,6 +352,7 @@ class NativePolicySnapshotDirectLaneAck:
         *,
         evidence_drain: bool = False,
         readiness_lease: WorkspaceReadinessLease | None = None,
+        consumer: tuple[int, str] | None = None,
     ) -> bool:
         """Open the lane for the snapshot whose ACK was just committed."""
 
@@ -365,9 +369,14 @@ class NativePolicySnapshotDirectLaneAck:
             # evidence nobody records.
             if evidence_drain and not self._direct_evidence_drain_enabled:
                 return False
-            self._direct_lane_ack_target = (generation, policy_digest)
+            target = (generation, policy_digest)
+            self._direct_lane_ack_target = (*target, consumer[1]) if consumer is not None else target
             self._direct_lane_evidence_bound = evidence_drain
             self._write_direct_lane_ack_locked()
+            if self._direct_lane_lease_expires_at_ms > _now_ms() and (
+                consumer is not None or self._direct_evidence_drain_enabled
+            ):
+                self._direct_evidence_consumer = consumer
             if (
                 readiness_lease is not None
                 and readiness_lease.confirmed
@@ -456,6 +465,12 @@ class NativePolicySnapshotDirectLaneAck:
         """Whether the next push may bind the drain."""
 
         return self._direct_evidence_drain_enabled
+
+    def direct_evidence_consumer(self) -> tuple[int, str] | None:
+        """Return the latest accepted native consumer, including after withdrawal."""
+
+        with _ACK_LOCK:
+            return self._direct_evidence_consumer
 
     def direct_hook_transport(self) -> tuple[Path, Callable[..., bytes | None]] | None:
         """Skip optional hook RPCs when this publisher cannot bind a home.
@@ -578,17 +593,17 @@ class NativePolicySnapshotDirectLaneAck:
         target = self._direct_lane_ack_target
         if target is None:
             return
-        generation, policy_digest = target
+        generation, policy_digest = target[0], target[1]
         lease_expires_at_ms = _now_ms() + DIRECT_LANE_ACK_LEASE_MS
-        body = json.dumps(
-            {
-                "schema": DIRECT_LANE_ACK_SCHEMA,
-                "generation": generation,
-                "policy_digest": policy_digest,
-                "lease_expires_at_ms": lease_expires_at_ms,
-            },
-            separators=(",", ":"),
-        ).encode("ascii")
+        ack: dict[str, object] = {
+            "schema": DIRECT_LANE_ACK_SCHEMA,
+            "generation": generation,
+            "policy_digest": policy_digest,
+            "lease_expires_at_ms": lease_expires_at_ms,
+        }
+        if len(target) == 3:
+            ack["evidence_consumer"] = target[2]
+        body = json.dumps(ack, separators=(",", ":")).encode("ascii")
         path = self._direct_lane_ack_path()
         try:
             if os.name == "nt":

@@ -38,7 +38,7 @@ from .native_policy_snapshot_harness_postures import (
 from .native_policy_snapshot_reconcile import reconcile_policy_inputs
 from .native_process_stop_scope import native_process_stop_scope
 from .native_resident_client_pool import background_resident_lane
-from .resident_evidence_drain import EVIDENCE_BATCH_FEATURE
+from .resident_evidence_drain import EVIDENCE_BATCH_FEATURE, EVIDENCE_CONSUMER_FEATURE
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -317,6 +317,8 @@ class NativePolicySnapshotPublicationMixin:
                 readiness_lease = publisher._new_workspace_readiness_lease()
                 if readiness_lease is not None:
                     direct_lane = {**direct_lane, "workspace_readiness_lease": readiness_lease.binding}
+                    if evidence_owned and EVIDENCE_CONSUMER_FEATURE in features:
+                        direct_lane["evidence_consumer"] = readiness_lease.publication
             resident_fingerprint_before = publisher._current_input_fingerprint()[1]
             try:
                 business_source = publisher._compiled_business_source()
@@ -331,6 +333,7 @@ class NativePolicySnapshotPublicationMixin:
                     renew_after_generation=renew_after_generation,
                     direct_lane=direct_lane,
                     readiness_receipt=readiness_lease.confirm if readiness_lease is not None else None,
+                    consumer_receipt=readiness_lease.confirm_consumer if readiness_lease is not None else None,
                     business_policy=(
                         cast(Mapping[str, object], _strict_json_loads_v3(business_source.binding_bytes))
                         if business_source is not None
@@ -436,8 +439,16 @@ class NativePolicySnapshotPublicationMixin:
                         publisher._direct_lane_structured_output = bound_structured_output_view(direct_lane)
                         publisher._bind_relay_and_saved_state(direct_lane)
                         evidence_drain = isinstance(direct_lane, Mapping) and direct_lane.get("evidence_drain") is True
+                        consumer = (
+                            (resident_generation, readiness_lease.publication)
+                            if readiness_lease is not None and readiness_lease.consumer_confirmed
+                            else None
+                        )
                         if publisher._publish_direct_lane_ack(
-                            snapshot, evidence_drain=evidence_drain, readiness_lease=readiness_lease
+                            snapshot,
+                            evidence_drain=evidence_drain,
+                            readiness_lease=readiness_lease,
+                            consumer=consumer,
                         ):
                             readiness_lease = None
                     else:
