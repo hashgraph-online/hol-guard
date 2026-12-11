@@ -27,6 +27,8 @@ pub(crate) fn fresh() -> State {
         #[cfg(feature = "agent_network_mls")]
         mls_member_snapshot: None,
         #[cfg(feature = "agent_network_mls")]
+        mls_send_windows: Default::default(),
+        #[cfg(feature = "agent_network_mls")]
         membership_outbox: Vec::new(),
         #[cfg(feature = "agent_network_mls")]
         membership_runtimes: Vec::new(),
@@ -90,32 +92,6 @@ pub(crate) fn gate(home: &Path) -> Result<(), (u16, Value)> {
         return Err((403, json!({"error":"feature_disabled"})));
     }
     Ok(())
-}
-
-pub(crate) fn status(home: &Path) -> (u16, Value) {
-    if !crate::guard_config_load::network_alpha_eligible() {
-        return (404, json!({"error":"not_found"}));
-    }
-    let enabled = crate::guard_config_load::agent_networks_enabled(home);
-    if !enabled {
-        return (
-            200,
-            json!({"schema_version":AGENT_NETWORK_ENVELOPE_SCHEMA_V1,"alpha_eligible":true,"enabled":false,"device_key_id":null,"networks":0,"pending_envelopes":0,"agents":0,"work":0,"hook_effects":0,"audit":0,"recovery_required":false,"secure_storage":"encrypted_local_state","capability":"alpha","broker":"ciphertext-only"}),
-        );
-    }
-    let state = load(home);
-    let local_public_key = invite_public_key(&state.device_secret);
-    let local_networks: Vec<_> = state.networks.iter().map(|network| {
-        json!({
-            "network_id": network.network_id,
-            "display_name": network.display_name,
-            "can_invite": network.owner_public_key.is_some() && network.owner_public_key == local_public_key,
-        })
-    }).collect();
-    (
-        200,
-        json!({"schema_version":AGENT_NETWORK_ENVELOPE_SCHEMA_V1,"alpha_eligible":true,"enabled":true,"device_key_id":state.device_key_id,"networks":state.networks.len(),"local_networks":local_networks,"pending_envelopes":state.pending.len(),"agents":state.agents.len(),"work":state.work.len(),"hook_effects":state.hook_effects.len(),"audit":state.audit.len(),"recovery_required":state.recovery.required,"secure_storage":"encrypted_local_state","capability":"alpha","broker":"ciphertext-only"}),
-    )
 }
 
 /// Return the release-signed capability provisioned by the alpha artifact.
@@ -210,6 +186,10 @@ pub(crate) fn create_enabled(home: &Path, body: &Value) -> (u16, Value) {
     };
     #[cfg(not(feature = "agent_network_mls"))]
     let mls_epoch: Option<u64> = None;
+    #[cfg(feature = "agent_network_mls")]
+    if let Some(epoch) = mls_epoch {
+        super::mls_lifecycle::reset_send_window(&mut state, &id, epoch);
+    }
     state.networks.push(Network {
         network_id: id.clone(),
         display_name: name.into(),

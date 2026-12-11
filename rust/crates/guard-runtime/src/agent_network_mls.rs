@@ -8,11 +8,7 @@
 use openmls::extensions::RatchetTreeExtension;
 use openmls::key_packages::KeyPackageIn;
 use openmls::prelude::tls_codec::{Deserialize as TlsDeserialize, Serialize as TlsSerialize};
-use openmls::{
-    prelude::*,
-    treesync::{LeafNodeParameters, RatchetTree},
-    versions::ProtocolVersion,
-};
+use openmls::{prelude::*, treesync::RatchetTree, versions::ProtocolVersion};
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::{MemoryStorage, RustCrypto};
 use openmls_traits::OpenMlsProvider;
@@ -386,131 +382,10 @@ impl LocalMlsGroup {
             .ok_or_else(|| "MLS group state missing after persistence".to_string())?;
         Ok(())
     }
-
-    #[allow(dead_code)]
-    pub fn self_update(&mut self) -> Result<Vec<u8>, String> {
-        self.require_active()?;
-        let (commit, welcome, _) = self
-            .group
-            .self_update(
-                &self.member.provider,
-                &self.member.signer,
-                LeafNodeParameters::default(),
-            )
-            .map_err(|error| format!("update MLS member: {error:?}"))?
-            .into_contents();
-        if welcome.is_some() {
-            return Err("unexpected MLS Welcome during self update".to_string());
-        }
-        self.group
-            .merge_pending_commit(&self.member.provider)
-            .map_err(|error| format!("merge MLS update commit: {error:?}"))?;
-        commit
-            .tls_serialize_detached()
-            .map_err(|error| format!("serialize MLS update commit: {error:?}"))
-    }
-
-    #[allow(dead_code)]
-    pub fn remove_first_other_member(&mut self) -> Result<Vec<u8>, String> {
-        self.require_active()?;
-        let own_index = self.group.own_leaf_index();
-        let index = self
-            .group
-            .members()
-            .find(|member| member.index != own_index)
-            .map(|member| member.index)
-            .ok_or_else(|| "no other MLS member".to_string())?;
-        let (commit, welcome, _) = self
-            .group
-            .remove_members(&self.member.provider, &self.member.signer, &[index])
-            .map_err(|error| format!("remove MLS member: {error:?}"))?;
-        if welcome.is_some() {
-            return Err("unexpected MLS Welcome during removal".to_string());
-        }
-        self.group
-            .merge_pending_commit(&self.member.provider)
-            .map_err(|error| format!("merge MLS removal commit: {error:?}"))?;
-        commit
-            .tls_serialize_detached()
-            .map_err(|error| format!("serialize MLS removal commit: {error:?}"))
-    }
-
-    pub fn remove_member_at(&mut self, member_index: u32) -> Result<Vec<u8>, String> {
-        self.require_active()?;
-        let index = LeafNodeIndex::new(member_index);
-        if index == self.group.own_leaf_index()
-            || !self.group.members().any(|member| member.index == index)
-        {
-            return Err("MLS member is not removable".to_string());
-        }
-        let (commit, welcome, _) = self
-            .group
-            .remove_members(&self.member.provider, &self.member.signer, &[index])
-            .map_err(|error| format!("remove MLS member: {error:?}"))?;
-        if welcome.is_some() {
-            return Err("unexpected MLS Welcome during removal".to_string());
-        }
-        self.group
-            .merge_pending_commit(&self.member.provider)
-            .map_err(|error| format!("merge MLS removal commit: {error:?}"))?;
-        commit
-            .tls_serialize_detached()
-            .map_err(|error| format!("serialize MLS removal commit: {error:?}"))
-    }
-
-    pub(crate) fn contains_peer(&self, device_key_id: &[u8]) -> bool {
-        self.group.is_active()
-            && self.group.members().any(|member| {
-                member.index != self.group.own_leaf_index()
-                    && member.credential.credential_type() == CredentialType::Basic
-                    && member.credential.serialized_content() == device_key_id
-            })
-    }
-
-    pub(crate) fn has_applied_commit(&self, serialized_commit: &[u8]) -> bool {
-        self.seen_commits
-            .iter()
-            .any(|commit| commit == serialized_commit)
-    }
-
-    #[allow(dead_code)]
-    pub fn apply_commit(&mut self, serialized_commit: &[u8]) -> Result<(), String> {
-        self.require_active()?;
-        if self.has_applied_commit(serialized_commit) {
-            return Err("MLS commit was already applied".to_string());
-        }
-        let message = MlsMessageIn::tls_deserialize_exact(serialized_commit)
-            .map_err(|error| format!("deserialize MLS commit: {error:?}"))?
-            .try_into_protocol_message()
-            .map_err(|error| format!("convert MLS commit: {error:?}"))?;
-        let processed = match self.group.process_message(&self.member.provider, message) {
-            Ok(processed) => processed,
-            Err(error) => {
-                self.fork_paused = true;
-                return Err(format!("process MLS commit: {error:?}"));
-            }
-        };
-        match processed.into_content() {
-            ProcessedMessageContent::StagedCommitMessage(staged) => {
-                self.group
-                    .merge_staged_commit(&self.member.provider, *staged)
-                    .map_err(|error| {
-                        self.fork_paused = true;
-                        format!("merge staged MLS commit: {error:?}")
-                    })?;
-                if self.seen_commits.len() >= 256 {
-                    self.seen_commits.remove(0);
-                }
-                self.seen_commits.push(serialized_commit.to_vec());
-                Ok(())
-            }
-            _ => {
-                self.fork_paused = true;
-                Err("MLS payload was not a staged commit".to_string())
-            }
-        }
-    }
 }
+
+#[path = "agent_network_mls_membership.rs"]
+mod membership;
 
 pub fn join_group(
     member: LocalMlsMember,
@@ -604,8 +479,9 @@ pub(crate) fn decrypt_application(
         if !matches!(processed.sender(), Sender::Member(_))
             || credential.credential_type() != CredentialType::Basic
             || credential.serialized_content() != expected
+            || processed.epoch().as_u64() != group.current_epoch()
         {
-            return Err("MLS sender did not match the expected member".to_string());
+            return Err("MLS sender or epoch did not match current membership".to_string());
         }
     }
     match processed.into_content() {

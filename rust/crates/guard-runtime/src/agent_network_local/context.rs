@@ -2,6 +2,8 @@ use super::core::{gate, load, save};
 #[cfg(feature = "agent_network_mls")]
 use super::delivery::bounded_ascii;
 #[cfg(feature = "agent_network_mls")]
+use super::delivery::envelope_signing_bytes;
+#[cfg(feature = "agent_network_mls")]
 use super::mls_lifecycle::{decode, encode, network_mut, restore_group};
 use super::*;
 #[cfg(feature = "agent_network_mls")]
@@ -160,7 +162,68 @@ pub(super) fn quarantine_context(home: &Path, body: &Value) -> (u16, Value) {
         network_id,
         sender_key_id,
         ciphertext_digest: hex::encode(Sha256::digest(&ciphertext)),
+        relay_envelope_digest: None,
     };
+    stage_context(home, source, &ciphertext, None)
+}
+
+#[cfg(feature = "agent_network_mls")]
+pub(super) fn apply_relay_context(
+    home: &Path,
+    envelope: &AgentNetworkCiphertextEnvelopeV1,
+) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    apply_relay_context_enabled(home, envelope)
+}
+
+#[cfg(feature = "agent_network_mls")]
+pub(super) fn apply_relay_context_enabled(
+    home: &Path,
+    envelope: &AgentNetworkCiphertextEnvelopeV1,
+) -> (u16, Value) {
+    if envelope.conversation_id.as_deref()
+        != Some(guard_command::agent_network_transport::CONTEXT_CONVERSATION_ID)
+        || !guard_command::agent_network_transport::is_uuid(&envelope.message_id)
+        || envelope.validate().is_err()
+    {
+        return (400, json!({"error":"network_context_envelope_invalid"}));
+    }
+    let Ok(ciphertext) =
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(&envelope.ciphertext)
+    else {
+        return (400, json!({"error":"network_context_ciphertext_invalid"}));
+    };
+    if ciphertext.is_empty()
+        || ciphertext.len() > guard_contracts::AGENT_NETWORK_MAX_CIPHERTEXT_BYTES
+    {
+        return (400, json!({"error":"network_context_ciphertext_invalid"}));
+    }
+    let Ok(encoded) = serde_json::to_vec(envelope) else {
+        return (400, json!({"error":"network_context_envelope_invalid"}));
+    };
+    let source = VerifiedContextSource {
+        network_id: envelope.network_id.clone(),
+        sender_key_id: envelope.sender_key_id.clone(),
+        ciphertext_digest: hex::encode(Sha256::digest(&ciphertext)),
+        relay_envelope_digest: Some(hex::encode(Sha256::digest(encoded))),
+    };
+    let (status, mut receipt) = stage_context(home, source, &ciphertext, Some(envelope));
+    if status == 202 {
+        receipt["message_id"] = json!(envelope.message_id);
+    }
+    (status, receipt)
+}
+
+#[cfg(feature = "agent_network_mls")]
+fn stage_context(
+    home: &Path,
+    source: VerifiedContextSource,
+    ciphertext: &[u8],
+    envelope: Option<&AgentNetworkCiphertextEnvelopeV1>,
+) -> (u16, Value) {
+    let invalid = || (400, json!({"error":"validation_failed"}));
     let _state_lock = NETWORK_STATE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -195,7 +258,35 @@ pub(super) fn quarantine_context(home: &Path, body: &Value) -> (u16, Value) {
     if group.require_active().is_err() || !group.contains_peer(sender) {
         return (403, json!({"error":"network_mls_sender_unavailable"}));
     }
-    let Ok(plaintext) = decrypt_application(&mut group, &ciphertext, Some(sender)) else {
+    if let Some(envelope) = envelope {
+        if envelope.recipient_key_id != state.device_key_id {
+            return (
+                403,
+                json!({"error":"network_mls_context_recipient_mismatch"}),
+            );
+        }
+        if !guard_contracts::envelope_lifetime_valid(envelope, std::time::SystemTime::now())
+            || envelope.epoch != group.current_epoch()
+        {
+            return (409, json!({"error":"network_context_envelope_not_current"}));
+        }
+        let signature_valid = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(&envelope.signature)
+            .is_ok_and(|signature| {
+                group.verify_peer_signature(
+                    sender,
+                    &context_envelope_signing_bytes(envelope),
+                    &signature,
+                )
+            });
+        if !signature_valid {
+            return (
+                403,
+                json!({"error":"network_context_envelope_signature_invalid"}),
+            );
+        }
+    }
+    let Ok(plaintext) = decrypt_application(&mut group, ciphertext, Some(sender)) else {
         return (403, json!({"error":"network_mls_context_unverified"}));
     };
     let plaintext = Zeroizing::new(plaintext);
@@ -229,4 +320,54 @@ pub(super) fn quarantine_context(home: &Path, body: &Value) -> (u16, Value) {
         return (500, json!({"error":error}));
     }
     (status, response)
+}
+
+#[cfg(feature = "agent_network_mls")]
+pub(super) fn context_envelope_signing_bytes(
+    envelope: &AgentNetworkCiphertextEnvelopeV1,
+) -> Vec<u8> {
+    let mut bytes = b"hol-agent-network-context-envelope|v1|".to_vec();
+    bytes.extend(envelope_signing_bytes(envelope));
+    bytes
+}
+
+#[cfg(feature = "agent_network_mls")]
+pub(super) fn prepare_context_envelope(
+    network_id: &str,
+    sender_key_id: &str,
+    recipient_key_id: String,
+    group: &crate::agent_network_mls::LocalMlsGroup,
+    ciphertext: &[u8],
+) -> Result<AgentNetworkCiphertextEnvelopeV1, (u16, Value)> {
+    if ciphertext.len() > guard_contracts::AGENT_NETWORK_MAX_CIPHERTEXT_BYTES {
+        return Err((400, json!({"error":"network_context_ciphertext_too_large"})));
+    }
+    let mut envelope = AgentNetworkCiphertextEnvelopeV1 {
+        schema_version: AGENT_NETWORK_ENVELOPE_SCHEMA_V1.into(),
+        protocol_version: guard_contracts::AGENT_NETWORK_PROTOCOL_VERSION_V1.into(),
+        network_id: network_id.into(),
+        conversation_id: Some(
+            guard_command::agent_network_transport::CONTEXT_CONVERSATION_ID.into(),
+        ),
+        message_id: String::new(),
+        sender_key_id: sender_key_id.into(),
+        recipient_key_id,
+        epoch: group.current_epoch(),
+        nonce: String::new(),
+        ciphertext: encode(ciphertext),
+        aad_sha256: String::new(),
+        idempotency_key: String::new(),
+        created_at: String::new(),
+        expires_at: String::new(),
+        signature: String::new(),
+    };
+    super::broker::membership_outbox::stamp_envelope(&mut envelope)?;
+    let signature = group
+        .sign_context_envelope(&context_envelope_signing_bytes(&envelope))
+        .map_err(|_| (500, json!({"error":"network_context_signature_failed"})))?;
+    envelope.signature = encode(&signature);
+    envelope
+        .validate()
+        .map_err(|_| (400, json!({"error":"network_context_envelope_invalid"})))?;
+    Ok(envelope)
 }
