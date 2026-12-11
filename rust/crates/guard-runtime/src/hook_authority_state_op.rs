@@ -158,7 +158,7 @@ pub(crate) fn evaluate_within(
 
 mod local_question;
 mod transaction;
-pub(crate) use local_question::{save_locked_question, QuestionWrite};
+pub(crate) use local_question::{save_locked_question, save_vault_question, QuestionWrite};
 
 /// `_hook_authority_state_is_fresh`: `saved_at` is not in the future and no
 /// older than `max_age_seconds`. An unreadable timestamp is never fresh.

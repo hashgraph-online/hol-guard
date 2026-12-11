@@ -6,11 +6,9 @@
 //! here in the daemon. Lifecycle events can use the active vault key locally.
 //! The shared secret store resolves material for the other backends.
 //!
-//! A Claude `PostToolUse` that answers the HOL Guard approval question is
-//! settled here too. Saving the answer holds the policy-integrity generation
-//! lock through the signed row write. Finalization reacquires that lock in its
-//! own library operation, so a timed-out daemon call cannot write after the
-//! coordinator releases the first lock.
+//! Claude approval-question writes hold the policy-integrity generation lock.
+//! A local vault write finalizes under that same lock. The shared policy store
+//! reacquires the lock to finalize its writes and observes the hook deadline.
 
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -23,6 +21,10 @@ use crate::claude_hook_bridge_render::py_strip;
 use crate::hook_direct::lifecycle::passthrough_permission_response;
 use crate::policy_bundle_time::micros_to_utc_isoformat;
 use crate::policy_integrity_resolver::existing_vault_material;
+
+#[path = "daemon_edge_hook_question_vault.rs"]
+mod question_vault;
+use question_vault::VaultGeneration;
 
 /// The payload fields a Claude lifecycle op records.
 const LIFECYCLE_FIELDS: [&str; 5] = [
@@ -272,50 +274,70 @@ impl Hook<'_> {
     fn settle_question(&self, payload: &Map<String, Value>, expires: f64) -> Option<Value> {
         let session_id = session_id(payload)?;
         let question = question(payload)?;
-        let reply = self.authority_op(QUESTION_SETTLE, payload, expires, |request| {
-            request.payload = Some(Value::Object(question));
-            request.tilde_home = tilde_home();
-        })?;
+        let (reply, vault_key) =
+            self.authority_op_with_vault_key(QUESTION_SETTLE, payload, expires, |request| {
+                request.payload = Some(Value::Object(question));
+                request.tilde_home = tilde_home();
+            })?;
         match settled(&reply)? {
             Settled::Answered => Some(json!({})),
             Settled::Save(mut save) => {
-                let (saved, save) = crate::daemon_edge::reads::writes::policy_write::locked_for(
-                    self.config,
-                    super::budget_left(expires),
-                    || {
-                        save.insert("session_id".to_owned(), session_id.into());
-                        let integrity = self.call_by(
-                            "hook.integrity_begin",
-                            json!({"now": now_isoformat()?, "sign": true}),
-                            expires,
-                        )?;
-                        if let Some(generation) = integrity.get("current_generation") {
-                            save.insert("current_generation".to_owned(), generation.clone());
-                        }
-                        let saved = self.authority_op_with_key(
-                            QUESTION_SAVE,
-                            &save,
-                            expires,
-                            &integrity,
-                            |request| {
-                                request.payload = Some(Value::Object(save.clone()));
-                            },
-                        )?;
-                        if saved.get("saved") != Some(&Value::Bool(true)) {
-                            return None;
-                        }
-                        Some((saved, save))
-                    },
-                )?;
-                let finalized = self.call_by(
-                    "hook.integrity_finalize",
-                    json!({
-                        "next_control_state": saved.get("next_control_state").cloned().unwrap_or(Value::Null),
-                    }),
-                    expires,
-                )?;
-                if finalized.get("finalized") != Some(&Value::Bool(true)) {
-                    return None;
+                let (host_finalization, save) =
+                    crate::daemon_edge::reads::writes::policy_write::locked_for(
+                        self.config,
+                        super::budget_left(expires),
+                        || {
+                            save.insert("session_id".to_owned(), session_id.into());
+                            let mut vault = vault_key.as_deref().and_then(|key_id| {
+                                VaultGeneration::prepare(
+                                    self.config.guard_home(),
+                                    self.config.store_path(),
+                                    key_id,
+                                )
+                            });
+                            if super::budget_left(expires) < Duration::from_millis(1) {
+                                return None;
+                            }
+                            let integrity = match &mut vault {
+                                Some(vault) => vault.begin()?,
+                                None => self.call_by(
+                                    "hook.integrity_begin",
+                                    json!({"now": now_isoformat()?, "sign": true}),
+                                    expires,
+                                )?,
+                            };
+                            if let Some(generation) = integrity.get("current_generation") {
+                                save.insert("current_generation".to_owned(), generation.clone());
+                            }
+                            let cache_marker = vault.as_ref().map(VaultGeneration::cache_marker);
+                            let saved =
+                                self.save_question(&save, &integrity, expires, cache_marker)?;
+                            if saved.get("saved") != Some(&Value::Bool(true)) {
+                                return None;
+                            }
+                            let next = saved
+                                .get("next_control_state")
+                                .cloned()
+                                .unwrap_or(Value::Null);
+                            if let Some(vault) = vault {
+                                if super::budget_left(expires) < Duration::from_millis(1) {
+                                    return None;
+                                }
+                                vault.finalize(&next)?;
+                                return Some((None, save));
+                            }
+                            Some((Some(next), save))
+                        },
+                    )?;
+                if let Some(next) = host_finalization {
+                    let finalized = self.call_by(
+                        "hook.integrity_finalize",
+                        json!({"next_control_state": next}),
+                        expires,
+                    )?;
+                    if finalized.get("finalized") != Some(&Value::Bool(true)) {
+                        return None;
+                    }
                 }
                 let consumed = self.authority_op(QUESTION_CONSUME, &save, expires, |request| {
                     request.payload = Some(Value::Object(save.clone()));
@@ -329,18 +351,20 @@ impl Hook<'_> {
         &self,
         request: &HookAuthorityStateRequestV1,
         expires: f64,
-    ) -> Option<Value> {
+    ) -> Option<(Value, Option<String>)> {
         use crate::hook_authority_state_op::evaluate_local_claude_lifecycle;
 
         if let Some(reply) = evaluate_local_claude_lifecycle(request, None, Duration::ZERO) {
-            return Some(reply);
+            return Some((reply, None));
         }
         let material = existing_vault_material(Path::new(&self.config.guard_home))?;
         let wait = super::budget_left(expires);
         if wait < Duration::from_millis(1) {
             return None;
         }
+        let key_id = material.key_id.clone();
         evaluate_local_claude_lifecycle(request, Some(material), wait)
+            .map(|reply| (reply, Some(key_id)))
     }
 
     /// Runs `op` with the request `shape` finishes.
@@ -351,6 +375,17 @@ impl Hook<'_> {
         expires: f64,
         shape: impl FnOnce(&mut HookAuthorityStateRequestV1),
     ) -> Option<Value> {
+        self.authority_op_with_vault_key(op, payload, expires, shape)
+            .map(|(reply, _)| reply)
+    }
+
+    fn authority_op_with_vault_key(
+        &self,
+        op: &str,
+        payload: &Map<String, Value>,
+        expires: f64,
+        shape: impl FnOnce(&mut HookAuthorityStateRequestV1),
+    ) -> Option<(Value, Option<String>)> {
         if super::budget_left(expires) < Duration::from_millis(1) {
             return None;
         }
@@ -379,33 +414,42 @@ impl Hook<'_> {
             .get("integrity_key_id")
             .and_then(Value::as_str)
             .map(str::to_owned);
-        Self::evaluate_authority_state(&request, expires)
+        Self::evaluate_authority_state(&request, expires).map(|reply| (reply, None))
     }
 
-    fn authority_op_with_key(
+    fn save_question(
         &self,
-        op: &str,
-        payload: &Map<String, Value>,
-        expires: f64,
+        save: &Map<String, Value>,
         key: &Map<String, Value>,
-        shape: impl FnOnce(&mut HookAuthorityStateRequestV1),
+        expires: f64,
+        cache_marker: Option<&str>,
     ) -> Option<Value> {
         let mut request = request(
             &self.config.store_path,
             &self.config.guard_home,
-            op,
+            QUESTION_SAVE,
             &now_isoformat()?,
             Some(key),
-            payload,
+            save,
         )?;
-        shape(&mut request);
-        Self::evaluate_authority_state(&request, expires)
+        request.payload = Some(Value::Object(save.clone()));
+        if let Some(cache_marker) = cache_marker {
+            let wait = Self::authority_wait(&request, expires)?;
+            crate::hook_authority_state_op::save_vault_question(&request, cache_marker, wait).ok()
+        } else {
+            Self::evaluate_authority_state(&request, expires)
+        }
     }
 
     fn evaluate_authority_state(
         request: &HookAuthorityStateRequestV1,
         expires: f64,
     ) -> Option<Value> {
+        let wait = Self::authority_wait(request, expires)?;
+        crate::hook_authority_state_op::evaluate_within(request, wait).ok()
+    }
+
+    fn authority_wait(request: &HookAuthorityStateRequestV1, expires: f64) -> Option<Duration> {
         if serde_json::to_vec(request).ok()?.len() > MAX_REQUEST_BYTES {
             return None;
         }
@@ -414,7 +458,7 @@ impl Hook<'_> {
         if wait < Duration::from_millis(1) {
             return None;
         }
-        crate::hook_authority_state_op::evaluate_within(request, wait).ok()
+        Some(wait)
     }
 }
 
