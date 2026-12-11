@@ -322,11 +322,14 @@ class NativePolicySnapshotPublicationMixin:
                 readiness_lease = publisher._new_workspace_readiness_lease()
                 if readiness_lease is not None:
                     direct_lane = {**direct_lane, "workspace_readiness_lease": readiness_lease.binding}
+                    # A lost reply leaves its nonce available for shutdown until
+                    # this publisher confirms a replacement binding.
                     if (
                         evidence_owned
                         and EVIDENCE_CONSUMER_FEATURE in features
                         and EVIDENCE_HEALTH_FEATURE in features
                         and publisher.native_evidence_consumer_enabled()
+                        and publisher.direct_evidence_consumer_attempt() is None
                     ):
                         direct_lane["evidence_consumer"] = readiness_lease.publication
             resident_fingerprint_before = publisher._current_input_fingerprint()[1]
@@ -353,6 +356,7 @@ class NativePolicySnapshotPublicationMixin:
                     direct_lane=direct_lane,
                     readiness_receipt=readiness_lease.confirm if readiness_lease is not None else None,
                     consumer_receipt=readiness_lease.confirm_consumer if readiness_lease is not None else None,
+                    consumer_attempt=publisher._record_direct_evidence_consumer_attempt,
                     business_policy=(
                         cast(Mapping[str, object], _strict_json_loads_v3(business_source.binding_bytes))
                         if business_source is not None

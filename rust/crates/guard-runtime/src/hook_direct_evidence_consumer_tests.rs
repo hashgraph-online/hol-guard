@@ -126,6 +126,41 @@ fn request(
 }
 
 #[test]
+fn shutdown_after_a_lost_reply_matches_only_a_submitted_consumer() {
+    let fixture = managed_fixture("native-evidence-uncertain-publication");
+    let request = |attempted: &str, previous: Option<&str>| {
+        let request = serde_json::from_value(json!({
+            "guard_home": fixture.store.guard_home(),
+            "batch": {
+                "budget_ms": 50,
+                "shutdown": true,
+                "consumer_candidates": {"attempted": attempted, "previous": previous}
+            }
+        }))
+        .unwrap();
+        commit_page(&request, &fixture.store)
+            .map(|bytes| serde_json::from_slice::<Value>(&bytes).unwrap())
+    };
+    let legacy = request(FIRST, None).unwrap();
+    assert_eq!(legacy["legacy_quiesced"], true);
+
+    let lease = bind(&fixture, SECOND);
+    write_ack(&fixture, SECOND);
+    let queue = fixture.store.direct_evidence();
+    assert!(queue.offer(json!({"kind": "settled-evidence"})));
+    assert_eq!(request(FIRST, None).unwrap_err(), STALE);
+    assert_eq!(request(SECOND, None).unwrap_err(), STALE);
+    assert_eq!(queue.pending_len(), 1);
+
+    std::fs::remove_file(ack_path(&fixture)).unwrap();
+    drop(lease);
+    let drained = request(FIRST, Some(SECOND)).unwrap();
+    assert_eq!(drained["consumer"]["quiesced"], true);
+    assert_eq!(queue.pending_len(), 0);
+    assert_eq!(request(SECOND, None).unwrap()["consumer"]["quiesced"], true);
+}
+
+#[test]
 fn an_observer_never_consumes_and_the_native_scheduler_reports_each_record_once() {
     let fixture = managed_fixture("native-evidence-observer");
     let _lease = bind(&fixture, FIRST);

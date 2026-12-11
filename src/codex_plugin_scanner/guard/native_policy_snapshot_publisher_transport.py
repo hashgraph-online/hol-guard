@@ -74,6 +74,7 @@ def _publish_snapshot_v3(
     direct_lane: Mapping[str, object] | None = None,
     readiness_receipt: Callable[[object], None] | None = None,
     consumer_receipt: Callable[[object], None] | None = None,
+    consumer_attempt: Callable[[str | None], None] | None = None,
 ) -> tuple[dict[str, object], int]:
     """Have the native publisher materialize, push and authenticate a snapshot."""
 
@@ -114,10 +115,10 @@ def _publish_snapshot_v3(
     )
     master_key = b""
 
-    consumer_sent = False
+    sent_consumer: str | None = None
 
     def make_head(features: frozenset[str]) -> tuple[bytearray, float]:
-        nonlocal consumer_sent
+        nonlocal sent_consumer
         # Count runtime selection and process startup against the shared
         # deadline: Rust starts the budget it is given only after launch.
         build_budget_ms = int((build_deadline - time.monotonic()) * 1_000)
@@ -136,12 +137,15 @@ def _publish_snapshot_v3(
                 binding.pop("workspace_readiness_lease", None)
             if EVIDENCE_CONSUMER_FEATURE not in features or "workspace_readiness_lease" not in binding:
                 binding.pop("evidence_consumer", None)
-            consumer_sent = "evidence_consumer" in binding
+            publication = binding.get("evidence_consumer")
+            sent_consumer = publication if isinstance(publication, str) else None
             settings["direct_lane"] = binding
         lifetime = build_budget_ms / 1_000 + publish_timeout + 2 * _PUBLISH_STARTUP_TIMEOUT_SECONDS
         return _publish_head(settings, request), lifetime
 
     def relay(payload: bytes, timeout_ms: int) -> bytes | None:
+        if consumer_attempt is not None:
+            consumer_attempt(sent_consumer)
         return client(
             executable=identity.path,
             guard_home=publisher.guard_home,
@@ -153,7 +157,7 @@ def _publish_snapshot_v3(
     def receipt(publication: object) -> None:
         if readiness_receipt is not None:
             readiness_receipt(publication)
-        if consumer_receipt is not None and consumer_sent:
+        if consumer_receipt is not None and sent_consumer is not None:
             consumer_receipt(publication)
 
     try:

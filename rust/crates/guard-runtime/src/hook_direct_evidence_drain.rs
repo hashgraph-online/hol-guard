@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{record, DirectEvidenceQueue, HookDirectEvidenceDrainRequestV1, Paged, RECEIPT_VALID};
+use crate::hook_evidence_writer_op::{drained_writer_health, DrainedWriterHealth};
 use crate::mcp_relay_receipt;
 
 #[path = "hook_direct_evidence_batch.rs"]
@@ -44,6 +45,8 @@ struct Batch {
     store_fatal_ack: Option<FatalAcknowledgement>,
     #[serde(default)]
     consumer: Option<ConsumerPublication>,
+    #[serde(default)]
+    consumer_candidates: Option<ConsumerCandidates>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -51,6 +54,14 @@ struct Batch {
 struct ConsumerPublication {
     resident_generation: u64,
     publication: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConsumerCandidates {
+    attempted: String,
+    #[serde(default)]
+    previous: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -121,6 +132,24 @@ pub(crate) fn commit_page(
         return Err("direct_hook_evidence_batch_budget_invalid".to_owned());
     }
     let deadline = Instant::now() + Duration::from_millis(batch.budget_ms);
+    if let Some(candidates) = &batch.consumer_candidates {
+        store.require_guard_home(&request.guard_home)?;
+        if !batch.shutdown || batch.consumer.is_some() {
+            return Err("direct_hook_evidence_consumer_candidates_invalid".to_owned());
+        }
+        if let Some(publication) = store.evidence_consumer_publication() {
+            if publication != candidates.attempted
+                && candidates.previous.as_deref() != Some(publication.as_str())
+            {
+                return Err("direct_hook_evidence_consumer_stale".to_owned());
+            }
+            let accepted = ConsumerPublication {
+                resident_generation: store.evidence_consumer_generation(),
+                publication,
+            };
+            return queue.consumer.request(store, &accepted, batch, deadline);
+        }
+    }
     if let Some(publication) = &batch.consumer {
         store.require_guard_home(&request.guard_home)?;
         return queue.consumer.request(store, publication, batch, deadline);
@@ -152,7 +181,25 @@ pub(crate) fn commit_page(
         )
         .map(Some)
     })
-    .and_then(|outcome| outcome.into_wire(queue, acknowledged));
+    .and_then(|mut outcome| {
+        let legacy_quiesced = batch.consumer_candidates.is_some().then(|| {
+            let observed = match drained_writer_health(store.guard_home()) {
+                DrainedWriterHealth::Observed(fatal) => {
+                    if outcome.store_fatal.is_none() {
+                        outcome.store_fatal = fatal.filter(|fatal| !fatal.is_null());
+                    }
+                    true
+                }
+                DrainedWriterHealth::Busy => false,
+            };
+            observed
+                && outcome.failure.is_none()
+                && outcome.store_fatal.is_none()
+                && !queue.has_unsettled_work()
+                && store.evidence_consumer_publication().is_none()
+        });
+        outcome.into_wire_with_consumer(queue, acknowledged, None, legacy_quiesced)
+    });
     if result.is_ok() {
         note_counters(Path::new(&request.guard_home), queue);
     }

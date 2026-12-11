@@ -139,8 +139,10 @@ class ResidentEvidenceDrain:
 
         consumer = self._consumer_publication()
         shutdown = deadline_monotonic is not None
+        attempted = self._consumer_attempt() if shutdown else None
+        requires_consumer_proof = consumer is not None or attempted is not None
         if shutdown:
-            self._consumer_quiesced = False if consumer is not None else None
+            self._consumer_quiesced = False if requires_consumer_proof else None
         if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
             return False
         transport = self._transport()
@@ -159,9 +161,14 @@ class ResidentEvidenceDrain:
         health_handoff = self._supports_health_handoff(executable)
         ack = self._store_fatal_ack if health_handoff else None
         batch_request: dict[str, object] = {"budget_ms": batch_budget_ms, "shutdown": shutdown}
-        if consumer is not None:
-            if not self._supports_feature(executable, EVIDENCE_CONSUMER_FEATURE):
-                return False
+        if requires_consumer_proof and not self._supports_feature(executable, EVIDENCE_CONSUMER_FEATURE):
+            return False
+        if attempted is not None:
+            batch_request["consumer_candidates"] = {
+                "attempted": attempted,
+                "previous": consumer[1] if consumer is not None else None,
+            }
+        elif consumer is not None:
             batch_request["consumer"] = {"resident_generation": consumer[0], "publication": consumer[1]}
         if ack is not None:
             batch_request["store_fatal_ack"] = {"epoch": ack[0], "id": ack[1]}
@@ -218,12 +225,14 @@ class ResidentEvidenceDrain:
             decoded.get("failure") if isinstance(decoded, dict) and isinstance(decoded.get("failure"), str) else None
         )
         pages, count, more, failed = batch
-        if consumer is None:
+        if isinstance(decoded, dict) and (consumer is not None if attempted is None else "consumer" in decoded):
+            self._observe_consumer(decoded, shutdown=shutdown)
+        else:
             self.pages += pages
             self.records += count
             self.failures += int(failed)
-        elif isinstance(decoded, dict):
-            self._observe_consumer(decoded, shutdown=shutdown)
+            if attempted is not None:
+                self._consumer_quiesced = isinstance(decoded, dict) and decoded.get("legacy_quiesced") is True
         return more
 
     def _observe_consumer(self, decoded: dict[str, object], *, shutdown: bool) -> None:
@@ -264,6 +273,10 @@ class ResidentEvidenceDrain:
     def _consumer_publication(self) -> tuple[int, str] | None:
         reader = getattr(self._host.policy_snapshot_publisher, "direct_evidence_consumer", None)
         return cast("tuple[int, str] | None", reader()) if callable(reader) else None
+
+    def _consumer_attempt(self) -> str | None:
+        reader = getattr(self._host.policy_snapshot_publisher, "direct_evidence_consumer_attempt", None)
+        return cast("str | None", reader()) if callable(reader) else None
 
     def _recover_writer_store(
         self,

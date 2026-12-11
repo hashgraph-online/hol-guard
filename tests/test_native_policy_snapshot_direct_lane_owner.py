@@ -165,9 +165,12 @@ def test_writerless_daemon_keeps_the_legacy_evidence_binding(tmp_path: Path, clo
     publisher.enable_direct_evidence_drain(False)
 
 
-@pytest.mark.parametrize("readiness,consumer", [(False, False), (True, False), (True, True)])
+@pytest.mark.parametrize(
+    "readiness,consumer,lost_reply",
+    [(False, False, False), (True, False, False), (True, True, False), (True, True, True)],
+)
 def test_evidence_consumer_requires_selected_compiler_capability_and_publication_receipt(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, readiness: bool, consumer: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, readiness: bool, consumer: bool, lost_reply: bool
 ) -> None:
     from codex_plugin_scanner.guard import native_policy_snapshot_publisher_transport as transport
 
@@ -179,36 +182,54 @@ def test_evidence_consumer_requires_selected_compiler_capability_and_publication
     )
     readiness_receipts: list[object] = []
     consumer_receipts: list[object] = []
+    attempts: list[str | None] = []
     monkeypatch.setattr(transport, "native_policy_snapshot_publish_request_v3", lambda **_kwargs: {})
 
-    def publish(make_head, _relay, *, business, readiness_receipt):
+    def publish(make_head, relay, *, business, readiness_receipt):
         assert not business
         head, _ = make_head(features)
         binding = json.loads(head.splitlines()[0])["direct_lane"]
         assert ("workspace_readiness_lease" in binding) is readiness
         assert ("evidence_consumer" in binding) is consumer
+        relay(b"{}", 10)
+        if lost_reply:
+            raise transport.NativePolicySnapshotError("native_policy_snapshot_deadline_exceeded")
         readiness_receipt(publication if readiness else None)
         return {}, 17
 
+    def client(**_values: object) -> None:
+        assert attempts == [publication if consumer else None]
+
     monkeypatch.setattr(transport, "_run_publish", publish)
-    transport._publish_snapshot_v3(
-        publisher=SimpleNamespace(guard_home=tmp_path, _wall_clock=lambda: 1.0),
-        identity=SimpleNamespace(sha256="b" * 64),
-        capabilities=SimpleNamespace(rule_digest="c" * 64),
-        config={},
-        command_extensions={},
-        master_key=b"",
-        client=lambda **_values: None,
-        renew_after_generation=None,
-        direct_lane={
-            "workspace_readiness_lease": {"publication": publication, "device": 4, "inode": 2},
-            "evidence_consumer": publication,
-        },
-        readiness_receipt=readiness_receipts.append,
-        consumer_receipt=consumer_receipts.append,
-    )
-    assert readiness_receipts == [publication if readiness else None]
-    assert consumer_receipts == ([publication] if consumer else [])
+
+    def publish_snapshot() -> tuple[dict[str, object], int]:
+        return transport._publish_snapshot_v3(
+            publisher=SimpleNamespace(guard_home=tmp_path, _wall_clock=lambda: 1.0),
+            identity=SimpleNamespace(sha256="b" * 64, path=tmp_path / "runtime"),
+            capabilities=SimpleNamespace(rule_digest="c" * 64),
+            config={},
+            command_extensions={},
+            master_key=b"",
+            client=client,
+            renew_after_generation=None,
+            direct_lane={
+                "workspace_readiness_lease": {"publication": publication, "device": 4, "inode": 2},
+                "evidence_consumer": publication,
+            },
+            readiness_receipt=readiness_receipts.append,
+            consumer_receipt=consumer_receipts.append,
+            consumer_attempt=attempts.append,
+        )
+
+    if lost_reply:
+        with pytest.raises(transport.NativePolicySnapshotError, match="deadline_exceeded"):
+            publish_snapshot()
+        assert not readiness_receipts
+        assert not consumer_receipts
+    else:
+        publish_snapshot()
+        assert readiness_receipts == [publication if readiness else None]
+        assert consumer_receipts == ([publication] if consumer else [])
 
 
 def test_readiness_lease_requires_its_own_receipt_and_revokes_if_the_file_remains(

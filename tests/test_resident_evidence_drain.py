@@ -149,6 +149,53 @@ def test_native_shutdown_cannot_claim_quiescence_without_a_transport(tmp_path: P
     assert drain.stop(timeout_seconds=0) is False
 
 
+@pytest.mark.parametrize(
+    ("reply", "quiet"),
+    [
+        (None, False),
+        (_batch(record_count=0, pages=0), False),
+        (_batch(record_count=0, pages=0, legacy_quiesced=True), True),
+        (
+            _batch(
+                record_count=0,
+                pages=0,
+                consumer={"quiesced": True, "totals": {"pages": 0, "records": 0, "failures": 0}},
+            ),
+            True,
+        ),
+    ],
+)
+def test_uncertain_consumer_shutdown_requires_reconciliation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reply: bytes | None, quiet: bool
+) -> None:
+    host = _host(tmp_path)
+    executable = tmp_path / "runtime"
+    publication = "a" * 32
+    host.policy_snapshot_publisher = SimpleNamespace(
+        _last_runtime_status=SimpleNamespace(
+            identity=SimpleNamespace(path=executable),
+            capabilities=SimpleNamespace(features=[resident_evidence_drain.EVIDENCE_CONSUMER_FEATURE]),
+        ),
+        direct_evidence_consumer_attempt=lambda: publication,
+    )
+    clock = [0.0]
+
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    monkeypatch.setattr(resident_evidence_drain, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=sleep))
+
+    def client(*, payload: bytes, **_values: object) -> bytes | None:
+        batch = json.loads(payload)["request"]["batch"]
+        assert batch["consumer_candidates"] == {"attempted": publication, "previous": None}
+        assert batch["shutdown"] is True
+        assert "consumer" not in batch
+        return reply
+
+    drain = ResidentEvidenceDrain(host, transport=lambda: (executable, client))
+    assert drain.stop(timeout_seconds=0.025) is quiet
+
+
 def test_resident_drain_shutdown_uses_the_remaining_budget_for_another_batch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

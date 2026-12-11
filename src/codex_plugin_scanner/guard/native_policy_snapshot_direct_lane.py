@@ -303,6 +303,7 @@ class NativePolicySnapshotDirectLaneAck:
     _direct_lane_evidence_bound: bool = False
     # Retained after withdrawal so shutdown can name the exact former owner.
     _direct_evidence_consumer: tuple[int, str] | None = None
+    _direct_evidence_consumer_attempt: str | None = None
     # The home the serving daemon gives a hook that names none.
     _direct_lane_daemon_home: str | None = None
     # The approval center origin and working directory the open lane bound.
@@ -491,6 +492,20 @@ class NativePolicySnapshotDirectLaneAck:
     def _record_direct_evidence_consumer(self, consumer: tuple[int, str] | None) -> None:
         with _ACK_LOCK:
             self._direct_evidence_consumer = consumer
+            self._direct_evidence_consumer_attempt = None
+
+    def direct_evidence_consumer_attempt(self) -> str | None:
+        """Return the submitted consumer whose admission still needs confirmation."""
+
+        with _ACK_LOCK:
+            return self._direct_evidence_consumer_attempt
+
+    def _record_direct_evidence_consumer_attempt(self, publication: str | None) -> None:
+        with _ACK_LOCK:
+            if publication is not None:
+                self._direct_evidence_consumer_attempt = publication
+            elif self._direct_evidence_consumer_attempt is None and self._direct_evidence_consumer is not None:
+                self._direct_evidence_consumer_attempt = self._direct_evidence_consumer[1]
 
     def direct_hook_transport(self) -> tuple[Path, Callable[..., bytes | None]] | None:
         """Skip optional hook RPCs when this publisher cannot bind a home.
