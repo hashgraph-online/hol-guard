@@ -807,6 +807,12 @@
       },
       {
         "path": [
+          "src/codex_plugin_scanner/guard/cli/contained_failure_note.py"
+        ],
+        "reason": "Reviewed and retained in runtime scope: the Python fallback contained-test sink reaches it lazily from cli/commands_dispatch_contained when a contained run fails. It is transport and presentation only -- it forwards the failure's harness, kind, reason code and exit status to the resident's submit_contained_failure operation and prints whether the record was kept. The resident owns the receipt and activity row, and nothing here decides or changes the run's outcome."
+      },
+      {
+        "path": [
           "src/codex_plugin_scanner/guard/cli/command_inspection_client.py"
         ],
         "reason": "Reviewed and retained in runtime scope: `command test` and `command explain` reach it lazily from cli/commands_dispatch_local. It is transport only -- it starts or waits for the daemon within a fixed warm-up budget and returns the daemon's inspection, or a typed unavailable answer when the daemon cannot answer. The native runtime still owns the classification; nothing here derives a verdict, and an outage is never reported as no_match."
