@@ -13,9 +13,10 @@ use tempfile::TempDir;
 /// A home with a checkout and a sibling worktree below it, spelled the way
 /// the host reports them.
 fn fixture() -> (TempDir, PathBuf, PathBuf, PathBuf) {
+    // The projection accepts plain shell words. TMPDIR may contain spaces.
     let root = tempfile::Builder::new()
         .prefix("guard-home-cd-")
-        .tempdir()
+        .tempdir_in("/tmp")
         .unwrap();
     let projects = root.path().join("home/projects");
     std::fs::create_dir_all(projects.join("app")).unwrap();
