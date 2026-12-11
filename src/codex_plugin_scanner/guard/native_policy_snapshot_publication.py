@@ -38,7 +38,7 @@ from .native_policy_snapshot_harness_postures import (
 from .native_policy_snapshot_reconcile import reconcile_policy_inputs
 from .native_process_stop_scope import native_process_stop_scope
 from .native_resident_client_pool import background_resident_lane
-from .resident_evidence_drain import EVIDENCE_BATCH_FEATURE
+from .resident_evidence_drain import EVIDENCE_BATCH_FEATURE, EVIDENCE_CONSUMER_FEATURE, EVIDENCE_HEALTH_FEATURE
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -227,6 +227,11 @@ class NativePolicySnapshotPublicationMixin:
     @lifecycle.one_runtime
     def _publish_once(self, *, renew_after_generation: int | None = None) -> None:
         publisher = cast("NativePolicySnapshotPublisher", self)
+        with publisher._direct_evidence_publish_lock:
+            self._publish_and_record_consumer(renew_after_generation=renew_after_generation)
+
+    def _publish_and_record_consumer(self, *, renew_after_generation: int | None) -> None:
+        publisher = cast("NativePolicySnapshotPublisher", self)
         with publisher._condition:
             if publisher._closed:
                 return
@@ -317,9 +322,28 @@ class NativePolicySnapshotPublicationMixin:
                 readiness_lease = publisher._new_workspace_readiness_lease()
                 if readiness_lease is not None:
                     direct_lane = {**direct_lane, "workspace_readiness_lease": readiness_lease.binding}
+                    # A lost reply leaves its nonce available for shutdown until
+                    # this publisher confirms a replacement binding.
+                    if (
+                        evidence_owned
+                        and EVIDENCE_CONSUMER_FEATURE in features
+                        and EVIDENCE_HEALTH_FEATURE in features
+                        and publisher.native_evidence_consumer_enabled()
+                        and publisher.direct_evidence_consumer_attempt() is None
+                    ):
+                        direct_lane["evidence_consumer"] = readiness_lease.publication
             resident_fingerprint_before = publisher._current_input_fingerprint()[1]
             try:
                 business_source = publisher._compiled_business_source()
+                # Shutdown can withdraw the lane while this publication is being prepared.
+                if evidence_owned and not publisher.direct_evidence_bound():
+                    return
+                if (
+                    direct_lane is not None
+                    and "evidence_consumer" in direct_lane
+                    and not publisher.native_evidence_consumer_enabled()
+                ):
+                    return
                 snapshot, resident_generation = _publisher_api()._publish_snapshot_v3(
                     publisher=publisher,
                     identity=identity,
@@ -331,12 +355,23 @@ class NativePolicySnapshotPublicationMixin:
                     renew_after_generation=renew_after_generation,
                     direct_lane=direct_lane,
                     readiness_receipt=readiness_lease.confirm if readiness_lease is not None else None,
+                    consumer_receipt=readiness_lease.confirm_consumer if readiness_lease is not None else None,
+                    consumer_attempt=lambda publication: publisher._record_direct_evidence_consumer_attempt(
+                        publication,
+                        resident_generation=publisher._live_resident_generation() if publication is not None else None,
+                    ),
                     business_policy=(
                         cast(Mapping[str, object], _strict_json_loads_v3(business_source.binding_bytes))
                         if business_source is not None
                         else None
                     ),
                 )
+                consumer = (
+                    (resident_generation, readiness_lease.publication)
+                    if readiness_lease is not None and readiness_lease.consumer_confirmed
+                    else None
+                )
+                publisher._record_direct_evidence_consumer(consumer)
             finally:
                 # The master is only an ephemeral input to derivation/signing;
                 # never retain it in publisher state or an exception context.
@@ -440,6 +475,7 @@ class NativePolicySnapshotPublicationMixin:
                             snapshot,
                             evidence_drain=evidence_drain,
                             readiness_lease=readiness_lease,
+                            consumer=consumer,
                             runtime_features=features,
                         ):
                             readiness_lease = None

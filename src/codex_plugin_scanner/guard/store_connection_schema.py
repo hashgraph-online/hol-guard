@@ -274,6 +274,7 @@ class StoreConnectionSchemaMixin:
         error: BaseException,
         *,
         failed_identity: tuple[int, int] | None = None,
+        accept_healthy: bool = False,
     ) -> bool:
         self._last_sqlite_recovery = "skipped"
         self._last_sqlite_recovery_details = None
@@ -304,15 +305,19 @@ class StoreConnectionSchemaMixin:
                 self._last_sqlite_recovery = "replaced"
                 return True
 
-            if not self._store_is_proven_unusable(error):
-                self._storage_recovery_local.last_probe_detail = None
-                return False
-
+            unusable = self._store_is_proven_unusable(error)
             # The decision above already ran the probe; reuse its detail for
             # forensics so recovery holds the exclusive gate for one probe
             # sequence, not two. A monkeypatched decision leaves this None.
             probe_detail = getattr(self._storage_recovery_local, "last_probe_detail", None)
             self._storage_recovery_local.last_probe_detail = None
+            if not unusable:
+                return (
+                    accept_healthy
+                    and probe_detail is not None
+                    and probe_detail.identity_stable
+                    and (probe_detail.second_state or probe_detail.first_state) == "healthy"
+                )
             quarantined_at = datetime.now(timezone.utc)
             stamp = quarantined_at.strftime("%Y%m%dT%H%M%S%fZ")
             quarantine_id = f"{stamp}-{uuid4().hex[:8]}"

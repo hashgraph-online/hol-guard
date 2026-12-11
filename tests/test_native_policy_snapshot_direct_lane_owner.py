@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -11,6 +14,11 @@ from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane import (
     DIRECT_LANE_ACK_LEASE_MS,
     NativePolicySnapshotDirectLaneAck,
 )
+from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane_owner import WORKSPACE_READINESS_LEASE_FEATURE
+from codex_plugin_scanner.guard.native_policy_snapshot_publisher import NativePolicySnapshotPublisher
+from codex_plugin_scanner.guard.native_policy_snapshot_publisher_inputs import NativePolicySnapshotPublisherInputs
+from codex_plugin_scanner.guard.resident_evidence_drain import EVIDENCE_CONSUMER_FEATURE
+from codex_plugin_scanner.guard.store import GuardStore
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the direct lane is Unix-only")
 
@@ -32,6 +40,214 @@ def clock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[int]:
 
 def _ack(publisher: _Publisher) -> dict[str, object]:
     return json.loads(publisher._direct_lane_ack_path().read_bytes())
+
+
+def test_evidence_consumer_cannot_renew_or_withdraw_same_generation_replacement(
+    tmp_path: Path, clock: list[int]
+) -> None:
+    first, second = _Publisher(tmp_path, 3), _Publisher(tmp_path, 3)
+    snapshot = {"generation": 3, "policy_digest": "3" * 64}
+    first.enable_direct_evidence_drain(True, native_consumer=True)
+    second.enable_direct_evidence_drain(True, native_consumer=True)
+    first._record_direct_evidence_consumer((17, "a" * 32))
+    first._publish_direct_lane_ack(snapshot, evidence_drain=True, consumer=(17, "a" * 32))
+    second._publish_direct_lane_ack(snapshot, evidence_drain=True, consumer=(17, "b" * 32))
+    clock[0] += DIRECT_LANE_ACK_LEASE_MS
+    first._renew_direct_lane_ack()
+    assert _ack(second)["evidence_consumer"] == "b" * 32
+    first.enable_direct_evidence_drain(False)
+    assert _ack(second)["evidence_consumer"] == "b" * 32
+    assert first.direct_evidence_consumer() == (17, "a" * 32)
+    second.enable_direct_evidence_drain(False)
+    assert not second._direct_lane_ack_path().exists()
+
+
+def test_consumer_withdrawal_can_retry_after_ownership_read_fails(
+    tmp_path: Path, clock: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    publisher = _Publisher(tmp_path, 3)
+    snapshot = {"generation": 3, "policy_digest": "3" * 64}
+    consumer = (17, "a" * 32)
+    publisher.enable_direct_evidence_drain(True, native_consumer=True)
+    publisher._publish_direct_lane_ack(snapshot, evidence_drain=True, consumer=consumer)
+    path = publisher._direct_lane_ack_path()
+    real_open = os.open
+
+    def fail_ack_read(filename, flags, *args, **kwargs):
+        if Path(filename) == path and flags & os.O_ACCMODE == os.O_RDONLY:
+            raise OSError("fixture temporarily cannot read ACK")
+        return real_open(filename, flags, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "open", fail_ack_read)
+        publisher.enable_direct_evidence_drain(False)
+    assert path.exists()
+    assert publisher._direct_lane_written_target == (3, snapshot["policy_digest"], consumer[1])
+
+    publisher.enable_direct_evidence_drain(False)
+    assert not path.exists()
+    assert publisher._direct_lane_written_target is None
+
+
+def test_shutdown_drains_the_consumer_accepted_during_a_publication(tmp_path: Path) -> None:
+    publisher = NativePolicySnapshotPublisher(store=GuardStore(tmp_path / "guard-home"))
+    publisher._acked = True
+    publisher.enable_direct_evidence_drain(True, native_consumer=True)
+    snapshot = {"generation": 3, "policy_digest": "3" * 64}
+    old, new = (17, "a" * 32), (17, "b" * 32)
+    publisher._record_direct_evidence_consumer(old)
+    publisher._publish_direct_lane_ack(snapshot, evidence_drain=True, consumer=old)
+    entered, release = threading.Event(), threading.Event()
+    written: list[bool] = []
+    consumed: list[tuple[int, str] | None] = []
+
+    def renew() -> None:
+        with publisher._direct_evidence_publish_lock:
+            entered.set()
+            release.wait(timeout=10)
+            publisher._record_direct_evidence_consumer(new)
+            written.append(publisher._publish_direct_lane_ack(snapshot, evidence_drain=True, consumer=new))
+
+    def stop(**_kwargs: object) -> bool:
+        consumed.append(publisher.direct_evidence_consumer())
+        return True
+
+    thread = threading.Thread(target=renew)
+    thread.start()
+    try:
+        assert entered.wait(timeout=1)
+        assert not publisher.quiesce_direct_evidence(stop, deadline_monotonic=time.monotonic())
+        assert not consumed
+        assert not publisher._direct_lane_ack_path().exists()
+        release.set()
+        assert publisher.quiesce_direct_evidence(stop, deadline_monotonic=time.monotonic() + 1)
+        assert written == [False]
+        assert consumed == [new]
+        assert not publisher._direct_lane_ack_path().exists()
+    finally:
+        release.set()
+        thread.join(timeout=1)
+        publisher.close()
+
+
+def test_lost_publication_can_bind_only_one_live_generation(tmp_path: Path) -> None:
+    publisher = NativePolicySnapshotPublisherInputs()
+    publisher.guard_home = tmp_path
+    publisher._last_runtime_status = SimpleNamespace(identity=SimpleNamespace(sha256="a" * 64))
+    runtime = tmp_path / "native-runtime"
+    own = runtime / f"resident-v3-{'a' * 16}"
+    foreign = runtime / f"resident-v3-{'b' * 16}"
+    own.mkdir(parents=True)
+    foreign.mkdir()
+    (foreign / "generation-99.json").touch()
+    assert publisher._live_resident_generation() is None
+    (own / "generation-17.json").touch()
+    assert publisher._live_resident_generation() == 17
+    (own / "generation-18.json").touch()
+    assert publisher._live_resident_generation() is None
+
+
+def test_consumer_publication_yields_the_existing_workspace_readiness_proof(tmp_path: Path, clock: list[int]) -> None:
+    publisher = _Publisher(tmp_path, 3)
+    digest = "3" * 64
+    lease = publisher._new_workspace_readiness_lease()
+    assert lease is not None
+    try:
+        lease.confirm(lease.publication)
+        publisher.enable_direct_evidence_drain(True, native_consumer=True)
+        assert publisher._publish_direct_lane_ack(
+            {"generation": 3, "policy_digest": digest},
+            evidence_drain=True,
+            readiness_lease=lease,
+            consumer=(17, lease.publication),
+        )
+        assert publisher._workspace_readiness_publication((3, digest)) == lease.publication
+        assert publisher._workspace_readiness_publication((4, digest)) is None
+        publisher.enable_direct_evidence_drain(True)
+        assert publisher.direct_evidence_bound()
+        assert publisher._workspace_readiness_publication((3, digest)) is None
+    finally:
+        lease.close()
+
+
+def test_writerless_daemon_keeps_the_legacy_evidence_binding(tmp_path: Path, clock: list[int]) -> None:
+    publisher = _Publisher(tmp_path, 3)
+    publisher.enable_direct_evidence_drain(True)
+    assert publisher.direct_evidence_bound()
+    assert not publisher.native_evidence_consumer_enabled()
+    snapshot = {"generation": 3, "policy_digest": "3" * 64}
+    assert not publisher._publish_direct_lane_ack(snapshot, evidence_drain=True, consumer=(17, "a" * 32))
+    publisher._publish_direct_lane_ack(snapshot, evidence_drain=True)
+    assert publisher.direct_evidence_consumer() is None
+    assert "evidence_consumer" not in _ack(publisher)
+    publisher.enable_direct_evidence_drain(False)
+
+
+@pytest.mark.parametrize(
+    "readiness,consumer,lost_reply",
+    [(False, False, False), (True, False, False), (True, True, False), (True, True, True)],
+)
+def test_evidence_consumer_requires_selected_compiler_capability_and_publication_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, readiness: bool, consumer: bool, lost_reply: bool
+) -> None:
+    from codex_plugin_scanner.guard import native_policy_snapshot_publisher_transport as transport
+
+    publication = "a" * 32
+    features = frozenset(
+        name
+        for name, supported in ((WORKSPACE_READINESS_LEASE_FEATURE, readiness), (EVIDENCE_CONSUMER_FEATURE, consumer))
+        if supported
+    )
+    readiness_receipts: list[object] = []
+    consumer_receipts: list[object] = []
+    attempts: list[str | None] = []
+    monkeypatch.setattr(transport, "native_policy_snapshot_publish_request_v3", lambda **_kwargs: {})
+
+    def publish(make_head, relay, *, business, readiness_receipt):
+        assert not business
+        head, _ = make_head(features)
+        binding = json.loads(head.splitlines()[0])["direct_lane"]
+        assert ("workspace_readiness_lease" in binding) is readiness
+        assert ("evidence_consumer" in binding) is consumer
+        relay(b"{}", 10)
+        if lost_reply:
+            raise transport.NativePolicySnapshotError("native_policy_snapshot_deadline_exceeded")
+        readiness_receipt(publication if readiness else None)
+        return {}, 17
+
+    def client(**_values: object) -> None:
+        assert attempts == [publication if consumer else None]
+
+    monkeypatch.setattr(transport, "_run_publish", publish)
+
+    def publish_snapshot() -> tuple[dict[str, object], int]:
+        return transport._publish_snapshot_v3(
+            publisher=SimpleNamespace(guard_home=tmp_path, _wall_clock=lambda: 1.0),
+            identity=SimpleNamespace(sha256="b" * 64, path=tmp_path / "runtime"),
+            capabilities=SimpleNamespace(rule_digest="c" * 64),
+            config={},
+            command_extensions={},
+            master_key=b"",
+            client=client,
+            renew_after_generation=None,
+            direct_lane={
+                "workspace_readiness_lease": {"publication": publication, "device": 4, "inode": 2},
+                "evidence_consumer": publication,
+            },
+            readiness_receipt=readiness_receipts.append,
+            consumer_receipt=consumer_receipts.append,
+            consumer_attempt=attempts.append,
+        )
+
+    if lost_reply:
+        with pytest.raises(transport.NativePolicySnapshotError, match="deadline_exceeded"):
+            publish_snapshot()
+        assert not readiness_receipts
+        assert not consumer_receipts
+    else:
+        publish_snapshot()
+        assert readiness_receipts == [publication if readiness else None]
+        assert consumer_receipts == ([publication] if consumer else [])
 
 
 def test_readiness_lease_requires_its_own_receipt_and_revokes_if_the_file_remains(

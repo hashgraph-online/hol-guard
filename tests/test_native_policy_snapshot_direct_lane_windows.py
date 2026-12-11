@@ -186,6 +186,10 @@ def test_windows_startup_withdraws_the_ack_of_an_exited_publisher(tmp_path: Path
         finally:
             child.communicate(b"", timeout=5)
     assert marker is not None
+    # Popen still owns the process handle, so the exited process retains its
+    # original creation token. Pruning must also check whether it has exited.
+    assert child.returncode == 0
+    assert process_start_token(pid) == marker
     path = publisher._direct_lane_ack_path()
     body = json.dumps(
         {

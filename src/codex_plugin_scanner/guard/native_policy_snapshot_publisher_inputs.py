@@ -237,26 +237,38 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
         return observed
 
     @staticmethod
-    def _resident_fingerprint_matches_generation(
-        fingerprint: tuple[tuple[str, int, int], ...],
-        resident_generation: int,
-    ) -> bool:
-        """Require the ACK generation to be the newest observed resident."""
-
+    def _resident_generations(fingerprint: tuple[tuple[str, int, int], ...]) -> list[int] | None:
         generations: list[int] = []
         for path_key, _mtime_ns, _size in fingerprint:
             filename = path_key.rsplit("/", 1)[-1]
             if not filename.startswith("generation-") or not filename.endswith(".json"):
                 continue
             raw_generation = filename[len("generation-") : -len(".json")]
-            if not raw_generation.isdigit():
-                return False
+            if not raw_generation.isascii() or not raw_generation.isdigit():
+                return None
             generations.append(int(raw_generation))
+        return generations
+
+    def _live_resident_generation(self) -> int | None:
+        """Read one unambiguous generation before sending a publication."""
+
+        if self._live_resident_scope() is None:
+            return None
+        generations = self._resident_generations(self._current_resident_fingerprint())
+        return generations[0] if generations is not None and len(generations) == 1 else None
+
+    @classmethod
+    def _resident_fingerprint_matches_generation(
+        cls, fingerprint: tuple[tuple[str, int, int], ...], resident_generation: int
+    ) -> bool:
+        """Require the ACK generation to be the newest observed resident."""
+
+        generations = cls._resident_generations(fingerprint)
         # Test doubles may acknowledge without materializing state files. A
         # real managed resident always publishes at least one generation file;
         # when files are present, an ACK for anything other than the newest
         # resident is definitively stale.
-        return not generations or max(generations) == resident_generation
+        return generations is not None and (not generations or max(generations) == resident_generation)
 
     @staticmethod
     def _overlay_paths(workspaces: tuple[Path, ...]) -> tuple[Path, ...]:

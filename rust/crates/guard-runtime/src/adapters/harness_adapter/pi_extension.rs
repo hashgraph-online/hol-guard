@@ -132,11 +132,26 @@ fn windows_cli_bootstrap(package_root: &str, guard_home: &str, harness: &str) ->
     )
 }
 
-fn windows_recovery_bootstrap(package_root: &str, guard_home: &str, home: &str) -> String {
+fn windows_recovery_bootstrap(
+    package_root: &str,
+    guard_home: &str,
+    home: &str,
+    native_live_recovery: bool,
+) -> String {
+    let (check_upgrade, holder_argument) = if native_live_recovery {
+        (
+            "_upgrade_runtime=__import__('codex_plugin_scanner.guard.native_daemon_launch_environment',\
+             fromlist=['prepare_bundled_recovery_after_upgrade']).\
+             prepare_bundled_recovery_after_upgrade(sys.argv[2]) if len(sys.argv)>2 else None;",
+            ",verified_runtime=_upgrade_runtime",
+        )
+    } else {
+        ("", "")
+    };
     format!(
-        "import os,sys;sys.path.insert(0,{root});\
+        "import os,sys;sys.path.insert(0,{root});{check_upgrade}\
          from codex_plugin_scanner.guard.codex_hook_windows_job import assign_current_process_to_windows_hook_job;\
-         _windows_job=assign_current_process_to_windows_hook_job(allow_breakaway=True) if os.name=='nt' else None;\
+         _windows_job=assign_current_process_to_windows_hook_job(allow_breakaway=True{holder_argument}) if os.name=='nt' else None;\
          sys.stderr.write('HOL_GUARD_WINDOWS_JOB_CONTAINED\\n') if _windows_job is not None else None;\
          sys.stderr.flush() if _windows_job is not None else None;from pathlib import Path;\
          from codex_plugin_scanner.guard.native_daemon_manage import recover_guard_daemon_after_hook_failure;\
@@ -189,10 +204,18 @@ fn render_request(
         ]);
         request["cli_accepts_json_args"] = json!(true);
         request["recovery_command"] = json!(python);
+        if variant == "active" && !caller::frozen(ctx)? {
+            add_native_live_recovery(ctx, &mut request, python, root)?;
+        }
         request["recovery_args"] = json!([
             "-I",
             "-c",
-            windows_recovery_bootstrap(root, &guard_home, &path_text(&ctx.home)),
+            windows_recovery_bootstrap(
+                root,
+                &guard_home,
+                &path_text(&ctx.home),
+                request.get("native_live_recovery").is_some(),
+            ),
         ]);
         request["taskkill_path"] = windows.get("taskkill").cloned().unwrap_or(Value::Null);
         (
@@ -227,6 +250,43 @@ fn render_request(
         request["contained_request_root"] = json!(request_root);
     }
     Ok(request)
+}
+
+fn add_native_live_recovery(ctx: &Ctx, request: &mut Value, python: &str, root: &str) -> Step<()> {
+    let Some(base_prefix) = ctx.caller["windows_base_prefix"]
+        .as_str()
+        .map(Path::new)
+        .filter(|path| path.is_absolute())
+    else {
+        return Ok(());
+    };
+    let Some(command) = proxy_launch::bridge(
+        ctx,
+        crate::daemon_manage::LIVE_RECOVERY_FEATURE,
+        Some(&ctx.guard_home),
+    )?
+    else {
+        return Ok(());
+    };
+    let dll_path = crate::native_runtime_admission::windows_native_dll_directories(
+        Some(base_prefix),
+        Path::new(&command),
+    )
+    .join(";");
+    if !dll_path.is_empty() {
+        let identity = &ctx.caller["native_runtime"];
+        request["native_live_recovery"] = json!({
+            "command": command,
+            "executable": python,
+            "source_root": root,
+            "package_version": caller::version(ctx)?,
+            "size": identity["size"],
+            "sha256": identity["sha256"],
+            "dll_path": dll_path,
+            "bundled": identity["bundled"].as_bool().unwrap_or(false),
+        });
+    }
+    Ok(())
 }
 
 pub(super) fn render_source(
