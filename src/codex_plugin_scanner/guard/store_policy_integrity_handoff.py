@@ -22,6 +22,7 @@ def prepare_policy_integrity_write(store: GuardStore, *, now: str, sign: bool) -
             create_key=True,
             secret_material=material,
             allow_cutover_resign=False,
+            generation_lock_held=True,
         )
     mode = state.get("mode")
     key, key_id = material

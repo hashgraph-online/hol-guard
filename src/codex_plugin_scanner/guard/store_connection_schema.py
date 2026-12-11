@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import threading
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, ClassVar, cast
@@ -1313,10 +1313,15 @@ class StoreConnectionSchemaMixin:
                 create=False
             )
             self._startup_prefetched_policy_integrity_repair_failed = False
-            self._prepare_startup_prefetched_policy_integrity_state()
             try:
-                with self._connect() as connection:
-                    self._refresh_policy_integrity_state(connection, now=_now(), create_key=False)
+                with ExitStack() as startup:
+                    try:
+                        startup.enter_context(self.hold_policy_integrity_generation_lock(timeout_seconds=0))
+                    except OSError:
+                        return
+                    self._prepare_startup_prefetched_policy_integrity_state()
+                    with self._connect() as connection:
+                        self._refresh_policy_integrity_state(connection, now=_now(), create_key=False)
             finally:
                 self._startup_prefetched_policy_integrity_secret_material = _POLICY_INTEGRITY_LOOKUP_UNSET
                 self._startup_prefetched_policy_integrity_trusted_state = _POLICY_INTEGRITY_LOOKUP_UNSET
