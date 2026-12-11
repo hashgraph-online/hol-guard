@@ -458,7 +458,7 @@ fn finalize_payload_hashes(connection: &Connection) -> StoreResult<()> {
     Ok(())
 }
 
-fn outbox_generation(connection: &Connection) -> StoreResult<i64> {
+pub(crate) fn outbox_generation(connection: &Connection) -> StoreResult<i64> {
     let table = query_one(
         connection,
         "select 1 as present from sqlite_master \

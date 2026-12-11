@@ -132,9 +132,12 @@ class WorkerHost:
         return running, sync_running
 
     def answer_refresh_request(self) -> None:
-        """Answers a request handler's refresh request left in the store."""
+        """Pick up a queue refresh and Review outbox writes from other processes."""
 
-        nonce = self.store.take_worker_refresh_request()
+        nonce, outbox_generation = self.store.take_worker_refresh_state()
+        sync = self._cloud_review_sync
+        if sync is not None and outbox_generation is not None:
+            sync.wake_signal.notify_if_outbox_changed(outbox_generation)
         if nonce is None:
             return
         running, sync_running = self.refresh_queues()
