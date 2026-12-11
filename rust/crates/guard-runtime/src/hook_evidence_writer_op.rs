@@ -77,6 +77,7 @@ pub(crate) const HOOK_EVIDENCE_WRITER_RESULT_SCHEMA: &str = "guard-hook-evidence
 pub(crate) const HOOK_EVIDENCE_WRITER_FEATURE: &str = "hook-evidence-writer-v1";
 pub(crate) const HOOK_EVIDENCE_POST_TOOL_FEATURE: &str = "hook-evidence-post-tool-v1";
 pub(crate) const HOOK_POST_TOOL_EDGE_EVIDENCE_FEATURE: &str = "hook-post-tool-edge-evidence-v1";
+pub(crate) const HOOK_POST_TOOL_EDGE_EVIDENCE_V2_FEATURE: &str = "hook-post-tool-edge-evidence-v2";
 pub(crate) const HOOK_EVIDENCE_PRE_TOOL_FEATURE: &str = "hook-evidence-pre-tool-v1";
 pub(crate) const HOOK_EVIDENCE_FINAL_PRE_TOOL_FEATURE: &str = "hook-evidence-final-pre-tool-v1";
 pub(crate) const HOOK_EDGE_EVIDENCE_FEATURE: &str = "hook-edge-evidence-v1";
@@ -133,11 +134,14 @@ pub(crate) enum HookEvidenceWriterActionV1 {
         payload: Map<String, Value>,
         succeeded: bool,
     },
-    /// Classify the tool result and queue discovery before command activity.
+    /// Queue a receipt, a completed activity, or both in that order.
     SubmitPostToolActivity {
-        harness: String,
-        event: String,
-        payload: Map<String, Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        harness: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        event: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        payload: Option<Map<String, Value>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         receipt: Option<Map<String, Value>>,
     },
@@ -448,17 +452,30 @@ fn evaluate(request: &HookEvidenceWriterRequestV1) -> Result<Value, WriterError>
             payload,
             receipt,
         } => {
-            let (queued, reported) = with_writer(&guard_home, &request.source, |resident| {
-                if let Some(receipt) = receipt {
-                    // A completed execution is still recorded if its receipt is refused.
-                    resident.writer.submit_native_decision_receipt(receipt);
+            let activity = match (harness.as_deref(), event.as_deref(), payload.as_ref()) {
+                (Some(harness), Some(event), Some(payload)) => Some((harness, event, payload)),
+                (None, None, None) if receipt.is_some() => None,
+                _ => {
+                    return Err(WriterError(
+                        "invalid_post_tool_activity",
+                        "a post-tool submission requires a receipt or a complete activity"
+                            .to_owned(),
+                    ));
                 }
-                let queued = crate::edge_receipt::queue_post_tool_activity(
-                    &resident.writer,
-                    harness,
-                    event,
-                    payload,
-                );
+            };
+            let (queued, reported) = with_writer(&guard_home, &request.source, |resident| {
+                let receipt_queued = receipt
+                    .as_ref()
+                    .is_some_and(|receipt| resident.writer.submit_native_decision_receipt(receipt));
+                // A completed execution is still recorded if its receipt is refused.
+                let queued = activity.map_or(receipt_queued, |(harness, event, payload)| {
+                    crate::edge_receipt::queue_post_tool_activity(
+                        &resident.writer,
+                        harness,
+                        event,
+                        payload,
+                    )
+                });
                 (queued, signals(resident))
             })
             .map_err(started)?;

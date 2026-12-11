@@ -286,6 +286,32 @@ fn post_tool_edge_activity_is_recorded_even_when_its_receipt_is_refused() {
 }
 
 #[test]
+fn post_tool_edge_records_a_receipt_without_resending_activity() {
+    let home = store_home("writer-op-post-tool-receipt-only", "record_basic");
+    let wire = json!({
+        "schema": HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA,
+        "request_id": "writer-op",
+        "guard_home": home.to_string_lossy(),
+        "source": "guard",
+        "store_fatal_ack": null,
+        "action": "submit_post_tool_activity",
+        "receipt": valid_receipt(),
+    });
+    let request: HookEvidenceWriterRequestV1 = serde_json::from_value(wire.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&request).unwrap(), wire);
+    let answer: Value =
+        serde_json::from_slice(&evaluate_hook_evidence_writer_request(&request).unwrap()).unwrap();
+    assert_eq!(answer["payload"]["queued"], true);
+    let stats = call(&home, json!({"action": "stats"}));
+    assert_eq!(stats["payload"]["receipt_accepted"], 1);
+    assert_eq!(
+        call(&home, json!({"action": "stop", "timeout_seconds": 10.0}))["payload"]["drained"],
+        true
+    );
+    assert!(activity_rows(&home).as_array().unwrap().is_empty());
+}
+
+#[test]
 fn a_receipt_the_validator_refuses_is_not_queued() {
     let home = store_home("writer-op-receipt", "record_basic");
     let answer = call(

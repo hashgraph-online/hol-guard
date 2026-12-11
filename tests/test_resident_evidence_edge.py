@@ -63,3 +63,41 @@ def test_post_tool_edge_submits_once_or_splits_before_transport(
         ]
         assert calls[0][1]["receipt"] == receipt
         assert calls[1][1]["payload"] == payload
+
+
+@pytest.mark.parametrize("scenario", ["v2", "older", "lost_reply"])
+def test_post_tool_edge_receipt_only_omits_activity_and_uses_one_call(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch, scenario: str
+) -> None:
+    status = _Status()
+    features = ["hook-evidence-writer-v1", "hook-post-tool-edge-evidence-v1"]
+    if scenario != "older":
+        features.append("hook-post-tool-edge-evidence-v2")
+    status.capabilities = SimpleNamespace(features=features)
+    monkeypatch.setattr(resident_evidence_client, "native_runtime_status", lambda: status)
+    sent: list[tuple[str, dict[str, object]]] = []
+    answer = _answer({"queued": True})
+
+    def respond(*, required_feature: str, request: dict[str, Any], **kwargs: Any) -> dict[str, Any] | None:
+        sent.append((required_feature, request))
+        if scenario == "lost_reply":
+            return None
+        return answer(request=request, **kwargs)
+
+    _install(monkeypatch, respond)
+    receipt = {"decision_id": "decision-1"}
+    if scenario == "lost_reply":
+        with pytest.raises(ResidentEvidenceUnavailableError, match="client_unavailable"):
+            writer.submit_post_tool_edge_evidence(harness="codex", payload=None, receipt=receipt)
+    else:
+        assert writer.submit_post_tool_edge_evidence(harness="codex", payload=None, receipt=receipt)
+
+    ((feature, request),) = sent
+    assert {"harness", "event", "payload"}.isdisjoint(request)
+    assert request["receipt"] == receipt
+    if scenario == "older":
+        assert feature == "hook-evidence-writer-v1"
+        assert request["action"] == "submit_native_decision_receipt"
+    else:
+        assert feature == "hook-post-tool-edge-evidence-v2"
+        assert request["action"] == "submit_post_tool_activity"
