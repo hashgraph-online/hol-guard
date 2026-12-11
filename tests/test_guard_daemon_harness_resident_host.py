@@ -153,6 +153,30 @@ def test_the_view_reads_the_worker_that_reviewed_the_daemons_hooks(
         assert daemon._server.request_capacity is seeded
         reviewed: list[dict[str, Any]] = []
         original = worker.review_http_payload
+        prepared_workspaces: list[Path | None] = []
+        preparation_step = hook_worker_readiness.workspace_readiness_step
+
+        def observe_preparation(
+            owner: HookWorker,
+            workspace: Path | None,
+            step: object,
+            *,
+            deadline: float,
+            include_proof: bool,
+            allow_late_ready: bool = False,
+        ) -> dict[str, object]:
+            if not include_proof and step == {"action": "begin"}:
+                prepared_workspaces.append(workspace)
+            return preparation_step(
+                owner,
+                workspace,
+                step,
+                deadline=deadline,
+                include_proof=include_proof,
+                allow_late_ready=allow_late_ready,
+            )
+
+        monkeypatch.setattr(hook_worker_readiness, "workspace_readiness_step", observe_preparation)
 
         def tapped(**kwargs: Any) -> Any:
             reviewed.append(kwargs)
@@ -177,6 +201,7 @@ def test_the_view_reads_the_worker_that_reviewed_the_daemons_hooks(
             assert reviewed[-1]["runtime_harness"] == runtime_harness
             assert "params" not in reviewed[-1]
         assert len(reviewed) == 3
+        assert prepared_workspaces == [workspace.resolve()] * 3
         assert worker.metrics.snapshot()["routes"].get("native_resident", 0) >= 3
         assert daemon._server.hook_worker is worker
     finally:

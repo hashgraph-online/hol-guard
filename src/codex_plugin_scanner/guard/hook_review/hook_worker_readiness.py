@@ -301,11 +301,17 @@ def workspace_readiness_facts(
 
 
 def workspace_readiness_step(
-    worker: HookWorker, workspace: Path, step: object, *, deadline: float, include_proof: bool
+    worker: HookWorker,
+    workspace: Path | None,
+    step: object,
+    *,
+    deadline: float,
+    include_proof: bool,
+    allow_late_ready: bool = False,
 ) -> dict[str, object]:
     """Execute one registration or condition wait requested by the Rust edge."""
 
-    if not isinstance(step, dict) or time.monotonic() >= deadline:
+    if not isinstance(step, dict) or (not allow_late_ready and time.monotonic() >= deadline):
         return {}
     action = step.get("action")
     wait_ms = step.get("wait_ms")
@@ -346,9 +352,12 @@ def workspace_readiness_step(
                 else:
                     _ = wait(wait_deadline)
 
-    if time.monotonic() >= deadline:
+    expired = time.monotonic() >= deadline
+    if expired and not allow_late_ready:
         return {}
-    response = _readiness_observation(worker, workspace, covered=covered, include_proof=include_proof)
+    response = _readiness_observation(
+        worker, workspace, covered=covered, include_proof=include_proof, observed_only=expired
+    )
     last_error = getattr(publisher, "last_error", None)
     if last_error is not None and (not isinstance(last_error, str) or len(last_error) > 128):
         last_error = "native_workspace_publication_error"
@@ -364,10 +373,24 @@ def workspace_readiness_step(
 
 
 def _readiness_observation(
-    worker: HookWorker, workspace: Path, *, covered: bool, include_proof: bool
+    worker: HookWorker,
+    workspace: Path | None,
+    *,
+    covered: bool,
+    include_proof: bool,
+    observed_only: bool = False,
 ) -> dict[str, object]:
-    overlay_pending = _overlay_pending(worker, workspace)
-    binding = _publication_binding(worker, workspace, for_readiness=include_proof)
+    if observed_only and workspace is not None and worker._publish_native_policy:
+        # During reply grace, a named workspace needs an ACK from the current
+        # publisher. An unknown or unsettled workspace cannot start more work.
+        current_binding = getattr(worker.policy_snapshot_publisher, "current_covered_workspace_binding", None)
+        observed = current_binding(workspace) if callable(current_binding) else None
+        binding = observed if isinstance(observed, dict) else None
+        overlay_pending = binding is None
+        covered = binding is not None
+    else:
+        overlay_pending = _overlay_pending(worker, workspace)
+        binding = _publication_binding(worker, workspace, for_readiness=include_proof)
     response: dict[str, object] = {
         "workspace_preparation": {
             "acknowledged": binding is not None,
