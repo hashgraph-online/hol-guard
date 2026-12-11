@@ -117,12 +117,16 @@ pub(crate) fn constant_response(harness: &str, event: &str) -> Value {
 /// The daemon's passthrough `PermissionRequest` answer: no decision, so the
 /// harness uses its normal approval flow.
 pub(crate) fn passthrough_permission_response(harness: &str, event: &str) -> Option<Value> {
-    let passthrough = match event {
+    is_passthrough_permission(harness, event)
+        .then(|| json!({ "hookSpecificOutput": { "hookEventName": event } }))
+}
+
+pub(crate) fn is_passthrough_permission(harness: &str, event: &str) -> bool {
+    match event {
         "PermissionRequest" => PASSTHROUGH_PERMISSION_HARNESSES.contains(&harness),
         "copilotPermissionRequest" => harness == "copilot",
         _ => false,
-    };
-    passthrough.then(|| json!({ "hookSpecificOutput": { "hookEventName": event } }))
+    }
 }
 
 /// The answer for a hook whose event the edge does not review, when the

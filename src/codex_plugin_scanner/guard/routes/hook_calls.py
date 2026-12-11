@@ -211,6 +211,7 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
     with sqlite_operation_deadline(deadline) if deadline is not None else nullcontext():
         try:
             answer = server.hook_worker.review_http_payload(
+                worker_route=_text(args.get("worker_route")),
                 payload=_payload(args),
                 default_harness=default_harness,
                 runtime_harness=runtime_harness,
@@ -220,6 +221,7 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
                 deadline=deadline,
                 # The current Rust daemon already projected this event.
                 event_name=_text(args.get("event_name")),
+                workspace_policy_observed=args.get("workspace_policy_observed") is True,
             )
         except Exception as error:
             server.hook_worker.metrics.record_failure(stage="server", exception_type=type(error).__name__)

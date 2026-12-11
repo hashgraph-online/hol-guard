@@ -217,6 +217,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         "ensure_native_schema" => Kind::Write,
         "consume_native_review_approval"
         | "settle_native_review_reuse"
+        | crate::hook_review_reuse_completion::METHOD
         | "spend_native_review_live_resume"
         | crate::native_admitted_call::RECORD_METHOD
         | crate::native_admitted_call::REVIEW_METHOD

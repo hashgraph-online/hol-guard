@@ -11,7 +11,7 @@ from codex_plugin_scanner.guard import hook_execution_environment, native_payloa
 from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.mdm.runtime_request import RequestWithFeatures
-from codex_plugin_scanner.guard.native_payload_facts import native_cli_hook_admission
+from codex_plugin_scanner.guard.native_payload_facts import native_cli_hook_admission, native_cli_hook_input
 from codex_plugin_scanner.guard.store import GuardStore
 
 _PAYLOAD = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git status"}}
@@ -145,3 +145,72 @@ def test_cli_keeps_legacy_admission_when_combined_environment_request_is_too_lar
 
     monkeypatch.setattr(native_payload_facts, "runtime_answer", answer)
     assert native_cli_hook_admission(payload, started_at=100.0, capture_environment=True) == ("PreToolUse", 102.0, None)
+
+
+def test_cli_input_returns_payload_and_admission_together(monkeypatch):
+    monkeypatch.setenv("HOOK_FIXTURE_PRIVATE", "fixture-value")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.quotePath")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "fixture-configuration")
+    raw = '{"hook_event_name":"PreToolUse","guard_remaining_ms":1000}'
+    start = 100.0
+
+    def answer(feature, command, request, **kwargs):
+        assert (feature, command) == ("native-hook-cli-input-v1", "hook-cli-input")
+        assert kwargs["deadline"] == start + 1.0
+        encoded = request()
+        assert isinstance(encoded, str)
+        packet = json.loads(encoded)
+        assert packet["payload_json"] == raw
+        inputs = packet["execution_environment_inputs"]
+        assert "HOOK_FIXTURE_PRIVATE" not in inputs
+        assert inputs["GIT_CONFIG_VALUE_0"] == ""
+        return {"event_name": "PreToolUse", "budget_seconds": 0.75, "payload": json.loads(raw)}
+
+    monkeypatch.setattr(native_payload_facts, "runtime_answer", answer)
+    assert native_cli_hook_input(raw_text=raw, started_at=start) == (
+        json.loads(raw),
+        ("PreToolUse", 100.75, None),
+    )
+
+
+@pytest.mark.parametrize("current_time", [109.0, 110.0])
+def test_cli_input_fallback_uses_the_existing_admission_window(monkeypatch, current_time):
+    monkeypatch.setattr(native_payload_facts, "runtime_answer", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(native_payload_facts.time, "monotonic", lambda: current_time)
+
+    result = native_cli_hook_input(raw_text="{}", started_at=100.0)
+
+    assert result == (({}, ("PreToolUse", 110.0, None)) if current_time >= 110.0 else None)
+
+
+def test_a_short_escaped_hint_bounds_cli_input_even_if_the_runtime_is_cold(monkeypatch):
+    raw = r'{"hook_event_name":"PostToolUse","guard_remain\u0069ng_ms":300}'
+
+    def answer(_feature, _command, _request, **kwargs):
+        assert kwargs["deadline"] == 100.3
+        return None
+
+    monkeypatch.setattr(native_payload_facts, "runtime_answer", answer)
+    monkeypatch.setattr(native_payload_facts.time, "monotonic", lambda: 100.4)
+
+    assert native_cli_hook_input(raw_text=raw, started_at=100.0) == (
+        {"hook_event_name": "PostToolUse"},
+        (None, 100.3, None),
+    )
+
+
+@pytest.mark.parametrize("event", ["Stop", "PreToolUse"])
+def test_cli_lookup_timeout_retains_the_event_without_a_budget_hint(monkeypatch, event):
+    raw = json.dumps({"hook_event_name": event, "tool_input": {"command": "git status"}})
+
+    def answer(_feature, _command, _request, **kwargs):
+        assert kwargs["deadline"] == 110.0
+        return None
+
+    monkeypatch.setattr(native_payload_facts, "runtime_answer", answer)
+    monkeypatch.setattr(native_payload_facts.time, "monotonic", lambda: 110.0)
+
+    assert native_cli_hook_input(raw_text=raw, started_at=100.0) == (
+        {"hook_event_name": event},
+        (None, 110.0, None),
+    )
