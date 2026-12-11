@@ -2,6 +2,8 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from codex_plugin_scanner.guard import native_execution
 from codex_plugin_scanner.guard import native_hook_direct as direct
 
@@ -211,7 +213,21 @@ def test_native_hook_direct_rejects_malformed_review_edge_with_harness_response(
     assert recorded == ["failure"]
 
 
-def test_resident_request_accepts_a_direct_union_without_a_status_field(monkeypatch, tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("reply", "accepted"),
+    [
+        ({"outcome": "answer", "edge": _EDGE}, True),
+        ({"outcome": "defer", "reason": "review_queue"}, True),
+        ({"outcome": "defer", "reason": "review_queue", "worker_route": "review"}, True),
+        ({"outcome": "defer", "reason": "review_queue", "worker_route": "cursor_pretool"}, True),
+        ({"outcome": "defer", "reason": "review_queue", "worker_route": "unknown"}, False),
+        ({"outcome": "defer", "reason": "review_queue", "worker_route": {}}, False),
+        ({"outcome": "answer", "edge": _EDGE, "worker_route": "review"}, False),
+    ],
+)
+def test_resident_request_validates_the_direct_union(
+    monkeypatch, tmp_path: Path, reply: dict[str, object], accepted: bool
+) -> None:
     runtime = tmp_path / "runtime"
     runtime.write_bytes(b"runtime")
     status = SimpleNamespace(
@@ -220,12 +236,9 @@ def test_resident_request_accepts_a_direct_union_without_a_status_field(monkeypa
         identity=SimpleNamespace(path=runtime, sha256="a" * 64),
         capabilities=SimpleNamespace(features=("resident-protocol-v2", "hook-direct-v1")),
     )
+    document = {"schema": "guard-hook-direct-result.v1", **reply}
     monkeypatch.setattr(
-        native_execution,
-        "native_resident_client_request",
-        lambda **_kwargs: json.dumps(
-            {"schema": "guard-hook-direct-result.v1", "outcome": "answer", "edge": _EDGE}
-        ).encode(),
+        native_execution, "native_resident_client_request", lambda **_kwargs: json.dumps(document).encode()
     )
 
     result = native_execution._resident_request(
@@ -238,4 +251,4 @@ def test_resident_request_accepts_a_direct_union_without_a_status_field(monkeypa
         status=status,  # pyright: ignore[reportArgumentType]
     )
 
-    assert result == {"schema": "guard-hook-direct-result.v1", "outcome": "answer", "edge": _EDGE}
+    assert result == (document if accepted else None)
