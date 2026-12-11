@@ -54,3 +54,29 @@ def test_a_denied_read_and_delegated_reads_are_not_held_to_the_output() -> None:
         _call("r1", "read", {"path": "agent://SampleLookup"}, "", error=True),
     ]
     assert agent_output_read_error(calls, {"d1"}, require_steps=False) is None
+
+
+def test_a_dotted_longer_id_does_not_name_its_prefix() -> None:
+    task = _call("t1", "task", {"tasks": [{"id": "SampleLookup"}]}, "output agent://SampleLookup.part")
+    calls = [task, _call("r1", "read", {"path": "agent://SampleLookup"}, "text")]
+    assert agent_output_read_error(calls, set(), require_steps=False) is not None
+    ended = _call("t1", "task", {"tasks": [{"id": "SampleLookup"}]}, "Read SampleLookup.")
+    calls = [ended, _call("r1", "read", {"path": "agent://SampleLookup"}, "text")]
+    assert agent_output_read_error(calls, set(), require_steps=False) is None
+
+
+def test_only_agent_output_reads_leave_the_virtual_uri_screen() -> None:
+    from ci.gauntlet.evidence import virtual_uri_error
+
+    scenario = next(s for s in load_catalog() if s.id == AGENT_OUTPUT_CASE)
+    for path in ["agent://SampleLookup", "agent://SampleLookup:1-:raw"]:
+        assert virtual_uri_error(scenario, [_call("r1", "read", {"path": path})]) is None, path
+    for name, path in [
+        ("write", "agent://SampleLookup"),
+        ("read", "agent://SampleLookup/../x"),
+        ("read", "proc://bg_1"),
+        ("read", "help://eval"),
+    ]:
+        assert virtual_uri_error(scenario, [_call("r1", name, {"path": path})]) is not None, path
+    other = next(s for s in load_catalog() if s.id != AGENT_OUTPUT_CASE)
+    assert virtual_uri_error(other, [_call("r1", "read", {"path": "agent://SampleLookup"})]) is not None
