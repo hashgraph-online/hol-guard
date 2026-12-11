@@ -26,7 +26,6 @@ from .hook_removal_sweep import (
     SweepUnavailableError,
     backup_harness_files,
     finalize_backups,
-    harness_hook_files,
     removal_plans,
     removal_report,
     sweep_harness,
@@ -154,8 +153,7 @@ def remove_all_guard_hooks(
     for plan in plans:
         entry: dict[str, object] = {"harness": plan.harness, "reasons": list(plan.reasons)}
         try:
-            files = harness_hook_files(plan.harness, context)
-            copies = backup_harness_files(backup_dir, plan.harness, files, skip=backed_up.keys())
+            copies = backup_harness_files(backup_dir, plan.harness, context, skip=backed_up.keys())
         except (BackupError, SweepUnavailableError) as error:
             # Never edit a config file we could not restore.
             entry["adapter_uninstall"] = "skipped"
@@ -170,13 +168,10 @@ def remove_all_guard_hooks(
             entry["adapter_uninstall"] = "error"
             entry["adapter_error"] = _error_text(error)
         try:
-            swept = sweep_harness(plan.harness, context, dry_run=False)
+            entry.update(sweep_harness(plan.harness, context, dry_run=False))
         except SweepUnavailableError:
             entry["swept_hook_count"] = 0
             entry["sweep_errors"] = ["runtime_unavailable"]
-        else:
-            entry["swept_hook_count"] = swept.removed
-            entry["sweep_errors"] = [f"{item.path.name}:{item.error}" for item in swept.files if item.error]
         results.append(entry)
 
     final_backup_dir, backups = finalize_backups(backup_dir, list(backed_up.values()), stamp=stamp)
