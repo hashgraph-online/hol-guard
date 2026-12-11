@@ -210,7 +210,9 @@ class TestDaemonStopCommand:
     ) -> None:
         from codex_plugin_scanner.guard import daemon_stop, native_daemon_manage
         from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane_windows as windows_ack
+        from codex_plugin_scanner.guard.mdm import runtime_request
 
+        monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature: False)
         state_path = tmp_path / "daemon-state.json"
         state_path.write_text(json.dumps({"pid": 123}), encoding="utf-8")
         signals: list[tuple[int, int]] = []
@@ -232,6 +234,29 @@ class TestDaemonStopCommand:
         assert daemon_stop.stop_guard_daemon(tmp_path) == {"stopped": matches, "running": False, "pid": 123}
         assert pruned == ([tmp_path] if matches else [])
         assert bool(signals) is matches
+
+    @pytest.mark.parametrize("reply", [{"stopped": True, "running": False}, None])
+    def test_a_native_stop_never_replays_an_uncertain_signal_in_python(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reply: dict[str, object] | None
+    ) -> None:
+        from codex_plugin_scanner.guard import daemon_stop, native_daemon_manage
+        from codex_plugin_scanner.guard.mdm import runtime_request
+
+        def stopped(op: str, guard_home: Path, *, extra_features: tuple[str, ...]) -> dict[str, object] | None:
+            assert (op, guard_home, extra_features) == ("stop", tmp_path, ("native-daemon-stop-v1",))
+            return reply
+
+        def unexpected(_home: Path) -> None:
+            pytest.fail("the stop was already submitted to the runtime")
+
+        monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature: True)
+        monkeypatch.setattr(native_daemon_manage, "_daemon_manage", stopped)
+        monkeypatch.setattr(daemon_stop, "_stop_guard_daemon_legacy", unexpected)
+        if reply is None:
+            with pytest.raises(RuntimeError, match="could not confirm"):
+                daemon_stop.stop_guard_daemon(tmp_path)
+        else:
+            assert daemon_stop.stop_guard_daemon(tmp_path) == reply
 
     def test_stop_succeeds_when_no_daemon_running(self, tmp_path: Path) -> None:
         code, payload = _run(["daemon", "stop"], tmp_path)

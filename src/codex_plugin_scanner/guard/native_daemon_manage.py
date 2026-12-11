@@ -92,6 +92,7 @@ def _daemon_manage(
     extra: Mapping[str, object] | None = None,
     args: Mapping[str, object] | None = None,
     frozen_check: bool = True,
+    extra_features: tuple[str, ...] = (),
 ) -> dict[str, object] | None:
     """One `daemon-manage` answer from the native runtime, or `None`."""
 
@@ -143,6 +144,7 @@ def _daemon_manage(
         RequestWithFeatures(request) if launch else request,
         output_limit=_MANAGE_OUTPUT_LIMIT,
         deadline=manage_deadline + 1.0,
+        extra_features=extra_features,
         allow_windows_breakaway=allow_windows_breakaway,
     )
 

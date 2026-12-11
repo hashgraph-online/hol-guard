@@ -314,6 +314,11 @@ pub(crate) fn windows_owner_is_gone(pid: u32, token: &str) -> bool {
 
 #[cfg(windows)]
 fn wait_for_windows_owner_exit(pid: u32, token: &str) -> bool {
+    wait_for_windows_owner_exit_within(pid, token, std::time::Duration::from_secs(8))
+}
+
+#[cfg(windows)]
+fn wait_for_windows_owner_exit_within(pid: u32, token: &str, wait: std::time::Duration) -> bool {
     token
         .strip_prefix("windows:")
         .and_then(|creation_time| creation_time.parse::<u64>().ok())
@@ -321,10 +326,22 @@ fn wait_for_windows_owner_exit(pid: u32, token: &str) -> bool {
             guard_runtime_windows_process::wait_for_process_exit_or_replacement(
                 pid,
                 creation_time,
-                std::time::Duration::from_secs(8),
+                wait,
             )
             .unwrap_or(false)
         })
+}
+
+#[cfg(windows)]
+pub(crate) fn prune_stopped_ack_for_home(home: &std::path::Path, time_left: std::time::Duration) {
+    let directory = home.join("native-runtime").join(DIRECT_LANE_ACK_DIRECTORY);
+    let (Some(directory), Some(home)) = (directory.to_str(), home.to_str()) else {
+        return;
+    };
+    let wait = time_left.min(std::time::Duration::from_secs(8));
+    let _ = prune_direct_lane_ack(&SystemStore, directory, home, |pid, token| {
+        wait_for_windows_owner_exit_within(pid, token, wait)
+    });
 }
 
 #[cfg(not(windows))]
