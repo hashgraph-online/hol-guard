@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import secrets
+import time
 from collections.abc import Collection
 from pathlib import Path
 
 # Mirrors DIRECT_LANE_ACK_MAX_BYTES, the most the resident reads.
 ACK_MAX_BYTES = 1024
 _ACK_OWNER_FEATURE = "native-windows-direct-lane-ack-owner-v1"
+_STOPPED_ACK_PRUNE_FEATURE = "native-windows-stopped-direct-lane-ack-prune-v1"
 
 
 class WindowsAckPublication:
@@ -175,4 +177,35 @@ def prune_windows_ack(guard_home: Path, path: Path) -> None:
         name=path.name,
         private_root=guard_home,
         feature=_ACK_OWNER_FEATURE,
+    )
+
+
+def prune_stopped_windows_ack(guard_home: Path) -> None:
+    """Let the standalone runtime wait for and prune the stopped worker's ACK."""
+
+    from .mdm.runtime_request import runtime_answer
+    from .native_policy_snapshot_constants import NATIVE_RUNTIME_STATE_DIRECTORY
+    from .native_policy_snapshot_direct_lane import DIRECT_LANE_ACK_DIRECTORY, DIRECT_LANE_ACK_FILE_NAME
+    from .native_policy_snapshot_windows_atomic import (
+        _PRIVATE_STATE_ANSWER_OVERHEAD,
+        _PRIVATE_STATE_COMMAND,
+        _PRIVATE_STATE_SCHEMA,
+        _PRIVATE_STATE_TIMEOUT_SECONDS,
+    )
+
+    guard_home = guard_home.absolute()
+    directory = guard_home / NATIVE_RUNTIME_STATE_DIRECTORY / DIRECT_LANE_ACK_DIRECTORY
+    # The retiring worker can still need the resident to withdraw its ACK.
+    runtime_answer(
+        _STOPPED_ACK_PRUNE_FEATURE,
+        _PRIVATE_STATE_COMMAND,
+        {
+            "schema": _PRIVATE_STATE_SCHEMA,
+            "op": "prune_stopped_direct_lane_ack",
+            "directory": str(directory),
+            "name": DIRECT_LANE_ACK_FILE_NAME,
+            "private_root": str(guard_home),
+        },
+        output_limit=_PRIVATE_STATE_ANSWER_OVERHEAD,
+        deadline=time.monotonic() + _PRIVATE_STATE_TIMEOUT_SECONDS,
     )

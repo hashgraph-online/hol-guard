@@ -31,6 +31,11 @@ pub(crate) fn evaluate(
     _policy_store: &crate::policy_store::PolicySnapshotStore,
 ) -> Result<Vec<u8>, String> {
     evaluate_with(request, |state| {
+        if state.op == "prune_stopped_direct_lane_ack" {
+            // A live worker can need this resident to withdraw its own ACK.
+            // Only the one-shot command may wait for that worker.
+            return Err(super::invalid());
+        }
         #[cfg(windows)]
         if is_ack_mutation(&request.guard_home, state) {
             return mutate_ack(&request.guard_home, state, _policy_store);

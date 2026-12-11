@@ -12,6 +12,7 @@ import subprocess
 import time
 from argparse import Namespace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 
 import pytest
@@ -202,6 +203,35 @@ def test_daemon_recover_returns_structured_error_without_traceback(
 
 class TestDaemonStopCommand:
     """L313: hol-guard daemon stop."""
+
+    @pytest.mark.parametrize("matches", [True, False])
+    def test_windows_stop_prunes_only_after_a_verified_signal_and_state_clear(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, matches: bool
+    ) -> None:
+        from codex_plugin_scanner.guard import daemon_stop, native_daemon_manage
+        from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane_windows as windows_ack
+
+        state_path = tmp_path / "daemon-state.json"
+        state_path.write_text(json.dumps({"pid": 123}), encoding="utf-8")
+        signals: list[tuple[int, int]] = []
+        pruned: list[Path] = []
+
+        def prune(guard_home: Path) -> None:
+            assert signals == [(123, daemon_stop.signal.SIGTERM)]
+            assert not state_path.exists()
+            pruned.append(guard_home)
+
+        monkeypatch.setattr(
+            daemon_stop, "os", SimpleNamespace(name="nt", kill=lambda pid, sig: signals.append((pid, sig)))
+        )
+        monkeypatch.setattr(native_daemon_manage, "_guard_daemon_pid_is_running", lambda _pid: True)
+        monkeypatch.setattr(native_daemon_manage, "_guard_daemon_pid_matches_command", lambda _pid, **_kwargs: matches)
+        monkeypatch.setattr(native_daemon_manage, "clear_guard_daemon_state", lambda _home: state_path.unlink())
+        monkeypatch.setattr(windows_ack, "prune_stopped_windows_ack", prune)
+
+        assert daemon_stop.stop_guard_daemon(tmp_path) == {"stopped": matches, "running": False, "pid": 123}
+        assert pruned == ([tmp_path] if matches else [])
+        assert bool(signals) is matches
 
     def test_stop_succeeds_when_no_daemon_running(self, tmp_path: Path) -> None:
         code, payload = _run(["daemon", "stop"], tmp_path)
