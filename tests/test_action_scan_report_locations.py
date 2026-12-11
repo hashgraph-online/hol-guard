@@ -1,9 +1,11 @@
 """Published scan reports keep source locations separate from the runner."""
 
 import json
+import os
 import shutil
 from pathlib import Path
 
+import pytest
 from jsonschema import Draft202012Validator
 
 from codex_plugin_scanner import action_runner
@@ -86,9 +88,15 @@ def test_action_report_paths_keep_in_tree_findings_and_evidence(tmp_path):
     original["findings"].append(
         {"ruleId": "RESOLVED", "severity": "low", "filePath": r"C:\old-runner-marker\checkout\src\retired.py"}
     )
+    original["findings"].append(
+        {"ruleId": "IN_TREE", "severity": "high", "filePath": r"C:\old-runner-marker\private.py"}
+    )
     diff = build_action_scan_payload(result, release_baseline=original, **args)["releaseDiff"]
     assert diff["findings"]["new"] == []
-    assert diff["findings"]["resolved"][0]["filePath"] == "src/retired.py"
+    assert [(finding["ruleId"], finding["filePath"]) for finding in diff["findings"]["resolved"]] == [
+        ("IN_TREE", None),
+        ("RESOLVED", "src/retired.py"),
+    ]
     assert "old-runner-marker" not in json.dumps(diff)
 
     sarif = json.loads(render_action_scan_output(result, output_format="sarif", workspace=str(workspace), **args))
@@ -100,3 +108,33 @@ def test_action_report_paths_keep_in_tree_findings_and_evidence(tmp_path):
         rendered = render_action_scan_output(result, output_format=output_format, **args)
         assert "local-runner-marker" not in rendered
         assert "private.py" not in rendered
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX filenames can contain literal colons and backslashes")
+def test_posix_report_paths_preserve_native_filename_characters(tmp_path):
+    root = tmp_path / "checkout"
+    paths = ("docs:old/tool", r"notes\..\examples/tool", "../private.py", r"C:\runner-marker\secret.py")
+    findings = tuple(
+        Finding(f"RULE_{index}", Severity.HIGH, "security", "Fixture", "Fixture", file_path=path)
+        for index, path in enumerate(paths)
+    )
+    result = ScanResult(90, "A", (), "2026-11-30T00:00:00Z", str(root), findings=findings)
+    args = {"profile": "default", "policy_pass": True, "raw_score": result.score}
+    baseline = build_json_payload(result, **args)
+    baseline["pluginDir"] = r"D:\archived\scan"
+    baseline["universal"] = {
+        **baseline["universal"],
+        "findings": [{"ruleId": "OLD", "severity": "low", "filePath": r"D:\archived\scan\old\tool"}],
+    }
+
+    payload = build_action_scan_payload(result, release_baseline=baseline, **args)
+    assert [item["filePath"] for item in payload["findings"]] == [*paths[:2], None, None]
+    assert [item["filePath"] for item in payload["releaseDiff"]["findings"]["new"]] == [*paths[:2], None, None]
+    assert payload["releaseDiff"]["findings"]["resolved"][0]["filePath"] == "old/tool"
+    sarif = json.loads(render_action_scan_output(result, output_format="sarif", **args))
+    sarif_uris = [
+        location["physicalLocation"]["artifactLocation"]["uri"]
+        for finding in sarif["runs"][0]["results"]
+        for location in finding.get("locations", [])
+    ]
+    assert sarif_uris == ["docs%3Aold/tool", "notes%5C..%5Cexamples/tool"]

@@ -72,6 +72,11 @@ def _findings(payload: Mapping[str, object]) -> dict[tuple[str, str | None, int 
     return result
 
 
+def _finding_sort_key(key: tuple[str, str | None, int | None]) -> tuple[str, bool, str, bool, int]:
+    rule_id, file_path, line_number = key
+    return (rule_id, file_path is not None, file_path or "", line_number is not None, line_number or 0)
+
+
 def _capabilities(payload: Mapping[str, object]) -> set[str] | None:
     universal = _universal(payload)
     snapshot = _mapping(universal.get("capabilitySnapshot")) if universal else None
@@ -158,7 +163,7 @@ def build_release_diff(
         other: dict[tuple[str, str | None, int | None], dict[str, int]],
     ) -> list[dict[str, object]]:
         items: list[dict[str, object]] = []
-        for key in sorted(set(source) | set(other)):
+        for key in sorted(set(source) | set(other), key=_finding_sort_key):
             rule_id, file_path, line_number = key
             if key in source and key in other and set(source[key]) != set(other[key]):
                 continue
@@ -179,7 +184,7 @@ def build_release_diff(
     new_findings = occurrence_items(current_findings, baseline_findings)
     resolved_findings = occurrence_items(baseline_findings, current_findings)
     changed_findings: list[dict[str, object]] = []
-    for key in sorted(set(current_findings) & set(baseline_findings)):
+    for key in sorted(set(current_findings) & set(baseline_findings), key=_finding_sort_key):
         current_severities = current_findings[key]
         baseline_severities = baseline_findings[key]
         if set(current_severities) == set(baseline_severities):

@@ -6,6 +6,7 @@ import json
 from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
+from urllib.parse import quote
 
 from .cli_ui import build_plain_text
 from .models import Finding, ScanResult
@@ -27,11 +28,11 @@ def _report_location(value: str | None, root: PurePath) -> str | None:
             path = path.relative_to(root)
         except ValueError:
             return None
-    elif PureWindowsPath(value).anchor or (path.parts and ":" in path.parts[0]):
+    elif PureWindowsPath(value).anchor:
         return None
     # A checkout-relative symlink name is useful evidence. The report does not
     # need to resolve it or disclose the target on the runner.
-    if ".." in path.parts or ".." in PureWindowsPath(value).parts:
+    if ".." in path.parts:
         return None
     return path.as_posix()
 
@@ -61,6 +62,18 @@ def _portable_fields(value: dict[str, object], root: PurePath) -> dict[str, obje
     return report
 
 
+def _release_diff_input(report: dict[str, object], root: PurePath) -> dict[str, object]:
+    universal = report.get("universal")
+    if not isinstance(universal, dict) or not isinstance(universal.get("findings"), list):
+        return report
+    # Normalize a temporary copy of embedded findings for comparison so the
+    # report keeps its original hashed evidence.
+    embedded_findings = [
+        _portable_fields(item, root) if isinstance(item, dict) else item for item in universal["findings"]
+    ]
+    return {**report, "universal": {**universal, "findings": embedded_findings}}
+
+
 def build_action_scan_payload(
     result: ScanResult,
     *,
@@ -70,15 +83,17 @@ def build_action_scan_payload(
     release_baseline: dict[str, object] | None = None,
 ) -> dict[str, object]:
     payload = build_json_payload(result, profile=profile, policy_pass=policy_pass, raw_score=raw_score)
-    portable = _portable_fields(payload, Path(result.plugin_dir))
+    root = Path(result.plugin_dir)
+    portable = _portable_fields(payload, root)
     if release_baseline is not None:
         previous_root = release_baseline.get("pluginDir")
         previous_root = previous_root if isinstance(previous_root, str) else "."
         windows_root = PureWindowsPath(previous_root)
         baseline_root = windows_root if windows_root.drive else PurePosixPath(previous_root)
         baseline = _portable_fields(release_baseline, baseline_root)
-        diff = build_release_diff(portable, baseline)
-        portable["releaseDiff"] = _portable_fields(diff, baseline_root)
+        portable["releaseDiff"] = build_release_diff(
+            _release_diff_input(portable, root), _release_diff_input(baseline, baseline_root)
+        )
     return portable
 
 
@@ -137,7 +152,11 @@ def render_action_scan_output(
             indent=2,
         )
     if output_format == "sarif":
-        return format_sarif(replace(result, findings=action_report_findings(result, workspace)))
+        findings = tuple(
+            replace(finding, file_path=quote(finding.file_path)) if finding.file_path else finding
+            for finding in action_report_findings(result, workspace)
+        )
+        return format_sarif(replace(result, findings=findings))
     portable = _portable_scan_result(result, Path(result.plugin_dir))
     if output_format == "markdown":
         return format_markdown(portable)
