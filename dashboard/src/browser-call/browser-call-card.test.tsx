@@ -471,9 +471,10 @@ const render = (request: GuardApprovalRequest) => renderToStaticMarkup(PrimaryAc
   );
   assert(/data-browser-site-owner=""[^>]*>xn--exmple-cua\.test</.test(markup), "T-BCC-49: a Unicode host names its owner in ASCII form");
   assert(markup.includes(">login.ex\u00e4mple.test<") && !markup.includes("<strong"), "T-BCC-50: the Unicode host shows unsplit");
-  const alias = render(
-    item("use_mcp_tool", { server: "playwright", tool: "browser_file_upload", arguments: { paths: ["/tmp/out/a.txt"] } }, card({ verb: "upload" })),
-  );
+  const alias = render({
+    ...item("use_mcp_tool", { server: "playwright", tool: "browser_file_upload", arguments: { paths: ["/tmp/out/a.txt"] } }, card({ verb: "upload" })),
+    harness: "cline",
+  });
   assert(alias.includes(">a.txt<"), "T-BCC-51: Cline's server/tool aliases unwrap the same way");
 }
 {
