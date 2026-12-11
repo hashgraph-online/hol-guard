@@ -318,6 +318,7 @@ The scanner recognizes Codex plugin manifests, interface metadata, declared asse
 - Interface validation checks declared links and assets without requiring an undocumented `type` field.
 - `verify --online` checks HTTP remote reachability and advertised OAuth metadata with credential-free requests.
   The report summarizes HTTPS endpoints, supported bearer methods, and published scope counts.
+  On HTTP 429, verification reports the rate limit and any valid `Retry-After` delay. It stops probing that origin for the rest of the run.
   See [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
 - `verify` skips stdio server execution by default. Run `verify --behavior` to opt in to bounded stdio discovery.
 

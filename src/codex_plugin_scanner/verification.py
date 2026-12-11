@@ -30,7 +30,7 @@ from .marketplace_support import (
 from .mcp_oauth_metadata import probe_remote_authorization_metadata
 from .models import ScanSkipTarget
 from .path_support import is_safe_relative_path, path_entry_exists, read_text_file_within_root
-from .pinned_https import probe_pinned_https_response, resolve_host_addresses
+from .pinned_https import probe_pinned_https_response, rate_limit_details, resolve_host_addresses
 from .repo_detect import discover_scan_targets
 from .verification_case import VerificationCase
 
@@ -472,13 +472,16 @@ def _remote_probe_trace(
     *,
     display_url: str,
     status: int,
-    auth_required: bool,
+    auth_required: bool | None,
     details: dict[str, object] | None = None,
+    rate_limit: dict[str, int] | None = None,
 ) -> RuntimeTrace:
     """Record bounded reachability without presenting it as local behavior or credentialed access."""
     payload: dict[str, object] = {"authRequired": auth_required, "status": status}
     if details:
         payload["authorization"] = details
+    if rate_limit is not None:
+        payload["rateLimit"] = rate_limit
     summary = json.dumps(
         payload,
         sort_keys=True,
@@ -514,9 +517,12 @@ def _check_mcp_http(
     remotes: list[object],
     *,
     online: bool,
+    rate_limited_origins: set[tuple[str, int]] | None = None,
 ) -> tuple[list[VerificationCase], list[RuntimeTrace]]:
     cases: list[VerificationCase] = []
     traces: list[RuntimeTrace] = []
+    if rate_limited_origins is None:
+        rate_limited_origins = set()
     for remote in remotes:
         if not isinstance(remote, dict):
             continue
@@ -530,6 +536,18 @@ def _check_mcp_http(
             cases.append(VerificationCase("mcp", "remote destination", False, validation_error, "unsafe-destination"))
             continue
         if online:
+            origin = ((parsed.hostname or "").rstrip(".").lower(), parsed.port or 443)
+            if origin in rate_limited_origins:
+                cases.append(
+                    VerificationCase(
+                        "mcp",
+                        "remote reachability",
+                        False,
+                        f"Skipped rate-limited origin: {display_url}",
+                        "rate-limited",
+                    )
+                )
+                continue
             try:
                 timeout_seconds = max((deadline or time.monotonic()) - time.monotonic(), 0.001)
                 challenge = probe_pinned_https_response(
@@ -539,7 +557,22 @@ def _check_mcp_http(
                     max_body_bytes=0,
                 )
                 status = challenge.status
-                if status in (401, 403):
+                if status == 429:
+                    rate_limited_origins.add(origin)
+                    traces.append(
+                        _remote_probe_trace(
+                            display_url=display_url,
+                            status=status,
+                            auth_required=None,
+                            rate_limit=rate_limit_details(challenge),
+                        )
+                    )
+                    cases.append(
+                        VerificationCase(
+                            "mcp", "remote reachability", False, f"Rate limited: {display_url}", "rate-limited"
+                        )
+                    )
+                elif status in (401, 403):
                     authorization_details: dict[str, object] = {"metadataStatus": "not-probed"}
                     try:
                         metadata_cases, authorization_details = _probe_remote_authorization_metadata(
@@ -549,6 +582,8 @@ def _check_mcp_http(
                             headers=challenge.headers,
                         )
                         cases.extend(metadata_cases)
+                        if "rateLimit" in authorization_details:
+                            rate_limited_origins.add(origin)
                     except Exception:
                         cases.append(
                             VerificationCase(
@@ -1012,6 +1047,7 @@ def _check_mcp(
     *,
     online: bool,
     behavior: bool,
+    rate_limited_origins: set[tuple[str, int]],
 ) -> tuple[list[VerificationCase], list[RuntimeTrace]]:
     mcp_config = plugin_dir / ".mcp.json"
     if not path_entry_exists(mcp_config):
@@ -1032,7 +1068,7 @@ def _check_mcp(
     if not isinstance(servers, dict):
         cases.append(VerificationCase("mcp", "server registry", False, "mcpServers must be an object", "schema"))
         servers = {}
-    remote_cases, remote_traces = _check_mcp_http(remotes, online=online)
+    remote_cases, remote_traces = _check_mcp_http(remotes, online=online, rate_limited_origins=rate_limited_origins)
     cases.extend(remote_cases)
     stdio_cases, traces = _check_mcp_stdio(plugin_dir, servers, behavior=behavior)
     cases.extend(stdio_cases)
@@ -1187,9 +1223,13 @@ def _check_assets(plugin_dir: Path) -> list[VerificationCase]:
     ]
 
 
-def _verify_single_plugin(plugin_dir: Path, *, online: bool, behavior: bool) -> VerificationResult:
+def _verify_single_plugin(
+    plugin_dir: Path, *, online: bool, behavior: bool, rate_limited_origins: set[tuple[str, int]]
+) -> VerificationResult:
     resolved = plugin_dir.resolve()
-    mcp_cases, traces = _check_mcp(resolved, online=online, behavior=behavior)
+    mcp_cases, traces = _check_mcp(
+        resolved, online=online, behavior=behavior, rate_limited_origins=rate_limited_origins
+    )
     cases: list[VerificationCase] = [
         *_check_manifest(resolved),
         *_check_marketplace(resolved),
@@ -1295,9 +1335,12 @@ def _prefixed_traces(plugin_name: str, traces: tuple[RuntimeTrace, ...]) -> tupl
 def _verify_repository(repo_root: Path, *, online: bool, behavior: bool) -> VerificationResult:
     discovery = discover_scan_targets(repo_root)
     marketplace_cases = tuple(_check_marketplace(repo_root))
+    rate_limited_origins: set[tuple[str, int]] = set()
     plugin_results = tuple(
         replace(
-            _verify_single_plugin(target.plugin_dir, online=online, behavior=behavior),
+            _verify_single_plugin(
+                target.plugin_dir, online=online, behavior=behavior, rate_limited_origins=rate_limited_origins
+            ),
             plugin_name=target.name,
         )
         for target in discovery.local_plugins
@@ -1334,7 +1377,7 @@ def verify_plugin(plugin_dir: str | Path, *, online: bool = False, behavior: boo
     discovery = discover_scan_targets(resolved)
     if discovery.scope == "repository":
         return _verify_repository(resolved, online=online, behavior=behavior)
-    return _verify_single_plugin(resolved, online=online, behavior=behavior)
+    return _verify_single_plugin(resolved, online=online, behavior=behavior, rate_limited_origins=set())
 
 
 def build_doctor_report(plugin_dir: str | Path, component: str) -> dict[str, object]:

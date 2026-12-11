@@ -7,7 +7,7 @@ from ipaddress import IPv6Address
 from typing import NoReturn, Protocol, cast
 from urllib.parse import ParseResult, urlparse
 
-from .pinned_https import PinnedHTTPSResponse
+from .pinned_https import PinnedHTTPSResponse, rate_limit_details
 from .verification_case import VerificationCase
 
 MCP_REMOTE_METADATA_MAX_BODY_BYTES = 32 * 1024
@@ -238,6 +238,16 @@ def _probe_authorization_server_metadata(
             )
         except Exception:
             continue
+        if response.status == 429:
+            return [
+                VerificationCase(
+                    "mcp",
+                    "authorization server metadata",
+                    False,
+                    "Authorization server rate limited discovery",
+                    "rate-limited",
+                )
+            ], {**details, "status": "rate-limited", "rateLimit": rate_limit_details(response)}
         if response.status != 200:
             continue
         document = _metadata_document(response)
@@ -390,6 +400,12 @@ def probe_remote_authorization_metadata(
             )
         except Exception:
             continue
+        if response.status == 429:
+            return [
+                VerificationCase(
+                    "mcp", "remote auth metadata", False, "Protected resource rate limited discovery", "rate-limited"
+                )
+            ], {"metadataStatus": "rate-limited", "rateLimit": rate_limit_details(response)}
         if response.status != 200:
             continue
         document = _metadata_document(response)

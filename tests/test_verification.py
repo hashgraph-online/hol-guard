@@ -310,6 +310,7 @@ def test_pinned_https_uses_one_deadline_across_addresses(monkeypatch):
 
 def test_pinned_https_response_enforces_total_body_deadline(monkeypatch):
     class SlowResponse:
+        status = 200
         length = None
 
         def getheaders(self):
