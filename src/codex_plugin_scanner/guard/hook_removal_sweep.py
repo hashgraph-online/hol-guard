@@ -22,7 +22,6 @@ from pathlib import Path
 from .harness_context import HarnessContext
 from .mdm.runtime_request import runtime_answer, runtime_offers
 
-_FEATURE = "native-hook-removal-sweep-v1"
 _DISCOVERY_FEATURE = "native-hook-removal-discovery-v1"
 _SCOPED_ACTIONS_FEATURE = "native-hook-removal-scoped-actions-v1"
 _PLAN_FEATURE = "native-hook-removal-plan-v1"
@@ -52,7 +51,7 @@ class SweepFileResult:
 
 
 def _runtime(
-    request: Mapping[str, object], *, feature: str = _FEATURE, timeout_seconds: float = _TIMEOUT_SECONDS
+    request: Mapping[str, object], *, feature: str, timeout_seconds: float = _TIMEOUT_SECONDS
 ) -> dict[str, object]:
     answer = runtime_answer(
         feature,
@@ -66,7 +65,7 @@ def _runtime(
     return answer
 
 
-def _answer(request: Mapping[str, object], key: str, *, feature: str = _FEATURE) -> object:
+def _answer(request: Mapping[str, object], key: str, *, feature: str) -> object:
     answer = _runtime(request, feature=feature)
     if key not in answer:
         raise SweepUnavailableError("native hook sweep unavailable")
@@ -93,15 +92,6 @@ def _result(value: object) -> SweepFileResult:
     ):
         raise SweepUnavailableError("native hook sweep answer malformed")
     return SweepFileResult(path=Path(path), removed=removed, wrote=wrote, error=error, event_names=tuple(events))
-
-
-def sweep_config_file(path: Path, *, dry_run: bool) -> SweepFileResult:
-    """Remove Guard hook handlers from one file.
-
-    Raises ``SweepUnavailableError`` when the native runtime cannot answer.
-    """
-
-    return _result(_answer({"op": "sweep-file", "path": str(path.absolute()), "dry_run": dry_run}, "file"))
 
 
 def _roots(context: HarnessContext) -> dict[str, object]:
@@ -256,6 +246,5 @@ __all__ = [
     "finalize_backups",
     "removal_plans",
     "removal_report",
-    "sweep_config_file",
     "sweep_harness",
 ]
