@@ -232,7 +232,7 @@ def _encode_hook_envelope(
 
     raw_payload = dict(payload)
     caller_context = raw_payload.pop(HOOK_EXECUTION_ENVIRONMENT_KEY, ...)
-    envelope = {
+    envelope: dict[str, object] = {
         "schema": "guard-hook-edge-client.v1" if native_envelope else "guard-hook-envelope.v2",
         "request_id": request_id,
         "harness": harness,
@@ -273,9 +273,10 @@ def _encode_hook_envelope(
     if structured_output_config is not None:
         envelope["structured_output_config"] = dict(structured_output_config)
     if containment_sink is not None:
-        envelope["containment_sink"] = {"sink_command": list(containment_sink)}
+        sink: dict[str, object] = {"sink_command": list(containment_sink)}
         if native_sink and not native_envelope:
-            envelope["containment_sink"]["native_sink"] = True
+            sink["native_sink"] = True
+        envelope["containment_sink"] = sink
     if execution_context_supported:
         # Direct CLI calls capture locally; daemon workers explicitly pass
         # None when caller context is unavailable instead of using daemon env.
