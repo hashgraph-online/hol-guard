@@ -135,9 +135,12 @@ def test_stdio_only_records_the_verified_protocol_version(
     assert trace is not None and trace.protocol_version == expected_version
     protocol = next(case for case in cases if case.name == "stdio protocol:sample")
     assert protocol.passed == (expected_version is not None)
+    discovery_case = next(case for case in cases if case.name == "stdio discovery:sample")
+    assert discovery_case.passed == (expected_version is not None)
 
 
 def test_stdio_input_required_does_not_count_as_completed_modern_discovery(tmp_path, monkeypatch):
+    tools_result = {"resultType": "input_required", "tools": []}
     messages = [
         {
             "jsonrpc": "2.0",
@@ -148,18 +151,27 @@ def test_stdio_input_required_does_not_count_as_completed_modern_discovery(tmp_p
                 "capabilities": {"tools": {}},
             },
         },
-        {"jsonrpc": "2.0", "id": 2, "result": {"resultType": "input_required", "tools": []}},
+        {"jsonrpc": "2.0", "id": 2, "result": tools_result},
     ]
-    output = "\n".join(json.dumps(message) for message in messages)
     monkeypatch.setattr(
         "codex_plugin_scanner.mcp_stdio_verification.run_bounded_scanner_process",
-        lambda *_args, **_kwargs: ScannerProcessResult(0, output, "", False),
+        lambda *_args, **_kwargs: ScannerProcessResult(
+            0, "\n".join(json.dumps(message) for message in messages), "", False
+        ),
     )
 
     cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
 
     assert trace is not None and trace.protocol_version == "2026-07-28"
     assert not next(case for case in cases if case.name == "stdio discovery:sample").passed
+    assert json.loads(trace.stdout)[1]["resultComplete"] is False
+
+    tools_result["resultType"] = "complete"
+    completed_cases, completed_trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+
+    assert next(case for case in completed_cases if case.name == "stdio discovery:sample").passed
+    assert completed_trace is not None and completed_trace.evidence_hash != trace.evidence_hash
+    assert json.loads(completed_trace.stdout)[1]["resultComplete"] is True
 
 
 @pytest.mark.skipif(os.name == "nt", reason="network-denied containment is unavailable on Windows")

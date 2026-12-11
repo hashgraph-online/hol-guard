@@ -192,6 +192,8 @@ def _mcp_trace_summary(messages: list[dict[str, object]]) -> str:
         result = message.get("result")
         if isinstance(result, dict):
             entry["resultKeys"] = sorted(str(key) for key in result if str(key) in allowed_result_keys)
+            if "resultType" in result:
+                entry["resultComplete"] = result["resultType"] == "complete"
             for field in ("tools", "resources", "prompts", "tasks", "extensions"):
                 value = result.get(field)
                 if isinstance(value, list):
@@ -310,6 +312,7 @@ def probe_mcp_stdio_server(
     advertised_fields = set(capability_names) & set(discovery_fields.values())
     required_fields = advertised_fields or {"tools"}
     successful_fields: set[str] = set()
+    omitted_result_type = "complete" if protocol_version == MCP_PROTOCOL_VERSIONS[1] else None
     for request_id, field in discovery_fields.items():
         for message in messages:
             result_value = message.get("result")
@@ -317,7 +320,8 @@ def probe_mcp_stdio_server(
                 message.get("id") == request_id
                 and isinstance(result_value, dict)
                 and isinstance(result_value.get(field), list)
-                and (protocol_version != MCP_PROTOCOL_VERSIONS[0] or result_value.get("resultType") == "complete")
+                and protocol_version is not None
+                and result_value.get("resultType", omitted_result_type) == "complete"
             ):
                 successful_fields.add(field)
     summary = _mcp_trace_summary(messages)
