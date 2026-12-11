@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from codex_plugin_scanner.guard import native_hook_render
 from codex_plugin_scanner.guard.hook_review import hook_worker, hook_worker_unavailable
 from codex_plugin_scanner.guard.store import GuardStore
 
@@ -142,3 +143,39 @@ def test_structured_outage_overlay_does_not_read_python_config(monkeypatch: pyte
     )
     assert overlay == {}
     assert seen == [{"kind": "structured_outage", "harness": "pi", "params": {"event_name": "PostToolUse"}}]
+
+
+@pytest.mark.parametrize("required", [False, True])
+def test_unavailable_event_reuses_resident_structured_outage(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, required: bool
+) -> None:
+    withhold = hook_worker_unavailable.withhold_structured_destination({})
+    worker = hook_worker.HookWorker(store=GuardStore(tmp_path))
+
+    def render(kind, harness, params, **_transport):
+        assert (kind, harness) == ("unavailable_event", "pi")
+        assert params["include_structured_outage"] is True
+        return "document", {
+            "event_name": "PostToolUse",
+            "response": {"decision": "allow"},
+            "activity_recorded": True,
+            "structured_outage": withhold if required else {},
+        }
+
+    def unexpected_render(*_args, **_kwargs):
+        pytest.fail("worker issued another resident request")
+
+    monkeypatch.setattr(native_hook_render, "native_render_cli", render)
+    monkeypatch.setattr(hook_worker_unavailable, "native_render_cli", unexpected_render)
+    try:
+        response = hook_worker_unavailable.unavailable_event_response(
+            worker,
+            payload={"hook_event_name": "post_toolcall"},
+            harness="pi",
+            guard_home=tmp_path,
+            workspace=None,
+            deadline=None,
+        )
+    finally:
+        worker.close()
+    assert response == {"decision": "allow", **(withhold if required else {})}

@@ -152,3 +152,65 @@ fn an_unavailable_resident_is_asked_again_and_a_decision_is_not() {
     assert_eq!(asks.get(), 3);
     assert!(response.is_none());
 }
+
+#[test]
+fn a_proven_answer_is_an_allow_or_the_default_floor_warning() {
+    let proves = |value: serde_json::Value| proven(value.as_object().unwrap());
+    assert!(proves(
+        serde_json::json!({ "decision": "allow", "policy_action": "allow" })
+    ));
+    // Guard ships `default_action = "warn"`, which answers every proven-safe
+    // action with this silent warning.
+    assert!(proves(serde_json::json!({
+        "decision": "allow",
+        "policy_action": "warn",
+        "reason_code": "native_policy_warning",
+    })));
+    // A Claude Code answer carries an allow only as the hook's verdict.
+    assert!(proves(serde_json::json!({
+        "continue": true,
+        "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow"},
+        "policy_action": "warn",
+        "reason_code": "native_policy_warning",
+    })));
+    for refused in [
+        serde_json::json!({
+            "hookSpecificOutput": {"permissionDecision": "ask"},
+            "policy_action": "warn",
+            "reason_code": "native_policy_warning",
+        }),
+        serde_json::json!({
+            "decision": "deny",
+            "hookSpecificOutput": {"permissionDecision": "allow"},
+            "policy_action": "allow",
+        }),
+        serde_json::json!({
+            "decision": null,
+            "hookSpecificOutput": {"permissionDecision": "allow"},
+            "policy_action": "allow",
+        }),
+        serde_json::json!({ "policy_action": "allow" }),
+        serde_json::json!({ "decision": "allow", "policy_action": "warn" }),
+        serde_json::json!({
+            "decision": "allow",
+            "policy_action": "warn",
+            "reason_code": "native_policy_observed_floor",
+        }),
+        serde_json::json!({
+            "decision": "allow",
+            "policy_action": "warn",
+            "reason_code": "native_policy_warning",
+            "observe_mode": true,
+        }),
+        serde_json::json!({
+            "decision": "deny",
+            "policy_action": "warn",
+            "reason_code": "native_policy_warning",
+        }),
+        serde_json::json!({ "decision": "allow", "policy_action": "require-reapproval" }),
+        serde_json::json!({ "decision": "allow", "policy_action": "sandbox-required" }),
+        serde_json::json!({}),
+    ] {
+        assert!(!proves(refused.clone()), "{refused}");
+    }
+}

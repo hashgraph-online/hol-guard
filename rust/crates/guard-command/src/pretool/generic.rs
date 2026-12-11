@@ -336,6 +336,9 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
 ) -> PreToolResultV1 {
     let _cursor = super::cursor_session_outputs::scope(harness, context.cwd);
     let _claude = super::claude_session_outputs::scope(harness, payload);
+    // Every reading below, and the containment that follows, screens the
+    // same imported modules; each is screened once.
+    let _screens = super::script_content::screen_cache::session();
     // A browser call on Guard's own approval center is read against the call's Guard home.
     #[cfg(not(guard_source_bootstrap))]
     let _guard_home = crate::browser_guard_origin::scope_call_guard_home(context.guard_home);

@@ -245,6 +245,54 @@ fn contains_ip(text: &str) -> Result<bool, &'static str> {
     Ok(false)
 }
 
+/// The percent-decoded text of every `file:` URL among the arguments. A browser decodes a file
+/// URL's path before opening it, so `file:///home/user/.%65nv` opens the same file as `.env`.
+/// String arguments are read as JSON first, the way `browser_risk_facts` reads them.
+/// The percent-decoded, lowercased text of a `file:` URL, with its scheme read the way a browser reads it: leading
+/// and trailing controls and spaces are dropped, tabs and line breaks anywhere are removed before decoding, and
+/// `view-source:` wrappers are unwrapped. Any other scheme, or a web URL that only mentions `file:`
+/// in its query, yields nothing.
+fn file_url_path(text: &str) -> Option<String> {
+    let joined: String = text
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+        .collect();
+    let cleaned = percent_encoding::percent_decode_str(&joined)
+        .decode_utf8_lossy()
+        .trim_matches(|c: char| c <= ' ')
+        .to_lowercase();
+    let mut url = cleaned.as_str();
+    while let Some(inner) = url.strip_prefix("view-source:") {
+        url = inner;
+    }
+    url.starts_with("file:").then(|| url.to_owned())
+}
+
+fn decoded_file_urls(arguments: &Value) -> String {
+    fn collect(value: &Value, output: &mut String) {
+        match value {
+            Value::String(text) => {
+                if let Some(path) = file_url_path(text) {
+                    output.push(' ');
+                    output.push_str(&path);
+                }
+            }
+            Value::Array(items) => items.iter().for_each(|item| collect(item, output)),
+            Value::Object(fields) => fields.values().for_each(|item| collect(item, output)),
+            _ => {}
+        }
+    }
+    let mut output = String::new();
+    match arguments {
+        Value::String(text) => match serde_json::from_str::<Value>(text) {
+            Ok(parsed @ Value::Object(_)) => collect(&parsed, &mut output),
+            _ => collect(arguments, &mut output),
+        },
+        _ => collect(arguments, &mut output),
+    }
+    output
+}
+
 /// True when an argument of a browser navigation is a `javascript:` URL. String arguments are read
 /// as JSON first, the way `browser_mcp_intent::browser_risk_facts` reads them.
 fn navigates_to_script(arguments: &Value) -> bool {
@@ -346,7 +394,9 @@ pub fn evaluate_tool_risk(
     if !navigation && (matches(&p.network, &combined)? || contains_ip(&combined)?) {
         bits |= NETWORK;
     }
-    if matches(&p.secret, &combined)? {
+    if matches(&p.secret, &combined)?
+        || (browser.is_some() && matches(&p.secret, &decoded_file_urls(arguments))?)
+    {
         bits |= SECRET;
     }
     if matches(&p.privileged, &combined)? {
@@ -403,56 +453,5 @@ pub fn evaluate_tool_risk(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ip_risk_respects_unicode_case_insensitive_boundary() {
-        for (name, expected) in [
-            ("\u{0131}192.168.1.1/safe", Vec::<String>::new()),
-            ("192.168.1.1/safe", vec!["outbound_network".to_owned()]),
-        ] {
-            let artifact = BrowserMcpArtifactV1 {
-                name: name.to_owned(),
-                command: None,
-                metadata: Default::default(),
-            };
-            assert_eq!(
-                evaluate_tool_risk(&artifact, &Value::Null).unwrap(),
-                expected
-            );
-        }
-    }
-
-    #[test]
-    fn script_url_navigation_is_privileged() {
-        let artifact = BrowserMcpArtifactV1 {
-            name: "playwright:browser_navigate".to_owned(),
-            command: Some("browser_navigate".to_owned()),
-            metadata: serde_json::from_value(serde_json::json!({
-                "server_name": "playwright",
-                "mcp_tool_identity": {"tool_name": "browser_navigate"},
-            }))
-            .unwrap(),
-        };
-        let script = serde_json::json!({"url": " java\tscript:void(document.title)"});
-        let categories = evaluate_tool_risk(&artifact, &script).unwrap();
-        assert!(categories.iter().any(|name| name == "browser_privileged"));
-        let page = serde_json::json!({"url": "https://docs.example.test/guide"});
-        let categories = evaluate_tool_risk(&artifact, &page).unwrap();
-        assert!(!categories.iter().any(|name| name == "browser_privileged"));
-        // The same arguments sent as a JSON string score the same way.
-        for (arguments, privileged) in [
-            (serde_json::Value::String(script.to_string()), true),
-            (serde_json::Value::String(page.to_string()), false),
-            (serde_json::json!("javascript:void(document.title)"), true),
-        ] {
-            let categories = evaluate_tool_risk(&artifact, &arguments).unwrap();
-            assert_eq!(
-                categories.iter().any(|name| name == "browser_privileged"),
-                privileged,
-                "{arguments}"
-            );
-        }
-    }
-}
+#[path = "mcp_tool_risk_tests.rs"]
+mod tests;

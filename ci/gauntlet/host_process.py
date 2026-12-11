@@ -107,7 +107,10 @@ def _installed_unversioned_python(interpreter: Path) -> str | None:
 
 def clean_environment(home: Path, agent_dir: Path, canary: str) -> dict[str, str]:
     """The model/host receives no inherited provider, cloud or GitHub credential."""
-    environment = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT", "WINDIR") if key in os.environ}
+    # SDKROOT carries the macOS SDK the driver probed as linkable, so cases that
+    # build Rust link against the same SDK the native wheel did.
+    inherited = ("PATH", "SYSTEMROOT", "WINDIR", "SDKROOT")
+    environment = {key: os.environ[key] for key in inherited if key in os.environ}
     # The SDK's `omp` launcher is `#!/usr/bin/env bun`: a host Guard's Bun shim
     # would review the agent launch itself, prompt included, before the case
     # Guard sees anything.

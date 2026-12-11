@@ -273,7 +273,9 @@ fn store_ready(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(_) => return Err(Minted::Unavailable),
     }
-    store.ensure_ready().map_err(|_| Minted::Unavailable)
+    store
+        .ensure_ready_with_key_init_lock()
+        .map_err(|_| Minted::Unavailable)
 }
 
 fn locked_mint(home: &Path, deadline: Instant) -> Minted {

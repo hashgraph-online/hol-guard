@@ -18,6 +18,7 @@
 //! below an unsettled overlay still waits for it. Any other shape defers to
 //! the daemon path.
 
+use crate::hook_direct::workspace::realpath_spelling;
 use crate::package_authority_config::WORKSPACE_CONFIG_FILENAMES;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -45,6 +46,26 @@ enum WorkspaceOverlayReadiness {
     DirectoryAndAncestors,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum WorkspaceAckBasis {
+    SettledAncestor,
+    AcknowledgedSnapshot,
+}
+
+impl WorkspaceOverlayReadiness {
+    /// Each listed basis can cover the workspace on its own. Returning all
+    /// applicable bases lets the publisher check its state after the probe.
+    fn reuse_with(self) -> &'static [WorkspaceAckBasis] {
+        use WorkspaceAckBasis::{AcknowledgedSnapshot, SettledAncestor};
+        match self {
+            Self::Unproven => &[],
+            Self::DirectoryOnly => &[SettledAncestor],
+            Self::DirectoryAndAncestors => &[SettledAncestor, AcknowledgedSnapshot],
+        }
+    }
+}
+
 pub(crate) fn evaluate_workspace_overlay_readiness(
     request: &WorkspaceOverlayReadinessRequest,
 ) -> Result<Vec<u8>, String> {
@@ -60,6 +81,7 @@ pub(crate) fn evaluate_workspace_overlay_readiness(
         "status": "ok",
         "request_id": request.request_id,
         "readiness": readiness,
+        "reuse_with": readiness.reuse_with(),
     }))
     .map_err(|_| "native_workspace_overlay_readiness_encoding_failed".to_owned())
 }
@@ -164,11 +186,15 @@ fn under_settled(workspaces: &BTreeSet<String>, candidate: &Path) -> bool {
 }
 
 /// The candidate is its own realpath, byte for byte, and every overlay file
-/// name is absent.
+/// name is absent. The realpath is spelled the way the lane settles a
+/// workspace, so a Windows drive path is not rejected for lacking the `\\?\`
+/// prefix `canonicalize` adds.
 fn file_less_canonical(candidate: &Path) -> bool {
-    match std::fs::canonicalize(candidate) {
-        Ok(real) if real.as_os_str() == candidate.as_os_str() => {}
-        _ => return false,
+    let Ok(real) = std::fs::canonicalize(candidate) else {
+        return false;
+    };
+    if realpath_spelling(candidate, real).as_os_str() != candidate.as_os_str() {
+        return false;
     }
     overlay_absent(candidate)
 }
@@ -191,3 +217,7 @@ fn overlay_absent(directory: &Path) -> bool {
 #[cfg(all(test, unix))]
 #[path = "policy_store_direct_lane_subdirectory_tests.rs"]
 mod tests;
+
+#[cfg(all(test, windows))]
+#[path = "policy_store_direct_lane_subdirectory_windows_tests.rs"]
+mod windows_tests;

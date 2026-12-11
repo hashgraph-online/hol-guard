@@ -39,6 +39,8 @@ mod lookup;
 mod map;
 #[path = "context_assistance_prompt_names.rs"]
 mod names;
+#[path = "context_assistance_prompt_posttool.rs"]
+mod posttool;
 #[path = "context_assistance_prompt_pretool.rs"]
 mod pretool;
 #[path = "context_assistance_prompt_response.rs"]
@@ -247,6 +249,12 @@ fn harness_response_inner(
         envelope.recording_only,
     )
     .map(Value::Object)?;
+    if event == "PostToolUse" {
+        if let Some(store) = store {
+            tool_pointers(&mut response, envelope, harness, store);
+        }
+        return Some(response);
+    }
     if event != "UserPromptSubmit" {
         return Some(response);
     }
@@ -331,6 +339,44 @@ fn harness_response_inner(
 }
 
 /// Whether the person turned CIGAR off for this app on the Protect screen.
+/// Adds CIGAR's pointers for a finished Claude Code tool call: where a
+/// searched name is defined, or where a failing test and the code it calls
+/// are. Only for an allowed call, with CIGAR and project context on.
+fn tool_pointers(
+    response: &mut Value,
+    envelope: &GuardHookEnvelopeV2,
+    harness: &str,
+    store: &PolicySnapshotStore,
+) {
+    if harness != "claude-code" || !allowed(response) {
+        return;
+    }
+    let Some(cwd) = prompt_cwd(envelope).map(Path::new) else {
+        return;
+    };
+    if cigar_off(store, Some(cwd), harness) || !store.context_assistance().prompt_context_chosen() {
+        return;
+    }
+    let home = Path::new(&envelope.source.home_dir);
+    let Some(root) = project_root(cwd, home, store.guard_home()) else {
+        return;
+    };
+    if !project_context_on(store.guard_home(), &root, harness) {
+        return;
+    }
+    let until = Instant::now() + posttool::BUDGET;
+    let session = session(envelope, &root, harness);
+    let place = posttool::Place {
+        root: &root,
+        cwd,
+        guard_home: store.guard_home(),
+        harness,
+    };
+    if let Some(note) = posttool::note(&envelope.raw_payload, &place, session.as_ref(), until) {
+        add_context(response, &note);
+    }
+}
+
 fn cigar_off(store: &PolicySnapshotStore, workspace: Option<&Path>, harness: &str) -> bool {
     crate::guard_config_load::cigar_off_for(store.guard_home(), workspace, harness)
 }

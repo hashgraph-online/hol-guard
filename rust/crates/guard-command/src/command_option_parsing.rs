@@ -150,6 +150,39 @@ pub(crate) fn known_option_advance(
     .then_some(first)
 }
 
+pub(crate) fn valid_variadic_options(
+    variadic_options: &BTreeSet<String>,
+    options_with_values: &BTreeSet<String>,
+) -> bool {
+    variadic_options.iter().all(|option| {
+        option.starts_with("--")
+            && option.len() > 2
+            && !option.contains('=')
+            && options_with_values.contains(option)
+    })
+}
+
+/// A separate required value starts a list of operands up to the next option.
+/// An attached value supplies only one item and does not start that list.
+pub(crate) fn variadic_option_advance(
+    arguments: &[String],
+    variadic_options: &BTreeSet<String>,
+) -> Option<usize> {
+    let (name, inline_value) = partition_assignment(arguments.first()?);
+    if !variadic_options.contains(name) {
+        return None;
+    }
+    if inline_value.is_some() {
+        return Some(1);
+    }
+    let first_value_end = 2.min(arguments.len());
+    let extra_values = arguments[first_value_end..]
+        .iter()
+        .take_while(|argument| !is_option(argument))
+        .count();
+    Some(first_value_end + extra_values)
+}
+
 pub(crate) fn long_flag_assignment_is_enabled(argument: &str) -> bool {
     let (_, value) = partition_assignment(argument);
     value.is_none_or(|value| is_truthy(&value.to_lowercase()))

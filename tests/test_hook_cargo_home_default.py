@@ -11,9 +11,8 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.hook_execution_environment import (
-    HOOK_EXECUTION_ENVIRONMENT_KEY,
     cargo_home_default,
-    stamp_hook_input_text,
+    collect_hook_execution_environment,
 )
 from tests import pi_extension_support as pi_extension_source
 
@@ -64,7 +63,6 @@ def _pi_execution_environment(
 
 @pytest.mark.parametrize(("home", "cargo_home", "expected"), CARGO_HOME_CASES)
 def test_python_senders_mark_only_a_default_cargo_home(
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     home: str | None,
     cargo_home: str | None,
@@ -76,17 +74,13 @@ def test_python_senders_mark_only_a_default_cargo_home(
         else:
             monkeypatch.setenv(name, value)
 
-    contexts = [
-        json.loads(stamp_hook_input_text("{}"))[HOOK_EXECUTION_ENVIRONMENT_KEY],
-    ]
-
+    context = collect_hook_execution_environment()
     assert cargo_home_default(home, cargo_home) is expected
-    for context in contexts:
-        # The key is present only when true, and the value itself is never sent.
-        assert context.get("cargo_home_default", False) is expected
-        assert ("cargo_home_default" in context) is expected
-        if cargo_home:
-            assert cargo_home not in json.dumps(context.get("environment_names", []))
+    # The key is present only when true, and the value itself is never sent.
+    assert context.get("cargo_home_default", False) is expected
+    assert ("cargo_home_default" in context) is expected
+    if cargo_home:
+        assert cargo_home not in json.dumps(context.get("environment_names", []))
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="the Pi extension runs under node")

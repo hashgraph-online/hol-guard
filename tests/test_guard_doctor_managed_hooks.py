@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.harness_context import HarnessContext
-from tests.codex_hook_state_support import fixed_hook_state
+from tests.codex_hook_state_support import legacy_live_hook_reply
 from tests.cursor_test_support import cursor_agent_on_path
 
 
@@ -52,8 +52,8 @@ def test_codex_doctor_keeps_live_bridge_hooks_when_interpreter_is_stale(
         encoding="utf-8",
     )
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.codex_harness_client.codex_native_hook_state",
-        fixed_hook_state(verified=False, reason="codex_hook_interpreter_path_mismatch"),
+        "codex_plugin_scanner.guard.codex_harness_client.live_hook_ask",
+        legacy_live_hook_reply(verified=False, reason="codex_hook_interpreter_path_mismatch"),
     )
 
     from codex_plugin_scanner.guard import native_harness_ops as harness_ops
@@ -221,6 +221,7 @@ def test_codex_doctor_reports_leftover_hooks_for_an_uninstalled_codex(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path / "empty-bin"))
     context = _context(tmp_path)
     command = "hol-guard guard hook codex"
     hook_entry = {
@@ -242,8 +243,8 @@ def test_codex_doctor_reports_leftover_hooks_for_an_uninstalled_codex(
         encoding="utf-8",
     )
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.codex_harness_client.codex_native_hook_state",
-        fixed_hook_state(verified=True),
+        "codex_plugin_scanner.guard.codex_harness_client.live_hook_ask",
+        legacy_live_hook_reply(verified=True),
     )
 
     from codex_plugin_scanner.guard import native_harness_ops as harness_ops

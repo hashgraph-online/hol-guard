@@ -72,6 +72,15 @@ pub(super) fn respond(
         let (status, body) = crate::agent_network_local::status(config.guard_home());
         return Some((status, body, caller.cors_origin, true));
     }
+    if request.path == "/v1/agent-network/membership-updates" {
+        let network_id = query_value(request.query, "network_id")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let (status, body) =
+            crate::agent_network_local::membership_updates(config.guard_home(), &network_id);
+        return Some((status, body, caller.cors_origin, true));
+    }
     if request.path == "/v1/agent-network/capability" {
         let (status, body) = crate::agent_network_local::capability(config.guard_home());
         return Some((status, body, caller.cors_origin, true));

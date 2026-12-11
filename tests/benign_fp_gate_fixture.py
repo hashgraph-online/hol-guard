@@ -346,6 +346,16 @@ def build_fixture(root: Path) -> BenignFixture:
         _write(worktree / module_path, module)
     # A library documented in reStructuredText that reads its docstrings back.
     _write(worktree / DOCSTRING_MODULE_PATH, DOCSTRING_MODULE)
+    # A workspace package whose docstrings hold non-ASCII text, for inline
+    # Python that imports it in a chain.
+    _write(
+        worktree / "textkit" / "__init__.py",
+        '"""Text helpers \u2014 na\u00efve splitting \u2192 see the docs."""\n\n\n'
+        "def words(text):\n"
+        '    """Split ``text`` on whitespace\u2026 caf\u00e9 stays one word."""\n'
+        "    return text.split()\n\n\n"
+        "VALUE = 1\n",
+    )
     # A library whose cached attribute stores into the instance namespace.
     _write(worktree / CACHED_MODULE_PATH, CACHED_MODULE)
     # A library that copies a docstring beside a read-only property.

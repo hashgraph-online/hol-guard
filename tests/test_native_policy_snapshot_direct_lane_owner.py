@@ -34,6 +34,56 @@ def _ack(publisher: _Publisher) -> dict[str, object]:
     return json.loads(publisher._direct_lane_ack_path().read_bytes())
 
 
+def test_readiness_lease_requires_its_own_receipt_and_revokes_if_the_file_remains(
+    tmp_path: Path, clock: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import fcntl
+
+    first, second = _Publisher(tmp_path, 3), _Publisher(tmp_path, 3)
+    snapshot = {"generation": 3, "policy_digest": "3" * 64}
+    target = (3, snapshot["policy_digest"])
+    first_lease, second_lease = first._new_workspace_readiness_lease(), second._new_workspace_readiness_lease()
+    assert first_lease is not None and second_lease is not None
+    assert first_lease.publication != second_lease.publication
+    try:
+        first_lease.confirm(second_lease.publication)
+        assert not first._publish_direct_lane_ack(snapshot, readiness_lease=first_lease)
+        assert first._workspace_readiness_publication(target) is None
+        first_lease.confirm(first_lease.publication)
+        second_lease.confirm(second_lease.publication)
+        assert first._publish_direct_lane_ack(snapshot, readiness_lease=first_lease)
+        assert second._publish_direct_lane_ack(snapshot, readiness_lease=second_lease)
+
+        ack_path = first._direct_lane_ack_path()
+        stale_path = ack_path.parent / f".workspace-readiness-{first_lease.publication}.live"
+        live_path = ack_path.parent / f".workspace-readiness-{second_lease.publication}.live"
+        unlink = os.unlink
+
+        def refuse_first_unlink(path, *args, **kwargs):
+            if Path(path).name in {ack_path.name, stale_path.name}:
+                raise PermissionError("fixture preserves stale files")
+            return unlink(path, *args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "unlink", refuse_first_unlink)
+            first._close_direct_lane_ack()
+        assert first._workspace_readiness_publication(target) is None
+        assert second._workspace_readiness_publication(target) == second_lease.publication
+        assert _ack(second)["generation"] == 3
+        with stale_path.open("rb") as stale, live_path.open("rb") as live:
+            fcntl.flock(stale, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(live, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            second._withdraw_abandoned_direct_lane_ack()
+            assert not stale_path.exists()
+            assert live_path.exists()
+    finally:
+        first._close_direct_lane_ack()
+        second._close_direct_lane_ack()
+        first_lease.close()
+        second_lease.close()
+
+
 def test_superseded_publisher_leaves_the_newer_ack_alone(tmp_path: Path, clock: list[int]) -> None:
     # Two daemon processes publish for one Guard home; the resident binds the newer one.
     stale = _Publisher(tmp_path, 3)

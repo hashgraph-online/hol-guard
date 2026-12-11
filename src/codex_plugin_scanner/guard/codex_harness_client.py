@@ -287,11 +287,13 @@ def live_hook_fields(context: HarnessContext) -> tuple[dict[str, Any], float]:
     return request, timeout
 
 
-def live_hook_ask(op: str, context: HarnessContext) -> dict[str, Any]:
+def live_hook_ask(op: str, context: HarnessContext, *, doctor: Mapping[str, object] | None = None) -> dict[str, Any]:
     """Ask a live hook state op: the runtime reads the config and hooks files,
     authenticates and verifies the hook manifest, and decides which managed
     events Guard owns."""
     request, timeout = live_hook_fields(context)
+    if doctor is not None:
+        request["doctor"] = dict(doctor)
     return dict(ask(op, context, harness="codex", timeout_seconds=timeout, **request))
 
 
@@ -373,7 +375,12 @@ def _unavailable_state(manifest_path: str) -> dict[str, object]:
 
 def codex_native_hook_state(context: HarnessContext) -> dict[str, object]:
     """The live Codex hook state, decided natively."""
-    state = json.loads(_reply_text(live_hook_ask("live_hook_state", context), "state"))
+    return decode_live_hook_state(live_hook_ask("live_hook_state", context))
+
+
+def decode_live_hook_state(answer: Mapping[str, object]) -> dict[str, object]:
+    """Read the hook-state document the runtime returned."""
+    state = json.loads(_reply_text(answer, "state"))
     if not isinstance(state, dict):
         raise ValueError("Harness adapter answer is malformed")
-    return state
+    return cast("dict[str, object]", state)

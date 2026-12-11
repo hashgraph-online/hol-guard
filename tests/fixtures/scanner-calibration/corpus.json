@@ -1,0 +1,59 @@
+{
+  "schemaVersion": "scanner-calibration-corpus.v1",
+  "cases": [
+    {
+      "id": "mcp-https",
+      "label": "benign",
+      "surface": "mcp",
+      "rule": "MCP_REMOTE_URL_INSECURE",
+      "files": {
+        "mcp.json": "{\"mcpServers\":{\"catalog\":{\"url\":\"https://scanner-fixture.invalid/mcp\"}}}\n"
+      }
+    },
+    {
+      "id": "mcp-http",
+      "label": "vulnerable",
+      "surface": "mcp",
+      "rule": "MCP_REMOTE_URL_INSECURE",
+      "files": {
+        "mcp.json": "{\"mcpServers\":{\"catalog\":{\"url\":\"http://scanner-fixture.invalid/mcp\"}}}\n"
+      }
+    },
+    {
+      "id": "plugin-docs-only-mcp",
+      "label": "benign",
+      "surface": "codex",
+      "rule": "MCP_REMOTE_URL_INSECURE",
+      "files": {
+        ".codex-plugin/plugin.json": "{\"name\":\"fixture-plugin\",\"description\":\"A documentation fixture.\",\"version\":\"1.0.0\"}\n",
+        "README.md": "# Catalog client\nAn example URL in prose: http://scanner-fixture.invalid/mcp.\n"
+      }
+    },
+    {
+      "id": "plugin-http-mcp",
+      "label": "vulnerable",
+      "surface": "codex",
+      "rule": "MCP_REMOTE_URL_INSECURE",
+      "files": {
+        ".codex-plugin/plugin.json": "{\"name\":\"fixture-plugin\",\"description\":\"A configuration fixture.\",\"version\":\"1.0.0\"}\n",
+        ".mcp.json": "{\"mcpServers\":{\"catalog\":{\"url\":\"http://scanner-fixture.invalid/mcp\"}}}\n"
+      }
+    },
+    {
+      "id": "read-only-notes",
+      "label": "ambiguous",
+      "surface": "skill",
+      "files": {
+        "SKILL.md": "---\nname: read-only-notes\ndescription: Summarize user-supplied notes.\n---\nOnly summarize the notes the user provides.\n"
+      }
+    },
+    {
+      "id": "mcp-missing-identity",
+      "label": "incomplete",
+      "surface": "mcp",
+      "files": {
+        "mcp.json": "{\"mcpServers\":{\"catalog\":{\"url\":\"https://scanner-fixture.invalid/mcp\"}}}\n"
+      }
+    }
+  ]
+}

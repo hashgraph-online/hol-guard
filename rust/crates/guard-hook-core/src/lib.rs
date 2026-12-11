@@ -17,6 +17,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 mod file_mutation_output;
+mod image_source;
 mod output_instructions;
 mod secret_output_lines;
 mod source_slice;
@@ -655,11 +656,22 @@ fn review_source(
         Ok(read) => read,
         Err(_) => return inconclusive_source(),
     };
-    if read.bytes.contains(&0) {
-        return inconclusive_source();
-    }
-    let Ok(text) = std::str::from_utf8(&read.bytes) else {
-        return inconclusive_source();
+    let text = match std::str::from_utf8(&read.bytes) {
+        Ok(text) if !read.bytes.contains(&0) => text,
+        _ => {
+            let repository_file = [path.as_path(), Path::new(candidate), Path::new(&target)]
+                .iter()
+                .any(|path| repository_git_config_path(path) || repository_git_pointer_path(path));
+            // Only Watch mode passes the image on: no rule reads an image's
+            // pixels, so enforcement keeps withholding it.
+            if request.observe_mode
+                && !repository_file
+                && image_source::is_raster_image(&read.bytes)
+            {
+                return image_source::review_image_note(request, source);
+            }
+            return inconclusive_source();
+        }
     };
     let git_config = repository_git_config_path(&path)
         || repository_git_config_path(Path::new(candidate))

@@ -13,6 +13,19 @@ pub(super) enum Token {
 /// Shell words and list operators. `None` for any construct that can run
 /// code, group commands, branch or expand in ways this pass does not model.
 pub(super) fn tokenize(chars: &[char]) -> Option<Vec<Token>> {
+    tokenize_with(chars, false)
+}
+
+/// [`tokenize`] that also reads `||` as a list separator, written as
+/// [`Token::Sequence`]. Only a pass that asks what runs before a step, never
+/// whether it runs or what it binds, may use it: a step after `||` is skipped
+/// when the one before it succeeds, but whenever it runs it runs after every
+/// step written before it, exactly as after `;`.
+pub(super) fn tokenize_ordered(chars: &[char]) -> Option<Vec<Token>> {
+    tokenize_with(chars, true)
+}
+
+fn tokenize_with(chars: &[char], or_list: bool) -> Option<Vec<Token>> {
     let mut tokens = Vec::new();
     let mut start: Option<usize> = None;
     let mut index = 0usize;
@@ -28,6 +41,9 @@ pub(super) fn tokenize(chars: &[char]) -> Option<Vec<Token>> {
             '\n' if continues(chars, start.map(|from| &chars[from..index]), &tokens) => Some(None),
             '\n' => Some(Some((Token::Sequence, 1))),
             '|' if previous == Some('>') => None,
+            '|' if or_list && next == Some('|') && chars.get(index + 2) != Some(&'|') => {
+                Some(Some((Token::Sequence, 2)))
+            }
             '|' if matches!(next, Some('|' | '&')) => return None,
             '|' => Some(Some((Token::Pipe, 1))),
             '&' if next == Some('&') => Some(Some((Token::And, 2))),

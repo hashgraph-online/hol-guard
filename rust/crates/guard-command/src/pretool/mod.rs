@@ -164,6 +164,7 @@ mod environment_names;
 mod fanout_reads;
 mod filter_pattern_text;
 mod find_reads;
+mod for_loop_find_words;
 mod for_loop_unroll;
 mod gem_reads;
 pub(crate) mod git_apply_check;
@@ -222,6 +223,7 @@ mod git_worktree;
 pub(crate) mod github_conversation;
 mod glob_words;
 mod go_toolchain;
+mod guard_catalog_names;
 mod guard_diagnostics;
 mod guard_home_option;
 pub use guard_home_option::{guard_approval_inspection_command, guard_safety_guide_read_command};
@@ -297,6 +299,7 @@ pub(crate) use restricted_test_commands::{manager_local_bin_arguments, manager_s
 mod removal_git_sources;
 mod removal_git_state;
 mod rust_toolchain;
+mod rustfmt_check_children;
 mod rustfmt_writes;
 mod safe_links;
 pub(crate) use safe_links::{every_removal_temporary, temporary_removal_segments};
@@ -1308,6 +1311,7 @@ pub(super) fn evaluate_pre_tool_with_reported_guard_home(
     // starting one of its own, and the budget ends when the outermost
     // reading returns.
     let _budget = search_scope_budget::begin_submission_budget(deadline);
+    let _screens = script_content::screen_cache::session();
     // The removal proof reads the user configuration directory the Git
     // probe reads: the stamped one when the request carries a stamp.
     let _git_sources = removal_git_sources::session_scope(execution_environment);
@@ -1387,7 +1391,11 @@ fn evaluate_rewritten(
     // written out only when that is shown to be the declared home.
     let loop_home =
         home_dir.filter(|_| PathContext::shell_home_matches_for(home_dir, execution_environment));
-    let Some(rewritten) = rewritten_command_list_at(&request.command, loop_home) else {
+    // A loop over `$(find DIR -type f)` is first the same loop written over
+    // the plain paths `find` prints, which the unroller then reads.
+    let Some(rewritten) = for_loop_find_words::expand(&request.command, cwd)
+        .or_else(|| rewritten_command_list_at(&request.command, loop_home))
+    else {
         return Ok(ungrouped_decision(
             request,
             decision,
