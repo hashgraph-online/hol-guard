@@ -27,12 +27,12 @@ from .hook_removal_sweep import (
     backup_entries,
     backup_harness_files,
     finalize_backups,
+    full_removal_report,
     removal_plans,
     removal_report,
     retained_backups,
     sweep_harness,
 )
-from .mdm.runtime_request import runtime_answer
 from .native_harness_ops import list_harnesses
 
 if TYPE_CHECKING:
@@ -43,7 +43,6 @@ if TYPE_CHECKING:
 REINSTALL_COMMAND = "hol-guard install --all"
 _MAX_ERROR_CHARS = 160
 _TARGET_TIMEOUT_SECONDS = 60.0
-_FULL_REPORT_FEATURE = "native-hook-removal-full-report-v1"
 
 
 @dataclass
@@ -206,29 +205,15 @@ def _full_native_report(
     uncertain: bool,
 ) -> dict[str, object] | None:
     files = [{key: copy[key] for key in ("harness", "original_path", "backup_path")} for copy in backups]
-    workspace = context.workspace_dir
-    request = {
-        "home": str(context.home_dir.absolute()),
-        "workspace": str(workspace.absolute()) if workspace is not None else None,
-        "outcomes": outcomes,
-        "full": {
-            "harnesses": results,
-            "backup_dir": backup_dir,
-            "backups": files,
-            "retain_existing": uncertain,
-        },
+    full = {
+        "harnesses": results,
+        "backup_dir": backup_dir,
+        "backups": files,
+        "retain_existing": uncertain,
     }
     try:
-        answer = runtime_answer(
-            _FULL_REPORT_FEATURE,
-            "hook-removal-sweep",
-            {"schema": "hook-removal-sweep.v1", "op": "report", "report": request},
-            output_limit=4 * 1024 * 1024,
-            timeout_seconds=_TARGET_TIMEOUT_SECONDS,
-        )
+        answer = full_removal_report(context, outcomes, full)
     except (OSError, RuntimeError, ValueError):
-        return None
-    if answer is None:
         return None
     copies = answer.get("backups")
     if (

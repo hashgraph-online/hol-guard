@@ -27,6 +27,7 @@ _DISCOVERY_FEATURE = "native-hook-removal-discovery-v1"
 _SCOPED_ACTIONS_FEATURE = "native-hook-removal-scoped-actions-v1"
 _PLAN_FEATURE = "native-hook-removal-plan-v1"
 _REPORT_FEATURE = "native-hook-removal-report-v1"
+_FULL_REPORT_FEATURE = "native-hook-removal-full-report-v1"
 _BACKUP_FEATURE = "native-hook-removal-backup-v1"
 _COMMAND = "hook-removal-sweep"
 _SCHEMA = "hook-removal-sweep.v1"
@@ -141,6 +142,16 @@ def removal_report(context: HarnessContext, outcomes: list[dict[str, object]]) -
     ):
         raise SweepUnavailableError("native hook removal report malformed")
     return answer
+
+
+def full_removal_report(
+    context: HarnessContext, outcomes: list[dict[str, object]], full: Mapping[str, object]
+) -> dict[str, object]:
+    """Ask the read-only verifier to assemble the complete report."""
+    return _runtime(
+        {"op": "report", "report": {**_roots(context), "outcomes": outcomes, "full": full}},
+        feature=_FULL_REPORT_FEATURE,
+    )
 
 
 def sweep_harness(harness: str, context: HarnessContext, *, dry_run: bool) -> dict[str, object]:
