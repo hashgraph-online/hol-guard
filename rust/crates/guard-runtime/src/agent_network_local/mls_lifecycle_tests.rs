@@ -441,6 +441,19 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     assert_eq!(scoped.len(), 1);
     assert_eq!(scoped.values().next().unwrap().package_id, "sealed-context");
     assert!(reviewed_sources(&admitted, "different-workspace").is_empty());
+    assert_eq!(
+        admit_verified_context_enabled(
+            recipient_home.path(),
+            "sealed-context",
+            "reviewed-workspace",
+            |admission| {
+                assert!(admission.existing_source.is_some());
+                assert!(admission.documents.is_none());
+                Err(RuntimeError::ContextStale)
+            },
+        ),
+        Err(RuntimeError::ContextStale)
+    );
     assert!(load(recipient_home.path())
         .context_proposals
         .iter()

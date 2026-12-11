@@ -120,6 +120,10 @@ impl Backend {
                 use guard_context_assistance::{
                     BrokerNetworkContextDecision, BrokerNetworkContextReview,
                 };
+                if let Some((source, digest)) = admission.existing_source {
+                    return runtime
+                        .restore_network_context_source(domain, package_id, &source, &digest);
+                }
                 if admission.documents.is_some()
                     && !runtime.can_install_network_context_source(domain)?
                 {

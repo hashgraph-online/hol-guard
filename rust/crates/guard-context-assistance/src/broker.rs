@@ -217,6 +217,14 @@ fn provenance(
         "origin":origin,"observed_at_ms":now,"valid_until_ms":until,"derived_from":[]}),
     )
 }
+pub fn context_document_text_allowed(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= 65536
+        && !text
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+}
+
 pub(crate) fn documents(
     values: Vec<ContextDocument>,
     max_bytes: usize,
@@ -233,13 +241,8 @@ pub(crate) fn documents(
             .ok_or(RuntimeError::ResourceLimit)?;
         if !valid_id(&document.id)
             || document.start_line == 0
-            || document.text.is_empty()
-            || document.text.len() > 65536
+            || !context_document_text_allowed(&document.text)
             || bytes > max_bytes
-            || document
-                .text
-                .chars()
-                .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
         {
             return Err(RuntimeError::RequestInvalid);
         }

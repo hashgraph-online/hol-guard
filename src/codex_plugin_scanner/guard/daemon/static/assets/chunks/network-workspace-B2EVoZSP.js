@@ -1,5 +1,8 @@
 import { r as reactExports, l as listContextWorkspaces, o as fetchSettings, j as jsxRuntimeExports, A as ActionButton, B as Badge, S as SettingsSaveProofModal, p as previewAgentNetworkContext, q as ask, u as updateAgentNetworkContextProposal, s as createAgentNetworkJoinRequest, t as joinAgentNetwork, v as prepareAgentNetworkInvite, w as refreshAgentNetworkKeys, x as listAgentNetworkMembershipUpdates, y as applyAgentNetworkMembershipUpdate, z as connectAgentNetworkRelay, C as fetchAgentNetworkStatus, D as fetchAgentNetworkContextProposals, E as fetchAgentNetworkAgents, F as fetchAgentNetworkAudit, G as fetchAgentNetworkRecovery, I as fetchAgentNetworkWork, J as EmptyState, W as WorkspacePageHeader, K as HiMiniBeaker, L as HiMiniLockClosed, M as HiMiniShieldCheck, N as SectionLabel, O as updateAgentNetworkWork, P as registerAgentNetworkAgent, Q as updateAgentNetworkAgent, R as acknowledgeAgentNetworkRecovery, T as createAgentNetwork } from "../guard-dashboard.js";
 import { Q as QRCode } from "./index-Ccp6erBZ.js";
+function isReviewable(proposal) {
+  return proposal?.state === "quarantined" && !!proposal.verified_source && Date.parse(proposal.package.expires_at) > Date.now();
+}
 function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh }) {
   const [scopes, setScopes] = reactExports.useState([]);
   const [scopeId, setScopeId] = reactExports.useState("");
@@ -12,9 +15,39 @@ function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh }) {
   const previewRequest = reactExports.useRef(null);
   const projectsRequest = reactExports.useRef(null);
   const selectId = reactExports.useId();
-  const visible = proposals.filter((proposal) => proposal.verified_source?.network_id === networkId);
-  const hasQuarantine = visible.some((proposal) => proposal.state === "quarantined");
+  const visible = proposals.filter((proposal) => !proposal.verified_source || proposal.verified_source.network_id === networkId);
+  const hasQuarantine = visible.some(isReviewable);
+  const previewProposal = visible.find((proposal) => proposal.package.package_id === preview?.packageId);
+  const confirmProposal = visible.find((proposal) => proposal.package.package_id === confirm?.packageId);
+  const confirmProject = scopes.find((scope) => scope.scope_id === confirm?.scopeId);
+  const confirmationCurrent = reactExports.useCallback(() => {
+    return isReviewable(confirmProposal) && !!confirmProject && (!confirmProposal?.cigar_scope_id || confirmProposal.cigar_scope_id === confirmProject.network_context_workspace_id);
+  }, [confirmProposal, confirmProject]);
   reactExports.useEffect(() => () => previewRequest.current?.abort(), [networkId]);
+  reactExports.useEffect(() => {
+    if (!preview && !confirm) return;
+    function checkReview() {
+      if (preview && !isReviewable(previewProposal)) {
+        previewRequest.current?.abort();
+        setPreview(null);
+      }
+      if (confirm && !confirmationCurrent()) {
+        setConfirm(null);
+        setError("This package or project changed. Review it again before admitting.");
+      }
+    }
+    checkReview();
+    const deadlines = [previewProposal, confirmProposal].flatMap((proposal) => {
+      const expires = Date.parse(proposal?.package.expires_at ?? "");
+      return expires > Date.now() ? [expires] : [];
+    });
+    const timer = deadlines.length > 0 ? window.setTimeout(checkReview, Math.min(...deadlines) - Date.now()) : null;
+    document.addEventListener("visibilitychange", checkReview);
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", checkReview);
+    };
+  }, [preview, confirm, previewProposal, confirmProposal, confirmationCurrent]);
   const refreshProjects = reactExports.useCallback(() => {
     projectsRequest.current?.abort();
     const controller = new AbortController();
@@ -159,6 +192,11 @@ function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh }) {
               proposal.package.disclosure_class,
               " · revision ",
               proposal.package.revision
+            ] }),
+            !proposal.verified_source && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-slate-600", children: "Locally staged · Sender unverified" }),
+            restoredScope && proposal.state === "quarantined" && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-slate-600", children: [
+              "Bound project · ",
+              restoredScope.workspace
             ] })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone, children: expired && proposal.state === "quarantined" ? "Expired" : proposal.state })
@@ -176,7 +214,7 @@ function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh }) {
               children: shown ? "Hide preview" : "Preview evidence"
             }
           ),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
+          proposal.verified_source && /* @__PURE__ */ jsxRuntimeExports.jsx(
             ActionButton,
             {
               disabled: busy !== null || !canAdmit || expired,
@@ -187,8 +225,8 @@ function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh }) {
               children: proposal.cigar_scope_id ? "Retry admission" : "Admit to CIGAR"
             }
           ),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null || !!proposal.cigar_scope_id, onClick: () => void dismiss(id, "reject"), children: "Reject" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null || !!proposal.cigar_scope_id, onClick: () => void dismiss(id, "report"), children: "Report" })
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null, onClick: () => void dismiss(id, "reject"), children: proposal.cigar_scope_id ? "Discard local review" : "Reject" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null, onClick: () => void dismiss(id, "report"), children: "Report" })
         ] }) : null,
         shown && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 rounded-lg bg-slate-50 p-3", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mb-2 text-sm font-medium", children: "Evidence provided by this agent" }),
@@ -203,15 +241,15 @@ function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh }) {
         mode: "verify-save",
         gate,
         title: "Confirm context admission",
-        detail: "Import evidence into this local CIGAR project. Agents with access to the project can use the evidence while the sender remains in the Network and the package is current.",
+        detail: confirmProject ? `Import evidence into ${confirmProject.workspace}. Agents with project access can use it while the sender remains in the Network and the package is current.` : "Review the destination project before admitting evidence.",
         confirmLabel: "Admit to CIGAR",
-        pending: busy !== null,
+        pending: busy !== null || projectStatus !== "ready",
         error,
         onCancel: () => {
           if (!busy) setConfirm(null);
         },
         onConfirm: (proof) => {
-          if (confirm) void admit(confirm.packageId, confirm.scopeId, proof);
+          if (confirm && confirmationCurrent()) void admit(confirm.packageId, confirm.scopeId, proof);
         }
       }
     )
@@ -640,6 +678,7 @@ function NetworkWorkspace(props) {
   const [audit, setAudit] = reactExports.useState([]);
   const [recovery, setRecovery] = reactExports.useState(null);
   const collectionRequests = reactExports.useRef({ status: 0, proposals: 0, agents: 0, audit: 0, recovery: 0, work: 0 });
+  const readingProposals = reactExports.useRef(false);
   const [registering, setRegistering] = reactExports.useState(false);
   const [agentForm, setAgentForm] = reactExports.useState({ agent_id: "", display_name: "", provider: "api", fingerprint_sha256: "", capability_digest: "", public_key: "" });
   const [activeTab, setActiveTab] = reactExports.useState("activity");
@@ -700,12 +739,27 @@ function NetworkWorkspace(props) {
     if (!props.alphaEligible || !props.enabled) return;
     refreshNetworkStatus();
   }, [props.alphaEligible, props.enabled, refreshNetworkStatus, route]);
-  const refreshNetworkContext = reactExports.useCallback(() => {
-    const request = ++collectionRequests.current.proposals;
+  const refreshNetworkContext = reactExports.useCallback(function refreshProposals() {
+    if (readingProposals.current) return;
+    readingProposals.current = true;
+    const generation = collectionRequests.current.proposals;
+    const readError = "Guard could not read quarantined context.";
     void fetchAgentNetworkContextProposals().then((response) => {
-      if (request === collectionRequests.current.proposals) setProposals(response.items);
-    }).catch(() => setMessage("Guard could not read quarantined context."));
+      if (generation !== collectionRequests.current.proposals) return;
+      setProposals(response.items);
+      setMessage((value) => value === readError ? null : value);
+    }).catch(() => {
+      if (generation === collectionRequests.current.proposals) setMessage(readError);
+    }).finally(() => {
+      readingProposals.current = false;
+      if (generation !== collectionRequests.current.proposals) refreshProposals();
+    });
   }, []);
+  function confirmContextReview(id, state) {
+    collectionRequests.current.proposals += 1;
+    setProposals((items) => items.map((item) => item.package.package_id === id ? { ...item, state } : item));
+    refreshNetworkContext();
+  }
   reactExports.useEffect(() => {
     if (!props.alphaEligible || !props.enabled || activeTab !== "context") return;
     refreshNetworkContext();
@@ -775,7 +829,7 @@ function NetworkWorkspace(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: tabs.find(([value]) => value === activeTab)?.[1] ?? "Activity" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "mt-2 text-xl font-semibold text-brand-dark", children: activeTab === "activity" ? "Encrypted activity, at a glance" : activeTab === "agents" ? "Members and trust" : activeTab === "context" ? "Quarantined context proposals" : activeTab === "work" ? "Bounded delegation" : activeTab === "policies" ? "Admission policy" : "Local audit" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-2xl text-sm leading-6 text-slate-500", children: activeTab === "activity" ? "Accepted, delivered, decrypted, displayed, and acknowledged remain separate states." : activeTab === "agents" ? "Verify fingerprints and capabilities before an agent can share context." : activeTab === "context" ? "Review packages from verified Network members before keeping them in CIGAR." : activeTab === "work" ? "Every Plan or Run has a capability pack, budget, deadline, pause, and stop control." : activeTab === "policies" ? "Choose who may join, what may be shared, and which actions require approval." : "Receipts contain decisions and digests without conversation content." }),
-      activeTab === "context" && selectedNetwork ? /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkContextPanel, { proposals, networkId: selectedNetwork.network_id, onRefresh: refreshNetworkContext, onUpdate: (id, state) => setProposals((items) => items.map((item) => item.package.package_id === id ? { ...item, state } : item)) }, selectedNetwork.network_id) : null,
+      activeTab === "context" && selectedNetwork ? /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkContextPanel, { proposals, networkId: selectedNetwork.network_id, onRefresh: refreshNetworkContext, onUpdate: confirmContextReview }, selectedNetwork.network_id) : null,
       activeTab === "work" ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-5 space-y-3", children: workItems.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: "No delegated work has been requested." }) : workItems.map((work) => /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-xl border border-slate-200 p-4", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-medium text-brand-dark", children: work.work_id }),

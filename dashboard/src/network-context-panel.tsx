@@ -7,6 +7,12 @@ import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 
 type Action = "admitted" | "rejected" | "reported";
 
+function isReviewable(proposal?: AgentNetworkContextProposal): boolean {
+  return proposal?.state === "quarantined"
+    && !!proposal.verified_source
+    && Date.parse(proposal.package.expires_at) > Date.now();
+}
+
 export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh }: {
   proposals: AgentNetworkContextProposal[];
   networkId: string;
@@ -24,10 +30,45 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
   const previewRequest = useRef<AbortController | null>(null);
   const projectsRequest = useRef<AbortController | null>(null);
   const selectId = useId();
-  const visible = proposals.filter((proposal) => proposal.verified_source?.network_id === networkId);
-  const hasQuarantine = visible.some((proposal) => proposal.state === "quarantined");
+  const visible = proposals.filter((proposal) => !proposal.verified_source || proposal.verified_source.network_id === networkId);
+  const hasQuarantine = visible.some(isReviewable);
+  const previewProposal = visible.find((proposal) => proposal.package.package_id === preview?.packageId);
+  const confirmProposal = visible.find((proposal) => proposal.package.package_id === confirm?.packageId);
+  const confirmProject = scopes.find((scope) => scope.scope_id === confirm?.scopeId);
+
+  const confirmationCurrent = useCallback(() => {
+    return isReviewable(confirmProposal) && !!confirmProject
+      && (!confirmProposal?.cigar_scope_id || confirmProposal.cigar_scope_id === confirmProject.network_context_workspace_id);
+  }, [confirmProposal, confirmProject]);
 
   useEffect(() => () => previewRequest.current?.abort(), [networkId]);
+
+  useEffect(() => {
+    if (!preview && !confirm) return;
+    function checkReview() {
+      if (preview && !isReviewable(previewProposal)) {
+        previewRequest.current?.abort();
+        setPreview(null);
+      }
+      if (confirm && !confirmationCurrent()) {
+        setConfirm(null);
+        setError("This package or project changed. Review it again before admitting.");
+      }
+    }
+    checkReview();
+    const deadlines = [previewProposal, confirmProposal].flatMap((proposal) => {
+      const expires = Date.parse(proposal?.package.expires_at ?? "");
+      return expires > Date.now() ? [expires] : [];
+    });
+    const timer = deadlines.length > 0
+      ? window.setTimeout(checkReview, Math.min(...deadlines) - Date.now())
+      : null;
+    document.addEventListener("visibilitychange", checkReview);
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", checkReview);
+    };
+  }, [preview, confirm, previewProposal, confirmProposal, confirmationCurrent]);
 
   const refreshProjects = useCallback(() => {
     projectsRequest.current?.abort();
@@ -166,6 +207,8 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
           <div className="min-w-0">
             <p className="break-words font-medium text-brand-dark">{id}</p>
             <p className="mt-1 text-sm text-slate-600">{proposal.package.disclosure_class} · revision {proposal.package.revision}</p>
+            {!proposal.verified_source && <p className="mt-1 text-sm text-slate-600">Locally staged · Sender unverified</p>}
+            {restoredScope && proposal.state === "quarantined" && <p className="mt-1 text-sm text-slate-600">Bound project · {restoredScope.workspace}</p>}
           </div>
           <Badge tone={tone}>
             {expired && proposal.state === "quarantined" ? "Expired" : proposal.state}
@@ -176,13 +219,15 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
             onClick={() => { if (shown) setPreview(null); else void showPreview(id); }}>
             {shown ? "Hide preview" : "Preview evidence"}
           </ActionButton>}
-          <ActionButton disabled={busy !== null || !canAdmit || expired}
+          {proposal.verified_source && <ActionButton disabled={busy !== null || !canAdmit || expired}
             onClick={() => {
               if (gate?.enabled) setConfirm({ packageId: id, scopeId: destination });
               else void admit(id, destination);
-            }}>{proposal.cigar_scope_id ? "Retry admission" : "Admit to CIGAR"}</ActionButton>
-          <ActionButton variant="quiet" disabled={busy !== null || !!proposal.cigar_scope_id} onClick={() => void dismiss(id, "reject")}>Reject</ActionButton>
-          <ActionButton variant="quiet" disabled={busy !== null || !!proposal.cigar_scope_id} onClick={() => void dismiss(id, "report")}>Report</ActionButton>
+            }}>{proposal.cigar_scope_id ? "Retry admission" : "Admit to CIGAR"}</ActionButton>}
+          <ActionButton variant="quiet" disabled={busy !== null} onClick={() => void dismiss(id, "reject")}>
+            {proposal.cigar_scope_id ? "Discard local review" : "Reject"}
+          </ActionButton>
+          <ActionButton variant="quiet" disabled={busy !== null} onClick={() => void dismiss(id, "report")}>Report</ActionButton>
         </div> : null}
         {shown && <div className="mt-3 rounded-lg bg-slate-50 p-3">
           <p className="mb-2 text-sm font-medium">Evidence provided by this agent</p>
@@ -191,9 +236,11 @@ export function NetworkContextPanel({ proposals, networkId, onUpdate, onRefresh 
       </div>;
     })}
     <SettingsSaveProofModal open={confirm !== null} mode="verify-save" gate={gate} title="Confirm context admission"
-      detail="Import evidence into this local CIGAR project. Agents with access to the project can use the evidence while the sender remains in the Network and the package is current."
-      confirmLabel="Admit to CIGAR" pending={busy !== null} error={error}
+      detail={confirmProject ? `Import evidence into ${confirmProject.workspace}. Agents with project access can use it while the sender remains in the Network and the package is current.` : "Review the destination project before admitting evidence."}
+      confirmLabel="Admit to CIGAR" pending={busy !== null || projectStatus !== "ready"} error={error}
       onCancel={() => { if (!busy) setConfirm(null); }}
-      onConfirm={(proof) => { if (confirm) void admit(confirm.packageId, confirm.scopeId, proof); }} />
+      onConfirm={(proof) => {
+        if (confirm && confirmationCurrent()) void admit(confirm.packageId, confirm.scopeId, proof);
+      }} />
   </div>;
 }

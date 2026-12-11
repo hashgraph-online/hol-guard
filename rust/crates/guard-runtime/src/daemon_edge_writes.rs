@@ -194,14 +194,17 @@ pub(super) fn respond(
             .strip_prefix("/v1/agent-network/context/proposals/")
         {
             let mut segments = suffix.split('/');
-            let package_id = segments.next().unwrap_or_default();
+            let encoded = segments.next().unwrap_or_default();
             let action = segments.next().unwrap_or_default();
-            crate::agent_network_local::context_action(
-                config.guard_home(),
-                package_id,
-                action,
-                &payload,
-            )
+            match percent_encoding::percent_decode_str(encoded).decode_utf8() {
+                Ok(package_id) => crate::agent_network_local::context_action(
+                    config.guard_home(),
+                    &package_id,
+                    action,
+                    &payload,
+                ),
+                Err(_) => (404, json!({"error":"not_found"})),
+            }
         } else {
             crate::agent_network_local::admit(config.guard_home(), &payload)
         };

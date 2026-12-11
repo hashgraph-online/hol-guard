@@ -1,4 +1,4 @@
-import { fetchWithGuardAuth } from "../guard-api";
+import { fetchWithGuardAuth, withLocalProtectionDeadline } from "../guard-api";
 import { isGuardDemoMode } from "../guard-demo";
 import { ContextAssistanceApiError } from "./api";
 
@@ -122,14 +122,15 @@ function refusalFromBody(body: unknown, action: string, status: number, maxActiv
 
 async function ask(route: "workspace" | "workspace-access" | "workspace-grant", input: Record<string, unknown>, proof?: ContextProof, signal?: AbortSignal) {
   if (isGuardDemoMode()) throw new ContextAssistanceApiError("demo_unavailable", "Context sources require a local Guard installation.");
-  const timeout = AbortSignal.timeout(12_000);
-  const response = await fetchWithGuardAuth(`/v1/context-assistance/${route}`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    body: JSON.stringify({ input, ...(proof?.currentPassword ? { approval_password: proof.currentPassword } : {}),
-      ...(proof?.totpCode ? { approval_totp_code: proof.totpCode } : {}) }),
-  });
-  const body: unknown = await response.json().catch(() => null);
+  const { response, body } = await withLocalProtectionDeadline(async (timeout, deadline) => {
+    const response = await fetchWithGuardAuth(`/v1/context-assistance/${route}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      body: JSON.stringify({ input, ...(proof?.currentPassword ? { approval_password: proof.currentPassword } : {}),
+        ...(proof?.totpCode ? { approval_totp_code: proof.totpCode } : {}) }),
+    }, { onPending: deadline.pause, onApproved: deadline.restart });
+    return { response, body: await response.json().catch(() => null) as unknown };
+  }, 12_000, "Guard did not finish the CIGAR request in time.");
   if (!response.ok) {
     const { code, message } = refusalFromBody(body, String(input.action), response.status);
     throw new ContextAssistanceApiError(code, message);

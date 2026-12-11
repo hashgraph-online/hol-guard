@@ -38,7 +38,7 @@ fn source_digest(documents: &[ContextDocument]) -> Result<String, &'static str> 
         || documents.iter().any(|document| {
             document.id.is_empty()
                 || document.id.len() > 128
-                || document.text.is_empty()
+                || !guard_context_assistance::context_document_text_allowed(&document.text)
                 || document.start_line == 0
                 || !document
                     .id
@@ -67,6 +67,22 @@ fn source_digest(documents: &[ContextDocument]) -> Result<String, &'static str> 
     hash.update(b"guard-agent-network-context-source/v1\0");
     hash.update(&*canonical);
     Ok(hex::encode(hash.finalize()))
+}
+
+#[cfg(test)]
+#[test]
+fn evidence_rejects_text_the_workspace_cannot_install() {
+    let mut document = ContextDocument {
+        id: "sample".into(),
+        text: "first\u{c}second".into(),
+        start_line: 1,
+    };
+    assert_eq!(
+        source_digest(&[document.clone()]),
+        Err("network_context_documents_invalid")
+    );
+    document.text = "first\nsecond\tthird".into();
+    assert!(source_digest(&[document]).is_ok());
 }
 
 pub(super) fn workspace_source(network: &str, package_id: &str) -> String {

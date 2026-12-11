@@ -46,6 +46,7 @@ pub(crate) struct CigarNetworkContextAdmission {
     pub(crate) package: Value,
     pub(crate) eligible: bool,
     pub(crate) documents: Option<(String, Vec<guard_context_assistance::ContextDocument>)>,
+    pub(crate) existing_source: Option<(String, String)>,
 }
 
 pub(crate) struct ReviewedNetworkSource {
@@ -147,6 +148,22 @@ pub(super) fn admit_verified_context_enabled(
             return Err(RuntimeError::ContextConflict);
         }
         if proposal.state == "admitted" {
+            if proposal.cigar_source_installed
+                && context_is_current(&proposal.package, chrono::Utc::now())
+            {
+                if !context_source_is_current(&state, proposal, source) {
+                    return Err(RuntimeError::ContextStale);
+                }
+                admit(CigarNetworkContextAdmission {
+                    package: Value::Null,
+                    eligible: true,
+                    documents: None,
+                    existing_source: Some((
+                        super::context_documents::workspace_source(&source.network_id, package_id),
+                        proposal.package.source_digest.clone(),
+                    )),
+                })?;
+            }
             return Ok(response());
         }
     }
@@ -188,6 +205,7 @@ pub(super) fn admit_verified_context_enabled(
         package,
         eligible,
         documents,
+        existing_source: None,
     })?;
     state.context_proposals[index].state = "admitted".into();
     state.context_proposals[index].cigar_source_installed = installed;

@@ -2686,7 +2686,9 @@ export type AgentNetworkContextProposal = {
 };
 
 export async function fetchAgentNetworkContextProposals(): Promise<{ items: AgentNetworkContextProposal[] }> {
-  return readJson<{ items: AgentNetworkContextProposal[] }>("/v1/agent-network/context/proposals");
+  return readJson<{ items: AgentNetworkContextProposal[] }>("/v1/agent-network/context/proposals", {
+    signal: AbortSignal.timeout(20_000),
+  });
 }
 
 export function previewAgentNetworkContext(packageId: string, signal: AbortSignal) {

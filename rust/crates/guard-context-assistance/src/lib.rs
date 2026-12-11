@@ -24,9 +24,10 @@ pub use actor::{Quiescence, RuntimeActivity, RuntimeActor};
 pub use artifacts::{BundleApproval, RuntimeSelection};
 pub use broker::EphemeralReviewedNotes;
 pub use broker::{
-    BrokerAnswerClaim, BrokerAnswerPolicy, BrokerBoundExecution, BrokerClaimReview,
-    BrokerClientHandle, BrokerDomainHandle, BrokerExecutionHandoff, BrokerExecutionReview,
-    BrokerProposal, BrokerReviewVerdict, BrokerRevision, BrokerSubmission, RetainedBrokerContext,
+    context_document_text_allowed, BrokerAnswerClaim, BrokerAnswerPolicy, BrokerBoundExecution,
+    BrokerClaimReview, BrokerClientHandle, BrokerDomainHandle, BrokerExecutionHandoff,
+    BrokerExecutionReview, BrokerProposal, BrokerReviewVerdict, BrokerRevision, BrokerSubmission,
+    RetainedBrokerContext,
 };
 #[cfg(feature = "agent_network_context")]
 pub use broker::{BrokerNetworkContextDecision, BrokerNetworkContextReview};
