@@ -27,6 +27,13 @@ import { assert, card, item, render } from "./browser-call-fixtures";
   const flipped = open("file:///tmp/invoice%E2%80%AEfdp.exe");
   assert(flipped.includes("/tmp/invoice\\u202efdp.exe"), "T-BLC-5: a bidi control in a local path is shown escaped");
 
+  // A decoded line break ends a comment, so the code after it keeps its own visible line.
+  const hidden = open("javascript:// harmless%0Aalert(1)");
+  const code = hidden.slice(hidden.indexOf('data-browser-fact="browser_local_code"'));
+  assert(code.includes("whitespace-pre-wrap") && code.includes("harmless↵\nalert(1)"), "T-BLC-6: a line break in run code stays a marked break");
+  const tabbed = open("file:///tmp/a%09b.txt");
+  assert(tabbed.includes("/tmp/a\\u0009b.txt"), "T-BLC-7: other control characters in a local path are shown escaped");
+
   const web = render(item("page_open", { url: "https://shop.example.test/" }, card({})));
   assert(!web.includes("data-browser-fact=\"browser_local_"), "T-BLC-4: a web page shows no local-target row");
 }

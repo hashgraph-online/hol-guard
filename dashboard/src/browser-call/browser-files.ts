@@ -65,8 +65,12 @@ function pathsOf(value: unknown): string[] {
   return list.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0);
 }
 
-/** A Cline MCP call (any server and tool field spelling core reads) wraps the browser tool's own arguments in `arguments`, as core reads it. */
-export function driverArguments(input: Record<string, unknown> | null): Record<string, unknown> | null {
+/**
+ * A Cline MCP call (any server and tool field spelling core reads) wraps the browser tool's own arguments in `arguments`, as core reads it.
+ * Core unwraps only when the request came from Cline, so another app's top-level arguments are never replaced by look-alike fields.
+ */
+export function driverArguments(input: Record<string, unknown> | null, harness: string | null | undefined): Record<string, unknown> | null {
+  if (harness?.trim().toLowerCase() !== "cline") return input;
   const inner = recordOf(input?.arguments);
   const named = (keys: readonly string[]) => keys.some((key) => typeof input?.[key] === "string" && input[key] !== "");
   return inner !== null && named(CLINE_SERVER_KEYS) && named(CLINE_TOOL_KEYS) ? inner : input;
@@ -78,7 +82,7 @@ export function driverArguments(input: Record<string, unknown> | null): Record<s
  */
 export function browserFiles(item: GuardApprovalRequest, card: GuardBrowserCardV1): BrowserFiles | null {
   if ((card.verb !== "upload" && card.verb !== "download") || card.detail.input_masked) return null;
-  const input = driverArguments(selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record);
+  const input = driverArguments(selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record, item.harness);
   if (input === null) return null;
   // No dedupe: redaction can give two different files the same text, and each still moves.
   const paths = FILE_KEYS.flatMap((key) => pathsOf(input[key]));

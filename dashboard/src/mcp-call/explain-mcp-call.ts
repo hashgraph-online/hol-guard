@@ -52,7 +52,12 @@ export function explainMcpCall(item: GuardApprovalRequest): McpCallExplanation |
   // Core's browser card comes from the driver profile that lists the tool, so it outranks every name-based reading.
   const browserCard = parseBrowserCard(item.browser_card);
   const body =
-    (browserCard !== null ? explainBrowserCard(browserCard, { connector, input, inputUnread: input === null && selected.text !== null }) : null) ??
+    (browserCard !== null ? explainBrowserCard(browserCard, {
+          connector,
+          input,
+          inputUnread: input === null && selected.text !== null,
+          harness: item.harness,
+        }) : null) ??
     (host !== null ? explainHostAppTool(host, input) : null) ??
     (ref.server.toLowerCase() === "composio" ? explainComposioTool(shortTool, { harness, input }) : null) ??
     explainGenericTool({ harness, connector, shortTool, input });

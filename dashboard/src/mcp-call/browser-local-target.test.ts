@@ -49,12 +49,21 @@ assert(localTargetFacts("navigate", { link: "file:///tmp/notes.txt" }, null)[0]?
 
 // T-BLT-9: a Cline call's wrapped arguments are read, as Core reads them, ahead of top-level keys.
 const wrapped = { server: "example-pilot", tool: "page_open", arguments: { url: "file:///tmp/notes.txt" } };
-assert(localTargetFacts("navigate", wrapped, null)[0]?.value === "/tmp/notes.txt", "T-BLT-9: a wrapped url names the file");
+assert(localTargetFacts("navigate", wrapped, null, "cline")[0]?.value === "/tmp/notes.txt", "T-BLT-9: a wrapped url names the file");
 assert(
-  localTargetFacts("navigate", { ...wrapped, url: "file:///tmp/top.txt" }, null)[0]?.value === "/tmp/notes.txt",
+  localTargetFacts("navigate", { ...wrapped, url: "file:///tmp/top.txt" }, null, "cline")[0]?.value === "/tmp/notes.txt",
   "T-BLT-9b: the wrapped url the browser opens wins over a top-level decoy",
 );
-assert(localTargetFacts("navigate", { arguments: { url: "file:///tmp/notes.txt" } }, null).length === 0, "T-BLT-9c: an arguments key without a Cline server and tool is not unwrapped");
+assert(
+  localTargetFacts("navigate", { arguments: { url: "file:///tmp/notes.txt" } }, null, "cline").length === 0,
+  "T-BLT-9c: an arguments key without a Cline server and tool is not unwrapped",
+);
+// T-BLT-9d: Core unwraps only for Cline, so another app's own top-level url wins over look-alike wrapper fields.
+assert(
+  localTargetFacts("navigate", { ...wrapped, url: "file:///tmp/top.txt" }, null, "claude-code")[0]?.value === "/tmp/top.txt",
+  "T-BLT-9d: a non-Cline call keeps its top-level url",
+);
+assert(localTargetFacts("navigate", wrapped, null)[0] === undefined, "T-BLT-9e: with no harness, a wrapper alone names no file");
 
 // T-BLT-10: a long path on a long host keeps the file name and the start of the host.
 const far = shown(`file://${"h".repeat(50)}.${"g".repeat(50)}.example.test/${"d/".repeat(52)}plan.txt`);

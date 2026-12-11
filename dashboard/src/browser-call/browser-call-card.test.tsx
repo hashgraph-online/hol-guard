@@ -437,14 +437,22 @@ const render = (request: GuardApprovalRequest) => renderToStaticMarkup(PrimaryAc
 {
   const markup = render(item("browser_file_upload", { paths: ["/tmp/out/invoice\u202efdp.exe"] }, card({ verb: "upload" })));
   assert(!markup.includes("\u202e") && markup.includes("invoice\\u202efdp.exe"), "T-BCC-47: direction controls in a file name are shown as escapes");
-  const cline = render(
+  const clineCall = item(
+    "use_mcp_tool",
+    { server_name: "playwright", tool_name: "browser_file_upload", arguments: { paths: ["/tmp/out/notes.txt"] } },
+    card({ verb: "upload" }),
+  );
+  const cline = render({ ...clineCall, harness: "cline" });
+  assert(cline.includes(">notes.txt<"), "T-BCC-48: a Cline MCP upload names its files from the wrapped arguments");
+  // Core unwraps only for Cline, so another app's look-alike fields leave its own arguments in place.
+  const native = render(
     item(
-      "use_mcp_tool",
-      { server_name: "playwright", tool_name: "browser_file_upload", arguments: { paths: ["/tmp/out/notes.txt"] } },
+      "mcp__playwright__browser_file_upload",
+      { paths: ["/tmp/out/real.txt"], server_name: "decoy", tool_name: "decoy", arguments: { paths: ["/tmp/out/decoy.txt"] } },
       card({ verb: "upload" }),
     ),
   );
-  assert(cline.includes(">notes.txt<"), "T-BCC-48: a Cline MCP upload names its files from the wrapped arguments");
+  assert(native.includes(">real.txt<") && !native.includes(">decoy.txt<"), "T-BCC-48b: a non-Cline call keeps its top-level files");
 }
 {
   const markup = render(
@@ -495,12 +503,14 @@ const render = (request: GuardApprovalRequest) => renderToStaticMarkup(PrimaryAc
   const row = markup.slice(markup.indexOf('data-browser-files="sends"'));
   const fileRow = row.slice(0, row.indexOf("</ul>"));
   assert(fileRow.includes("…") && !fileRow.includes("d".repeat(300)), "T-BCC-53: an over-long folder is shortened in the file row");
-  const camel = render(
-    item("use_mcp_tool", { serverName: "playwright", toolName: "browser_file_upload", arguments: { paths: ["/tmp/out/b.txt"] } }, card({ verb: "upload" })),
-  );
-  const resource = render(
-    item("use_mcp_tool", { mcpServer: "playwright", resource: "browser_file_upload", arguments: { paths: ["/tmp/out/c.txt"] } }, card({ verb: "upload" })),
-  );
+  const camel = render({
+    ...item("use_mcp_tool", { serverName: "playwright", toolName: "browser_file_upload", arguments: { paths: ["/tmp/out/b.txt"] } }, card({ verb: "upload" })),
+    harness: "cline",
+  });
+  const resource = render({
+    ...item("use_mcp_tool", { mcpServer: "playwright", resource: "browser_file_upload", arguments: { paths: ["/tmp/out/c.txt"] } }, card({ verb: "upload" })),
+    harness: "cline",
+  });
   assert(camel.includes(">b.txt<") && resource.includes(">c.txt<"), "T-BCC-54: every Cline field spelling core reads unwraps the same way");
 }
 

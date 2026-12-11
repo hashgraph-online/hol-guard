@@ -28,8 +28,8 @@ function directUrl(input: Record<string, unknown> | null): string | null {
 }
 
 /** The URL Core projects: a Cline call's wrapped `arguments` when present, else the step's own keys. */
-function urlOf(input: Record<string, unknown> | null): string | null {
-  return directUrl(driverArguments(input));
+function urlOf(input: Record<string, unknown> | null, harness: string | null): string | null {
+  return directUrl(driverArguments(input, harness));
 }
 
 /** The URL as a browser reads it: outer controls and spaces trimmed, tabs and line breaks removed. */
@@ -91,9 +91,10 @@ export function localTargetFacts(
   verb: string,
   input: Record<string, unknown> | null,
   origin: string | null,
+  harness: string | null = null,
 ): McpFact[] {
   if (verb !== "navigate" || origin !== null) return [];
-  const raw = urlOf(input);
+  const raw = urlOf(input, harness);
   if (raw === null) return [];
   const url = browserText(raw);
   const scheme = SCHEME.exec(url)?.[1]?.toLowerCase();
