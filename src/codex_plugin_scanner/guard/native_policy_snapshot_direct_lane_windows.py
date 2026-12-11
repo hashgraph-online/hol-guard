@@ -10,18 +10,41 @@ from pathlib import Path
 ACK_MAX_BYTES = 1024
 
 
-def write_owned_windows_ack(guard_home: Path, path: Path, ack: dict[str, int | str]) -> bytes | None:
-    """Publish the ACK and return the exact bytes needed for its withdrawal."""
+class WindowsAckPublication:
+    """Remember the ACKs that a successful or uncertain write could leave."""
 
-    from .mdm.runtime_request import runtime_offers
-    from .native_policy_snapshot_windows_atomic import PRIVATE_STATE_COMPARE_DELETE_FEATURE
+    def __init__(self) -> None:
+        self._written: bytes | None = None
+        self._attempted: bytes | None = None
 
-    compare_delete = runtime_offers(PRIVATE_STATE_COMPARE_DELETE_FEATURE)
-    if compare_delete:
-        ack = {**ack, "windows_publication": secrets.token_hex(16)}
-    body = json.dumps(ack, separators=(",", ":")).encode("ascii")
-    write_windows_ack(guard_home, path, body)
-    return body if compare_delete else None
+    def write(self, guard_home: Path, path: Path, ack: dict[str, int | str]) -> None:
+        from .mdm.runtime_request import runtime_offers
+        from .native_policy_snapshot_windows_atomic import PRIVATE_STATE_COMPARE_DELETE_FEATURE
+
+        # A rename can commit before the runtime reports a failure. Resolve
+        # an uncertain write before it can be displaced by another attempt.
+        if self._attempted is not None:
+            unlink_windows_ack(guard_home, path, expected=self._attempted)
+            self._attempted = None
+        compare_delete = runtime_offers(PRIVATE_STATE_COMPARE_DELETE_FEATURE)
+        if compare_delete:
+            ack = {**ack, "windows_publication": secrets.token_hex(16)}
+        body = json.dumps(ack, separators=(",", ":")).encode("ascii")
+        self._attempted = body if compare_delete else None
+        write_windows_ack(guard_home, path, body)
+        self._written, self._attempted = self._attempted, None
+
+    def withdraw(self, guard_home: Path, path: Path, target: tuple[int, str] | None) -> None:
+        if self._attempted is None and self._written is None:
+            if target is not None:
+                unlink_windows_ack(guard_home, path, target=target)
+            return
+        try:
+            if self._attempted is not None:
+                unlink_windows_ack(guard_home, path, expected=self._attempted)
+        finally:
+            if self._written is not None:
+                unlink_windows_ack(guard_home, path, expected=self._written)
 
 
 def write_windows_ack(guard_home: Path, path: Path, body: bytes) -> None:

@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane as direct_lane
+from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane_windows as windows_ack
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
 from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane import (
     DIRECT_LANE_ACK_LEASE_MS,
@@ -73,7 +74,7 @@ def test_windows_ack_withdrawal_failure_closes_the_lease(tmp_path: Path, monkeyp
     ) -> None:
         raise NativePolicySnapshotError("native_resident_windows_access_denied")
 
-    monkeypatch.setattr(direct_lane, "unlink_windows_ack", refuse)
+    monkeypatch.setattr(windows_ack, "unlink_windows_ack", refuse)
     publisher._acked = False
 
     assert publisher._direct_lane_ack_target is None
@@ -101,3 +102,28 @@ def test_windows_ack_withdrawal_leaves_a_same_generation_replacement(
     assert ack.read_bytes() == replacement
     second._acked = False
     assert not ack.exists()
+
+
+@pytest.mark.parametrize("committed", [False, True])
+def test_windows_ack_withdrawal_cleans_up_after_an_uncertain_renewal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, committed: bool
+) -> None:
+    publisher = _Publisher(tmp_path / "guard-home")
+    publisher._acked = True
+    snapshot = {"generation": 3, "policy_digest": DIGEST}
+    publisher._publish_direct_lane_ack(snapshot)
+    path = publisher._direct_lane_ack_path()
+    confirmed = path.read_bytes()
+    write = windows_ack.write_windows_ack
+
+    def fail(guard_home: Path, path: Path, body: bytes) -> None:
+        if committed:
+            write(guard_home, path, body)
+        raise NativePolicySnapshotError("native_windows_private_state_write_failed")
+
+    monkeypatch.setattr(windows_ack, "write_windows_ack", fail)
+    publisher._publish_direct_lane_ack(snapshot)
+    assert (path.read_bytes() != confirmed) is committed
+
+    publisher._acked = False
+    assert not path.exists()

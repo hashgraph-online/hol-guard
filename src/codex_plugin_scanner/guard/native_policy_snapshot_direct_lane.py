@@ -39,7 +39,7 @@ from .native_policy_snapshot_direct_lane_owner import (
     stage_workspace_readiness,
     writer_alive,
 )
-from .native_policy_snapshot_direct_lane_windows import unlink_windows_ack, write_owned_windows_ack
+from .native_policy_snapshot_direct_lane_windows import WindowsAckPublication, unlink_windows_ack
 
 DIRECT_LANE_ACK_DIRECTORY = "direct-lane"
 DIRECT_LANE_ACK_FILE_NAME = "ack.json"
@@ -285,7 +285,7 @@ class NativePolicySnapshotDirectLaneAck:
     _direct_lane_ack_target: tuple[int, str] | None = None
     # The ACK this publisher last wrote. Only that one is ever withdrawn.
     _direct_lane_written_target: tuple[int, str] | None = None
-    _windows_written_ack: bytes | None = None
+    _windows_ack: WindowsAckPublication | None = None
     # A shared lock held while this publisher keeps an ACK, so a new
     # publisher can tell a live peer's ACK from one a dead process left.
     _direct_lane_liveness_fd: int | None = None
@@ -505,20 +505,21 @@ class NativePolicySnapshotDirectLaneAck:
         """
 
         owned = self._direct_lane_written_target
-        expected = self._windows_written_ack
+        windows_ack = self._windows_ack
         self._direct_lane_written_target = None
-        self._windows_written_ack = None
+        self._windows_ack = None
         self._release_workspace_readiness_lease()
-        if owned is None:
+        if owned is None and windows_ack is None:
             self._release_direct_lane_liveness()
             return
         path = self._direct_lane_ack_path()
         try:
             if os.name == "nt":
-                unlink_windows_ack(self.guard_home, path, expected=expected, target=owned)
+                if windows_ack is not None:
+                    windows_ack.withdraw(self.guard_home, path, owned)
                 return
             with ack_file_lock(path):
-                if names_target(path, owned):
+                if owned is not None and names_target(path, owned):
                     path.unlink()
         except FileNotFoundError:
             pass
@@ -593,7 +594,9 @@ class NativePolicySnapshotDirectLaneAck:
             if os.name == "nt":
                 if unless_superseded and not renewable(path, target):
                     return
-                self._windows_written_ack = write_owned_windows_ack(self.guard_home, path, ack)
+                if self._windows_ack is None:
+                    self._windows_ack = WindowsAckPublication()
+                self._windows_ack.write(self.guard_home, path, ack)
                 self._direct_lane_written_target = target
                 self._direct_lane_lease_expires_at_ms = lease_expires_at_ms
                 return
