@@ -35,6 +35,7 @@ from .pinned_https import probe_pinned_https_response, resolve_host_addresses
 from .repo_detect import discover_scan_targets
 from .verification_case import RuntimeTrace as RuntimeTrace
 from .verification_case import VerificationCase
+from .version import __version__
 
 MARKDOWN_LINK_RE = re.compile(r"\[[^]]+\]\(([^)]+)\)")
 INTERFACE_REQUIRED_FIELDS = (
@@ -513,10 +514,11 @@ def _mcp_request(request_id: int, method: str, params: dict[str, object] | None 
 
 
 def _mcp_probe_input(protocol_version: str) -> str:
+    client_info = {"name": "hol-plugin-scanner", "version": __version__}
     if protocol_version == MCP_PROTOCOL_VERSIONS[0]:
         envelope = {
             "io.modelcontextprotocol/protocolVersion": protocol_version,
-            "io.modelcontextprotocol/clientInfo": {"name": "hol-plugin-scanner", "version": "3.61.0"},
+            "io.modelcontextprotocol/clientInfo": client_info,
             "io.modelcontextprotocol/clientCapabilities": {},
         }
         requests: list[dict[str, object]] = [_mcp_request(1, "server/discover", {"_meta": envelope})]
@@ -532,7 +534,7 @@ def _mcp_probe_input(protocol_version: str) -> str:
             {
                 "protocolVersion": protocol_version,
                 "capabilities": {},
-                "clientInfo": {"name": "hol-plugin-scanner", "version": "3.61.0"},
+                "clientInfo": client_info,
             },
         ),
         {"jsonrpc": "2.0", "method": "notifications/initialized"},
@@ -617,7 +619,16 @@ def _parse_mcp_messages(stdout: str | bytes) -> list[dict[str, object]]:
 
 
 def _mcp_trace_summary(messages: list[dict[str, object]]) -> str:
-    allowed_result_keys = {"protocolVersion", "capabilities", "tools", "resources", "prompts", "tasks", "extensions"}
+    allowed_result_keys = {
+        "protocolVersion",
+        "supportedVersions",
+        "capabilities",
+        "tools",
+        "resources",
+        "prompts",
+        "tasks",
+        "extensions",
+    }
     allowed_capabilities = {"tools", "resources", "prompts", "logging", "completions", "tasks", "extensions"}
     summary: list[dict[str, object]] = []
     for message in messages:
@@ -642,8 +653,26 @@ def _mcp_trace_summary(messages: list[dict[str, object]]) -> str:
             protocol = result.get("protocolVersion")
             if isinstance(protocol, str) and protocol in MCP_PROTOCOL_VERSIONS:
                 entry["protocolVersion"] = protocol
+            supported_versions = result.get("supportedVersions")
+            if isinstance(supported_versions, list):
+                entry["supportedVersions"] = [
+                    version for version in MCP_PROTOCOL_VERSIONS if version in supported_versions
+                ]
         summary.append(entry)
     return json.dumps(summary, sort_keys=True, separators=(",", ":"))
+
+
+def _valid_modern_mcp_discovery(result: object) -> bool:
+    if not isinstance(result, dict):
+        return False
+    supported_versions = result.get("supportedVersions")
+    return (
+        result.get("resultType") == "complete"
+        and isinstance(result.get("capabilities"), dict)
+        and isinstance(supported_versions, list)
+        and all(isinstance(version, str) for version in supported_versions)
+        and MCP_PROTOCOL_VERSIONS[0] in supported_versions
+    )
 
 
 def _probe_mcp_stdio_server(
@@ -698,8 +727,8 @@ def _probe_mcp_stdio_server(
         return [VerificationCase("mcp", f"stdio protocol:{name}", False, str(exc), "protocol")], None
     initialize = next((message for message in messages if message.get("id") == 1), None)
     init_result = initialize.get("result") if isinstance(initialize, dict) else None
-    protocol_version = MCP_PROTOCOL_VERSIONS[0] if isinstance(init_result, dict) else None
-    if not isinstance(init_result, dict):
+    protocol_version = MCP_PROTOCOL_VERSIONS[0] if _valid_modern_mcp_discovery(init_result) else None
+    if protocol_version is None:
         with tempfile.TemporaryDirectory(prefix="hol-guard-mcp-home-") as fallback_home:
             env.update(
                 {
@@ -718,8 +747,9 @@ def _probe_mcp_stdio_server(
                 return [VerificationCase("mcp", f"stdio protocol:{name}", False, str(exc), "protocol")], None
         initialize = next((message for message in messages if message.get("id") == 1), None)
         init_result = initialize.get("result") if isinstance(initialize, dict) else None
-        protocol_version = init_result.get("protocolVersion") if isinstance(init_result, dict) else None
-    protocol_version = protocol_version if isinstance(protocol_version, str) else None
+        negotiated_version = init_result.get("protocolVersion") if isinstance(init_result, dict) else None
+        if negotiated_version == MCP_PROTOCOL_VERSIONS[1]:
+            protocol_version = MCP_PROTOCOL_VERSIONS[1]
     capabilities = init_result.get("capabilities") if isinstance(init_result, dict) else None
     allowed_capabilities = {"tools", "resources", "prompts", "logging", "completions", "tasks", "extensions"}
     capability_names = (
@@ -738,6 +768,7 @@ def _probe_mcp_stdio_server(
                 message.get("id") == request_id
                 and isinstance(result_value, dict)
                 and isinstance(result_value.get(field), list)
+                and (protocol_version != MCP_PROTOCOL_VERSIONS[0] or result_value.get("resultType") == "complete")
             ):
                 successful_fields.add(field)
     summary = _mcp_trace_summary(messages)

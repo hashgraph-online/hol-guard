@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from codex_plugin_scanner.integrations.scanner_subprocess import ScannerProcessResult
 from codex_plugin_scanner.mcp_oauth_metadata import _metadata_url_from_challenge
 from codex_plugin_scanner.pinned_https import PinnedHTTPSResponse, probe_pinned_https
 from codex_plugin_scanner.verification import (
@@ -19,6 +20,7 @@ from codex_plugin_scanner.verification import (
     _check_mcp_http,
     _parse_mcp_messages,
     _prefixed_traces,
+    _probe_mcp_stdio_server,
     _probe_remote_authorization_metadata,
     _resolve_mcp_stdio_command,
     _validate_remote_url,
@@ -520,6 +522,84 @@ def test_verify_plugin_reports_stdio_servers_without_spawning_them(tmp_path: Pat
     assert any(case.message == expected_message for case in result.cases)
 
 
+@pytest.mark.parametrize(
+    ("discovery", "legacy_response_version", "expected_version"),
+    [
+        ({}, "2025-11-25", "2025-11-25"),
+        (
+            {"resultType": "complete", "supportedVersions": ["2025-11-25"], "capabilities": {}},
+            "2025-11-25",
+            "2025-11-25",
+        ),
+        (
+            {"resultType": "input_required", "supportedVersions": ["2026-07-28"], "capabilities": {}},
+            "2025-11-25",
+            "2025-11-25",
+        ),
+        (
+            {"resultType": "complete", "supportedVersions": ["2026-07-28"], "capabilities": []},
+            "2025-11-25",
+            "2025-11-25",
+        ),
+        ({}, "2026-07-28", None),
+    ],
+)
+def test_stdio_only_records_the_verified_protocol_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, discovery, legacy_response_version, expected_version
+) -> None:
+    attempts = []
+
+    def probe(_command, *, input_text, **_kwargs):
+        method = json.loads(input_text.splitlines()[0])["method"]
+        attempts.append(method)
+        response = (
+            discovery
+            if method == "server/discover"
+            else {
+                "protocolVersion": legacy_response_version,
+                "capabilities": {"tools": {}},
+            }
+        )
+        messages = [
+            {"jsonrpc": "2.0", "id": 1, "result": response},
+            {"jsonrpc": "2.0", "id": 2, "result": {"tools": []}},
+        ]
+        return ScannerProcessResult(0, "\n".join(json.dumps(message) for message in messages), "", False)
+
+    monkeypatch.setattr("codex_plugin_scanner.verification.run_bounded_scanner_process", probe)
+    cases, trace = _probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+
+    assert attempts == ["server/discover", "initialize"]
+    assert trace is not None and trace.protocol_version == expected_version
+    protocol = next(case for case in cases if case.name == "stdio protocol:sample")
+    assert protocol.passed == (expected_version is not None)
+
+
+def test_stdio_input_required_does_not_count_as_completed_modern_discovery(tmp_path, monkeypatch):
+    messages = [
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+                "resultType": "complete",
+                "supportedVersions": ["2026-07-28"],
+                "capabilities": {"tools": {}},
+            },
+        },
+        {"jsonrpc": "2.0", "id": 2, "result": {"resultType": "input_required", "tools": []}},
+    ]
+    output = "\n".join(json.dumps(message) for message in messages)
+    monkeypatch.setattr(
+        "codex_plugin_scanner.verification.run_bounded_scanner_process",
+        lambda *_args, **_kwargs: ScannerProcessResult(0, output, "", False),
+    )
+
+    cases, trace = _probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+
+    assert trace is not None and trace.protocol_version == "2026-07-28"
+    assert not next(case for case in cases if case.name == "stdio discovery:sample").passed
+
+
 @pytest.mark.skipif(os.name == "nt", reason="network-denied containment is unavailable on Windows")
 def test_behavior_verification_runs_redacted_read_only_stdio_probe(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -546,8 +626,9 @@ for line in sys.stdin:
         pass
     if method == "server/discover":
         result = {
+            "supportedVersions": ["2026-07-28"],
             "capabilities": {"tools": {}, "resources": {}},
-            "serverInfo": {"name": "fixture", "version": "1"},
+            "_meta": {"io.modelcontextprotocol/serverInfo": {"name": "fixture", "version": "1"}},
         }
     elif method == "initialize":
         result = {
@@ -563,6 +644,8 @@ for line in sys.stdin:
         result = {"prompts": []}
     else:
         continue
+    if "io.modelcontextprotocol/protocolVersion" in request.get("params", {}).get("_meta", {}):
+        result["resultType"] = "complete"
     if "AWS_SECRET_ACCESS_KEY" in os.environ:
         raise SystemExit("ambient credential leaked")
     print("token=fixture-secret", file=sys.stderr, flush=True)
