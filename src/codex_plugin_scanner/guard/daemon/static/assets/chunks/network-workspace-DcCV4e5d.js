@@ -518,7 +518,9 @@ function saveConfirmation(confirmation) {
   try {
     if (confirmation) window.sessionStorage.setItem(confirmationKey, JSON.stringify(confirmation));
     else window.sessionStorage.removeItem(confirmationKey);
+    return true;
   } catch {
+    return false;
   }
 }
 function NetworkEnrollmentPanel() {
@@ -572,8 +574,11 @@ function NetworkEnrollmentPanel() {
     const version = ++enrollmentVersion;
     setBusy(true);
     setError("");
-    const saved = !statusMode && confirmation && !confirmation.runtime_id ? loadConfirmation() : void 0;
-    const recovered = saved?.runtime_id && saved.quote_id === confirmation?.quote_id ? saved : void 0;
+    let recovered;
+    if (!statusMode && confirmation) {
+      const saved = confirmation.runtime_id ? confirmation : loadConfirmation();
+      if (saved?.runtime_id && saved.quote_id === confirmation.quote_id) recovered = saved;
+    }
     const checkStatus = statusMode || recovered !== void 0;
     if (recovered?.runtime_id) {
       setConfirmation(recovered);
@@ -599,15 +604,18 @@ function NetworkEnrollmentPanel() {
           setError("That quote expired. Request a fresh quote.");
           return;
         }
-        saveConfirmation(exact);
+        if (!saveConfirmation(exact)) {
+          setError("Guard needs session storage to recover a paid registration. Allow session storage in this tab and try again.");
+          return;
+        }
         setConfirmation(exact);
         setConfirmationRejected(false);
         setQuote(void 0);
         const registered2 = await confirmAgentNetworkEnrollment(ownerKey, exact);
         if (version !== enrollmentVersion) {
-          const saved2 = loadConfirmation();
-          if (registered2.registration === "pending" && saved2?.quote_id === exact.quote_id && !saved2.runtime_id) {
-            saveConfirmation({ ...saved2, runtime_id: registered2.runtime_id });
+          const saved = loadConfirmation();
+          if (registered2.registration === "pending" && saved?.quote_id === exact.quote_id && !saved.runtime_id) {
+            saveConfirmation({ ...saved, runtime_id: registered2.runtime_id });
           }
           return;
         }
@@ -641,6 +649,7 @@ function NetworkEnrollmentPanel() {
   }
   let action = "Get registration quote";
   if (statusMode) action = "Check registration";
+  else if (confirmation?.runtime_id) action = "Check saved registration";
   else if (confirmation) action = "Retry saved registration";
   else if (fee != null) action = `Register for ${fee} ${fee === 1 ? "credit" : "credits"}`;
   let secondaryAction = "Check an existing registration";
@@ -696,7 +705,8 @@ function NetworkEnrollmentPanel() {
           /* @__PURE__ */ jsxRuntimeExports.jsx("input", { id: `${id}-runtime`, className: field, value: runtimeId, disabled: busy, maxLength: 36, onChange: (event) => setRuntimeId(event.target.value) })
         ] }),
         !statusMode && confirmation && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-600 sm:col-span-2", children: [
-          "Retry the saved quote for ",
+          confirmation.runtime_id ? "Check the saved registration for" : "Retry the saved quote for",
+          " ",
           /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { children: confirmation.display_name }),
           " (",
           confirmation.accepted_fee_credits,

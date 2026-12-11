@@ -33,12 +33,13 @@ function loadConfirmation(): SavedConfirmation | undefined {
   }
 }
 
-function saveConfirmation(confirmation?: SavedConfirmation) {
+function saveConfirmation(confirmation?: SavedConfirmation): boolean {
   try {
     if (confirmation) window.sessionStorage.setItem(confirmationKey, JSON.stringify(confirmation));
     else window.sessionStorage.removeItem(confirmationKey);
+    return true;
   } catch {
-    // Keep in-memory confirmation available when storage is disabled.
+    return false;
   }
 }
 
@@ -97,8 +98,11 @@ export function NetworkEnrollmentPanel() {
     const version = ++enrollmentVersion;
     setBusy(true);
     setError("");
-    const saved = !statusMode && confirmation && !confirmation.runtime_id ? loadConfirmation() : undefined;
-    const recovered = saved?.runtime_id && saved.quote_id === confirmation?.quote_id ? saved : undefined;
+    let recovered: SavedConfirmation | undefined;
+    if (!statusMode && confirmation) {
+      const saved = confirmation.runtime_id ? confirmation : loadConfirmation();
+      if (saved?.runtime_id && saved.quote_id === confirmation.quote_id) recovered = saved;
+    }
     const checkStatus = statusMode || recovered !== undefined;
     if (recovered?.runtime_id) {
       setConfirmation(recovered);
@@ -122,7 +126,10 @@ export function NetworkEnrollmentPanel() {
           setError("That quote expired. Request a fresh quote.");
           return;
         }
-        saveConfirmation(exact);
+        if (!saveConfirmation(exact)) {
+          setError("Guard needs session storage to recover a paid registration. Allow session storage in this tab and try again.");
+          return;
+        }
         setConfirmation(exact);
         setConfirmationRejected(false);
         setQuote(undefined);
@@ -165,6 +172,7 @@ export function NetworkEnrollmentPanel() {
 
   let action = "Get registration quote";
   if (statusMode) action = "Check registration";
+  else if (confirmation?.runtime_id) action = "Check saved registration";
   else if (confirmation) action = "Retry saved registration";
   else if (fee != null) action = `Register for ${fee} ${fee === 1 ? "credit" : "credits"}`;
 
@@ -203,7 +211,7 @@ export function NetworkEnrollmentPanel() {
           <input id={`${id}-runtime`} className={field} value={runtimeId} disabled={busy} maxLength={36} onChange={(event) => setRuntimeId(event.target.value)} />
         </label>}
         {!statusMode && confirmation && <p className="text-sm text-slate-600 sm:col-span-2">
-          Retry the saved quote for <strong>{confirmation.display_name}</strong> ({confirmation.accepted_fee_credits} credits) with the same Broker account.
+          {confirmation.runtime_id ? "Check the saved registration for" : "Retry the saved quote for"} <strong>{confirmation.display_name}</strong> ({confirmation.accepted_fee_credits} credits) with the same Broker account.
         </p>}
         {!statusMode && !confirmation && <>
           <div>

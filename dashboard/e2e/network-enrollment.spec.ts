@@ -12,7 +12,7 @@ const confirmation = {
   accepted_fee_credits: 7,
 };
 
-async function enrollFixture(page: Page, mode: "recover" | "refuse" | "stale" | "stale-pending" | "manual" = "recover") {
+async function enrollFixture(page: Page, mode: "recover" | "refuse" | "stale" | "stale-pending" | "manual" | "pending" = "recover") {
   const calls: Array<{ action: string; body: unknown }> = [];
   const expiresAt = new Date(Date.now() + 60_000).toISOString();
   let registrationRequests = 0;
@@ -43,8 +43,8 @@ async function enrollFixture(page: Page, mode: "recover" | "refuse" | "stale" | 
       } else if (action === "register") {
         registrationRequests += 1;
         if (registrationRequests === 1) {
-          if (mode !== "stale" && mode !== "stale-pending") return route.fulfill({ status: 503, json: { error: "unavailable" } });
-          await delayFirst;
+          if (mode === "stale" || mode === "stale-pending") await delayFirst;
+          else if (mode !== "pending") return route.fulfill({ status: 503, json: { error: "unavailable" } });
         } else if (mode === "stale") {
           return route.fulfill({ json: { runtime_id: runtimeId, registration: "registered", uaid, awaiting_credits: false } });
         } else if (mode === "stale-pending") {
@@ -93,6 +93,32 @@ async function enrollFixture(page: Page, mode: "recover" | "refuse" | "stale" | 
   await accept.click();
   return { calls, openTab, panel, readSaved, releaseFirst };
 }
+
+test("paid registration requires a recoverable confirmation", async ({ page }) => {
+  await page.addInitScript((key) => {
+    const originalSetItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (name, value) {
+      if (name === key) throw new DOMException("Storage blocked", "QuotaExceededError");
+      originalSetItem.call(this, name, value);
+    };
+  }, storageKey);
+  const { calls, panel, readSaved } = await enrollFixture(page, "pending");
+  await expect(panel.getByRole("alert")).toContainText("Guard needs session storage to recover a paid registration.");
+  await expect(panel.getByRole("button", { name: "Register for 7 credits" })).toBeEnabled();
+  expect(calls.map(({ action }) => action)).toEqual(["quote"]);
+  expect(await readSaved()).toBeNull();
+});
+
+test("a saved in-memory runtime ID selects status before a quote retry", async ({ page }) => {
+  const { calls, panel, readSaved } = await enrollFixture(page, "pending");
+  await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
+  await panel.getByRole("button", { name: "Back to saved registration" }).click();
+  await panel.getByRole("button", { name: "Check saved registration" }).click();
+  await expect(panel.getByText("Add credits to your Broker account.", { exact: false })).toBeVisible();
+  expect(calls.map(({ action }) => action)).toEqual(["quote", "register", "registration"]);
+  expect(calls.at(-1)?.body).toEqual({ owner_key: ownerKey, runtime_id: runtimeId });
+  expect(await readSaved()).toEqual({ ...confirmation, runtime_id: runtimeId });
+});
 
 async function retryExpired(page: Page, { calls, openTab, panel, readSaved }: Awaited<ReturnType<typeof enrollFixture>>) {
   await expect(panel.getByRole("alert")).toContainText("Guard could not confirm the outcome");
