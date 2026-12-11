@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "react-qr-code";
 import { HiMiniBeaker, HiMiniLockClosed, HiMiniShieldCheck } from "react-icons/hi2";
 import { ActionButton, Badge, EmptyState, SectionLabel } from "./approval-center-primitives";
@@ -10,7 +10,8 @@ import { WorkspacePageHeader } from "./workspace-page-header";
 
 export function NetworkWorkspace(props: { alphaEligible: boolean; enabled: boolean; route?: string; onNavigate: (path: string) => void }) {
   const [status, setStatus] = useState<AgentNetworkLocalStatus | null>(null);
-  const workspace = useRef<HTMLDivElement>(null);
+  // React detaches the previous route's ref without resetting the create draft.
+  const workspace = useMemo(() => createRef<HTMLDivElement>(), [props.route, props.alphaEligible, props.enabled]);
   const [name, setName] = useState("My Agent Network");
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);

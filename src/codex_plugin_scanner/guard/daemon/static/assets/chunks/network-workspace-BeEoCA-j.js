@@ -1177,7 +1177,7 @@ function NetworkMembershipUpdateHistory({ networkId, rekeyEpoch, rekeyRequired, 
 }
 function NetworkWorkspace(props) {
   const [status, setStatus] = reactExports.useState(null);
-  const workspace = reactExports.useRef(null);
+  const workspace = reactExports.useMemo(() => reactExports.createRef(), [props.route, props.alphaEligible, props.enabled]);
   const [name, setName] = reactExports.useState("My Agent Network");
   const [open, setOpen] = reactExports.useState(false);
   const [creating, setCreating] = reactExports.useState(false);

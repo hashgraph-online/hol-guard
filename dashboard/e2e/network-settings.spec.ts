@@ -111,6 +111,12 @@ for (const width of [375, 1280]) {
       await route.fulfill({ json: { network_id: "late" } });
     });
     await page.getByRole("button", { name: "Create a Network", exact: true }).click();
+    const name = page.getByLabel("Network name", { exact: true });
+    await name.fill("Research team");
+    await page.getByRole("button", { name: "Join a Network", exact: true }).click();
+    await expect(page).toHaveURL(/\/networks\/join(\?|$)/);
+    await page.goBack();
+    await expect(name).toHaveValue("Research team");
     const creating = page.waitForRequest("**/v1/agent-network/networks");
     await page.getByRole("button", { name: "Create Network", exact: true }).click();
     await creating;
