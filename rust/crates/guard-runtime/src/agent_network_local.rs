@@ -229,6 +229,7 @@ struct RecoveryState {
 mod agents;
 #[cfg(feature = "agent_network_mls")]
 mod broker;
+mod context;
 mod core;
 mod delivery;
 #[cfg(feature = "agent_network_mls")]
@@ -242,10 +243,11 @@ pub(crate) use broker::{
     broker_membership_configure, broker_membership_flush, broker_membership_poll,
     broker_membership_queue, broker_pair, broker_quote, broker_register, kick_membership_relay,
 };
+pub(crate) use context::{list_context, propose_context};
 pub(crate) use core::{capability, create, join, status};
 pub(crate) use delivery::{
-    admit, effect_digest, hook_effect, hook_effect_action, list, list_context, list_work,
-    propose_context, work_action, work_request,
+    admit, effect_digest, hook_effect, hook_effect_action, list, list_work, work_action,
+    work_request,
 };
 #[cfg(feature = "agent_network_mls")]
 pub(crate) use mls_lifecycle::{
