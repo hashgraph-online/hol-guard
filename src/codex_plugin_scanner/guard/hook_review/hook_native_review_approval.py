@@ -80,6 +80,11 @@ def _policy_binding_failed(harness: str, native_result: Mapping[str, object], gu
     )
 
 
+def _raise_if_review_deadline_expired(deadline: float | None) -> None:
+    if deadline is not None and time.monotonic() >= deadline:
+        raise TimeoutError("Native approval review deadline expired")
+
+
 def pause_native_pre_tool_for_approval(
     store: object,
     *,
@@ -219,6 +224,7 @@ def pause_native_pre_tool_for_approval(
     try:
         plan = native_hook_review_pause(plan_inputs, guard_home=guard_home, deadline=deadline)
     except NativeHookReviewPauseError:
+        _raise_if_review_deadline_expired(deadline)
         return _policy_binding_failed(harness, native_result, guard_home)
     disposition = plan.action
     reuse = None
@@ -239,8 +245,7 @@ def pause_native_pre_tool_for_approval(
         )
         if reuse is None:
             # Another attempt may have spent the approval since the peek.
-            if deadline is not None and time.monotonic() >= deadline:
-                return _policy_binding_failed(harness, native_result, guard_home)
+            _raise_if_review_deadline_expired(deadline)
             if plan.without_reuse is not None:
                 disposition = plan.without_reuse
             else:
@@ -252,6 +257,7 @@ def pause_native_pre_tool_for_approval(
                         deadline=deadline,
                     ).action
                 except NativeHookReviewPauseError:
+                    _raise_if_review_deadline_expired(deadline)
                     return _policy_binding_failed(harness, native_result, guard_home)
     if disposition == "saved_decision" and saved is not None:
         # A claimed saved approval must be spent before its witness is

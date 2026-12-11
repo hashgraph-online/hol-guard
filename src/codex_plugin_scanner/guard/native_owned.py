@@ -10,7 +10,6 @@ already handle.
 
 from __future__ import annotations
 
-import hashlib
 import os
 import threading
 import time
@@ -223,22 +222,6 @@ def owner_request(guard_home: Path, *, actor: str, deadline_seconds: float = 5.0
         "deadline_ms": int(deadline_seconds * 1000),
         "held_dirs": held,
     }
-
-
-def record_codex_mutation(operation: str, path: Path, before: bytes | None, after: bytes | None) -> None:
-    """Record identities only; never write command/config/key contents."""
-    record_codex_mutation_identities(
-        [
-            {
-                "operation": operation,
-                "path": str(path),
-                "before_present": before is not None,
-                "after_present": after is not None,
-                "before_digest": None if before is None else hashlib.sha256(before).hexdigest(),
-                "after_digest": None if after is None else hashlib.sha256(after).hexdigest(),
-            }
-        ]
-    )
 
 
 def record_codex_mutation_identities(mutations: list[dict[str, object]]) -> None:

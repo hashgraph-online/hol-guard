@@ -8,7 +8,7 @@ use super::{
 
 impl Spec {
     fn describe(&self) -> Value {
-        json!({
+        let mut description = json!({
             "harness": self.harness,
             "aliases": self.aliases,
             "executable": self.executable,
@@ -79,7 +79,11 @@ impl Spec {
             } else {
                 json!([])
             },
-        })
+        });
+        if self.harness == "claude-code" {
+            description["owned_refresh"] = json!(true);
+        }
+        description
     }
 }
 

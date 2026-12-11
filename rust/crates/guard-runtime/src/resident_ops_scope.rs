@@ -28,6 +28,8 @@ pub(super) fn operation_guard_home(operation: &ResidentOperationV1) -> Option<&s
         ResidentOperationV1::ArchiveAcquisition(request) => Some(&request.guard_home),
         ResidentOperationV1::DirectoryTrust(request) => Some(&request.guard_home),
         ResidentOperationV1::HookDirect(request) => Some(&request.guard_home),
+        #[cfg(unix)]
+        ResidentOperationV1::HookDirectReadiness(request) => Some(request.guard_home()),
         ResidentOperationV1::HookDirectEvidenceDrain(request) => Some(&request.guard_home),
         ResidentOperationV1::HookDirectEvidenceCommit(request) => Some(&request.guard_home),
         ResidentOperationV1::HookReviewPauseEffect(request) => request

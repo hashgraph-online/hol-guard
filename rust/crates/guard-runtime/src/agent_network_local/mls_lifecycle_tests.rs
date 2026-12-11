@@ -1,4 +1,5 @@
 use super::*;
+use crate::agent_network_local::context::quarantine_context;
 
 #[test]
 fn mls_material_is_bound_to_the_network_owner_and_wire_bytes() {
@@ -171,4 +172,148 @@ fn applied_mls_update_can_be_acknowledged_after_local_restart() {
     let (status, replay) = apply_relay_membership_enabled(recipient_home.path(), &envelope);
     assert_eq!(status, 202, "{replay}");
     assert_eq!(replay["deduplicated"], true);
+}
+
+#[test]
+fn network_context_quarantine_requires_the_authenticated_mls_sender() {
+    let owner_home = tempfile::tempdir().unwrap();
+    let recipient_home = tempfile::tempdir().unwrap();
+    let (status, created) =
+        super::super::core::create_enabled(owner_home.path(), &json!({"display_name":"Test"}));
+    assert_eq!(status, 201);
+    let network_id = created["network_id"].as_str().unwrap();
+    let owner_state = load(owner_home.path());
+    let mut owner = restore_group(&owner_state, network_id).unwrap();
+
+    let other = LocalMlsMember::new(b"other-member").unwrap();
+    let other_package = other.key_package().unwrap();
+    owner.add_member(other_package.key_package()).unwrap();
+    let mut recipient_state = super::super::core::fresh();
+    let recipient = LocalMlsMember::new(recipient_state.device_key_id.as_bytes()).unwrap();
+    let recipient_package = recipient.key_package().unwrap();
+    let welcome = owner.add_member(recipient_package.key_package()).unwrap();
+    let recipient_group = join_group_from_serialized(
+        recipient,
+        &welcome,
+        network_id.as_bytes(),
+        &owner.serialized_ratchet_tree().unwrap(),
+    )
+    .unwrap();
+    let mut network = owner_state.networks[0].clone();
+    network.mls_snapshot = Some(encode(&recipient_group.snapshot().unwrap()));
+    recipient_state.networks.push(network);
+    save(recipient_home.path(), &recipient_state).unwrap();
+
+    let package = json!({
+        "schema_version":guard_contracts::AGENT_NETWORK_CONTEXT_PACKAGE_SCHEMA_V1,
+        "package_id":"context-example",
+        "source_digest":"a".repeat(64),
+        "revision":1,
+        "disclosure_class":"summary",
+        "expires_at":"2099-01-01T00:00:00Z",
+        "ciphertext":"opaque-content",
+        "provenance_signature":"opaque-signature",
+    });
+    let wrong_target = json!({"recipient_key_id":"other-member","package":package});
+    let wrong_ciphertext = owner
+        .encrypt(&serde_json::to_vec(&wrong_target).unwrap())
+        .unwrap();
+    let wrong_request = json!({"network_id":network_id,"mls_ciphertext":encode(&wrong_ciphertext),
+        "sender_key_id":owner_state.device_key_id});
+    let (status, receipt) = quarantine_context(recipient_home.path(), &wrong_request);
+    assert_eq!(status, 403);
+    assert_eq!(receipt["error"], "network_mls_context_recipient_mismatch");
+    assert!(load(recipient_home.path()).context_proposals.is_empty());
+
+    let delivery = json!({"recipient_key_id":recipient_state.device_key_id,"package":package});
+    let ciphertext = owner
+        .encrypt(&serde_json::to_vec(&delivery).unwrap())
+        .unwrap();
+    let mut request = json!({"network_id":network_id,"mls_ciphertext":encode(&ciphertext),
+        "sender_key_id":"other-member"});
+    let (status, receipt) = quarantine_context(recipient_home.path(), &request);
+    assert_eq!(status, 403);
+    assert_eq!(receipt["error"], "network_mls_context_unverified");
+    assert!(load(recipient_home.path()).context_proposals.is_empty());
+
+    request["sender_key_id"] = json!(owner_state.device_key_id);
+    let (status, first) = quarantine_context(recipient_home.path(), &request);
+    assert_eq!(status, 202, "{first}");
+    assert_eq!(first["state"], "quarantined");
+    assert_eq!(first["deduplicated"], false);
+    assert_eq!(first["package_id"], "context-example");
+    assert_eq!(first.as_object().unwrap().len(), 3);
+
+    let persisted = load(recipient_home.path());
+    let source = persisted.context_proposals[0]
+        .verified_source
+        .as_ref()
+        .unwrap();
+    assert_eq!(source.network_id, network_id);
+    assert_eq!(source.sender_key_id, owner_state.device_key_id);
+    let (status, retry) = quarantine_context(recipient_home.path(), &request);
+    assert_eq!(status, 202);
+    assert_eq!(retry["package_id"], first["package_id"]);
+    assert_eq!(retry["deduplicated"], true);
+    assert_eq!(load(recipient_home.path()).context_proposals.len(), 1);
+
+    let mut expired = load(recipient_home.path());
+    expired.context_proposals[0].package.expires_at = "2000-01-01T00:00:00Z".into();
+    save(recipient_home.path(), &expired).unwrap();
+    assert_eq!(
+        quarantine_context(recipient_home.path(), &request),
+        (202, retry.clone())
+    );
+
+    let mut incoming = delivery;
+    incoming["package"]["package_id"] = json!("current-context");
+    let mut new_request = request.clone();
+    new_request["mls_ciphertext"] = json!(encode(
+        &owner
+            .encrypt(&serde_json::to_vec(&incoming).unwrap())
+            .unwrap()
+    ));
+    assert_eq!(
+        quarantine_context(recipient_home.path(), &new_request).0,
+        202
+    );
+    let pruned = load(recipient_home.path());
+    assert_eq!(pruned.context_proposals.len(), 1);
+    assert_eq!(pruned.context_receipts[0].package_id, "context-example");
+    assert_eq!(
+        quarantine_context(recipient_home.path(), &request),
+        (202, retry.clone())
+    );
+
+    incoming["package"]["package_id"] = json!("expired-in-transit");
+    incoming["package"]["expires_at"] = json!("2000-01-01T00:00:00Z");
+    new_request["mls_ciphertext"] = json!(encode(
+        &owner
+            .encrypt(&serde_json::to_vec(&incoming).unwrap())
+            .unwrap()
+    ));
+    let (status, discarded) = quarantine_context(recipient_home.path(), &new_request);
+    assert_eq!(status, 202);
+    assert_eq!(
+        discarded,
+        json!({"package_id":"expired-in-transit","state":"expired","deduplicated":false})
+    );
+    let (status, expired_retry) = quarantine_context(recipient_home.path(), &new_request);
+    assert_eq!(status, 202);
+    assert_eq!(expired_retry["deduplicated"], true);
+    let mut expired = load(recipient_home.path());
+    assert_eq!(expired.context_proposals.len(), 1);
+    assert_ne!(
+        expired.networks[0].mls_snapshot,
+        pruned.networks[0].mls_snapshot
+    );
+
+    expired.networks.clear();
+    save(recipient_home.path(), &expired).unwrap();
+    assert_eq!(
+        quarantine_context(recipient_home.path(), &request),
+        (202, retry)
+    );
+    request["sender_key_id"] = json!("other-member");
+    assert_ne!(quarantine_context(recipient_home.path(), &request).0, 202);
 }

@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+#[cfg(unix)]
+use std::borrow::Cow;
 use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -234,6 +236,14 @@ fn try_state(
             handoff::SHUTDOWN_REFUSED_IN_USE
         ));
     }
+    #[cfg(unix)]
+    let compatible_payload = if same_runtime {
+        Cow::Borrowed(payload)
+    } else {
+        foreign_workspace_readiness_payload(payload)?
+    };
+    #[cfg(unix)]
+    let payload = compatible_payload.as_ref();
     let timeout = deadline.saturating_duration_since(Instant::now());
     if timeout.is_zero() {
         return Ok(StateOutcome::Expired);
@@ -291,6 +301,29 @@ fn try_state(
         }
     }
     Ok(StateOutcome::Next)
+}
+
+/// A runtime advertising readiness can still be talking to a foreign live
+/// resident. Send that peer only the legacy binding fields it understands.
+#[cfg(unix)]
+fn foreign_workspace_readiness_payload(payload: &[u8]) -> Result<Cow<'_, [u8]>, String> {
+    let Ok(mut envelope) = crate::strict_json_value(payload) else {
+        return Ok(Cow::Borrowed(payload));
+    };
+    if envelope["operation"] != "policy_snapshot_push" {
+        return Ok(Cow::Borrowed(payload));
+    }
+    let removed = envelope
+        .get_mut("request")
+        .and_then(|request| request.get_mut("direct_lane"))
+        .and_then(serde_json::Value::as_object_mut)
+        .and_then(|binding| binding.remove("workspace_readiness_lease"));
+    if removed.is_none() {
+        return Ok(Cow::Borrowed(payload));
+    }
+    serde_json::to_vec(&envelope)
+        .map(Cow::Owned)
+        .map_err(|_| "native_client_frame_invalid".to_owned())
 }
 
 /// What holds the home-wide owner lock, as far as discovery can tell.
@@ -613,6 +646,39 @@ mod startup_limit_tests {
             Duration::from_secs(9)
         );
         assert_eq!(startup_limit(br"{}"), Duration::from_secs(9));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn foreign_policy_snapshot_receives_the_legacy_binding() {
+        use super::foreign_workspace_readiness_payload;
+
+        let envelope = serde_json::json!({
+            "operation": "policy_snapshot_push",
+            "deadline_budget_ms": 500,
+            "request": {
+                "schema": "guard-policy-snapshot-push.v1",
+                "snapshot": {"generation": 1, "policy_digest": "a".repeat(64)},
+                "direct_lane": {
+                    "workspaces": ["/example"],
+                    "inputs": [],
+                    "workspace_readiness_lease": {"publication": "a".repeat(32), "device": 4, "inode": 2}
+                }
+            }
+        });
+        let payload = serde_json::to_vec(&envelope).unwrap();
+        let legacy_payload = foreign_workspace_readiness_payload(&payload).unwrap();
+        let legacy: serde_json::Value = serde_json::from_slice(&legacy_payload).unwrap();
+        let mut expected = envelope;
+        expected["request"]["direct_lane"]
+            .as_object_mut()
+            .unwrap()
+            .remove("workspace_readiness_lease");
+        assert_eq!(legacy, expected);
+        assert!(matches!(
+            foreign_workspace_readiness_payload(&legacy_payload).unwrap(),
+            std::borrow::Cow::Borrowed(_)
+        ));
     }
 }
 
