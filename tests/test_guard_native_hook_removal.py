@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -102,13 +103,32 @@ def test_native_finish_removal_does_not_run_a_second_backup_finalizer(tmp_path, 
     context = _context(tmp_path)
     plans = [hook_removal.HarnessPlan("claude-code", hook_count=1)]
     finalized = []
+    now = datetime(2026, 12, 11, tzinfo=timezone.utc)
+    directory = context.guard_home / "backups" / "hook-removal-20261211T000000Z"
+    directory.mkdir(parents=True)
+    unchanged = directory / "unchanged.json"
+    surviving = directory / "changed.json"
+    unchanged.write_bytes(b'{"unchanged":true}')
+    surviving.write_bytes(b'{"original":true}')
+    entries = [
+        {
+            "harness": "claude-code",
+            "original_path": str(context.home_dir / copy.name),
+            "backup_path": str(copy),
+            "sha256": "a" * 64,
+        }
+        for copy in (unchanged, surviving)
+    ]
+    kept = {key: value for key, value in entries[1].items() if key != "sha256"}
 
     def finish(feature, command, request, **_kwargs):
         assert feature == "native-hook-removal-finish-report-v1"
         assert command == "hook-removal-sweep"
         args = request["finish_report"]
         assert args["retain_existing"] is False
+        assert args["entries"] == entries
         finalized.append(args)
+        unchanged.unlink()
         if reply_lost:
             return None
         return {
@@ -118,14 +138,14 @@ def test_native_finish_removal_does_not_run_a_second_backup_finalizer(tmp_path, 
             "affected_harness_count": 1,
             "remaining": [],
             "harnesses": args["harnesses"],
-            "backup_dir": None,
-            "backups": [],
+            "backup_dir": str(directory),
+            "backups": [kept],
             "reinstall_command": hook_removal.REINSTALL_COMMAND,
         }
 
     monkeypatch.setattr(hook_removal, "plan_hook_removal", lambda *_args: plans)
     monkeypatch.setattr(hook_removal, "_supports_native_targets", lambda: True)
-    monkeypatch.setattr(hook_removal, "_native_target", lambda *_a, **_k: ({"adapter_uninstall": "ok"}, []))
+    monkeypatch.setattr(hook_removal, "_native_target", lambda *_a, **_k: ({"adapter_uninstall": "ok"}, entries))
     monkeypatch.setattr(hook_removal_sweep, "runtime_offers", lambda _feature: True)
     monkeypatch.setattr(hook_removal_sweep, "runtime_answer", finish)
     monkeypatch.setattr(hook_removal, "full_removal_report", lambda *_a, **_k: {})
@@ -136,11 +156,13 @@ def test_native_finish_removal_does_not_run_a_second_backup_finalizer(tmp_path, 
         lambda *_args: {"status": "removed", "removed_hook_count": 1, "affected_harness_count": 1, "remaining": []},
     )
 
-    report = remove_all_guard_hooks(context=context, store=cast("GuardStore", object()))
+    report = remove_all_guard_hooks(context=context, store=cast("GuardStore", object()), now=now)
     assert len(finalized) == 1
     assert report["status"] == ("partial" if reply_lost else "removed")
     assert report["harnesses"] == finalized[0]["harnesses"]
-    assert report["backups"] == []
+    assert report["backups"] == [kept]
+    assert not unchanged.exists()
+    assert surviving.read_bytes() == b'{"original":true}'
 
 
 def test_native_target_preserves_managed_uninstall_fields_and_failure(
