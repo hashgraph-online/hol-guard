@@ -104,6 +104,11 @@ fn expand(value: &str, context: PathContext<'_>) -> Option<Vec<String>> {
         let mut next = Vec::new();
         for directory in &current {
             if !component.contains(['*', '?']) {
+                // Another local user could swap this word for a link below a
+                // matched directory they may write, after this check.
+                if expanded && super::super::listing_temporary::writable_by_anyone(directory) {
+                    return None;
+                }
                 let path = directory.join(component);
                 match std::fs::symlink_metadata(&path) {
                     // Below a matched entry every word, the listed one too,
