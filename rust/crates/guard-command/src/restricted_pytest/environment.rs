@@ -64,6 +64,7 @@ fn version_names(value: &str) -> bool {
         })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn filter(
     source: &BTreeMap<String, String>,
     workspace: &Path,
