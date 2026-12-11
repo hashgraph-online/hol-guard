@@ -137,11 +137,24 @@ def test_the_view_reads_the_worker_that_reviewed_the_daemons_hooks(
         preparation_step = hook_worker_readiness.workspace_readiness_step
 
         def observe_preparation(
-            owner: HookWorker, workspace: Path | None, step: object, *, deadline: float, include_proof: bool
+            owner: HookWorker,
+            workspace: Path | None,
+            step: object,
+            *,
+            deadline: float,
+            include_proof: bool,
+            allow_late_ready: bool = False,
         ) -> dict[str, object]:
             if not include_proof and step == {"action": "begin"}:
                 prepared_workspaces.append(workspace)
-            return preparation_step(owner, workspace, step, deadline=deadline, include_proof=include_proof)
+            return preparation_step(
+                owner,
+                workspace,
+                step,
+                deadline=deadline,
+                include_proof=include_proof,
+                allow_late_ready=allow_late_ready,
+            )
 
         monkeypatch.setattr(hook_worker_readiness, "workspace_readiness_step", observe_preparation)
 

@@ -111,11 +111,11 @@ def hook_prepare(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object
         caller_deadline = LIBRARY_CALL_DEADLINE.get()
         if caller_deadline is not None:
             deadline = min(deadline, caller_deadline)
-        # An expired current step must remain distinguishable from the older
-        # worker's empty success, even when it cannot make an observation.
-        return workspace_readiness_step(worker, workspace, step, deadline=deadline, include_proof=False) or {
-            "workspace_convergence": None
-        }
+        # Malformed current steps must remain distinct from an older worker's
+        # empty success. A valid step may report observed ACKs within grace.
+        return workspace_readiness_step(
+            worker, workspace, step, deadline=deadline, include_proof=False, allow_late_ready=True
+        ) or {"workspace_convergence": None}
     prepared = worker.prepare_workspace_policy(workspace, deadline=deadline)
     return _hook_prepare_refusal(worker) if prepared is None else {}
 

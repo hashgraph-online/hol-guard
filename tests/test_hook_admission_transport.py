@@ -7,7 +7,9 @@ from unittest.mock import Mock
 
 import pytest
 
+from codex_plugin_scanner.guard.native_policy_snapshot_publisher import NativePolicySnapshotPublisher
 from codex_plugin_scanner.guard.routes import hook_calls
+from codex_plugin_scanner.guard.store import GuardStore
 
 
 def test_hook_readiness_returns_publisher_facts_to_the_native_edge(monkeypatch, tmp_path: Path) -> None:
@@ -179,7 +181,8 @@ def test_versioned_hook_prepare_observes_the_home_and_records_only_the_final_ref
     expired = hook_calls.hook_prepare(
         Mock(), {**args, "remaining_seconds": 0, "workspace_convergence": {"action": "begin"}}
     )
-    assert expired == {"workspace_convergence": None}
+    assert expired["workspace_preparation"]["acknowledged"] is False
+    assert expired["workspace_convergence"]["remaining_ms"] == 0
     publisher.start.assert_not_called()
 
     begin = hook_calls.hook_prepare(Mock(), {**args, "workspace_convergence": {"action": "begin"}})
@@ -201,6 +204,49 @@ def test_versioned_hook_prepare_observes_the_home_and_records_only_the_final_ref
     worker.metrics.record_route.assert_called_once_with("native_fail_safe")
     assert result == hook_calls.hook_prepare(Mock(), {"workspace": None, "remaining_seconds": 0})
     worker.prepare_workspace_policy.assert_called_once()
+
+
+def test_hook_prepare_reads_existing_workspace_coverage_in_grace(monkeypatch, tmp_path: Path) -> None:
+    store = GuardStore(tmp_path / "guard-home")
+    publisher = NativePolicySnapshotPublisher(store=store)
+    worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
+    monkeypatch.setattr(hook_calls, "_server", lambda *_args: SimpleNamespace(hook_worker=worker))
+    start = Mock()
+    register = Mock()
+    nudge = Mock()
+    monkeypatch.setattr(publisher, "start", start)
+    monkeypatch.setattr(publisher, "register_workspace", register)
+    monkeypatch.setattr(publisher, "nudge_retry", nudge)
+    settled = tmp_path / "settled"
+    deferred = tmp_path / "deferred"
+    pending = tmp_path / "pending"
+    unknown = tmp_path / "unknown"
+    with publisher._condition:
+        publisher._acked = True
+        publisher._snapshot = {"generation": 1}
+        publisher._workspace_paths.update({settled, deferred, pending})
+        publisher._pending_workspace_paths.update({deferred, pending})
+        publisher._deferred_workspace_paths.add(deferred)
+        publisher._deferred_workspace_readiness[deferred] = frozenset({"acknowledged_snapshot"})
+    args = {"remaining_seconds": 0, "workspace_preparation_version": 2, "workspace_convergence": {"action": "begin"}}
+    cases = ((None, True), (settled, True), (deferred, True), (pending, False), (unknown, False))
+    try:
+        for workspace, expected in cases:
+            result = hook_calls.hook_prepare(
+                store,
+                {**args, "workspace": str(workspace) if workspace is not None else None},
+            )
+            assert result["workspace_preparation"]["acknowledged"] is expected
+            assert result["workspace_convergence"]["remaining_ms"] == 0
+        with publisher._condition:
+            publisher._acked = False
+        revoked = hook_calls.hook_prepare(store, {**args, "workspace": str(settled)})
+        assert revoked["workspace_preparation"]["acknowledged"] is False
+        start.assert_not_called()
+        register.assert_not_called()
+        nudge.assert_not_called()
+    finally:
+        publisher.close()
 
 
 def test_hook_review_uses_the_resident_unavailable_renderer_on_worker_failure(monkeypatch, tmp_path: Path) -> None:
