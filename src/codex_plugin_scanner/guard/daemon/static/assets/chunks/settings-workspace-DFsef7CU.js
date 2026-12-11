@@ -7852,7 +7852,8 @@ function saveStatusText(saveSuccess, saveError) {
   }
   return saveError ?? "";
 }
-function SettingsWorkspace({ onApprovalGateChange, onSettingsSaved, contextOnly = false, onNavigate }) {
+const writeSettingsDirectly = (write2) => write2();
+function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite = writeSettingsDirectly, contextOnly = false, onNavigate }) {
   const [returnToExtensions] = reactExports.useState(() => new URLSearchParams(window.location.search).get("returnTo") === "extensions");
   const approvalSetupRef = reactExports.useRef(null);
   const [state, setState] = reactExports.useState({ kind: "loading" });
@@ -8179,7 +8180,6 @@ function SettingsWorkspace({ onApprovalGateChange, onSettingsSaved, contextOnly 
     setState({ kind: "ready", payload: normalizedPayload });
     setDraft(normalizedPayload.settings);
     savedSettingsRef.current = normalizedPayload.settings;
-    onSettingsSaved?.(normalizedPayload.settings);
     const gate = normalizedPayload.settings.approval_gate;
     if (gate !== void 0) {
       setApprovalGateEnabled(gate.enabled);
@@ -8187,7 +8187,7 @@ function SettingsWorkspace({ onApprovalGateChange, onSettingsSaved, contextOnly 
       setApprovalGateStrictAllDecisions(gate.strict_all_decisions);
       onApprovalGateChange?.(gate);
     }
-  }, [onApprovalGateChange, onSettingsSaved]);
+  }, [onApprovalGateChange]);
   const handleContextAssistanceChange = reactExports.useCallback((config) => {
     setDraft((current) => current ? { ...current, context_assistance: config } : current);
     setSaveSuccess(false);
@@ -8279,7 +8279,7 @@ function SettingsWorkspace({ onApprovalGateChange, onSettingsSaved, contextOnly 
           };
         }
       }
-      const payload = await updateSettings(settingsToSave);
+      const payload = await performSettingsWrite(() => updateSettings(settingsToSave));
       applyLoadedSettingsPayload(normalizeSettingsPayload(payload));
       if (!fromModal) {
         setSaveSuccess(true);
@@ -8306,7 +8306,8 @@ function SettingsWorkspace({ onApprovalGateChange, onSettingsSaved, contextOnly 
     approvalGateEnabled,
     approvalGateCooldown,
     approvalGateStrictAllDecisions,
-    applyLoadedSettingsPayload
+    applyLoadedSettingsPayload,
+    performSettingsWrite
   ]);
   const executeMaintenanceWithProof = reactExports.useCallback(async (action, proof) => {
     const password = proof.currentPassword?.trim() ?? "";
@@ -8396,7 +8397,7 @@ function SettingsWorkspace({ onApprovalGateChange, onSettingsSaved, contextOnly 
     setImportingSettings(true);
     setActionMessage(null);
     try {
-      const payload = await importSettings(settingsExport, buildApprovalGateWriteProof(proof));
+      const payload = await performSettingsWrite(() => importSettings(settingsExport, buildApprovalGateWriteProof(proof)));
       const normalizedPayload = normalizeSettingsPayload(payload);
       applyLoadedSettingsPayload(normalizedPayload);
       setActionMessage("Settings imported.");
@@ -8408,12 +8409,12 @@ function SettingsWorkspace({ onApprovalGateChange, onSettingsSaved, contextOnly 
     } finally {
       setImportingSettings(false);
     }
-  }, [applyLoadedSettingsPayload]);
+  }, [applyLoadedSettingsPayload, performSettingsWrite]);
   const executeResetSettings = reactExports.useCallback(async (proof) => {
     setResettingSettings(true);
     setActionMessage(null);
     try {
-      const payload = await resetSettings(buildApprovalGateWriteProof(proof));
+      const payload = await performSettingsWrite(() => resetSettings(buildApprovalGateWriteProof(proof)));
       const normalizedPayload = normalizeSettingsPayload(payload);
       applyLoadedSettingsPayload(normalizedPayload);
       setActionMessage("Settings reset to defaults.");
@@ -8425,7 +8426,7 @@ function SettingsWorkspace({ onApprovalGateChange, onSettingsSaved, contextOnly 
     } finally {
       setResettingSettings(false);
     }
-  }, [applyLoadedSettingsPayload]);
+  }, [applyLoadedSettingsPayload, performSettingsWrite]);
   const handleProofModalConfirm = reactExports.useCallback(async (proof) => {
     if (pendingProofAction === null) {
       return;

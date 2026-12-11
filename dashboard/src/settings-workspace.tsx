@@ -526,12 +526,14 @@ function saveStatusText(saveSuccess: boolean, saveError: string | null): string 
 
 type SettingsWorkspaceProps = {
   onApprovalGateChange?: (gate: GuardApprovalGatePublicConfig) => void;
-  onSettingsSaved?: (settings: GuardSettings) => void;
+  performSettingsWrite?: (write: () => Promise<GuardSettingsPayload>) => Promise<GuardSettingsPayload>;
   contextOnly?: boolean;
   onNavigate?: (pathname: string) => void;
 };
 
-export function SettingsWorkspace({ onApprovalGateChange, onSettingsSaved, contextOnly = false, onNavigate }: SettingsWorkspaceProps) {
+const writeSettingsDirectly = (write: () => Promise<GuardSettingsPayload>) => write();
+
+export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite = writeSettingsDirectly, contextOnly = false, onNavigate }: SettingsWorkspaceProps) {
   const [returnToExtensions] = useState(() => new URLSearchParams(window.location.search).get("returnTo") === "extensions");
   const approvalSetupRef = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<SettingsState>({ kind: "loading" });
@@ -906,7 +908,6 @@ export function SettingsWorkspace({ onApprovalGateChange, onSettingsSaved, conte
     setState({ kind: "ready", payload: normalizedPayload });
     setDraft(normalizedPayload.settings);
     savedSettingsRef.current = normalizedPayload.settings;
-    onSettingsSaved?.(normalizedPayload.settings);
     const gate = normalizedPayload.settings.approval_gate;
     if (gate !== undefined) {
       setApprovalGateEnabled(gate.enabled);
@@ -914,7 +915,7 @@ export function SettingsWorkspace({ onApprovalGateChange, onSettingsSaved, conte
       setApprovalGateStrictAllDecisions(gate.strict_all_decisions);
       onApprovalGateChange?.(gate);
     }
-  }, [onApprovalGateChange, onSettingsSaved]);
+  }, [onApprovalGateChange]);
 
   const handleContextAssistanceChange = useCallback((config: GuardContextAssistanceConfig) => {
     setDraft((current) => current ? { ...current, context_assistance: config } : current);
@@ -1021,7 +1022,7 @@ export function SettingsWorkspace({ onApprovalGateChange, onSettingsSaved, conte
           };
         }
       }
-      const payload = await updateSettings(settingsToSave);
+      const payload = await performSettingsWrite(() => updateSettings(settingsToSave));
       applyLoadedSettingsPayload(normalizeSettingsPayload(payload));
       if (!fromModal) {
         setSaveSuccess(true);
@@ -1049,6 +1050,7 @@ export function SettingsWorkspace({ onApprovalGateChange, onSettingsSaved, conte
     approvalGateCooldown,
     approvalGateStrictAllDecisions,
     applyLoadedSettingsPayload,
+    performSettingsWrite,
   ]);
 
   const executeMaintenanceWithProof = useCallback(async (
@@ -1146,7 +1148,7 @@ export function SettingsWorkspace({ onApprovalGateChange, onSettingsSaved, conte
     setImportingSettings(true);
     setActionMessage(null);
     try {
-      const payload = await importSettings(settingsExport, buildApprovalGateWriteProof(proof));
+      const payload = await performSettingsWrite(() => importSettings(settingsExport, buildApprovalGateWriteProof(proof)));
       const normalizedPayload = normalizeSettingsPayload(payload);
       applyLoadedSettingsPayload(normalizedPayload);
       setActionMessage("Settings imported.");
@@ -1158,13 +1160,13 @@ export function SettingsWorkspace({ onApprovalGateChange, onSettingsSaved, conte
     } finally {
       setImportingSettings(false);
     }
-  }, [applyLoadedSettingsPayload]);
+  }, [applyLoadedSettingsPayload, performSettingsWrite]);
 
   const executeResetSettings = useCallback(async (proof?: SettingsSaveProofCredentials) => {
     setResettingSettings(true);
     setActionMessage(null);
     try {
-      const payload = await resetSettings(buildApprovalGateWriteProof(proof));
+      const payload = await performSettingsWrite(() => resetSettings(buildApprovalGateWriteProof(proof)));
       const normalizedPayload = normalizeSettingsPayload(payload);
       applyLoadedSettingsPayload(normalizedPayload);
       setActionMessage("Settings reset to defaults.");
@@ -1176,7 +1178,7 @@ export function SettingsWorkspace({ onApprovalGateChange, onSettingsSaved, conte
     } finally {
       setResettingSettings(false);
     }
-  }, [applyLoadedSettingsPayload]);
+  }, [applyLoadedSettingsPayload, performSettingsWrite]);
 
   const handleProofModalConfirm = useCallback(async (proof: SettingsSaveProofCredentials) => {
     if (pendingProofAction === null) {

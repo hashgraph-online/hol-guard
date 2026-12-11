@@ -81,6 +81,7 @@ function LazyFallback() {
 import type {
   GuardApprovalGatePublicConfig,
   GuardSettings,
+  GuardSettingsPayload,
   GuardApprovalRequest,
   GuardArtifactDiff,
   GuardCodexResumeResult,
@@ -331,14 +332,36 @@ export function App() {
   const [clearConfirm, setClearConfirm] = useState<{ harness?: string; all?: boolean } | null>(null);
   const [approvalGate, setApprovalGate] = useState<GuardApprovalGatePublicConfig | null>(null);
   const [networkAccess, setNetworkAccess] = useState({ alphaEligible: false, enabled: false });
-  const networkSettingsVersion = useRef(0);
+  const networkSettings = useRef({ version: 0, pendingWrites: 0, reconcile: false });
   const updateNetworkAccess = useCallback((settings: GuardSettings) => {
-    networkSettingsVersion.current += 1;
     setNetworkAccess({
       alphaEligible: settings.network_alpha_eligible === true,
       enabled: settings.experimental_agent_networks_enabled === true,
     });
   }, []);
+  const performSettingsWrite = useCallback(async (write: () => Promise<GuardSettingsPayload>) => {
+    const state = networkSettings.current;
+    const version = ++state.version;
+    state.pendingWrites += 1;
+    if (state.pendingWrites > 1) state.reconcile = true;
+    try {
+      const payload = await write();
+      if (version === state.version) updateNetworkAccess(payload.settings);
+      return payload;
+    } catch (error) {
+      state.reconcile = true;
+      throw error;
+    } finally {
+      state.pendingWrites -= 1;
+      if (state.pendingWrites === 0 && state.reconcile) {
+        state.reconcile = false;
+        const readVersion = ++state.version;
+        void fetchSettings().then(({ settings }) => {
+          if (readVersion === state.version) updateNetworkAccess(settings);
+        }).catch(() => {});
+      }
+    }
+  }, [updateNetworkAccess]);
   const [guardVersion, setGuardVersion] = useState<string | null>(null);
   const resolutionInFlight = useRef(false);
   const refreshSequence = useRef(0);
@@ -514,12 +537,12 @@ export function App() {
 
   useEffect(() => {
     let cancelled = false;
-    const version = networkSettingsVersion.current;
+    const { version, pendingWrites } = networkSettings.current;
     fetchSettings()
       .then((payload) => {
         if (!cancelled) {
           if (payload.settings.approval_gate !== undefined) setApprovalGate(payload.settings.approval_gate);
-          if (version === networkSettingsVersion.current) updateNetworkAccess(payload.settings);
+          if (pendingWrites === 0 && version === networkSettings.current.version) updateNetworkAccess(payload.settings);
         }
       })
       .catch(() => {});
@@ -1179,7 +1202,7 @@ export function App() {
       settingsContent={
         <Suspense fallback={<LazyFallback />}>
           <SettingsWorkspace key={view === "cigar" ? "cigar" : "settings"}
-            contextOnly={view === "cigar"} onNavigate={navigate} onApprovalGateChange={setApprovalGate} onSettingsSaved={updateNetworkAccess} />
+            contextOnly={view === "cigar"} onNavigate={navigate} onApprovalGateChange={setApprovalGate} performSettingsWrite={performSettingsWrite} />
         </Suspense>
       }
       networkContent={<Suspense fallback={<LazyFallback />}><NetworkWorkspace route={pathname} alphaEligible={networkAccess.alphaEligible} enabled={networkAccess.enabled} onNavigate={navigate} /></Suspense>}
