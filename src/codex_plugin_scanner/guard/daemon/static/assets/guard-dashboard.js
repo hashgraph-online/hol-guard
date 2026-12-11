@@ -14970,8 +14970,8 @@ const SHOWN$1 = 5;
 const MAX_SHOWN_PART = 240;
 const CLINE_SERVER_KEYS = ["server", "serverName", "server_name", "mcpServer"];
 const CLINE_TOOL_KEYS = ["tool", "toolName", "tool_name", "resource"];
-const SENSITIVE_FOLDER = /(^|[\\/])(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.azure|\.config[\\/]gcloud)([\\/]|$)/i;
-const SENSITIVE_NAME = /^(id_(rsa|dsa|ecdsa|ed25519)(_sk)?|\.env(\.(?!example$|sample$|template$)[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|credentials(\.json)?|.*\.(pem|key|p12|pfx|kdbx|keychain(-db)?|ovpn))$/i;
+const SENSITIVE_FOLDER = /(^|[\\/])(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.azure|\.config[\\/]gcloud|\.password-store|Keychains)([\\/]|$)/i;
+const SENSITIVE_NAME = /^(id_(rsa|dsa|ecdsa|ed25519)(_sk)?|\.env(\.(?!example$|sample$|template$)[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.vault-token|\.git-credentials|credentials(\.json)?|kubeconfig|Cookies|Login Data( For Account)?|cookies\.sqlite|logins\.json|key[34]\.db|wallet\.dat|\.(bash|zsh)_history|.*\.(pem|key|p12|pfx|jks|keystore|kdbx|keychain(-db)?|ovpn))$/i;
 function tail(text2) {
   return text2.length > MAX_SHOWN_PART ? `…${text2.slice(text2.length - MAX_SHOWN_PART + 1)}` : text2;
 }
@@ -15240,9 +15240,20 @@ function scriptText(input) {
 ${text2}`).join("\n\n");
 }
 const ACT_AS_YOU = "Where you are signed in, it can do what you can, like buy, post or change settings.";
-function browserConsequence(verb, site, hasCode = true, inputShown = true) {
+function browserConsequence(verb, site, hasCode = true, inputShown = true, runsCode = false) {
   const on = site ?? "the page";
   switch (verb) {
+    case "navigate":
+      if (runsCode) {
+        return {
+          tone: "danger",
+          text: `Runs code from the address in ${on}. Page code can read what you see there and act as you. ${ACT_AS_YOU}`
+        };
+      }
+      return {
+        tone: "care",
+        text: `Opens ${site ?? "a page"} in the browser. Where you are signed in, the site sees the visit as you.`
+      };
     case "read":
     case "screenshot":
       return { tone: "calm", text: `Lets the agent see ${on}, including anything private shown there.` };
@@ -15310,7 +15321,13 @@ function explainBrowserCard(card, context) {
     aside: null,
     effect,
     effectBasis: BASIS,
-    consequence: browserConsequence(card.verb, site, code !== null, !card.detail.input_masked),
+    consequence: browserConsequence(
+      card.verb,
+      site,
+      code !== null,
+      !card.detail.input_masked,
+      card.risk_chips.includes("script_eval")
+    ),
     facts,
     steps: [],
     quotes: thought !== null ? { caption: THOUGHT_CAPTION, items: [thought] } : null,
@@ -37251,14 +37268,27 @@ function SiteName({ label, domain }) {
     )
   ] });
 }
+function isLoopbackOrigin(origin) {
+  let host;
+  try {
+    host = new URL(origin).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  if (host.endsWith(".")) host = host.slice(0, -1);
+  return host === "localhost" || host.endsWith(".localhost") || /^127(?:\.\d{1,3}){3}$/.test(host) || host === "0.0.0.0" || host === "[::1]" || host === "[::]" || // An IPv4-mapped 127/8 address parses to `[::ffff:7fXX:XXXX]`; a mapped public address keeps its warning.
+  /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(host);
+}
 function BrowserSiteLine({ site }) {
   const label = browserSiteLabel(site.origin);
   const addressFlags = site.address_flags ?? [];
-  const showFlags = site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
+  const plaintext = site.origin !== null && /^http:\/\//i.test(site.origin) && !addressFlags.includes("local_network") && !isLoopbackOrigin(site.origin);
+  const showFlags = plaintext || site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: HiMiniGlobeAlt, label: "Site", children: [
     label !== null ? /* @__PURE__ */ jsxRuntimeExports.jsx(SiteName, { label, domain: site.registrable_domain ?? null }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark/80", children: "Guard could not tell which site" }),
     showFlags && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "mt-1.5 flex flex-wrap gap-1.5", children: [
       addressFlags.map((flag) => /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: flag === "ip_address" ? "note" : "attention", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-address-flag": flag, children: browserAddressFlagLabel(flag) }) }, flag)),
+      plaintext && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-plaintext": "", children: "Not encrypted (http). Others on the network can see it" }) }),
       site.first_visit_in_task && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "note", children: "First visit in this task" }),
       site.left_granted_site && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Outside the site you allowed" })
     ] })
