@@ -38,7 +38,7 @@ def native_or_daemon_edge(
             workspace=workspace,
             home_dir=home_dir,
             deadline=deadline,
-            via_daemon=True,
+            via_daemon=getattr(worker, "daemon_origin", False) is True,
         )
         if claim_saved_approval
         else None

@@ -292,3 +292,35 @@ def test_resident_request_validates_the_direct_union(
     )
 
     assert result == (document if accepted else None)
+
+
+@pytest.mark.parametrize("daemon_origin", [True, False])
+def test_direct_route_marks_only_daemon_owned_workers(monkeypatch, tmp_path: Path, daemon_origin: bool) -> None:
+    from codex_plugin_scanner.guard import native_hook_direct_route as route
+
+    seen: list[object] = []
+
+    def fake_direct(**kwargs: object) -> dict[str, object]:
+        seen.append(kwargs["via_daemon"])
+        return {"outcome": "allow"}
+
+    monkeypatch.setattr(route, "native_hook_direct", fake_direct)
+    worker = SimpleNamespace(daemon_origin=daemon_origin)
+    edge, direct_answer = route.native_or_daemon_edge(
+        worker,  # type: ignore[arg-type]
+        payload={"hook_event_name": "PreToolUse"},
+        harness="codex",
+        event_name="PreToolUse",
+        default_harness="codex",
+        home_dir=tmp_path,
+        guard_home=tmp_path,
+        workspace=None,
+        deadline=None,
+        policy_snapshot=None,
+        recording_only=False,
+        defer_accepted_recording=False,
+        claim_saved_approval=True,
+    )
+    assert direct_answer is True
+    assert edge == {"outcome": "allow"}
+    assert seen == [daemon_origin]
