@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from codex_plugin_scanner.checks import skill_file_references
 from codex_plugin_scanner.models import ScanOptions
 from codex_plugin_scanner.reporting import build_json_payload
@@ -17,6 +19,21 @@ def _skill(tmp_path: Path, body: str) -> Path:
     root.mkdir()
     (root / "SKILL.md").write_text(_FRONTMATTER + body, encoding="utf-8")
     return root
+
+
+def test_bundled_skill_alias_is_excluded_when_scanned_as_standalone(tmp_path: Path) -> None:
+    physical_folder = tmp_path / "skill-content"
+    physical_folder.mkdir()
+    skill = _skill(physical_folder, "[Overview](references/missing.md)")
+    try:
+        (tmp_path / "skills").symlink_to(physical_folder, target_is_directory=True)
+    except (NotImplementedError, OSError):
+        pytest.skip("symlinks are not supported in this environment")
+
+    checks, gaps = skill_file_references.check_bundled_skill_references(tmp_path, tmp_path, 1, {skill.resolve()})
+
+    assert checks == ()
+    assert gaps == ()
 
 
 def test_checks_commonmark_links_and_images_without_visiting_external_or_example_targets(tmp_path: Path) -> None:
