@@ -4,8 +4,12 @@ use super::*;
 
 mod controls;
 #[cfg(feature = "agent_network_mls")]
+mod dispatch;
+#[cfg(feature = "agent_network_mls")]
 mod launch;
 pub(super) use controls::{Control, Executor};
+#[cfg(feature = "agent_network_mls")]
+pub(crate) use dispatch::{host, needs_sync, sync_work};
 mod incoming;
 pub(super) use incoming::Origin;
 #[cfg(feature = "agent_network_mls")]
@@ -91,6 +95,7 @@ pub(crate) fn list_work(home: &Path) -> (u16, Value) {
             "work_id": item.request.work_id,
             "origin": item.origin,
             "mode": item.request.mode,
+            "capability_pack_digest": item.request.capability_pack_digest,
             "state": item.state,
             "pending_control": controls::pending(item),
             "budget_units": item.request.budget_units,

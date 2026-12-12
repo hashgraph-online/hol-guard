@@ -1,15 +1,15 @@
 import { r as reactExports, j as jsxRuntimeExports, bH as GuardModalLayer, aO as HiMiniXMark, a as HiMiniCommandLine, af as HiMiniArrowRight, b as HiMiniFolder, P as HiMiniLockClosed } from "../guard-dashboard.js";
 import { l as launchAgent, R as RejectedAction } from "./api-CKYheKNE.js";
-import { i as isLive, p as projectsFor } from "./swarm-workspace-OPvnX00s.js";
+import { i as isLive, p as projectsFor } from "./swarm-Ca_1fpkG.js";
 import { g as goalOf, p as parseCommand, b as blockedPaths, w as workText, M as MAX_BLOCKED } from "./work-DPWaZlHI.js";
 import "./swarm-handoff-BIqKreGh.js";
 const pendingLaunches = /* @__PURE__ */ new Map();
 const pendingForms = /* @__PURE__ */ new Map();
 const COMMANDS = { codex: "codex", "claude-code": "claude" };
 const MAX_TASK_BYTES = 16384;
-function AgentComposer({ snapshot, stale, initialProject, onClose, onLaunched, onNavigate }) {
-  const available = snapshot.adapters.filter((a) => a.installed && a.launch_supported);
-  const retained = [...pendingLaunches.values()].find((draft) => draft.epoch === snapshot.epoch && (!initialProject || draft.workspace === initialProject));
+function AgentComposer({ snapshot, stale, initialProject, onClose, onLaunched, onNavigate, onReview, plan }) {
+  const available = snapshot.adapters.filter((a) => a.installed && a.launch_supported && (!plan || a.id === "claude-code"));
+  const retained = onReview ? void 0 : [...pendingLaunches.values()].find((draft) => draft.epoch === snapshot.epoch && (!initialProject || draft.workspace === initialProject));
   const firstHarness = retained?.harness ?? available[0]?.id ?? "";
   const [command, setCommand] = reactExports.useState(() => {
     const program = COMMANDS[firstHarness] ?? "";
@@ -30,16 +30,17 @@ function AgentComposer({ snapshot, stale, initialProject, onClose, onLaunched, o
   const peers = snapshot.agents.filter((a) => a.workspace === workspace && isLive(a));
   const parsed = parseCommand(command, available.map((a) => a.id));
   const harness = "harness" in parsed ? parsed.harness : "";
-  const limits = harness === "claude-code" ? blockedPaths(blockedText, secrets) : { paths: [], bad: [] };
+  const limits = harness === "claude-code" && !plan ? blockedPaths(blockedText, secrets) : { paths: [], bad: [] };
   let limitError = null;
   if (limits.bad.length) limitError = `These paths are not inside the project: ${limits.bad.join(", ")}`;
   else if (limits.paths.length > MAX_BLOCKED) limitError = `List at most ${MAX_BLOCKED} paths.`;
   else if (limits.paths.length && /[()*?[\]{}]/.test(workspace)) limitError = "The project folder's name has brackets or wildcards, so Claude Code can't be kept out of paths in it. Use a folder without them, or clear the list.";
-  const task = workText({ goal, scope, done, avoid }, limits.paths);
+  const task = (plan ? "Return a written plan only.\n" : "") + workText({ goal, scope, done, avoid }, limits.paths);
   const extraBytes = new TextEncoder().encode(task).length - MAX_TASK_BYTES;
   const sizeError = extraBytes > 0 ? `The work and paths are too long together. Shorten them by ${extraBytes} characters or more.` : null;
-  let launchLabel = "Start agent";
-  if (busy) launchLabel = "Starting…";
+  let launchLabel = onReview ? "Review local run" : "Start agent";
+  if (plan) launchLabel = "Review plan";
+  if (busy) launchLabel = onReview ? "Checking project…" : "Starting…";
   else if (uncertain) launchLabel = "Check launch";
   async function launch() {
     if (busy || stale || "error" in parsed || limitError || sizeError) return;
@@ -52,6 +53,18 @@ function AgentComposer({ snapshot, stale, initialProject, onClose, onLaunched, o
       model: parsed.model
     };
     if (limits.paths.length) fresh.blocked = limits.paths;
+    if (onReview) {
+      setBusy(true);
+      setError(null);
+      try {
+        await onReview(fresh);
+      } catch {
+        setError("Guard could not prepare this run. Check the deadline, project access and CIGAR execution settings.");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     const draft = pending.current ?? fresh;
     pending.current = draft;
     pendingLaunches.set(draft.request_id, draft);
@@ -111,7 +124,7 @@ function AgentComposer({ snapshot, stale, initialProject, onClose, onLaunched, o
         /* @__PURE__ */ jsxRuntimeExports.jsx("label", { htmlFor: "swarm-project", children: "Project directory" }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "swarm-input-icon", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniFolder, { "aria-hidden": "true" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { id: "swarm-project", value: workspace, onChange: (e) => setWorkspace(e.target.value), placeholder: "/path/to/your/project", maxLength: 4096, list: "swarm-known-projects", required: true, autoComplete: "off" })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { id: "swarm-project", value: workspace, readOnly: !!onReview, onChange: (e) => setWorkspace(e.target.value), placeholder: "/path/to/your/project", maxLength: 4096, list: "swarm-known-projects", required: true, autoComplete: "off" })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("datalist", { id: "swarm-known-projects", children: projectsFor(snapshot.agents).filter((p) => p.path).map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: p.path }, p.id)) }),
         peers.length ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "swarm-project-note", children: [
@@ -144,7 +157,7 @@ function AgentComposer({ snapshot, stale, initialProject, onClose, onLaunched, o
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { className: "swarm-composer-section", disabled: busy || uncertain, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { children: "What it can open" }),
-        harness === "claude-code" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        plan ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "swarm-field-help", children: "Claude Code drafts a written plan from your instructions with built-in tools, skills and MCP tools disabled. Project instructions and local hooks still apply." }) : harness === "claude-code" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { htmlFor: "swarm-blocked", children: [
             "Folders or files it can’t open ",
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "swarm-optional", children: "Optional" })

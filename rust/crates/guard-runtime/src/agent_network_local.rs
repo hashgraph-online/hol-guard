@@ -275,6 +275,8 @@ struct WorkRecord {
     approved_effect: Option<String>,
     handoff_digest: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    dispatch_key: Option<guard_swarm::LaunchKey>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     executor: Option<work::Executor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     control: Option<work::Control>,
@@ -361,6 +363,8 @@ pub(crate) use mls_lifecycle::{
 };
 pub(crate) use network_status::status;
 pub(crate) use release_capability::capability;
+#[cfg(feature = "agent_network_mls")]
+pub(crate) use work::{host as network_host, sync_work};
 pub(crate) use work::{list_work, work_action, work_request};
 
 #[cfg(not(feature = "agent_network_mls"))]

@@ -70,7 +70,7 @@ fn swarm_lookup(envelope: &serde_json::Value) -> bool {
     envelope["operation"] == "swarm"
         && matches!(
             envelope["request"]["query"]["input"]["action"].as_str(),
-            Some("launch_receipt" | "enrollment_target")
+            Some("launch_receipt" | "enrollment_target" | "sync_network_work")
         )
 }
 
@@ -733,16 +733,17 @@ mod startup_limit_tests {
             br#"{"operation":"swarm","request":{"query":{"input":{"action":"launch_receipt"}}}}"#
                 .as_slice();
         let enrollment = br#"{"operation":"swarm","request":{"query":{"input":{"action":"enrollment_target"}}}}"#.as_slice();
+        let sync = br#"{"operation":"swarm","request":{"query":{"input":{"action":"sync_network_work"}}}}"#.as_slice();
         assert!(!requires_live_resident(
             br#"{"operation":"swarm","request":{"query":{"input":{"action":"launch"}}}}"#
         ));
-        for payload in [receipt, enrollment] {
+        for payload in [receipt, enrollment, sync] {
             let envelope = crate::strict_json_value(payload).unwrap();
             assert!(super::swarm_lookup(&envelope));
             assert!(!super::needs_same_live_runtime(&envelope));
             assert!(!super::handoff::requires_own_runtime(payload));
         }
-        for payload in [health, drain, config, policy, receipt, enrollment] {
+        for payload in [health, drain, config, policy, receipt, enrollment, sync] {
             let result = client_request_with_deadline(
                 &root,
                 payload,

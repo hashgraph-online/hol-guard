@@ -36,6 +36,11 @@ pub(crate) struct ResidentSwarm {
 }
 
 impl ResidentSwarm {
+    #[cfg(feature = "agent_network_mls")]
+    pub(crate) fn network_executor(&self) -> &guard_swarm::Service {
+        &self.service
+    }
+
     pub(crate) fn shutdown(&self) {
         self.service.shutdown();
     }
@@ -72,6 +77,8 @@ pub(crate) struct Query {
 pub(crate) enum Input {
     Snapshot {},
     #[cfg(feature = "agent_network_mls")]
+    SyncNetworkWork {},
+    #[cfg(feature = "agent_network_mls")]
     LaunchReceipt {
         key: guard_swarm::LaunchKey,
     },
@@ -100,6 +107,12 @@ pub(crate) fn evaluate(request: &Request, store: &PolicySnapshotStore) -> Result
         }
         store.require_guard_home(&request.query.guard_home)?;
         let swarm = store.swarm();
+        #[cfg(feature = "agent_network_mls")]
+        if matches!(request.query.input, Input::SyncNetworkWork {}) {
+            let home = std::path::Path::new(&request.query.guard_home);
+            crate::agent_network_local::sync_work(home, &swarm.service).map_err(str::to_owned)?;
+            return Ok(json!({"synchronized":true}));
+        }
         #[cfg(feature = "agent_network_mls")]
         if let Input::LaunchReceipt { key } = &request.query.input {
             // Recovery reads only the live resident. It cannot reconfigure
@@ -137,7 +150,9 @@ pub(crate) fn evaluate(request: &Request, store: &PolicySnapshotStore) -> Result
         }
         let payload = match &request.query.input {
             #[cfg(feature = "agent_network_mls")]
-            Input::LaunchReceipt { .. } => return Err("native_swarm_request_invalid".into()),
+            Input::LaunchReceipt { .. } | Input::SyncNetworkWork {} => {
+                return Err("native_swarm_request_invalid".into())
+            }
             Input::Snapshot {} => {
                 let snapshot = swarm.service.snapshot().map_err(str::to_owned)?;
                 let payload = json!({"snapshot": snapshot});

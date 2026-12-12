@@ -15,7 +15,11 @@ impl Service {
         let permitted = match &request {
             #[cfg(feature = "agent_network_mls")]
             WorkspaceRequest::AdmitNetworkContext { .. }
+            | WorkspaceRequest::LaunchNetworkWork { .. }
             | WorkspaceRequest::ApproveNetworkContextSend { .. } => grant_write,
+            // Drafting uses a previously authorized project and cannot launch.
+            #[cfg(feature = "agent_network_mls")]
+            WorkspaceRequest::PrepareNetworkWork { .. } => access_write,
             WorkspaceRequest::Grant { .. }
             | WorkspaceRequest::AuthorizeAgent { .. }
             | WorkspaceRequest::AdmitProposal { .. } => grant_write,
@@ -33,6 +37,15 @@ impl Service {
         };
         if !permitted {
             return Err("native_context_assistance_workspace_input_invalid".into());
+        }
+        #[cfg(feature = "agent_network_mls")]
+        if matches!(
+            &request,
+            WorkspaceRequest::PrepareNetworkWork { .. }
+                | WorkspaceRequest::LaunchNetworkWork { .. }
+        ) {
+            crate::agent_network_local::require_networks(home)
+                .map_err(|_| "native_context_assistance_scope_denied")?;
         }
         if matches!(
             &request,
@@ -80,6 +93,29 @@ impl Service {
             }
             (actor, state.generation)
         };
+        #[cfg(feature = "agent_network_mls")]
+        if let WorkspaceRequest::LaunchNetworkWork {
+            scope_id,
+            review_id,
+            approval,
+        } = request
+        {
+            let (id, launch, local) = actor
+                .call(move |_, engine| engine.take_network_review(&scope_id, &review_id))
+                .map_err(|_| "native_context_assistance_context_stale")?;
+            // No approval consumption or process start inside a timed actor call.
+            let outcome = crate::agent_network_local::network_host::launch_reviewed(
+                home, store, &actor, &id, launch, local, *approval,
+            );
+            return match outcome {
+                Ok((200..=299, value)) => Ok(value),
+                Ok((503, _)) | Err((503, _)) => {
+                    Err("native_context_assistance_work_launch_unconfirmed".into())
+                }
+                Err((403, _)) => Err("native_context_assistance_work_approval_denied".into()),
+                _ => Err("native_context_assistance_context_stale".into()),
+            };
+        }
         let policy = matches!(&request, WorkspaceRequest::Action { .. })
             .then(|| crate::context_assistance_action_facts::Policy::current(store))
             .transpose()
@@ -95,20 +131,35 @@ impl Service {
             _ => None,
         };
         #[cfg(feature = "agent_network_mls")]
-        let network_policy =
-            if matches!(&request, WorkspaceRequest::ApproveNetworkContextSend { .. }) {
-                Some(store.network_dispatch_generation().map_err(str::to_owned)?)
-            } else {
-                None
-            };
+        let network_policy = if matches!(
+            &request,
+            WorkspaceRequest::ApproveNetworkContextSend { .. }
+                | WorkspaceRequest::PrepareNetworkWork { .. }
+        ) {
+            Some(store.network_dispatch_generation().map_err(str::to_owned)?)
+        } else {
+            None
+        };
         let result = actor.call(move |runtime, engine| match request {
+            #[cfg(feature = "agent_network_mls")]
+            WorkspaceRequest::PrepareNetworkWork {
+                scope_id,
+                work_id,
+                launch,
+            } => engine.prepare_network_work(
+                runtime,
+                scope_id,
+                work_id,
+                *launch,
+                network_policy.ok_or(guard_context_assistance::RuntimeError::ScopeDenied)?,
+            ),
             #[cfg(feature = "agent_network_mls")]
             WorkspaceRequest::ApproveNetworkContextSend { scope_id, envelope } => engine
                 .approve_network_context_send(
                     runtime,
                     &scope_id,
                     network_policy.ok_or(guard_context_assistance::RuntimeError::ScopeDenied)?,
-                    envelope,
+                    *envelope,
                 ),
             other => engine.workspace(runtime, other, policy),
         });
