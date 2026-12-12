@@ -14,7 +14,6 @@ use serde_json::Value;
 
 use crate::local_mcp_grant_identity::shlex_split;
 
-pub(crate) const HOOK_HOST_SYNTAX_FEATURE: &str = "native-hook-host-syntax-v1";
 pub(crate) const HOOK_SCRIPT_NAME: &str = "hol-guard-cursor-hook.py";
 const FROZEN_COMMAND: &str = "__guard-cursor-hook";
 const NATIVE_COMMAND: &str = "cursor-hook-bridge";

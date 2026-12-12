@@ -26,7 +26,6 @@ from .native_context import (
 from .native_resident_decision import BoundCall, bound_resident_call
 
 _FEATURE = "runner-authority-v1"
-_HOOK_HOST_SYNTAX_FEATURE = "native-hook-host-syntax-v1"
 _REQUEST_SCHEMA = "guard-runner-authority-request.v1"
 _RESULT_SCHEMA = "guard-runner-authority-result.v1"
 _MAX_REQUEST_BYTES = 4 * 1024 * 1024
@@ -89,11 +88,11 @@ def native_runner_authority(
     if (
         "windows" not in fields
         and (kind == "codex_hook_owners" or (kind == "transition_files" and fields.get("op") == "publication_observe"))
-        and (status.capabilities is None or _HOOK_HOST_SYNTAX_FEATURE not in status.capabilities.features)
+        and status.capabilities is not None
     ):
-        # Earlier peers require this field. The resident chooses its own
-        # platform when both sides support omission.
-        fields["windows"] = os.name == "nt"
+        # A newer launcher can still share a home with an older resident that
+        # requires this field. Forward the host target reported by Rust.
+        fields["windows"] = "windows" in status.capabilities.target.split("-")
     request: dict[str, Any] = {
         "schema": _REQUEST_SCHEMA,
         "request_id": uuid.uuid4().hex,
