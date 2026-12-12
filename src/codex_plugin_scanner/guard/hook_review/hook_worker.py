@@ -37,6 +37,7 @@ from ..config import load_guard_config
 from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
 from ..native_codex_binding_capture import CodexBindingCaptureWriter
 from ..native_hook_adapter import hook_adapter_memo
+from ..native_hook_availability import native_worker_event_route
 from ..native_hook_edge import review_raw_hook_native
 from ..native_policy_snapshot import get_native_policy_snapshot_publisher
 from ..native_policy_snapshot_acked import acked_snapshot_binding_for_store as acked_snapshot_binding_for_store
@@ -345,6 +346,12 @@ class HookWorker(HookWorkerNativeMixin):
         if runtime_harness is None and params:
             runtime_harness = self._runtime_harness(params)
         harness = runtime_harness or default_harness
+        # Direct library callers may omit the daemon's Rust route. Project it
+        # alongside the event so that they use the same routing rules.
+        if worker_route is None:
+            event_name, worker_route = native_worker_event_route(
+                payload, harness=harness, event_name=event_name, guard_home=guard_home, deadline=deadline
+            )
         event_name = event_name or self._hook_event_name(payload, deadline)
         if event_name is None and harness.strip().lower().replace("_", "-") == "claude-code":
             candidate = payload.get("hook_event_name")
