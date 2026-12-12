@@ -333,6 +333,42 @@ def test_event_file_fallback_keeps_the_original_admission_deadline(
     assert deadlines == [10.1, 10.3]
 
 
+@pytest.mark.parametrize("reason", ["too_large", "unreadable", "invalid"])
+def test_native_event_file_refusal_does_not_open_the_file_in_python(
+    native_hook_force: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reason: str
+) -> None:
+    path = tmp_path / "event.json"
+    if reason == "unreadable":
+        path.mkdir()
+    elif reason == "too_large":
+        with path.open("wb") as stream:
+            stream.truncate(native_payload_facts._CLI_INPUT_MAX_BYTES + 1)
+    else:
+        path.write_text("{", encoding="utf-8")
+
+    def reject_python_read(*_args, **_kwargs):
+        pytest.fail("Python must not reopen a file the native reader accepted for processing")
+
+    def review(_args, *, payload, admission, started_at, **_kwargs):
+        assert payload == {}
+        assert admission == ("PreToolUse", started_at, None)
+        return 2
+
+    monkeypatch.setattr(native_payload_facts, "_CLI_EVENT_FILE_CAPTURE_LIMIT_SECONDS", 2.0)
+    monkeypatch.setattr(commands_hook, "read_hook_payload_text", reject_python_read)
+    monkeypatch.setattr(commands_hook, "route_native_hook", review)
+    context = HarnessContext(home_dir=tmp_path, workspace_dir=None, guard_home=tmp_path / "guard")
+    assert (
+        commands_hook._run_guard_hook_command(
+            Namespace(runtime_harness="copilot", event_file=str(path)),
+            guard_home=context.guard_home,
+            context=context,
+            store=GuardStore(context.guard_home),
+        )
+        == 2
+    )
+
+
 def test_native_event_file_respects_an_expired_embedded_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     payload = {**_PAYLOAD, "guard_remaining_ms": 30}
     monkeypatch.setattr(native_payload_facts, "time", SimpleNamespace(monotonic=lambda: 10.04))

@@ -38,37 +38,16 @@ fn target(home: &Path, reference: &str) -> Result<Option<String>, Failure> {
         return Err(stale());
     }
     let unavailable = || (503, json!({"error":"network_run_lookup_unavailable"}));
-    let home = home.canonicalize().map_err(|_| unavailable())?;
-    let state_dir = home
-        .join("native-runtime")
-        .canonicalize()
-        .map_err(|_| unavailable())?;
-    let id = hex::encode(crate::encrypted_secret_store::random_bytes(16));
-    let request = json!({"request_id":id, "schema":"guard-swarm-request.v1",
-        "query":{"guard_home":home,"cli_path":"","input":{"action":"enrollment_target","agent_ref":reference}}});
-    let digest = request_digest_with_limit(&request, 32768).map_err(|_| unavailable())?;
-    let frame = serde_json::to_vec(&json!({"operation":"swarm","request":request}))
-        .map_err(|_| unavailable())?;
-    let bytes = crate::managed_resident::client_request(
-        &state_dir,
-        &frame,
-        std::time::Duration::from_secs(5),
-    )
-    .map_err(|_| unavailable())?;
-    let reply: Value = serde_json::from_slice(&bytes).map_err(|_| unavailable())?;
-    if reply["schema"] != "guard-swarm-result.v1"
-        || reply["request_id"] != id
-        || reply["request_sha256"] != digest
-    {
-        return Err(unavailable());
-    }
-    if reply["status"] == "error" && reply["code"] == "swarm_unknown_run" {
+    use crate::agent_network_local::resident_read::{lookup, Lookup};
+    let Some(agent) = lookup(
+        home,
+        Lookup::EnrollmentTarget {
+            agent_ref: reference,
+        },
+    )?
+    else {
         return Ok(None);
-    }
-    if reply["status"] != "ok" {
-        return Err(unavailable());
-    }
-    let agent = &reply["payload"];
+    };
     request_digest_with_limit(
         &(
             agent["id"].as_str().ok_or_else(unavailable)?,
