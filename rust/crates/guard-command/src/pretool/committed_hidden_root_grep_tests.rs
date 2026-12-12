@@ -9,7 +9,7 @@
 use guard_contracts::GuardExecutionEnvironmentV1;
 use serde_json::{json, Value};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -68,6 +68,10 @@ impl Fixture {
     }
 
     fn run(&self, harness: &str, tool: &str, input: Value) -> String {
+        self.run_from(&self.project, harness, tool, input)
+    }
+
+    fn run_from(&self, cwd: &Path, harness: &str, tool: &str, input: Value) -> String {
         let env = GuardExecutionEnvironmentV1 {
             home: Some(self.home.to_string_lossy().into_owned()),
             path: "/usr/bin:/bin".to_owned(),
@@ -83,13 +87,13 @@ impl Fixture {
                 "hook_event_name": "PreToolUse",
                 "tool_name": tool,
                 "tool_input": input,
-                "cwd": self.project.to_string_lossy(),
+                "cwd": cwd.to_string_lossy(),
             }),
             Some(&controls),
             None,
             crate::pretool::PathContext {
                 home_dir: self.home.to_str(),
-                cwd: self.project.to_str(),
+                cwd: cwd.to_str(),
                 ..Default::default()
             },
             Some(&env),
@@ -188,5 +192,24 @@ fn untracked_build_files_and_harness_folders_keep_their_review() {
         assert_ne!(fixture.grep(harness, ".notes"), "allow", "{harness}");
         assert_ne!(fixture.grep(harness, ".claude"), "allow", "{harness}");
         assert_ne!(fixture.grep(harness, ".git"), "allow", "{harness}");
+    }
+}
+
+#[test]
+fn a_sibling_checkouts_hidden_folder_keeps_its_review() {
+    let fixture = Fixture::new("sibling", &[]);
+    let session = fixture.home.join("Code").join("app");
+    fs::create_dir_all(session.join(".git")).unwrap();
+    for harness in HARNESSES {
+        let tool = if harness == "omp" { "grep" } else { "Grep" };
+        for folder in [".notes", ".notes/review", ".fuzz"] {
+            let path = fixture.project.join(folder);
+            let input = json!({"pattern": "change", "path": path});
+            assert_ne!(
+                fixture.run_from(&session, harness, tool, input),
+                "allow",
+                "{harness} {folder}"
+            );
+        }
     }
 }

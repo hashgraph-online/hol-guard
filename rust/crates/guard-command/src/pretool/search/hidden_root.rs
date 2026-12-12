@@ -109,7 +109,11 @@ pub(super) fn committed_hidden_search_root(
         return None;
     }
     let canonical = std::fs::canonicalize(&root).ok()?;
-    (!super::git_admin::administrative_overlap(&canonical)
+    (crate::pretool::read_paths::hidden_listing::session::session_checkout_folder(
+        &canonical,
+        context.home_dir,
+        context.cwd,
+    ) && !super::git_admin::administrative_overlap(&canonical)
         && super::tree::committed_hidden(&canonical, false))
     .then_some(canonical)
 }

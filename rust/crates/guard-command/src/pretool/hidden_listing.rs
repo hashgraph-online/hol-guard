@@ -219,6 +219,8 @@ pub(in crate::pretool) fn repository_hidden_source_document(
 pub(in crate::pretool) mod build_text;
 #[path = "hidden_listing_marker.rs"]
 mod marker;
+#[path = "hidden_listing_session.rs"]
+pub(in crate::pretool) mod session;
 
 #[path = "hidden_listing_secret_leaf.rs"]
 mod secret_leaf;
