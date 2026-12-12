@@ -223,6 +223,8 @@ def test_native_live_decision_leaves_a_resolved_allow_for_fresh_review(
         ("changed-command", False),
         ("changed-session", False),
         ("approved", True),
+        ("changed-command", True),
+        ("changed-session", True),
     ],
 )
 def test_live_decision_releases_only_the_approved_codex_action(
@@ -299,8 +301,14 @@ def test_live_decision_releases_only_the_approved_codex_action(
                 headers={"Content-Type": "application/json", "X-Guard-Token": daemon.auth_token},
                 method="POST",
             )
-            with urllib.request.urlopen(request, timeout=15) as response:
-                reply = {"status": response.status, "body": json.load(response)}
+            try:
+                with urllib.request.urlopen(request, timeout=15) as response:
+                    reply = {"status": response.status, "body": json.load(response)}
+            except urllib.error.HTTPError as refusal:
+                with refusal:
+                    if refusal.code != 409:
+                        raise
+                    reply = {"status": refusal.code, "body": json.load(refusal)}
         finally:
             daemon.stop()
     else:
