@@ -54,7 +54,10 @@ def _run_guard_hook_command(
     native_input = native_cli_hook_input(event_file=event_file, started_at=started_at) if event_file else None
     if native_input is None:
         capture = native_cli_hook_stdin(started_at=started_at) if not event_file and input_text is None else None
-        if capture is not None and capture.text is None:
+        if capture is not None and capture.admitted is not None:
+            admitted_payload, admission, started_at = capture.admitted
+            native_input = admitted_payload, admission
+        elif capture is not None and capture.text is None:
             native_input = _expired_cli_input({}, started_at)
         else:
             captured_text = (

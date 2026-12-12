@@ -21,6 +21,10 @@ pub(crate) const FEATURE: &str = "native-hook-cli-input-v1";
 pub(crate) const EVENT_FILE_FEATURE: &str = "native-hook-cli-event-file-v1";
 pub(crate) const STDIN_COMMAND: &str = "hook-cli-stdin";
 pub(crate) const STDIN_FEATURE: &str = "native-hook-cli-stdin-v1";
+pub(crate) const STDIN_ADMISSION_COMMAND: &str = "hook-cli-stdin-admit";
+pub(crate) const STDIN_ADMISSION_FEATURE: &str = "native-hook-cli-stdin-admit-v1";
+const STDIN_ENVIRONMENT: &str = "HOL_GUARD_HOOK_STDIN_ENVIRONMENT";
+const MAX_STDIN_ENVIRONMENT_BYTES: usize = 12_000;
 const MAX_PAYLOAD_BYTES: usize = 6 * 1024 * 1024;
 const MAX_REQUEST_BYTES: usize = 2 * MAX_PAYLOAD_BYTES + 512 * 1024;
 const MAX_STDIN_WAIT_MILLIS: u64 = 10_000;
@@ -46,6 +50,26 @@ pub(crate) fn run_stdin(timeout_millis: &str) -> Result<String, String> {
         return Err("hook_cli_stdin_incomplete".to_owned());
     };
     decode_stdin(&bytes)
+}
+
+/// Capture the hook and return the same facts as the file or payload reader.
+pub(crate) fn run_stdin_admission(timeout_millis: &str) -> Result<Value, String> {
+    let execution_environment_inputs = match std::env::var(STDIN_ENVIRONMENT) {
+        Ok(text) if text.len() <= MAX_STDIN_ENVIRONMENT_BYTES => {
+            serde_json::from_str(&text).map_err(|_| "hook_cli_stdin_environment_invalid")?
+        }
+        Err(std::env::VarError::NotPresent) => None,
+        _ => return Err("hook_cli_stdin_environment_invalid".to_owned()),
+    };
+    let started = Instant::now();
+    let text = run_stdin(timeout_millis)?;
+    let capture_elapsed_ms = started
+        .elapsed()
+        .as_millis()
+        .min(u128::from(MAX_STDIN_WAIT_MILLIS)) as u64;
+    let mut answer = admit_text(text, execution_environment_inputs);
+    answer["capture_elapsed_ms"] = json!(capture_elapsed_ms);
+    Ok(answer)
 }
 
 fn decode_stdin(bytes: &[u8]) -> Result<String, String> {
@@ -107,14 +131,18 @@ pub(crate) fn run(input: impl Read) -> Result<Value, String> {
         },
         _ => return Err("hook_cli_input_request_invalid".to_owned()),
     };
+    Ok(admit_text(text, request.execution_environment_inputs))
+}
+
+fn admit_text(text: String, execution_environment_inputs: Option<Value>) -> Value {
     if text.len() > MAX_PAYLOAD_BYTES {
-        return Ok(json!({ "input_error": "too_large" }));
+        return json!({ "input_error": "too_large" });
     }
     let (parsed, mapped) = if text.is_empty() {
         (PyVal::Null, false)
     } else {
         let Ok(parsed) = parse_mapping_lone_surrogates(&text) else {
-            return Ok(json!({ "input_error": "invalid" }));
+            return json!({ "input_error": "invalid" });
         };
         (parsed.value, parsed.mapped)
     };
@@ -132,9 +160,7 @@ pub(crate) fn run(input: impl Read) -> Result<Value, String> {
         }
     }
     let projected = if parsed.get(HOOK_EXECUTION_ENVIRONMENT_KEY).is_none() {
-        request
-            .execution_environment_inputs
-            .and_then(cli_environment_projection)
+        execution_environment_inputs.and_then(cli_environment_projection)
     } else {
         None
     };
@@ -153,7 +179,7 @@ pub(crate) fn run(input: impl Read) -> Result<Value, String> {
         // their spelling for the compatibility transport.
         answer["payload_json"] = json!(text);
     }
-    Ok(answer)
+    answer
 }
 
 #[cfg(test)]
