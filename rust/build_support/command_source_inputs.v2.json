@@ -747,6 +747,7 @@
       "src/pretool/read_globs.rs",
       "src/pretool/read_globs_directories.rs",
       "src/pretool/read_globs_harness.rs",
+      "src/pretool/read_path_agent_notes.rs",
       "src/pretool/read_path_allowances.rs",
       "src/pretool/read_path_git.rs",
       "src/pretool/read_path_harness_notes.rs",
