@@ -326,9 +326,7 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
     }
     review_admission = (
         {**relay_launch, "payload": reviewed_payload}
-        if reviewed_payload is not None
-        and reviewed_response is not None
-        and reviewed_response.get("approval_reuse_status") == "accepted"
+        if reviewed_payload is not None and reviewed_response is not None
         else None
     )
     result = complete_codex_live_decision(
