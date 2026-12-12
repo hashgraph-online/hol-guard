@@ -19,6 +19,7 @@ pub(crate) fn agent_network_dashboard_path(method: &str, path: &str) -> bool {
                     | "key-package"
                     | "members"
                     | "commits"
+                    | "commits/rekey"
                     | "join"
                     | "agents"
                     | "recovery"

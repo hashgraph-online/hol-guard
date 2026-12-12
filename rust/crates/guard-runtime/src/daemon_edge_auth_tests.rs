@@ -118,6 +118,7 @@ fn agent_network_routes_accept_only_the_local_dashboard_session_on_exposed_paths
 
     let local = "http://127.0.0.1:5474";
     let preview = "context/proposals/package-fixture/preview";
+    let configure = "broker/membership/configure";
     let external = "https://example.com";
     for (method, path, origin, session, expected) in [
         ("GET", "status", local, &dashboard, true),
@@ -149,16 +150,14 @@ fn agent_network_routes_accept_only_the_local_dashboard_session_on_exposed_paths
         ("POST", "broker/registration", local, &dashboard, true),
         ("POST", "broker/register", local, &approval_link, false),
         ("POST", "broker/register", external, &dashboard, false),
-        (
-            "POST",
-            "broker/membership/configure",
-            local,
-            &dashboard,
-            false,
-        ),
+        ("POST", configure, local, &dashboard, false),
         ("POST", "broker/membership/flush", local, &dashboard, false),
         ("POST", "commits", local, &dashboard, true),
         ("POST", "commits", local, &approval_link, false),
+        ("POST", "commits/rekey", local, &dashboard, true),
+        ("POST", "commits/rekey", external, &dashboard, false),
+        ("GET", "commits/rekey", local, &dashboard, false),
+        ("POST", "commits/rekey", local, &approval_link, false),
     ] {
         let head = format!(
             "{method} /v1/agent-network/{path} HTTP/1.1\r\nOrigin: {origin}\r\nX-Guard-Dashboard-Session: {session}\r\n\r\n",
