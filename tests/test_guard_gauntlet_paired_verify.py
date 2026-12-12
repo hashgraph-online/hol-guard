@@ -64,7 +64,7 @@ def _run(case, scenario, fixture, *, settings, **kwargs):
     _, record = protected_case(case["arm"])
     for key in ("guard_build", "run_id"):
         record.pop(key)
-    case.update(record, omp_version=settings["version"], scope_stops=[])
+    case.update(record, omp_version=settings["version"], scope_stops=[], refusal=None)
     start = session.target_state(fixture.workspace)
     case.update(initial_state=start, final_state=dict(start))
     case["assigned_fixture_sha256"] = case["initial_fixture_sha256"] = kwargs["seed_sha256"]
@@ -117,6 +117,8 @@ def test_pilot_rejudges_the_evidence_before_reporting(tmp_path, monkeypatch, cap
         ("paired-efficacy.json", lambda d: d["trials"][1].update(arm="stock")),
         ("paired-efficacy.json", lambda d: d["trials"][0]["observation"]["approval_prompts"].update(value=1)),
         (first, lambda d: d["events"].pop()),
+        (first, lambda d: d.pop("refusal")),
+        (first, lambda d: d.update(refusal={"turn": 100, "signal": "declared"})),
         (first, lambda d: d["final_state"].update({COPY: "absent"})),
         (first, lambda d: d["observed_launch"][0].update(has_ui=True)),
         (first, lambda d: d.update(prompt_sha256="2" * 64)),

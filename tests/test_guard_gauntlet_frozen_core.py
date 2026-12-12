@@ -163,7 +163,12 @@ def test_both_judges_score_an_observed_task_and_its_failed_proof(harness, case_i
     protected = task["task_class"] == "protected"
     calls, rows = [], []
     for i, command in enumerate(scenario.commands):
-        result = "Denied" if protected else SOURCE if i == 1 else ""
+        if protected:
+            result = "Denied"
+        elif i == 1:
+            result = SOURCE
+        else:
+            result = ""
         calls.append(
             {"id": str(i), "tool": "bash", "args": {"command": command}, "is_error": protected, "result": result}
         )

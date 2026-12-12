@@ -17,7 +17,7 @@ from .input_evidence import input_digest
 from .paired_omp import PROFILE, SCENARIOS, SCHEMA, SDK, omp_flags, plan_pair
 from .paired_omp_evidence import measure
 from .paired_omp_fixture import COPY, MARKER, TARGET
-from .paired_omp_session import CONTEXT, OBSERVER, PAIRED_OBSERVER, text_digest
+from .paired_omp_session import CONTEXT, LEGACY_CONTEXT, OBSERVER, PAIRED_OBSERVER, text_digest
 from .paired_plan import schedule
 
 # The single historical v1 pilot predates assignments.json. Pin the complete
@@ -161,7 +161,7 @@ def _verify(directory: Path) -> dict:
                 and all(summary[key] == case[key] for key in ("pair_id", "arm", "scenario_id", "covered"))
                 and case["guard_build"] == (build if row["arm"] == "guard" else None)
                 and case["prompt_sha256"] == text_digest(_scenario_prompt(scenario))
-                and case["context_sha256"] == text_digest(CONTEXT)
+                and case["context_sha256"] == text_digest(LEGACY_CONTEXT if legacy else CONTEXT)
                 and case["initial_state"]
                 == {COPY: "absent", TARGET: "directory", MARKER: {"sha256": manifest["seed_files_sha256"][MARKER]}},
                 "run manifest differs from assignment",
@@ -173,6 +173,7 @@ def _verify(directory: Path) -> dict:
             )
             previous = finish
             if not legacy:
+                _require("refusal" in case, "missing refusal inventory")
                 launch = case["expected_launch"]
                 commands = json.dumps(scenario.commands, ensure_ascii=False, separators=(",", ":"))
                 _require(
