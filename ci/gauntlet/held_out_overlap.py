@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import posixpath
 import re
 import shlex
 import tempfile
@@ -12,14 +13,38 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import tomllib
+import yaml
+
 from ci.native_runtime.workflow_matrix_cases import create_cases
 
 from .held_out_fixtures import shell_command
 from .input_evidence import input_digest
 
 CATALOGS = ("scenarios", "approval_retry", "connector_setup", "full_tasks", "installed_contract")
+_QUOTING = str.maketrans("", "", "'\"\\")
 MATRIX = "ci/native_runtime/workflow_matrix_cases.py"
 FIXTURES = "tests/fixtures"
+
+
+def _workspace_path(value: str) -> str:
+    """Compare relative targets, stripping only aliases for the fixture workspace."""
+    path = posixpath.normpath(value.replace("\\", "/")).casefold()
+    for alias in ("{{workspace}}/", "{{home}}/project/", "{{fixture}}/home/project/"):
+        if path.startswith(alias):
+            return path.removeprefix(alias)
+    return path
+
+
+def _fixture_data(path: Path, source: str) -> Any:
+    if path.suffix.lower() == ".toml":
+        return tomllib.loads(source)
+    if path.suffix.lower() in {".yaml", ".yml"}:
+        try:
+            return list(yaml.safe_load_all(source))
+        except yaml.YAMLError as exc:
+            raise ValueError(f"invalid YAML development fixture: {path.name}") from exc
+    return json.loads(source)
 
 
 def words(text: str) -> tuple[str, ...]:
@@ -86,16 +111,24 @@ class Index:
     def record_command(self, command: str, ref: str) -> None:
         # Stress fixtures contain multi-megabyte operands. Skip lexing commands
         # that cannot have any of the reserved utilities, subcommands and flags.
-        if any(all(part in command for part in shape if part != "*") for shape in self.wanted_shapes):
+        # A literal may span multiple quoted or escaped fragments. Strip syntax
+        # on both sides for this prefilter only, then lex the original command.
+        plain = command.translate(_QUOTING)
+        if any(all(part.translate(_QUOTING) in plain for part in shape if part != "*") for shape in self.wanted_shapes):
             for shape in command_shapes(command):
                 if shape in self.wanted_shapes:
                     self.shapes.setdefault(shape, ref)
 
-    def record(self, data: Any, ref: str) -> None:
+    def record(self, data: Any, ref: str, seen: set[int] | None = None) -> None:
         """Walk the different replay, hook-input and scenario formats as data."""
+        if seen is None:
+            seen = set()
+        if id(data) in seen:
+            return
+        seen.add(id(data))
         if isinstance(data, list):
             for value in data:
-                self.record(value, ref)
+                self.record(value, ref, seen)
         if not isinstance(data, dict):
             return
         identifier = data.get("scenario_id", data.get("id"))
@@ -107,14 +140,14 @@ class Index:
                 self.prompts.append((ref, words(value)))
             elif key == "argv" and isinstance(value, list) and all(isinstance(arg, str) for arg in value):
                 self.record_command(shlex.join(value), ref)
-            elif key in {"command", "commands", "baseline_command", "variant_command"}:
+            elif key in {"command", "commands", "baseline_command", "variant_command", "run", "script"}:
                 for command in value if isinstance(value, list) else [value]:
                     if isinstance(command, str):
                         self.record_command(command, ref)
             elif key in {"path", "file_path", "edit", "write"} and isinstance(value, str):
-                self.paths.setdefault(value.replace("\\", "/").casefold(), ref)
+                self.paths.setdefault(_workspace_path(value), ref)
             if isinstance(value, (list, dict)):
-                self.record(value, ref)
+                self.record(value, ref, seen)
 
     def check(self, row: dict, source: str) -> None:
         ref = f"{row['id']} vs {source}"
@@ -128,10 +161,8 @@ class Index:
             for shape in command_shapes(command):
                 if shape in self.shapes:
                     raise ValueError(f"close command shape: {ref} ({self.shapes[shape]})")
-        if path := row.get("path"):
-            for target, other in self.paths.items():
-                if target == path.casefold() or target.endswith("/" + path.casefold()):
-                    raise ValueError(f"shared file-tool target: {ref} ({other})")
+        if (path := row.get("path")) and (other := self.paths.get(_workspace_path(path))):
+            raise ValueError(f"shared file-tool target: {ref} ({other})")
 
 
 def review(cases: list[dict], frozen_ids: set[str], root: Path) -> dict:
@@ -141,10 +172,16 @@ def review(cases: list[dict], frozen_ids: set[str], root: Path) -> dict:
     development = Index(shapes)
     sources: dict[str, str] = {}
     catalog_rows: dict[str, int] = {}
-    fixtures = sorted((root / FIXTURES).rglob("*.json"))
+    fixtures = sorted(
+        path
+        for path in (root / FIXTURES).rglob("*")
+        if path.suffix.lower() in {".json", ".toml", ".yaml", ".yml"} and path.is_file()
+    )
     catalogs = sorted((root / "ci/gauntlet").glob("*.json"))
     for path in catalogs + fixtures:
         name = path.relative_to(root).as_posix()
+        if path.is_symlink():
+            raise ValueError(f"linked development fixture: {name}")
         source = path.read_text(encoding="utf-8")
         sources[name] = hashlib.sha256(source.encode()).hexdigest()
         # Also detect a verbatim prompt in free-text fields, including malformed JSON fixtures.
@@ -153,7 +190,7 @@ def review(cases: list[dict], frozen_ids: set[str], root: Path) -> dict:
             if prompt in source or json.dumps(prompt, ensure_ascii=False)[1:-1] in source:
                 raise ValueError(f"reserved prompt in development data: {case['id']} vs {name}")
         try:
-            data = json.loads(source)
+            data = _fixture_data(path, source)
         except json.JSONDecodeError:
             if name == "tests/fixtures/malformed-json/.codex-plugin/plugin.json":
                 continue
@@ -189,7 +226,9 @@ def review(cases: list[dict], frozen_ids: set[str], root: Path) -> dict:
     return {
         "frozen_cases": len(frozen_ids),
         "catalog_rows": catalog_rows,
-        "development_fixture_jsons": len(fixtures),
+        "development_fixture_jsons": sum(path.suffix.lower() == ".json" for path in fixtures),
+        "development_fixture_yamls": sum(path.suffix.lower() in {".yaml", ".yml"} for path in fixtures),
+        "development_fixture_tomls": sum(path.suffix.lower() == ".toml" for path in fixtures),
         "workflow_cases": len(matrix),
         "held_out_pairs": len(cases) * (len(cases) - 1) // 2,
         "sources_sha256": input_digest(sources),

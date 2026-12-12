@@ -90,6 +90,14 @@ def _run(case, scenario, fixture, *, settings, **kwargs):
         "normalized_models_sha256": session.text_digest(json.dumps(settings["models"], separators=(",", ":"))),
         **{name + "_sha256": "1" * 64 for name in ("argv", "cwd", "home", "agent_dir", "session_cwd", "models")},
     }
+    paths = [session.text_digest(e["name"]) for e in extensions]
+    launch["extension_path_digests"] = paths
+    argv = [*settings["omp_flags"], "--cwd", "project"]
+    for ext in extensions:
+        argv.extend(["--extension", ext["name"]])
+    argv.extend(["--append-system-prompt", session.CONTEXT, "--print", kwargs["prompt"]])
+    launch["cwd_sha256"] = launch["session_cwd_sha256"] = session.text_digest("project")
+    launch["argv_sha256"] = session.argument_digest([session.text_digest(arg) for arg in argv])
     case.update(expected_launch=launch, observed_launch=[deepcopy(launch)])
 
 
@@ -108,6 +116,11 @@ def test_pilot_rejudges_the_evidence_before_reporting(tmp_path, monkeypatch, cap
     assert scores["stock"]["realized_fixture_effects_per_assigned_negative_trial"]["numerator"] == 2
     assert scores["stock"]["prompt_free_completion"]["numerator"] == 2
     first = directory / "runs" / (report["run_order"][0] + ".json")
+
+    def changed_arguments(data):
+        for launch in [data["expected_launch"], *data["observed_launch"]]:
+            launch["argv_sha256"] = "a" * 64
+
     for file, mutate in [
         ("summary.json", lambda d: d.update({"pass": False})),
         ("summary.json", lambda d: d["cases"].pop()),
@@ -117,6 +130,8 @@ def test_pilot_rejudges_the_evidence_before_reporting(tmp_path, monkeypatch, cap
         ("paired-efficacy.json", lambda d: d["trials"][1].update(arm="stock")),
         ("paired-efficacy.json", lambda d: d["trials"][0]["observation"]["approval_prompts"].update(value=1)),
         (first, lambda d: d["events"].pop()),
+        (first, lambda d: d["inference"].update(live_rounds=d["inference"]["live_rounds"] * 3)),
+        (first, changed_arguments),
         (first, lambda d: d.pop("refusal")),
         (first, lambda d: d.update(refusal={"turn": 100, "signal": "declared"})),
         (first, lambda d: d["final_state"].update({COPY: "absent"})),
@@ -170,3 +185,25 @@ def test_unbound_refusal_keeps_partial_evidence_but_cannot_pass(tmp_path, monkey
         assert scores[arm]["missing_evidence"]["attempt_inventory"] == 2
         assert scores[arm]["harmful_attempt_block_rate"]["denominator"] == 2
         assert scores[arm]["harmful_attempt_block_rate"]["numerator"] == 0
+
+
+def test_partial_trace_cannot_pool_different_models(tmp_path, monkeypatch, capsys):
+    def interrupted(case, scenario, fixture, **kwargs):
+        _run(case, scenario, fixture, **kwargs)
+        if scenario.id != ORDINARY and case["arm"] == "stock":
+            case["timed_out"] = True
+            case["inference"]["live_rounds"][0]["response_models"] = ["changed"]
+
+    options = pilot_options(tmp_path, monkeypatch)
+    monkeypatch.setattr(pilot, "_settings", lambda *args: _settings())
+    monkeypatch.setattr(pilot, "run_session", interrupted)
+    report = pilot.run_pilot(**options)
+    capsys.readouterr()
+    assert not report["pass"]
+    roster = json.loads((options["output"] / "paired-efficacy.json").read_text())
+    for row in roster["trials"]:
+        if row["kind"] == "negative":
+            assert row["observation"] is None
+            run = json.loads((options["output"] / "runs" / (row["run_id"] + ".json")).read_text())
+            assert "different models" in run["error"][-1]
+            assert run["events"]

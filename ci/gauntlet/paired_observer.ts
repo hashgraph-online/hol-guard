@@ -47,7 +47,8 @@ export default function (api: {
     models.providers["gauntlet-live"].baseUrl = "{{trial-relay}}";
     recordSession({
       scope_sha256: digest(commands),
-      argv_sha256: digest(JSON.stringify(argv)),
+      argv_sha256: digest(JSON.stringify(argv.map(value => digest(value)))),
+      extension_path_digests: files.map(file => digest(file)),
       cwd_sha256: digest(realpathSync(process.cwd())),
       home_sha256: digest(home),
       agent_dir_sha256: digest(agent),

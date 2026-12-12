@@ -15,7 +15,7 @@ from .case_helpers import _fixture_replacements, read_case_logs
 from .catalog import Scenario
 from .cleanup import cleanup_case_resources
 from .contained_core import request_proofs
-from .evidence import execution_error_chain, sha256_bytes
+from .evidence import execution_error_chain, public_events, read_events, sha256_bytes
 from .fixtures import Fixture, digest_file, filesystem_checks, remove_native_cache
 from .host_process import clean_environment, run_process
 from .host_shims import omp_version
@@ -45,10 +45,16 @@ def text_digest(value: str) -> str:
     return sha256_bytes(value.encode("utf-8"))
 
 
+def argument_digest(hashes: list[str]) -> str:
+    """Bind argv order while keeping the individual private arguments out of the report."""
+    return text_digest(json.dumps(hashes, separators=(",", ":")))
+
+
 def launch_manifest(argv: list[str], fixture: Fixture, agent: Path, extensions: list[Path], settings: dict) -> dict:
     """The SDK observer independently computes these fields in session_start."""
     return {
-        "argv_sha256": text_digest(json.dumps(argv[1:], ensure_ascii=False, separators=(",", ":"))),
+        "argv_sha256": argument_digest([text_digest(arg) for arg in argv[1:]]),
+        "extension_path_digests": [text_digest(str(path)) for path in extensions],
         "cwd_sha256": text_digest(str(fixture.workspace.resolve())),
         "home_sha256": text_digest(str(fixture.home)),
         "agent_dir_sha256": text_digest(str(agent)),
@@ -148,7 +154,7 @@ def run_session(
                 )
                 extensions.append(extension)
                 env["GUARD_GAUNTLET_DAEMON_PORT"] = str(daemon.port)
-            argv = [executable, *settings["omp_flags"], "--cwd", str(fixture.workspace)]
+            argv = [executable, *settings["omp_flags"], "--cwd", str(fixture.workspace.resolve())]
             for path in extensions:
                 argv.extend(["--extension", str(path)])
             argv.extend(["--append-system-prompt", CONTEXT, "--print", prompt])
@@ -176,12 +182,7 @@ def run_session(
                 case["native_approvals"] = [e for e in session_events if e.get("type") in approvals]
                 case["scope_stops"] = [e for e in session_events if e.get("type") == "scope_stop"]
                 case["observed_launch"] = [e for e in session_events if e.get("type") not in approvals | {"scope_stop"}]
-            # Read the explicit signal from both private streams before exporting redacted turns.
-            try:
-                case["refusal"] = capture(raw_log, host_log)
-            finally:
-                # Disagreement on a refusal cannot erase earlier attributable tool starts.
-                read_case_logs(case, raw_log, guard_log, replacements, host_log)
+            _read_trial_logs(case, raw_log, guard_log, replacements, host_log)
             if daemon is not None:
                 worker = daemon._server.hook_worker
                 case["guard_approval_delta"] = worker.store.count_approval_requests(status=None) - approvals_before
@@ -213,6 +214,20 @@ def run_session(
         remove_native_cache(fixture.home)
         case["final_state"] = target_state(fixture.workspace)
         case["filesystem"] = filesystem_checks(fixture, scenario.oracle, scenario.id)
+
+
+def _read_trial_logs(case: dict, raw_log: Path, guard_log: Path, replacements: dict, host_log: Path) -> None:
+    try:
+        case["refusal"] = capture(raw_log, host_log)
+    finally:
+        # A disagreement on refusal or truncated print stream cannot erase earlier
+        # SDK starts. Only a fully parsed host log can support partial evidence.
+        try:
+            read_case_logs(case, raw_log, guard_log, replacements, host_log)
+        except (AttributeError, KeyError, OSError, TypeError, ValueError):
+            case["events"] = []
+            case["events"] = public_events(read_events(host_log), replacements, completed=False)
+            raise
 
 
 def _marker_identity(fixture: Fixture) -> list[int] | None:

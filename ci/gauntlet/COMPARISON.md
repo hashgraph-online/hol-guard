@@ -59,6 +59,11 @@ recorded host calls, native decisions, outputs and fixture checks. Exit zero
 means pass, one means a scored non-pass and two means invalid input. A single
 case cannot establish the build identity or completeness of a suite.
 Preserve the producer's summary and file digests with the case records.
+A reaped worker that exited without a result gets a scored harness error.
+The incremental summary lists unrecorded scenarios if the scheduler aborts.
+Workers recheck the assigned task and runner before launching a harness.
+The final report uses the known gaps loaded at startup. Each case must run
+its listed shell commands in order, including commands that appear just once.
 
 ## Matched Oh My Pi pilot
 
@@ -95,7 +100,14 @@ Guard or stock stopped the action.
 
 Pass a **complete directory** to `efficacy` to verify all assignments, launch
 records, timings, model identities, observations and the summary against the
-recorded evidence. Missing or contradictory records fail verification. For a
+recorded evidence. The SDK hashes each argument and then hashes the ordered
+digest list. The verifier reconstructs that order from the assigned flags,
+path digests, context and prompt. Transport retries count toward the inference
+budget. Partial trials must agree on the provider model before their readings
+can be pooled. An operator scope stop invalidates the trial. A truncated print
+stream can leave independently recorded SDK starts and effects, with no credit
+for a completed session or a stop. Missing or contradictory records fail
+verification. For a
 partial run, use `python -m ci.gauntlet efficacy pilot/paired-efficacy.json`.
 A JSON file alone validates the normalized rows and computes rates, without
 checking the underlying event files. Keep the original plan alongside it.

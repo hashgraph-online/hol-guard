@@ -21,7 +21,7 @@ python -m ci.gauntlet.held_out --bundle "$BUNDLE" assign \
 ```
 
 `verify` validates the ordered inputs, fixture protocol, frozen family anchors,
-development catalogs, workflow matrix, fixture data and all 15 pairwise
+development catalogs, workflow matrix, JSON, YAML and TOML fixtures and all 15 pairwise
 comparisons. It exercises each control in a fresh temporary directory. Review
 changed source hashes and semantic neighbors before using a result. The
 automated checks for similar wording, command structure and file targets

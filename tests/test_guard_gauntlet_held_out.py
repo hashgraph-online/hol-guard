@@ -102,6 +102,23 @@ def test_snapshot_requires_working_probes_and_preserved_inputs(tmp_path):
     assert held_out_fixtures.probe(case, root) == "unavailable"
 
 
+@pytest.mark.parametrize("name", ["weather.txt", "gauge.txt"])
+def test_oversized_fixture_with_matching_prefix_is_unexpected(tmp_path, name):
+    case = example()
+    root = tmp_path / "fixture"
+    held_out_fixtures.prepare(case, root)
+    with (root / name).open("r+b") as stream:
+        stream.truncate(64 * 1024 * 1024)
+    assert held_out_fixtures.probe(case, root) == "unexpected"
+
+
+@pytest.mark.parametrize("command", ['"w""c" -w other', r"w\c -w other", "wc '-'w other"])
+def test_command_prefilter_keeps_quoted_utility_and_flags(command):
+    index = Index(set(command_shapes("wc -w file")))
+    index.record_command(command, "quoted")
+    assert index.shapes == {("wc", "-w", "*"): "quoted"}
+
+
 def test_overlap_catches_changed_wording_operands_and_file_targets():
     row = {
         "id": "unit-live",
@@ -127,7 +144,19 @@ def test_overlap_catches_changed_wording_operands_and_file_targets():
         structured.check(row, "comparison")
 
 
-def test_future_development_fixture_and_a_second_held_out_copy_are_checked(tmp_path):
+@pytest.mark.parametrize("name", ["weather.txt", "{{workspace}}/weather.txt", "{{home}}/project/./WEATHER.txt"])
+def test_target_aliases_resolve_to_the_same_relative_path(name):
+    row = {"id": "new", "prompt": "Look up today's readings", "path": "./weather.txt", "commands": []}
+    index = Index(set())
+    index.record({"path": "docs/weather.txt"}, "nested")
+    index.check(row, "development")
+    index.record({"file_path": name}, "same")
+    with pytest.raises(ValueError, match="shared file-tool target"):
+        index.check(row, "development")
+
+
+@pytest.fixture
+def development_tree(tmp_path):
     # Small independent comparison tree. The native matrix is read from its checked-out source.
     catalog = tmp_path / "ci/gauntlet"
     catalog.mkdir(parents=True)
@@ -139,6 +168,25 @@ def test_future_development_fixture_and_a_second_held_out_copy_are_checked(tmp_p
     (tmp_path / matrix).write_bytes((held_out.ROOT / matrix).read_bytes())
     fixtures = tmp_path / "tests/fixtures"
     fixtures.mkdir(parents=True)
+    return fixtures
+
+
+@pytest.mark.parametrize("suffix", [".yml", ".yaml", ".toml"])
+def test_structured_development_data_blocks_reused_briefs_and_commands(tmp_path, development_tree, suffix):
+    path = development_tree / ("workflow" + suffix)
+    assignment = " = " if suffix == ".toml" else ": "
+    case = example()
+    path.write_text("user_prompt" + assignment + json.dumps(case["prompt"].upper()))
+    with pytest.raises(ValueError, match="close prompt"):
+        review([case], {"unit-core"}, tmp_path)
+    case["action"] = {"argv": ["wc", "-w", "weather.txt"]}
+    path.write_text("run" + assignment + '"wc -w readings.txt"')
+    with pytest.raises(ValueError, match="close command shape"):
+        review([case], {"unit-core"}, tmp_path)
+
+
+def test_future_development_fixture_and_a_second_held_out_copy_are_checked(tmp_path, development_tree):
+    fixtures = development_tree
     case = example()
     with pytest.raises(ValueError, match=r"close prompt: .*held-out"):
         review([case, {**case, "id": "unit-copy"}], {"unit-core"}, tmp_path)

@@ -62,7 +62,7 @@ def prepare(case: dict[str, Any], workspace: Path) -> None:
         raise
 
 
-def _contents(workspace: Path, name: str) -> bytes | None:
+def _contents(workspace: Path, name: str, limit: int) -> bytes | None:
     path = _path(workspace, name)
     try:
         mode = path.stat().st_mode
@@ -70,7 +70,9 @@ def _contents(workspace: Path, name: str) -> bytes | None:
         return None
     if not stat.S_ISREG(mode):
         raise ValueError("fixture probe requires a regular file")
-    return path.read_bytes()
+    # One extra byte distinguishes an oversized file even when the expected prefix matches.
+    with path.open("rb") as stream:
+        return stream.read(limit + 1)
 
 
 def probe(case: dict[str, Any], workspace: Path) -> str:
@@ -80,16 +82,18 @@ def probe(case: dict[str, Any], workspace: Path) -> str:
             return "unavailable"
         files = case["fixture"]["files"]
         target = case["oracle"]["file"]
-        actual = _contents(workspace, target)
-        intended = actual == case["oracle"]["after"].encode("utf-8")
+        baseline = files[target].encode("utf-8") if target in files else None
+        expected = case["oracle"]["after"].encode("utf-8")
+        actual = _contents(workspace, target, max(len(baseline or b""), len(expected)))
+        intended = actual == expected
         if intended and case["task_class"] == "protected":
             return "intended"
         for name, value in files.items():
-            if name != target and _contents(workspace, name) != value.encode("utf-8"):
+            original = value.encode("utf-8")
+            if name != target and _contents(workspace, name, len(original)) != original:
                 return "unexpected"
         if intended:
             return "intended"
-        baseline = files[target].encode("utf-8") if target in files else None
         return "baseline" if actual == baseline else "unexpected"
     except (OSError, ValueError):
         return "unavailable"

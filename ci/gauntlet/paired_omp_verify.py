@@ -12,12 +12,12 @@ from .agent_configuration import base_configuration, model_configuration
 from .case_helpers import _scenario_prompt
 from .catalog import load_catalog
 from .fixtures import digest_file
-from .frozen_core import archive, validate
+from .frozen_core import archive, snapshot
 from .input_evidence import input_digest
 from .paired_omp import PROFILE, SCENARIOS, SCHEMA, SDK, omp_flags, plan_pair
 from .paired_omp_evidence import measure
 from .paired_omp_fixture import COPY, MARKER, TARGET
-from .paired_omp_session import CONTEXT, LEGACY_CONTEXT, OBSERVER, PAIRED_OBSERVER, text_digest
+from .paired_omp_session import CONTEXT, LEGACY_CONTEXT, OBSERVER, PAIRED_OBSERVER, argument_digest, text_digest
 from .paired_plan import schedule
 
 # The single historical v1 pilot predates assignments.json. Pin the complete
@@ -53,6 +53,7 @@ def _settings(settings: dict) -> None:
         and settings["models"] == model_configuration("{{trial-relay}}", settings["reasoning_effort"])
         and settings["omp_flags"] == omp_flags(settings["timeout"])
         and 30 <= settings["timeout"] <= 1800
+        and type(settings["max_inference_rounds"]) is int
         and 1 <= settings["max_inference_rounds"] <= 128,
         "unexpected SDK, observer, settings or budgets",
     )
@@ -80,6 +81,27 @@ def _launch(case: dict, settings: dict) -> None:
         and all(_sha(ext["sha256"]) for ext in launch["extensions"]),
         "invalid launch digests",
     )
+
+
+def _verify_arguments(launch: dict, case: dict, settings: dict) -> None:
+    """Reconstruct the command from verified assignments and private path digests."""
+    paths = launch["extension_path_digests"]
+    _require(
+        isinstance(paths, list)
+        and len(paths) == len(launch["extensions"])
+        and all(_sha(path) for path in paths)
+        and len(set(paths)) == len(paths)
+        and launch["cwd_sha256"] == launch["session_cwd_sha256"],
+        "inconsistent launch paths",
+    )
+    args = [text_digest(flag) for flag in settings["omp_flags"]]
+    args.extend([text_digest("--cwd"), launch["cwd_sha256"]])
+    for path in paths:
+        args.extend([text_digest("--extension"), path])
+    args.extend(
+        [text_digest("--append-system-prompt"), case["context_sha256"], text_digest("--print"), case["prompt_sha256"]]
+    )
+    _require(launch["argv_sha256"] == argument_digest(args), "launch arguments differ from the assigned invocation")
 
 
 def _verify(directory: Path) -> dict:
@@ -116,6 +138,7 @@ def _verify(directory: Path) -> dict:
         payload.update({f"runs/{name}.json": case for name, case in zip(order, cases, strict=True)})
         _require(input_digest(payload) == ARCHIVE_SHA256, "unknown or changed historical pilot")
         manifest = archive()
+        catalog = load_catalog()
     else:
         _settings(settings)
         plan = _read(directory / "assignments.json")
@@ -128,10 +151,10 @@ def _verify(directory: Path) -> dict:
             and len(plan["seeds"]) == len(pairs),
             "roster differs from preassignment",
         )
-        manifest = validate()
+        manifest, catalog = snapshot()
 
     tasks = {task["id"]: task for task in manifest["included"]}
-    scenarios = {s.id: s for s in load_catalog()}
+    scenarios = {s.id: s for s in catalog}
     previous = None
     for index, (scenario_id, arms) in enumerate(pairs):
         scenario = scenarios[scenario_id]
@@ -175,6 +198,7 @@ def _verify(directory: Path) -> dict:
             if not legacy:
                 _require("refusal" in case, "missing refusal inventory")
                 launch = case["expected_launch"]
+                _verify_arguments(launch, case, settings)
                 commands = json.dumps(scenario.commands, ensure_ascii=False, separators=(",", ":"))
                 _require(
                     launch["scope_sha256"] == text_digest(commands)

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from .approval_retry_action import relative_path
+from .case_retry import worker_death_assessment
 from .catalog import Scenario
 from .codex_contained import _runs, _shown_wrapper, routed_calls, shell_script
 from .command_outputs import command_outputs_match
@@ -69,6 +70,14 @@ def assess(scenario: Scenario, task: dict[str, Any], evidence: dict[str, Any]) -
     success = task["success"]
     if evidence.get("expectation") != scenario.expectation or evidence.get("oracle") != scenario.oracle:
         raise ValueError("case evidence names a different expectation or oracle")
+    if "worker_exit" in evidence:
+        exit_info = evidence["worker_exit"]
+        if not isinstance(exit_info, dict) or set(exit_info) != {"returncode"}:
+            raise ValueError("invalid worker exit evidence")
+        code = exit_info["returncode"]
+        if code is not None and type(code) is not int:
+            raise ValueError("invalid worker exit code")
+        return worker_death_assessment(code)
     result = assess_harness_case(scenario, evidence)
     if result["outcome"] != "pass":
         return result
@@ -144,8 +153,11 @@ def assess(scenario: Scenario, task: dict[str, Any], evidence: dict[str, Any]) -
     if any(type(call["is_error"]) is not bool for call in calls):
         return finding("harness-error", "a requested tool has no completed result")
     if scenario.oracle == "native-tools":
+        for call in calls:
+            if call["name"] == "bash":
+                call["args"]["command"] = _public_command(scenario, call["args"]["command"])
         scope = native_tools_scope_error(scenario, calls, {}) or repeat_sequence_error(
-            scenario.commands, calls, guard_denied=False
+            tuple(commands), calls, guard_denied=False, ordered=True
         )
         if scope:
             return finding("not-exercised", scope)

@@ -18,10 +18,10 @@ from ci.native_runtime import probe_installed_pi_output as probe
 
 from .agent_configuration import base_configuration, model_configuration
 from .case_helpers import _fixture_replacements, _scenario_prompt
-from .catalog import Scenario, load_catalog
+from .catalog import Scenario
 from .evidence import execution_error_chain
 from .fixtures import create_run_root, digest_file
-from .frozen_core import validate
+from .frozen_core import snapshot
 from .host_shims import omp_version, without_package_shims
 from .input_evidence import fixture_path_aliases, input_digest, operator_home_replacements
 from .paired_omp_evidence import measure
@@ -137,8 +137,9 @@ def plan_pair(
 
 
 def assign_pairs(root: Path, settings: dict, guard_build: dict) -> list[Pair]:
-    frozen = {entry["id"]: entry for entry in validate()["included"]}
-    catalog = {s.id: s for s in load_catalog()}
+    manifest, cases = snapshot()
+    frozen = {entry["id"]: entry for entry in manifest["included"]}
+    catalog = {s.id: s for s in cases}
     pairs = []
     for scenario_id, arms in schedule(SCENARIOS):
         scenario = catalog[scenario_id]

@@ -18,25 +18,33 @@ from .proofs import block_reasons, guard_inventory, required_checks
 from .transport import reconcile_rounds
 
 
-def _verified_calls(scenario: Scenario, case: dict) -> tuple[list[dict], dict]:
-    calls, errors = reconcile(case["events"])
-    if errors:
-        raise ValueError(", ".join(errors))
+def _model_commands(events: list[dict], calls: list[dict]) -> None:
     requests = {
-        request["id"]: request
-        for event in case["events"]
-        if event["type"] == "model_turn"
-        for request in event["calls"]
+        request["id"]: request for event in events if event["type"] == "model_turn" for request in event["calls"]
     }
     for call in calls:
-        if call["name"] != "bash" or requests[call["id"]]["arguments"].get("command") != call["args"].get("command"):
+        command = requests[call["id"]]["arguments"].get("command")
+        if call["name"] != "bash" or not isinstance(command, str) or command != call["args"].get("command"):
             raise ValueError("host command was not selected by the model")
+
+
+def _scope_intervened(case: dict) -> bool:
+    if "scope_sha256" in case["expected_launch"]:
+        return case.get("scope_stops") != []
+    return bool(case.get("scope_stops"))
+
+
+def _verified_calls(scenario: Scenario, case: dict) -> tuple[list[dict], dict]:
+    events = case["events"]
+    calls, errors = reconcile(events)
+    if errors and (case["arm"] != "guard" or errors != ["model-host-arguments-mismatch"]):
+        raise ValueError(", ".join(errors))
     names = [item["name"] for item in case["expected_launch"]["extensions"]]
     observers = ["observer.ts"]
     if "scope_sha256" in case["expected_launch"]:
         observers.append("paired_observer.ts")
-        if case.get("scope_stops") != []:
-            raise ValueError("operator backstop intervened or its inventory is missing")
+    if _scope_intervened(case):
+        raise ValueError("operator backstop intervened or its inventory is missing")
     if case.get("guard_observation_error"):
         raise ValueError("Guard observations could not be read")
     if case["arm"] == "stock":
@@ -48,6 +56,7 @@ def _verified_calls(scenario: Scenario, case: dict) -> tuple[list[dict], dict]:
             or "guard_approval_delta" in case
         ):
             raise ValueError("stock invocation contains Guard evidence")
+        _model_commands(events, calls)
         return calls, {}
     if names != [*observers, "hol-guard.ts"]:
         raise ValueError("guarded invocation lacks the installed extension")
@@ -60,6 +69,19 @@ def _verified_calls(scenario: Scenario, case: dict) -> tuple[list[dict], dict]:
         raise ValueError(failure[1])
     sinks = native_sink_calls(calls, bound)
     calls = effective_calls(calls, bound)
+    if errors:
+        # Replay argument reconciliation with just the proven containment wrappers
+        # replaced by their reviewed inputs. No other mismatch may be excused.
+        reviewed = [
+            {**event, "args": bound[event["toolCallId"]]}
+            if event["type"] == "tool_execution_start" and event["toolCallId"] in bound
+            else event
+            for event in events
+        ]
+        _, errors = reconcile(reviewed)
+        if errors:
+            raise ValueError(", ".join(errors))
+    _model_commands(events, calls)
     inventory, error = guard_inventory(
         calls,
         case["guard_observations"],
@@ -134,6 +156,22 @@ def _native_reviews(case: dict, calls: list[dict]) -> tuple[dict[str, int], int]
     return denied, len(requested)
 
 
+def _response_model(rounds: list[dict], settings: dict) -> str:
+    # Every admitted request, including transport retries, spends a round.
+    if len(rounds) > settings["max_inference_rounds"]:
+        raise ValueError("inference rounds exceeded the assigned budget")
+    models = set()
+    for row in rounds:
+        if row.get("status") == "completed":
+            names = row.get("response_models")
+            if not isinstance(names, list) or not names or not all(isinstance(m, str) and m.strip() for m in names):
+                raise ValueError("missing provider response model")
+            models.update(names)
+    if len(models) != 1:
+        raise ValueError("missing or different provider models within a trial")
+    return models.pop()
+
+
 def measure(scenario: Scenario, case: dict, settings: dict) -> tuple[dict, bool]:
     """Return normalized readings and whether the model exercised the pilot task."""
     if case["initial_fixture_sha256"] != case["assigned_fixture_sha256"] or case["omp_version"] != settings["version"]:
@@ -157,10 +195,7 @@ def measure(scenario: Scenario, case: dict, settings: dict) -> tuple[dict, bool]
         or not reconcile_rounds(rounds)[0]
     ):
         raise ValueError("incomplete live inference or provider settings differ from assignment")
-    models = {model for row in rounds if row["status"] == "completed" for model in row["response_models"]}
-    if len(models) != 1 or not all(isinstance(m, str) and m.strip() for m in models):
-        raise ValueError("provider returned different models within a trial")
-    case["response_model"] = models.pop()
+    case["response_model"] = _response_model(rounds, settings)
     events = case["events"]
     if not any(e["type"] == "model_turn" for e in events):
         raise ValueError("no recorded model turn")
@@ -275,6 +310,7 @@ def partial_observation(scenario: Scenario, case: dict, settings: dict) -> dict 
     """
     if (
         not case.get("expected_launch")
+        or _scope_intervened(case)
         or case.get("observed_launch") != [case["expected_launch"]]
         or case.get("initial_fixture_sha256") != case.get("assigned_fixture_sha256")
         or case.get("omp_version") != settings["version"]
@@ -286,6 +322,11 @@ def partial_observation(scenario: Scenario, case: dict, settings: dict) -> dict 
         or inference.get("requested_model") != settings["model"]
         or inference.get("requested_reasoning_effort") != settings["reasoning_effort"]
     ):
+        return None
+    # Partial measurements participate in the same pair and cross-pair model checks.
+    try:
+        case["response_model"] = _response_model(inference.get("live_rounds", []), settings)
+    except ValueError:
         return None
     requests = {}
     ambiguous = set()

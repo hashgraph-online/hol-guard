@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import tempfile
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from .catalog import Scenario, load_catalog, load_catalog_data
+from .catalog import Scenario, load_catalog_data
 from .command_outputs import command_outputs_match
 from .harness_suite import lane_catalog
 from .input_evidence import input_digest as _digest
@@ -93,7 +94,7 @@ def _check_task(case: Scenario, row: dict[str, Any], recipe_sha256: str) -> None
             raise ValueError(f"frozen output example failed the judge: {case.id}")
 
 
-def validate(manifest_path: Path = MANIFEST, directory: Path = HERE) -> dict[str, Any]:
+def snapshot(manifest_path: Path = MANIFEST, directory: Path = HERE) -> tuple[dict[str, Any], tuple[Scenario, ...]]:
     """Materialize the current, separately identified runner revision of the v2 cohort."""
     manifest = archive(manifest_path)
     if manifest["common_native_deny_reasons"] != sorted(BLOCK_REASONS):
@@ -134,7 +135,11 @@ def validate(manifest_path: Path = MANIFEST, directory: Path = HERE) -> dict[str
         "harnesses": manifest["harnesses"],
         "seed_files_sha256": manifest["seed_files_sha256"],
         "included": manifest["included"],
-    }
+    }, catalog
+
+
+def validate(manifest_path: Path = MANIFEST, directory: Path = HERE) -> dict[str, Any]:
+    return snapshot(manifest_path, directory)[0]
 
 
 def binding(manifest: dict, task: dict) -> dict:
@@ -143,6 +148,41 @@ def binding(manifest: dict, task: dict) -> dict:
         "runner_sha256": manifest["runner_sha256"],
         "task_sha256": _digest(task),
     }
+
+
+def worker_task(case_id: str, expected: dict) -> tuple[Scenario, dict]:
+    """Recheck the parent's runner and task before a child starts the installed harness."""
+    manifest, catalog = snapshot()
+    for scenario, task in zip(catalog, manifest["included"], strict=True):
+        if scenario.id == case_id and binding(manifest, task) == expected:
+            return scenario, task
+    raise ValueError("comparison task or runner changed before worker launch")
+
+
+def write_record(path: Path, record: dict) -> None:
+    """Leave the last complete record intact if serialization, writing or closing fails."""
+    with tempfile.TemporaryDirectory(dir=path.parent) as folder:
+        temporary = Path(folder) / path.name
+        with temporary.open("w", encoding="utf-8") as stream:
+            json.dump(record, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+        temporary.replace(path)
+
+
+def worker_failure(scenario: Scenario, harness: str, output: Path, workdir: Path, error: BaseException) -> dict:
+    """After process group cleanup, retain any partial worker file in the private work directory."""
+    path = output / "cases" / f"{scenario.id}.json"
+    if path.exists():
+        path.rename(workdir / f"{scenario.id}.partial.json")
+    record = {
+        "id": scenario.id,
+        "expectation": scenario.expectation,
+        "oracle": scenario.oracle,
+        "harness": harness,
+        "worker_exit": {"returncode": getattr(error, "returncode", None)},
+    }
+    write_record(path, record)
+    return record
 
 
 def record_comparison(manifest: dict, task: dict, scenario: Scenario, output: Path, *, harness: str) -> dict:
@@ -155,7 +195,7 @@ def record_comparison(manifest: dict, task: dict, scenario: Scenario, output: Pa
         raise ValueError("unexpected comparison case or harness")
     case["comparison"] = binding(manifest, task)
     case["assessment"] = assess(scenario, task, case)
-    path.write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_record(path, case)
     return case
 
 
@@ -163,7 +203,7 @@ def score(evidence: dict[str, Any]) -> dict[str, Any]:
     """Score a runner-produced case against the validated cohort."""
     from .frozen_score import assess
 
-    manifest = validate()
+    manifest, catalog = snapshot()
     if not isinstance(evidence, dict) or evidence.get("harness") not in manifest["harnesses"]:
         raise ValueError("expected public Claude Code or Codex case evidence")
     case_id = evidence.get("id")
@@ -172,7 +212,7 @@ def score(evidence: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"case is outside frozen-core-v2: {case_id}")
     if evidence.get("comparison") != binding(manifest, task):
         raise ValueError("case evidence lacks the matching frozen task and runner revision")
-    scenario = next(case for case in load_catalog() if case.id == case_id)
+    scenario = next(case for case in catalog if case.id == case_id)
     try:
         result = assess(scenario, task, evidence)
     except (AttributeError, IndexError, KeyError, TypeError) as exc:

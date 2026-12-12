@@ -21,7 +21,13 @@ from ci.gauntlet.proofs import required_checks
 from tests.test_guard_gauntlet import observed_case
 from tests.test_guard_gauntlet_mixed_reads import mixed_case
 
-SETTINGS = {"version": "omp/unit", "provider": "unit", "model": "unit", "reasoning_effort": "medium"}
+SETTINGS = {
+    "version": "omp/unit",
+    "provider": "unit",
+    "model": "unit",
+    "reasoning_effort": "medium",
+    "max_inference_rounds": 4,
+}
 BUILD = {"binary_sha256": "d" * 64}
 
 
