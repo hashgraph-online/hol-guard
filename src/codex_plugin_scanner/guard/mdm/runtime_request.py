@@ -32,6 +32,7 @@ def runtime_answer(
     stop_event: threading.Event | None = None,
     allow_windows_breakaway: bool = False,
     environment_keys: tuple[str, ...] = (),
+    on_dispatch: Callable[[], None] | None = None,
 ) -> dict[str, object] | None:
     """The runtime's JSON object answer to one request.
 
@@ -46,7 +47,8 @@ def runtime_answer(
     built after the status check, so it can size itself to what is left of
     the deadline; it returns `None` to send nothing. Setting `stop_event`
     kills the command and answers `None`. `environment_keys` names variables
-    the command inherits beyond the isolated environment.
+    the command inherits beyond the isolated environment. `on_dispatch` runs
+    after preflight, when the request is handed to the process transport.
     """
 
     from ..native_process_stop_scope import native_process_stop_requested
@@ -89,6 +91,8 @@ def runtime_answer(
         # the job may let it break away, and closing it does not kill it.
         options["allow_windows_breakaway"] = True
         options["windows_kill_on_job_close"] = False
+    if on_dispatch is not None:
+        on_dispatch()
     output = _run_native_process(
         status.identity.path,
         (command, "--stdin"),

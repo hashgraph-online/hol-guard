@@ -15,21 +15,14 @@ use serde_json::{json, Map, Value};
 
 use super::{Arguments, Failure};
 use crate::codex_hook_bridge_direct::STATE_DIRECTORY;
-use crate::hook_evidence_writer_op::HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA;
+use crate::hook_evidence_writer_op::{
+    contained_failure::{recording_note, RECORD_BUDGET_MS, UNAUTHORIZED_KIND},
+    HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA,
+};
 
 /// How long the sink waits for the resident to take the record.
-const RECORD_BUDGET: Duration = Duration::from_millis(500);
-/// The kind recorded when the sink stopped before any receipt named one.
-const UNAUTHORIZED_KIND: &str = "unauthorized";
+const RECORD_BUDGET: Duration = Duration::from_millis(RECORD_BUDGET_MS);
 const SOURCE: &str = "contained-workspace-sink";
-// Neither note says what ran: a host step such as `git worktree add` can
-// finish before a later step fails, and the reason above already says
-// whether the action can be retried as it is or only its remaining part.
-const RECORDED: &str = "HOL Guard recorded this contained run failure. Follow the note \
-above; if the action fails the same way again, run `hol-guard doctor` and report the \
-reason code.";
-const UNRECORDED: &str = "HOL Guard could not record this contained run failure. Follow \
-the note above, and run `hol-guard doctor` to check the Guard runtime.";
 
 /// What the sink learned about the call before it failed.
 #[derive(Default)]
@@ -81,7 +74,7 @@ pub(super) fn print(failure: &Failure, recorded: Option<bool>) -> i32 {
     let mut stderr = std::io::stderr().lock();
     let _ = writeln!(stderr, "{}: {}", failure.reason, failure.message);
     if let Some(recorded) = recorded {
-        let _ = writeln!(stderr, "{}", if recorded { RECORDED } else { UNRECORDED });
+        let _ = writeln!(stderr, "{}", recording_note(recorded));
     }
     let _ = stderr.flush();
     failure.exit_code
