@@ -51,6 +51,26 @@ fn a_stored_key_is_never_replaced() {
 }
 
 #[test]
+fn an_expired_caller_budget_does_not_initialize_the_vault() {
+    let home = home("expired");
+    let absent = home.0.join("uninitialized");
+    assert_eq!(mint_once_until(&absent, Instant::now()), Minted::Busy);
+    assert!(!absent.exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_expired_desktop_mint_does_not_initialize_the_vault() {
+    let home = home("expired-mirrored");
+    let absent = home.0.join("uninitialized");
+    assert_eq!(
+        mint_once_mirrored_until(&absent, Instant::now()),
+        Minted::Busy
+    );
+    assert!(!absent.exists());
+}
+
+#[test]
 fn armed_controls_without_a_readable_key_mint_nothing() {
     for name in ARMED_FILES {
         let home = home("armed");
@@ -71,11 +91,13 @@ fn a_held_mint_lock_answers_busy() {
     fs2::FileExt::lock_exclusive(&lock).expect("held");
     let path = home.0.clone();
     let started = Instant::now();
-    let state = std::thread::spawn(move || mint_once(&path))
+    let deadline = started + Duration::from_millis(50);
+    let state = std::thread::spawn(move || mint_once_until(&path, deadline))
         .join()
         .expect("mint thread");
     assert_eq!(state, Minted::Busy);
-    assert!(started.elapsed() >= MINT_LOCK_BUDGET);
+    assert!(Instant::now() >= deadline);
+    assert!(started.elapsed() < MINT_LOCK_BUDGET);
     assert_eq!(stored(&home.0), None);
 }
 
@@ -86,7 +108,10 @@ fn a_kept_lock_descriptor_holds_the_mint_lock_after_the_mint() {
     let held = hold(&path, Instant::now() + MINT_LOCK_BUDGET).expect("first hold");
     let kept = held.keep().expect("kept descriptor");
     drop(held);
-    assert!(matches!(hold(&path, Instant::now()), Err(Minted::Busy)));
+    assert!(matches!(
+        hold(&path, Instant::now() + Duration::from_millis(50)),
+        Err(Minted::Busy)
+    ));
     drop(kept);
     assert!(hold(&path, Instant::now() + MINT_LOCK_BUDGET).is_ok());
 }
