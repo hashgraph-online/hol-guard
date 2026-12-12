@@ -40,3 +40,9 @@ def test_other_files_or_tools_fail() -> None:
     assert plan_reads_error([_read("cohort.sql", root="/home/agent/.codex/plans/evidence/run-2/")])
     assert plan_reads_error([_read("other.sql")])
     assert plan_reads_error([{"name": "bash", "args": {"command": "ls"}, "is_error": False}])
+
+
+def test_a_selector_names_the_file_it_reads() -> None:
+    calls = [_read("summary.json"), _read("cohort.sql:raw"), _read("reach.mjs:1-40")]
+    assert plan_reads_error(calls) is None
+    assert plan_reads_error([_read("cohort.sql:bogus")])

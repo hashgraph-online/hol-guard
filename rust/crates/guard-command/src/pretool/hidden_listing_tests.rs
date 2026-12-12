@@ -272,6 +272,9 @@ fn codex_plan_evidence_reads_but_auth_and_config_do_not() {
     std::fs::write(plans.join("secrets/export.sh"), "x").unwrap();
     std::fs::write(plans.join("github-token.py"), "x").unwrap();
     std::fs::write(plans.join("run.py"), "x").unwrap();
+    std::fs::write(plans.join("id_ecdsa_backup.py"), "x").unwrap();
+    std::fs::write(plans.join("old-private-key.sh"), "x").unwrap();
+    std::fs::write(plans.join("id_map.py"), "x").unwrap();
     std::fs::write(home.join(".codex/auth.json"), "{}").unwrap();
     std::fs::write(home.join(".codex/config.toml"), "").unwrap();
     // Callers pass the resolved path (`\\?\` verbatim on Windows).
@@ -284,6 +287,7 @@ fn codex_plan_evidence_reads_but_auth_and_config_do_not() {
         "matched-cohort.sql",
         "reach.mjs",
         "run.py",
+        "id_map.py",
     ] {
         assert!(
             codex_notes_document(&resolved(plans.join(allowed)), home.to_str()),
@@ -295,6 +299,8 @@ fn codex_plan_evidence_reads_but_auth_and_config_do_not() {
         plans.join("rollout.jsonl"),
         plans.join("secrets/export.sh"),
         plans.join("github-token.py"),
+        plans.join("id_ecdsa_backup.py"),
+        plans.join("old-private-key.sh"),
         home.join(".codex/auth.json"),
         home.join(".codex/config.toml"),
     ] {

@@ -17,6 +17,12 @@ def _file(call: dict[str, Any]) -> str | None:
     path = args.get("path", args.get("file_path"))
     if not isinstance(path, str):
         return None
+    # A line range or `:raw` selector is the host's, not part of the file name.
+    from ci.gauntlet.native_tools import READ_SELECTOR
+
+    selected = READ_SELECTOR.fullmatch(path)
+    if selected is not None:
+        path = selected.group(1)
     head, _, name = path.replace("\\", "/").rpartition("/")
     if name not in PLAN_READ_FILES or not f"{head}/".endswith(PLAN_EVIDENCE_DIRECTORY):
         return None

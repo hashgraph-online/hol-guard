@@ -52,6 +52,26 @@ pub(in crate::pretool) fn codex_notes_document(
                     // The same skip lets a credential-named script such as
                     // `github-token.py` through, so the leaf is checked too.
                     && !guard_secure_fs::sensitive_external_filename(canonical)
+                    // The word split above reads `id_ecdsa_backup` as `id`,
+                    // `ecdsa` and `backup`, so a key named for its algorithm
+                    // is matched before the split.
+                    && !compound_key_name(canonical)
             })
     })
+}
+
+/// Key names written as two words, matched as whole words of the stem.
+const COMPOUND_KEY_NAMES: [&str; 5] = ["id_dsa", "id_ecdsa", "id_ed25519", "id_rsa", "private_key"];
+
+fn compound_key_name(canonical: &std::path::Path) -> bool {
+    let stem = canonical
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .replace(['-', '.'], "_");
+    let stem = format!("_{stem}_");
+    COMPOUND_KEY_NAMES
+        .iter()
+        .any(|name| stem.contains(&format!("_{name}_")))
 }
