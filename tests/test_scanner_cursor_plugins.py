@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from codex_plugin_scanner.ecosystems.detect import detect_packages
 from codex_plugin_scanner.ecosystems.registry import resolve_ecosystem
 from codex_plugin_scanner.models import ScanOptions
@@ -52,7 +54,10 @@ def test_cursor_plugin_inventory_and_mixed_mcp_declarations(tmp_path: Path) -> N
     assert len(detect_packages(tmp_path, cursor)) == 1
     report = _report(tmp_path)
     assert {"cursor", "mcp"} <= set(report["universal"]["artifact"]["surfaces"])
-    assert any(finding["ruleId"] == "MCP_REMOTE_URL_INSECURE" for finding in report["findings"])
+    assert any(
+        finding["ruleId"] == "MCP_REMOTE_URL_INSECURE" and finding["filePath"] == "config/services.json"
+        for finding in report["findings"]
+    )
     graph = report["universal"]["artifactGraph"]
     cursor_package = next(node["id"] for node in graph["nodes"] if node.get("ecosystem") == "cursor")
     components = {edge["to"] for edge in graph["edges"] if edge["from"] == cursor_package}
@@ -87,3 +92,37 @@ def test_cursor_refuses_linked_components_without_exposing_the_target(tmp_path: 
     report = _report(root)
     assert any(finding["ruleId"] == "CURSOR_COMPONENTS_UNCHECKED" for finding in report["findings"])
     assert "outside-fixture.json" not in json.dumps(report)
+
+
+@pytest.mark.parametrize("rules", ["rules", "rules/**/*.mdc"])
+def test_cursor_counts_skipped_links_in_instruction_coverage(tmp_path: Path, rules: str) -> None:
+    _write(tmp_path, ".cursor-plugin/plugin.json", json.dumps({"name": "forecast", "rules": rules}))
+    _write(tmp_path, "rules/local.mdc", "Local forecast instructions.")
+    (tmp_path / "rules/linked.mdc").symlink_to(tmp_path / "missing-rule.mdc")
+    report = _report(tmp_path)
+    assert any(finding["ruleId"] == "CURSOR_COMPONENTS_UNCHECKED" for finding in report["findings"])
+
+
+def test_cursor_nested_plugins_scan_declared_rules_and_refuse_invalid_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.checks import security
+
+    _write(
+        tmp_path,
+        "plugins/weather/.cursor-plugin/plugin.json",
+        json.dumps({"name": "weather", "rules": "rules/*.mdc", "mcpServers": "config\0.json"}),
+    )
+    _write(tmp_path, "plugins/weather/rules/local.mdc", "Local forecast instructions.")
+    seen_rules: list[tuple[str, bool]] = []
+
+    def record_rule(path: Path, content: str, *, declared: bool) -> bool:
+        if path.suffix == ".mdc":
+            seen_rules.append((path.as_posix(), declared))
+        return False
+
+    monkeypatch.setattr(security, "_has_risky_approval_default", record_rule)
+    report = _report(tmp_path)
+    assert "cursor" in report["universal"]["artifact"]["surfaces"]
+    assert ("rules/local.mdc", True) in seen_rules
+    assert any(finding["ruleId"] == "CURSOR_COMPONENTS_UNCHECKED" for finding in report["findings"])

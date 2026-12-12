@@ -34,19 +34,19 @@ def run_cursor_checks(package: NormalizedPackage) -> tuple[CheckResult, ...]:
     )
     complete = package.metadata.get("components_incomplete") != "true"
     remote = package.metadata.get("remote_entries_unchecked") == "true"
+    if remote:
+        message = "Remote marketplace entries require separate source evidence."
+    elif complete:
+        message = "Local declarations resolved."
+    else:
+        message = "Some component declarations could not be checked."
     coverage = CheckResult(
         name="Cursor package coverage",
         passed=complete,
         points=4 if complete else 0,
         max_points=4,
         completed=complete,
-        message=(
-            "Remote marketplace entries require separate source evidence."
-            if remote
-            else "Local declarations resolved."
-            if complete
-            else "Some component declarations could not be checked."
-        ),
+        message=message,
         findings=()
         if complete or not valid
         else (

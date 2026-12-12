@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from ..path_support import path_entry_exists, read_text_file_within_root, resolves_within_root
-from .base import IGNORED_ECOSYSTEM_DIRS
+from .base import IGNORED_ECOSYSTEM_DIRS, iter_safe_recursive_dirs
 from .types import Ecosystem, NormalizedPackage, PackageCandidate
 
 PLUGIN = ".cursor-plugin/plugin.json"
@@ -32,7 +32,9 @@ def _object(root: Path, path: Path) -> dict[str, object] | None:
 
 
 def _local_path(root: Path, reference: object) -> Path | None:
-    if not isinstance(reference, str) or not 0 < len(reference) <= 512 or "\\" in reference or ":" in reference:
+    if not isinstance(reference, str) or not 0 < len(reference) <= 512:
+        return None
+    if any(character in reference for character in ("\\", ":", "\0")):
         return None
     relative = Path(reference)
     if relative.is_absolute() or ".." in relative.parts:
@@ -48,8 +50,9 @@ def _local_path(root: Path, reference: object) -> Path | None:
     return candidate
 
 
-def _files(root: Path) -> tuple[tuple[Path, ...], bool]:
+def _files(root: Path) -> tuple[tuple[Path, ...], tuple[Path, ...], bool]:
     paths: list[Path] = []
+    skipped: list[Path] = []
     pending = [root]
     visited = 0
     while pending:
@@ -58,16 +61,19 @@ def _files(root: Path) -> tuple[tuple[Path, ...], bool]:
                 for entry in entries:
                     visited += 1
                     if visited > _MAX_ENTRIES:
-                        return (), False
-                    if entry.name in IGNORED_ECOSYSTEM_DIRS or entry.is_symlink():
+                        return (), (), False
+                    if entry.name in IGNORED_ECOSYSTEM_DIRS:
+                        continue
+                    if entry.is_symlink():
+                        skipped.append(Path(entry.path))
                         continue
                     if entry.is_dir(follow_symlinks=False):
                         pending.append(Path(entry.path))
                     elif entry.is_file(follow_symlinks=False):
                         paths.append(Path(entry.path))
         except OSError:
-            return (), False
-    return tuple(sorted(paths)), True
+            return (), (), False
+    return tuple(sorted(paths)), tuple(skipped), True
 
 
 def _matches(path: tuple[str, ...], pattern: tuple[str, ...]) -> bool:
@@ -83,6 +89,20 @@ def _matches(path: tuple[str, ...], pattern: tuple[str, ...]) -> bool:
     return len(path) in positions
 
 
+def _may_hide_match(root: Path, linked: Path, target: Path, pattern: tuple[str, ...]) -> bool:
+    # A link may be a directory. Check whether it is within the fixed part of a
+    # glob without opening it or assuming that it contains only regular files.
+    if linked == target or target in linked.parents or linked in target.parents:
+        return True
+    fixed_parts = []
+    for part in pattern:
+        if any(character in part for character in "*?["):
+            fixed_root = root.joinpath(*fixed_parts)
+            return linked == fixed_root or fixed_root in linked.parents or linked in fixed_root.parents
+        fixed_parts.append(part)
+    return False
+
+
 def _unpack(value: object) -> list[object]:
     return value if isinstance(value, list) else [value]
 
@@ -90,7 +110,7 @@ def _unpack(value: object) -> list[object]:
 def _instruction_files(root: Path, manifest: dict[str, object]) -> tuple[dict[str, tuple[str, ...]], bool]:
     if not any(kind in manifest or (root / kind).is_dir() for kind in _INSTRUCTIONS):
         return {}, True
-    paths, complete = _files(root)
+    paths, skipped, complete = _files(root)
     result: dict[str, tuple[str, ...]] = {}
     for kind in _INSTRUCTIONS:
         if kind not in manifest and not (root / kind).is_dir():
@@ -112,7 +132,7 @@ def _instruction_files(root: Path, manifest: dict[str, object]) -> tuple[dict[st
                 and (target in path.parents or _matches(path.relative_to(root).parts, pattern))
             }
             matches.update(found)
-            if not found:
+            if not found or any(_may_hide_match(root, linked, target, pattern) for linked in skipped):
                 complete = False
         if matches:
             result[kind] = tuple(sorted(matches))
@@ -154,11 +174,15 @@ class CursorAdapter:
 
     def detect(self, root: Path) -> list[PackageCandidate]:
         candidates: list[PackageCandidate] = []
-        marketplace = root / MARKETPLACE
-        paths = [root / PLUGIN]
-        if path_entry_exists(marketplace):
-            candidates.append(PackageCandidate(self.ecosystem_id, "marketplace", root, marketplace))
-            paths.extend(_marketplace(root, _object(root, marketplace) or {})[0])
+        paths: list[Path] = []
+        manifest_dirs = (root / ".cursor-plugin", *iter_safe_recursive_dirs(root, root, ".cursor-plugin"))
+        for directory in dict.fromkeys(manifest_dirs):
+            package_root = directory.parent
+            paths.append(package_root / PLUGIN)
+            marketplace = package_root / MARKETPLACE
+            if path_entry_exists(marketplace):
+                candidates.append(PackageCandidate(self.ecosystem_id, "marketplace", package_root, marketplace))
+                paths.extend(_marketplace(package_root, _object(package_root, marketplace) or {})[0])
         for manifest in dict.fromkeys(paths):
             if path_entry_exists(manifest):
                 candidates.append(
