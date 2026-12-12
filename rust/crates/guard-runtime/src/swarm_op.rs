@@ -10,6 +10,25 @@ mod tests;
 
 pub(crate) const FEATURE: &str = "swarm-v1";
 
+#[cfg(feature = "agent_network_mls")]
+fn enrollment_ref(epoch: &str, agent: &guard_swarm::Agent) -> Option<String> {
+    use guard_swarm::{AgentOrigin, AgentState};
+    if epoch.is_empty()
+        || agent.origin != AgentOrigin::Managed
+        || !matches!(
+            agent.state,
+            AgentState::Running | AgentState::AwaitingInput | AgentState::NeedsAttention
+        )
+    {
+        return None;
+    }
+    request_digest_with_limit(
+        &(epoch, &agent.id, &agent.harness, agent.started_at_ms),
+        1024,
+    )
+    .ok()
+}
+
 #[derive(Default)]
 pub(crate) struct ResidentSwarm {
     service: guard_swarm::Service,
@@ -52,9 +71,19 @@ pub(crate) struct Query {
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Input {
     Snapshot {},
-    Launch { launch: guard_swarm::Launch },
-    Direct { request: guard_swarm::Action },
-    Events { run_id: String },
+    #[cfg(feature = "agent_network_mls")]
+    EnrollmentTarget {
+        agent_ref: String,
+    },
+    Launch {
+        launch: guard_swarm::Launch,
+    },
+    Direct {
+        request: guard_swarm::Action,
+    },
+    Events {
+        run_id: String,
+    },
 }
 
 pub(crate) fn evaluate(request: &Request, store: &PolicySnapshotStore) -> Result<Vec<u8>, String> {
@@ -67,7 +96,9 @@ pub(crate) fn evaluate(request: &Request, store: &PolicySnapshotStore) -> Result
         }
         store.require_guard_home(&request.query.guard_home)?;
         let swarm = store.swarm();
-        let _ = swarm.service.configure_cli_path(&request.query.cli_path);
+        if !request.query.cli_path.is_empty() {
+            let _ = swarm.service.configure_cli_path(&request.query.cli_path);
+        }
         let home = std::path::Path::new(&request.query.guard_home);
         let history_path = home.join("swarm-history.v1.json");
         {
@@ -90,7 +121,38 @@ pub(crate) fn evaluate(request: &Request, store: &PolicySnapshotStore) -> Result
         }
         let payload = match &request.query.input {
             Input::Snapshot {} => {
-                json!({"snapshot": swarm.service.snapshot().map_err(str::to_owned)?})
+                let snapshot = swarm.service.snapshot().map_err(str::to_owned)?;
+                let payload = json!({"snapshot": snapshot});
+                #[cfg(feature = "agent_network_mls")]
+                let mut payload = payload;
+                #[cfg(feature = "agent_network_mls")]
+                if crate::guard_config_load::network_alpha_eligible()
+                    && crate::guard_config_load::agent_networks_enabled(home)
+                {
+                    for (i, agent) in snapshot.agents.iter().enumerate() {
+                        if let Some(reference) = enrollment_ref(&snapshot.epoch, agent) {
+                            payload["snapshot"]["agents"][i]["agent_ref"] = json!(reference);
+                        }
+                    }
+                }
+                payload
+            }
+            #[cfg(feature = "agent_network_mls")]
+            Input::EnrollmentTarget { agent_ref } => {
+                if !crate::guard_config_load::network_alpha_eligible()
+                    || !crate::guard_config_load::agent_networks_enabled(home)
+                {
+                    return Err("swarm_unavailable".to_owned());
+                }
+                let snapshot = swarm.service.snapshot().map_err(str::to_owned)?;
+                let agent = snapshot
+                    .agents
+                    .iter()
+                    .find(|agent| {
+                        enrollment_ref(&snapshot.epoch, agent).as_ref() == Some(agent_ref)
+                    })
+                    .ok_or("swarm_unknown_run")?;
+                json!({"id":agent.id,"harness":agent.harness,"started":agent.started_at_ms})
             }
             Input::Launch { launch } => {
                 json!({"agent": swarm.service.launch(launch.clone()).map_err(str::to_owned)?})
