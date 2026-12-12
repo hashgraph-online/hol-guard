@@ -1,0 +1,165 @@
+type GuardProcessOptions = Parameters<typeof spawnGuardProcessDirect>[0];
+type GuardProcessResult = Awaited<ReturnType<typeof spawnGuardProcessDirect>>;
+
+type WindowsHookResult = {
+  returncode: number | null;
+  stdout: string;
+  stderr: string;
+  timed_out: boolean;
+  output_limit_exceeded: boolean;
+  capture_incomplete: boolean;
+  containment_failed: boolean;
+  quarantine_settled: boolean;
+};
+
+const WINDOWS_HOOK_OUTPUT_LIMIT = 1_000_000;
+// JSON can escape each byte of captured output as six characters.
+const WINDOWS_HOOK_ENVELOPE_LIMIT = 6 * WINDOWS_HOOK_OUTPUT_LIMIT + 4096;
+// Match the legacy Windows watchdog's cleanup allowance after the deadline.
+const WINDOWS_HOOK_CLEANUP_MS = 400;
+
+function readWindowsHookResult(stdout: string): WindowsHookResult | null {
+  try {
+    const result = JSON.parse(stdout);
+    if (
+      result !== null &&
+      typeof result === "object" &&
+      (result.returncode === null || Number.isInteger(result.returncode)) &&
+      typeof result.stdout === "string" &&
+      typeof result.stderr === "string" &&
+      typeof result.timed_out === "boolean" &&
+      typeof result.output_limit_exceeded === "boolean" &&
+      typeof result.capture_incomplete === "boolean" &&
+      typeof result.containment_failed === "boolean" &&
+      typeof result.quarantine_settled === "boolean"
+    ) return result;
+  } catch {}
+  return null;
+}
+
+function windowsRuntimeUnavailable(error: unknown): boolean {
+  const code = guardProcessErrorCode(error);
+  return code === "ENOENT" || code === "ENOTDIR" || code === "EACCES";
+}
+
+function runWindowsGuardProcess(
+  runtime: string,
+  nativeArgs: (pythonTarget: string) => string[],
+  options: GuardProcessOptions,
+): Promise<GuardProcessResult | null> {
+  return new Promise((resolve, reject) => {
+    const command = [runtime, ...nativeArgs(resolveGuardPythonTarget())];
+    const remainingMs = options.deadlineMs - Date.now();
+    if (remainingMs <= 0) {
+      reject(new Error("HOL Guard fallback review deadline expired"));
+      return;
+    }
+    let proc: ReturnType<typeof nodeSpawn>;
+    try {
+      proc = nodeSpawn(runtime, ["hook-launch", "--stdin"], {
+        cwd: options.cwd,
+        env: options.env,
+        stdio: ["pipe", "pipe", "pipe"],
+        windowsHide: true,
+      });
+    } catch (error) {
+      if (windowsRuntimeUnavailable(error)) resolve(null);
+      else reject(error);
+      return;
+    }
+
+    let stdout = "";
+    let started = false;
+    let expired = false;
+    let settled = false;
+    let inputClosed = false;
+    let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
+    const closeInput = () => {
+      if (inputClosed) return;
+      inputClosed = true;
+      proc.stdin?.end();
+    };
+    const finish = (result: GuardProcessResult | null | Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (cleanupTimer !== undefined) clearTimeout(cleanupTimer);
+      closeInput();
+      if (result instanceof Error) reject(result);
+      else resolve(result);
+    };
+    const unconfirmed = () => {
+      if (settled) return;
+      fallbackContainmentFailed = true;
+      if (proc.pid !== undefined && proc.exitCode === null && proc.signalCode === null) {
+        try { proc.kill("SIGKILL"); } catch {}
+      }
+      finish(new Error("HOL Guard native hook containment could not be confirmed"));
+    };
+    const timer = setTimeout(() => {
+      expired = true;
+      cleanupTimer = setTimeout(unconfirmed, WINDOWS_HOOK_CLEANUP_MS);
+      // The supervisor uses pipe closure to cancel and reap its Job Object.
+      closeInput();
+    }, Math.max(0, options.deadlineMs - Date.now()));
+
+    proc.stdout?.setEncoding("utf8");
+    proc.stdout?.on("data", (chunk: string) => {
+      if (stdout.length + chunk.length > WINDOWS_HOOK_ENVELOPE_LIMIT) unconfirmed();
+      else stdout += chunk;
+    });
+    proc.stderr?.resume();
+    proc.once("spawn", () => { started = true; });
+    proc.once("error", (error) => {
+      if (!started && proc.pid === undefined && stdout === "" && !expired && windowsRuntimeUnavailable(error)) {
+        finish(null);
+      } else {
+        unconfirmed();
+      }
+    });
+    proc.once("close", (code) => {
+      if (settled) return;
+      const result = code === 0 ? readWindowsHookResult(stdout) : null;
+      if (result === null || !result.quarantine_settled) {
+        unconfirmed();
+      } else if (expired || Date.now() >= options.deadlineMs || result.timed_out) {
+        finish(new Error("HOL Guard fallback review timed out"));
+      } else if (result.containment_failed || result.capture_incomplete || result.output_limit_exceeded || result.returncode === null) {
+        finish(new Error("HOL Guard native hook did not complete"));
+      } else {
+        finish({ exitCode: result.returncode, stdout: result.stdout, stderr: result.stderr });
+      }
+    });
+    proc.stdin?.on("error", () => {});
+    // Keep this pipe open for the entire review. The launcher gives the bridge
+    // its own stdin and closes that pipe once the hook payload is delivered.
+    proc.stdin?.write(JSON.stringify({
+      op: "launch",
+      command,
+      input_text: options.stdin,
+      cwd: options.cwd,
+      environment: options.env,
+      timeout_millis: remainingMs,
+      output_limit: WINDOWS_HOOK_OUTPUT_LIMIT,
+      allow_breakaway: false,
+      kill_on_close: true,
+    }) + "\n");
+  });
+}
+
+export async function spawnGuardProcess(options: GuardProcessOptions): Promise<GuardProcessResult> {
+  const runtime = options.nativeArgs === undefined ? null : resolveGuardNativeRuntime();
+  if (runtime !== null && options.nativeArgs !== undefined) {
+    if (fallbackContainmentFailed) throw new Error("HOL Guard fallback containment previously failed");
+    if (fallbackInFlight) throw new Error("HOL Guard fallback review is already in progress");
+    fallbackInFlight = true;
+    try {
+      const result = await runWindowsGuardProcess(runtime, options.nativeArgs, options);
+      if (result !== null) return result;
+    } finally {
+      fallbackInFlight = false;
+    }
+  }
+  // A missing runtime or a definitive pre-spawn error leaves the hook unread.
+  return spawnGuardProcessDirect({ ...options, nativeArgs: undefined });
+}
