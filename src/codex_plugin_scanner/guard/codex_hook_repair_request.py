@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import base64
 import time
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Literal, cast
 
 from .codex_hook_authority_record import (
     AuthorityRecordRefusedError,
+    create_review_request_file,
     open_authority_record,
     read_review_request_file,
     seal_review_request,
@@ -33,7 +35,7 @@ from .codex_publication_inverse_plan import (
     prepare_authenticated_hook_publication_inverse,
 )
 from .native_runtime import NativeRuntimeIdentity
-from .native_transition_files import publication, request_policy, require_deadline
+from .native_transition_files import _exception, publication, request_policy, require_deadline
 from .runtime_transition import (
     _INVERSE_DEADLINE,
     RuntimeTransition,
@@ -142,12 +144,21 @@ def _native_read(
     config: Path,
     deadline: float,
 ) -> dict[str, object] | None:
+    return _native_artifact_call(
+        lambda effective: read_review_request_file(
+            str(path), expected_sha256, kind=kind, guard_home=str(home), config_path=str(config), deadline=effective
+        ),
+        deadline,
+    )
+
+
+def _native_artifact_call(
+    request: Callable[[float], dict[str, object] | None], deadline: float
+) -> dict[str, object] | None:
     with inverse_recovery_budget(deadline):
         effective = _INVERSE_DEADLINE.get() or deadline
         try:
-            answer = read_review_request_file(
-                str(path), expected_sha256, kind=kind, guard_home=str(home), config_path=str(config), deadline=effective
-            )
+            answer = request(effective)
         except AuthorityRecordRefusedError as exc:
             if time.monotonic() >= effective:
                 raise TransitionError("deadline_exceeded") from exc
@@ -156,6 +167,8 @@ def _native_read(
         artifact_error, key_error = answer.get("artifact_error"), answer.get("key_error")
         if isinstance(artifact_error, str):
             raise TransitionError(artifact_error)
+        if isinstance(artifact_error, dict):
+            raise _exception(artifact_error)
         if isinstance(key_error, str):
             raise hook_key_refusal(key_error)
     return answer
@@ -175,26 +188,59 @@ def write_codex_hook_repair_request(
     inverse = isinstance(plan, PreparedCodexPublicationInverse)
     if not inverse:
         plan = _plan_from_payload(plan.payload(), home=plan.guard_home, config=plan.config_path)
+    kind = "inverse_request" if inverse else "repair_request"
+    payload, subject = plan.payload(), plan.subject()
     _compare(plan, deadline_monotonic)
+    created = _native_artifact_call(
+        lambda effective: create_review_request_file(
+            str(path),
+            kind=kind,
+            guard_home=str(plan.guard_home),
+            config_path=str(plan.config_path),
+            operation_id=plan.operation_id,
+            plan=payload,
+            subject=subject,
+            deadline=effective,
+        ),
+        deadline_monotonic,
+    )
+    if created is None:
+        digest = _legacy_create(path, plan, kind, payload, subject, deadline_monotonic)
+    else:
+        digest = created.get("sha256")
+    if not isinstance(digest, str):
+        raise TransitionError("authority_repair_request_changed")
+    _compare(plan, deadline_monotonic)
+    return digest
+
+
+def _legacy_create(
+    path: Path,
+    plan: RepairPlan,
+    kind: Literal["repair_request", "inverse_request"],
+    payload: dict[str, object],
+    subject: object,
+    deadline: float,
+) -> object:
     material = load_hook_secret(plan.guard_home)
     try:
         encoded = seal_review_request(
-            "inverse_request" if inverse else "repair_request",
+            kind,
             material,
             guard_home=str(plan.guard_home),
             config_path=str(plan.config_path),
             operation_id=plan.operation_id,
-            plan=plan.payload(),
-            subject=plan.subject(),
+            plan=payload,
+            subject=subject,
         )
     except AuthorityRecordRefusedError as exc:
         raise TransitionError(f"authority_repair_request_{exc.reason}") from exc
-    _compare(plan, deadline_monotonic)
+    _compare(plan, deadline)
     from .native_runner_authority import NativeRunnerAuthorityRefusalError
 
-    with inverse_recovery_budget(deadline_monotonic):
+    with inverse_recovery_budget(deadline):
         try:
-            digest = publication(
+            return publication(
                 "request_create",
                 plan.guard_home,
                 path=str(path),
@@ -206,10 +252,6 @@ def write_codex_hook_repair_request(
             if str(exc) == _FRAME_TOO_LARGE:
                 raise TransitionError("authority_repair_request_too_large") from exc
             raise
-    if not isinstance(digest, str):
-        raise TransitionError("authority_repair_request_changed")
-    _compare(plan, deadline_monotonic)
-    return digest
 
 
 def load_codex_hook_repair_request(
