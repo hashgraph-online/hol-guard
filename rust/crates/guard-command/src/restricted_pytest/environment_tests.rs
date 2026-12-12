@@ -290,6 +290,7 @@ fn an_inherited_entry_holding_a_startup_module_is_dropped() {
         &["encodings/__init__.py"],
         &["os.py", "helper.py"],
         &["_distutils_hack/__init__.py"],
+        &["cProfile.py"],
     ]
     .iter()
     .enumerate()
@@ -313,6 +314,23 @@ fn an_inherited_entry_holding_a_startup_module_is_dropped() {
     {
         let kept = entry(&format!("kept{index}"), files);
         assert_eq!(run(&kept), Some(kept.clone()), "{files:?}");
+    }
+    // A package directory Guard cannot list still imports when its
+    // `__init__` is readable, so it counts under its own name.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let hidden = entry("unlisted", &["sitecustomize/__init__.py"]);
+        let package = workspace.join("unlisted/sitecustomize");
+        fs::set_permissions(&package, fs::Permissions::from_mode(0o111)).unwrap();
+        assert_eq!(run(&format!("{hidden}:{src}")), Some(src.clone()));
+        let other = entry("unlisted_other", &["pkg/__init__.py"]);
+        let other_package = workspace.join("unlisted_other/pkg");
+        fs::set_permissions(&other_package, fs::Permissions::from_mode(0o111)).unwrap();
+        assert_eq!(run(&other), Some(other.clone()));
+        for directory in [&package, &other_package] {
+            fs::set_permissions(directory, fs::Permissions::from_mode(0o755)).unwrap();
+        }
     }
     // Guard does not read inside an archive, so an archive entry is dropped.
     let archive = workspace.join("bundle.zip");

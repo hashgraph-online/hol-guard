@@ -13,6 +13,7 @@
 use std::fs;
 use std::path::Path;
 
+/// Lowercase and sorted, for the case-insensitive binary search below.
 const STARTUP_NAMES: &[&str] = &[
     "__future__",
     "_abc",
@@ -145,7 +146,6 @@ const STARTUP_NAMES: &[&str] = &[
     "bisect",
     "builtins",
     "bz2",
-    "cProfile",
     "calendar",
     "cgi",
     "cgitb",
@@ -165,6 +165,7 @@ const STARTUP_NAMES: &[&str] = &[
     "contextvars",
     "copy",
     "copyreg",
+    "cprofile",
     "crypt",
     "csv",
     "ctypes",
@@ -379,7 +380,12 @@ pub(super) fn holds_startup_module(directory: &Path) -> bool {
 /// on the path, and a stub, backup or other file is not imported at all.
 fn importable_name(name: &str, path: &Path) -> Option<String> {
     if path.is_dir() {
-        let package = fs::read_dir(path).ok()?.flatten().any(|entry| {
+        // A directory Guard cannot list may still hold an `__init__` Python
+        // can open, so it counts as a package under its own name.
+        let Ok(listing) = fs::read_dir(path) else {
+            return Some(name.to_owned());
+        };
+        let package = listing.flatten().any(|entry| {
             importable_file(&entry.file_name().to_string_lossy()).as_deref() == Some("__init__")
         });
         return package.then(|| name.to_owned());
@@ -398,4 +404,13 @@ fn importable_file(name: &str) -> Option<String> {
         return name.split('.').next().map(str::to_owned);
     }
     None
+}
+
+#[cfg(test)]
+#[test]
+fn the_startup_names_are_lowercase_and_sorted() {
+    assert!(STARTUP_NAMES
+        .iter()
+        .all(|name| *name == name.to_ascii_lowercase()));
+    assert!(STARTUP_NAMES.windows(2).all(|pair| pair[0] < pair[1]));
 }
