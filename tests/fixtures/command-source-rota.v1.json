@@ -367,7 +367,7 @@
                 "Rota queue control change"
               ],
               "default_mode": "review",
-              "description": "Identifies `rota priority`, `rota resource set` and `rota resource rm`, `rota project rm`, and jobs announced or booked with `--priority high` or `--priority urgent`. These move one job ahead of others or change how many jobs may share a login, port or database, which is the owner's call rather than an agent's.",
+              "description": "Identifies `rota priority`, `rota resource set` and `rota resource rm`, `rota project rm`, and jobs announced or booked with a `--priority` other than low or normal, including `high`, `urgent`, `2` and `3`. Go's single-dash `-priority` is always reviewed, because Guard does not read its value. These move one job ahead of others or change how many jobs may share a login, port or database, which is the owner's call rather than an agent's.",
               "family": null,
               "matcher": {
                 "config": {},
@@ -630,9 +630,13 @@
                       "executables": [
                         "rota"
                       ],
-                      "fail_secure_unknown_options": true,
+                      "fail_secure_unknown_options": false,
                       "forbidden_flags": [],
-                      "interspersed_flags": [],
+                      "interspersed_flags": [
+                        "--ask",
+                        "--json",
+                        "--plan"
+                      ],
                       "interspersed_options_with_values": [],
                       "inverse_flag_pairs": [],
                       "leading_options_with_values": [],
@@ -655,17 +659,11 @@
                         "--usage",
                         "--window"
                       ],
-                      "required_flags": [],
-                      "required_flags_in_all_arguments": true,
-                      "required_option_values": [
-                        [
-                          "--priority",
-                          [
-                            "high",
-                            "urgent"
-                          ]
-                        ]
+                      "required_flags": [
+                        "--priority"
                       ],
+                      "required_flags_in_all_arguments": false,
+                      "required_option_values": [],
                       "subcommands": [
                         "add"
                       ]
@@ -678,9 +676,13 @@
                       "executables": [
                         "rota"
                       ],
-                      "fail_secure_unknown_options": true,
+                      "fail_secure_unknown_options": false,
                       "forbidden_flags": [],
-                      "interspersed_flags": [],
+                      "interspersed_flags": [
+                        "--ask",
+                        "--json",
+                        "--plan"
+                      ],
                       "interspersed_options_with_values": [],
                       "inverse_flag_pairs": [],
                       "leading_options_with_values": [],
@@ -703,17 +705,57 @@
                         "--usage",
                         "--window"
                       ],
-                      "required_flags": [],
-                      "required_flags_in_all_arguments": true,
-                      "required_option_values": [
-                        [
-                          "--priority",
-                          [
-                            "high",
-                            "urgent"
-                          ]
-                        ]
+                      "required_flags": [
+                        "-priority"
                       ],
+                      "required_flags_in_all_arguments": false,
+                      "required_option_values": [],
+                      "subcommands": [
+                        "add"
+                      ]
+                    },
+                    "op": "executable.v1"
+                  },
+                  {
+                    "config": {
+                      "allow_leading_options": false,
+                      "executables": [
+                        "rota"
+                      ],
+                      "fail_secure_unknown_options": false,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [
+                        "--ask",
+                        "--json",
+                        "--plan"
+                      ],
+                      "interspersed_options_with_values": [],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [],
+                      "options_with_values": [
+                        "--at",
+                        "--cpu",
+                        "--cron",
+                        "--detail",
+                        "--dir",
+                        "--est",
+                        "--gpu",
+                        "--idle",
+                        "--name",
+                        "--needs",
+                        "--pid",
+                        "--priority",
+                        "--project",
+                        "--ram",
+                        "--tool",
+                        "--usage",
+                        "--window"
+                      ],
+                      "required_flags": [
+                        "--priority"
+                      ],
+                      "required_flags_in_all_arguments": false,
+                      "required_option_values": [],
                       "subcommands": [
                         "announce"
                       ]
@@ -726,9 +768,13 @@
                       "executables": [
                         "rota"
                       ],
-                      "fail_secure_unknown_options": true,
+                      "fail_secure_unknown_options": false,
                       "forbidden_flags": [],
-                      "interspersed_flags": [],
+                      "interspersed_flags": [
+                        "--ask",
+                        "--json",
+                        "--plan"
+                      ],
                       "interspersed_options_with_values": [],
                       "inverse_flag_pairs": [],
                       "leading_options_with_values": [],
@@ -751,17 +797,103 @@
                         "--usage",
                         "--window"
                       ],
-                      "required_flags": [],
-                      "required_flags_in_all_arguments": true,
-                      "required_option_values": [
-                        [
-                          "--priority",
-                          [
-                            "high",
-                            "urgent"
-                          ]
-                        ]
+                      "required_flags": [
+                        "-priority"
                       ],
+                      "required_flags_in_all_arguments": false,
+                      "required_option_values": [],
+                      "subcommands": [
+                        "announce"
+                      ]
+                    },
+                    "op": "executable.v1"
+                  },
+                  {
+                    "config": {
+                      "allow_leading_options": false,
+                      "executables": [
+                        "rota"
+                      ],
+                      "fail_secure_unknown_options": false,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [
+                        "--ask",
+                        "--json",
+                        "--plan"
+                      ],
+                      "interspersed_options_with_values": [],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [],
+                      "options_with_values": [
+                        "--at",
+                        "--cpu",
+                        "--cron",
+                        "--detail",
+                        "--dir",
+                        "--est",
+                        "--gpu",
+                        "--idle",
+                        "--name",
+                        "--needs",
+                        "--pid",
+                        "--priority",
+                        "--project",
+                        "--ram",
+                        "--tool",
+                        "--usage",
+                        "--window"
+                      ],
+                      "required_flags": [
+                        "--priority"
+                      ],
+                      "required_flags_in_all_arguments": false,
+                      "required_option_values": [],
+                      "subcommands": [
+                        "book"
+                      ]
+                    },
+                    "op": "executable.v1"
+                  },
+                  {
+                    "config": {
+                      "allow_leading_options": false,
+                      "executables": [
+                        "rota"
+                      ],
+                      "fail_secure_unknown_options": false,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [
+                        "--ask",
+                        "--json",
+                        "--plan"
+                      ],
+                      "interspersed_options_with_values": [],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [],
+                      "options_with_values": [
+                        "--at",
+                        "--cpu",
+                        "--cron",
+                        "--detail",
+                        "--dir",
+                        "--est",
+                        "--gpu",
+                        "--idle",
+                        "--name",
+                        "--needs",
+                        "--pid",
+                        "--priority",
+                        "--project",
+                        "--ram",
+                        "--tool",
+                        "--usage",
+                        "--window"
+                      ],
+                      "required_flags": [
+                        "-priority"
+                      ],
+                      "required_flags_in_all_arguments": false,
+                      "required_option_values": [],
                       "subcommands": [
                         "book"
                       ]
@@ -779,7 +911,186 @@
               ],
               "rule_id": "command.rota.queue",
               "rule_version": "1.0.0",
-              "safe_variants": [],
+              "safe_variants": [
+                {
+                  "matcher": {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "allow_leading_options": false,
+                          "executables": [
+                            "rota"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [
+                            "-priority"
+                          ],
+                          "interspersed_flags": [
+                            "--ask",
+                            "--json",
+                            "--plan"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [
+                            "--at",
+                            "--cpu",
+                            "--cron",
+                            "--detail",
+                            "--dir",
+                            "--est",
+                            "--gpu",
+                            "--idle",
+                            "--name",
+                            "--needs",
+                            "--pid",
+                            "--priority",
+                            "--project",
+                            "--ram",
+                            "--tool",
+                            "--usage",
+                            "--window"
+                          ],
+                          "required_flags": [],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [
+                            [
+                              "--priority",
+                              [
+                                "0",
+                                "1",
+                                "low",
+                                "normal"
+                              ]
+                            ]
+                          ],
+                          "subcommands": [
+                            "add"
+                          ]
+                        },
+                        "op": "executable.v1"
+                      },
+                      {
+                        "config": {
+                          "allow_leading_options": false,
+                          "executables": [
+                            "rota"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [
+                            "-priority"
+                          ],
+                          "interspersed_flags": [
+                            "--ask",
+                            "--json",
+                            "--plan"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [
+                            "--at",
+                            "--cpu",
+                            "--cron",
+                            "--detail",
+                            "--dir",
+                            "--est",
+                            "--gpu",
+                            "--idle",
+                            "--name",
+                            "--needs",
+                            "--pid",
+                            "--priority",
+                            "--project",
+                            "--ram",
+                            "--tool",
+                            "--usage",
+                            "--window"
+                          ],
+                          "required_flags": [],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [
+                            [
+                              "--priority",
+                              [
+                                "0",
+                                "1",
+                                "low",
+                                "normal"
+                              ]
+                            ]
+                          ],
+                          "subcommands": [
+                            "announce"
+                          ]
+                        },
+                        "op": "executable.v1"
+                      },
+                      {
+                        "config": {
+                          "allow_leading_options": false,
+                          "executables": [
+                            "rota"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [
+                            "-priority"
+                          ],
+                          "interspersed_flags": [
+                            "--ask",
+                            "--json",
+                            "--plan"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [
+                            "--at",
+                            "--cpu",
+                            "--cron",
+                            "--detail",
+                            "--dir",
+                            "--est",
+                            "--gpu",
+                            "--idle",
+                            "--name",
+                            "--needs",
+                            "--pid",
+                            "--priority",
+                            "--project",
+                            "--ram",
+                            "--tool",
+                            "--usage",
+                            "--window"
+                          ],
+                          "required_flags": [],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [
+                            [
+                              "--priority",
+                              [
+                                "0",
+                                "1",
+                                "low",
+                                "normal"
+                              ]
+                            ]
+                          ],
+                          "subcommands": [
+                            "book"
+                          ]
+                        },
+                        "op": "executable.v1"
+                      }
+                    ],
+                    "op": "any.v1"
+                  },
+                  "title": "Rota job queued at low or normal priority",
+                  "variant_id": "low-or-normal-priority"
+                }
+              ],
               "safer_alternatives": [
                 "Announce the job at normal priority with `rota add` and let the owner raise it if needed."
               ],
@@ -1367,6 +1678,310 @@
         0
       ],
       "id": "announce-high",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota add --json --priority urgent --name build",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "add-json-urgent",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota announce --ask --priority high --name scan",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "announce-ask-high",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota book --plan --priority=urgent --name nightly --at \"tue 22:00\"",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "book-plan-urgent",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota add -json --priority urgent --name build",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "add-go-bool-urgent",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota add --priority 3 --name build",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "add-numeric-urgent",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota announce --priority=2 --name scan",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "announce-numeric-high",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota book --name nightly --priority 3",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "book-numeric-urgent",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota add --name build --priority \" urgent \"",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "add-spaced-urgent",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota book --name nightly --priority=\"high \"",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "book-spaced-high",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota add --name build -priority urgent",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "add-single-dash",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota add --name build -priority=urgent",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "add-single-dash-eq",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota announce -priority urgent --name scan",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "announce-single-dash",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota announce -priority=3 --name scan",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "announce-single-dash-eq",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota book --name nightly -priority 2",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "book-single-dash",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota book --name nightly -priority=high",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "book-single-dash-eq",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota add --name build -priority low",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "add-single-dash-low",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota add --priority low --priority urgent --name build",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "add-low-then-urgent",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota add --priority low -priority urgent --name build",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "add-low-then-single-dash",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota add --json --priority urgent --name build",
+      "disabled_permissions": [
+        "command.rota.permission.queue"
+      ],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "queue-add-permission-off",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota add --priority 0 --name build",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "add-numeric-low",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota announce --priority=1 --name scan",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "announce-numeric-normal",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota book --name nightly --priority=low",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "book-low-eq",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota add --json --priority normal --name build",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "add-json-normal",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota announce --ask --priority low --name scan",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "announce-ask-low",
       "rule_id": "command.rota.queue"
     },
     {
