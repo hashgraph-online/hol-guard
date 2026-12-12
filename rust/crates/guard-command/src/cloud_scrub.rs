@@ -8,7 +8,7 @@ use regex::{Captures, Regex};
 
 use crate::cloud_scrub_shell::{py_isspace, shlex_quote, shlex_split};
 use crate::cloud_scrub_source_search::{protect_spans, source_search_pattern_spans};
-use crate::redacted_command_tokens::redact_text;
+use crate::redacted_command_tokens::{redact_text, NETWORK_CREDENTIAL};
 
 /// Python `\s` also matches the ASCII separators `\x1c`-`\x1f`.
 const S: &str = r"[\s\x1c-\x1f]";
@@ -133,7 +133,9 @@ fn safe_source_search_token(raw: &str, depth: usize) -> String {
 
 /// `redact_sensitive_text`.
 pub fn redact_sensitive_text(value: &str) -> String {
-    let mut redacted = value.to_owned();
+    let mut redacted = NETWORK_CREDENTIAL
+        .replace_all(value, "[redacted]")
+        .into_owned();
     for pattern in INLINE_PREFIXES.iter() {
         redacted = redact_inline_secret_assignments(&redacted, pattern);
     }

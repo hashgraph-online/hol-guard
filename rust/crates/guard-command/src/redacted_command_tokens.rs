@@ -39,6 +39,11 @@ impl RedactedText {
 // backreferences (`\1`, `\3`) that the `regex` crate cannot express.
 static BEARER_TOKEN_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\b(Bearer)\s+([A-Za-z0-9._\-]{8,})").unwrap());
+// Match standalone values too. A URL-safe credential can end with '-',
+// where a trailing word boundary would miss the complete secret.
+pub(crate) static NETWORK_CREDENTIAL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"hol_agt_[A-Za-z0-9_-]{43}|hol_pair_[A-Za-z0-9_-]{32}|rbk_[0-9a-fA-F]{64}|eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{16,}").unwrap()
+});
 static OPENAI_TOKEN_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\bsk-[A-Za-z0-9_-]{8,}\b").unwrap());
 static GITHUB_TOKEN_RE: LazyLock<Regex> =
@@ -183,6 +188,13 @@ pub fn redact_text(value: &str) -> RedactedText {
         "bearer-token",
         &BEARER_TOKEN_RE,
         "${1} *****",
+    );
+    apply_pattern(
+        &mut text,
+        &mut classifiers,
+        "network-credential",
+        &NETWORK_CREDENTIAL,
+        "[redacted]",
     );
     apply_pattern(
         &mut text,
@@ -576,6 +588,23 @@ mod tests {
     }
 
     /// Oracle: `redact_text` metadata (count/classifiers/original_sha256).
+    #[test]
+    fn standalone_network_credentials_stay_out_of_logs_and_exports() {
+        for value in [
+            format!("hol_agt_{}-", "A".repeat(42)),
+            format!("hol_pair_{}_", "B".repeat(31)),
+            format!("rbk_{}", "1a".repeat(32)),
+            format!("eyJheader.payload.{}", "s".repeat(86)),
+        ] {
+            let line = format!("received {value}; keep this");
+            let expected = "received [redacted]; keep this";
+            assert_eq!(redact_text(&line).text, expected);
+            assert_eq!(crate::cloud_scrub::redact_sensitive_text(&line), expected);
+            assert!(!crate::cloud_scrub::cloud_scrub_text(&line).contains(&value));
+        }
+        assert_eq!(redact_text("hol_pair_status").count, 0);
+    }
+
     #[test]
     fn redact_text_metadata() {
         let redacted = redact_text("ghp_aaaaaaaa gho_bbbbbbbb");

@@ -48,12 +48,18 @@ _ASSIGNMENT_TAIL = r"([ \t]*(?:&&|\|\||[;|&])[^\n]*)?$"
 _ASSIGNED_URL = r"[A-Za-z][A-Za-z0-9+.-]*://[^\s;|&\n]*(?:&[^\s;|&\n]*)*"
 
 
+_NETWORK_CREDENTIAL = re.compile(
+    r"hol_agt_[A-Za-z0-9_-]{43}|hol_pair_[A-Za-z0-9_-]{32}|rbk_[0-9a-fA-F]{64}|"
+    r"eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{16,}"
+)
+
 _REDACTION_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
     (
         "bearer-token",
         re.compile(r"(?i)\b(Bearer)\s+([A-Za-z0-9._\-]{8,})"),
         r"\1 *****",
     ),
+    ("network-credential", _NETWORK_CREDENTIAL, "[redacted]"),
     (
         "openai-token",
         re.compile(r"\bsk-[A-Za-z0-9_-]{8,}\b", re.IGNORECASE),
@@ -169,7 +175,7 @@ def redact_text(value: str) -> RedactedText:
 
 
 def redact_sensitive_text(value: str) -> str:
-    redacted = value
+    redacted = _NETWORK_CREDENTIAL.sub("[redacted]", value)
     for pattern in _SENSITIVE_INLINE_PREFIX_PATTERNS:
         redacted = _redact_inline_secret_assignments(redacted, pattern)
     return _SENSITIVE_TEXT_PATTERN.sub(_replace_sensitive_text_match, redacted)
