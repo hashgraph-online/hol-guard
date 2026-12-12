@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Mapping
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from .native_execution import _resident_request
 from .native_hook_edge import _decode_edge
@@ -13,6 +13,14 @@ from .native_post_tool_evidence import POST_TOOL_EVIDENCE_ACK_FEATURE, PRE_SEND_
 from .native_resident_client import native_resident_client_failure_code
 from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from typing import TypedDict
+
+    class _ResidentSendOptions(TypedDict, total=False):
+        on_send: Callable[[], None]
+
 
 HOOK_DIRECT_FEATURE = "hook-direct-v1"
 HOOK_DIRECT_DEADLINE_AT_FEATURE = "hook-direct-deadline-at-v1"
@@ -68,6 +76,7 @@ def native_hook_direct(
         attempted = True
 
     record_attempt = post_tool_evidence is not None and POST_TOOL_EVIDENCE_ACK_FEATURE in features
+    send_options: _ResidentSendOptions = {"on_send": mark_sent} if record_attempt else {}
     try:
         response = _resident_request(
             operation="hook_direct",
@@ -77,7 +86,7 @@ def native_hook_direct(
             required_feature=HOOK_DIRECT_FEATURE,
             record_success=False,
             status=status,
-            **({"on_send": mark_sent} if record_attempt else {}),
+            **send_options,
         )
     except (OSError, RuntimeError, TypeError, ValueError):
         response = None

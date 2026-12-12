@@ -52,9 +52,15 @@ from .hook_worker_readiness import prepare_workspace_policy, workspace_readiness
 from .hook_worker_unavailable import legacy_worker_route, unavailable_event_response
 
 if TYPE_CHECKING:
+    from typing import TypedDict
+
     from ..config import GuardConfig
     from ..resident_evidence_drain import ResidentEvidenceDrain
     from ..store import GuardStore
+
+    class _NativeReviewOptions(TypedDict, total=False):
+        post_tool_evidence: PostToolEvidenceAttempt
+        request_id: str
 
 
 class CommandActivityWriter(Protocol):
@@ -180,6 +186,11 @@ class HookWorker(HookWorkerNativeMixin):
     ) -> dict[str, object] | None:
         runtime_status = self._native_runtime_status()
         store_path = getattr(self.store, "path", None)
+        options: _NativeReviewOptions = {}
+        if post_tool_evidence is not None:
+            options["post_tool_evidence"] = post_tool_evidence
+        if request_id is not None:
+            options["request_id"] = request_id
         return review_raw_hook_native(
             payload=payload,
             harness=harness,
@@ -196,8 +207,7 @@ class HookWorker(HookWorkerNativeMixin):
             record_receipt=record_receipt,
             record_activity=record_activity,
             record_pre_tool_activity=record_pre_tool_activity,
-            **({"post_tool_evidence": post_tool_evidence} if post_tool_evidence is not None else {}),
-            **({"request_id": request_id} if request_id is not None else {}),
+            **options,
             # The edge settles the daemon's custom extension rules and proves a
             # review's evidence; a launch resolves against the daemon's home and
             # environment.

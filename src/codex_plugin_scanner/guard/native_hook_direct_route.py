@@ -10,7 +10,12 @@ from .native_hook_direct import native_hook_direct
 from .native_post_tool_evidence import PostToolEvidenceAttempt
 
 if TYPE_CHECKING:
+    from typing import TypedDict
+
     from .hook_review.hook_worker_native import _HookWorkerNativeHost
+
+    class _HookEdgeOptions(TypedDict, total=False):
+        post_tool_evidence: PostToolEvidenceAttempt
 
 
 def native_or_daemon_edge(
@@ -32,6 +37,7 @@ def native_or_daemon_edge(
 ) -> tuple[dict[str, object] | None, bool]:
     """Return a direct Rust edge, or the established daemon edge fallback."""
 
+    options: _HookEdgeOptions = {"post_tool_evidence": post_tool_evidence} if post_tool_evidence is not None else {}
     direct_edge = (
         native_hook_direct(
             harness=harness,
@@ -41,7 +47,7 @@ def native_or_daemon_edge(
             home_dir=home_dir,
             deadline=deadline,
             via_daemon=getattr(worker, "daemon_origin", False) is True,
-            **({"post_tool_evidence": post_tool_evidence} if post_tool_evidence is not None else {}),
+            **options,
         )
         if claim_saved_approval
         else None
@@ -75,7 +81,7 @@ def native_or_daemon_edge(
         # the decision to record only an answer it rendered and a writer took.
         record_pre_tool_activity=event_name == "PreToolUse" and not defer_accepted_recording,
         containment_sink=True,
-        **({"post_tool_evidence": post_tool_evidence} if post_tool_evidence is not None else {}),
+        **options,
     )
     return edge, False
 
