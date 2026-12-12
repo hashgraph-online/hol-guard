@@ -19,22 +19,34 @@ pub(super) fn known_artifact_doc_path(target: &str, home: &Path) -> Option<PathB
         .iter()
         .find_map(|root| lexical.strip_prefix(home.join(root)).ok())
         .filter(|_| AGENT_NOTE_EXTENSIONS.contains(&extension));
-    let relative = match note {
-        Some(relative) => relative,
-        None => KNOWN_AGENT_DOC_ROOTS
-            .iter()
-            .find_map(|root| lexical.strip_prefix(home.join(root)).ok())
-            .filter(|_| extension == "md")?,
+    // A plan note takes the PreToolUse allowance's own checks: credential
+    // folders by `credential_directory_path` and the file by its name, so a
+    // folder such as `auth-service` reads the same at both points. The
+    // artifact roots keep their stricter per-folder name check.
+    let (relative, leaf_only) = match note {
+        Some(relative) => (relative, true),
+        None => (
+            KNOWN_AGENT_DOC_ROOTS
+                .iter()
+                .find_map(|root| lexical.strip_prefix(home.join(root)).ok())
+                .filter(|_| extension == "md")?,
+            false,
+        ),
     };
+    let parts = relative.components().count();
     if contains_symlink_component(&lexical)
         || crate::credential_directory_path(relative)
-        || relative.components().any(|component| match component {
-            Component::Normal(value) => {
-                value.to_string_lossy().starts_with('.')
-                    || sensitive_external_filename(Path::new(value))
-            }
-            _ => true,
-        })
+        || relative
+            .components()
+            .enumerate()
+            .any(|(index, component)| match component {
+                Component::Normal(value) => {
+                    value.to_string_lossy().starts_with('.')
+                        || ((!leaf_only || index + 1 == parts)
+                            && sensitive_external_filename(Path::new(value)))
+                }
+                _ => true,
+            })
     {
         return None;
     }

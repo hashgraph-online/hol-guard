@@ -85,6 +85,12 @@ fn plan_evidence_data_and_scripts_keep_their_original_output() {
         (".codex/memories/rollout.txt", "Ship after review.\n"),
         (".claude/plans/notes.yaml", "step: verify\n"),
         (".grok/memory-v2/facts.csv", "name,value\nruns,3\n"),
+        // A folder named for the service a plan works on, as the PreToolUse
+        // allowance reads it: only the file's own name is screened.
+        (
+            ".codex/plans/auth-service/run.py",
+            "print(\"collect evidence\")\n",
+        ),
     ] {
         let (reason, action) = review(&root.0, relative, content);
         assert_eq!(reason, "source_full_scan_allow", "{relative}");
