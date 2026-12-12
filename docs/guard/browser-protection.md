@@ -215,6 +215,22 @@ It prints the change and a link to confirm it in the dashboard. Nothing is writt
 `chrome-devtools` or a profile id such as `browser.playwright-mcp`, and `--harness` is
 `claude-code`, `codex` or `cursor`.
 
+The link is signed by the Guard service for this Guard home, whether you started it with
+`hol-guard daemon start` or through the desktop app. When no link can be made, the command says why
+instead, and `--json` puts the same reason in `confirm_link_error` (`code` and `message`):
+
+| Code                           | What to do                                                                                     |
+| ------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `guard_service_not_found`      | Start Guard (`hol-guard daemon start` or the desktop app), or pass the app's `--guard-home`.   |
+| `guard_service_key_unreadable` | Run the command as the user that runs Guard, or run `hol-guard repair`.                        |
+| `confirm_link_unsigned`        | Update HOL Guard, then run the command again.                                                  |
+
+You can also connect the driver from **Settings > Browser** in the dashboard without a link.
+
+Both drivers run with `--isolated`: the agent gets its own browser with an empty, temporary profile.
+It does not see your signed-in Chrome tabs, cookies or saved logins, and Guard does not connect an
+agent to your everyday browser profile.
+
 To see what Guard would decide for a call without running it:
 
 ```bash

@@ -1,0 +1,45 @@
+use super::*;
+use crate::browser_driver_connect::DRIVERS;
+use crate::claude_session_start_live::tests::{live_home, serve, Reply, CURRENT_HEALTH};
+
+#[test]
+fn a_service_found_only_through_its_state_file_signs_the_connect_page() {
+    let (home, listener, state) = live_home("browser-connect-state", |_| {});
+    let port = listener.local_addr().unwrap().port();
+    let server = serve(
+        listener,
+        state,
+        vec![Reply::Challenge, Reply::Health(200, CURRENT_HEALTH, None)],
+    );
+    let url = connect_link(&home.home, &DRIVERS[0], "codex");
+    server.join().unwrap();
+    let url = url.expect("a verified service in the state file makes a link");
+    let page =
+        format!("http://127.0.0.1:{port}/extensions/browser/connect/browser.playwright-mcp/codex");
+    assert!(url.starts_with(&format!("{page}#guard-token=")), "{url}");
+    assert_eq!(locator_connect_link(&home.home, &DRIVERS[0], "codex"), None);
+}
+
+#[test]
+fn an_unreadable_key_is_named_instead_of_a_missing_service() {
+    let home = tempfile::tempdir().unwrap();
+    let gap =
+        link_for_service(home.path(), "http://127.0.0.1:4781", &DRIVERS[0], "codex").unwrap_err();
+    assert_eq!(gap, LinkGap::NoSigningKey);
+    assert_eq!(gap.code(), "guard_service_key_unreadable");
+    assert!(gap.message(home.path()).contains("hol-guard repair"));
+}
+
+#[test]
+fn a_home_with_no_service_says_how_to_start_one() {
+    let home = tempfile::tempdir().unwrap();
+    let gap = connect_link(home.path(), &DRIVERS[0], "codex").unwrap_err();
+    assert_eq!(gap, LinkGap::NoService);
+    let message = gap.message(home.path());
+    assert!(message.contains("hol-guard daemon start"), "{message}");
+    assert!(message.contains("--guard-home"), "{message}");
+    assert_eq!(
+        locator_connect_link(home.path(), &DRIVERS[0], "codex"),
+        None
+    );
+}

@@ -1,0 +1,125 @@
+//! The signed HOL Guard page where a person confirms a browser driver
+//! connection, and the exact reason when Guard cannot make one.
+//!
+//! The local service is found through the approval-center locator first. The
+//! desktop app's service does not always publish that locator, so the
+//! authenticated daemon state is the second route: the daemon must answer a
+//! fresh identity challenge and report a current health check before its
+//! address is used.
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use crate::browser_driver_connect::{connect_page_path, Driver};
+use crate::native_review_link::{signed_bound_page_url, RepairPage, BROWSER_CONNECT_SURFACE};
+
+/// How long the daemon-state route may spend proving the local service.
+const SERVICE_PROOF_BUDGET: Duration = Duration::from_secs(3);
+/// The event name the identity challenge carries for this command.
+const CHALLENGE_EVENT: &str = "BrowserConnect";
+
+/// Why no confirmation link was made.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum LinkGap {
+    /// No live, verified HOL Guard service answers for this Guard home.
+    NoService,
+    /// The service answers, but its sign-in key in the Guard home is unreadable.
+    NoSigningKey,
+    /// The page address could not be signed.
+    Unsigned,
+}
+
+impl LinkGap {
+    pub(crate) fn code(&self) -> &'static str {
+        match self {
+            Self::NoService => "guard_service_not_found",
+            Self::NoSigningKey => "guard_service_key_unreadable",
+            Self::Unsigned => "confirm_link_unsigned",
+        }
+    }
+
+    /// What happened and the next step, for the person reading the terminal.
+    pub(crate) fn message(&self, guard_home: &Path) -> String {
+        let home = guard_home.display();
+        match self {
+            Self::NoService => format!(
+                "No running HOL Guard service was found for the Guard home {home}. Start it with \
+                 `hol-guard daemon start`, or open the HOL Guard app, then run this command \
+                 again. If the app uses a different Guard home, pass it with --guard-home."
+            ),
+            Self::NoSigningKey => format!(
+                "HOL Guard is running, but its sign-in key in {home} could not be read by this \
+                 user. Run this command as the user who runs HOL Guard, or run \
+                 `hol-guard repair`."
+            ),
+            Self::Unsigned => "HOL Guard is running, but it could not sign the confirmation \
+                               link. Update HOL Guard, then run this command again."
+                .to_owned(),
+        }
+    }
+}
+
+/// The signed confirmation page for `driver` and `harness`.
+pub(crate) fn connect_link(
+    guard_home: &Path,
+    driver: &Driver,
+    harness: &str,
+) -> Result<String, LinkGap> {
+    let daemon = local_service_url(guard_home).ok_or(LinkGap::NoService)?;
+    link_for_service(guard_home, &daemon, driver, harness)
+}
+
+/// The link through the approval-center locator alone, for prompt-time
+/// guidance that must not wait on a daemon identity challenge.
+pub(crate) fn locator_connect_link(
+    guard_home: &Path,
+    driver: &Driver,
+    harness: &str,
+) -> Option<String> {
+    let daemon = crate::daemon_policy_authority::approval_center_daemon_url(guard_home)
+        .filter(|url| !url.is_empty())?;
+    link_for_service(guard_home, &daemon, driver, harness).ok()
+}
+
+/// Sign the page on the service at `daemon`.
+pub(crate) fn link_for_service(
+    guard_home: &Path,
+    daemon: &str,
+    driver: &Driver,
+    harness: &str,
+) -> Result<String, LinkGap> {
+    let token = crate::daemon_policy_authority::load_guard_daemon_auth_token(guard_home)
+        .ok_or(LinkGap::NoSigningKey)?;
+    let page = format!(
+        "{}{}",
+        daemon.trim_end_matches('/'),
+        connect_page_path(driver, harness)
+    );
+    let now = crate::native_review_link::now_micros().ok_or(LinkGap::Unsigned)?;
+    let load = || Some(token.clone());
+    let bindings = [("driver", driver.id), ("harness", harness)];
+    match signed_bound_page_url(&page, BROWSER_CONNECT_SURFACE, &bindings, load, now) {
+        RepairPage::Signed(url) => Ok(url),
+        RepairPage::Absent | RepairPage::Unreproducible => Err(LinkGap::Unsigned),
+    }
+}
+
+/// The locator's service, else the service the authenticated daemon state
+/// names once it has proven itself.
+fn local_service_url(guard_home: &Path) -> Option<String> {
+    if let Some(url) = crate::daemon_policy_authority::approval_center_daemon_url(guard_home)
+        .filter(|url| !url.is_empty())
+    {
+        return Some(url);
+    }
+    let state = guard_home.join("daemon-state.json");
+    if !state.is_file() {
+        return None;
+    }
+    let deadline = Instant::now() + SERVICE_PROOF_BUDGET;
+    crate::claude_session_start_live::verified_daemon_url(&state, CHALLENGE_EVENT, deadline).ok()
+}
+
+#[cfg(all(test, unix))]
+#[path = "browser_connect_link_tests.rs"]
+mod tests;
