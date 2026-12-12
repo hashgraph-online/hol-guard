@@ -68,6 +68,7 @@ impl Service {
             .into();
             agent.detail = "Previous Guard session. This task was not relaunched; open its CLI transcript to continue it.".into();
             let mut run = Run {
+                cutoff: None,
                 agent,
                 executable: PathBuf::new(),
                 cli_path: std::ffi::OsString::new(),
