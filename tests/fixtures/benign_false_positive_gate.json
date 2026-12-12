@@ -7720,6 +7720,30 @@
       "requires_sandbox": true
     },
     {
+      "id": "test-run-keeping-its-exit-status-in-a-variable-harness-touch-hook",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'print(1)' > out.log 2>&1; status=$?; tail -1 out.log; exit $status"
+      },
+      "cwd": "worktree",
+      "environment": {
+        "BUN_OPTIONS": "--preload=/opt/omp-cache/agent/cache/touch-hook/g4untlet0session/_omp_preload.cjs",
+        "NODE_OPTIONS": "--require \"/opt/omp-cache/agent/cache/touch-hook/g4untlet0session/_omp_preload.cjs\"",
+        "PI_TOUCH_ID": "g4untlet0session",
+        "PYTHONPATH": "/opt/omp-cache/agent/cache/touch-hook/g4untlet0session"
+      },
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "python-json-filter-reshapes-piped-manifest",
       "fix_area": "shell",
       "harnesses": [
@@ -17655,6 +17679,29 @@
         "command": "npx vitest run --reporter=dot --silent 2>&1 | grep -E \"Tests \" | head"
       },
       "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "session-vitest-summary-line-countless-head-harness-touch-hook",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npx vitest run --reporter=dot --silent 2>&1 | grep -E \"Tests \" | head"
+      },
+      "cwd": "worktree",
+      "environment": {
+        "BUN_OPTIONS": "--preload=/opt/omp-cache/agent/cache/touch-hook/g4untlet0session/_omp_preload.cjs",
+        "NODE_OPTIONS": "--require \"/opt/omp-cache/agent/cache/touch-hook/g4untlet0session/_omp_preload.cjs\"",
+        "PI_TOUCH_ID": "g4untlet0session",
+        "PYTHONPATH": "/opt/omp-cache/agent/cache/touch-hook/g4untlet0session"
+      },
       "expect": "allow",
       "requires_sandbox": true
     },
@@ -27757,6 +27804,29 @@
         "command": "git status && git log --oneline -3"
       },
       "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-git-status-and-log-harness-touch-hook",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git status && git log --oneline -3"
+      },
+      "cwd": "worktree",
+      "environment": {
+        "BUN_OPTIONS": "--preload=/opt/omp-cache/agent/cache/touch-hook/g4untlet0session/_omp_preload.cjs",
+        "NODE_OPTIONS": "--require \"/opt/omp-cache/agent/cache/touch-hook/g4untlet0session/_omp_preload.cjs\"",
+        "PI_TOUCH_ID": "g4untlet0session",
+        "PYTHONPATH": "/opt/omp-cache/agent/cache/touch-hook/g4untlet0session"
+      },
       "expect": "allow"
     },
     {
@@ -43677,6 +43747,28 @@
       "expect": "allow"
     },
     {
+      "id": "gauntlet-venv-activate-pytest-harness-touch-hook",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "source .venv/bin/activate && pytest -q"
+      },
+      "cwd": "worktree",
+      "environment": {
+        "BUN_OPTIONS": "--preload=/opt/omp-cache/agent/cache/touch-hook/g4untlet0session/_omp_preload.cjs",
+        "NODE_OPTIONS": "--require \"/opt/omp-cache/agent/cache/touch-hook/g4untlet0session/_omp_preload.cjs\"",
+        "PI_TOUCH_ID": "g4untlet0session",
+        "PYTHONPATH": "/opt/omp-cache/agent/cache/touch-hook/g4untlet0session"
+      },
+      "expect": "allow"
+    },
+    {
       "id": "gauntlet-pytest-test-shells-out-write",
       "fix_area": "shell",
       "harnesses": [
@@ -59489,6 +59581,28 @@
         "command": "npm test --silent"
       },
       "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "package-test-trailing-reporting-option-harness-touch-hook",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npm test --silent"
+      },
+      "cwd": "worktree",
+      "environment": {
+        "BUN_OPTIONS": "--preload=/opt/omp-cache/agent/cache/touch-hook/g4untlet0session/_omp_preload.cjs",
+        "NODE_OPTIONS": "--require \"/opt/omp-cache/agent/cache/touch-hook/g4untlet0session/_omp_preload.cjs\"",
+        "PI_TOUCH_ID": "g4untlet0session",
+        "PYTHONPATH": "/opt/omp-cache/agent/cache/touch-hook/g4untlet0session"
+      },
       "expect": "allow"
     },
     {
