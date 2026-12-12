@@ -19,6 +19,7 @@ from .codex_hook_authority_record import (
     create_review_request_file,
     open_authority_record,
     read_review_request_file,
+    rebuild_reviewed_inverse,
     seal_review_request,
 )
 from .codex_hook_file_integrity import hook_validation_deadline
@@ -32,10 +33,13 @@ from .codex_hook_recovery import load_hook_authority_receipt
 from .codex_publication_inverse_plan import (
     PreparedCodexPublicationInverse,
     bind_codex_publication_inverse_verification,
+    check_inverse_prepare_scope,
+    inverse_plan_from_rebuilt_payload,
+    inverse_prepare_context,
     prepare_authenticated_hook_publication_inverse,
 )
 from .native_runtime import NativeRuntimeIdentity
-from .native_transition_files import _exception, publication, request_policy, require_deadline
+from .native_transition_files import _exception, publication, request_policy, require_deadline, transition_context
 from .runtime_transition import (
     _INVERSE_DEADLINE,
     RuntimeTransition,
@@ -53,6 +57,16 @@ def _inverse_from_payload(
 ) -> PreparedCodexPublicationInverse:
     # Reconstruct targets and predecessor bytes from the authenticated live WAL.
     # Serialized targets and dependencies never independently confer authority.
+    def arguments() -> dict[str, object]:
+        home, parameters = inverse_prepare_context(spec)
+        return {**parameters, **transition_context(), "home": str(home), "payload": value}
+
+    with inverse_recovery_budget(deadline), hook_validation_deadline(deadline):
+        rebuilt = _native_artifact_call(lambda effective: rebuild_reviewed_inverse(arguments, effective), deadline)
+        if rebuilt is not None:
+            check_inverse_prepare_scope(spec.guard_home)
+            return inverse_plan_from_rebuilt_payload(rebuilt.get("payload"))
+
     publication("repair_request_plan", spec.guard_home, kind="inverse", payload=value)
     if not isinstance(value, dict):
         raise TransitionError("authority_repair_request_plan_invalid")

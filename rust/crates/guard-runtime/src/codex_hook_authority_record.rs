@@ -156,6 +156,7 @@ struct Request {
     text: Option<String>,
     path: Option<String>,
     expected_sha256: Option<String>,
+    inverse_request: Option<Map<String, Value>>,
     budget_ms: Option<u64>,
     #[serde(default)]
     verify_only: bool,
@@ -207,6 +208,10 @@ fn answer(request: &Request) -> Result<Value, String> {
         "open" => open(request)?,
         "review_request_file" => review_file::answer(request)?,
         "create_review_request_file" => review_file::create(request)?,
+        "rebuild_reviewed_inverse" => {
+            let arguments = request.inverse_request.as_ref().ok_or_else(invalid)?;
+            crate::transition_files::rebuild_reviewed_inverse(arguments)?
+        }
         "receipt_manifest" => receipt_manifest(request)?,
         "manifest_build" => match secret(request)? {
             Ok(held) => crate::codex_hook_manifest_build::answer(

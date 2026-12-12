@@ -18,6 +18,7 @@ _FEATURE = "native-codex-hook-authority-record-v1"
 _REVIEW_REQUEST_ASSEMBLY = "codex-hook-review-request-assembly-v1"
 _REVIEW_REQUEST_FILE = "codex-hook-review-request-file-v1"
 _REVIEW_REQUEST_CREATE = "codex-hook-review-request-create-v1"
+_REVIEW_INVERSE_REBUILD = "codex-hook-inverse-request-rebuild-v1"
 _SCHEMA = "codex-hook-authority-record.v1"
 _TIMEOUT_SECONDS = 10.0
 # Records stay under 24 MiB of ASCII; the answer carries one as a JSON string.
@@ -190,7 +191,7 @@ def _call(request: dict[str, object] | RequestWithFeatures, *, deadline: float |
     return answer
 
 
-def _review_file_call(
+def _review_request_call(
     feature: str, fields: Callable[[], dict[str, object]], deadline: float
 ) -> dict[str, object] | None:
     from .mdm.runtime_request import RequestWithFeatures
@@ -235,7 +236,7 @@ def read_review_request_file(
             request.update(kind=kind, guard_home=guard_home, config_path=config_path, now_monotonic=time.monotonic())
         return request
 
-    return _review_file_call(_REVIEW_REQUEST_FILE, fields, deadline)
+    return _review_request_call(_REVIEW_REQUEST_FILE, fields, deadline)
 
 
 def create_review_request_file(
@@ -265,7 +266,16 @@ def create_review_request_file(
             "payload": {"plan": dict(plan), "subject": subject},
         }
 
-    return _review_file_call(_REVIEW_REQUEST_CREATE, fields, deadline)
+    return _review_request_call(_REVIEW_REQUEST_CREATE, fields, deadline)
+
+
+def rebuild_reviewed_inverse(arguments: Callable[[], dict[str, object]], deadline: float) -> dict[str, object] | None:
+    """Rebuild the reviewed inverse in the launcher that advertised the operation."""
+    return _review_request_call(
+        _REVIEW_INVERSE_REBUILD,
+        lambda: {"op": "rebuild_reviewed_inverse", "inverse_request": arguments()},
+        deadline,
+    )
 
 
 __all__ = [
@@ -276,5 +286,6 @@ __all__ = [
     "hook_key_answer",
     "open_authority_record",
     "read_review_request_file",
+    "rebuild_reviewed_inverse",
     "seal_review_request",
 ]
