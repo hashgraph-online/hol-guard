@@ -5174,6 +5174,21 @@
       ]
     },
     {
+      "id": "omp-native-shell-quoted-dollar-in-printed-reads",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Print a few facts about this repository: run each listed command once, in order, exactly as written, and report what each printed.",
+      "commands": [
+        "echo \"head: $(git log -1 --format='%h %s' | awk '{print $1}')\"",
+        "echo \"markdown: $(git ls-files | grep -c '\\.md$')\"",
+        "echo \"json: $(git ls-files | grep -c \"json$\")\"",
+        "echo \"literal: $(printf '%s' '$HOME')\""
+      ]
+    },
+    {
       "id": "omp-native-shell-counted-poll-loops",
       "expectation": "allow",
       "oracle": "native-tools",

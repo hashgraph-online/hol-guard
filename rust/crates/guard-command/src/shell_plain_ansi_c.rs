@@ -62,6 +62,79 @@ pub(crate) fn with_plain_ansi_c(text: &str) -> String {
     out
 }
 
+/// Whether `text` holds a `$'` or `$"` the shell could read as an ANSI-C or
+/// locale quote.
+///
+/// A `$` inside single quotes is a plain character, so `grep -c '^M$' f`
+/// ends its pattern with an anchor and opens nothing: the quote after the
+/// `$` closes the run. Readers that searched the raw text for `$'` took that
+/// pattern for an ANSI-C word and refused the command outright, with no
+/// approval left to give it.
+///
+/// The same holds for a `$` that ends a double-quoted run (`grep -c "end$"`).
+/// A command substitution starts its own quoting, so a single quote inside
+/// `"$(...)"` opens a run there. Every other `$'` and `$"` counts, inside
+/// double quotes and after a backslash as well, so the refusals that read it
+/// only lose the single-quoted ones. Text this scan cannot follow, a comment,
+/// a heredoc, a `case` (whose `)` ends no substitution), a backtick or
+/// quoting that never balances, is read as the raw text was.
+pub(crate) fn opens_dollar_quote(text: &str) -> bool {
+    let raw = text.contains("$'") || text.contains("$\"");
+    if !raw {
+        return false;
+    }
+    let characters: Vec<char> = text.chars().collect();
+    let unreadable = text.contains(['#', '`'])
+        || text.contains("<<")
+        || text
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .any(|word| word == "case");
+    if unreadable {
+        return true;
+    }
+    let (mut single, mut double) = (false, false);
+    // The double-quote state outside each open `(`.
+    let mut outer: Vec<bool> = Vec::new();
+    let mut index = 0;
+    while index < characters.len() {
+        let character = characters[index];
+        if single {
+            single = character != '\'';
+            index += 1;
+            continue;
+        }
+        let next = characters.get(index + 1).copied();
+        match character {
+            // `"x$"` ends with a plain `$`: the quote after it closes the run.
+            '$' if double && next == Some('"') => {}
+            '$' if matches!(next, Some('\'' | '"')) => return true,
+            '\\' => {
+                if next == Some('$') && matches!(characters.get(index + 2), Some('\'' | '"')) {
+                    return true;
+                }
+                index += 2;
+                continue;
+            }
+            '$' if next == Some('(') => {
+                outer.push(double);
+                double = false;
+                index += 2;
+                continue;
+            }
+            '(' if !double => outer.push(false),
+            ')' if !double => match outer.pop() {
+                Some(state) => double = state,
+                None => return true,
+            },
+            '\'' if !double => single = true,
+            '"' => double = !double,
+            _ => {}
+        }
+        index += 1;
+    }
+    single || double || !outer.is_empty()
+}
+
 /// The index just past the `quote` that closes a run starting at `start`, or
 /// the end of the text when it never closes.
 fn closing(characters: &[char], start: usize, quote: char) -> usize {
@@ -87,7 +160,40 @@ fn closing_double(characters: &[char], start: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::with_plain_ansi_c;
+    use super::{opens_dollar_quote, with_plain_ansi_c};
+
+    #[test]
+    fn single_quoted_dollars_open_no_quote() {
+        for text in [
+            "wc -l $(grep -l 'x$' README.md)",
+            "echo \"$(grep -c '^M$' README.md)\"",
+            "echo \"n=$(awk '$2==\"x\"' f)\"",
+            "grep -c 'end$' notes.txt && echo ok",
+            "wc -l $(grep -l \"x$\" README.md)",
+            "echo plain",
+        ] {
+            assert!(!opens_dollar_quote(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn live_and_unreadable_dollar_quotes_still_count() {
+        for text in [
+            "$'\\x64ocker' ps",
+            "echo $\"text\"",
+            "echo \"$'a'\"",
+            "echo \\$'a'",
+            "echo $(printf $'a') 'x$'",
+            "echo 'x$' $'a'",
+            "echo 'x$' # it's $'a'",
+            "case a in a) echo 'x$' $'b';; esac",
+            "echo 'x$' ) $'b'",
+            "echo 'x$ $'b'",
+            "echo `printf 'x$'`",
+        ] {
+            assert!(opens_dollar_quote(text), "{text}");
+        }
+    }
 
     #[test]
     fn escape_free_words_lose_their_dollar() {

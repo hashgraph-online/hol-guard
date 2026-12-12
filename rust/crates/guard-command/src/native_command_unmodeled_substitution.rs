@@ -1022,9 +1022,13 @@ fn inner_programs(inner: &str, flow: ValueFlow) -> Option<Vec<String>> {
     } else {
         quoted_literals_masked(inner)
     };
+    // A `$` inside single quotes is a character the program reads, so the
+    // names are read from the masked text: `grep -c '^M$'` ends its pattern
+    // with an anchor, not with an ANSI-C quote. Outside single quotes every
+    // `$` is still read as written.
     if unquoted.contains(['`', '<', '>', '(', ')', '\n', '#'])
         || inner.contains("$(")
-        || !expansions_are_names(inner)
+        || !expansions_are_names(&unquoted)
     {
         return None;
     }
@@ -1353,6 +1357,8 @@ fn quoted_literals_masked(inner: &str) -> String {
                     double = false;
                     out.push(character);
                 }
+                // `"x$"`: a `$` the closing quote follows is a character.
+                '$' if chars.get(index + 1) == Some(&'"') => out.push('_'),
                 '$' | '`' => out.push(character),
                 '\\' if matches!(chars.get(index + 1), Some('$' | '`' | '"' | '\\' | '\n')) => {
                     out.push(character)
