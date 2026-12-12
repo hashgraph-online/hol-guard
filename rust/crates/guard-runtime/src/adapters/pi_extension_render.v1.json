@@ -14,7 +14,6 @@
 "import type { ExtensionAPI } from \"@earendil-works/pi-coding-agent\";",
 "",
 "const GUARD_CLI_WRAPPER_COMMAND = @@cli_command@@;",
-"const GUARD_CLI_WRAPPER_ARGS = @@cli_args@@;",
 "const GUARD_CLI_WRAPPER_ACCEPTS_JSON_ARGS = @@cli_accepts_json_args@@;",
 "@@if native_live_recovery@@",
 "const GUARD_NATIVE_LIVE_RECOVERY = @@native_live_recovery@@;",
