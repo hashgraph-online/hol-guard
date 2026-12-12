@@ -13,7 +13,10 @@
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use guard_contracts::{HookAuthorityStateRequestV1, HOOK_AUTHORITY_STATE_REQUEST_SCHEMA};
+use guard_contracts::{
+    HookAuthorityStateRequestV1, HOOK_AUTHORITY_STATE_MAX_BYTES,
+    HOOK_AUTHORITY_STATE_REQUEST_SCHEMA,
+};
 use serde_json::{json, Map, Value};
 
 use super::Hook;
@@ -47,9 +50,6 @@ const SESSION_END: &str = "SessionEnd";
 const QUESTION_SETTLE: &str = "claude_question_settle";
 const QUESTION_SAVE: &str = "claude_question_save";
 const QUESTION_CONSUME: &str = "claude_question_consume";
-/// `native_hook_authority_state._MAX_REQUEST_BYTES`: a larger request was
-/// refused before it reached the op.
-const MAX_REQUEST_BYTES: usize = 512 * 1024;
 /// The fields a `save` reply carries, and nothing else.
 const SAVE_FIELDS: [&str; 6] = [
     "outcome",
@@ -301,7 +301,7 @@ impl Hook<'_> {
                             let integrity = match &mut vault {
                                 Some(vault) => vault.begin()?,
                                 None => self.call_by(
-                                    "hook.integrity_begin",
+                                    "policy.integrity_begin",
                                     json!({"now": now_isoformat()?, "sign": true}),
                                     expires,
                                 )?,
@@ -329,13 +329,13 @@ impl Hook<'_> {
                             Some((Some(next), save))
                         },
                     )?;
-                if let Some(next) = host_finalization {
+                if let Some(next) = host_finalization.filter(|next| !next.is_null()) {
                     let finalized = self.call_by(
-                        "hook.integrity_finalize",
+                        "policy.integrity_finalize_locked",
                         json!({"next_control_state": next}),
                         expires,
                     )?;
-                    if finalized.get("finalized") != Some(&Value::Bool(true)) {
+                    if finalized.get("ok") != Some(&Value::Bool(true)) {
                         return None;
                     }
                 }
@@ -398,13 +398,13 @@ impl Hook<'_> {
             payload,
         )?;
         shape(&mut request);
-        if serde_json::to_vec(&request).ok()?.len() > MAX_REQUEST_BYTES {
+        if serde_json::to_vec(&request).ok()?.len() > HOOK_AUTHORITY_STATE_MAX_BYTES {
             return None;
         }
         if let Some(reply) = self.local_authority_state(&request, expires) {
             return Some(reply);
         }
-        let key = self.call_by("hook.integrity_key", json!({}), expires)?;
+        let key = self.call_by("policy.integrity_material", json!({}), expires)?;
         request.now = now_isoformat()?;
         request.integrity_key_b64 = key
             .get("integrity_key_b64")
@@ -450,7 +450,7 @@ impl Hook<'_> {
     }
 
     fn authority_wait(request: &HookAuthorityStateRequestV1, expires: f64) -> Option<Duration> {
-        if serde_json::to_vec(request).ok()?.len() > MAX_REQUEST_BYTES {
+        if serde_json::to_vec(request).ok()?.len() > HOOK_AUTHORITY_STATE_MAX_BYTES {
             return None;
         }
         // The store wait shares what is left of the hook's deadline.
