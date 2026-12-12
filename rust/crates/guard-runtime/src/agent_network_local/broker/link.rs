@@ -61,7 +61,7 @@ pub(super) fn register_owned(home: &Path, body: &Value) -> Reply {
     let intent = Intent::load(home, body, &access)?;
     intent.check_link(&digest)?;
     let raw = access.request_checked(home, Action::Register, &identity, || {
-        intent.claim_link(home, &digest)
+        intent.claim_link(home, &digest).map(Some)
     })?;
     let linked: LinkedRuntime = serde_json::from_slice(&raw)
         .ok()

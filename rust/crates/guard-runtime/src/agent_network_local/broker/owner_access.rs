@@ -326,7 +326,7 @@ impl Owner {
         action: Action<'_>,
         body: &Value,
     ) -> Result<Zeroizing<Vec<u8>>, Failure> {
-        self.request_checked(home, action, body, || Ok(()))
+        self.request_checked(home, action, body, || Ok(None))
     }
 
     pub(super) fn request_checked(
@@ -334,12 +334,19 @@ impl Owner {
         home: &Path,
         action: Action<'_>,
         body: &Value,
-        before_send: impl FnOnce() -> Result<(), Failure>,
+        before_send: impl FnOnce() -> Result<Option<Intent>, Failure>,
     ) -> Result<Zeroizing<Vec<u8>>, Failure> {
         let token = CACHE.get(self.generation, self.binding(), || self.pairing.exchange())?;
         self.verify(home)?;
-        before_send()?;
-        self.verify(home)?;
+        let reserved_link = before_send()?;
+        if let Err(error) = self.verify(home) {
+            // Only this pre-transport failure proves Register was never sent.
+            // Preserve every uncertain outcome for receipt reconciliation.
+            if let Some(link) = reserved_link {
+                link.retire_unspent(home)?;
+            }
+            return Err(error);
+        }
         let owner = OwnerAuthorization {
             token: &token,
             key: self.pairing.key(),

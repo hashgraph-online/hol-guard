@@ -34,10 +34,10 @@ impl Intent {
         Ok(())
     }
 
-    pub(in super::super) fn claim_link(&self, home: &Path, digest: &str) -> Result<(), Failure> {
+    pub(in super::super) fn claim_link(&self, home: &Path, digest: &str) -> Result<Self, Failure> {
         self.live(home)?;
         journal(home, Some(&self.network_id), |items, _| {
-            items
+            let item = items
                 .iter_mut()
                 .find(|i| {
                     i.id == self.id
@@ -45,8 +45,9 @@ impl Intent {
                         && i.agent == self.agent
                         && i.network_id == self.network_id
                 })
-                .ok_or_else(stale)?
-                .reserve_link(digest)
+                .ok_or_else(stale)?;
+            item.reserve_link(digest)?;
+            Ok(item.clone())
         })
     }
 }

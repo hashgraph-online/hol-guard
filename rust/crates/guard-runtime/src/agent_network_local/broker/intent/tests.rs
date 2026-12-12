@@ -68,6 +68,31 @@ fn link_preview_is_bound_to_identity_and_cannot_authorize_a_purchase() {
 }
 
 #[test]
+fn unsent_link_retires_only_the_matching_unattached_claim() {
+    let mut reserved = Intent {
+        link_digest: Some("identity".into()),
+        quote_id: String::new(),
+        fee: None,
+        ..quoted()
+    };
+    reserved.reserve_link("identity").unwrap();
+    let mut items = [reserved.clone()];
+    let old_owner = Intent {
+        owner: [2; 32],
+        ..reserved.clone()
+    };
+    assert!(old_owner.retire_matching(&mut items).is_err());
+    let mut attached = items.clone();
+    reserved.attach_to(&mut attached, "runtime").unwrap();
+    assert!(reserved.retire_matching(&mut attached).is_err());
+    reserved.retire_matching(&mut items).unwrap();
+    assert!(items[0].confirmation.is_none());
+    assert!(items[0].reclaimable(&[]));
+    assert!(items[0].check_link("identity").is_err());
+    assert!(items[0].matches_reference(&Value::Null));
+}
+
+#[test]
 fn restart_reconciles_same_name_agents_and_reversed_replies_without_another_debit() {
     let home = tempfile::tempdir().unwrap();
     let mut state = core::fresh();

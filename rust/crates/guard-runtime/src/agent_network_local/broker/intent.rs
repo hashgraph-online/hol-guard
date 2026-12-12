@@ -360,23 +360,26 @@ impl Intent {
     }
 
     pub(super) fn retire_unspent(&self, home: &Path) -> Result<(), Failure> {
-        journal(home, None, |items, _| {
-            let item = items
-                .iter_mut()
-                .find(|i| {
-                    i.id == self.id
-                        && i.owner == self.owner
-                        && i.runtime_id.is_none()
-                        && i.confirmation == self.confirmation
-                        && i.confirmation.is_some()
-                        && i.quote_id == self.quote_id
-                })
-                .ok_or_else(stale)?;
-            item.finished = true;
-            item.expires = chrono::Utc::now().to_rfc3339();
-            item.confirmation = None;
-            Ok(())
-        })
+        journal(home, None, |items, _| self.retire_matching(items))
+    }
+
+    fn retire_matching(&self, items: &mut [Self]) -> Result<(), Failure> {
+        let item = items
+            .iter_mut()
+            .find(|i| {
+                i.id == self.id
+                    && i.owner == self.owner
+                    && i.runtime_id.is_none()
+                    && i.link_digest == self.link_digest
+                    && i.confirmation == self.confirmation
+                    && i.confirmation.is_some()
+                    && i.quote_id == self.quote_id
+            })
+            .ok_or_else(stale)?;
+        item.finished = true;
+        item.expires = chrono::Utc::now().to_rfc3339();
+        item.confirmation = None;
+        Ok(())
     }
 
     pub(super) fn repair_connection(&self, home: &Path) -> Result<bool, Failure> {

@@ -214,6 +214,7 @@ test("focus rechecks an in-memory receipt when storage becomes unavailable", asy
   await verified;
   await expect(panel.getByRole("alert")).toContainText("Keep this tab open");
   await panel.getByRole("button", { name: "Check registration", exact: true }).click();
+  await expect(panel.getByText("Add credits to your Broker account.", { exact: false })).toBeVisible();
   expect(calls.map(call => call.action)).toEqual(["quote", "register", "registration"]);
 });
 

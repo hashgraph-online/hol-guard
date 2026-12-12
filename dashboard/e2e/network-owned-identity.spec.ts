@@ -23,7 +23,7 @@ for (const lost of [false, true]) test(`an owned identity recovers after ${lost 
   await page.route("**/broker/intent", route => {
     expect(route.request().postDataJSON()).toEqual({ intent_id, quote_id: null });
     if (!linked) return route.fulfill({ json: { runtime_id: null, confirmed: false, expired: false } });
-    return route.fulfill({ json: { runtime_id: runtimeId, confirmed: true, expired: true } });
+    return route.fulfill({ json: { runtime_id: runtimeId, confirmed: true, expired: !lost } });
   });
   await openTab("Agents");
   const panel = page.getByRole("region", { name: "Register an agent with Broker" });
