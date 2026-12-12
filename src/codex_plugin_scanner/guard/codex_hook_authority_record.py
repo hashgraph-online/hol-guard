@@ -19,6 +19,7 @@ _REVIEW_REQUEST_ASSEMBLY = "codex-hook-review-request-assembly-v1"
 _REVIEW_REQUEST_FILE = "codex-hook-review-request-file-v1"
 _REVIEW_REQUEST_CREATE = "codex-hook-review-request-create-v1"
 _REVIEW_INVERSE_REBUILD = "codex-hook-inverse-request-rebuild-v1"
+_REPAIR_VERIFICATION_BIND = "codex-hook-repair-verification-bind-v1"
 _SCHEMA = "codex-hook-authority-record.v1"
 _TIMEOUT_SECONDS = 10.0
 # Records stay under 24 MiB of ASCII; the answer carries one as a JSON string.
@@ -255,9 +256,19 @@ def rebuild_reviewed_inverse(arguments: Callable[[], dict[str, object]], deadlin
     )
 
 
+def bind_repair_verification(arguments: Callable[[], dict[str, object]], deadline: float) -> dict[str, object] | None:
+    """Bind a repair verifier in the launcher that advertised the operation."""
+    return _review_request_call(
+        _REPAIR_VERIFICATION_BIND,
+        lambda: {"op": "bind_repair_verification", "payload": arguments()},
+        deadline,
+    )
+
+
 __all__ = [
     "RUNTIME_UNAVAILABLE",
     "AuthorityRecordRefusedError",
+    "bind_repair_verification",
     "create_review_request_file",
     "hook_key_answer",
     "open_authority_record",
