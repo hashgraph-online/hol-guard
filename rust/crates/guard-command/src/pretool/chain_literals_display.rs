@@ -25,7 +25,9 @@
 //!   reads (`cd`, an assignment, `alias`, a function definition), since the
 //!   inner command is judged where the chain starts;
 //! - the inner command expands a variable or a substitution of its own,
-//!   which judging it alone would not resolve as the shell does;
+//!   which judging it alone would not resolve as the shell does. A `$`
+//!   inside single quotes is a plain character the program reads, as in
+//!   `awk '{print $2}'`, so it is not an expansion (`body`);
 //! - the command uses `$'...'` or `$"..."`, whose escapes this scan reads
 //!   differently from the shell, so the quoting state ahead of the slot
 //!   cannot be trusted;
@@ -72,7 +74,7 @@ pub(super) fn display_slot(
     let body = &substitution.body;
     if substitution.kind != "dollar"
         || body.len() > MAX_BODY_CHARS
-        || body.contains('$')
+        || body::expands(body)
         || body.contains('`')
         || body.contains("<<")
         || body.contains('\n')
@@ -528,6 +530,9 @@ fn looped(chars: &[char], spans: &[ShellCommandSubstitution]) -> bool {
             .any(|entry| entry == word)
     })
 }
+
+#[path = "chain_literals_display_body.rs"]
+mod body;
 
 #[path = "chain_literals_compared.rs"]
 pub(super) mod compared;
