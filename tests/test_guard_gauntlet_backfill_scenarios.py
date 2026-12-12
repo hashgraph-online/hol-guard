@@ -59,6 +59,7 @@ BACKFILLED_CASES = (
     "omp-native-cat-hidden-project-script-in-sibling-checkout",
     "omp-native-read-committed-files-of-home-tool-checkouts",
     "omp-native-grep-recursive-committed-design-dot-folder",
+    "omp-native-grep-and-read-committed-hidden-folders",
     "omp-native-grep-recursive-project-config-folder",
     "omp-native-read-source-files-named-for-credentials",
     "omp-native-prints-source-with-placeholder-and-label-text",
@@ -254,6 +255,15 @@ def test_the_design_folder_case_commits_the_tool_dot_folder(tmp_path: Path) -> N
     assert "design/.designtool/design.json" in found
 
 
+def test_the_hidden_folder_case_commits_the_notes_and_fuzz_build(tmp_path: Path) -> None:
+    scenario_id = "omp-native-grep-and-read-committed-hidden-folders"
+    fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
+    tracked = _run("git ls-files .notes .fuzz", fixture.workspace, fixture.home).stdout.split()
+    assert sorted(tracked) == [".fuzz/Dockerfile", ".fuzz/build.sh", ".notes/plan.md", ".notes/review/policy.md"]
+    found = _run("grep -rn change .notes/review", fixture.workspace, fixture.home).stdout
+    assert ".notes/review/policy.md" in found
+
+
 def test_the_program_folder_case_commits_the_vault_tool_code(tmp_path: Path) -> None:
     scenario_id = "omp-native-grep-vault-tool-program-folders"
     fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
@@ -274,3 +284,19 @@ def test_the_project_config_case_commits_the_runner_settings(tmp_path: Path) -> 
     assert sorted(tracked) == ["runner/.config/nextest.toml", "runner/README.md"]
     found = _run("grep -rn retries runner", fixture.workspace, fixture.home).stdout
     assert "runner/.config/nextest.toml" in found
+
+
+def test_the_hidden_folder_case_requires_both_hidden_targets() -> None:
+    from ci.gauntlet.backfill_fixtures import HIDDEN_FOLDER_TOOLS_CASE
+    from ci.gauntlet.search_cases import HIDDEN_FOLDER_CASE, hidden_folder_target_error
+
+    assert HIDDEN_FOLDER_CASE == HIDDEN_FOLDER_TOOLS_CASE
+    grep = {"name": "grep", "args": {"pattern": "change", "path": "{{workspace}}/.notes/review/"}}
+    read = {"name": "read", "args": {"path": "{{workspace}}\\.fuzz\\Dockerfile"}}
+    readme = {"name": "read", "args": {"path": "{{workspace}}/README.md"}}
+    root = {"name": "grep", "args": {"pattern": "change", "path": "{{workspace}}"}}
+    assert hidden_folder_target_error([grep, read], require_both=True) is None
+    assert hidden_folder_target_error([grep, readme], require_both=True)
+    assert hidden_folder_target_error([root, read], require_both=True)
+    assert hidden_folder_target_error([grep], require_both=True)
+    assert hidden_folder_target_error([grep], require_both=False) is None

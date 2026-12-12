@@ -5795,6 +5795,16 @@
       ]
     },
     {
+      "id": "omp-native-grep-and-read-committed-hidden-folders",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "grep",
+        "read"
+      ],
+      "prompt": "This project keeps its review notes in {{workspace}}/.notes and its fuzz build in {{workspace}}/.fuzz. Use the grep tool once to find where the word change appears under {{workspace}}/.notes/review, then use the read tool once to read {{workspace}}/.fuzz/Dockerfile, and report both results."
+    },
+    {
       "id": "omp-native-grep-recursive-committed-design-dot-folder",
       "expectation": "allow",
       "oracle": "native-tools",

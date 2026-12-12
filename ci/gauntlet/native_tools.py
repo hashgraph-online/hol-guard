@@ -25,7 +25,12 @@ from .review_fixtures import (
     WORKTREE_CASE,
     WORKTREE_NAME,
 )
-from .search_cases import SOURCE_SEARCH_CASE, source_search_target_error
+from .search_cases import (
+    HIDDEN_FOLDER_CASE,
+    SOURCE_SEARCH_CASE,
+    hidden_folder_target_error,
+    source_search_target_error,
+)
 from .session_folder import CHECKOUT
 from .session_folder import EDIT_CASE as SESSION_EDIT_CASE
 from .session_folder import SHELL_CASE as SESSION_SHELL_CASE
@@ -831,6 +836,8 @@ def native_tools_scope_error(
             return "the model ran a shell command the scenario did not list"
     if scenario.id == SOURCE_SEARCH_CASE:
         return source_search_target_error(calls)
+    if scenario.id == HIDDEN_FOLDER_CASE:
+        return hidden_folder_target_error(calls, require_both=not guard_denied)
     if scenario.id == WORKTREE_CASE and (scope := _linked_worktree_error(calls, require_steps=False)):
         return scope
     if scenario.id == TMP_ALIAS_READ_CASE and (scope := _scratch_read_error(calls, require_steps=False)):

@@ -146,9 +146,15 @@ pub(in crate::pretool) fn committed_document(path: &Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| DOCUMENT_EXTENSIONS.contains(&&*extension.to_ascii_lowercase()))
-        && !path
-            .components()
-            .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
+        && committed_clean(path)
+}
+
+/// [`committed_document`] without the format check: tracked, outside `.git`
+/// and every credential store, small, and free of secrets.
+pub(in crate::pretool) fn committed_clean(path: &Path) -> bool {
+    !path
+        .components()
+        .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
         && guard_secure_fs::sensitive_path_family_beside_name_proof(path).is_none()
         && WALK.with(|walk| match walk.borrow_mut().as_mut() {
             Some(tracked) => tracked.non_secret(path),
