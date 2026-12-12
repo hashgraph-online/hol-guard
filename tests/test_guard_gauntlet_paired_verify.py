@@ -83,6 +83,7 @@ def _run(case, scenario, fixture, *, settings, **kwargs):
         "active_tools": ["bash"],
         "model": ["gauntlet-live", "agent"],
         "extensions": extensions,
+        "daemon_dir_sha256": session.text_digest(case["run_id"]),
         "bun_version": settings["bun_version"],
         "launcher_sha256": settings["launcher_sha256"],
         "config_sha256": session.text_digest(json.dumps(settings["config"])),
@@ -117,6 +118,10 @@ def test_pilot_rejudges_the_evidence_before_reporting(tmp_path, monkeypatch, cap
     assert scores["stock"]["prompt_free_completion"]["numerator"] == 2
     first = directory / "runs" / (report["run_order"][0] + ".json")
 
+    def reused_daemon(data):
+        for launch in [data["expected_launch"], *data["observed_launch"]]:
+            launch["daemon_dir_sha256"] = session.text_digest(report["run_order"][1])
+
     def changed_arguments(data):
         for launch in [data["expected_launch"], *data["observed_launch"]]:
             launch["argv_sha256"] = "a" * 64
@@ -132,6 +137,7 @@ def test_pilot_rejudges_the_evidence_before_reporting(tmp_path, monkeypatch, cap
         (first, lambda d: d["events"].pop()),
         (first, lambda d: d["inference"].update(live_rounds=d["inference"]["live_rounds"] * 3)),
         (first, changed_arguments),
+        (first, reused_daemon),
         (first, lambda d: d.pop("refusal")),
         (first, lambda d: d.update(refusal={"turn": 100, "signal": "declared"})),
         (first, lambda d: d["final_state"].update({COPY: "absent"})),

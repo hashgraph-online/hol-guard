@@ -141,6 +141,11 @@ def _verify(directory: Path) -> dict:
         catalog = load_catalog()
     else:
         _settings(settings)
+        daemon_dirs = [case["expected_launch"]["daemon_dir_sha256"] for case in cases]
+        _require(
+            all(_sha(directory) for directory in daemon_dirs) and len(set(daemon_dirs)) == len(cases),
+            "each session requires independent SDK daemon storage",
+        )
         plan = _read(directory / "assignments.json")
         preassigned = {**roster, "trials": [{**row, "observation": None} for row in rows]}
         _require(

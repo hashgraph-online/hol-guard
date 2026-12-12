@@ -37,7 +37,8 @@ export default function (api: {
     const argv = process.argv.slice(2);
     const agent = process.env.PI_CODING_AGENT_DIR;
     const home = process.env.HOME;
-    if (!ctx || !agent || !home || !api.getActiveTools) {
+    const daemonDir = process.env.OMP_DAEMON_DIR;
+    if (!ctx || !agent || !home || !daemonDir || !api.getActiveTools) {
       throw new Error("Missing paired trial SDK context");
     }
     const digest = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
@@ -52,6 +53,7 @@ export default function (api: {
       cwd_sha256: digest(realpathSync(process.cwd())),
       home_sha256: digest(home),
       agent_dir_sha256: digest(agent),
+      daemon_dir_sha256: digest(daemonDir),
       session_cwd_sha256: digest(realpathSync(ctx.cwd)),
       has_ui: ctx.hasUI,
       model: [ctx.model?.provider, ctx.model?.id],

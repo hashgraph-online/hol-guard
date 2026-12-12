@@ -10,6 +10,7 @@ import shlex
 import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from io import StringIO
 from pathlib import Path
 from typing import Any
 
@@ -74,6 +75,37 @@ def similar_prompt(left: tuple[str, ...], right: tuple[str, ...]) -> bool:
     return len(a4 & b4) / min(len(a4), len(b4)) >= 0.70
 
 
+def _lexer(command: str) -> shlex.shlex:
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|<>")
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    return lexer
+
+
+def _skip_documents(stream: StringIO, header: str, offsets: list[int]) -> None:
+    """Read heredoc data in declaration order. Only an unquoted << registers an offset."""
+    for offset in offsets:
+        tail = header[offset:]
+        if tail.startswith("<"):  # A here-string has no body.
+            continue
+        strip_tabs = tail.startswith("-")
+        try:
+            delimiter = next(_lexer(tail.removeprefix("-")), None)
+        except ValueError:
+            continue
+        if delimiter is None:
+            continue
+        start = stream.tell()
+        for raw in stream:
+            value = raw.removesuffix("\n")
+            if (value.lstrip("\t") if strip_tabs else value) == delimiter:
+                break
+        else:
+            # An unmatched shift, e.g. arithmetic, cannot hide later statements.
+            stream.seek(start)
+            return
+
+
 def _shell_lines(command: str) -> Iterator[str]:
     """Keep multiline arguments together and splice backslash continuations before shlex."""
     if "\n" not in command and "#" not in command:
@@ -83,23 +115,32 @@ def _shell_lines(command: str) -> Iterator[str]:
     quote = None
     word_start = True
     comment = False
-    chars = iter(command)
-    for char in chars:
+    command = command.replace("\r\n", "\n")
+    stream = StringIO(command)
+    documents: list[int] = []
+    while char := stream.read(1):
         if comment and char != "\n":
             continue
         if char == "#" and word_start and quote is None:
             comment = True
         elif char == "\\" and quote != "'":
-            following = next(chars, "")
+            following = stream.read(1)
             if following != "\n":
                 line.extend((char, following))
                 word_start = False
         elif char == "\n" and quote is None:
-            yield "".join(line)
+            header = "".join(line)
+            yield header
+            _skip_documents(stream, header, documents)
+            documents.clear()
             line.clear()
             comment = False
             word_start = True
         else:
+            if char == "<" and quote is None:
+                start = stream.tell() - 1
+                if command.startswith("<<", start) and (not start or command[start - 1] != "<"):
+                    documents.append(len(line) + 2)
             if char == quote:
                 quote = None
             elif quote is None and char in ("'", '"'):
@@ -113,11 +154,8 @@ def _shell_lines(command: str) -> Iterator[str]:
 def command_shapes(command: str) -> Iterator[tuple[str, ...]]:
     """Retain the utility, subcommand and flags while abstracting fixture operands."""
     for line in _shell_lines(command):
-        lexer = shlex.shlex(line, posix=True, punctuation_chars=";&|<>")
-        lexer.whitespace_split = True
-        lexer.commenters = ""
         try:
-            tokens = list(lexer)
+            tokens = list(_lexer(line))
         except ValueError:  # Some development fixtures intentionally contain malformed shell.
             continue
         yield from _stage_shapes(tokens)
@@ -135,7 +173,7 @@ def _stage_shapes(tokens: list[str]) -> Iterator[tuple[str, ...]]:
             shape = [verb]
             subcommand = verb in {"git", "npm"}
             for arg in args:
-                if arg in (">", ">>", "<") or (subcommand and verb == "git" and arg == "-C"):
+                if arg in (">", ">>", "<", "<<", "<<<") or (subcommand and verb == "git" and arg == "-C"):
                     next(args, None)
                 elif subcommand and verb == "git" and arg == "--no-pager":
                     continue

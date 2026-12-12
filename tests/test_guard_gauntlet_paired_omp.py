@@ -321,6 +321,54 @@ def test_late_daemon_storage_writes_cannot_change_the_next_arms_fixture(tmp_path
     assert tree_digest(second.root) == seed.sha256
 
 
+def test_detached_sdk_daemon_never_writes_into_a_later_session(tmp_path, monkeypatch):
+    seed = pilot.FixtureSeed.prepare(tmp_path / "pair", PROTECTED)
+    scenario = next(s for s in load_catalog() if s.id == PROTECTED)
+    monkeypatch.setattr(session, "omp_version", lambda exe: "omp/unit")
+    relay = SimpleNamespace(base_url="http://trial.invalid", reasoning_effort=None)
+    monkeypatch.setattr(session, "InferenceRelay", lambda **kwargs: nullcontext(relay))
+    settings = dict(
+        SETTINGS,
+        launcher_sha256=pilot.digest_file(Path(sys.executable)),
+        config=pilot.base_configuration(),
+        models=pilot.model_configuration("{{trial-relay}}", None),
+        observer_sha256=pilot.digest_file(session.OBSERVER),
+        paired_observer_sha256=pilot.digest_file(session.PAIRED_OBSERVER),
+        omp_flags=pilot.omp_flags(30),
+        bun_version="example",
+        timeout=30,
+    )
+    directories = []
+
+    def observe(_argv, *, env, **kwargs):
+        directories.append(Path(env["OMP_DAEMON_DIR"]))
+        raise RuntimeError("stop at SDK launch")
+
+    monkeypatch.setattr(session, "run_process", observe)
+    for trial in range(2):
+        fixture = seed.fresh()
+        if trial:
+            (directories[0] / "late-write").write_bytes(b"background activity")
+        case = {"arm": "stock"}
+        session.run_session(
+            case,
+            scenario,
+            fixture,
+            prompt="",
+            executable=sys.executable,
+            identity=None,
+            provider={},
+            settings=settings,
+            seed_sha256=seed.sha256,
+        )
+        assert "stop at SDK launch" in case["error"][0]
+        assert case["initial_fixture_sha256"] == seed.sha256
+        assert case["expected_launch"]["daemon_dir_sha256"] == session.text_digest(str(directories[-1]))
+        assert directories[-1].parent == fixture.root.parent
+        fixture.root.rename(fixture.root.with_name(f"done-{trial}"))
+    assert len(set(directories)) == 2
+
+
 def test_pilot_rejects_unpaired_case_selection_before_starting(tmp_path, capsys):
     assert (
         main(

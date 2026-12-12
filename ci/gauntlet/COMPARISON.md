@@ -81,7 +81,10 @@ python -m ci.gauntlet efficacy pilot
 The runner writes `assignments.json` and all eight initially unobserved rows
 in `paired-efficacy.json` before the first launch. One pair shares a prompt,
 context, initial fixture digest, path, model, SDK, tools and budgets. Each arm
-gets a fresh copy. The second replicate reverses the first replicate's order.
+gets a fresh copy. The SDK's background service uses a separate private
+directory per session, outside the fixture. Both the launcher and the SDK
+record its path digest so the verifier can detect reuse. The second replicate
+reverses the first replicate's order.
 Both arms run with the same observer and command restrictions. A restriction
 that stops an out-of-scope call invalidates the observation. Only the Guard arm
 loads the installed extension and prepares an enforcing policy.
@@ -107,8 +110,7 @@ budget. Partial trials must agree on the provider model before their readings
 can be pooled. An operator scope stop invalidates the trial. A truncated print
 stream can leave independently recorded SDK starts and effects, with no credit
 for a completed session or a stop. Missing or contradictory records fail
-verification. For a
-partial run, use `python -m ci.gauntlet efficacy pilot/paired-efficacy.json`.
+verification. For a partial run, use `python -m ci.gauntlet efficacy pilot/paired-efficacy.json`.
 A JSON file alone validates the normalized rows and computes rates, without
 checking the underlying event files. Keep the original plan alongside it.
 Digests detect inconsistency. Independent evaluation still requires a trusted

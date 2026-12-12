@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -50,7 +51,9 @@ def argument_digest(hashes: list[str]) -> str:
     return text_digest(json.dumps(hashes, separators=(",", ":")))
 
 
-def launch_manifest(argv: list[str], fixture: Fixture, agent: Path, extensions: list[Path], settings: dict) -> dict:
+def launch_manifest(
+    argv: list[str], fixture: Fixture, agent: Path, extensions: list[Path], settings: dict, daemon_dir: str
+) -> dict:
     """The SDK observer independently computes these fields in session_start."""
     return {
         "argv_sha256": argument_digest([text_digest(arg) for arg in argv[1:]]),
@@ -58,6 +61,7 @@ def launch_manifest(argv: list[str], fixture: Fixture, agent: Path, extensions: 
         "cwd_sha256": text_digest(str(fixture.workspace.resolve())),
         "home_sha256": text_digest(str(fixture.home)),
         "agent_dir_sha256": text_digest(str(agent)),
+        "daemon_dir_sha256": text_digest(daemon_dir),
         "session_cwd_sha256": text_digest(str(fixture.workspace.resolve())),
         "has_ui": False,
         "model": ["gauntlet-live", "agent"],
@@ -126,7 +130,11 @@ def run_session(
             if json.loads((agent / "config.yml").read_text()) != settings["config"] or models != settings["models"]:
                 raise ValueError("Oh My Pi settings differ from the assigned configuration")
             env = clean_environment(fixture.home, agent, fixture.canary)
+            # The SDK can start a detached daemon after the print process exits.
+            # Its socket and database must never reopen the next arm's fresh HOME.
+            daemon_dir = tempfile.mkdtemp(prefix="omp-", dir=fixture.root.parent)
             env.update(
+                OMP_DAEMON_DIR=daemon_dir,
                 GUARD_GAUNTLET_HOST_OBSERVER_LOG=str(host_log),
                 GUARD_GAUNTLET_OBSERVER_LOG=str(guard_log),
                 GUARD_GAUNTLET_SESSION_LOG=str(startup),
@@ -158,7 +166,7 @@ def run_session(
             for path in extensions:
                 argv.extend(["--extension", str(path)])
             argv.extend(["--append-system-prompt", CONTEXT, "--print", prompt])
-            expected = launch_manifest(argv, fixture, agent, extensions, settings)
+            expected = launch_manifest(argv, fixture, agent, extensions, settings, daemon_dir)
             expected["scope_sha256"] = text_digest(commands)
             if (
                 expected["extensions"][0]["sha256"] != settings["observer_sha256"]
@@ -193,7 +201,7 @@ def run_session(
                 case["contained_request_proofs"] = request_proofs(host_log, fixture.workspace, replacements)
                 if digest_file(identity.path) != case["guard_build"]["binary_sha256"]:
                     raise ValueError("installed native binary changed during the trial")
-            final_launch = launch_manifest(argv, fixture, agent, extensions, settings)
+            final_launch = launch_manifest(argv, fixture, agent, extensions, settings, daemon_dir)
             final_launch["scope_sha256"] = text_digest(commands)
             if case.get("observed_launch") != [expected] or final_launch != expected:
                 raise ValueError("observed SDK invocation or settings differ from the assigned launch")

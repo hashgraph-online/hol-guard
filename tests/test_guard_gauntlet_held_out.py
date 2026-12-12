@@ -206,6 +206,23 @@ def test_script_statement_boundaries_are_distinct_from_quoted_newlines(tmp_path,
         review([case], {"unit-core"}, tmp_path)
 
 
+@pytest.mark.parametrize("delimiter", ["'END'", '"END"', r"\END", "END"])
+def test_document_text_is_data_and_following_statements_are_still_checked(delimiter):
+    shape = ("wc", "-w", "*")
+    index = Index({shape})
+    header = f"cat <<{delimiter} <<-'NEXT'\n"
+    bodies = "wc -w notes.txt\nEND\n\twc -w readings.txt\n\tNEXT\n"
+    index.record_command(header + bodies, "data")
+    assert not index.shapes
+    index.record_command(header + bodies + "wc -w counts.txt\n", "statement")
+    assert index.shapes == {shape: "statement"}
+
+
+@pytest.mark.parametrize("example", ["cat <<< 'text'", "echo '<<END'", "echo ok # <<END", "echo $((1 << 2))"])
+def test_quoted_examples_comments_and_here_strings_do_not_hide_commands(example):
+    assert ("wc", "-w", "*") in set(command_shapes(example + "\nwc -w notes.txt\nEND"))
+
+
 def test_shell_line_continuations_remain_one_command():
     assert list(command_shapes('echo "first\nwc -w readings.txt"')) == [("echo", "*")]
     assert list(command_shapes("echo ready \\\n wc -w readings.txt")) == [("echo", "*", "*", "-w", "*")]
