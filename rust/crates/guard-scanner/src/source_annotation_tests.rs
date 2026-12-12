@@ -93,6 +93,7 @@ fn review_found_bypasses_stay_flagged() {
         format!("const kind = ok ? '{mixed}_token' : 'invite';"),
         format!("Is it set? \"api-token\": \"{lower}\""),
         format!("const kind = ok ?'reset-token': '{lower}';"),
+        format!("const kind = ok ? 'reset-password' : '{lower}';"),
     ];
     for line in &lines {
         assert!(flagged(line), "stays flagged: {line}");
