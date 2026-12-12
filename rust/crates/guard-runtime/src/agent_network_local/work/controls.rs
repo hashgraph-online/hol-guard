@@ -1,0 +1,162 @@
+//! Only the local executor can acknowledge a control. The dashboard sees
+//! the requested action and time, never the run binding or handoff.
+use super::*;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(in crate::agent_network_local) struct Executor {
+    run_digest: String,
+    effect_digest: String,
+}
+
+impl Executor {
+    pub(super) fn from_start(body: &Value) -> Option<Self> {
+        let run = body["run_digest"].as_str()?;
+        let effect = body["effect_digest"].as_str()?;
+        (is_digest(run) && is_digest(effect)).then(|| Self {
+            run_digest: run.into(),
+            effect_digest: effect.into(),
+        })
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::agent_network_local) struct Control {
+    id: String,
+    action: String,
+    requested_at: String,
+    confirmed: bool,
+}
+
+pub(super) fn pending(work: &WorkRecord) -> Option<Value> {
+    let control = work.control.as_ref().filter(|c| !c.confirmed)?;
+    Some(json!({"action":control.action,"requested_at":control.requested_at}))
+}
+
+pub(super) fn matches_executor(work: &WorkRecord, body: &Value) -> bool {
+    work.executor.is_some()
+        && work.executor == Executor::from_start(body)
+        && work.handoff_digest.is_some()
+        && work.handoff_digest.as_deref() == body["handoff_digest"].as_str()
+}
+
+// Older runs persisted a handoff but no executor identity. Keep their
+// original result binding without allowing a newer run to opt out.
+pub(super) fn legacy_handoff(work: &WorkRecord, body: &Value) -> bool {
+    work.executor.is_none()
+        && work.approved_effect.is_none()
+        && work.handoff_digest.as_deref().is_some_and(is_digest)
+        && work.handoff_digest.as_deref() == body["handoff_digest"].as_str()
+        && body.get("run_digest").is_none()
+        && body.get("effect_digest").is_none()
+}
+
+type Answer = (u16, Value);
+
+fn conflict() -> Answer {
+    (409, json!({"error":"work_control_conflict"}))
+}
+
+fn view(work: &WorkRecord) -> Answer {
+    let request = pending(work);
+    (
+        if request.is_some() { 202 } else { 200 },
+        json!({
+            "work_id":work.request.work_id,"state":work.state,"result_digest":work.result_digest,
+            "pending_control":request,"plaintext":false
+        }),
+    )
+}
+
+pub(super) fn handle(
+    home: &Path,
+    state: &mut State,
+    index: usize,
+    action: &str,
+    body: &Value,
+) -> Option<Answer> {
+    let work = &mut state.work[index];
+    let running = matches!(work.state.as_str(), "running" | "paused");
+    if matches_executor(work, body) {
+        let same_start = action == "start"
+            && work.approval_digest.as_deref() == body["approval_digest"].as_str();
+        let same_result = action == "result"
+            && work.state == "completed"
+            && work.result_digest.as_deref() == body["result_digest"].as_str();
+        if same_start || same_result {
+            return Some(view(work));
+        }
+    }
+    match action {
+        "control" | "control-receipt" => {
+            let legacy = legacy_handoff(work, body)
+                && work.approval_digest.as_deref().is_some_and(is_digest)
+                && work.approval_digest.as_deref() == body["approval_digest"].as_str();
+            if !legacy && !matches_executor(work, body) {
+                return Some(conflict());
+            }
+            if action == "control" {
+                let control = work.control.as_ref().filter(|c| !c.confirmed);
+                return Some((200, json!({"control":control,"plaintext":false})));
+            }
+            let Some(control) = work.control.as_mut() else {
+                return Some(conflict());
+            };
+            if body["control_id"] != control.id || body["action"] != control.action {
+                return Some(conflict());
+            }
+            let expected = match control.action.as_str() {
+                "pause" => "paused",
+                "stop" => "stopped",
+                "cancel" => "canceled",
+                "expire" => "expired",
+                _ => return Some(conflict()),
+            };
+            if body["state"] != expected {
+                return Some(conflict());
+            }
+            if control.confirmed {
+                return Some(view(work));
+            }
+            if !running {
+                return Some(conflict());
+            }
+            work.state = expected.into();
+            control.confirmed = true;
+        }
+        "pause" | "stop" | "cancel" | "expire" if running => {
+            if let Some(control) = &work.control {
+                if control.action == action {
+                    return Some(view(work));
+                }
+                // A missing pause receipt must not prevent a stronger stop.
+                if !control.confirmed && control.action != "pause" {
+                    return Some(conflict());
+                }
+            }
+            if action == "pause" && work.state != "running" {
+                return Some(conflict());
+            }
+            if action == "expire"
+                && !chrono::DateTime::parse_from_rfc3339(&work.request.deadline_at)
+                    .is_ok_and(|d| d <= chrono::Utc::now())
+            {
+                return Some((409, json!({"error":"work_not_expired"})));
+            }
+            work.control = Some(Control {
+                id: hex::encode(crate::encrypted_secret_store::random_bytes(32)),
+                action: action.into(),
+                requested_at: now(),
+                confirmed: false,
+            });
+        }
+        _ => return None,
+    }
+    work.updated_at = now();
+    let answer = view(work);
+    Some(match save(home, state) {
+        Ok(()) => answer,
+        Err(error) => (500, json!({"error":error})),
+    })
+}
