@@ -10,6 +10,7 @@ from codex_plugin_scanner.ecosystems.detect import detect_packages
 from codex_plugin_scanner.ecosystems.types import Ecosystem
 from codex_plugin_scanner.guard.plugin_kit import cli as plugin_kit
 from codex_plugin_scanner.models import ScanOptions
+from codex_plugin_scanner.path_support import DEFAULT_SAFE_READ_LIMIT_BYTES
 from codex_plugin_scanner.scanner import scan_plugin
 from codex_plugin_scanner.universal_result import build_universal_result
 
@@ -117,7 +118,7 @@ def test_portable_openai_hook_limit_preserves_first_source_and_marks_partial(tmp
     assert "hooks:SessionStart" in result.declared_capabilities
     assert "hooks:PostToolUse" not in result.declared_capabilities
     assert any(
-        integration.name == f"{OPENAI_SETTINGS_PREFIX}0" and integration.status == "partial"
+        integration.name == f"{OPENAI_SETTINGS_PREFIX}1" and integration.status == "partial"
         for integration in result.integrations
     )
 
@@ -148,6 +149,25 @@ def test_portable_openai_app_and_onboarding_paths_use_only_the_inline_object(tmp
     assert "component:openai_onboarding_skill:skills/setup/SKILL.md" in portable.declared_capabilities
     assert all("plugin_asdk_app_example" not in capability for capability in portable.declared_capabilities)
     assert all(not integration.name.startswith(OPENAI_SETTINGS_PREFIX) for integration in result.integrations)
+
+
+@pytest.mark.parametrize("oversized", [False, True])
+def test_portable_openai_unreadable_compatibility_manifest_reports_partial(tmp_path, oversized):
+    _write_plugin(tmp_path)
+    compatibility = tmp_path / ".codex-plugin"
+    compatibility.mkdir()
+    overlay = json.dumps({"hooks": "./custom.json"}) if oversized else "[]"
+    if oversized:
+        overlay += " " * DEFAULT_SAFE_READ_LIMIT_BYTES
+    (compatibility / "plugin.json").write_text(overlay, encoding="utf-8")
+
+    result = scan_plugin(tmp_path, ScanOptions(ecosystem="agent-plugins", cisco_mcp_scan="off", cisco_skill_scan="off"))
+
+    gap = next(
+        integration for integration in result.integrations if integration.name.startswith(OPENAI_SETTINGS_PREFIX)
+    )
+    assert gap.status == "partial"
+    assert "compatibility manifest" in gap.message
 
 
 def test_portable_openai_invalid_app_and_onboarding_paths_mark_inspection_partial(tmp_path):

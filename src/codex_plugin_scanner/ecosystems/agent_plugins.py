@@ -23,12 +23,12 @@ _MAX_PORTABLE_SKILLS = 1_000
 _MAX_OPENAI_HOOK_SOURCES = 64
 
 
-def _read_manifest(path: Path) -> dict[str, object]:
+def _read_manifest(root: Path, path: Path) -> dict[str, object] | None:
     try:
-        manifest = json.loads(read_text_file_within_root(path.parent, path))
+        manifest = json.loads(read_text_file_within_root(root, path))
     except (OSError, ValueError, RuntimeError):
-        return {}
-    return manifest if isinstance(manifest, dict) else {}
+        return None
+    return manifest if isinstance(manifest, dict) else None
 
 
 def portable_skill_files(root: Path) -> tuple[tuple[Path, ...], bool]:
@@ -39,12 +39,16 @@ def portable_skill_files(root: Path) -> tuple[tuple[Path, ...], bool]:
     return tuple(islice(portable_files, _MAX_PORTABLE_SKILLS)), unsafe_entries
 
 
-def _openai_settings(root: Path, manifest: dict[str, object]) -> dict[str, object]:
+def _openai_settings(root: Path, manifest: dict[str, object]) -> tuple[dict[str, object], bool]:
     extensions = manifest.get("extensions")
     inline = extensions.get("com.openai") if isinstance(extensions, dict) else None
     if isinstance(inline, dict):
-        return inline
-    return load_json_object(root / ".codex-plugin" / "plugin.json", root=root)
+        return inline, False
+    overlay = root / ".codex-plugin" / "plugin.json"
+    if not path_entry_exists(overlay):
+        return {}, False
+    settings = _read_manifest(root, overlay)
+    return settings or {}, settings is None
 
 
 def _openai_resource_path(root: Path, source: object) -> Path | None:
@@ -130,7 +134,8 @@ class AgentPluginsAdapter:
         for manifest_path in iter_safe_recursive_files(root, root, "plugin.json"):
             if manifest_path.parent.name in _HOST_MANIFEST_DIRECTORIES:
                 continue
-            schema = _read_manifest(manifest_path).get("$schema")
+            manifest = _read_manifest(manifest_path.parent, manifest_path)
+            schema = manifest.get("$schema") if manifest is not None else None
             if isinstance(schema, str) and _SCHEMA.fullmatch(schema):
                 candidates.append(
                     PackageCandidate(
@@ -146,15 +151,17 @@ class AgentPluginsAdapter:
     def parse(self, candidate: PackageCandidate) -> NormalizedPackage:
         root = candidate.root_path
         manifest_path = candidate.manifest_path or root / "plugin.json"
-        manifest = _read_manifest(manifest_path)
+        manifest = _read_manifest(root, manifest_path) or {}
         components: dict[str, tuple[str, ...]] = {}
         component_manifests: list[dict[str, object]] = []
-        settings = _openai_settings(root, manifest)
-        hook_files, hook_manifests, unchecked_hooks = _openai_hook_components(root, settings)
+        settings, unchecked_overlay = _openai_settings(root, manifest)
+        hook_files, hook_manifests, unchecked_hooks = (
+            ((), (), 0) if unchecked_overlay else _openai_hook_components(root, settings)
+        )
         if hook_files:
             components["hooks"] = hook_files
         component_manifests.extend(hook_manifests)
-        unchecked_settings: list[str] = []
+        unchecked_settings = ["compatibility manifest"] if unchecked_overlay else []
         for field, component, validate in (
             ("apps", "openai_app_mapping", _valid_app_mapping),
             ("onboardingSkill", "openai_onboarding_skill", _valid_onboarding_skill),
