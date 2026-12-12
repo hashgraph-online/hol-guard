@@ -294,6 +294,30 @@ mod tests {
     }
 
     #[test]
+    fn legacy_approval_requires_fresh_effect_review_before_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let request = work_request_for("2099-01-01T00:00:00Z");
+        assert_eq!(store_work_request(home, &request).0, 202);
+        let mut state = load(home);
+        state.work[0].state = "approved".into();
+        state.work[0].approval_digest = Some("a".repeat(64));
+        save(home, &state).unwrap();
+
+        let call = |action, body: &Value| update_work(home, "reviewed work", action, body);
+        let mut binding = json!({"approval_digest":"a".repeat(64),"handoff_digest":"b".repeat(64),
+            "run_digest":"c".repeat(64),"effect_digest":"d".repeat(64)});
+        assert_eq!(call("start", &binding).0, 409);
+        let replay = store_work_request(home, &request).1;
+        assert_eq!(replay["state"], "awaiting_approval");
+        assert_eq!(replay["deduplicated"], true);
+        assert!(load(home).work[0].approval_digest.is_none());
+        binding["approval_digest"] = json!("e".repeat(64));
+        assert_eq!(call("approve", &binding).0, 200);
+        assert_eq!(call("start", &binding).1["state"], "running");
+    }
+
+    #[test]
     fn legacy_runs_retain_handoff_bound_results_and_controls() {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path();
