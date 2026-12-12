@@ -24,6 +24,18 @@ UNIVERSAL_RESULT_SCHEMA_VERSION = "universal-scan-result.v1"
 EVIDENCE_TTL_DAYS = {"static": 30, "behavior": 7, "remote": 1}
 
 
+def resolve_evidence_max_age_hours(overrides: Mapping[str, int] | None = None) -> dict[str, int]:
+    limits = {kind: days * 24 for kind, days in EVIDENCE_TTL_DAYS.items()}
+    for kind, hours in (overrides or {}).items():
+        ceiling = limits.get(kind)
+        if ceiling is None:
+            raise ValueError("Evidence kind must be static, behavior, or remote.")
+        if type(hours) is not int or not 1 <= hours <= ceiling:
+            raise ValueError(f"Evidence age for {kind} must be a whole number between 1 and {ceiling} hours.")
+        limits[kind] = hours
+    return limits
+
+
 def _json_hash(value: object) -> str:
     encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
@@ -37,10 +49,10 @@ def _parse_timestamp(value: str) -> datetime | None:
     return timestamp if timestamp.tzinfo is not None else timestamp.replace(tzinfo=timezone.utc)
 
 
-def _evidence_expiry(collected_at: datetime | None, evidence_type: str) -> str | None:
+def _evidence_expiry(collected_at: datetime | None, max_age_hours: int) -> str | None:
     if collected_at is None:
         return None
-    expiry = collected_at + timedelta(days=EVIDENCE_TTL_DAYS[evidence_type])
+    expiry = collected_at + timedelta(hours=max_age_hours)
     return expiry.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
@@ -277,6 +289,7 @@ def build_universal_result(
     verification: Mapping[str, object] | None = None,
     previous_capability_snapshot: Mapping[str, object] | None = None,
     now: datetime | None = None,
+    evidence_max_age_hours: Mapping[str, int] | None = None,
 ) -> dict[str, Any]:
     """Build the consumer-facing metadata without exposing local paths or source content."""
 
@@ -311,11 +324,12 @@ def build_universal_result(
     collected_at = _parse_timestamp(result.timestamp)
     if collected_at is not None and collected_at > now:
         collected_at = None
-    static_expires_at = _evidence_expiry(collected_at, "static")
+    age_limits = resolve_evidence_max_age_hours(evidence_max_age_hours)
+    static_expires_at = _evidence_expiry(collected_at, age_limits["static"])
     static_freshness = _evidence_freshness(static_expires_at, now=now)
     remote_evidence = any(trace.get("transport") == "streamable-http" for trace in traces)
-    behavior_expires_at = _evidence_expiry(collected_at, "behavior") if has_behavior_receipts else None
-    remote_expires_at = _evidence_expiry(collected_at, "remote") if remote_evidence else None
+    behavior_expires_at = _evidence_expiry(collected_at, age_limits["behavior"]) if has_behavior_receipts else None
+    remote_expires_at = _evidence_expiry(collected_at, age_limits["remote"]) if remote_evidence else None
     evidence_freshness = [static_freshness]
     if has_behavior_receipts:
         evidence_freshness.append(_evidence_freshness(behavior_expires_at, now=now))

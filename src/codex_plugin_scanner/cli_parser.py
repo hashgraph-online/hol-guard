@@ -72,6 +72,12 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
     scan_parser.add_argument("--release-version", help="Release version for the evidence record")
     scan_parser.add_argument("--package-digest", help="Package digest for the evidence record")
     scan_parser.add_argument(
+        "--evidence-max-age-hours",
+        action="append",
+        metavar="KIND=HOURS",
+        help="Set a shorter JSON evidence lifetime for static, behavior, or remote evidence. Repeat for each kind.",
+    )
+    scan_parser.add_argument(
         "--diff-base",
         help=(
             "Compare this scan with a report created by scan --format json. "

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from datetime import datetime
 
 from .contributor_review import build_contributor_review, contributor_review_lines
@@ -144,6 +145,7 @@ def build_json_payload(
     previous_capability_snapshot: dict[str, object] | None = None,
     release_baseline: dict[str, object] | None = None,
     now: datetime | None = None,
+    evidence_max_age_hours: Mapping[str, int] | None = None,
 ) -> dict[str, object]:
     """Convert a scan result into a JSON-serializable payload."""
 
@@ -231,6 +233,7 @@ def build_json_payload(
             verification=build_verification_payload(verification) if verification is not None else None,
             previous_capability_snapshot=previous_capability_snapshot,
             now=now,
+            evidence_max_age_hours=evidence_max_age_hours,
         ),
     }
     if verification is not None:
@@ -294,6 +297,7 @@ def format_json(
     verification: VerificationResult | None = None,
     previous_capability_snapshot: dict[str, object] | None = None,
     release_baseline: dict[str, object] | None = None,
+    evidence_max_age_hours: Mapping[str, int] | None = None,
 ) -> str:
     """Render a scan result as indented JSON."""
 
@@ -312,6 +316,7 @@ def format_json(
             verification=verification,
             previous_capability_snapshot=previous_capability_snapshot,
             release_baseline=release_baseline,
+            evidence_max_age_hours=evidence_max_age_hours,
         ),
         indent=2,
     )

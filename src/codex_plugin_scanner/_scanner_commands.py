@@ -25,6 +25,7 @@ from .rules.specs import RuleSpec
 from .safe_output import write_bytes_atomic_no_follow, write_text_atomic_no_follow
 from .scanner import scan_plugin
 from .suppressions import apply_severity_overrides, apply_suppressions, compute_effective_score
+from .universal_result import resolve_evidence_max_age_hours
 from .verification import build_doctor_report, build_verification_payload, verify_plugin
 
 RuleSpecLookup = Callable[[str], RuleSpec | None]
@@ -113,11 +114,33 @@ def _scan_with_policy(args: argparse.Namespace, plugin_dir: Path):
     return raw_result, result, profile, policy_eval, effective_score, config_path, baseline_path
 
 
+def _scan_evidence_age_limits(values: list[str], output_format: str) -> dict[str, int]:
+    if values and output_format != "json":
+        raise ValueError("--evidence-max-age-hours requires JSON output.")
+    overrides: dict[str, int] = {}
+    for value in values:
+        kind, _, hours = value.partition("=")
+        if not hours.isascii() or not hours.isdecimal() or len(hours) > 3:
+            raise ValueError("--evidence-max-age-hours expects KIND=HOURS with a positive whole number of hours.")
+        if kind in overrides:
+            raise ValueError("Set --evidence-max-age-hours once for each evidence kind.")
+        overrides[kind] = int(hours)
+    return resolve_evidence_max_age_hours(overrides)
+
+
 def run_scan(args: argparse.Namespace) -> int:
     plugin_dir = getattr(args, "plugin_dir", ".")
     resolved = Path(plugin_dir).resolve()
     if not resolved.is_dir():
         print(f'Error: "{resolved}" is not a directory.', file=sys.stderr)
+        return 1
+    try:
+        output_format = "json" if args.json else args.format
+        evidence_max_age_hours = _scan_evidence_age_limits(
+            getattr(args, "evidence_max_age_hours", None) or [], output_format,
+        )
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
         return 1
     try:
         raw_result, result, profile, policy_eval, effective_score, config_path, baseline_path = _scan_with_policy(
@@ -140,7 +163,6 @@ def run_scan(args: argparse.Namespace) -> int:
             print(f"--diff-base {diff_base} must contain a JSON object.", file=sys.stderr)
             return 1
         release_baseline = baseline_value
-    output_format = "json" if args.json else args.format
     if output_format == "text":
         emit_scan_provenance(profile=profile, config_path=config_path, baseline_path=baseline_path)
     if output_format == "json":
@@ -157,6 +179,7 @@ def run_scan(args: argparse.Namespace) -> int:
             package_digest=getattr(args, "package_digest", None),
             verification=verification,
             release_baseline=release_baseline,
+            evidence_max_age_hours=evidence_max_age_hours,
         )
     elif output_format == "markdown":
         output = format_markdown(result)
