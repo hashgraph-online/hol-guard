@@ -339,3 +339,46 @@ fn a_quoted_tilde_keeps_its_quotes_after_any_separator() {
         "git log HEAD"
     );
 }
+
+#[test]
+fn a_format_code_naming_the_variable_is_not_a_read() {
+    let shown = DISPLAY_VALUE;
+    for (command, text, judged) in [
+        (
+            "h=$(git log -1 --format=%h); echo \"head: $h\"",
+            format!("git log -1 --format=%h; echo \"head: {shown}\""),
+            "git log -1 --format=%h",
+        ),
+        (
+            "h=$(git log -1 --format='%h'); echo $h",
+            format!("git log -1 --format='%h'; echo {shown}"),
+            "git log -1 --format='%h'",
+        ),
+        (
+            "s=$(git log -1 --format=%s); echo \"subject: $s\"",
+            format!("git log -1 --format=%s; echo \"subject: {shown}\""),
+            "git log -1 --format=%s",
+        ),
+    ] {
+        assert_eq!(
+            inlined(command),
+            Some((text, judged.to_owned())),
+            "{command}"
+        );
+    }
+    assert_eq!(
+        project("h=$(git log -1 --format=%h); git show --stat \"$h\"", reads).as_deref(),
+        Some(format!("git log -1 --format=%h; git show --stat \"{COMMIT_VALUE}\"").as_str())
+    );
+}
+
+#[test]
+fn arithmetic_reading_the_name_still_refuses() {
+    for command in [
+        "h=$(echo $((x%h))); echo \"$h\"",
+        "h=$(echo \"$h%\"); echo \"$h\"",
+        "h=$(printf %s $h); echo \"$h\"",
+    ] {
+        assert_eq!(inlined(command), None, "{command}");
+    }
+}
