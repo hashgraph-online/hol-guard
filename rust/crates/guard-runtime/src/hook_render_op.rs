@@ -148,7 +148,7 @@ fn render(
         let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
         let payload = object_of(params.get("payload")).ok_or("native_hook_render_invalid")?;
         return Ok(json!({
-            "response": crate::hook_payload_facts_op::availability_response(payload)
+            "response": crate::hook_payload_facts_op::availability_query(payload)
         }));
     }
     if request.kind == "availability_response" {

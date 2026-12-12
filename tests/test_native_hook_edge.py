@@ -195,6 +195,42 @@ def test_prompt_event_aliases_enter_one_native_authority_route(alias: str, monke
     assert canonical_hook_event_name({"hook_event_name": alias}) == "UserPromptSubmit"
 
 
+@pytest.mark.parametrize("route", ["permission_passthrough", None])
+def test_worker_event_route_projects_only_routing_metadata(
+    route: str | None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from codex_plugin_scanner.guard import native_hook_availability as policy
+
+    def project(request, *, guard_home, deadline):
+        assert request == {
+            "event": "copilotPermissionRequest",
+            "worker_route_request": {"harness": "copilot", "tool_name": "Read"},
+        }
+        assert guard_home == tmp_path
+        assert deadline == 123.0
+        if route is None:
+            return {"event_name": "PermissionRequest"}
+        return {
+            "event_name": "PermissionRequest",
+            "worker_event_name": "copilotPermissionRequest",
+            "worker_route": route,
+        }
+
+    monkeypatch.setattr(policy, "_native_availability", project)
+    assert policy.native_worker_event_route(
+        {
+            "event": "copilotPermissionRequest",
+            "tool_name": "Read",
+            "tool_input": {"path": "sample.txt"},
+            "tool_response": "output",
+        },
+        harness="copilot",
+        event_name=None,
+        guard_home=tmp_path,
+        deadline=123.0,
+    ) == ("copilotPermissionRequest", route)
+
+
 def test_edge_decoder_accepts_omitted_optional_request_id() -> None:
     assert _decode_edge(_edge_result()) == _edge_result()
     with_extra = _edge_result()
