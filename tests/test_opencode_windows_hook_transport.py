@@ -92,7 +92,7 @@ function nodeSpawn(command, argv, spawnOptions) {
       }
       child.emit("spawn");
       assert.equal(child.stdin.writableEnded, false);
-      if (behavior === "wait_for_eof") child.stdin.once("finish", () => close(answer));
+      if (behavior === "wait_for_eof") child.stdin.once("finish", () => setTimeout(() => close(answer), 650));
       else if (behavior === "lost_answer") close(null);
       else close(answer);
     });
@@ -111,10 +111,12 @@ behavior = "wait_for_eof";
 const windingDown = spawnGuardProcess({...options, deadlineMs: Date.now() + 40});
 await assert.rejects(spawnGuardProcess(options), /review is already in progress/);
 await assert.rejects(windingDown, /review timed out/);
+behavior = "decision";
+assert.equal((await spawnGuardProcess(options)).exitCode, 1);
 behavior = "lost_answer";
 await assert.rejects(spawnGuardProcess(options), /containment could not be confirmed/);
 await assert.rejects(spawnGuardProcess(options), /containment previously failed/);
-assert.equal(spawns, 4);
+assert.equal(spawns, 5);
 assert.equal(fallbacks, 1);
 """
     result = _run_bun(tmp_path, setup + _WINDOWS_TEMPLATE.read_text(encoding="utf-8") + exercise)

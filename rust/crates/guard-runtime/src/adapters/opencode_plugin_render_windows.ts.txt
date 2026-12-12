@@ -15,8 +15,10 @@ type WindowsHookResult = {
 const WINDOWS_HOOK_OUTPUT_LIMIT = 1_000_000;
 // JSON can escape each byte of captured output as six characters.
 const WINDOWS_HOOK_ENVELOPE_LIMIT = 6 * WINDOWS_HOOK_OUTPUT_LIMIT + 4096;
-// Match the legacy Windows watchdog's cleanup allowance after the deadline.
-const WINDOWS_HOOK_CLEANUP_MS = 400;
+// After the review deadline, hook-launch can still spend 300 ms reaping,
+// 1,050 ms draining pipes, and 1,500 ms settling quarantine. Allow time for
+// polling and response delivery before treating containment as unconfirmed.
+const WINDOWS_HOOK_CLEANUP_MS = 3500;
 
 function readWindowsHookResult(stdout: string): WindowsHookResult | null {
   try {
