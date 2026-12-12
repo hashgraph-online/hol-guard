@@ -97,6 +97,17 @@ fn inline_program_flags(name: &str) -> &'static [&'static str] {
     }
 }
 
+/// Whether `text` is a single Python heredoc with no `cd` in front: nothing
+/// is wrapped, so the sink runs it as it stands. Only the first line is
+/// shell; the body is the program's source, which the shell never lexes. A
+/// comment such as `# it's` is an unbalanced quote to a shell lexer, and
+/// lexing the body refused the call, sending a plain inline run to Guard's
+/// Python sink instead of the native one.
+fn unwrapped_python_heredoc(text: &str) -> bool {
+    crate::python_heredoc_eval::python_heredoc_argv(text)
+        .is_some_and(|argv| argv.first().map(String::as_str) != Some("cd"))
+}
+
 /// Peel `command` the way the sink runs it.
 ///
 /// `Ok(None)` means nothing is wrapped and the sink runs the command as it
@@ -147,6 +158,15 @@ pub(super) fn peel(
         characters[tilde] = '.';
     }
     let text: String = characters.iter().collect();
+    if report.is_none()
+        && log.is_none()
+        && quiet.is_none()
+        && !rewritten_home
+        && home_program.is_none()
+        && unwrapped_python_heredoc(&text)
+    {
+        return Ok(None);
+    }
     // The core runs in `workspace`, so a glob is only read there: names
     // matched from another directory would point the core at other files.
     let base = Path::new(workspace);

@@ -53,6 +53,23 @@ fn every_read_only_route_takes_the_native_sink_on_a_sandboxed_host() {
     ));
 }
 
+/// A heredoc's body is the program's source, not shell. An apostrophe in a
+/// comment once made the wrapper plan refuse the call, so a read-only Python
+/// run went to Guard's Python sink, which refused it with exit 126.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_python_heredoc_with_a_quote_in_a_comment_takes_the_native_sink() {
+    for command in [
+        "python3 - <<'EOF'\nfrom importlib import import_module\n# it's only known at run time\nprint(import_module('json').__name__)\nEOF",
+        "python3 - <<'EOF'\nprint(1)  # say \"hi\nEOF",
+    ] {
+        assert!(
+            readonly_shape(&denial(ROUTES[0]), &call(command), "/w", "/h"),
+            "{command}"
+        );
+    }
+}
+
 fn plan(backend: &str, profile: &str) -> ReadonlyPlan {
     serde_json::from_value(json!({
         "profile_version": profile,
