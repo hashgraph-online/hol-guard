@@ -1334,10 +1334,15 @@ def check_no_approval_bypass_defaults(
     )
 
 
-def run_mcp_static_checks(plugin_dir: Path, config_path: Path | None = None) -> tuple[CheckResult, ...]:
+def run_mcp_static_checks(
+    plugin_dir: Path,
+    config_path: Path | None = None,
+    *,
+    excluded_mcp_credential_paths: frozenset[Path] = frozenset(),
+) -> tuple[CheckResult, ...]:
     return (
         check_no_dangerous_mcp(plugin_dir, config_path),
-        check_mcp_credential_paths(plugin_dir, config_path),
+        check_mcp_credential_paths(plugin_dir, config_path, excluded_paths=excluded_mcp_credential_paths),
         check_mcp_transport_security(plugin_dir, config_path),
     )
 
@@ -1348,6 +1353,7 @@ def run_security_checks(
     instruction_files: tuple[Path, ...] = (),
     mcp_config_path: Path | None = None,
     include_mcp_checks: bool = True,
+    excluded_mcp_credential_paths: frozenset[Path] = frozenset(),
 ) -> tuple[CheckResult, ...]:
     """Run the security checks; ``instruction_files`` are read as agent instructions by the approval check."""
     uninspected: list[UninspectedBinary] = []
@@ -1356,7 +1362,13 @@ def run_security_checks(
         check_security_md(plugin_dir),
         check_license(plugin_dir),
         *credential_checks,
-        *(run_mcp_static_checks(plugin_dir, mcp_config_path) if include_mcp_checks else ()),
+        *(
+            run_mcp_static_checks(
+                plugin_dir, mcp_config_path, excluded_mcp_credential_paths=excluded_mcp_credential_paths
+            )
+            if include_mcp_checks
+            else ()
+        ),
         check_no_approval_bypass_defaults(plugin_dir, instruction_files=instruction_files),
         *((uninspected_binary_check(plugin_dir.resolve(), uninspected),) if uninspected else ()),
     )
