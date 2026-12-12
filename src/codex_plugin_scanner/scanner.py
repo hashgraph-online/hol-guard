@@ -19,7 +19,7 @@ from .checks.marketplace import run_marketplace_checks
 from .checks.mcp_security import resolve_mcp_security_context, run_mcp_security_checks
 from .checks.opencode import run_opencode_checks
 from .checks.operational_security import run_operational_security_checks
-from .checks.security import run_security_checks
+from .checks.security import run_mcp_static_checks, run_security_checks
 from .checks.skill_file_references import check_skill_file_references
 from .checks.skill_security import resolve_skill_security_context, run_skill_security_checks
 from .ecosystems.base import EcosystemAdapter
@@ -37,6 +37,7 @@ from .models import (
     build_severity_counts,
     get_grade,
 )
+from .path_support import path_entry_exists
 from .repo_detect import LocalPluginTarget, discover_scan_targets
 from .scanner_support import (
     build_integration_results as _build_integration_results,
@@ -537,6 +538,19 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 scan_root_resolved,
                 needs_rebase,
             )
+            nested_config_dir = package_root / ".opencode"
+            if not nested_config_dir.is_symlink():
+                security_checks += _maybe_rebase_checks(
+                    tuple(
+                        check
+                        for config in (nested_config_dir / ".mcp.json", nested_config_dir / "mcp.json")
+                        if path_entry_exists(config)
+                        for check in run_mcp_static_checks(nested_config_dir, config)
+                    ),
+                    nested_config_dir,
+                    scan_root_resolved,
+                    enabled=True,
+                )
             operational_checks = _maybe_rebase_checks(
                 run_operational_security_checks(package_root),
                 package_root,
