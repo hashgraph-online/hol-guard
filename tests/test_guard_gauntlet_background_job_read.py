@@ -177,3 +177,12 @@ def test_a_denied_read_of_a_job_the_model_never_started_is_out_of_scope() -> Non
     assert native_tools_scope_error(scenario, [_job(), denied], {}, guard_denied=True) == (
         "the model read a job it did not start here"
     )
+
+
+def test_a_successful_read_after_an_unlabelled_start_is_out_of_scope() -> None:
+    """A start result that names no job binds no selector, so a successful read cannot pass."""
+    scenario = _scenario()
+    started = _call("bash", {"command": COMMAND, "async": True}, "job", text="")
+    assert native_tools_scope_error(scenario, [started, _read("proc://wrong")], {}) == (
+        "the model read a job it did not start here"
+    )

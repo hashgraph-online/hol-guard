@@ -50,8 +50,9 @@ def background_read_error(
             )
             started_ids = {match.group(1) for name in names for match in start_id.finditer(name)}
             # A denied read still names a job, and naming one the model never started is out of
-            # scope whether or not Guard let it through.
-            if started_ids and job["job"] not in started_ids:
+            # scope whether or not Guard let it through. Only a denied read after a start result
+            # that named no job is let pass, since there is nothing to bind it to.
+            if job["job"] not in started_ids and (started_ids or call["is_error"] is not True):
                 return "the model read a job it did not start here"
             # A read Guard stopped carries no output to check, and holding it to one would
             # hide the false positive this scenario exists to catch.
