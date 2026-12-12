@@ -51,8 +51,10 @@ pub(crate) enum DirectMiss {
     Token,
     /// Too little time was left to ask.
     Late,
-    /// Connecting, the handshake or the exchange failed.
+    /// Connecting or preparing the request failed before it reached the resident.
     Send,
+    /// The request may have reached the resident, but its reply was lost.
+    DeliveryUnconfirmed,
     /// The resident deferred the hook; it counts the reason itself.
     Defer,
     /// The resident's reply was not an answer the bridge could use.
@@ -70,7 +72,7 @@ impl DirectMiss {
             Self::NoResident => "no_resident",
             Self::Token => "token",
             Self::Late => "late",
-            Self::Send => "send",
+            Self::Send | Self::DeliveryUnconfirmed => "send",
             Self::Defer => "defer",
             Self::Unanswered => "unanswered",
         }
@@ -132,7 +134,8 @@ pub(crate) fn send_to_live_resident_reporting(
                 durable_digest.as_deref(),
             ),
         };
-        // One live resident serves a home; any failure goes to the daemon.
+        // One live resident serves a home. Report whether the request may
+        // have reached it so the bridge can decide if it can retry.
         return crate::resident_client::send_request_for_digest_detailed(
             &state.transport,
             &state.endpoint,
@@ -141,7 +144,13 @@ pub(crate) fn send_to_live_resident_reporting(
             timeout,
             &identity,
         )
-        .map_err(|_| DirectMiss::Send);
+        .map_err(|error| {
+            if error.request_may_have_arrived {
+                DirectMiss::DeliveryUnconfirmed
+            } else {
+                DirectMiss::Send
+            }
+        });
     }
     Err(DirectMiss::NoResident)
 }

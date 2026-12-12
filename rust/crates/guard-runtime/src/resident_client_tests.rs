@@ -171,6 +171,7 @@ fn committed_response_drains_and_validates_a_closed_peers_reply() {
             let error = result.unwrap_err();
             assert_eq!(error.code, "native_client_response_digest_mismatch");
             assert!(!error.retryable_teardown);
+            assert!(error.request_may_have_arrived);
         }
     }
 }
@@ -237,6 +238,7 @@ fn response_teardown_after_flushed_request_is_never_retryable() {
     let error = read_committed_response(&mut client, &request_id, deadline).unwrap_err();
     assert_eq!(error.code, "native_client_frame_read_failed");
     assert!(!error.retryable_teardown);
+    assert!(error.request_may_have_arrived);
 }
 
 #[cfg(unix)]
@@ -289,6 +291,16 @@ fn closed_socket_during_auth_nonce_write_carries_teardown_evidence() {
     .unwrap_err();
     assert_eq!(error.code, "native_client_auth_nonce_failed");
     assert!(error.retryable_teardown);
+    assert!(!error.request_may_have_arrived);
+
+    let token = [0; crate::AUTH_TOKEN_BYTES];
+    let nonce = [0; AUTH_NONCE_BYTES];
+    let invalid_request = write_request(&mut client, &token, &nonce, b"").unwrap_err();
+    assert!(!invalid_request.request_may_have_arrived);
+    let interrupted_write = write_request(&mut client, &token, &nonce, b"{}").unwrap_err();
+    assert_eq!(interrupted_write.code, "native_client_frame_write_failed");
+    assert!(interrupted_write.request_may_have_arrived);
+    assert!(!interrupted_write.retryable_teardown);
 }
 
 #[cfg(unix)]
