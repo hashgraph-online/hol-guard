@@ -304,9 +304,12 @@ def _finding_location(root: Path, value: object) -> Path | None:
     if (PureWindowsPath(value).anchor and not path.is_absolute()) or ".." in path.parts:
         return None
     candidate = root / path
-    if not candidate.is_relative_to(root) or not resolves_within_root(root, candidate):
+    try:
+        if candidate.is_relative_to(root) and resolves_within_root(root, candidate, require_exists=True):
+            return candidate
+    except (OSError, ValueError):
         return None
-    return candidate
+    return None
 
 
 def _to_local_finding(

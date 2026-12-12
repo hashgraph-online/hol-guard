@@ -241,7 +241,7 @@ def test_scan_plugin_runs_cisco_scan_once(monkeypatch):
     assert len(calls) == 1
 
 
-def test_run_cisco_skill_scan_populates_skipped_skills(monkeypatch):
+def test_run_cisco_skill_scan_populates_skipped_skills(monkeypatch, tmp_path):
     skill_scanner_module = ModuleType("skill_scanner")
     skill_scanner_core_module = ModuleType("skill_scanner.core")
     scan_policy_module = ModuleType("skill_scanner.core.scan_policy")
@@ -280,7 +280,10 @@ def test_run_cisco_skill_scan_populates_skipped_skills(monkeypatch):
         lambda *_args, **_kwargs: FakeReport().to_dict(),
     )
 
-    summary = run_cisco_skill_scan(FIXTURES / "good-plugin" / "skills", mode="on", policy_name="strict")
+    skipped_skill = tmp_path / "skills" / "skipped"
+    skipped_skill.mkdir(parents=True)
+    (skipped_skill / "SKILL.md").touch()
+    summary = run_cisco_skill_scan(tmp_path / "skills", mode="on", policy_name="strict")
 
     assert summary.status == CiscoIntegrationStatus.ENABLED
     assert summary.skills_skipped == ("skills/skipped/SKILL.md",)
@@ -375,7 +378,7 @@ def test_cisco_skill_action_reports_use_known_metadata(tmp_path, monkeypatch, ou
                 "findings": [
                     {"rule_id": rule, "file_path": "SKILL.md", "severity": "high"} for rule in [*known_rules, marker]
                 ]
-                + [{"id": marker, "file_path": "SKILL.md", "severity": "medium"}],
+                + [{"id": marker, "file_path": marker, "severity": "medium"}],
             },
             {"status": "error"},
         ],
@@ -389,7 +392,7 @@ def test_cisco_skill_action_reports_use_known_metadata(tmp_path, monkeypatch, ou
     assert result.integrations[0].metadata["analyzer_gaps"] == "pipeline,unknown-analyzer"
     fallback = [finding for finding in result.findings if finding.rule_id == "CISCO-SKILL-SCANNER"]
     assert {finding.severity for finding in fallback} == {Severity.HIGH, Severity.MEDIUM}
-    assert all(finding.file_path == "SKILL.md" for finding in fallback)
+    assert {finding.file_path for finding in fallback} == {"SKILL.md", None}
     output = render_action_scan_output(
         result, output_format=output_format, profile="default", policy_pass=True, raw_score=90
     )

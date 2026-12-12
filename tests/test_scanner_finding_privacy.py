@@ -15,6 +15,9 @@ from codex_plugin_scanner.models import CategoryResult, CheckResult, ScanResult,
 def test_external_finding_prose_does_not_reach_action_reports(tmp_path: Path, output_format: str) -> None:
     marker = "SyntheticReportPrivacyMarker"
     tmp_path = tmp_path.resolve()
+    skill = tmp_path / "skills" / "demo"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").touch()
     mcp_finding = _normalize_finding(
         tmp_path,
         tmp_path / "mcp.json",
@@ -28,7 +31,7 @@ def test_external_finding_prose_does_not_reach_action_reports(tmp_path: Path, ou
     )
     skill_finding = _to_local_finding(
         tmp_path,
-        {"skill_path": str(tmp_path / "skills" / "demo")},
+        {"skill_path": str(skill)},
         {
             "rule_id": "MANIFEST_MISSING_LICENSE",
             "title": marker,
