@@ -684,8 +684,8 @@ function quoteAgentNetworkEnrollment(agent_ref, network_id, link) {
 function linkNetworkIdentity(intent_id, link) {
   return enrollmentRequest("register", { intent_id, ...link });
 }
-function recoverNetworkIntent(intent_id, quote_id) {
-  return enrollmentRequest("intent", { intent_id, quote_id });
+function recoverNetworkIntent(intent_id, quote_id, checkLink = false) {
+  return enrollmentRequest("intent", { intent_id, quote_id, ...checkLink && quote_id === null ? { check_link: true } : {} });
 }
 function confirmAgentNetworkEnrollment({ intent_id, display_name, declared_provider, quote_id, accepted_fee_credits }) {
   if (!quote_id) throw new NetworkSelectionChanged();
@@ -1023,7 +1023,7 @@ function Enrollment({ networks, initialAgent }) {
       }
       let known = receipt.runtime_id ?? latest?.runtime_id;
       if (saved && !known) {
-        const verified = await recoverNetworkIntent(saved.intent_id, saved.quote_id);
+        const verified = await recoverNetworkIntent(saved.intent_id, saved.quote_id, true);
         if (version !== enrollmentVersion) return;
         if (verified.cancelled || verified.connected || !verified.confirmed && verified.expired) {
           reload();

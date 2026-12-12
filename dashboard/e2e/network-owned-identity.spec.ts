@@ -12,6 +12,7 @@ for (const lost of [false, true]) test(`an owned identity recovers after ${lost 
       billing: { account_suffix: "aa11bb22", workspace_suffix: "cc33dd44" } } });
   });
   let linked = !lost;
+  let checks = 0;
   await page.route("**/broker/register", async route => {
     expect(route.request().postDataJSON()).toEqual({ intent_id, ...link });
     expect(await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!), storageKey)).toEqual({
@@ -21,8 +22,10 @@ for (const lost of [false, true]) test(`an owned identity recovers after ${lost 
     return route.fulfill({ json: { intent_id, runtime_id: runtimeId, uaid, registration: "linked" } });
   }, { times: 1 });
   await page.route("**/broker/intent", route => {
-    expect(route.request().postDataJSON()).toEqual({ intent_id, quote_id: null });
-    if (!linked) return route.fulfill({ json: { runtime_id: null, confirmed: false, expired: false } });
+    const body = route.request().postDataJSON();
+    if (body.check_link) checks++;
+    expect(body).toEqual({ intent_id, quote_id: null, ...(body.check_link ? { check_link: true } : {}) });
+    if (!linked) return route.fulfill({ json: { runtime_id: null, confirmed: true, expired: true } });
     return route.fulfill({ json: { runtime_id: runtimeId, confirmed: true, expired: !lost } });
   });
   await openTab("Agents");
@@ -42,6 +45,8 @@ for (const lost of [false, true]) test(`an owned identity recovers after ${lost 
   await openTab("Agents");
   if (lost) {
     const check = panel.getByRole("button", { name: "Check link status" });
+    await expect(check).toBeEnabled();
+    expect(checks).toBe(0);
     await check.click();
     await expect(panel.getByRole("alert")).toContainText("waiting for the link receipt");
     linked = true;
@@ -50,4 +55,5 @@ for (const lost of [false, true]) test(`an owned identity recovers after ${lost 
   await panel.getByRole("button", { name: "Connect agent" }).click();
   await expect(panel.getByText(/Agent connected/)).toBeVisible();
   expect(calls.map(c => c.action)).toEqual(["registration", "pair"]);
+  expect(checks).toBe(lost ? 2 : 0);
 });

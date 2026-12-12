@@ -546,6 +546,11 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
             ])
         }
         "/v1/agent-network/broker/quote" => exact_fields(&["agent_ref", "network_id"]),
+        "/v1/agent-network/broker/intent"
+            if body["check_link"] == true && body["quote_id"].is_null() =>
+        {
+            exact_fields(&["intent_id", "quote_id", "check_link"])
+        }
         "/v1/agent-network/broker/intent" => exact_fields(&["intent_id", "quote_id"]),
         "/v1/agent-network/connect-relay" => exact_fields(&["pairing_code"]),
         "/v1/agent-network/broker/register" if body.get("link_existing_uaid").is_some() => {
@@ -647,6 +652,19 @@ fn dashboard_broker_requests_keep_paid_and_link_payloads_separate() {
 fn agent_network_dashboard_cannot_use_general_encryption_or_hook_effects() {
     let encrypt = "/v1/agent-network/encrypt";
     let hook = "/v1/agent-network/hooks/effect";
+    let intent = "/v1/agent-network/broker/intent";
+    assert!(dashboard_network_payload_allowed(
+        intent,
+        &json!({"intent_id":"i","quote_id":null,"check_link":true})
+    ));
+    assert!(!dashboard_network_payload_allowed(
+        intent,
+        &json!({"intent_id":"i","quote_id":"paid","check_link":true})
+    ));
+    assert!(!dashboard_network_payload_allowed(
+        intent,
+        &json!({"intent_id":"i","quote_id":null,"check_link":true,"uaid":"other"})
+    ));
     assert!(dashboard_network_payload_allowed(
         encrypt,
         &json!({"context_documents":{}})

@@ -8,6 +8,7 @@ fn quoted() -> Intent {
         agent: "identity".into(),
         quote_id: "quote".into(),
         link_digest: None,
+        pending_link_uaid: None,
         fee: Some(7),
         expires: (chrono::Utc::now() + chrono::Duration::minutes(1)).to_rfc3339(),
         confirmation: None,
@@ -63,7 +64,11 @@ fn link_preview_is_bound_to_identity_and_cannot_authorize_a_purchase() {
     assert!(link.check_link("identity").is_err());
     assert!(link.reserve_link("identity").is_err());
     assert!(!journal[0].reclaimable(&[]));
+    journal[0].pending_link_uaid = Some("owned".into());
+    journal[0].expires = link.expires.clone();
+    assert!(!journal[0].reclaimable(&[]));
     link.attach_to(&mut journal, "runtime").unwrap();
+    assert!(journal[0].pending_link_uaid.is_none());
     assert_eq!(journal[0].runtime_id.as_deref(), Some("runtime"));
 }
 

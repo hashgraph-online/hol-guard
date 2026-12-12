@@ -60,19 +60,53 @@ pub(super) fn register_owned(home: &Path, body: &Value) -> Reply {
     let access = Owner::resolve(home)?;
     let intent = Intent::load(home, body, &access)?;
     intent.check_link(&digest)?;
+    let uaid = identity["linkExistingUaid"]
+        .as_str()
+        .ok_or_else(invalid_runtime)?;
     let raw = access.request_checked(home, Action::Register, &identity, || {
-        intent.claim_link(home, &digest).map(Some)
+        intent.claim_link(home, &digest, uaid).map(Some)
     })?;
-    let linked: LinkedRuntime = serde_json::from_slice(&raw)
-        .ok()
-        .filter(|runtime: &LinkedRuntime| {
-            is_uuid(&runtime.runtime_id)
-                && identity["linkExistingUaid"] == runtime.uaid
-                && runtime.registration == "linked"
-        })
-        .ok_or_else(|| (502, json!({"error":"broker_runtime_invalid"})))?;
-    intent.attach(home, &linked.runtime_id)?;
-    Ok(
-        json!({"intent_id":intent.id,"runtime_id":linked.runtime_id,"uaid":linked.uaid,"registration":"linked"}),
-    )
+    let runtime_id = recovered_runtime(&raw, uaid)?.ok_or_else(invalid_runtime)?;
+    intent.attach(home, &runtime_id)?;
+    Ok(json!({"intent_id":intent.id,"runtime_id":runtime_id,"uaid":uaid,"registration":"linked"}))
+}
+
+fn invalid_runtime() -> (u16, Value) {
+    (502, json!({"error":"broker_runtime_invalid"}))
+}
+
+pub(super) fn recovered_runtime(raw: &[u8], uaid: &str) -> Result<Option<String>, (u16, Value)> {
+    let value: Value = serde_json::from_slice(raw).map_err(|_| invalid_runtime())?;
+    if value == json!({"registration":"unlinked","uaid":uaid}) {
+        return Ok(None);
+    }
+    let linked: LinkedRuntime = serde_json::from_slice(raw).map_err(|_| invalid_runtime())?;
+    if linked.registration != "linked" || linked.uaid != uaid || !is_uuid(&linked.runtime_id) {
+        return Err(invalid_runtime());
+    }
+    Ok(Some(linked.runtime_id))
+}
+
+#[cfg(test)]
+#[test]
+fn reconciliation_rejects_unrelated_or_ambiguous_links() {
+    let id = "6a370b6e-842b-40fe-9b76-2f1fa66c4132";
+    let linked = json!({"registration":"linked","uaid":"owned","runtimeId":id});
+    let read = |value: Value| recovered_runtime(value.to_string().as_bytes(), "owned");
+    assert_eq!(read(linked.clone()), Ok(Some(id.into())));
+    assert_eq!(
+        read(json!({"registration":"unlinked","uaid":"owned"})),
+        Ok(None)
+    );
+    assert!(read(json!({"registration":"unlinked","uaid":"other"})).is_err());
+    for (field, value) in [
+        ("uaid", "other"),
+        ("runtimeId", ""),
+        ("registration", "unlinked"),
+        ("extra", "field"),
+    ] {
+        let mut changed = linked.clone();
+        changed[field] = json!(value);
+        assert!(read(changed).is_err());
+    }
 }

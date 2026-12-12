@@ -335,7 +335,7 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
       }
       let known = receipt.runtime_id ?? latest?.runtime_id;
       if (saved && !known) {
-        const verified = await recoverNetworkIntent(saved.intent_id, saved.quote_id);
+        const verified = await recoverNetworkIntent(saved.intent_id, saved.quote_id, true);
         if (version !== enrollmentVersion) return;
         if (verified.cancelled || verified.connected || (!verified.confirmed && verified.expired)) {
           reload();

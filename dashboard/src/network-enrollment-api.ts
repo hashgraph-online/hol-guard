@@ -55,8 +55,8 @@ export function linkNetworkIdentity(intent_id: string, link: OwnedNetworkIdentit
   return enrollmentRequest("register", { intent_id, ...link });
 }
 
-export function recoverNetworkIntent(intent_id: string, quote_id: string | null): Promise<{ runtime_id: string | null; confirmed: boolean; expired: boolean; cancelled?: boolean; connected?: boolean }> {
-  return enrollmentRequest("intent", { intent_id, quote_id });
+export function recoverNetworkIntent(intent_id: string, quote_id: string | null, checkLink = false): Promise<{ runtime_id: string | null; confirmed: boolean; expired: boolean; cancelled?: boolean; connected?: boolean }> {
+  return enrollmentRequest("intent", { intent_id, quote_id, ...(checkLink && quote_id === null ? { check_link: true } : {}) });
 }
 
 export function confirmAgentNetworkEnrollment(
