@@ -290,8 +290,12 @@ fn the_resident_settles_an_activity_the_writer_refuses_instead_of_retrying_it() 
     assert!(queue.offer_answer(record, true));
 
     let committed: Value = serde_json::from_slice(
-        &crate::hook_direct_evidence::commit_test_batch(home.to_str().unwrap(), &queue, Some("guard"))
-            .expect("a refused activity must not leave the page unhandled"),
+        &crate::hook_direct_evidence::commit_test_batch(
+            home.to_str().unwrap(),
+            &queue,
+            Some("guard"),
+        )
+        .expect("a refused activity must not leave the page unhandled"),
     )
     .unwrap();
     assert_eq!(committed["record_count"], json!(1), "{committed}");
