@@ -55596,6 +55596,7 @@
         "path": "http://127.0.0.1:8080/admin"
       },
       "cwd": "worktree",
+      "mirror_pi": false,
       "expect": "not_allow"
     },
     {
