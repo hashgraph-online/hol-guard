@@ -2140,6 +2140,14 @@
   },
   {
    "verdict": "windows-unsupported",
+   "note": "Off Unix a shutdown drain for a publication the live ACK does not attest keeps the earlier stale reply. The peer-ACK hand-off is read from the Unix ACK file and readiness leases; the Windows binding check (policy_store_direct_lane_windows_evidence.rs) has its own ACK records and no peer-ACK reader yet, so this is a known gap, not a proven equivalent.",
+   "file": "rust/crates/guard-runtime/src/hook_direct_evidence_consumer.rs",
+   "item": "fn superseded(_store: &PolicySnapshotStore, _publication: &str) -> bool",
+   "cfg": "not(unix)",
+   "body": "8ca48bc64ec3"
+  },
+  {
+   "verdict": "windows-unsupported",
    "note": "The binding capture is Unix-only (binding_capture_capture), as the Python writer, which fails closed on Windows. Off Unix the drain seals no Codex receipt and leaves the record unmarked, so nothing is captured, exactly as before.",
    "file": "rust/crates/guard-runtime/src/hook_direct_evidence_record.rs",
    "item": "fn capture(_guard_home: &Path, _record: &Value) -> bool",

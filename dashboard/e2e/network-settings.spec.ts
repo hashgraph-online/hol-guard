@@ -96,6 +96,7 @@ for (const width of [375, 1280]) {
     if (mobile) await page.keyboard.press("Escape");
     expect(remote).toEqual([]);
     await scope.getByText("Browse Networks").press("Enter");
+    await expect(page.getByRole("heading", { name: "Build a trusted space for agents." })).toBeVisible();
     await expect(page).toHaveURL(/\/networks(\?|$)/);
     await expect(scope.getByText("Browse Networks")).toHaveAttribute("aria-current", "location");
     await expect.poll(() => remote.length).toBeGreaterThan(0);
@@ -192,8 +193,9 @@ test("Network Swarm isolates memberships and clears unavailable peers", async ({
   page.on("request", request => {
     if (request.method() !== "GET" && /\/v1\/(swarm|agent-network)/.test(request.url())) writes.push(request.url());
   });
-  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
-    enabled: true, networks: 2,
+  let membership: "online" | "offline" | "recover" = "online";
+  await page.route("**/v1/agent-network/status", route => membership === "offline" ? route.abort() : route.fulfill({ json: {
+    enabled: true, networks: 2, recovery_required: membership === "recover",
     local_networks: ["alpha", "beta"].map(network_id => ({
       network_id, display_name: "Design", can_invite: false, mls_epoch: 3, mls_epoch_update_required: network_id === "beta",
     })),
@@ -207,6 +209,20 @@ test("Network Swarm isolates memberships and clears unavailable peers", async ({
   await page.getByText("Browse Networks", { exact: true }).click();
   const choose = (id: string) => page.getByRole("list", { name: "Local Networks" }).getByRole("listitem")
     .filter({ hasText: id }).getByRole("button", { name: "Design" }).click();
+  const groups = page.getByRole("list", { name: "Local Networks" });
+  await expect(groups.getByRole("listitem").filter({ hasText: "alpha" })).toContainText("Local key epoch 3");
+  await expect(page.getByRole("heading", { name: "Build a trusted space for agents." })).toHaveCount(0);
+  await expect(groups.getByRole("listitem").filter({ hasText: "beta" })).toContainText("Keys need an update");
+  membership = "offline";
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByText("Guard could not refresh local Networks.")).toBeVisible();
+  await expect(groups).toHaveCount(0);
+  membership = "recover";
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(page.getByText("Recover the local keys before opening a Network.")).toBeVisible();
+  await expect(groups).toHaveCount(0);
+  membership = "online";
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await choose("alpha");
   const swarm = page.getByRole("region", { name: "Network Swarm" });
   await expect(swarm).toContainText("agent-0");

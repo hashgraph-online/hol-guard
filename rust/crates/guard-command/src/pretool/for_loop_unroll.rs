@@ -9,6 +9,8 @@
 mod arithmetic;
 #[path = "for_loop_unroll_body.rs"]
 pub(super) mod body;
+#[path = "for_loop_unroll_brace.rs"]
+mod brace;
 #[path = "for_loop_unroll_conditional.rs"]
 mod conditional;
 #[path = "for_loop_unroll_home.rs"]
@@ -564,10 +566,19 @@ fn header_words<'a>(text: &'a str, home: Option<&str>) -> Option<(Vec<String>, b
                 in_word = true;
             }
             // A whole unquoted word such as `{1..60}` is a sequence the shell
-            // writes out as its numbers before the loop runs.
-            '{' if !in_word => {
-                let (numbers, length) = sequence(&text[index..], MAX_WORDS)?;
-                words.extend(numbers.into_iter().map(|number| (number, false, false)));
+            // writes out as its numbers before the loop runs, and an unquoted
+            // comma brace such as `src/{a,b}.ts` is the words it makes.
+            '{' if !quoted && !bare_pattern => {
+                let (expanded, length) = match (!in_word)
+                    .then(|| sequence(&text[index..], MAX_WORDS))
+                    .flatten()
+                {
+                    Some(numbers) => numbers,
+                    None => brace::list_words(&current, &text[index..])?,
+                };
+                words.extend(expanded.into_iter().map(|word| (word, false, false)));
+                current.clear();
+                in_word = false;
                 for _ in 1..length {
                     chars.next();
                 }

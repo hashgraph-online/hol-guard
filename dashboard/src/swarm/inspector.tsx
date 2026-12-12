@@ -3,7 +3,7 @@ import { HiMiniArrowUp, HiMiniCircleStack, HiMiniCommandLine, HiMiniXMark } from
 import type { ContextWorkspaceScope } from "../context-assistance/workspaces-api";
 import { setSwarmContextTarget } from "../context-assistance/swarm-handoff";
 import type { GuardApprovalRequest } from "../guard-types";
-import { directAgent, RejectedAction } from "./api";
+import { directAgent, enrollmentRef, RejectedAction } from "./api";
 import { Activity } from "./activity";
 import { contextFor, stateLabel } from "./model";
 import type { Agent, AgentAction } from "./types";
@@ -19,11 +19,12 @@ function settle(key: string, request: PendingAction, accepted: boolean) {
   settledListeners.forEach((listener) => listener(key, request, accepted));
 }
 
-type Props = { agent: Agent; epoch: string; stale: boolean; onClose: () => void; onRefresh: () => void; onAccepted: (agent: Agent) => void; onNavigate: (path: string) => void;
+type Props = { onEnroll?: (ref: string) => void; agent: Agent; epoch: string; stale: boolean; onClose: () => void; onRefresh: () => void; onAccepted: (agent: Agent) => void; onNavigate: (path: string) => void;
   reviews: GuardApprovalRequest[]; onOpenRequest: (id: string) => void;
   context: { enabled: boolean | null; scopes: ContextWorkspaceScope[] | null } };
 
-export function AgentInspector({ agent, epoch, stale, onClose, onRefresh, onAccepted, onNavigate, context, reviews, onOpenRequest }: Props) {
+export function AgentInspector({ onEnroll, agent, epoch, stale, onClose, onRefresh, onAccepted, onNavigate, context, reviews, onOpenRequest }: Props) {
+  const reference = onEnroll && enrollmentRef(agent);
   const [draft, setDraft] = useState(() => pendingActions.get(`${epoch}:${agent.id}:message`)?.text ?? "");
   const [busy, setBusy] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
@@ -126,6 +127,9 @@ export function AgentInspector({ agent, epoch, stale, onClose, onRefresh, onAcce
     <div className="swarm-inspector-actions">
       {agent.controls.interrupt ? <button className="swarm-button" type="button" disabled={stale || busy || pendingInterrupt !== null} onClick={() => void act("interrupt")}>Interrupt turn</button> : null}
       {agent.controls.stop ? <button className="swarm-button swarm-button--danger" type="button" disabled={stale || busy || pendingStop !== null} onClick={() => setConfirmStop(true)}>Stop agent</button> : null}
+      {onEnroll && reference ?
+        <button className="swarm-button" type="button" disabled={stale || busy}
+          onClick={() => onEnroll(reference)}>Add to Network</button> : null}
       {agent.origin === "observed" ? <button className="swarm-button" type="button" onClick={() => onNavigate(`/apps/${encodeURIComponent(agent.harness)}`)}>App setup</button> : null}
     </div>
     {pendingMessage && !busy ? <button className="swarm-text-button" disabled={stale} type="button" onClick={() => void act("message")}>Check unconfirmed instruction</button> : null}

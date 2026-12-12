@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from .case_disk import copy_file
+from .harness_instrumentation import TWINS
 from .host_shims import without_package_shims
 
 WORKSPACE_JEST_CASE = "omp-native-workspace-npx-jest"
@@ -1054,6 +1055,10 @@ _INSTALLS = {
         entry="vitest.mjs",
     ),
 }
+
+# A harness-hook twin installs the same runner its ordinary case does.
+_INSTALLS |= {twin: _INSTALLS[base] for twin, base in TWINS.items() if base in _INSTALLS}
+WORKSPACE_RUNNER_CASES |= frozenset(twin for twin, base in TWINS.items() if base in WORKSPACE_RUNNER_CASES)
 
 
 def runner_marker(scenario_id: str | None) -> str:

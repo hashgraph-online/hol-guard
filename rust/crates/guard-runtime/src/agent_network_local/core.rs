@@ -22,6 +22,8 @@ pub(crate) fn fresh() -> State {
         hook_effects: Vec::new(),
         work: Vec::new(),
         agents: Vec::new(),
+        #[cfg(feature = "agent_network_mls")]
+        enrollments: Vec::new(),
         audit: Vec::new(),
         recovery: RecoveryState::default(),
         #[cfg(feature = "agent_network_mls")]
@@ -78,6 +80,21 @@ pub(crate) fn load(home: &Path) -> State {
                 && state.work.len() <= 1000
                 && state.agents.len() <= 256
                 && state.audit.len() <= MAX_AUDIT_RECORDS
+        })
+        .map(|mut state| {
+            // Pre-upgrade approvals did not identify an effect. Require fresh
+            // review before starting them, preserving already consumed handoffs.
+            for item in &mut state.work {
+                if item.state == "approved"
+                    && item.approved_effect.is_none()
+                    && item.handoff_digest.is_none()
+                    && item.executor.is_none()
+                {
+                    item.state = "awaiting_approval".into();
+                    item.approval_digest = None;
+                }
+            }
+            state
         })
         .unwrap_or_else(|| recovery_state("local_state_invalid"))
 }
