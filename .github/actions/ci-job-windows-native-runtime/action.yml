@@ -80,12 +80,6 @@ runs:
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $true
         cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib directory_trust::hook_workspace_windows_tests -- --nocapture
-    - name: Test Windows hook removal progress recovery
-      shell: pwsh
-      run: |
-        $ErrorActionPreference = 'Stop'
-        $PSNativeCommandUseErrorActionPreference = $true
-        cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib -- --exact hook_removal_sweep::progress::receipt::tests::occupied_backup_root_skips_and_acknowledged_finish_retires_only_receipt_data
     - name: Test Windows encrypted secret initialization
       shell: pwsh
       run: |
@@ -105,6 +99,12 @@ runs:
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $true
         cargo test --manifest-path rust/Cargo.toml --locked --release -p guard-command --test integration pretool_python_heredoc_workspace_path -- --nocapture
+    - name: Test Windows hook removal progress recovery
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib -- --exact hook_removal_sweep::progress::receipt::tests::occupied_backup_root_skips_and_acknowledged_finish_retires_only_receipt_data
     - name: Upload the Windows native runtime
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
