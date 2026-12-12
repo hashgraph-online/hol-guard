@@ -32,6 +32,7 @@ _FULL_REPORT_FEATURE = "native-hook-removal-full-report-v1"
 _FINISH_REPORT_FEATURE = "native-hook-removal-finish-report-v1"
 _WORKFLOW_FEATURE = "native-hook-removal-workflow-v1"
 _ABANDONED_REPORT_FEATURE = "native-hook-removal-abandoned-report-v1"
+_PROGRESS_RECEIPT_FEATURE = "native-hook-removal-progress-receipt-v1"
 _BACKUP_FEATURE = "native-hook-removal-backup-v1"
 _COMMAND = "hook-removal-sweep"
 _SCHEMA = "hook-removal-sweep.v1"
@@ -234,6 +235,28 @@ def abandoned_removal_workflow(
                 "guard_home": str(context.guard_home),
                 "abandoned_workflow": workflow,
                 "unanswered": unanswered,
+            },
+        },
+        output_limit=_OUTPUT_LIMIT,
+        deadline=time.monotonic() + _ABANDONED_REPORT_TIMEOUT_SECONDS,
+    )
+
+
+def recover_removal_workflow(
+    context: HarnessContext, workflow: Mapping[str, object], receipt_id: str
+) -> dict[str, object] | None:
+    """Look for a committed step after losing its reply."""
+    return runtime_answer(
+        _PROGRESS_RECEIPT_FEATURE,
+        _COMMAND,
+        {
+            "schema": _SCHEMA,
+            "op": "finish-report",
+            "finish_report": {
+                **_roots(context),
+                "guard_home": str(context.guard_home),
+                "receipt_workflow": workflow,
+                "receipt_id": receipt_id,
             },
         },
         output_limit=_OUTPUT_LIMIT,

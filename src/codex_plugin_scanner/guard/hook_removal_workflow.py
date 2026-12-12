@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 from .hook_removal import _TARGET_TIMEOUT_SECONDS, REINSTALL_COMMAND, _error_text, _native_target_facts
 from .hook_removal_sweep import (
@@ -10,6 +11,7 @@ from .hook_removal_sweep import (
     abandoned_removal_workflow,
     backup_entries,
     finish_removal_workflow,
+    recover_removal_workflow,
     retained_backups,
 )
 from .native_failure import failure_from_answer
@@ -33,6 +35,7 @@ def run_native_workflow(
 ) -> dict[str, object]:
     rows = [{"harness": plan.harness, "hook_count": plan.hook_count, "reasons": plan.reasons} for plan in plans]
     workflow: dict[str, object] = {"targets": rows, "stamp": stamp, "now": now, "source": store.guard_source}
+    receipt_id = uuid4().hex
     harness: str | None = plans[0].harness
     error: str | None = None
     for _ in plans:
@@ -45,6 +48,7 @@ def run_native_workflow(
                 harness=harness,
                 timeout_seconds=_TARGET_TIMEOUT_SECONDS,
                 workflow=workflow,
+                workflow_receipt_id=receipt_id,
                 workspace=str(context.workspace_dir) if context.workspace_dir is not None else None,
                 **_native_target_facts(context, harness),
             )
@@ -59,6 +63,14 @@ def run_native_workflow(
         except (OSError, RuntimeError, ValueError) as unavailable:
             error = _error_text(unavailable)
             break
+
+    if error is not None:
+        try:
+            recovered = recover_removal_workflow(context, workflow, receipt_id)
+            if recovered is not None and recovered.get("status") == "partial":
+                return _display_report(recovered)
+        except (OSError, RuntimeError, ValueError):
+            pass
 
     def finish(transport_error: str | None) -> dict[str, object]:
         return _display_report(finish_removal_workflow(context, workflow, transport_error=transport_error))

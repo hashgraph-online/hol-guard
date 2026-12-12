@@ -98,7 +98,9 @@ def test_native_abandoned_report_uses_only_the_acknowledged_prefix(
         finishes.append(transport_error)
         raise TimeoutError("finish reply lost")
 
-    def recover(feature: str, command: str, request: dict[str, object], **kwargs: object) -> dict[str, object]:
+    def recover(feature: str, command: str, request: dict[str, object], **kwargs: object) -> dict[str, object] | None:
+        if feature == "native-hook-removal-progress-receipt-v1":
+            return None
         assert feature == "native-hook-removal-abandoned-report-v1"
         assert command == "hook-removal-sweep"
         deadline = kwargs["deadline"]
@@ -132,6 +134,55 @@ def test_native_abandoned_report_uses_only_the_acknowledged_prefix(
     else:
         assert dispatches == ["claude-code", "codex", "cursor"]
         assert finishes == [None, "TimeoutError: finish reply lost"]
+
+
+def test_removal_recovers_a_committed_reply_without_resuming(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard import hook_removal, hook_removal_sweep, hook_removal_workflow
+
+    context = _context(tmp_path)
+    plans = [hook_removal.HarnessPlan(harness, hook_count=1) for harness in ("claude-code", "codex", "cursor")]
+    calls: list[tuple[str, str]] = []
+    prefix: dict[str, object] = {"results": [{"harness": "claude-code", "adapter_uninstall": "ok"}], "entries": []}
+    expected: dict[str, object] = {
+        "status": "partial",
+        "harnesses": [
+            {"harness": "claude-code", "adapter_uninstall": "ok"},
+            {"harness": "codex", "adapter_uninstall": "ok"},
+            {"harness": "cursor", "adapter_uninstall": "skipped"},
+        ],
+    }
+
+    def step(op: str, _context: HarnessContext, *, harness: str, workflow_receipt_id: str, **_) -> dict[str, object]:
+        assert op == "hook_removal_workflow"
+        calls.append((harness, workflow_receipt_id))
+        if harness == "claude-code":
+            return {"workflow": prefix, "next_harness": "codex"}
+        assert harness == "codex"
+        raise TimeoutError("reply lost after commit")
+
+    def recover(feature: str, command: str, request: dict[str, object], **_) -> dict[str, object]:
+        assert feature == "native-hook-removal-progress-receipt-v1"
+        assert command == "hook-removal-sweep" and request["op"] == "finish-report"
+        assert request["finish_report"] == {
+            **hook_removal_sweep._roots(context),
+            "guard_home": str(context.guard_home),
+            "receipt_workflow": prefix,
+            "receipt_id": calls[-1][1],
+        }
+        return expected
+
+    monkeypatch.setattr(hook_removal, "plan_hook_removal", lambda *_args: plans)
+    monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", lambda: True)
+    monkeypatch.setattr(hook_removal_workflow, "_native_target_facts", lambda *_a: {})
+    monkeypatch.setattr(hook_removal_workflow, "ask", step)
+    monkeypatch.setattr(hook_removal_sweep, "runtime_answer", recover)
+    monkeypatch.setattr(
+        hook_removal_workflow, "finish_removal_workflow", lambda *_a, **_k: pytest.fail("finished after a lost reply")
+    )
+    store = cast("GuardStore", SimpleNamespace(guard_source="default"))
+    assert remove_all_guard_hooks(context=context, store=store) is expected
+    assert [harness for harness, _ in calls] == ["claude-code", "codex"]
+    assert len({receipt for _, receipt in calls}) == 1
 
 
 @pytest.mark.parametrize("report_mode", ["older-peer", "full-report", "malformed-report", "finish-report"])

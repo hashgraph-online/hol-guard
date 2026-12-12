@@ -8,6 +8,9 @@ use serde_json::{json, Map, Value};
 
 use super::{absolute, backup, invalid, plan, REINSTALL_COMMAND};
 
+#[path = "hook_removal_progress_receipt.rs"]
+pub(crate) mod receipt;
+
 const MAX_HARNESSES: usize = 64;
 pub(crate) const FEATURE: &str = "native-hook-removal-workflow-v1";
 pub(crate) const ABANDONED_REPORT_FEATURE: &str = "native-hook-removal-abandoned-report-v1";
