@@ -12645,6 +12645,40 @@
       "expect": "allow"
     },
     {
+      "id": "omp-hashline-edit-intent-label",
+      "fix_area": "write",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "edit",
+      "tool_input": {
+        "input": "[${WORKTREE}/src/report.ts]\nPUT >$:\n+export const reportWindow = 7;\n",
+        "i": "Add the report window constant"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-hashline-edit-intent-label-header-copies",
+      "fix_area": "write",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "edit",
+      "tool_input": {
+        "input": "[${WORKTREE}/src/report.ts]\nPUT >$:\n+export const reportDays = 7;\n",
+        "path": "${WORKTREE}/src/report.ts",
+        "paths": [
+          "${WORKTREE}/src/report.ts"
+        ],
+        "i": "Add the report day count"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "omp-hashline-edit-padded-header-sibling-note",
       "fix_area": "write",
       "harnesses": [

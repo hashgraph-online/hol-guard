@@ -555,7 +555,7 @@ fn evaluate_envelope(
         && !edit_signals.independent_sensitive_target)
         .then(|| omp::strict_tool_input(edit_payload.as_ref().unwrap_or(payload)))
         .flatten()
-        .filter(|input| input.len() == 1)
+        .filter(|input| super::omp_hashline_writes::edit_keys(input).count() == 1)
         .and_then(|input| input.get("input")?.as_str())
         .and_then(|patch| super::omp_hashline_writes::evaluate_hashline_edit(patch, home_dir, cwd));
     // Exporting only Git-config isolation (`GIT_CONFIG_GLOBAL=/dev/null`)

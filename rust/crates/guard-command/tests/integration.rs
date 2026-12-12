@@ -337,6 +337,7 @@ pub mod pretool_omp_fp_proofs;
 pub mod pretool_omp_glob_selector;
 pub mod pretool_omp_grep_glob_paths;
 pub mod pretool_omp_hashline_edits;
+pub mod pretool_omp_intent_label_edits;
 pub mod pretool_omp_home_documents;
 pub mod pretool_omp_home_dotdir_listing;
 pub mod pretool_omp_host_ref_windows;
