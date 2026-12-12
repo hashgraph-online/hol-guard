@@ -11,6 +11,7 @@ import hmac
 import http.client
 import json
 import sqlite3
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Iterator, Mapping
@@ -278,9 +279,11 @@ def test_live_decision_releases_only_the_approved_codex_action(
         return int(count)
 
     complete = codex_live_decision.complete_codex_live_decision
+    python_settlements = 0
 
     def complete_after_review(*args, **kwargs):
-        assert not native_http, "The native route fell back to Python settlement"
+        nonlocal python_settlements
+        python_settlements += 1
         assert admission_count() == 0
         return complete(*args, **kwargs)
 
@@ -296,6 +299,12 @@ def test_live_decision_releases_only_the_approved_codex_action(
         daemon = GuardDaemonServer(store, home_dir=home)
         daemon.start()
         try:
+            # Exercise native settlement after the daemon has published the
+            # workspace policy it needs to validate saved approval evidence.
+            assert daemon.wait_for_hook_worker()
+            publisher = daemon._server.hook_worker.policy_snapshot_publisher
+            publisher.register_workspace(workspace)
+            assert publisher.wait_until_ready(time.monotonic() + 30, workspace=workspace), publisher.last_error
             request = urllib.request.Request(
                 f"http://127.0.0.1:{daemon.port}/v1/requests/{request_id}/live-decision",
                 data=json.dumps(request_payload).encode(),
@@ -325,6 +334,7 @@ def test_live_decision_releases_only_the_approved_codex_action(
                 raise
         finally:
             daemon.stop()
+        assert python_settlements == 0, "The native route fell back to Python settlement"
     else:
         answer = _call(
             store.guard_home,
