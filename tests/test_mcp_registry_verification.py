@@ -68,6 +68,19 @@ def test_verify_rejects_invalid_registry_fields(tmp_path: Path) -> None:
     assert result.cases[0].classification == "schema"
 
 
+@pytest.mark.parametrize(("url", "valid"), [("https://example.test/lookup", True), ("not a uri", False)])
+def test_verify_checks_registry_uri_format(tmp_path: Path, url: str, valid: bool) -> None:
+    _write_manifest(tmp_path, _SCHEMA.format("2025-12-11"))
+    path = tmp_path / "server.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["repository"] = {"url": url, "source": "github"}
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    result = verify_plugin(tmp_path)
+    assert result.verify_pass is valid
+    assert url not in result.cases[0].message
+
+
 @pytest.mark.parametrize(("online", "behavior"), [(True, False), (False, True)])
 def test_registry_runtime_requested_remains_unverified(tmp_path: Path, online: bool, behavior: bool) -> None:
     _write_manifest(tmp_path, _SCHEMA.format("2025-12-11"))

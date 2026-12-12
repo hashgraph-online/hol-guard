@@ -6,7 +6,7 @@ import json
 from functools import lru_cache
 from importlib.resources import files
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeAlias, cast
 
 from .ecosystems.mcp import read_mcp_manifest
 from .path_support import path_entry_exists
@@ -30,18 +30,20 @@ _DISPLAY_FIELDS = {
     "version",
     "websiteUrl",
 }
+_JsonValue: TypeAlias = str | int | float | bool | None | list["_JsonValue"] | dict[str, "_JsonValue"]
 
 
 @lru_cache(maxsize=len(_VERSIONS))
 def _validator(version: str) -> Draft7Validator:
-    from jsonschema import Draft7Validator
+    from jsonschema import Draft7Validator, FormatChecker
     from referencing import Registry
 
-    resource = files("codex_plugin_scanner").joinpath("guard", "schemas", "mcp_registry", f"{version}.json")
+    schema_dir = files("codex_plugin_scanner") / "guard" / "schemas" / "mcp_registry"
+    resource = schema_dir / f"{version}.json"
     return Draft7Validator(
         json.loads(resource.read_text(encoding="utf-8")),
         registry=Registry(),
-        format_checker=Draft7Validator.FORMAT_CHECKER,
+        format_checker=FormatChecker(formats=("uri",)),
     )
 
 
@@ -56,11 +58,12 @@ def _check_registry_manifest(root: Path, path: Path) -> VerificationCase:
         return VerificationCase("manifest", check, False, "The declared MCP Registry schema is unsupported", "schema")
     try:
         validator = _validator(version)
-    except (OSError, ValueError):
+    except (OSError, ValueError, KeyError):
         return VerificationCase(
             "manifest", check, False, "The bundled MCP Registry schema is unavailable", "unavailable"
         )
-    error = next(validator.iter_errors(manifest), None)
+    # read_mcp_manifest parses plain JSON without object hooks.
+    error = next(validator.iter_errors(cast("dict[str, _JsonValue]", manifest)), None)
     if error is not None:
         field = next(iter(error.absolute_path), None)
         detail = f" ({field})" if field in _DISPLAY_FIELDS else ""
