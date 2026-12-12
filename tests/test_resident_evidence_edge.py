@@ -151,7 +151,7 @@ def test_single_post_tool_item_preserves_the_bound_writer_refusal(
     runtime = SimpleNamespace(
         available=True,
         compatible=True,
-        identity=_Status().identity,
+        identity=SimpleNamespace(path=writer.guard_home / "hol-guard-runtime", sha256=_Status().identity.sha256),
         capabilities=SimpleNamespace(features=["resident-protocol-v2", "hook-post-tool-single-evidence-route-v1"]),
     )
     monkeypatch.setattr(resident_evidence_client, "native_runtime_status", lambda: runtime)
