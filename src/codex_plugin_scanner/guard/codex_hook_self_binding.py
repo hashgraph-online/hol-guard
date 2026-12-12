@@ -64,16 +64,11 @@ def ask_hook_owners(op: str, *, windows: bool | None = None, **fields: object) -
     A Windows command naming an 8.3 short path is expanded by the native runtime.
     """
 
-    request: dict[str, object] = {"op": op, **short_path_fields(windows), **fields}
+    request: dict[str, object] = {"op": op, "long_paths": {}}
+    if windows is not None:
+        request["windows"] = windows
+    request.update(fields)
     return dict(native_runner_authority(_KIND, request, timeout_seconds=_TIMEOUT_SECONDS))
-
-
-def short_path_fields(windows: bool | None = None) -> dict[str, object]:
-    """Carry an explicit command syntax override, when requested."""
-
-    if windows is None:
-        return {"long_paths": {}}
-    return {"windows": windows, "long_paths": {}}
 
 
 def answer_text(answer: Mapping[str, object], key: str) -> str:
@@ -164,5 +159,4 @@ __all__ = [
     "install_fields",
     "install_package_root",
     "self_bound_hook_bindings",
-    "short_path_fields",
 ]
