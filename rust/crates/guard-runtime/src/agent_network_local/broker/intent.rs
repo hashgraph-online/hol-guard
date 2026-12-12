@@ -3,6 +3,8 @@ use super::owner_access::Owner;
 use super::*;
 use crate::package_authority_op::request_digest_with_limit;
 
+mod owned;
+
 type Failure = (u16, Value);
 const LIMIT: usize = 256;
 
@@ -96,6 +98,13 @@ fn journal<T>(
 }
 
 impl Intent {
+    fn matches_reference(&self, quote: &Value) -> bool {
+        match &self.link_digest {
+            Some(_) => quote.is_null() && self.quote_id.is_empty() && self.fee.is_none(),
+            None => !self.quote_id.is_empty() && *quote == self.quote_id,
+        }
+    }
+
     pub(super) fn select(home: &Path, body: &Value, owner: &Owner) -> Result<Self, Failure> {
         let network_id = bounded_ascii(body.get("network_id"), 128).ok_or_else(stale)?;
         let agent_ref = bounded_ascii(body.get("agent_ref"), 71).ok_or_else(stale)?;
@@ -131,41 +140,6 @@ impl Intent {
         self.fee = q.registration_fee_credits;
         self.expires.clone_from(&q.expires_at);
         self.persist(home)
-    }
-
-    pub(super) fn preview_link(&mut self, home: &Path, digest: String) -> Reply {
-        self.link_digest = Some(digest);
-        self.expires = (chrono::Utc::now() + chrono::Duration::minutes(5)).to_rfc3339();
-        self.persist(home)?;
-        Ok(
-            json!({"intent_id":self.id,"expires_at":self.expires,"quote_id":null,
-            "registration_fee_credits":0}),
-        )
-    }
-
-    pub(super) fn check_link(&self, digest: &str) -> Result<(), Failure> {
-        if self.link_digest.as_deref() != Some(digest)
-            || self.fee.is_some()
-            || !self.quote_id.is_empty()
-            || self.finished
-            || !not_expired(&self.expires)
-        {
-            return Err(stale());
-        }
-        Ok(())
-    }
-
-    pub(super) fn persist_link(&self, home: &Path, id: &str) -> Result<(), Failure> {
-        journal(home, Some(&self.network_id), |items, _| {
-            let digest = self.link_digest.as_deref().ok_or_else(stale)?;
-            let item = items
-                .iter_mut()
-                .find(|i| i.id == self.id && i.owner == self.owner)
-                .ok_or_else(stale)?;
-            item.check_link(digest)?;
-            item.confirmation = Some(digest.to_owned());
-            self.attach_to(items, id)
-        })
     }
 
     fn conflicts(&self, items: &[Self], id: &str) -> bool {
@@ -209,7 +183,10 @@ impl Intent {
     fn reclaimable(&self, active: &[String]) -> bool {
         match &self.runtime_id {
             Some(id) => self.finished && !active.contains(id),
-            None => self.confirmation.is_none() && !not_expired(&self.expires),
+            None => {
+                (self.confirmation.is_none() || self.link_digest.is_some())
+                    && !not_expired(&self.expires)
+            }
         }
     }
 
@@ -447,11 +424,7 @@ pub(crate) fn broker_intent(home: &Path, body: &Value) -> (u16, Value) {
         // wins before expiry must be observed before we permit a fresh quote.
         let now = chrono::Utc::now();
         let intent = Intent::load(home, body, &access)?;
-        if intent.link_digest.is_some() {
-            if !body["quote_id"].is_null() || intent.runtime_id.is_none() {
-                return Err(stale());
-            }
-        } else if intent.quote_id.is_empty() || body["quote_id"] != intent.quote_id {
+        if !intent.matches_reference(&body["quote_id"]) {
             return Err(stale());
         }
         let expired = chrono::DateTime::parse_from_rfc3339(&intent.expires)
@@ -485,7 +458,8 @@ pub(crate) fn broker_intent(home: &Path, body: &Value) -> (u16, Value) {
         let connected = intent.repair_connection(home)?;
         access.verify(home)?;
         Ok(
-            json!({"runtime_id":intent.runtime_id,"confirmed":intent.confirmation.is_some(),
+            json!({"runtime_id":intent.runtime_id,"confirmed":intent.confirmation.is_some()
+                && (intent.link_digest.is_none() || intent.runtime_id.is_some()),
             "expired":expired,"cancelled":cancelled,"connected":connected}),
         )
     };

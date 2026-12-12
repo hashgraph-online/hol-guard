@@ -17,6 +17,33 @@ fn quoted() -> Intent {
 }
 
 #[test]
+fn link_recovery_accepts_the_same_null_reference_before_and_after_attachment() {
+    let home = tempfile::tempdir().unwrap();
+    let mut state = core::fresh();
+    state.enrollments.push(Intent {
+        link_digest: Some("identity".into()),
+        quote_id: String::new(),
+        fee: None,
+        ..quoted()
+    });
+    core::save(home.path(), &state).unwrap();
+    let mut state = core::load(home.path());
+    let pending = &mut state.enrollments[0];
+    assert!(pending.matches_reference(&Value::Null));
+    assert!(!pending.matches_reference(&json!("quote")));
+    assert!(pending.runtime_id.is_none());
+    assert!(!quoted().matches_reference(&Value::Null));
+    pending.confirmation.clone_from(&pending.link_digest);
+    let link = pending.clone();
+    link.attach_to(&mut state.enrollments, "runtime").unwrap();
+    core::save(home.path(), &state).unwrap();
+    let linked = &core::load(home.path()).enrollments[0];
+    assert!(linked.matches_reference(&Value::Null));
+    assert_eq!(linked.runtime_id.as_deref(), Some("runtime"));
+    assert!(!linked.matches_reference(&json!("")));
+}
+
+#[test]
 fn link_preview_is_bound_to_identity_and_cannot_authorize_a_purchase() {
     let mut link = Intent {
         link_digest: Some("identity".into()),
@@ -28,8 +55,16 @@ fn link_preview_is_bound_to_identity_and_cannot_authorize_a_purchase() {
     assert!(link.check_link("identity").is_ok());
     assert!(link.check_link("changed").is_err());
     assert!(link.accept("", 0, "identity".into()).is_err());
+    let mut journal = [link.clone()];
+    assert!(journal[0].reserve_link("changed").is_err());
+    journal[0].reserve_link("identity").unwrap();
+    assert!(journal[0].reserve_link("identity").is_err());
     link.expires = chrono::Utc::now().to_rfc3339();
     assert!(link.check_link("identity").is_err());
+    assert!(link.reserve_link("identity").is_err());
+    assert!(!journal[0].reclaimable(&[]));
+    link.attach_to(&mut journal, "runtime").unwrap();
+    assert_eq!(journal[0].runtime_id.as_deref(), Some("runtime"));
 }
 
 #[test]

@@ -1,10 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
 import { enrollmentRef, readSwarm } from "./swarm/api";
-import { checkEarlierEnrollment, NetworkConsentRequired, NetworkQuoteUnspent, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, type AgentNetworkLocalStatus } from "./guard-api";
+import type { AgentNetworkLocalStatus } from "./guard-api";
+import { checkEarlierEnrollment, NetworkConsentRequired, NetworkQuoteUnspent, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, linkNetworkIdentity } from "./network-enrollment-api";
 import { ActionButton } from "./approval-center-primitives";
-import { linkNetworkIdentity } from "./guard-api";
-import { AgentNetworkEnrollmentConflictError, checkAgentNetworkEnrollment, confirmAgentNetworkEnrollment, connectAgentNetworkEnrollment, quoteAgentNetworkEnrollment, type AgentNetworkEnrollment, type AgentNetworkEnrollmentConfirmation, type AgentNetworkEnrollmentQuote } from "./guard-api";
+import { AgentNetworkEnrollmentConflictError, checkAgentNetworkEnrollment, confirmAgentNetworkEnrollment, connectAgentNetworkEnrollment, quoteAgentNetworkEnrollment, type AgentNetworkEnrollment, type AgentNetworkEnrollmentConfirmation, type AgentNetworkEnrollmentQuote } from "./network-enrollment-api";
 
 const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
 const label = "block text-sm font-medium text-brand-dark";
@@ -96,7 +96,7 @@ function loadConfirmation(): SavedConfirmation | undefined {
       && typeof display_name === "string" && validEnrollmentName(display_name.trim())
       && typeof declared_provider === "string" && /^[a-z][a-z0-9_-]{0,31}$/.test(declared_provider)
       && ((typeof quote_id === "string" && runtimeIdPattern.test(quote_id))
-        || (quote_id === null && accepted_fee_credits === 0 && typeof runtime_id === "string" && runtimeIdPattern.test(runtime_id)))
+        || (quote_id === null && accepted_fee_credits === 0))
       && Number.isInteger(accepted_fee_credits) && accepted_fee_credits >= 0 && accepted_fee_credits <= 2147483647) {
       const confirmation: SavedConfirmation = { intent_id, display_name, declared_provider, quote_id, accepted_fee_credits };
       if (typeof runtime_id === "string" && runtimeIdPattern.test(runtime_id)) confirmation.runtime_id = runtime_id;
@@ -134,6 +134,14 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
   const [owned, setOwned] = useState<string>();
   const [quote, setQuote] = useState<AgentNetworkEnrollmentQuote>();
   const [saved, setSaved] = useState<SavedConfirmation>();
+  const previewEpoch = useRef(0);
+  const fallback = useRef<SavedConfirmation | undefined>(undefined);
+  function remember(receipt?: SavedConfirmation) {
+    const stored = saveConfirmation(receipt);
+    fallback.current = stored ? undefined : receipt;
+    if (!stored && receipt) setError("Keep this tab open to finish connecting. Guard could not update session storage.");
+    return stored;
+  }
   const [runtime, setRuntime] = useState<AgentNetworkEnrollment>();
   const [connected, setConnected] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -183,7 +191,7 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
     setQuote(undefined);
     setBusy(false);
     submitting.current = false;
-    const previous = loadConfirmation();
+    const previous = loadConfirmation() ?? fallback.current;
     async function load() {
       if (previous) {
         const verified = await recoverNetworkIntent(previous.intent_id, previous.quote_id);
@@ -194,18 +202,19 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
         if (verified.connected === true && verified.runtime_id && verified.confirmed) {
           setConnected(true);
           setRuntime(undefined);
-          if (!saveConfirmation()) setError("Connected. Guard could not remove the receipt from this tab.");
+          if (!remember()) setError("Connected. Guard could not remove the receipt from this tab.");
           return;
         }
         if (!verified.confirmed && verified.runtime_id === null && (verified.expired || verified.cancelled)) {
           if (loadConfirmation()?.intent_id !== previous.intent_id || !saveConfirmation()) throw new NetworkSelectionChanged();
-          setError(verified.cancelled ? "The selected run or Network is unavailable. Choose another before requesting a quote."
+          setError(previous.quote_id === null ? "The link preview ended. Review the existing identity again to check ownership for free."
+            : verified.cancelled ? "The selected run or Network is unavailable. Choose another before requesting a quote."
             : "That quote expired before Guard confirmed it. Request a fresh quote.");
         } else {
           const receipt = verified.runtime_id ? { ...previous, runtime_id: verified.runtime_id } : previous;
           setRuntime(current => current?.runtime_id === receipt.runtime_id ? current : undefined);
           setSaved(receipt);
-          if (verified.runtime_id) saveConfirmation(receipt);
+          if (verified.runtime_id) remember(receipt);
           return;
         }
       }
@@ -220,13 +229,14 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
   }, [refresh]);
 
   useEffect(() => {
-    if (!quote || saved) return;
+    if (saved) return;
     const invalidate = () => {
-      if (!submitting.current) setQuote(undefined);
+      previewEpoch.current++;
+      setQuote(undefined);
     };
     window.addEventListener("blur", invalidate);
     return () => window.removeEventListener("blur", invalidate);
-  }, [quote, saved]);
+  }, [saved]);
 
   useEffect(() => {
     if (!saved || connected) return;
@@ -271,7 +281,7 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
           if (!runtime.uaid || paired.relay_uaid !== runtime.uaid) throw new NetworkSelectionChanged();
           if (paired.journal_pending) { reload(); return; }
         }
-        if (!saveConfirmation()) setError("Connected. Guard could not remove the receipt from this tab.");
+        if (!remember()) setError("Connected. Guard could not remove the receipt from this tab.");
         setRuntime(undefined);
         setSaved(undefined);
         setReplacement(undefined);
@@ -279,8 +289,9 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
         return;
       }
       if (!saved && !quote) {
+        const epoch = previewEpoch.current;
         const next = await quoteAgentNetworkEnrollment(agent, network, link);
-        if (version !== enrollmentVersion) return;
+        if (version !== enrollmentVersion || epoch !== previewEpoch.current) return;
         if (!/^[a-f0-9]{64}$/.test(next.intent_id)
           || (link ? next.quote_id !== null || next.registration_fee_credits !== 0 : !next.quote_id || !runtimeIdPattern.test(next.quote_id))
           || ![next.billing?.account_suffix, next.billing?.workspace_suffix].every(
@@ -305,15 +316,20 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
       if (latest && latest.intent_id !== receipt.intent_id) throw new NetworkSelectionChanged();
       if (!saved && receipt.quote_id === null) {
         if (!link || latest) throw new NetworkSelectionChanged();
+        if (!saveConfirmation(receipt)) {
+          setError("Allow session storage in this tab so Guard can recover the link.");
+          return;
+        }
+        setSaved(receipt);
+        setQuote(undefined);
+        setOwned(undefined);
         const result = await linkNetworkIdentity(receipt.intent_id, link);
         if (version !== enrollmentVersion) return;
         if (result.intent_id !== receipt.intent_id || result.registration !== "linked"
           || result.uaid !== link.link_existing_uaid || !runtimeIdPattern.test(result.runtime_id)) throw new NetworkSelectionChanged();
         const linked = { ...receipt, runtime_id: result.runtime_id };
-        if (!saveConfirmation(linked)) setError("Linked. Keep this tab open to finish connecting.");
+        if (!remember(linked)) setError("Linked. Keep this tab open to finish connecting.");
         setSaved(linked);
-        setQuote(undefined);
-        setOwned(undefined);
         setRuntime({ ...result, registration: "registered", awaiting_credits: false });
         return;
       }
@@ -330,7 +346,10 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
           known = verified.runtime_id;
           const recovered = { ...receipt, runtime_id: known };
           setSaved(recovered);
-          saveConfirmation(recovered);
+          remember(recovered);
+        } else if (saved.quote_id === null) {
+          setError("Guard is waiting for the link receipt. Check again shortly.");
+          return;
         }
       }
       if (!known && !saveConfirmation(receipt)) {
@@ -345,7 +364,7 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
       if (!runtimeIdPattern.test(result.runtime_id) || (known && known !== result.runtime_id)) throw new NetworkSelectionChanged();
       const updated = { ...receipt, runtime_id: result.runtime_id };
       setSaved(updated);
-      saveConfirmation(updated);
+      remember(updated);
       setRuntime(result);
     } catch (reason) {
       if (version !== enrollmentVersion) return;
@@ -367,7 +386,9 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
         // its local selection visible. Never reveal an unverified receipt.
         setLocked(reason instanceof NetworkSelectionChanged || !!saved || !!quote);
       }
-      failure(reason, !!(saved || quote) && !saved?.runtime_id);
+      if (quote?.quote_id === null && !locked && !(reason instanceof NetworkSelectionChanged || reason instanceof NetworkConsentRequired)) {
+        setError("Guard could not verify the link. Check its status before continuing.");
+      } else failure(reason, !!(saved || quote) && !saved?.runtime_id);
     } finally {
       const recheck = needsPairCheck();
       pairing.current = "idle";
@@ -386,6 +407,7 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
     if (registered && replacement !== undefined) return "Connect replacement agent";
     if (registered) return "Connect agent";
     if (saved?.runtime_id) return "Check registration";
+    if (saved?.quote_id === null) return "Check link status";
     if (saved) return "Retry saved registration";
     if (link) return quote ? "Link agent for free" : "Review existing identity";
     if (fee != null) return `Register for ${fee} ${fee === 1 ? "credit" : "credits"}`;
@@ -394,7 +416,7 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
   function primaryAction() {
     if (needsConsent) return <ConnectGuardCloudButton networkEnrollment label="Continue with Guard Cloud" onConnected={reload} />;
     if (connected || failed) return <ActionButton key="reset" type="button" onClick={() => {
-      if (!saveConfirmation()) return setError("Could not clear the receipt. Check storage permissions for this tab.");
+      if (!remember()) return setError("Could not clear the receipt. Check storage permissions for this tab.");
       setName(""); setAgent(""); setNetwork(""); setOwned(undefined); reload();
     }}>
       {failed ? "Clear saved confirmation" : "Register another agent"}</ActionButton>;
@@ -453,10 +475,12 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
       {locked && !parked && loadConfirmation() && <div><p>Setting this receipt aside keeps it in this tab. It won’t cancel a charge.</p>
         <ActionButton type="button" variant="quiet" onClick={() => {
           if (!switchReceipt()) return setError("Could not set aside this receipt.");
+          fallback.current = undefined;
           setName(""); setAgent(""); setNetwork(""); setOwned(undefined); reload();
         }}>Set aside receipt</ActionButton></div>}
       {parked && !saved && !quote && <ActionButton type="button" variant="quiet" disabled={busy} onClick={() => {
         if (!switchReceipt()) return setError("Could not restore this receipt.");
+        fallback.current = undefined;
         setName(""); setAgent(""); setNetwork(""); setOwned(undefined);
         reload();
       }}>Check earlier receipt</ActionButton>}

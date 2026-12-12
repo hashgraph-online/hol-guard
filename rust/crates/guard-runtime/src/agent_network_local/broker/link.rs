@@ -61,8 +61,7 @@ pub(super) fn register_owned(home: &Path, body: &Value) -> Reply {
     let intent = Intent::load(home, body, &access)?;
     intent.check_link(&digest)?;
     let raw = access.request_checked(home, Action::Register, &identity, || {
-        intent.check_link(&digest)?;
-        intent.live(home)
+        intent.claim_link(home, &digest)
     })?;
     let linked: LinkedRuntime = serde_json::from_slice(&raw)
         .ok()
@@ -72,8 +71,7 @@ pub(super) fn register_owned(home: &Path, body: &Value) -> Reply {
                 && runtime.registration == "linked"
         })
         .ok_or_else(|| (502, json!({"error":"broker_runtime_invalid"})))?;
-    intent.live(home)?;
-    intent.persist_link(home, &linked.runtime_id)?;
+    intent.attach(home, &linked.runtime_id)?;
     Ok(
         json!({"intent_id":intent.id,"runtime_id":linked.runtime_id,"uaid":linked.uaid,"registration":"linked"}),
     )
