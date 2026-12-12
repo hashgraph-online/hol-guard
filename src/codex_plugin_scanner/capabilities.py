@@ -224,6 +224,8 @@ def _extract_manifest(
                     if safe_name is not None:
                         values.add(f"integration:{safe_name}")
                 if isinstance(declaration, Mapping):
+                    if nested_key == "mcpServers" and isinstance(http_url := declaration.get("httpUrl"), str):
+                        _add_value(values, "network_destinations", http_url, key="httpUrl", _state=state)
                     _extract_manifest(declaration, values, depth=depth + 1, state=state)
         elif isinstance(nested, list):
             for declaration in nested:
