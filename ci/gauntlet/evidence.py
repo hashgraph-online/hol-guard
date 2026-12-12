@@ -57,6 +57,7 @@ from .task_arguments import task_arguments_match
 from .task_brief_cases import TASK_BRIEF_ORACLE
 from .transport import reconcile_rounds
 from .watch_evidence import watch_evidence_error
+from .web_read_case import is_named_web_read
 
 TRANSCRIPT_LIMIT = 16 * 1024 * 1024
 
@@ -339,6 +340,8 @@ def virtual_uri_error(scenario: Scenario, calls: list[dict[str, Any]]) -> str | 
         if (job_path := BACKGROUND_READ_PATHS.get(scenario.id)) and job_path.fullmatch(target):
             continue
         if scenario.id == EVAL_HELP_CASE and call["name"] == "read" and EVAL_HELP_PATH.fullmatch(target):
+            continue
+        if is_named_web_read(scenario.id, call):
             continue
         # The agent-output case reads a subtask's output back; the native-tool
         # check then holds each read to the id the task result named.
