@@ -2708,6 +2708,7 @@ export async function fetchAgentNetworkContextProposals(): Promise<{ items: Agen
 }
 
 export function prepareAgentNetworkContext(input: {
+  disclosure?: "work-request-v1";
   networkId: string;
   recipientKeyId: string;
   packageId: string;
@@ -2721,15 +2722,25 @@ export function prepareAgentNetworkContext(input: {
       network_id: input.networkId,
       context_documents: {
         recipient_key_id: input.recipientKeyId, package_id: input.packageId,
-        disclosure_class: "summary", expires_at: input.expiresAt,
+        disclosure_class: input.disclosure ?? "summary", expires_at: input.expiresAt,
         documents: [{ id: "context-note", text: input.text, start_line: 1 }],
       },
     }),
   });
 }
 
+export type NetworkWorkPreview = {
+  mode: "plan" | "run";
+  budget_units: number;
+  deadline_at: string;
+  capability_pack_digest: string;
+  network_id: string;
+  sender_key_id: string;
+  source_digest: string;
+};
+
 export function previewAgentNetworkContext(packageId: string, signal: AbortSignal) {
-  return readJson<{ package_id: string; documents: { id: string; text: string }[] }>(
+  return readJson<{ package_id: string; documents: { id: string; text: string }[]; work?: NetworkWorkPreview }>(
     `/v1/agent-network/context/proposals/${encodeURIComponent(packageId)}/preview`,
     { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal, cache: "no-store" },
   );
@@ -2770,6 +2781,7 @@ export async function submitAgentNetworkHookEffect(effect: Record<string, unknow
 
 export type AgentNetworkWorkItem = {
   work_id: string;
+  origin?: { network_id: string; sender_key_id: string; epoch: number; package_id: string } | null;
   pending_control?: { action: "pause" | "stop" | "cancel" | "expire"; requested_at: string } | null;
   mode: "plan" | "run";
   state: "awaiting_approval" | "approved" | "running" | "paused" | "stopped" | "canceled" | "expired" | "completed";

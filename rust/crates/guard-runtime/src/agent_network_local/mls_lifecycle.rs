@@ -120,6 +120,9 @@ pub(crate) use update_history::membership_updates;
 #[cfg(test)]
 #[path = "mls_lifecycle_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "work/incoming_tests.rs"]
+mod work_tests;
 
 pub(super) fn reset_send_window(state: &mut State, id: &str, epoch: u64) {
     state

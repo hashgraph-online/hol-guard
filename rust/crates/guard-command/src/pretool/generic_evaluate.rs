@@ -36,10 +36,10 @@ pub(super) fn evaluate_signals(
         action_type = PreToolActionTypeV1::Package;
         operation = PreToolOperationV1::Install;
     }
-    // One of Oh My Pi's `github` lookups is a request to GitHub, not an
-    // unrecognized tool.
-    let github_read = super::github::proven_read(signals);
-    if github_read {
+    // An Oh My Pi `github` lookup, or a `read` of a public web page, is a
+    // request to the web, not an unrecognized tool or a file read.
+    let (github_read, web_read) = super::web_fetch::request_reads(harness, signals);
+    if github_read || web_read {
         (action_type, operation) = (PreToolActionTypeV1::Network, PreToolOperationV1::Request);
     }
     let benign_prompt = event == "UserPromptSubmit"
@@ -414,7 +414,7 @@ pub(super) fn evaluate_signals(
         );
     }
     if action_type == PreToolActionTypeV1::Network
-        && super::web_fetch::plain_public_web_request(signals)
+        && (web_read || super::web_fetch::plain_public_web_request(signals))
     {
         // A plain public GET is low risk by itself; the installed
         // new_network_domain_action floor decides whether it runs.
