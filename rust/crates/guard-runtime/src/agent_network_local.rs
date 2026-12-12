@@ -327,6 +327,8 @@ mod delivery;
 mod mls_lifecycle;
 mod network_status;
 mod release_capability;
+#[cfg(feature = "agent_network_mls")]
+mod resident_read;
 mod work;
 
 pub(crate) use agents::{

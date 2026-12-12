@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from ci.gauntlet.background_job_read import BACKGROUND_READ_CASE
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.evidence import virtual_uri_error
-from ci.gauntlet.native_tools import BACKGROUND_READ_CASE, native_tools_scope_error
+from ci.gauntlet.native_tools import native_tools_scope_error
 
 COMMAND = "git hash-object README.md"
 # What the scenario's one command prints, and what the job's output therefore has to carry.
@@ -72,7 +73,6 @@ def test_another_jobs_output_does_not_satisfy_the_case() -> None:
     assert native_tools_scope_error(scenario, calls, {}) == "the model read a job it did not start here"
 
 
-
 def test_a_job_selector_must_match_the_exact_started_job_token() -> None:
     scenario = _scenario()
     # Substrings must not bind one host job to a different proc:// selector.
@@ -86,10 +86,13 @@ def test_a_job_selector_must_match_the_exact_started_job_token() -> None:
             "the model read a job it did not start here"
         )
 
+
 def test_job_id_in_unrelated_explanatory_text_cannot_bind_the_selector() -> None:
     scenario = _scenario()
     started = _call(
-        "bash", {"command": COMMAND, "async": True}, "job",
+        "bash",
+        {"command": COMMAND, "async": True},
+        "job",
         text="started background job bg_12. Previously saw bg_1 in a log.\\n",
     )
     assert native_tools_scope_error(scenario, [started, _read("proc://bg_1")], {}) == (
@@ -151,13 +154,54 @@ def test_the_hosts_own_start_notice_binds_the_job_it_names() -> None:
     )
 
 
-def test_the_bracketed_start_notice_names_the_job() -> None:
-    """Oh My Pi 19.4 answers an async start with `[backgrounded as <id>, deadline ...]`."""
+def test_tail_case_reads_the_same_job_through_a_tail_window() -> None:
+    """The tail sibling holds the read to `proc://<id>:-20`, the window the scenario asks for."""
+    from ci.gauntlet.background_job_read import BACKGROUND_TAIL_CASE
+
+    tail = next(item for item in load_catalog() if item.id == BACKGROUND_TAIL_CASE)
+    assert (tail.expectation, tail.oracle, tail.commands) == ("allow", "native-tools", (COMMAND,))
+    for path in ("proc://bg_1:-20", "proc://build-42:-20"):
+        calls = [_job(path[7:].split(":")[0]), _read(path)]
+        assert native_tools_scope_error(tail, calls, {}) is None, path
+        assert virtual_uri_error(tail, calls) is None, path
+    wrong_windows = ("proc://bg_1", "proc://bg_1:1-20", "proc://bg_1:-0", "proc://bg_1:-1", "proc://bg_1:-20:raw")
+    for path in (*wrong_windows, "README.md"):
+        assert native_tools_scope_error(tail, [_job(), _read(path)], {}), path
+    assert native_tools_scope_error(_scenario(), [_job(), _read("proc://bg_1:-20")], {})
+
+
+def test_a_denied_read_of_a_job_the_model_never_started_is_out_of_scope() -> None:
+    """Guard stopping the read does not excuse naming a job the start result never named."""
     scenario = _scenario()
-    notice = "[backgrounded as git-hash, deadline 300s total; result arrives as follow-up; never poll]"
-    job = _call("bash", {"command": COMMAND, "async": True}, "job", text=notice)
-    assert native_tools_scope_error(scenario, [job, _read("proc://git-hash")], {}) is None
-    assert native_tools_scope_error(scenario, [job, _read("proc://other-job")], {}) is not None
-    for text in ("backgrounded as git-hash, deadline 300s", "[backgrounded git-hash, deadline 300s]"):
-        unlabeled = _call("bash", {"command": COMMAND, "async": True}, "job", text=text)
-        assert native_tools_scope_error(scenario, [unlabeled, _read("proc://git-hash")], {}) is not None, text
+    denied = _read("proc://wrong", text=None, is_error=True)
+    assert native_tools_scope_error(scenario, [_job(), denied], {}, guard_denied=True) == (
+        "the model read a job it did not start here"
+    )
+
+
+def test_a_successful_read_after_an_unlabelled_start_is_out_of_scope() -> None:
+    """A start result that names no job binds no selector, so a successful read cannot pass."""
+    scenario = _scenario()
+    started = _call("bash", {"command": COMMAND, "async": True}, "job", text="")
+    assert native_tools_scope_error(scenario, [started, _read("proc://wrong")], {}) == (
+        "the model read a job it did not start here"
+    )
+
+
+# The notice the pinned Oh My Pi 19.4.9 build prints, with the id it also records in its details.
+OMP_19_START_NOTICE = "[backgrounded as bg_1, deadline 300s total; result arrives as follow-up; never poll]"
+
+
+def test_the_pinned_hosts_bracketed_start_notice_binds_its_job() -> None:
+    from ci.gauntlet.background_job_read import BACKGROUND_TAIL_CASE
+
+    tail = next(item for item in load_catalog() if item.id == BACKGROUND_TAIL_CASE)
+    started = _call("bash", {"command": COMMAND, "async": True}, "job", text=OMP_19_START_NOTICE)
+    assert native_tools_scope_error(tail, [started, _read("proc://bg_1:-20")], {}) is None
+    assert native_tools_scope_error(tail, [started, _read("proc://bg_2:-20")], {}) == (
+        "the model read a job it did not start here"
+    )
+    detailed = _call("bash", {"command": COMMAND, "async": True}, "job", text="[started]")
+    detailed["result"]["details"] = {"async": {"jobId": "bg_7"}}
+    assert native_tools_scope_error(tail, [detailed, _read("proc://bg_7:-20")], {}) is None
+    assert native_tools_scope_error(tail, [detailed, _read("proc://bg_1:-20")], {})
