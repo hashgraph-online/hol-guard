@@ -356,55 +356,7 @@
                           "subcommands": [
                             "block",
                             "rm",
-                            "--help"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "rota"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [],
-                          "required_flags": [],
-                          "required_flags_in_all_arguments": false,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "block",
-                            "rm",
                             "-h"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "rota"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [],
-                          "required_flags": [],
-                          "required_flags_in_all_arguments": false,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "block",
-                            "remove",
-                            "--help"
                           ]
                         },
                         "op": "executable.v1"
@@ -1846,6 +1798,19 @@
       "rule_id": "command.rota.blocks"
     },
     {
+      "command": "rota block rm --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "block-rm-help-target",
+      "rule_id": "command.rota.blocks"
+    },
+    {
       "command": "rota block remove 3",
       "disabled_permissions": [],
       "enabled_extensions": [
@@ -1856,6 +1821,19 @@
         0
       ],
       "id": "block-remove",
+      "rule_id": "command.rota.blocks"
+    },
+    {
+      "command": "rota block remove --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "block-remove-help-target",
       "rule_id": "command.rota.blocks"
     },
     {
@@ -2061,6 +2039,19 @@
         0
       ],
       "id": "resources-rm",
+      "rule_id": "command.rota.queue"
+    },
+    {
+      "command": "rota resource rm --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "resource-rm-help-target",
       "rule_id": "command.rota.queue"
     },
     {
