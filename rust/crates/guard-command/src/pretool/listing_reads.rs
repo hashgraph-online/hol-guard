@@ -148,7 +148,11 @@ pub(super) fn listable_glob(value: &str, context: super::PathContext<'_>) -> boo
 /// arrives: the literal spelling when nothing matches, or a match. So the
 /// literal spelling must name nothing, which keeps a file called
 /// `tests/[ab].py` from standing in for the pattern, and every match must clear
-/// the read proof `cat` needs, or the pattern must match nothing. A quoted
+/// the read proof `cat` needs or, for the version directories a loop guard
+/// such as `[ -d ~/.nvm/versions/node/*/lib/node_modules ]` names, the proof
+/// `ls` of those matches needs, or the proof `echo` of the pattern needs,
+/// since printing the names says more than one bit about each, or the
+/// pattern must match nothing. A quoted
 /// `~` stays literal and names `./~`, so a home spelling also needs the
 /// working directory to hold no `~` entry.
 pub(super) fn tested_glob_operand(value: &str, context: super::PathContext<'_>) -> bool {
@@ -160,6 +164,8 @@ pub(super) fn tested_glob_operand(value: &str, context: super::PathContext<'_>) 
         })
         && (safe_reads::glob_file_matches(value, context).is_some()
             || safe_reads::directory_glob_file_matches(value, context).is_some()
+            || glob_matches::lists_like_its_matches(value, &[], context)
+            || listable_glob(value, context)
             || search::safe_unmatched_glob_operand(value, context, false))
 }
 

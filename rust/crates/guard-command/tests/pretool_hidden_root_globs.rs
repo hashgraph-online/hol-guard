@@ -96,3 +96,80 @@ fn globs_and_loops_over_a_hidden_toolchain_read_like_their_written_out_reads() {
         }
     }
 }
+
+/// The walk may also start above the package folder, at the version
+/// directory a name-only listing prints (`ls ~/.nvm/versions/node`), so an
+/// inventory of every installed Node reads its manifests the way one written
+/// out per version does. The root is held to the listing screen, which
+/// refuses credential stores, so a walk that starts in one keeps its review.
+#[test]
+fn a_walk_from_a_listable_hidden_folder_reads_like_its_written_out_reads() {
+    let nonce = crate::unique_nanos::unique_nanos();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/hidden-root-globs")
+        .join(format!("versions-{}-{nonce}", std::process::id()));
+    for directory in [
+        "work/repo",
+        ".nvm/versions/node/v25.2.1/lib/node_modules/npm",
+        ".nvm/versions/node/v24.9.0/lib/node_modules/corepack",
+        ".aws/profiles/default",
+        ".ssh/keys/old",
+    ] {
+        std::fs::create_dir_all(root.join(directory)).unwrap();
+    }
+    let root = std::fs::canonicalize(root).unwrap();
+    std::fs::write(
+        root.join(".nvm/versions/node/v25.2.1/lib/node_modules/npm/package.json"),
+        "{\"name\":\"npm\",\"version\":\"11.0.0\"}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join(".aws/profiles/default/credentials"),
+        "[default]\n",
+    )
+    .unwrap();
+    let versions = root.join(".nvm/versions/node");
+    let versions = versions.to_str().unwrap();
+    for harness in ["claude-code", "codex", "omp"] {
+        for (command, expected) in [
+            ("cat ~/.nvm/versions/node/*/lib/node_modules/npm/package.json".to_owned(), true),
+            (format!("head -5 {versions}/*/lib/node_modules/npm/package.json"), true),
+            ("cat ~/.nvm/versions/*/v25.2.1/lib/node_modules/npm/package.json".to_owned(), true),
+            (
+                "for d in ~/.nvm/versions/node/*; do cat \"$d/lib/node_modules/npm/package.json\"; done".to_owned(),
+                true,
+            ),
+            (
+                "for d in ~/.nvm/versions/node/*; do ls \"$d/lib/node_modules\"; done".to_owned(),
+                true,
+            ),
+            (
+                "printf '%s\\n' ~/.nvm/versions/node/*; for d in ~/.nvm/versions/node/*; do [ -d \"$d/lib/node_modules\" ] && printf '\\n%s\\n' \"$d\" && ls \"$d/lib/node_modules\"; done".to_owned(),
+                true,
+            ),
+            // A loop writes its `~` header out as the absolute home, and a
+            // `[ -d ]` guard reports one bit about a directory `ls` may list.
+            (format!("ls {versions}/*/lib/node_modules"), true),
+            ("[ -d ~/.nvm/versions/node/*/lib/node_modules ]".to_owned(), true),
+            (
+                "for d in ~/.nvm/versions/node/*/lib/node_modules; do ls \"$d\"; done".to_owned(),
+                true,
+            ),
+            (
+                "for d in ~/.nvm/versions/node/*; do [ -d \"$d\" ] && ls \"$d\"; done".to_owned(),
+                true,
+            ),
+            // A credential store refuses its listing, so no walk starts there.
+            ("ls ~/.ssh/*/old".to_owned(), false),
+            (format!("ls {}/.ssh/*/old", root.to_str().unwrap()), false),
+            ("[ -d ~/.ssh/*/old ]".to_owned(), false),
+            ("for d in ~/.ssh/*; do [ -d \"$d/old\" ] && ls \"$d/old\"; done".to_owned(), false),
+            ("[ -f ~/.aws/profiles/*/credentials ]".to_owned(), false),
+            ("cat ~/.aws/profiles/*/credentials".to_owned(), false),
+            ("cat ~/.aws/*/default/credentials".to_owned(), false),
+            ("for f in ~/.aws/profiles/*; do cat \"$f/credentials\"; done".to_owned(), false),
+        ] {
+            assert_eq!(allowed(harness, &command, &root), expected, "{harness}: {command}");
+        }
+    }
+}
