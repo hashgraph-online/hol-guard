@@ -68,6 +68,20 @@ def test_scan_reports_direct_manifest_dependencies_without_exposing_references(t
             validator.validate({**graph, "edges": [edge_without_scope]})
 
 
+def test_npm_empty_range_matches_an_explicit_wildcard(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text(
+        '{"dependencies":{"fixture-reader":""},"devDependencies":{"fixture-reader":"*"}}',
+        encoding="utf-8",
+    )
+
+    declarations, incomplete = read_dependency_declarations(tmp_path)
+
+    assert incomplete is False
+    assert len(declarations) == 1
+    assert declarations[0].ecosystem == "npm"
+    assert set(declarations[0].scopes) == {"runtime", "development"}
+
+
 def test_read_preserves_available_declarations_when_another_manifest_is_unreadable(tmp_path: Path) -> None:
     (tmp_path / "package.json").write_text("{" + " " * (1024 * 1024), encoding="utf-8")
     (tmp_path / "pyproject.toml").write_text('[project]\ndependencies = ["forecast-core>=1"]\n', encoding="utf-8")

@@ -44,8 +44,9 @@ def _npm_declarations(document: dict[str, object]) -> tuple[set[_ManifestEntry],
             incomplete = True
             continue
         for name, requirement in entries.items():
-            if _bounded_reference(name) and _bounded_reference(requirement):
-                declarations.add(_entry("npm", scope, [name, requirement.strip()]))
+            if _bounded_reference(name) and isinstance(requirement, str) and len(requirement) <= _MAX_REFERENCE_LENGTH:
+                # npm treats an empty version range as a wildcard.
+                declarations.add(_entry("npm", scope, [name, requirement.strip() or "*"]))
             else:
                 incomplete = True
     return declarations, incomplete
