@@ -76,8 +76,10 @@ pub(crate) fn with_plain_ansi_c(text: &str) -> String {
 /// `"$(...)"` opens a run there. Every other `$'` and `$"` counts, inside
 /// double quotes and after a backslash as well, so the refusals that read it
 /// only lose the single-quoted ones. Text this scan cannot follow, a comment,
-/// a heredoc, a `case` (whose `)` ends no substitution), a backtick or
-/// quoting that never balances, is read as the raw text was.
+/// a heredoc, a `case` (whose `)` ends no substitution), a backtick, a `${…}`
+/// whose operand quotes or escapes (it starts quoting of its own, as in
+/// `"${x:-"it's"}"`) or quoting that never balances, is read as the raw text
+/// was.
 pub(crate) fn opens_dollar_quote(text: &str) -> bool {
     let raw = text.contains("$'") || text.contains("$\"");
     if !raw {
@@ -86,6 +88,12 @@ pub(crate) fn opens_dollar_quote(text: &str) -> bool {
     let characters: Vec<char> = text.chars().collect();
     let unreadable = text.contains(['#', '`'])
         || text.contains("<<")
+        || text.split("${").skip(1).any(|operand| {
+            operand
+                .split('}')
+                .next()
+                .is_some_and(|operand| operand.contains(['\'', '"', '\\']))
+        })
         || text
             .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
             .any(|word| word == "case");

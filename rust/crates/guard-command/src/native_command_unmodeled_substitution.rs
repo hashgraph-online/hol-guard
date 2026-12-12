@@ -42,6 +42,8 @@ pub(super) use clock::{without_arithmetic_brackets, without_clock_arithmetic};
 
 #[path = "native_command_unmodeled_arithmetic_value.rs"]
 mod arithmetic_value;
+#[path = "native_command_unmodeled_substitution_mask.rs"]
+mod mask;
 
 use super::{find_exec_programs, is_assignment, named_words, INTERPRETERS, SHELL_PREFIXES};
 
@@ -1023,12 +1025,12 @@ fn inner_programs(inner: &str, flow: ValueFlow) -> Option<Vec<String>> {
         quoted_literals_masked(inner)
     };
     // A `$` inside single quotes is a character the program reads, so the
-    // names are read from the masked text: `grep -c '^M$'` ends its pattern
-    // with an anchor, not with an ANSI-C quote. Outside single quotes every
-    // `$` is still read as written.
+    // names are read with single-quoted text masked: `grep -c '^M$'` ends its
+    // pattern with an anchor, not with an ANSI-C quote. Every other `$` is
+    // read as written, a double-quoted `"${X@P}"` included.
     if unquoted.contains(['`', '<', '>', '(', ')', '\n', '#'])
         || inner.contains("$(")
-        || !expansions_are_names(&unquoted)
+        || !expansions_are_names(&mask::single_quoted_masked(inner))
     {
         return None;
     }

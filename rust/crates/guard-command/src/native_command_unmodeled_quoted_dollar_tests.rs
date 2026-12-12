@@ -48,3 +48,31 @@ fn live_expansions_and_quotes_keep_their_answer() {
         assert_eq!(decision(&controls, command).1, FAILED, "{command}");
     }
 }
+
+#[test]
+fn a_prompt_expansion_in_a_substitution_keeps_its_refusal() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        r#"wc -l $(cat "${RUN@P}")"#,
+        r#"wc -l $(printf '%s' "${X@P}")"#,
+        r#"wc -l $(printf '%s' "\\" "'${X@P}'")"#,
+    ] {
+        assert_eq!(decision(&controls, command).1, FAILED, "{command}");
+    }
+}
+
+#[test]
+fn a_parameter_operand_with_quotes_of_its_own_reads_as_the_raw_text() {
+    for text in [
+        r#"echo "${x:-"it's"}"; $'\x69d'; echo "${x:-"it's"}""#,
+        r#"echo "${x:-'a'}" $'\x69d'"#,
+    ] {
+        assert!(
+            crate::shell_plain_ansi_c::opens_dollar_quote(text),
+            "{text}"
+        );
+    }
+    assert!(!crate::shell_plain_ansi_c::opens_dollar_quote(
+        "echo \"${HOME}: $(grep -c '^M$' README.md)\""
+    ));
+}
