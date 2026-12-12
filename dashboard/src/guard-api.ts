@@ -2796,8 +2796,18 @@ export function prepareAgentNetworkContext(input: {
   });
 }
 
+export type NetworkWorkPreview = {
+  mode: "plan" | "run";
+  budget_units: number;
+  deadline_at: string;
+  capability_pack_digest: string;
+  network_id: string;
+  sender_key_id: string;
+  source_digest: string;
+};
+
 export function previewAgentNetworkContext(packageId: string, signal: AbortSignal) {
-  return readJson<{ package_id: string; documents: { id: string; text: string }[] }>(
+  return readJson<{ package_id: string; documents: { id: string; text: string }[]; work?: NetworkWorkPreview }>(
     `/v1/agent-network/context/proposals/${encodeURIComponent(packageId)}/preview`,
     { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal, cache: "no-store" },
   );
@@ -2838,6 +2848,7 @@ export async function submitAgentNetworkHookEffect(effect: Record<string, unknow
 
 export type AgentNetworkWorkItem = {
   work_id: string;
+  origin?: { network_id: string; sender_key_id: string; epoch: number; package_id: string } | null;
   pending_control?: { action: "pause" | "stop" | "cancel" | "expire"; requested_at: string } | null;
   mode: "plan" | "run";
   state: "awaiting_approval" | "approved" | "running" | "paused" | "stopped" | "canceled" | "expired" | "completed";

@@ -265,6 +265,8 @@ struct HookEffectReceipt {
 #[serde(deny_unknown_fields)]
 struct WorkRecord {
     request: guard_contracts::AgentNetworkWorkRequestV1,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    origin: Option<work::Origin>,
     state: String,
     approval_digest: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

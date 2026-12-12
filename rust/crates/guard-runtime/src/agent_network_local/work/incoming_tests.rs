@@ -1,0 +1,121 @@
+use super::*;
+use crate::agent_network_local::context::apply_relay_context_enabled;
+use crate::agent_network_local::context_workspace::admit_verified_context_enabled;
+use guard_context_assistance::RuntimeError;
+
+#[test]
+fn only_reviewed_peer_work_reaches_the_journal_once() {
+    let sender_home = tempfile::tempdir().unwrap();
+    let recipient_home = tempfile::tempdir().unwrap();
+    let home = recipient_home.path();
+    let (status, created) =
+        super::super::core::create_enabled(sender_home.path(), &json!({"display_name":"Test"}));
+    assert_eq!(status, 201);
+    let id = created["network_id"].as_str().unwrap();
+    let mut sender = load(sender_home.path());
+    let mut recipient = super::super::core::fresh();
+    let mut group = restore_group(&sender, id).unwrap();
+    let member = LocalMlsMember::new(recipient.device_key_id.as_bytes()).unwrap();
+    let key = member.key_package().unwrap();
+    let (_, welcome) = group.add_member_with_commit(key.key_package()).unwrap();
+    let joined = join_group_from_serialized(
+        member,
+        &welcome,
+        id.as_bytes(),
+        &group.serialized_ratchet_tree().unwrap(),
+    )
+    .unwrap();
+    recipient.networks.push(sender.networks[0].clone());
+    recipient.networks[0].mls_snapshot = Some(encode(&joined.snapshot().unwrap()));
+    sender.networks[0].mls_snapshot = Some(encode(&group.snapshot().unwrap()));
+    reset_send_window(&mut sender, id, group.current_epoch());
+    save(sender_home.path(), &sender).unwrap();
+    save(home, &recipient).unwrap();
+
+    let package_id = "0123456789abcdef0123456789abcdef";
+    let deadline = "2099-01-01T00:00:00Z";
+    let offer = json!({"epoch":group.current_epoch(),"request":{
+        "schema_version":guard_contracts::AGENT_NETWORK_WORK_SCHEMA_V1,
+        "work_id":package_id,"mode":"plan","capability_pack_digest":"a".repeat(64),
+        "budget_units":20,"deadline_at":deadline,"cancellation_digest":"b".repeat(64)
+    }});
+    let (code, prepared) = encrypt_enabled(
+        sender_home.path(),
+        &json!({
+            "network_id":id, "context_documents":{
+                "recipient_key_id":recipient.device_key_id,"package_id":package_id,
+                "disclosure_class":"work-request-v1","expires_at":deadline,
+                "documents":[{"id":"request","text":offer.to_string(),"start_line":1}]
+            }
+        }),
+    );
+    assert_eq!(code, 200, "{prepared}");
+    assert!(!prepared.to_string().contains("budget_units"));
+    let envelope = serde_json::from_value(prepared["envelope"].clone()).unwrap();
+    assert_eq!(apply_relay_context_enabled(home, &envelope, None).0, 202);
+    assert!(load(home).work.is_empty());
+    let (code, preview) =
+        super::super::context_workspace::preview_verified_context(&load(home), package_id);
+    assert_eq!(code, 200);
+    assert_eq!(preview["work"]["budget_units"], 20);
+    assert_eq!(preview["documents"], json!([]));
+    assert!(!preview.to_string().contains("cancellation_digest"));
+    let quarantined = load(home);
+    let proposal = &quarantined.context_proposals[0];
+    let source = proposal.verified_source.as_ref().unwrap();
+    let validate = |draft: Value| {
+        let documents = [guard_context_assistance::ContextDocument {
+            id: "review".into(),
+            start_line: 1,
+            text: draft.to_string(),
+        }];
+        super::super::work::reviewed_request(
+            &quarantined,
+            proposal,
+            source,
+            "reviewed",
+            Some(&documents),
+        )
+    };
+    for (field, value) in [
+        ("task", json!("local command")),
+        ("budget_units", json!(0)),
+        ("work_id", json!("other")),
+        ("deadline_at", json!("2100-01-01T00:00:00Z")),
+    ] {
+        let mut invalid = offer.clone();
+        invalid["request"][field] = value;
+        assert!(validate(invalid).is_err());
+    }
+    let mut stale = offer.clone();
+    stale["epoch"] = json!(group.current_epoch() + 1);
+    assert!(matches!(validate(stale), Err(RuntimeError::ContextStale)));
+    let failed = admit_verified_context_enabled(home, package_id, "reviewed", |_| {
+        Err(RuntimeError::StorageOutcomeUnknown)
+    });
+    assert!(failed.is_err());
+    assert!(load(home).work.is_empty());
+    assert!(admit_verified_context_enabled(home, package_id, "other", |_| panic!()).is_err());
+    admit_verified_context_enabled(home, package_id, "reviewed", |admission| {
+        assert!(admission.eligible && admission.documents.is_some());
+        Ok(())
+    })
+    .unwrap();
+    admit_verified_context_enabled(home, package_id, "reviewed", |admission| {
+        assert!(admission.existing_source.is_some());
+        Ok(())
+    })
+    .unwrap();
+    let restored = load(home);
+    assert_eq!(restored.work.len(), 1);
+    let work = &restored.work[0];
+    assert_eq!(work.state, "awaiting_approval");
+    assert!(work.request.work_id.starts_with("peer-"));
+    assert_eq!(work.request.budget_units, 20);
+    assert!(work.executor.is_none() && work.handoff_digest.is_none());
+    let origin = serde_json::to_value(work.origin.as_ref().unwrap()).unwrap();
+    assert_eq!(origin["network_id"], id);
+    assert_eq!(origin["sender_key_id"], sender.device_key_id);
+    assert_eq!(origin["scope_id"], "reviewed");
+    assert_eq!(origin["epoch"], group.current_epoch());
+}

@@ -183,6 +183,70 @@ test("a focus read cannot restore a revoked agent or report a failed read as emp
   await expect(page.getByText("No runtimes are registered on this device.")).toHaveCount(0);
 });
 
+test("work offers require a matching peer preview and queue without launching an agent", async ({ page }) => {
+  const { toggle, save, networks } = await settingsFixture(page, true);
+  await toggle.click();
+  await save.click();
+  await networks.first().click();
+  const id = "1".repeat(32);
+  const source = { network_id: "alpha", sender_key_id: "peer-a" };
+  const deadline = new Date(Date.now() + 600_000).toISOString();
+  const digest = "d".repeat(64);
+  await page.route("**/v1/agent-network/agents", route => route.fulfill({ json: { items: [], recovery_required: false } }));
+  const writes: unknown[] = [];
+  let changed = true;
+  let admitted = false;
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: 1, local_networks: [{ network_id: "alpha", display_name: "Design", mls_epoch: 3 }],
+  } }));
+  await page.route("**/v1/agent-network/context/proposals", route => route.fulfill({ json: { items: [{
+    package: { package_id: id, revision: 1, source_digest: digest, disclosure_class: "work-request-v1", expires_at: deadline },
+    verified_source: source, state: admitted ? "admitted" : "quarantined", contains_local_evidence: !admitted,
+  }] } }));
+  await page.route("**/v1/agent-network/context/proposals/*/preview", route => route.fulfill({ json: {
+    package_id: id, documents: [], work: { ...source, source_digest: changed ? "e".repeat(64) : digest,
+      mode: "plan", budget_units: 20, deadline_at: deadline, capability_pack_digest: "a".repeat(64) },
+  } }));
+  await page.route("**/v1/context-assistance/workspace*", route => {
+    const input = route.request().postDataJSON().input;
+    if (input.action === "admit_network_context" && input.package_id === id) admitted = true;
+    if (input.action !== "list") writes.push(input);
+    return route.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true,
+      result: input.action === "list" ? { scopes: [{ scope_id: "scope", app: "dashboard", workspace: "Design project",
+        revoked: false, retained_contexts: 0, policy_revision: digest, sources: [], network_context_admission: true,
+        network_context_workspace_id: "local" }] } : { package_id: id, state: "admitted" } } });
+  });
+  page.on("request", request => {
+    if (request.method() === "POST" && /\/v1\/(swarm|agent-network\/work)/.test(request.url())) writes.push(request.url());
+  });
+  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.getByRole("list", { name: "Local Networks" }).getByRole("button", { name: "Design" }).click();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Context" }).click();
+  await page.getByLabel("CIGAR project", { exact: true }).selectOption("scope");
+  const admit = page.getByRole("button", { name: "Add to Work for review" });
+  await expect(admit).toBeDisabled();
+  const review = page.getByRole("button", { name: "Review request" });
+  await review.click();
+  await expect(page.getByText(/This work request changed/)).toBeVisible();
+  await expect(admit).toBeDisabled();
+  changed = false;
+  await review.press("Enter");
+  await expect(page.getByText("From peer-a")).toBeVisible();
+  await expect(page.getByText("Plan only · 20 budget units")).toBeVisible();
+  await admit.press("Enter");
+  await expect(page.getByText(/Open Work to check/)).toBeVisible();
+  await page.route("**/v1/agent-network/work", route => route.fulfill({ json: { items: ["alpha", "beta"].map(network_id => ({
+    work_id: "peer-" + network_id, state: "awaiting_approval", mode: "plan", budget_units: 20, deadline_at: deadline,
+    origin: { network_id, sender_key_id: "sender-" + network_id, epoch: 3, package_id: id },
+  })) } }));
+  await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Work", exact: true }).click();
+  await expect(page.getByText("From sender-alpha")).toBeVisible();
+  await expect(page.getByText("From sender-beta")).toHaveCount(0);
+  await expect(page.getByText("Awaiting approval", { exact: true })).toBeVisible();
+  expect(writes).toEqual([{ action: "admit_network_context", scope_id: "scope", package_id: id }]);
+});
+
 test("Network Swarm isolates memberships and clears unavailable peers", async ({ page }) => {
   const { toggle, save, networks } = await settingsFixture(page, true);
   await toggle.click();

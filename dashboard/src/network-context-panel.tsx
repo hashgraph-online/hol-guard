@@ -5,6 +5,18 @@ import { fetchSettings, previewAgentNetworkContext, updateAgentNetworkContextPro
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 import { NetworkContextComposer } from "./network-context-composer";
+import type { NetworkWorkPreview } from "./guard-api";
+
+function currentWork(proposal: AgentNetworkContextProposal, work?: NetworkWorkPreview): work is NetworkWorkPreview {
+  return !!work && work.network_id === proposal.verified_source?.network_id
+    && work.sender_key_id === proposal.verified_source.sender_key_id
+    && work.source_digest === proposal.package.source_digest
+    && (work.mode === "plan" || work.mode === "run")
+    && Number.isSafeInteger(work.budget_units) && work.budget_units > 0
+    && /^[a-f0-9]{64}$/.test(work.capability_pack_digest)
+    && Date.parse(work.deadline_at) > Date.now()
+    && Date.parse(work.deadline_at) <= Date.parse(proposal.package.expires_at);
+}
 
 type Action = "admitted" | "rejected" | "reported";
 
@@ -30,7 +42,7 @@ export function NetworkContextPanel({ proposals, networkId, recipients, pendingS
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [projectStatus, setProjectStatus] = useState<"loading" | "ready" | "unavailable">("loading");
-  const [preview, setPreview] = useState<{ networkId: string; packageId: string; documents: { id: string; text: string }[] } | null>(null);
+  const [preview, setPreview] = useState<{ networkId: string; packageId: string; documents: { id: string; text: string }[]; work?: NetworkWorkPreview } | null>(null);
   const previewRequest = useRef<AbortController | null>(null);
   const projectsRequest = useRef<AbortController | null>(null);
   const selectId = useId();
@@ -41,18 +53,20 @@ export function NetworkContextPanel({ proposals, networkId, recipients, pendingS
   const previewProposal = visible.find((proposal) => proposal.package.package_id === preview?.packageId);
   const confirmProposal = visible.find((proposal) => proposal.package.package_id === confirm?.packageId);
   const confirmProject = scopes.find((scope) => scope.scope_id === confirm?.scopeId);
+  const confirmingWork = confirmProposal?.package.disclosure_class === "work-request-v1";
 
   const confirmationCurrent = useCallback(() => {
     return isReviewable(confirmProposal) && !!confirmProject
+      && (!confirmingWork || (!!confirmProposal && confirm?.packageId === preview?.packageId && currentWork(confirmProposal, preview?.work)))
       && (!confirmProposal?.cigar_scope_id || confirmProposal.cigar_scope_id === confirmProject.network_context_workspace_id);
-  }, [confirmProposal, confirmProject]);
+  }, [confirmProposal, confirmProject, confirmingWork, confirm, preview]);
 
   useEffect(() => () => previewRequest.current?.abort(), [networkId]);
 
   useEffect(() => {
     if (!preview && !confirm) return;
     function checkReview() {
-      if (preview && !isReviewable(previewProposal)) {
+      if (preview && (!isReviewable(previewProposal) || (previewProposal?.package.disclosure_class === "work-request-v1" && !currentWork(previewProposal, preview.work)))) {
         previewRequest.current?.abort();
         setPreview(null);
       }
@@ -66,8 +80,9 @@ export function NetworkContextPanel({ proposals, networkId, recipients, pendingS
       const expires = Date.parse(proposal?.package.expires_at ?? "");
       return expires > Date.now() ? [expires] : [];
     });
+    if (preview?.work && Date.parse(preview.work.deadline_at) > Date.now()) deadlines.push(Date.parse(preview.work.deadline_at));
     const timer = deadlines.length > 0
-      ? window.setTimeout(checkReview, Math.min(...deadlines) - Date.now())
+      ? window.setTimeout(checkReview, Math.min(2_147_483_647, Math.min(...deadlines) - Date.now()))
       : null;
     document.addEventListener("visibilitychange", checkReview);
     return () => {
@@ -167,7 +182,12 @@ export function NetworkContextPanel({ proposals, networkId, recipients, pendingS
     try {
       const result = await previewAgentNetworkContext(packageId, controller.signal);
       if (!controller.signal.aborted && result.package_id === packageId) {
-        setPreview({ networkId, packageId, documents: result.documents });
+        const proposal = visible.find(item => item.package.package_id === packageId);
+        if (proposal?.package.disclosure_class === "work-request-v1" && !currentWork(proposal, result.work)) {
+          setError("This work request changed or expired. Refresh the Network to check it again.");
+          return;
+        }
+        setPreview({ networkId, packageId, documents: result.documents, work: result.work });
       }
     } catch {
       if (!controller.signal.aborted) setError("This package is no longer available to preview.");
@@ -210,14 +230,17 @@ export function NetworkContextPanel({ proposals, networkId, recipients, pendingS
       const expired = Date.parse(proposal.package.expires_at) <= Date.now();
       const shown = preview?.networkId === networkId && preview.packageId === id && !expired
         && proposal.state === "quarantined";
+      const isWork = proposal.package.disclosure_class === "work-request-v1";
+      const work = isWork && shown && currentWork(proposal, preview.work) ? preview.work : null;
       let tone: "success" | "warning" | "info" = "info";
       if (proposal.state === "admitted") tone = "success";
       if (proposal.state === "quarantined") tone = "warning";
       return <div key={id} className="rounded-xl border border-slate-200 p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="break-words font-medium text-brand-dark">{id}</p>
-            <p className="mt-1 text-sm text-slate-600">{proposal.package.disclosure_class} · revision {proposal.package.revision}</p>
+            <p className="break-all font-medium text-brand-dark">{isWork ? "Work request" : id}</p>
+            <p className="mt-1 break-all text-sm text-slate-600">{isWork ? proposal.verified_source ? "From " + proposal.verified_source.sender_key_id : id : proposal.package.disclosure_class + " · revision " + proposal.package.revision}</p>
+            {isWork && proposal.state === "admitted" && <p className="mt-1 text-sm">Open Work to check the request. Execution needs separate approval.</p>}
             {!proposal.verified_source && <p className="mt-1 text-sm text-slate-600">Locally staged · Sender unverified</p>}
             {restoredScope && proposal.state === "quarantined" && <p className="mt-1 text-sm text-slate-600">Bound project · {restoredScope.workspace}</p>}
           </div>
@@ -228,13 +251,13 @@ export function NetworkContextPanel({ proposals, networkId, recipients, pendingS
         {proposal.state === "quarantined" ? <div className="mt-3 flex flex-wrap gap-2">
           {proposal.contains_local_evidence && <ActionButton variant="quiet" disabled={busy !== null || expired}
             onClick={() => { if (shown) setPreview(null); else void showPreview(id); }}>
-            {shown ? "Hide preview" : "Preview evidence"}
+            {shown ? "Hide preview" : isWork ? "Review request" : "Preview evidence"}
           </ActionButton>}
-          {proposal.verified_source && <ActionButton disabled={busy !== null || !canAdmit || expired}
+          {proposal.verified_source && <ActionButton disabled={busy !== null || !canAdmit || expired || (isWork && !work)}
             onClick={() => {
               if (gate?.enabled) setConfirm({ packageId: id, scopeId: destination });
               else void admit(id, destination);
-            }}>{proposal.cigar_scope_id ? "Retry admission" : "Admit to CIGAR"}</ActionButton>}
+            }}>{proposal.cigar_scope_id ? "Retry admission" : isWork ? "Add to Work for review" : "Admit to CIGAR"}</ActionButton>}
           <ActionButton variant="quiet" disabled={busy !== null} onClick={() => void dismiss(id, "reject")}>
             {proposal.cigar_scope_id ? "Discard local review" : "Reject"}
           </ActionButton>
@@ -242,7 +265,13 @@ export function NetworkContextPanel({ proposals, networkId, recipients, pendingS
         </div> : null}
         {proposal.state === "quarantined" && proposal.cigar_scope_id && !restoredScope &&
           <p className="mt-2 text-sm text-slate-600">Reopen the original CIGAR project to retry admission.</p>}
-        {shown && <div className="mt-3 rounded-lg bg-slate-50 p-3">
+        {work && <div className="mt-3 space-y-2 rounded-lg bg-slate-50 p-3 text-sm">
+          <p className="font-medium">{work.mode === "plan" ? "Plan only" : "Run requested"} · {work.budget_units.toLocaleString()} budget units</p>
+          <p>Due <time dateTime={work.deadline_at}>{new Date(work.deadline_at).toLocaleString()}</time></p>
+          <details><summary>Capability pack digest</summary><code className="break-all">{work.capability_pack_digest}</code></details>
+          <p>Adding this request shares its details with the selected CIGAR project. No agent starts until you approve execution separately.</p>
+        </div>}
+        {shown && !isWork && <div className="mt-3 rounded-lg bg-slate-50 p-3">
           <p className="mb-2 text-sm font-medium">Evidence provided by this agent</p>
           {preview.documents.map((document) => <pre key={document.id} className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm">{document.text}</pre>)}
         </div>}
@@ -250,7 +279,7 @@ export function NetworkContextPanel({ proposals, networkId, recipients, pendingS
     })}
     <SettingsSaveProofModal open={confirm !== null} mode="verify-save" gate={gate} title="Confirm context admission"
       detail={confirmProject ? `Import evidence into ${confirmProject.workspace}. Agents with project access can use it while the sender remains in the Network and the package is current.` : "Review the destination project before admitting evidence."}
-      confirmLabel="Admit to CIGAR" pending={busy !== null || projectStatus !== "ready"} error={error}
+      confirmLabel={confirmingWork ? "Add to Work for review" : "Admit to CIGAR"} pending={busy !== null || projectStatus !== "ready"} error={error}
       onCancel={() => { if (!busy) setConfirm(null); }}
       onConfirm={(proof) => {
         if (confirm && confirmationCurrent()) void admit(confirm.packageId, confirm.scopeId, proof);

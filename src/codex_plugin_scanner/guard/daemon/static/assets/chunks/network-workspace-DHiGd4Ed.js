@@ -36,8 +36,25 @@ function NetworkWorkRow({ work, busy, onAction, now = Date.now() }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-col gap-3 py-4 sm:flex-row sm:items-start sm:justify-between", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "break-all text-brand-dark", children: work.work_id }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "break-all text-brand-dark", children: work.origin ? "From " + work.origin.sender_key_id : work.work_id }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(Tag, { tone, children: stateLabel })
+      ] }),
+      work.origin && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-1 break-all text-sm text-slate-600", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { children: "Request details" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+          "Network ",
+          work.origin.network_id,
+          " · Epoch ",
+          work.origin.epoch
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+          "Request ",
+          work.origin.package_id
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+          "Local receipt ",
+          work.work_id
+        ] })
       ] }),
       pending && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "mt-1 text-sm text-slate-700", children: waiting ? "Waiting for the executor to confirm." : requested[pending.action] + " hasn’t been confirmed. Refresh work to check again." }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-slate-600", children: [
@@ -70,7 +87,7 @@ function NetworkWorkRow({ work, busy, onAction, now = Date.now() }) {
     )) })
   ] });
 }
-function NetworkWorkPanel({ active }) {
+function NetworkWorkPanel({ active, networkId }) {
   const [items, setItems] = reactExports.useState(null);
   const [pending, setPending] = reactExports.useState(true);
   const [changing, setChanging] = reactExports.useState(false);
@@ -107,7 +124,8 @@ function NetworkWorkPanel({ active }) {
     let current = true;
     void fetchAgentNetworkWork().then((response) => {
       if (current) {
-        setItems(response.items);
+        if (!Array.isArray(response?.items)) throw new Error("Work unavailable");
+        setItems(networkId ? response.items.filter((item) => item.origin?.network_id === networkId) : response.items);
         setLoadFailed(false);
       }
     }).catch(() => {
@@ -121,7 +139,7 @@ function NetworkWorkPanel({ active }) {
     return () => {
       current = false;
     };
-  }, [active, changing, revision]);
+  }, [active, changing, revision, networkId]);
   async function change(id, action) {
     const requested_at = (/* @__PURE__ */ new Date()).toISOString();
     setItems((previous) => previous?.map(
@@ -381,6 +399,9 @@ function NetworkContextComposer({ networkId, recipients, pendingSends = [], work
     )
   ] });
 }
+function currentWork(proposal, work) {
+  return !!work && work.network_id === proposal.verified_source?.network_id && work.sender_key_id === proposal.verified_source.sender_key_id && work.source_digest === proposal.package.source_digest && (work.mode === "plan" || work.mode === "run") && Number.isSafeInteger(work.budget_units) && work.budget_units > 0 && /^[a-f0-9]{64}$/.test(work.capability_pack_digest) && Date.parse(work.deadline_at) > Date.now() && Date.parse(work.deadline_at) <= Date.parse(proposal.package.expires_at);
+}
 function isReviewable(proposal) {
   return proposal?.state === "quarantined" && !!proposal.verified_source && Date.parse(proposal.package.expires_at) > Date.now();
 }
@@ -403,14 +424,15 @@ function NetworkContextPanel({ proposals, networkId, recipients, pendingSends, o
   const previewProposal = visible.find((proposal) => proposal.package.package_id === preview?.packageId);
   const confirmProposal = visible.find((proposal) => proposal.package.package_id === confirm?.packageId);
   const confirmProject = scopes.find((scope) => scope.scope_id === confirm?.scopeId);
+  const confirmingWork = confirmProposal?.package.disclosure_class === "work-request-v1";
   const confirmationCurrent = reactExports.useCallback(() => {
-    return isReviewable(confirmProposal) && !!confirmProject && (!confirmProposal?.cigar_scope_id || confirmProposal.cigar_scope_id === confirmProject.network_context_workspace_id);
-  }, [confirmProposal, confirmProject]);
+    return isReviewable(confirmProposal) && !!confirmProject && (!confirmingWork || !!confirmProposal && confirm?.packageId === preview?.packageId && currentWork(confirmProposal, preview?.work)) && (!confirmProposal?.cigar_scope_id || confirmProposal.cigar_scope_id === confirmProject.network_context_workspace_id);
+  }, [confirmProposal, confirmProject, confirmingWork, confirm, preview]);
   reactExports.useEffect(() => () => previewRequest.current?.abort(), [networkId]);
   reactExports.useEffect(() => {
     if (!preview && !confirm) return;
     function checkReview() {
-      if (preview && !isReviewable(previewProposal)) {
+      if (preview && (!isReviewable(previewProposal) || previewProposal?.package.disclosure_class === "work-request-v1" && !currentWork(previewProposal, preview.work))) {
         previewRequest.current?.abort();
         setPreview(null);
       }
@@ -424,7 +446,8 @@ function NetworkContextPanel({ proposals, networkId, recipients, pendingSends, o
       const expires = Date.parse(proposal?.package.expires_at ?? "");
       return expires > Date.now() ? [expires] : [];
     });
-    const timer = deadlines.length > 0 ? window.setTimeout(checkReview, Math.min(...deadlines) - Date.now()) : null;
+    if (preview?.work && Date.parse(preview.work.deadline_at) > Date.now()) deadlines.push(Date.parse(preview.work.deadline_at));
+    const timer = deadlines.length > 0 ? window.setTimeout(checkReview, Math.min(2147483647, Math.min(...deadlines) - Date.now())) : null;
     document.addEventListener("visibilitychange", checkReview);
     return () => {
       if (timer !== null) window.clearTimeout(timer);
@@ -518,7 +541,12 @@ function NetworkContextPanel({ proposals, networkId, recipients, pendingSends, o
     try {
       const result = await previewAgentNetworkContext(packageId, controller.signal);
       if (!controller.signal.aborted && result.package_id === packageId) {
-        setPreview({ networkId, packageId, documents: result.documents });
+        const proposal = visible.find((item) => item.package.package_id === packageId);
+        if (proposal?.package.disclosure_class === "work-request-v1" && !currentWork(proposal, result.work)) {
+          setError("This work request changed or expired. Refresh the Network to check it again.");
+          return;
+        }
+        setPreview({ networkId, packageId, documents: result.documents, work: result.work });
       }
     } catch {
       if (!controller.signal.aborted) setError("This package is no longer available to preview.");
@@ -578,18 +606,17 @@ function NetworkContextPanel({ proposals, networkId, recipients, pendingSends, o
       const canAdmit = projectStatus === "ready" && destination !== "" && scopes.some((scope) => scope.scope_id === destination);
       const expired = Date.parse(proposal.package.expires_at) <= Date.now();
       const shown = preview?.networkId === networkId && preview.packageId === id && !expired && proposal.state === "quarantined";
+      const isWork = proposal.package.disclosure_class === "work-request-v1";
+      const work = isWork && shown && currentWork(proposal, preview.work) ? preview.work : null;
       let tone = "info";
       if (proposal.state === "admitted") tone = "success";
       if (proposal.state === "quarantined") tone = "warning";
       return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-slate-200 p-4", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-start justify-between gap-3", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-words font-medium text-brand-dark", children: id }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-slate-600", children: [
-              proposal.package.disclosure_class,
-              " · revision ",
-              proposal.package.revision
-            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-all font-medium text-brand-dark", children: isWork ? "Work request" : id }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 break-all text-sm text-slate-600", children: isWork ? proposal.verified_source ? "From " + proposal.verified_source.sender_key_id : id : proposal.package.disclosure_class + " · revision " + proposal.package.revision }),
+            isWork && proposal.state === "admitted" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm", children: "Open Work to check the request. Execution needs separate approval." }),
             !proposal.verified_source && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-slate-600", children: "Locally staged · Sender unverified" }),
             restoredScope && proposal.state === "quarantined" && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-slate-600", children: [
               "Bound project · ",
@@ -608,25 +635,42 @@ function NetworkContextPanel({ proposals, networkId, recipients, pendingSends, o
                 if (shown) setPreview(null);
                 else void showPreview(id);
               },
-              children: shown ? "Hide preview" : "Preview evidence"
+              children: shown ? "Hide preview" : isWork ? "Review request" : "Preview evidence"
             }
           ),
           proposal.verified_source && /* @__PURE__ */ jsxRuntimeExports.jsx(
             ActionButton,
             {
-              disabled: busy !== null || !canAdmit || expired,
+              disabled: busy !== null || !canAdmit || expired || isWork && !work,
               onClick: () => {
                 if (gate?.enabled) setConfirm({ packageId: id, scopeId: destination });
                 else void admit(id, destination);
               },
-              children: proposal.cigar_scope_id ? "Retry admission" : "Admit to CIGAR"
+              children: proposal.cigar_scope_id ? "Retry admission" : isWork ? "Add to Work for review" : "Admit to CIGAR"
             }
           ),
           /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null, onClick: () => void dismiss(id, "reject"), children: proposal.cigar_scope_id ? "Discard local review" : "Reject" }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null, onClick: () => void dismiss(id, "report"), children: "Report" })
         ] }) : null,
         proposal.state === "quarantined" && proposal.cigar_scope_id && !restoredScope && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-slate-600", children: "Reopen the original CIGAR project to retry admission." }),
-        shown && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 rounded-lg bg-slate-50 p-3", children: [
+        work && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 space-y-2 rounded-lg bg-slate-50 p-3 text-sm", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "font-medium", children: [
+            work.mode === "plan" ? "Plan only" : "Run requested",
+            " · ",
+            work.budget_units.toLocaleString(),
+            " budget units"
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+            "Due ",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("time", { dateTime: work.deadline_at, children: new Date(work.deadline_at).toLocaleString() })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { children: "Capability pack digest" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "break-all", children: work.capability_pack_digest })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Adding this request shares its details with the selected CIGAR project. No agent starts until you approve execution separately." })
+        ] }),
+        shown && !isWork && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 rounded-lg bg-slate-50 p-3", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mb-2 text-sm font-medium", children: "Evidence provided by this agent" }),
           preview.documents.map((document2) => /* @__PURE__ */ jsxRuntimeExports.jsx("pre", { className: "max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm", children: document2.text }, document2.id))
         ] })
@@ -640,7 +684,7 @@ function NetworkContextPanel({ proposals, networkId, recipients, pendingSends, o
         gate,
         title: "Confirm context admission",
         detail: confirmProject ? `Import evidence into ${confirmProject.workspace}. Agents with project access can use it while the sender remains in the Network and the package is current.` : "Review the destination project before admitting evidence.",
-        confirmLabel: "Admit to CIGAR",
+        confirmLabel: confirmingWork ? "Add to Work for review" : "Admit to CIGAR",
         pending: busy !== null || projectStatus !== "ready",
         error,
         onCancel: () => {
@@ -1671,6 +1715,7 @@ function NetworkWorkspace(props) {
     const readError = "Guard could not read quarantined context.";
     void fetchAgentNetworkContextProposals().then((response) => {
       if (generation !== collectionRequests.current.proposals) return;
+      if (!Array.isArray(response?.items)) throw new Error(readError);
       setProposals(response.items);
       setMessage((value) => value === readError ? null : value);
     }).catch(() => {
@@ -1703,7 +1748,7 @@ function NetworkWorkspace(props) {
     const request = ++collectionRequests.current.agents;
     void fetchAgentNetworkAgents().then((response) => {
       if (request !== collectionRequests.current.agents) return;
-      if (response.recovery_required) {
+      if (!Array.isArray(response?.items) || response.recovery_required) {
         setRosterState("failed");
         return;
       }
@@ -1748,7 +1793,7 @@ function NetworkWorkspace(props) {
     }
   };
   if (!props.alphaEligible || !props.enabled || status?.enabled === false) return /* @__PURE__ */ jsxRuntimeExports.jsx(EmptyState, { title: props.alphaEligible ? "Enable Agent Networks in Settings" : "Networks are unavailable in this build", body: props.alphaEligible ? "Open Settings → Experimental features to opt in. Guard keeps the feature idle until you enable it." : "Networks are available only in an eligible Guard alpha release. Stable builds cannot discover or enable this feature.", tone: "teach", action: props.alphaEligible ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => props.onNavigate("/settings?section=experimental"), children: "Open Experimental features" }) : void 0 });
-  const tabs = routeNetworkId ? [["swarm", "Swarm"], ["context", "Context"]] : [
+  const tabs = routeNetworkId ? [["swarm", "Swarm"], ["context", "Context"], ["work", "Work"]] : [
     ["activity", "Activity"],
     ["agents", "Agents"],
     ["context", "Context"],
@@ -1898,9 +1943,9 @@ function NetworkWorkspace(props) {
     activeTab !== "swarm" && (!routeNetworkId || selectedNetwork) && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-brand-dark/10 bg-white p-6", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: tabs.find(([value]) => value === activeTab)?.[1] ?? "Activity" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "mt-2 text-xl font-semibold text-brand-dark", children: activeTab === "activity" ? "Encrypted activity, at a glance" : activeTab === "agents" ? "Members and trust" : activeTab === "context" ? "Quarantined context proposals" : activeTab === "work" ? "Bounded delegation" : activeTab === "policies" ? "Admission policy" : "Local audit" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-2xl text-sm leading-6 text-slate-500", children: activeTab === "activity" ? "Accepted, delivered, decrypted, displayed, and acknowledged remain separate states." : activeTab === "agents" ? "Verify fingerprints and capabilities before an agent can share context." : activeTab === "context" ? "Review packages from verified Network members before keeping them in CIGAR." : activeTab === "work" ? "Work across this device. Changes update the local record. Check the executor before assuming a running task has stopped." : activeTab === "policies" ? "Choose who may join, what may be shared, and which actions require approval." : "Receipts contain decisions and digests without conversation content." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-2xl text-sm leading-6 text-slate-500", children: activeTab === "activity" ? "Accepted, delivered, decrypted, displayed, and acknowledged remain separate states." : activeTab === "agents" ? "Verify fingerprints and capabilities before an agent can share context." : activeTab === "context" ? "Review packages from verified Network members before keeping them in CIGAR." : activeTab === "work" ? routeNetworkId ? "Requests admitted from this Network. Each run needs local approval." : "Work across this device. Check the executor before assuming a running task has stopped." : activeTab === "policies" ? "Choose who may join, what may be shared, and which actions require approval." : "Receipts contain decisions and digests without conversation content." }),
       activeTab === "context" && selectedNetwork ? /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkContextPanel, { proposals, networkId: selectedNetwork.network_id, recipients: selectedNetwork.context_recipients ?? [], pendingSends: selectedNetwork.pending_context_sends, onOutboxChange: refreshNetworkStatus, onRefresh: refreshAfterContextReview, onUpdate: confirmContextReview }, selectedNetwork.network_id) : null,
-      /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkWorkPanel, { active: activeTab === "work" })
+      /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkWorkPanel, { networkId: routeNetworkId, active: activeTab === "work" && (!routeNetworkId || !!selectedNetwork) }, routeNetworkId ?? "")
     ] }),
     activeTab === "agents" && rosterState === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Guard could not read the live agent roster." }),
     activeTab === "agents" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-brand-dark/10 bg-white p-6", "aria-live": "polite", children: [
