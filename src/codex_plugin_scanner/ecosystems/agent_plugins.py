@@ -16,7 +16,7 @@ from .mcp import read_mcp_manifest
 from .types import Ecosystem, NormalizedPackage, PackageCandidate
 
 _SCHEMA = re.compile(r"https://agent-plugins\.org/schemas/[0-9]+\.[0-9]+\.[0-9]+/plugin\.schema\.json")
-_HOST_MANIFEST_DIRECTORIES = frozenset({".codex-plugin", ".claude-plugin", ".kimi-plugin"})
+_HOST_MANIFEST_DIRECTORIES = frozenset({".codex-plugin", ".claude-plugin", ".cursor-plugin", ".kimi-plugin"})
 _MAX_PORTABLE_SKILLS = 1_000
 
 
