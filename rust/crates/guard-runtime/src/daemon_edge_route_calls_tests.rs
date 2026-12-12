@@ -10,6 +10,27 @@ fn payload(value: Value) -> Map<String, Value> {
 }
 
 #[test]
+fn live_context_accounts_for_ascii_json_expansion() {
+    let host = HookAdapterHostV1 {
+        tilde_home: Some("/home/user".into()),
+        default_home: Some("/home/user".into()),
+        cwd: Some("/workspace".into()),
+    };
+    assert!(live_context_within_store_limit(
+        &"a".repeat(MAX_STORE_INPUT_BYTES),
+        "/home/user",
+        Some("/bin"),
+        &host,
+    ));
+    assert!(!live_context_within_store_limit(
+        &"\u{0000}".repeat(MAX_STORE_INPUT_BYTES),
+        "/home/user",
+        Some("/bin"),
+        &host,
+    ));
+}
+
+#[test]
 fn a_codex_block_falls_back_when_the_store_gate_is_unavailable() {
     let home = tempfile::tempdir().unwrap();
     let gate = std::fs::File::create(

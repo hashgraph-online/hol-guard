@@ -178,6 +178,45 @@ def test_scans_portable_components_and_reuses_spec_check(tmp_path, monkeypatch):
     assert not any(finding.rule_id == "PLUGIN_JSON_MISSING" for finding in result.findings)
 
 
+def test_portable_skill_local_references_keep_repository_relative_paths(tmp_path, monkeypatch):
+    root = tmp_path / "trail-guide"
+    _write_plugin(root)
+    skill = root / "skills" / "trail-guide"
+    (skill / "references").mkdir(parents=True)
+    (skill / "references" / "overview.md").write_text("Read the trail map.", encoding="utf-8")
+    (skill / "SKILL.md").write_text(
+        "---\nname: trail-guide\ndescription: Read trail maps.\n---\n"
+        "[Overview](references/overview.md)\n\n[Schedule](references/nonexistent-schedule.md)\n",
+        encoding="utf-8",
+    )
+    long_skill = root / "skills" / "long-guide"
+    long_skill.mkdir()
+    (long_skill / "SKILL.md").write_text(
+        "---\nname: long-guide\ndescription: Read a long guide.\n---\n" + "Read the guide.\n" * 5_000,
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(plugin_kit, "kit_request", lambda _: {"passed": True, "diagnostics": []})
+
+    result = scan_plugin(tmp_path, OPTIONS)
+
+    findings = [finding for finding in result.findings if finding.rule_id == "SKILL_LOCAL_REFERENCE_UNAVAILABLE"]
+    assert len(findings) == 1
+    assert findings[0].file_path == "trail-guide/skills/trail-guide/SKILL.md"
+    assert findings[0].line_number == 7
+    assert "nonexistent-schedule.md" not in findings[0].description
+    report = build_universal_result(
+        result,
+        profile="default",
+        policy_pass=True,
+        verify_pass=True,
+        raw_score=result.score,
+        effective_score=result.score,
+    )
+    assert [
+        gap["status"] for gap in report["coverage"]["analyzerGaps"] if gap["name"].startswith("skill-file-references:")
+    ] == ["partial"]
+
+
 def test_wrong_plugin_spec_has_a_redacted_conformance_finding(tmp_path, monkeypatch):
     _write_plugin(tmp_path / "nested", **{"$schema": SCHEMA.replace("1.0.0", "2.0.0")})
     monkeypatch.setattr(

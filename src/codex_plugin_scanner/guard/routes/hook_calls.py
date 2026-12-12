@@ -278,7 +278,7 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         raise LibraryCallError("invalid_arguments")
     now = datetime.now(timezone.utc).isoformat()
     server = _server(store, args)
-    original = codex_live_store_input(payload, home_dir=server.home_dir)
+    original = codex_live_store_input(payload, home_dir=server.home_dir, native_context=args.get("live_input_context"))
     prepared = store.prepare_codex_live_decision(request_id=request_id, now=now, live_input=original)
     if prepared is None:
         request = store.get_approval_request(request_id)

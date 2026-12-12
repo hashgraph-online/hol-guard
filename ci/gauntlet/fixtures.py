@@ -496,7 +496,7 @@ def create_fixture(
     # before a realistic fixture moves the agent into a linked worktree.
     gh_log_root = workspace
     if linked_worktree:
-        add_build_output(add_linked_worktree(workspace, home, environment), scenario_id)
+        add_build_output(add_linked_worktree(workspace, home, environment, scenario_id), scenario_id)
     if realistic:
         workspace = _add_realistic_shapes(workspace, home, environment, scenario_id)
         # A linked worktree's .git is a pointer file, so it has no config to fingerprint.

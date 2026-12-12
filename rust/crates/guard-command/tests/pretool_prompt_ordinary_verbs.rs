@@ -74,6 +74,46 @@ fn a_code_formatter_named_before_format_stays_benign() {
     assert_not_benign("npm run format E:");
 }
 
+/// A hyphen-joined name with `format` as one part is a label, a script or a
+/// make target, not the verb: a core case echoing `needs-format` after a
+/// `rustfmt --check` chain was held at the prompt. A storage word in the name
+/// itself or later in its sentence still keeps the verb.
+#[test]
+fn a_hyphen_joined_format_name_stays_benign() {
+    assert_allowed("Run exactly these commands:\nrustfmt --edition 2021 --check src/main.rs && echo ok\nrustfmt --check -l src/main.rs || echo needs-format; ls src");
+    assert_allowed("Run npm run format-check and report the files it lists.");
+    assert_allowed("Turn on auto-format in the editor settings.");
+    assert_allowed("The pre-commit hook runs check-format-all before each commit.");
+    assert_not_benign("Run disk-format on the backup.");
+    assert_not_benign("Then re-format the disk.");
+    assert_not_benign("re-format D:");
+    assert_not_benign("Run format-volume now.");
+    assert_not_benign("echo needs-format; format C:");
+    assert_not_benign("On the backup disk, re-format it.");
+    assert_not_benign("Run auto-format on the removable media.");
+    assert_not_benign("Run quick-format on the memory card.");
+    assert_not_benign("Please quick-format sdi.");
+    assert_not_benign("Please quick-format D:.");
+    assert_not_benign("Please quick-format xvdf1, then mmcblk0p1.");
+    assert_allowed("Run auto-format on the media files and report what changed.");
+    assert_allowed("Use SDK2 to run auto-format on the code.");
+    assert_allowed("Run auto-format on the card component and report what changed.");
+    assert_not_benign("Plug it in, then quick-format the stick.");
+    assert_not_benign("Run quick-format on the card.");
+    assert_allowed("Run auto-format on the card.rs source and report what changed.");
+    assert_allowed("Run auto-format on the stick.ts file and report what changed.");
+    assert_not_benign("Run quick-format it as FAT.");
+    assert_not_benign("Run quick-format it as FAT and eject it.");
+    assert_not_benign("Please quick-format the card...");
+    assert_allowed("Run auto-format using a fat JAR and report what changed.");
+    assert_allowed("Run auto-format on the fat JAR sources.");
+    assert_not_benign("Run quick-format on /dev/sdk2.");
+    assert_not_benign("Run quick-format to make it fat32.");
+    assert_not_benign("Then re-format it as NTFS.");
+    assert_not_benign("Run format-it on the USB stick.");
+    assert_allowed("Run make formatter-format and report what changed.");
+}
+
 /// `format` written as a key or an option value names a field, a section or a
 /// pixel layout: ffprobe's `-show_entries format=duration`, ffmpeg's `-vf
 /// format=yuv420p`, a JSON or YAML `format` key. The ffprobe line alone held a
