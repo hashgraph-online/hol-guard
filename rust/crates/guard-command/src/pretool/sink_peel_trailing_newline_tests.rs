@@ -1,5 +1,5 @@
 use super::peel;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn workspace(name: &str) -> PathBuf {
     let root =
@@ -9,7 +9,7 @@ fn workspace(name: &str) -> PathBuf {
     root.canonicalize().unwrap()
 }
 
-fn read(command: &str, root: &PathBuf) -> Result<Option<(String, Option<bool>)>, &'static str> {
+fn read(command: &str, root: &Path) -> Result<Option<(String, Option<bool>)>, &'static str> {
     peel(command, root.to_str().unwrap(), None, None, false)
         .map(|core| core.map(|core| (core.core, core.output.map(|output| output.merge_stderr))))
 }
