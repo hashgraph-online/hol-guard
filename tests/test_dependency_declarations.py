@@ -1,6 +1,7 @@
 """Dependency evidence from supported manifests is bounded and redacted."""
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -78,6 +79,29 @@ def test_read_preserves_available_declarations_when_another_manifest_is_unreadab
     assert declarations[0].ecosystem == "pypi"
 
 
+@pytest.mark.parametrize(
+    "table",
+    ["tool.poetry.dependencies", "tool.poetry.dev-dependencies", "tool.poetry.group.test.dependencies"],
+)
+def test_poetry_only_dependencies_are_reported_as_incomplete(tmp_path: Path, table: str) -> None:
+    (tmp_path / "pyproject.toml").write_text(f'[{table}]\nfixture-reader = "^1.0"\n', encoding="utf-8")
+
+    declarations, incomplete = read_dependency_declarations(tmp_path)
+
+    assert declarations == ()
+    assert incomplete is True
+
+
+def test_graph_cannot_distinguish_dependencies_with_the_same_public_shape(tmp_path: Path) -> None:
+    manifest = tmp_path / "package.json"
+
+    def graph_for(name: str, requirement: str) -> object:
+        manifest.write_text(json.dumps({"dependencies": {name: requirement}}), encoding="utf-8")
+        return build_json_payload(scan_plugin(tmp_path, OFFLINE))["universal"]["artifactGraph"]
+
+    assert graph_for("fixture-first", "^1.2.0") == graph_for("fixture-second", "^4.5.0")
+
+
 def test_declaration_limit_is_reported_instead_of_implying_a_complete_graph(tmp_path: Path) -> None:
     manifest = {"dependencies": {f"fixture-{i}": "1.0.0" for i in range(150)}}
     (tmp_path / "package.json").write_text(json.dumps(manifest), encoding="utf-8")
@@ -107,3 +131,20 @@ def test_dependencies_remain_bound_to_their_packages_in_a_mixed_repository(tmp_p
         for edge in graph["edges"]
         if edge["type"] == "declaresDependency"
     } == {("codex", "npm"), ("mcp", "pypi")}
+
+
+def test_mixed_graph_retains_codex_marketplace_child_declarations(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    shutil.copytree(ROOT / "tests" / "fixtures" / "multi-plugin-repo", repo)
+    gemini = repo / "gemini-ext"
+    gemini.mkdir()
+    (gemini / "gemini-extension.json").write_text('{"name":"demo-gemini","version":"1.0.0"}', encoding="utf-8")
+    child_path = repo / "plugins" / "alpha-plugin"
+    (child_path / "package.json").write_text('{"dependencies":{"fixture-child":"1.0.0"}}', encoding="utf-8")
+
+    graph = build_json_payload(scan_plugin(repo, OFFLINE))["universal"]["artifactGraph"]
+    nodes = {node["id"]: node for node in graph["nodes"]}
+    edges = [edge for edge in graph["edges"] if edge["type"] == "declaresDependency"]
+
+    assert len(edges) == 1
+    assert nodes[edges[0]["from"]]["name"] == "alpha-plugin"

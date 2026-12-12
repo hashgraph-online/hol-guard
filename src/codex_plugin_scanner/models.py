@@ -77,11 +77,10 @@ class IntegrationResult:
 
 @dataclass(frozen=True, slots=True, order=True)
 class DependencyDeclaration:
-    """A redacted manifest declaration, prior to dependency resolution."""
+    """Public shape of one declared dependency, without an identity or requirement."""
 
     ecosystem: str
-    digest: str
-    scope: str
+    scopes: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)

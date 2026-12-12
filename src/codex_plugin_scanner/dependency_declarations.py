@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import importlib
 import json
 import sys
@@ -25,18 +24,18 @@ _NPM_SCOPES = {
     "optionalDependencies": "optional",
     "peerDependencies": "peer",
 }
+_ManifestEntry = tuple[str, str, str]
 
 
 def _bounded_reference(value: object) -> TypeGuard[str]:
     return isinstance(value, str) and bool(value.strip()) and len(value) <= _MAX_REFERENCE_LENGTH
 
 
-def _declaration(ecosystem: str, scope: str, identity: list[object]) -> DependencyDeclaration:
-    payload = json.dumps([ecosystem, *identity], separators=(",", ":"), ensure_ascii=True)
-    return DependencyDeclaration(ecosystem, hashlib.sha256(payload.encode()).hexdigest(), scope)
+def _entry(ecosystem: str, scope: str, identity: list[object]) -> _ManifestEntry:
+    return ecosystem, json.dumps(identity, separators=(",", ":"), ensure_ascii=True), scope
 
 
-def _npm_declarations(document: dict) -> tuple[set[DependencyDeclaration], bool]:
+def _npm_declarations(document: dict) -> tuple[set[_ManifestEntry], bool]:
     declarations = set()
     incomplete = False
     for field, scope in _NPM_SCOPES.items():
@@ -46,20 +45,37 @@ def _npm_declarations(document: dict) -> tuple[set[DependencyDeclaration], bool]
             continue
         for name, requirement in entries.items():
             if _bounded_reference(name) and _bounded_reference(requirement):
-                declarations.add(_declaration("npm", scope, [name, requirement.strip()]))
+                declarations.add(_entry("npm", scope, [name, requirement.strip()]))
             else:
                 incomplete = True
     return declarations, incomplete
 
 
-def _python_declarations(document: dict) -> tuple[set[DependencyDeclaration], bool]:
+def _poetry_dependencies_present(document: dict) -> bool:
+    tool = document.get("tool")
+    poetry = tool.get("poetry") if isinstance(tool, dict) else None
+    if not isinstance(poetry, dict):
+        return False
+    dependencies = poetry.get("dependencies", {})
+    if not isinstance(dependencies, dict) or dependencies.keys() - {"python"} or poetry.get("dev-dependencies"):
+        return True
+    groups = poetry.get("group", {})
+    return not isinstance(groups, dict) or any(
+        not isinstance(group, dict) or group.get("dependencies") or group.get("include-groups")
+        for group in groups.values()
+    )
+
+
+def _python_declarations(document: dict) -> tuple[set[_ManifestEntry], bool]:
     project = document.get("project", {})
     if not isinstance(project, dict):
         return set(), True
 
     dynamic = project.get("dynamic", [])
-    incomplete = not isinstance(dynamic, list) or any(
-        name in dynamic for name in ("dependencies", "optional-dependencies")
+    incomplete = (
+        _poetry_dependencies_present(document)
+        or not isinstance(dynamic, list)
+        or any(name in dynamic for name in ("dependencies", "optional-dependencies"))
     )
     groups = [("runtime", project.get("dependencies", []))]
     for scope, table in (
@@ -90,7 +106,7 @@ def _python_declarations(document: dict) -> tuple[set[DependencyDeclaration], bo
                 incomplete = True
                 continue
             declarations.add(
-                _declaration(
+                _entry(
                     "pypi",
                     scope,
                     [
@@ -107,7 +123,7 @@ def _python_declarations(document: dict) -> tuple[set[DependencyDeclaration], bo
 
 def read_dependency_declarations(root: Path) -> tuple[tuple[DependencyDeclaration, ...], bool]:
     """Return redacted declarations and whether some manifest evidence was unavailable."""
-    declarations: set[DependencyDeclaration] = set()
+    scopes_by_dependency: dict[tuple[str, str], set[str]] = {}
     incomplete = False
     for filename, load, extract in (
         ("package.json", json.loads, _npm_declarations),
@@ -124,7 +140,14 @@ def read_dependency_declarations(root: Path) -> tuple[tuple[DependencyDeclaratio
         except (OSError, ValueError, RuntimeError):
             incomplete = True
             continue
-        declarations.update(entries)
+        for ecosystem, identity, scope in entries:
+            scopes_by_dependency.setdefault((ecosystem, identity), set()).add(scope)
         incomplete |= input_incomplete
 
+    # Use the private identity only for local deduplication. Output order and IDs depend on the
+    # public shapes, so a guessed name or requirement cannot confirm a particular dependency.
+    declarations = [
+        DependencyDeclaration(ecosystem, tuple(sorted(scopes)))
+        for (ecosystem, _), scopes in scopes_by_dependency.items()
+    ]
     return tuple(sorted(declarations)[:_MAX_DECLARATIONS]), incomplete or len(declarations) > _MAX_DECLARATIONS

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from itertools import chain
 from pathlib import Path
 
 from .models import PackageSummary, ScanResult
@@ -70,7 +71,8 @@ def build_artifact_graph(result: ScanResult) -> dict[str, object]:
     root = Path(result.plugin_dir)
     packages: dict[str, PackageSummary] = {}
     truncated = False
-    for package in result.packages:
+    child_packages = (package for child in result.plugin_results for package in child.packages)
+    for package in chain(result.packages, child_packages):
         truncated |= package.dependencies_incomplete
         package_id = _package_id(package, root)
         if package_id is None:
@@ -128,16 +130,18 @@ def build_artifact_graph(result: ScanResult) -> dict[str, object]:
     for package_id, package in sorted(packages.items()):
         if package_id not in nodes:
             break
-        for dependency in package.dependencies:
-            if not add(
-                package_id,
-                "declaresDependency",
-                "dependency-" + dependency.digest,
-                scope=dependency.scope,
-                kind="dependency",
-                dependencyEcosystem=dependency.ecosystem,
-            ):
-                break
+        for index, dependency in enumerate(package.dependencies):
+            dependency_id = "dependency-" + _hash([package_id, index])
+            for scope in dependency.scopes:
+                if not add(
+                    package_id,
+                    "declaresDependency",
+                    dependency_id,
+                    scope=scope,
+                    kind="dependency",
+                    dependencyEcosystem=dependency.ecosystem,
+                ):
+                    break
 
     return {
         "schemaVersion": "artifact-graph.v1",
