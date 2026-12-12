@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -390,3 +393,57 @@ def test_frozen_hook_refuses_its_script_when_the_runtime_cannot_answer(
     script.write_text("raise SystemExit(0)\n", encoding="utf-8")
     monkeypatch.setattr(cursor_client, "ask", unavailable)
     assert cursor_client.run_frozen_cursor_hook([str(script)]) == 3
+
+
+def test_frozen_hook_uses_verified_spawn_with_environment_as_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard import native_hook_bridge, native_runtime
+
+    script = tmp_path / ".cursor" / "hooks" / "hol-guard-cursor-hook.py"
+    runtime = tmp_path / "trusted" / "hol-guard-runtime"
+    argv = [str(script), "--cursor-hook-event", "beforeReadFile"]
+    monkeypatch.setenv("LD_PRELOAD", "/example/original.so")
+    monkeypatch.setenv("DYLD_LIBRARY_PATH", "/example/original lib")
+    monkeypatch.setenv("CURSOR_PROJECT_DIR", "project")
+    monkeypatch.setattr(cursor_client, "ask", lambda *_args, **_kwargs: {"accepted": True})
+    monkeypatch.setattr(native_hook_bridge, "native_hook_bridge_executable", lambda *_args, **_kwargs: runtime)
+    monkeypatch.setattr(native_runtime, "_isolated_environment", lambda: {"PATH": "/example/trusted"})
+
+    def spawn(command, *, cwd, env, timeout, check):
+        assert command == [str(runtime), "cursor-hook-frozen", sys.executable, "__guard-cursor-hook", *argv]
+        assert cwd == runtime.parent
+        assert check is False
+        assert 0 < timeout <= 45
+        assert env["PATH"] == "/example/trusted"
+        assert env["HOL_GUARD_CURSOR_FROZEN_CWD"] == os.getcwd()
+        assert env["HOL_GUARD_CURSOR_CAPTURED_LD_PRELOAD"] == "/example/original.so"
+        assert env["HOL_GUARD_CURSOR_CAPTURED_DYLD_LIBRARY_PATH"] == "/example/original lib"
+        assert env["HOL_GUARD_CURSOR_CAPTURED_CURSOR_PROJECT_DIR"] == "project"
+        assert "LD_PRELOAD" not in env
+        assert "DYLD_LIBRARY_PATH" not in env
+        return subprocess.CompletedProcess(command, 13)
+
+    monkeypatch.setattr(cursor_client.subprocess, "run", spawn)
+    assert cursor_client.run_frozen_cursor_hook(argv) == 13
+
+
+def test_frozen_cursor_launch_reads_the_managed_client_without_running_it(
+    tmp_path: Path, native_hook_force: Path
+) -> None:
+    context = _ctx(tmp_path.resolve())
+    context.home_dir.mkdir()
+    installed = cursor_client.install_cursor_hooks(context)
+    script = Path(str(installed["managed_hook_script_path"]))
+    script.write_text("raise SystemExit(79)\n" + script.read_text(encoding="utf-8"), encoding="utf-8")
+    entry = "import sys; from codex_plugin_scanner.cli import main; sys.frozen = True; raise SystemExit(main())"
+    argv = [sys.executable, "-c", entry, "__guard-cursor-hook", str(script), "--cursor-hook-event", "afterMCPExecution"]
+    env = {
+        **os.environ,
+        "HOME": str(context.home_dir),
+        "USERPROFILE": str(context.home_dir),
+        "HOL_GUARD_NATIVE_BINARY": str(native_hook_force),
+    }
+    completed = subprocess.run(argv, input="invalid JSON", text=True, capture_output=True, env=env, timeout=15)
+    assert completed.returncode == 0, completed.stderr
+    assert json.loads(completed.stdout) == {}
