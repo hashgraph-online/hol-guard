@@ -88,7 +88,7 @@ def test_primary_content_upload_batches_exact_bodies_and_item_count(
         "skipped": 0,
         "batches": 2,
     }
-    assert [request.method for request in requests] == ["GET", "GET", "POST", "GET", "POST"]
+    assert [request.method for request in requests] == ["GET", "GET", "POST", "GET", "GET", "POST"]
     requests = [request for request in requests if request.method == "POST"]
     assert [len(json.loads(request.data)["items"]) for request in requests] == [100, 1]
     assert all(
@@ -277,3 +277,39 @@ def test_permission_withdrawn_during_refresh_does_not_resend(tmp_path: Path, mon
     assert summary["stored"] == 0
     assert summary["failed"] == summary["eligible"] == 0
     assert summary["skipped"] == 1
+
+
+def test_withdrawal_after_a_batch_stops_the_next_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard import aibom_content_upload
+    from codex_plugin_scanner.guard.runtime import cloud_bundle_sync
+
+    sources = tuple(_source(tmp_path, index) for index in range(4))
+    prepared = []
+    stored = False
+
+    def prepare(source):
+        prepared.append(source)
+        return {"itemId": source.item_id}, 1
+
+    def send(context, *, body, **kwargs):
+        nonlocal stored
+        if body is None:
+            return {"enabled": not stored, "revision": "a" * 64}
+        assert not stored
+        stored = True
+        return {"storedCount": 1, "hashOnlyCount": 0, "failedCount": 0}
+
+    monkeypatch.setattr(aibom_content_upload, "_MAX_CONTENT_ITEMS_PER_BATCH", 1)
+    monkeypatch.setattr(aibom_content_upload, "_prepared_upload_item", prepare)
+    monkeypatch.setattr(cloud_bundle_sync, "cloud_json_request", send)
+    summary, _ = upload_primary_content_sources(
+        object(),
+        SimpleNamespace(),
+        {"sync_url": "https://hol.test/api/v1/guard/events"},
+        sources=sources,
+        workspace_id="workspace-1",
+    )
+    assert prepared == [sources[0]]
+    assert summary["eligible"] == summary["stored"] == 1
+    assert summary["skipped"] == 3
+    assert summary["failed"] == 0

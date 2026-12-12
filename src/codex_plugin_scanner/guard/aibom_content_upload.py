@@ -407,7 +407,15 @@ def upload_primary_content_sources(
         batch_raw_bytes = 0
         return True
 
+    def advance_batch(remaining: int) -> bool:
+        if send_batch() and check_permission(refresh=True):
+            return True
+        account_unsent(remaining)
+        return False
+
     for index, source in enumerate(sources):
+        if len(batch_items) >= _MAX_CONTENT_ITEMS_PER_BATCH and not advance_batch(len(sources) - index):
+            return summary, resolved_auth_context
         prepared = _prepared_upload_item(source)
         if prepared is None:
             summary["skipped"] += 1
@@ -416,12 +424,10 @@ def upload_primary_content_sources(
         candidate_items = [*batch_items, item]
         candidate_body = _encoded_batch(items=candidate_items)
         if batch_items and (
-            len(candidate_items) > _MAX_CONTENT_ITEMS_PER_BATCH
-            or batch_raw_bytes + raw_bytes > _MAX_CONTENT_RAW_BYTES_PER_BATCH
+            batch_raw_bytes + raw_bytes > _MAX_CONTENT_RAW_BYTES_PER_BATCH
             or len(candidate_body) > _MAX_CONTENT_REQUEST_BYTES
         ):
-            if not send_batch():
-                account_unsent(len(sources) - index)
+            if not advance_batch(len(sources) - index):
                 return summary, resolved_auth_context
             candidate_items = [item]
             candidate_body = _encoded_batch(items=candidate_items)
