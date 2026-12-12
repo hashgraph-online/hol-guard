@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from codex_plugin_scanner.guard import resident_evidence_client
+from codex_plugin_scanner.guard import native_execution, resident_evidence_client
 from codex_plugin_scanner.guard.resident_evidence_client import (
     ResidentEvidenceClient,
     ResidentEvidenceUnavailableError,
@@ -142,3 +143,29 @@ def test_single_post_tool_item_uses_the_launcher_route_and_preserves_fatal_ack(
         assert request["event"] == "PostToolUse"
         assert request["payload"] == activity
     assert writer._fatal_ack == ("fatal-1" if lost_reply else None)
+
+
+def test_single_post_tool_item_preserves_the_bound_writer_refusal(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=_Status().identity,
+        capabilities=SimpleNamespace(features=["resident-protocol-v2", "hook-post-tool-single-evidence-route-v1"]),
+    )
+    monkeypatch.setattr(resident_evidence_client, "native_runtime_status", lambda: runtime)
+    writer._fatal_ack = "fatal-1"
+    answer = _answer({}, status="error", code="writer_unavailable")
+
+    def transport(*, payload: bytes, **_kwargs: object) -> bytes:
+        envelope = json.loads(payload)
+        assert envelope["operation"] == "hook_post_tool_single_evidence"
+        return json.dumps(answer(request=envelope["request"])).encode("utf-8")
+
+    monkeypatch.setattr(native_execution, "native_resident_client_request", transport)
+    with pytest.raises(ResidentEvidenceUnavailableError, match="resident_evidence_client_writer_unavailable"):
+        writer.submit_post_tool_edge_evidence(harness="codex", receipt={"decision_id": "decision-1"}, payload=None)
+    (request,) = answer.sent
+    assert request["store_fatal_ack"] == "fatal-1"
+    assert writer._fatal_ack is None

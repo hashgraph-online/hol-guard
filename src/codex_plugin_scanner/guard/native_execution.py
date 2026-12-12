@@ -237,6 +237,7 @@ def _resident_request(
             "connector_setup_context",
             "guard_store",
             "hook_evidence_writer",
+            "hook_post_tool_single_evidence",
             "local_mcp_grant_decide",
             "contributed_mcp_decide",
             "approval_proof_decide",

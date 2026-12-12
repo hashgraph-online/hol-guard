@@ -2,11 +2,28 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .resident_evidence_client import ResidentEvidenceClient
+
+
+def activity_response(response: Mapping[str, object]) -> dict[str, object]:
+    return {key: response[key] for key in ("policy_action", "prompted", "approval_reuse_status") if key in response}
+
+
+def post_tool_edge_request_too_large(
+    request: Mapping[str, object], timeout_seconds: float, max_request_bytes: int
+) -> bool:
+    """Check the combined request before a legacy writer can receive it."""
+    envelope = {
+        "operation": "hook_evidence_writer",
+        "request": dict(request),
+        "deadline_budget_ms": max(1, int(timeout_seconds * 1_000)),
+    }
+    return len(json.dumps(envelope).encode("utf-8")) > max_request_bytes
 
 
 def submit_hook_edge_evidence(
@@ -28,12 +45,11 @@ def submit_hook_edge_evidence(
     from .resident_evidence_client import (
         _EDGE_EVIDENCE_FEATURE,
         ResidentEvidenceUnavailableError,
-        _activity_response,
     )
 
     activity_harness: str | None = None
     activity_payload: Mapping[str, object] | None = None
-    activity_response: Mapping[str, object] | None = None
+    normalized_response: Mapping[str, object] | None = None
     activity_settled = False
     if activity is not None:
         harness = activity.get("harness")
@@ -46,11 +62,11 @@ def submit_hook_edge_evidence(
             raise TypeError("A hook activity requires a response mapping and settled flag.")
         activity_harness = harness
         activity_payload = payload
-        activity_response = _activity_response(response)
+        normalized_response = activity_response(response)
         activity_settled = settled
         activity = {
             **activity,
-            "response": activity_response,
+            "response": normalized_response,
         }
     try:
         return client._queued(
@@ -75,14 +91,14 @@ def submit_hook_edge_evidence(
 
     assert activity_harness is not None
     assert activity_payload is not None
-    assert activity_response is not None
+    assert normalized_response is not None
     receipt_id = receipt.get("decision_id") if receipt is not None else None
     if activity_settled:
         try:
             return client.submit_final_pre_tool_activity(
                 harness=activity_harness,
                 payload=activity_payload,
-                response=activity_response,
+                response=normalized_response,
                 settled=True,
                 receipt=outstanding_receipt,
                 receipt_id=receipt_id,
@@ -96,7 +112,7 @@ def submit_hook_edge_evidence(
     return client.submit_pre_tool_activity(
         harness=activity_harness,
         payload=activity_payload,
-        response=activity_response,
+        response=normalized_response,
         settled=activity_settled,
         receipt_id=receipt_id,
     )

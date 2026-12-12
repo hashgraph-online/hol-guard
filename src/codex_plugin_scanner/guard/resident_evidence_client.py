@@ -23,7 +23,6 @@ than forgotten.
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 import sqlite3
@@ -38,6 +37,7 @@ from .native_guard_store import _raise_for_code
 from .native_resident_prerequisite_reason import prerequisite_unavailable_code
 from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
+from .resident_evidence_edge import activity_response, post_tool_edge_request_too_large
 
 if TYPE_CHECKING:
     from .native_runtime import NativeRuntimeStatus
@@ -82,10 +82,6 @@ def _unavailable(reason: str) -> ResidentEvidenceUnavailableError:
     error = ResidentEvidenceUnavailableError(f"Resident evidence client unavailable ({reason}).")
     error.reason = reason
     return error
-
-
-def _activity_response(response: Mapping[str, object]) -> dict[str, object]:
-    return {key: response[key] for key in ("policy_action", "prompted", "approval_reuse_status") if key in response}
 
 
 def unreachable_writer_stats() -> dict[str, Any]:
@@ -183,14 +179,8 @@ class ResidentEvidenceClient:
         }
         try:
             digest = "sha256:" + _canonical_request_sha256(request)
-            if post_tool_edge:
-                envelope = {
-                    "operation": "hook_evidence_writer",
-                    "request": request,
-                    "deadline_budget_ms": max(1, int(timeout_seconds * 1_000)),
-                }
-                if len(json.dumps(envelope).encode("utf-8")) > _MAX_REQUEST_BYTES:
-                    raise _unavailable("resident_evidence_client_post_tool_edge_request_too_large")
+            if post_tool_edge and post_tool_edge_request_too_large(request, timeout_seconds, _MAX_REQUEST_BYTES):
+                raise _unavailable("resident_evidence_client_post_tool_edge_request_too_large")
         except (TypeError, ValueError):
             raise _unavailable("resident_evidence_client_request_invalid") from None
         response = _resident_request(
@@ -323,7 +313,7 @@ class ResidentEvidenceClient:
                 "action": "submit_pre_tool_activity",
                 "harness": harness,
                 "payload": dict(payload),
-                "response": _activity_response(response),
+                "response": activity_response(response),
                 "receipt_id": receipt_id,
                 "settled": settled,
             },
@@ -346,7 +336,7 @@ class ResidentEvidenceClient:
                 "action": "submit_final_pre_tool_activity",
                 "harness": harness,
                 "payload": dict(payload),
-                "response": _activity_response(response),
+                "response": activity_response(response),
                 "receipt": dict(receipt) if isinstance(receipt, Mapping) else None,
                 "receipt_id": receipt_id,
                 "settled": settled,
