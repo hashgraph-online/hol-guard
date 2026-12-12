@@ -2776,6 +2776,7 @@ export async function fetchAgentNetworkContextProposals(): Promise<{ items: Agen
 }
 
 export function prepareAgentNetworkContext(input: {
+  disclosure?: "work-request-v1";
   networkId: string;
   recipientKeyId: string;
   packageId: string;
@@ -2789,7 +2790,7 @@ export function prepareAgentNetworkContext(input: {
       network_id: input.networkId,
       context_documents: {
         recipient_key_id: input.recipientKeyId, package_id: input.packageId,
-        disclosure_class: "summary", expires_at: input.expiresAt,
+        disclosure_class: input.disclosure ?? "summary", expires_at: input.expiresAt,
         documents: [{ id: "context-note", text: input.text, start_line: 1 }],
       },
     }),

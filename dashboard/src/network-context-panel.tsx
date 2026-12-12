@@ -26,7 +26,8 @@ function isReviewable(proposal?: AgentNetworkContextProposal): boolean {
     && Date.parse(proposal.package.expires_at) > Date.now();
 }
 
-export function NetworkContextPanel({ proposals, networkId, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }: {
+export function NetworkContextPanel({ proposals, networkId, epoch, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }: {
+  epoch?: number | null;
   proposals: AgentNetworkContextProposal[];
   networkId: string;
   recipients: AgentNetworkContextRecipient[];
@@ -203,7 +204,7 @@ export function NetworkContextPanel({ proposals, networkId, recipients, pendingS
   if (projectStatus === "loading") projectHint = "Checking for saved CIGAR projects…";
   if (projectStatus === "unavailable") projectHint = "Saved CIGAR projects are unavailable.";
   return <div className="mt-5 space-y-3">
-    <NetworkContextComposer networkId={networkId} recipients={recipients} pendingSends={pendingSends} onOutboxChange={onOutboxChange}
+    <NetworkContextComposer key={epoch} epoch={epoch} networkId={networkId} recipients={recipients} pendingSends={pendingSends} onOutboxChange={onOutboxChange}
       workspaces={workspaces.filter((scope) => scope.app === "dashboard")} gate={gate} />
     {visible.length === 0 && <p className="text-sm text-slate-500">No context packages have arrived in this Network.</p>}
     {hasQuarantine && scopes.length > 0 && <div>
@@ -232,6 +233,17 @@ export function NetworkContextPanel({ proposals, networkId, recipients, pendingS
         && proposal.state === "quarantined";
       const isWork = proposal.package.disclosure_class === "work-request-v1";
       const work = isWork && shown && currentWork(proposal, preview.work) ? preview.work : null;
+      let sender = proposal.package.disclosure_class + " · revision " + proposal.package.revision;
+      let previewLabel = "Preview evidence";
+      let admissionLabel = "Admit to CIGAR";
+      if (isWork) {
+        sender = id;
+        if (proposal.verified_source) sender = "From " + proposal.verified_source.sender_key_id;
+        previewLabel = "Review request";
+        admissionLabel = "Add to Work for review";
+      }
+      if (shown) previewLabel = "Hide preview";
+      if (proposal.cigar_scope_id) admissionLabel = "Retry admission";
       let tone: "success" | "warning" | "info" = "info";
       if (proposal.state === "admitted") tone = "success";
       if (proposal.state === "quarantined") tone = "warning";
@@ -239,7 +251,7 @@ export function NetworkContextPanel({ proposals, networkId, recipients, pendingS
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="break-all font-medium text-brand-dark">{isWork ? "Work request" : id}</p>
-            <p className="mt-1 break-all text-sm text-slate-600">{isWork ? proposal.verified_source ? "From " + proposal.verified_source.sender_key_id : id : proposal.package.disclosure_class + " · revision " + proposal.package.revision}</p>
+            <p className="mt-1 break-all text-sm text-slate-600">{sender}</p>
             {isWork && proposal.state === "admitted" && <p className="mt-1 text-sm">Open Work to check the request. Execution needs separate approval.</p>}
             {!proposal.verified_source && <p className="mt-1 text-sm text-slate-600">Locally staged · Sender unverified</p>}
             {restoredScope && proposal.state === "quarantined" && <p className="mt-1 text-sm text-slate-600">Bound project · {restoredScope.workspace}</p>}
@@ -251,13 +263,13 @@ export function NetworkContextPanel({ proposals, networkId, recipients, pendingS
         {proposal.state === "quarantined" ? <div className="mt-3 flex flex-wrap gap-2">
           {proposal.contains_local_evidence && <ActionButton variant="quiet" disabled={busy !== null || expired}
             onClick={() => { if (shown) setPreview(null); else void showPreview(id); }}>
-            {shown ? "Hide preview" : isWork ? "Review request" : "Preview evidence"}
+            {previewLabel}
           </ActionButton>}
           {proposal.verified_source && <ActionButton disabled={busy !== null || !canAdmit || expired || (isWork && !work)}
             onClick={() => {
               if (gate?.enabled) setConfirm({ packageId: id, scopeId: destination });
               else void admit(id, destination);
-            }}>{proposal.cigar_scope_id ? "Retry admission" : isWork ? "Add to Work for review" : "Admit to CIGAR"}</ActionButton>}
+            }}>{admissionLabel}</ActionButton>}
           <ActionButton variant="quiet" disabled={busy !== null} onClick={() => void dismiss(id, "reject")}>
             {proposal.cigar_scope_id ? "Discard local review" : "Reject"}
           </ActionButton>

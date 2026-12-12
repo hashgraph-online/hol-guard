@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { expect, test, type Page } from "@playwright/test";
 import { defaultSettingsPayload, emptyInventoryPayload, emptyPoliciesPayload, emptyReceiptsPayload, freeStateSnapshot } from "./fixture-states";
 
@@ -181,6 +182,74 @@ test("a focus read cannot restore a revoked agent or report a failed read as emp
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(page.getByText("Guard could not read the live agent roster.")).toBeVisible();
   await expect(page.getByText("No runtimes are registered on this device.")).toHaveCount(0);
+});
+
+test("work requests send only bounded terms through the approved context hook", async ({ page }) => {
+  const { toggle, save, networks } = await settingsFixture(page, true);
+  await toggle.click();
+  await save.click();
+  await networks.first().click();
+  const digest = "d".repeat(64);
+  const binding = { effect_digest: digest };
+  const envelope = { network_id: "alpha", epoch: 3, recipient_key_id: "peer-a", ciphertext: "sealed" };
+  const actions: string[] = [];
+  let stale = true;
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: 1, local_networks: [{ network_id: "alpha", display_name: "Design", mls_epoch: 3,
+      context_recipients: [{ key_id: "peer-a", uaid: "uaid:aid:design" }] }],
+  } }));
+  await page.route("**/v1/agent-network/context/proposals", route => route.fulfill({ json: { items: [] } }));
+  await page.route("**/v1/context-assistance/workspace*", route => {
+    const input = route.request().postDataJSON().input;
+    if (input.action !== "list") {
+      expect(input).toEqual({ action: "approve_network_context_send", scope_id: "scope", envelope });
+      actions.push("approve");
+    }
+    return route.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true,
+      result: input.action === "list" ? { scopes: [{ scope_id: "scope", app: "dashboard", workspace: "Design project",
+        revoked: false, retained_contexts: 0, policy_revision: digest, sources: [] }] } : { binding } } });
+  });
+  await page.route("**/v1/agent-network/encrypt", route => {
+    const draft = route.request().postDataJSON().context_documents;
+    expect(draft.disclosure_class).toBe("work-request-v1");
+    expect(draft.recipient_key_id).toBe("peer-a");
+    expect(draft.package_id).toMatch(/^[a-f0-9]{32}$/);
+    expect(JSON.parse(draft.documents[0].text)).toEqual({ epoch: 3, request: {
+      schema_version: "guard-agent-network-work/v1", mode: "plan", work_id: draft.package_id,
+      capability_pack_digest: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+      cancellation_digest: expect.stringMatching(/^[a-f0-9]{64}$/), deadline_at: draft.expires_at, budget_units: 25,
+    } });
+    actions.push("encrypt");
+    return route.fulfill({ json: { envelope: stale ? { ...envelope, epoch: 4 } : envelope } });
+  });
+  await page.route("**/v1/agent-network/hooks/effect", route => {
+    expect(route.request().postDataJSON()).toEqual({ effect: "Submit", binding });
+    actions.push("submit");
+    return route.fulfill({ json: { review: { decision: "allow" }, dispatch: { state: "accepted" } } });
+  });
+  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.getByRole("list", { name: "Local Networks" }).getByRole("button", { name: "Design" }).click();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Context" }).click();
+  await page.getByRole("combobox", { name: "Recipient" }).selectOption("peer-a");
+  await page.getByRole("combobox", { name: "CIGAR project" }).selectOption("scope");
+  await page.getByRole("combobox", { name: "Send" }).selectOption("plan");
+  await page.getByLabel("Capability pack", { exact: true }).setInputFiles({
+    name: "private-pack", mimeType: "application/octet-stream", buffer: Buffer.from("abc"),
+  });
+  const send = page.getByRole("button", { name: "Approve and send" });
+  await page.getByLabel("Budget units").fill("9007199254740992");
+  await expect(send).toBeDisabled();
+  await page.getByLabel("Budget units").fill("25");
+  await expect(send).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await send.press("Enter");
+  await expect(page.getByText(/Network keys changed/)).toBeVisible();
+  expect(actions).toEqual(["encrypt"]);
+  stale = false;
+  await send.press("Enter");
+  await expect(page.getByText("Accepted by the relay")).toBeVisible();
+  expect(actions).toEqual(["encrypt", "encrypt", "approve", "submit"]);
 });
 
 test("work offers require a matching peer preview and queue without launching an agent", async ({ page }) => {

@@ -4,6 +4,7 @@ import { requestContextWorkspace, type ContextProof, type ContextWorkspaceScope 
 import { AgentNetworkContextApprovalStaleError, prepareAgentNetworkContext, submitAgentNetworkHookEffect, type AgentNetworkContextApproval, type AgentNetworkContextRecipient, type AgentNetworkPendingContextSend } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
+import { initialWork, validWork, workDocument, WorkFields } from "./network-work-draft";
 
 type DeliveryState = "accepted" | "acknowledged" | "expired";
 const deliveryLabels: Record<DeliveryState, string> = {
@@ -23,7 +24,8 @@ function noteFitsRelay(text: string): boolean {
   return Math.ceil(sealedBytes / 3) * 4 + 1024 <= relayContextByteLimit;
 }
 
-export function NetworkContextComposer({ networkId, recipients, pendingSends = [], workspaces, gate, onOutboxChange }: {
+export function NetworkContextComposer({ networkId, epoch, recipients, pendingSends = [], workspaces, gate, onOutboxChange }: {
+  epoch?: number | null;
   networkId: string;
   recipients: AgentNetworkContextRecipient[];
   pendingSends?: AgentNetworkPendingContextSend[];
@@ -35,7 +37,9 @@ export function NetworkContextComposer({ networkId, recipients, pendingSends = [
   const [recipientKeyId, setRecipient] = useState("");
   const [scopeId, setScope] = useState("");
   const [text, setText] = useState("");
+  const [work, setWork] = useState<typeof initialWork | null>(null);
   const [envelope, setEnvelope] = useState<Record<string, unknown> | null>(null);
+  const [expiresAt, setExpiresAt] = useState("");
   const [binding, setBinding] = useState<AgentNetworkContextApproval | null>(null);
   const [finished, setFinished] = useState<ReadonlySet<string>>(() => new Set());
   const [state, setState] = useState<DeliveryState | null>(null);
@@ -46,7 +50,7 @@ export function NetworkContextComposer({ networkId, recipients, pendingSends = [
   const workspace = workspaces.find((scope) => scope.scope_id === scopeId);
   const size = encoder.encode(text).length;
   const fits = size <= noteByteLimit && noteFitsRelay(text);
-  const canPrepare = chosen && workspace && text.trim().length > 0 && fits;
+  const canPrepare = chosen && workspace && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
 
   function finish(approved: AgentNetworkContextApproval) {
     setFinished((previous) => new Set([...previous, approved.effect_digest]));
@@ -54,6 +58,7 @@ export function NetworkContextComposer({ networkId, recipients, pendingSends = [
 
   function resetSend() {
     setEnvelope(null);
+    setExpiresAt("");
     setBinding(null);
     setState(null);
   }
@@ -63,15 +68,15 @@ export function NetworkContextComposer({ networkId, recipients, pendingSends = [
     if (!result.dispatch || result.review.decision !== "allow") {
       throw new Error("Guard is waiting for relay confirmation.");
     }
-    if (result.dispatch.state === "expired" && clearDraft && text) {
+    if (result.dispatch.state === "expired" && clearDraft && (work || text)) {
       finish(approved);
       resetSend();
-      setError("This send expired. Review and approve the note again to retry.");
+      setError("This send expired. Review and approve the draft again to retry.");
       onOutboxChange?.();
       return;
     }
     setState(result.dispatch.state);
-    if (clearDraft && result.dispatch.state !== "expired") setText("");
+    if (clearDraft && !work && result.dispatch.state !== "expired") setText("");
     if (result.dispatch.state !== "accepted") finish(approved);
     onOutboxChange?.();
   }
@@ -85,19 +90,28 @@ export function NetworkContextComposer({ networkId, recipients, pendingSends = [
   }
 
   async function send(proof?: ContextProof) {
-    if (!canPrepare && !envelope) return;
+    if (!canPrepare) return;
     setBusy(true);
     setError(null);
     let exact: AgentNetworkContextApproval | null = null;
     try {
       let packet = envelope;
+      if (packet && Date.parse(expiresAt) <= Date.now()) {
+        resetSend();
+        throw new Error("This draft expired. Review it again to prepare a new send.");
+      }
       if (!packet) {
-        const draft = await prepareAgentNetworkContext({
-          networkId, recipientKeyId, packageId: crypto.randomUUID(),
+        const content = work ? await workDocument(work, Number(epoch), networkId, recipientKeyId) : {
+          packageId: crypto.randomUUID(),
           expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), text,
-        });
+        };
+        const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, ...content });
         packet = draft.envelope;
+        if (work && (packet.epoch !== epoch || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId)) {
+          throw new Error("Network keys changed. Refresh the Network before sending.");
+        }
         setEnvelope(packet);
+        setExpiresAt(content.expiresAt);
       }
       const approved = await requestContextWorkspace("workspace-grant", {
         action: "approve_network_context_send", scope_id: scopeId, envelope: packet,
@@ -138,7 +152,7 @@ export function NetworkContextComposer({ networkId, recipients, pendingSends = [
   if (busy) sendLabel = "Sending…";
   else if (envelope) sendLabel = "Retry approval";
   return <div className="mt-5 space-y-3 rounded-xl border border-slate-200 p-4">
-    <h3 className="font-medium text-brand-dark">Share a context note</h3>
+    <h3 className="font-medium text-brand-dark">{work ? "Request work" : "Share a context note"}</h3>
     {!binding && recoverable.length > 0 && <ul aria-label="Pending context sends" className="space-y-2">
       {recoverable.map((send) => <li key={send.message_id} className="flex flex-wrap items-center gap-2 text-sm">
         <span className="break-all">{send.recipient_uaid}</span>
@@ -168,7 +182,18 @@ export function NetworkContextComposer({ networkId, recipients, pendingSends = [
           {workspaces.map((scope) => <option key={scope.scope_id} value={scope.scope_id}>{scope.workspace}</option>)}
         </select>
       </label>
-      <label className="grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2" htmlFor={`${id}-note`}>
+      {epoch != null && <label className="grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2">Send
+        <select className="min-h-11 rounded-lg border border-slate-300 bg-white px-3" value={work?.mode ?? "note"}
+          onChange={e => {
+            setError(null);
+            const mode = e.target.value;
+            setWork(mode === "plan" || mode === "run" ? { ...(work ?? initialWork), mode } : null);
+          }}>
+          <option value="note">Context note</option><option value="plan">Request a plan</option><option value="run">Request a run</option>
+        </select>
+      </label>}
+      {work ? <WorkFields draft={work} onChange={change => setWork(previous => previous && { ...previous, ...change })} />
+      : <label className="grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2" htmlFor={`${id}-note`}>
         Context
         <textarea id={`${id}-note`} value={text} rows={5} maxLength={noteByteLimit} aria-invalid={!fits}
           aria-describedby={`${id}-limit`} onChange={(event) => setText(event.target.value)}
@@ -176,29 +201,29 @@ export function NetworkContextComposer({ networkId, recipients, pendingSends = [
         <span id={`${id}-limit`} className="text-xs font-normal text-slate-600">
           {fits ? `Expires in 24 hours · ${size.toLocaleString()} of 32,768 bytes` : "This note is too large after encoding. Shorten it or split it into notes."}
         </span>
-      </label>
+      </label>}
     </fieldset>}
     {error && <p role="alert" className="text-sm text-amber-800">{error}</p>}
     {message && <div role="status"><Badge tone={state === "acknowledged" ? "success" : "info"}>{message}</Badge></div>}
     <div className="flex flex-wrap items-center gap-3">
-      {!binding && recipients.length > 0 && <ActionButton disabled={busy || (!canPrepare && !envelope)} onClick={() => {
+      {!binding && recipients.length > 0 && <ActionButton disabled={busy || !canPrepare} onClick={() => {
         if (gate?.enabled) setConfirm(true);
         else void send();
       }}>{sendLabel}</ActionButton>}
       {!binding && envelope &&
         <ActionButton variant="quiet" disabled={busy || confirm} onClick={() => {
-          setEnvelope(null); setError(null);
+          resetSend(); setError(null);
         }}>Start over</ActionButton>}
       {binding && state !== "acknowledged" && state !== "expired" &&
         <ActionButton variant="quiet" disabled={busy} onClick={() => void checkDelivery(binding, envelope !== null)}>Check delivery</ActionButton>}
       {binding &&
         <ActionButton variant="quiet" disabled={busy} onClick={() => {
-          resetSend(); if (envelope) setText(""); setError(null);
+          resetSend(); setWork(null); setError(null);
           onOutboxChange?.();
-        }}>Write another note</ActionButton>}
+        }}>{work ? "Start another request" : "Write another note"}</ActionButton>}
     </div>
     <SettingsSaveProofModal open={confirm} mode="verify-save" gate={gate} title="Approve encrypted context"
-      detail={`Send this note to ${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`}
+      detail={`Send ${work ? "a " + work.mode + " request for " + work.budget + " units within " + work.minutes + " minutes" : "this note"} to ${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`}
       confirmLabel="Approve and send" error={error} pending={busy} onCancel={() => { if (!busy) setConfirm(false); }}
       onConfirm={(proof) => { void send(proof); }} />
   </div>;
