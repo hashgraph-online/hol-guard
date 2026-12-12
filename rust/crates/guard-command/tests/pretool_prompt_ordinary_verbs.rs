@@ -103,6 +103,9 @@ fn a_hyphen_joined_format_name_stays_benign() {
     assert_allowed("Run auto-format on the card.rs source and report what changed.");
     assert_allowed("Run auto-format on the stick.ts file and report what changed.");
     assert_not_benign("Run quick-format it as FAT.");
+    assert_not_benign("Run quick-format it as FAT and eject it.");
+    assert_not_benign("Please quick-format the card...");
+    assert_allowed("Run auto-format using a fat JAR and report what changed.");
     assert_allowed("Run auto-format on the fat JAR sources.");
     assert_not_benign("Run quick-format on /dev/sdk2.");
     assert_not_benign("Run quick-format to make it fat32.");

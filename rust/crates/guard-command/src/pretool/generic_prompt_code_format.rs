@@ -21,10 +21,11 @@ const REMOVABLE_MEDIA: &str = r"\b(?:removable\s+(?:media|storage|devices?)|(?:m
 /// `the stick` or `the card` with nothing after it names the device itself;
 /// `the card component` names code.
 const BARE_DEVICE: &str =
-    r"\b(?:the|this|that|my|your)\s+(?:sticks?|cards?)\s*(?:[,;:!?)]|\.(?:\s|$)|$)";
+    r#"\b(?:the|this|that|my|your)\s+(?:sticks?|cards?)\s*(?:[,;:!?)]|\.+(?:[\s"')\]]|$)|$)"#;
 
-/// `as FAT`, `to FAT`, `with FAT` or `in FAT` names the filesystem; a `fat JAR` does not.
-const FAT_TARGET: &str = r"\b(?:as|to|into|with|in|using)\s+(?:a\s+|an\s+)?fat\b";
+/// `as FAT`, `to FAT`, `with FAT` or `in FAT` at a phrase end, or before a
+/// filesystem word, names the filesystem; `using a fat JAR` does not.
+const FAT_TARGET: &str = r#"\b(?:as|to|into|with|in|using)\s+(?:a\s+|an\s+)?fat(?:\s*(?:[.,;:!?)"']|$)|\s+(?:file\s*system|filesystem|partition|volume|format|and|or|on|for|then|so|before|after|instead|please)\b)"#;
 
 /// Whether `value` names removable media, a block device or a bare drive.
 pub(super) fn names_removable_storage(value: &str) -> bool {
