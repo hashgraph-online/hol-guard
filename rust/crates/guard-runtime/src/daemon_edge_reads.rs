@@ -451,7 +451,19 @@ impl NativeReads {
         }
         // A positive remainder under a millisecond still reaches SQLite.
         let busy_timeout_ms = u64::try_from(left.as_micros().div_ceil(1_000)).unwrap_or(u64::MAX);
-        let request = GuardStoreRequestV1 {
+        let request = self.store_request(config, method, args, busy_timeout_ms);
+        let (outcome, committed) = crate::guard_store_op::evaluate_committing(&request);
+        outcome.map_err(|_| committed)
+    }
+
+    pub(super) fn store_request(
+        &self,
+        config: &ReadConfig,
+        method: &str,
+        args: serde_json::Map<String, Value>,
+        busy_timeout_ms: u64,
+    ) -> GuardStoreRequestV1 {
+        GuardStoreRequestV1 {
             schema: GUARD_STORE_REQUEST_SCHEMA.to_owned(),
             request_id: format!(
                 "daemon-edge-{}",
@@ -463,9 +475,7 @@ impl NativeReads {
             source: config.source.clone(),
             busy_timeout_ms,
             args,
-        };
-        let (outcome, committed) = crate::guard_store_op::evaluate_committing(&request);
-        outcome.map_err(|_| committed)
+        }
     }
 }
 
