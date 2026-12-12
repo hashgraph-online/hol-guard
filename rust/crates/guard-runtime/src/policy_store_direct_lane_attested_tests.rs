@@ -267,3 +267,37 @@ fn a_displaced_consumer_released_before_any_restore_can_still_drain() {
         .evidence_consumer_binding(DAEMON, true)
         .is_some());
 }
+
+#[cfg(unix)]
+#[test]
+fn every_displaced_consumer_keeps_its_shutdown_drain_after_later_pushes() {
+    let fixture = managed_fixture("attested-displaced-chain");
+    let first = bind(&fixture, DAEMON);
+    write_ack(&fixture, DAEMON);
+    let second = bind(&fixture, ONE_SHOT);
+    // A third push replaces the record of the first displaced publisher.
+    let _third = bind(&fixture, SECOND_SHOT);
+    drop(first);
+    drop(second);
+    fs::remove_file(
+        fixture
+            .root
+            .join(DIRECT_LANE_ACK_DIRECTORY)
+            .join(DIRECT_LANE_ACK_FILE_NAME),
+    )
+    .unwrap();
+    let _ = admitted_consumer(&fixture);
+    for publication in [DAEMON, ONE_SHOT] {
+        assert!(
+            fixture
+                .store
+                .evidence_consumer_binding(publication, true)
+                .is_some(),
+            "{publication} lost its shutdown drain"
+        );
+    }
+    assert!(fixture
+        .store
+        .evidence_consumer_binding("never-bound", true)
+        .is_none());
+}

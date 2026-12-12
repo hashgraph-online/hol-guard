@@ -34,6 +34,10 @@ enum Swap {
     Settle,
 }
 
+/// Displaced publishers whose shutdown drains stay authorized at once.
+#[cfg(unix)]
+const WITHDRAWN_DRAINS: usize = 8;
+
 impl PolicySnapshotStore {
     /// Record what a rebind replaces. Called with the binding lock held.
     ///
@@ -51,8 +55,8 @@ impl PolicySnapshotStore {
         if !same_policy {
             // Drain authorization lasts until the policy changes or the lane closes.
             match self.direct_lane_withdrawn.lock() {
-                Ok(mut withdrawn) => *withdrawn = None,
-                Err(poisoned) => *poisoned.into_inner() = None,
+                Ok(mut withdrawn) => withdrawn.clear(),
+                Err(poisoned) => poisoned.into_inner().clear(),
             }
         }
         let mut slot = match self.direct_lane_replaced.lock() {
@@ -76,6 +80,12 @@ impl PolicySnapshotStore {
                 && kept.evidence_consumer.is_some()
                 && kept.evidence_consumer != next.evidence_consumer
         });
+        if current.evidence_consumer != next.evidence_consumer {
+            // A third push can evict it from the record below; its publisher
+            // still drains what it queued once it releases its lease.
+            #[cfg(unix)]
+            self.remember_withdrawn(current);
+        }
         if current.evidence_consumer.is_none()
             || current.evidence_consumer == next.evidence_consumer
         {
@@ -208,16 +218,15 @@ impl PolicySnapshotStore {
             }),
             Swap::Withdraw | Swap::Settle => None,
         };
-        if matches!(swap, Swap::Withdraw) {
-            // A release keeps it only for its publisher's shutdown drain,
-            // apart from the active selection above.
-            let mut withdrawn = self.direct_lane_withdrawn.lock().ok()?;
-            *withdrawn = Some(Arc::clone(current));
-        }
+        drop(kept);
+        drop(slot);
+        // Whatever leaves the lane stays drainable by its own publisher only,
+        // apart from the active selection above.
+        self.remember_withdrawn(current);
         Some(Arc::clone(replaced))
     }
 
-    /// A restored binding that left once its lease was released, for its
+    /// A binding that left the lane under the current policy, for its
     /// publisher's shutdown drain. Active admission never selects it.
     #[cfg(unix)]
     pub(super) fn withdrawn_direct_binding(
@@ -227,18 +236,34 @@ impl PolicySnapshotStore {
         self.direct_lane_withdrawn
             .lock()
             .ok()?
-            .clone()
-            .filter(|binding| binding.evidence_consumer.as_deref() == Some(publication))
+            .iter()
+            .rev()
+            .find(|binding| binding.evidence_consumer.as_deref() == Some(publication))
+            .cloned()
     }
 
-    /// Whether the drain slot still holds `binding`.
+    /// Whether the drain list still holds `binding`.
     #[cfg(unix)]
     pub(super) fn holds_withdrawn_binding(&self, binding: &Arc<DirectLaneBinding>) -> bool {
-        self.direct_lane_withdrawn.lock().is_ok_and(|withdrawn| {
-            withdrawn
-                .as_ref()
-                .is_some_and(|held| Arc::ptr_eq(held, binding))
-        })
+        self.direct_lane_withdrawn
+            .lock()
+            .is_ok_and(|withdrawn| withdrawn.iter().any(|held| Arc::ptr_eq(held, binding)))
+    }
+
+    /// Keep `binding` drainable by its publisher. One entry per consumer, the
+    /// newest few only: each daemon run publishes under its own consumer.
+    #[cfg(unix)]
+    fn remember_withdrawn(&self, binding: &Arc<DirectLaneBinding>) {
+        if binding.evidence_consumer.is_none() {
+            return;
+        }
+        let Ok(mut withdrawn) = self.direct_lane_withdrawn.lock() else {
+            return;
+        };
+        withdrawn.retain(|held| held.evidence_consumer != binding.evidence_consumer);
+        withdrawn.push(Arc::clone(binding));
+        let excess = withdrawn.len().saturating_sub(WITHDRAWN_DRAINS);
+        withdrawn.drain(..excess);
     }
 
     /// End the record of a displaced binding whose lease was released before
@@ -256,11 +281,8 @@ impl PolicySnapshotStore {
             return;
         }
         *kept = None;
-        if replaced.evidence_consumer.is_some() {
-            if let Ok(mut withdrawn) = self.direct_lane_withdrawn.lock() {
-                *withdrawn = Some(Arc::clone(replaced));
-            }
-        }
+        drop(kept);
+        self.remember_withdrawn(replaced);
     }
 
     #[cfg(unix)]
