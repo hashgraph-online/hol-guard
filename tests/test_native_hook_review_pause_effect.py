@@ -41,7 +41,9 @@ def _review_evidence(*, receipt_only: bool = False) -> dict[str, object]:
 
 
 @pytest.mark.parametrize("projected", [True, False])
-@pytest.mark.parametrize("case", ["saved_deny", "expired_pending", "reuse", "disappeared"])
+@pytest.mark.parametrize(
+    "case", ["saved_deny", "expired_saved", "expired_custom", "expired_pending", "reuse", "disappeared"]
+)
 def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, projected: bool, case: str
 ) -> None:
@@ -50,6 +52,9 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
     monkeypatch.setattr(hook_native_review_pause_selection, "time", clock)
     lookups: list[dict[str, object]] = []
     standalone: list[object] = []
+    expired = case.startswith("expired_")
+    saved = case in {"saved_deny", "expired_saved"}
+    custom = case == "expired_custom"
 
     class Store:
         def native_review_pause_effect(self, *, action: str, method: str, args: dict[str, object]) -> object:
@@ -59,8 +64,10 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
             if args["spend"] is True:
                 return None if case == "disappeared" else "allowed"
             if projected and "pause_plan" in args:
-                if case == "saved_deny":
+                if saved:
                     return {"reuse": "pending", "action": "saved_decision", "without_reuse": None}
+                if custom:
+                    return {"reuse": "pending", "action": "custom_response", "without_reuse": None}
                 fallback = "containment" if case == "disappeared" else "queue"
                 return {"reuse": "pending", "action": "reuse", "without_reuse": fallback}
             return "pending"
@@ -76,7 +83,7 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
     monkeypatch.setattr(
         review,
         "native_saved_decision_response",
-        lambda *_a, **_k: {"decision": "deny", "status": "saved"} if case == "saved_deny" else None,
+        lambda *_a, **_k: {"decision": "deny", "status": "saved"} if saved else None,
     )
     monkeypatch.setattr(review, "admit_accepted_call", lambda *_a, **kwargs: kwargs["response"])
     monkeypatch.setattr(review, "kept_for_retry", lambda *_a, **_k: {"decision": "deny", "status": "pending"})
@@ -91,24 +98,49 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
         native_receipt=None,
         workspace=tmp_path,
         guard_home=tmp_path,
-        deadline=9.0 if case == "expired_pending" else 11.0,
+        deadline=9.0 if expired else 11.0,
+        local_cli_rule={"harness_response": {"decision": "deny", "status": "custom"}} if custom else None,
         review_evidence=_review_evidence(receipt_only=case == "disappeared"),
     )
     assert verdict["decision"] == ("allow" if case == "reuse" else "deny")
-    if case == "saved_deny":
+    if saved:
         assert verdict["status"] == "saved"
+    elif expired:
+        assert verdict["status"] == ("custom" if custom else "pending")
     assert lookups[0]["peek"] is True and lookups[0]["spend"] is False
-    assert ("pause_plan" in lookups[0]) is (case != "expired_pending")
+    assert "pause_plan" in lookups[0]
+    if expired:
+        assert "terminal_selection" not in lookups[0] and "spend_before_ms" not in lookups[0]
     if case in {"reuse", "disappeared"}:
         assert len(lookups) == 2 and lookups[1]["spend"] is True
         assert lookups[1]["spend_before_ms"] == 101000
         assert "pause_plan" not in lookups[1]
     else:
         assert len(lookups) == 1
-    if projected or case == "expired_pending":
+    if projected or expired:
         assert standalone == []
     else:
         assert standalone == (["pending", None] if case == "disappeared" else ["pending"])
+
+
+def test_pending_pause_rejects_a_projection_that_queues_a_review(tmp_path: Path) -> None:
+    store = _PauseStore({"reuse": "pending", "action": "queue", "without_reuse": None})
+    with pytest.raises(pause_transport.NativeHookReviewPauseError, match="unavailable"):
+        pause_transport.native_hook_review_pause_preview(
+            store,
+            harness="codex",
+            artifact_id="artifact",
+            tool_name="Bash",
+            launch_target="make build",
+            workspace=tmp_path,
+            identity="review-hash",
+            inputs={
+                "saved_decision": False,
+                "custom_response": False,
+                "containment_receipt_only": False,
+                "package_response": False,
+            },
+        )
 
 
 @pytest.mark.parametrize("outcome", ["allowed", "blocked", "pending", "lost", "gone", "oversize", "witness_only"])
