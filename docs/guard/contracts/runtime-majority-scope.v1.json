@@ -152,6 +152,7 @@
           "src/codex_plugin_scanner/checks/*",
           "src/codex_plugin_scanner/ecosystems/*",
           "src/codex_plugin_scanner/_scanner_commands.py",
+          "src/codex_plugin_scanner/ci_scaffold.py",
           "src/codex_plugin_scanner/verification.py",
           "src/codex_plugin_scanner/reporting.py",
           "src/codex_plugin_scanner/trust_*.py",
