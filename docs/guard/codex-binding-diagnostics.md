@@ -30,15 +30,13 @@ Writers retry an occupied file lock for up to 20 ms, then abandon that row.
 Capture is best effort: an unmatched side can reflect contention, limits or
 capture failure. It does not prove that the corresponding hook did not run.
 
-The daemon submits native capture only after releasing the review fence and
-checking the original deadline. Its separate writer retains at most eight
-immutable tasks, each with at most 64 KiB of payload and receipt JSON. Queue
-contention, a full queue, startup failure or shutdown drops the diagnostic;
-review never waits for capture file I/O or for the queue to drain. Marker
-validation, sealing and file writes run in that writer and remain default off.
+The Rust runtime records native captures while draining the hook evidence queue,
+after the receipt has passed validation. Each capture accepts up to 64 KiB each
+of payload and receipt JSON. The drain limits the time it spends starting
+captures on each page. The hook response does not wait for capture file I/O.
 
-Each capture call first checks that the marker file exists and returns without
-runtime traffic when it does not, so the default-off path costs one `lstat`.
+The evidence drain checks for the private marker before attempting native
+capture.
 Bridge capture is synchronous and consumes the existing hook budget. The lock
 retry bound does not bound filesystem calls or total hook delivery time.
 Neither capture route proves that every hook was recorded or meets a host

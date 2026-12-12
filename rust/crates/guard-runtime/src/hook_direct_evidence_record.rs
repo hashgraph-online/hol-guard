@@ -44,7 +44,7 @@ const CAPTURE_RECORDED: &str = "capture_recorded";
 /// Private marker that opts into Codex binding capture.
 #[cfg(unix)]
 const CAPTURE_MARKER: [&str; 2] = ["diagnostics", "codex-binding-capture.v2.json"];
-/// `native_codex_binding_capture._MAX_TEXT_BYTES`.
+/// Maximum encoded size for each capture input.
 #[cfg(unix)]
 const CAPTURE_TEXT_BYTES: usize = 64 * 1024;
 /// How long one page may spend on captures. A capture waits on the capture
@@ -130,7 +130,7 @@ fn capture(guard_home: &Path, record: &Value) -> bool {
     )
 }
 
-/// Python never captures on Windows.
+/// Capture requires Unix private-file support.
 #[cfg(not(unix))]
 fn capture(_guard_home: &Path, _record: &Value) -> bool {
     false
