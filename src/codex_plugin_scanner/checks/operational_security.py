@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
 from ..models import CheckResult, Finding, Severity
+from ..path_support import path_entry_exists, read_text_file_within_root
 
 USES_RE = re.compile(r"^\s*(?:-\s*)?(?P<key>uses):\s*(?P<reference>[^\s#]+)", re.MULTILINE)
 WRITE_ALL_RE = re.compile(r"^\s*(?P<permissions>permissions):\s*write-all\b", re.MULTILINE)
@@ -22,6 +24,8 @@ NODE_LOCKFILES = ("package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock"
 PYTHON_LOCKFILES = ("uv.lock", "poetry.lock", "Pipfile.lock", "requirements.lock")
 DEPENDENCY_MANIFESTS = ("package.json", "pyproject.toml", "requirements.txt")
 DEPENDENCY_LOCKFILE_CHECK = "Dependency manifests have lockfiles"
+NPM_INSTALL_SCRIPT_CHECK = "npm install lifecycle declarations"
+_NPM_INSTALL_EVENTS = ("preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare")
 
 
 def _not_applicable(name: str, message: str) -> CheckResult:
@@ -352,6 +356,63 @@ def check_dependency_lockfiles(plugin_dir: Path) -> CheckResult:
     )
 
 
+def check_npm_install_scripts(plugin_dir: Path) -> CheckResult:
+    manifest = plugin_dir / "package.json"
+    if not path_entry_exists(manifest):
+        return _not_applicable(NPM_INSTALL_SCRIPT_CHECK, "No package.json found.")
+
+    try:
+        document: object = json.loads(read_text_file_within_root(plugin_dir, manifest, max_bytes=1024 * 1024))
+    except (ValueError, OSError, RecursionError):
+        document = None
+    scripts: object = document.get("scripts", {}) if isinstance(document, dict) else None
+    if not isinstance(scripts, dict):
+        return CheckResult(
+            NPM_INSTALL_SCRIPT_CHECK,
+            False,
+            0,
+            0,
+            "Could not inspect npm install lifecycle declarations.",
+            completed=False,
+        )
+
+    declared = []
+    completed = True
+    for hook in _NPM_INSTALL_EVENTS:
+        command: object = scripts.get(hook, "")
+        if not isinstance(command, str):
+            completed = False
+        elif command.strip():
+            declared.append(hook)
+
+    findings = ()
+    message = "No explicit npm install lifecycle scripts declared."
+    if declared:
+        message = f"package.json declares these npm install lifecycle scripts: {', '.join(declared)}."
+        findings = (
+            Finding(
+                rule_id="NPM_INSTALL_LIFECYCLE_SCRIPTS",
+                severity=Severity.INFO,
+                category="operational-security",
+                title="npm install lifecycle scripts declared",
+                description=message,
+                remediation="Review each script and any code it calls before allowing it to run during installation.",
+                file_path="package.json",
+            ),
+        )
+    if not completed:
+        message = "Some npm install lifecycle declarations could not be inspected."
+    return CheckResult(
+        name=NPM_INSTALL_SCRIPT_CHECK,
+        passed=completed,
+        points=0,
+        max_points=0,
+        message=message,
+        findings=findings,
+        completed=completed,
+    )
+
+
 def run_operational_security_checks(plugin_dir: Path) -> tuple[CheckResult, ...]:
     return (
         check_actions_pinned(plugin_dir),
@@ -359,4 +420,5 @@ def run_operational_security_checks(plugin_dir: Path) -> tuple[CheckResult, ...]
         check_no_privileged_untrusted_checkout(plugin_dir),
         check_dependabot_configured(plugin_dir),
         check_dependency_lockfiles(plugin_dir),
+        check_npm_install_scripts(plugin_dir),
     )

@@ -22,6 +22,7 @@ _PUBLISHED_RULE_DOCS = {
     "uninspected-packaged-binary",
 }
 _PUBLISHED_RULE_LINKS_BY_ID = {
+    "NPM_INSTALL_LIFECYCLE_SCRIPTS": "npm-install-lifecycle-scripts",
     "UNINSPECTED_PACKAGED_BINARY": "uninspected-packaged-binary",
 }
 _SAFE_EXAMPLES = {
