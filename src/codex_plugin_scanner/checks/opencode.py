@@ -102,12 +102,14 @@ def _plugin_reference(entry: object, *, legacy: bool) -> str | None:
 
 
 def _check_local_plugin(
-    root: Path, source: Path | None, value: str, *, directory_required: bool,
+    root: Path,
+    source: Path | None,
+    value: str,
+    *,
+    directory_required: bool,
 ) -> Finding | None:
     private_path = (
-        value.startswith(("/", "\\"))
-        or bool(PureWindowsPath(value).drive)
-        or value.lower().startswith("file:")
+        value.startswith(("/", "\\")) or bool(PureWindowsPath(value).drive) or value.lower().startswith("file:")
     )
     if not private_path and not value.startswith("."):
         return None

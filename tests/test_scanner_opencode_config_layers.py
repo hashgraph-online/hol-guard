@@ -104,13 +104,16 @@ def test_opencode_checks_v1_tuples_and_v2_objects_from_their_declaring_files(tmp
     (hidden / "plugin/preview.tsx").write_text("// Preview fixture.\n", encoding="utf-8")
     (hidden / "local").mkdir()
     (tmp_path / "opencode.json").write_text(
-        json.dumps({"plugin": [["./missing-legacy.ts", {}]]}), encoding="utf-8",
+        json.dumps({"plugin": [["./missing-legacy.ts", {}]]}),
+        encoding="utf-8",
     )
     (hidden / "opencode.json").write_text(
-        json.dumps({
-            "plugin": [["./plugin/preview.tsx", {}]],
-            "plugins": [{"package": "./local"}, {"package": "./missing-v2", "options": {"label": "private-value"}}],
-        }),
+        json.dumps(
+            {
+                "plugin": [["./plugin/preview.tsx", {}]],
+                "plugins": [{"package": "./local"}, {"package": "./missing-v2", "options": {"label": "private-value"}}],
+            }
+        ),
         encoding="utf-8",
     )
 
@@ -130,7 +133,8 @@ def test_opencode_reports_v2_files_and_withholds_absolute_file_urls(tmp_path: Pa
     absolute = (tmp_path / "local").as_uri()
     (tmp_path / "preview.ts").write_text("// Preview fixture.\n", encoding="utf-8")
     (tmp_path / "opencode.json").write_text(
-        json.dumps({"plugins": ["./preview.ts", {"package": absolute}]}), encoding="utf-8",
+        json.dumps({"plugins": ["./preview.ts", {"package": absolute}]}),
+        encoding="utf-8",
     )
 
     result = scan_plugin(tmp_path, OPTIONS)

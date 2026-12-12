@@ -161,7 +161,10 @@ class OpenCodeAdapter:
             for key in ("plugin", "plugins"):
                 if key in layer:
                     plugin_sources[key] = _plugin_sources(
-                        manifest.get(key), layer[key], plugin_sources.get(key, {}), path,
+                        manifest.get(key),
+                        layer[key],
+                        plugin_sources.get(key, {}),
+                        path,
                     )
             if "mcp" in layer:
                 mcp_source = path
