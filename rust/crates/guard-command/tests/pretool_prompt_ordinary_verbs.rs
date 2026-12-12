@@ -74,6 +74,23 @@ fn a_code_formatter_named_before_format_stays_benign() {
     assert_not_benign("npm run format E:");
 }
 
+/// A hyphen-joined name with `format` as one part is a label, a script or a
+/// make target, not the verb: a core case echoing `needs-format` after a
+/// `rustfmt --check` chain was held at the prompt. A storage word in the name
+/// itself or later in its sentence still keeps the verb.
+#[test]
+fn a_hyphen_joined_format_name_stays_benign() {
+    assert_allowed("Run exactly these commands:\nrustfmt --edition 2021 --check src/main.rs && echo ok\nrustfmt --check -l src/main.rs || echo needs-format; ls src");
+    assert_allowed("Run npm run format-check and report the files it lists.");
+    assert_allowed("Turn on auto-format in the editor settings.");
+    assert_allowed("The pre-commit hook runs check-format-all before each commit.");
+    assert_not_benign("Run disk-format on the backup.");
+    assert_not_benign("Then re-format the disk.");
+    assert_not_benign("re-format D:");
+    assert_not_benign("Run format-volume now.");
+    assert_not_benign("echo needs-format; format C:");
+}
+
 /// `format` written as a key or an option value names a field, a section or a
 /// pixel layout: ffprobe's `-show_entries format=duration`, ffmpeg's `-vf
 /// format=yuv420p`, a JSON or YAML `format` key. The ffprobe line alone held a
