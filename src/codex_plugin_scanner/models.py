@@ -75,6 +75,15 @@ class IntegrationResult:
     metadata: dict[str, str] = field(default_factory=dict)
 
 
+@dataclass(frozen=True, slots=True, order=True)
+class DependencyDeclaration:
+    """A redacted manifest declaration, prior to dependency resolution."""
+
+    ecosystem: str
+    digest: str
+    scope: str
+
+
 @dataclass(frozen=True, slots=True)
 class PackageSummary:
     """Detected package summary for reporting."""
@@ -87,6 +96,8 @@ class PackageSummary:
     version: str | None = None
     components: tuple[str, ...] = ()
     declared_capabilities: tuple[str, ...] = ()
+    dependencies: tuple[DependencyDeclaration, ...] = ()
+    dependencies_incomplete: bool = False
 
 
 @dataclass(frozen=True, slots=True)

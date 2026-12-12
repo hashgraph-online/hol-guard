@@ -22,6 +22,7 @@ from .checks.operational_security import run_operational_security_checks
 from .checks.security import run_security_checks
 from .checks.skill_file_references import check_skill_file_references
 from .checks.skill_security import resolve_skill_security_context, run_skill_security_checks
+from .dependency_declarations import read_dependency_declarations
 from .ecosystems.base import EcosystemAdapter
 from .ecosystems.detect import detect_packages
 from .ecosystems.registry import get_default_adapters, resolve_ecosystem
@@ -116,6 +117,7 @@ def _is_path_within(path: Path, root: Path) -> bool:
 
 
 def _summarize_package(package: NormalizedPackage) -> PackageSummary:
+    dependencies, dependencies_incomplete = read_dependency_declarations(package.root_path)
     return PackageSummary(
         ecosystem=package.ecosystem.value,
         package_kind=package.package_kind,
@@ -125,6 +127,8 @@ def _summarize_package(package: NormalizedPackage) -> PackageSummary:
         version=package.version,
         components=tuple(sorted(name for name, values in package.components.items() if values)),
         declared_capabilities=extract_declared_capabilities((package,)),
+        dependencies=dependencies,
+        dependencies_incomplete=dependencies_incomplete,
     )
 
 

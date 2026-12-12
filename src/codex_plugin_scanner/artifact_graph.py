@@ -66,11 +66,12 @@ def _package_id(package: PackageSummary, scan_root: Path) -> str | None:
 
 
 def build_artifact_graph(result: ScanResult) -> dict[str, object]:
-    """Associate detected packages with component kinds and hashed declarations."""
+    """Associate detected packages with component kinds, capabilities, and dependency declarations."""
     root = Path(result.plugin_dir)
     packages: dict[str, PackageSummary] = {}
     truncated = False
     for package in result.packages:
+        truncated |= package.dependencies_incomplete
         package_id = _package_id(package, root)
         if package_id is None:
             truncated = True
@@ -80,13 +81,16 @@ def build_artifact_graph(result: ScanResult) -> dict[str, object]:
     nodes: dict[str, dict[str, object]] = {"root": {"id": "root", "kind": "artifact", "artifactKind": result.scope}}
     edges: list[dict[str, str]] = []
 
-    def add(parent: str, edge_type: str, node_id: str, **fields: str) -> bool:
+    def add(parent: str, edge_type: str, node_id: str, *, scope: str | None = None, **fields: str) -> bool:
         nonlocal truncated
         if len(edges) >= _MAX_EDGE_COUNT or (node_id not in nodes and len(nodes) >= _MAX_NODE_COUNT):
             truncated = True
             return False
         nodes.setdefault(node_id, {"id": node_id, **fields})
-        edges.append({"from": parent, "to": node_id, "type": edge_type})
+        edge = {"from": parent, "to": node_id, "type": edge_type}
+        if scope is not None:
+            edge["scope"] = scope
+        edges.append(edge)
         return True
 
     for package_id, package in sorted(packages.items()):
@@ -119,6 +123,20 @@ def build_artifact_graph(result: ScanResult) -> dict[str, object]:
         for capability in _public_capabilities(package.declared_capabilities):
             capability_id = "capability-" + _hash(capability)
             if not add(package_id, "declares", capability_id, kind="capability", value=capability):
+                break
+
+    for package_id, package in sorted(packages.items()):
+        if package_id not in nodes:
+            break
+        for dependency in package.dependencies:
+            if not add(
+                package_id,
+                "declaresDependency",
+                "dependency-" + dependency.digest,
+                scope=dependency.scope,
+                kind="dependency",
+                dependencyEcosystem=dependency.ecosystem,
+            ):
                 break
 
     return {

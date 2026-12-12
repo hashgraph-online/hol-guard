@@ -149,6 +149,7 @@
         "path": [
           "src/codex_plugin_scanner/scanner.py",
           "src/codex_plugin_scanner/scanner_support.py",
+          "src/codex_plugin_scanner/dependency_declarations.py",
           "src/codex_plugin_scanner/checks/*",
           "src/codex_plugin_scanner/ecosystems/*",
           "src/codex_plugin_scanner/_scanner_commands.py",
