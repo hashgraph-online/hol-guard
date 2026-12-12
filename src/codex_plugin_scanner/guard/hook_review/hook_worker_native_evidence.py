@@ -29,6 +29,7 @@ class ReviewDelivery:
     capture: bool = False
     receipt_recorded: bool = False
     activity_recorded: bool = False
+    post_tool_evidence_uncertain: bool = False
 
 
 @dataclass(frozen=True)
@@ -84,18 +85,25 @@ def submit_post_tool_edge(
     receipt: Mapping[str, object] | None,
     receipt_recorded: bool,
     activity_recorded: bool,
+    discovery_recorded: bool = False,
 ) -> None:
     submit = getattr(host.activity_writer, "submit_post_tool_edge_evidence", None)
     if not callable(submit):
         submit_edge_receipt(host, receipt, recorded=receipt_recorded)
-        if not activity_recorded:
+        if not activity_recorded and not discovery_recorded:
             host._record_post_tool_activity(harness=harness, event="PostToolUse", payload=payload)
         return
     outstanding_receipt = None if receipt_recorded else receipt
     outstanding_payload = None if activity_recorded else payload
     if outstanding_receipt is not None or outstanding_payload is not None:
         run_resident_evidence(
-            host, lambda: submit(harness=harness, payload=outstanding_payload, receipt=outstanding_receipt)
+            host,
+            lambda: submit(
+                harness=harness,
+                payload=outstanding_payload,
+                receipt=outstanding_receipt,
+                **({"discovery_recorded": True} if discovery_recorded else {}),
+            ),
         )
 
 

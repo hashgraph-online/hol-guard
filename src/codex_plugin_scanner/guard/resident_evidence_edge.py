@@ -6,6 +6,8 @@ import json
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from .native_post_tool_evidence import POST_TOOL_EVIDENCE_ACK_FEATURE
+
 if TYPE_CHECKING:
     from .resident_evidence_client import ResidentEvidenceClient
 
@@ -124,6 +126,7 @@ def submit_post_tool_edge_evidence(
     harness: str,
     payload: Mapping[str, object] | None,
     receipt: Mapping[str, object] | None,
+    discovery_recorded: bool = False,
 ) -> bool:
     from .resident_evidence_client import (
         _POST_TOOL_EDGE_FEATURE,
@@ -143,6 +146,22 @@ def submit_post_tool_edge_evidence(
         request.update(harness=harness, event="PostToolUse", payload=dict(payload))
 
     runtime = native_runtime_status()
+    if runtime.capabilities is not None and POST_TOOL_EVIDENCE_ACK_FEATURE in runtime.capabilities.features:
+        modern_request = request
+        if discovery_recorded and payload is not None:
+            modern_request = {**request, "action": "submit_remaining_post_tool_activity"}
+        try:
+            return client._queued(
+                modern_request, required_feature=POST_TOOL_EVIDENCE_ACK_FEATURE, runtime_status=runtime
+            )
+        except _PostToolEdgeRequestTooLargeError:
+            # The size refusal precedes transport. A missing or unbound reply
+            # never takes the compatibility path.
+            pass
+    if discovery_recorded and payload is not None:
+        # The older activity action would repeat discovery. Only the
+        # outstanding receipt has a safe legacy submission.
+        return receipt is not None and client.submit_native_decision_receipt(receipt)
     if (
         (receipt is None or payload is None)
         and runtime.capabilities is not None

@@ -326,6 +326,14 @@ fn try_state(
             Err(_) => {}
         }
     }
+    if reply
+        .as_ref()
+        .err()
+        .is_some_and(|error| !containment::is_retryable_live_request_error(error))
+        && evidence_route::may_record_post_tool(payload)
+    {
+        return Err("native_evidence_submission_uncertain".to_owned());
+    }
     match reply {
         Ok(reply) if foreign_lookup => return Ok(StateOutcome::Answered(reply)),
         // A foreign resident that rejects this runtime's policy snapshot or

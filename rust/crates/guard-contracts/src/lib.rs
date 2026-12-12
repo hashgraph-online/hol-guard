@@ -427,6 +427,9 @@ pub struct GuardHookEnvelopeV2 {
     /// request identity.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub record_activity: bool,
+    /// The caller understands acknowledgements for partially queued post-tool evidence.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub post_tool_evidence_ack: bool,
     /// The daemon asks the edge to queue a `PreToolUse` answer's command
     /// activity when the daemon returns that answer as the edge rendered it.
     /// The edge may queue it behind a receipt when `record_receipt` is also
@@ -569,6 +572,9 @@ pub struct GuardHookEdgeResultV2 {
     /// not record it again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub activity_recorded: bool,
+    /// Discovery was queued but command activity was refused. Resume only the activity.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub post_tool_discovery_recorded: bool,
     /// The Rust-owned transition probe observation, when this answer carries
     /// a valid diagnostic probe and receipt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
