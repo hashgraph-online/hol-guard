@@ -522,7 +522,9 @@ def claude_session_start(
     feature = "claude-session-start-managed-v1"
     if desktop_preflight_requested() or _start_lock_held(guard_home):
         return None, None
-    if not runtime_offers(feature):
+    # Force mode can admit a development runtime with a different package
+    # version. It cannot attest this install for the composed refresh.
+    if not runtime_offers(feature, runtime_version=__version__):
         return None, None
     prepared = False
     launch: Mapping[str, object] | None = None

@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from codex_plugin_scanner.guard import claude_hook_entry, native_daemon_manage
+from codex_plugin_scanner.guard import claude_hook_entry, native_daemon_manage, native_runtime
 from codex_plugin_scanner.guard.mdm import runtime_request
 
 
@@ -17,7 +18,7 @@ from codex_plugin_scanner.guard.mdm import runtime_request
 def test_legacy_transport_defers_only_before_effects(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, supported: bool, reply: dict[str, str] | None
 ) -> None:
-    monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature: supported)
+    monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature, **_kwargs: supported)
     monkeypatch.setattr(native_daemon_manage, "_default_guard_daemon_start_timeout", lambda: 5.0)
     captured = []
 
@@ -34,8 +35,20 @@ def test_legacy_transport_defers_only_before_effects(
     assert captured == ([{"argv": ["fixture"]}] if supported else [])
 
 
+def test_force_admitted_version_mismatch_defers_before_launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=object(),
+        capabilities=SimpleNamespace(runtime_version="0.0.0", features=("claude-session-start-managed-v1",)),
+    )
+    monkeypatch.setattr(native_runtime, "native_runtime_status", lambda **_kwargs: status)
+    monkeypatch.setattr(native_daemon_manage, "_daemon_manage", lambda *_args, **_kwargs: pytest.fail("launched"))
+    assert native_daemon_manage.claude_session_start(tmp_path, lambda: pytest.fail("captured")) == (None, None)
+
+
 def test_compatibility_reuses_prepared_launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature: True)
+    monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature, **_kwargs: True)
     monkeypatch.setattr(native_daemon_manage, "_default_guard_daemon_start_timeout", lambda: 5.0)
     configuration = {"launch": {"fixture": True}}
     preparations = []
@@ -68,7 +81,7 @@ def test_compatibility_reuses_prepared_launch(monkeypatch: pytest.MonkeyPatch, t
 def test_unconfirmed_preparation_cannot_launch_through_compatibility(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature: True)
+    monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature, **_kwargs: True)
     monkeypatch.setattr(native_daemon_manage, "_default_guard_daemon_start_timeout", lambda: 5.0)
     monkeypatch.setattr(native_daemon_manage, "_ensure_request_extra", lambda *_args, **_kwargs: {"launch": {}})
 
@@ -86,7 +99,7 @@ def test_frozen_session_start_never_replays_an_ambiguous_reply(
 ) -> None:
     from codex_plugin_scanner.guard import native_harness_client
 
-    monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature: True)
+    monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature, **_kwargs: True)
     monkeypatch.setattr(native_daemon_manage, "_default_guard_daemon_start_timeout", lambda: 5.0)
     monkeypatch.setattr(native_harness_client, "wire_context", lambda *_args, **_kwargs: {})
     monkeypatch.setattr(native_harness_client, "ask", lambda *_args, **_kwargs: pytest.fail("legacy replay"))
@@ -107,7 +120,7 @@ def test_frozen_session_start_prints_only_native_output(
 ) -> None:
     from codex_plugin_scanner.guard import native_harness_client
 
-    monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature: True)
+    monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature, **_kwargs: True)
     monkeypatch.setattr(native_daemon_manage, "_default_guard_daemon_start_timeout", lambda: 5.0)
     monkeypatch.setattr(native_harness_client, "wire_context", lambda *_args, **_kwargs: {})
     monkeypatch.setattr(native_harness_client, "ask", lambda *_args, **_kwargs: pytest.fail("legacy replay"))
