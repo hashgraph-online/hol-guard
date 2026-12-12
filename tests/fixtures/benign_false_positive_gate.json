@@ -12329,6 +12329,38 @@
       "expect": "allow"
     },
     {
+      "id": "write-author-index-label",
+      "fix_area": "write",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "write",
+      "tool_input": {
+        "path": "${WORKTREE}/src/books.ts",
+        "content": "export const tag = 'book_author_index:0000ab12-0000-4abc-8def-0abc00000000';\n"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "write-numbered-event-labels",
+      "fix_area": "write",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "write",
+      "tool_input": {
+        "path": "${WORKTREE}/src/events.ts",
+        "content": "export const entry = { eventKey: 'batch-42-v2', source_event_key: 'ab_12_r3_end' };\n"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "write-metric-window-names",
       "fix_area": "write",
       "harnesses": [
