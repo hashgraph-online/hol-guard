@@ -37,13 +37,19 @@ _JsonValue: TypeAlias = str | int | float | bool | None | list["_JsonValue"] | d
 def _validator(version: str) -> Draft7Validator:
     from jsonschema import Draft7Validator, FormatChecker
     from referencing import Registry
+    from rfc3986_validator import validate_rfc3986
 
+    def is_uri(value: object) -> bool:
+        return not isinstance(value, str) or bool(validate_rfc3986(value))
+
+    format_checker = FormatChecker(formats=())
+    format_checker.checks("uri")(is_uri)
     schema_dir = files("codex_plugin_scanner") / "guard" / "schemas" / "mcp_registry"
     resource = schema_dir / f"{version}.json"
     return Draft7Validator(
         json.loads(resource.read_text(encoding="utf-8")),
         registry=Registry(),
-        format_checker=FormatChecker(formats=("uri",)),
+        format_checker=format_checker,
     )
 
 
