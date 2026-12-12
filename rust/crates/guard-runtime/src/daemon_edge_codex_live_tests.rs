@@ -83,3 +83,37 @@ fn a_codex_block_falls_back_when_the_store_gate_is_unavailable() {
         None
     );
 }
+
+#[test]
+fn a_queued_outbox_wake_keeps_the_latest_settlement_generation() {
+    let home = tempfile::tempdir().unwrap();
+    let handshake = json!({
+        "schema": "guard-daemon-edge-handshake.v1",
+        "auth_token": "fixture-token",
+        "guard_home": home.path(),
+        "store_path": home.path().join("guard.db"),
+        "source": "fixture-source",
+        "busy_timeout_ms": 10,
+    });
+    let reads = NativeReads::new(None);
+    reads.accept_handshake(handshake.to_string().as_bytes());
+    let config = reads.config().unwrap();
+    let (signal, queued) = mpsc::sync_channel(1);
+    let pending = Arc::new(Mutex::new(None));
+    assert!(reads
+        .codex_live_outbox_wake
+        .set(Some(CodexOutboxWake {
+            pending: Arc::clone(&pending),
+            signal,
+        }))
+        .is_ok());
+
+    wake_outbox_after_settlement(&reads, &config, 3);
+    wake_outbox_after_settlement(&reads, &config, 4);
+    wake_outbox_after_settlement(&reads, &config, 2);
+
+    assert_eq!(queued.try_recv(), Ok(()));
+    assert_eq!(queued.try_recv(), Err(mpsc::TryRecvError::Empty));
+    let (_, generation) = pending.lock().unwrap().take().unwrap();
+    assert_eq!(generation, 4);
+}

@@ -1,7 +1,7 @@
 //! Native preparation and worker handoff for a waiting Codex hook.
 
 use std::path::Path;
-use std::sync::{mpsc, Arc};
+use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -15,6 +15,7 @@ use sha2::Sha256;
 use crate::hook_adapter_op::codex_live_input::MAX_STORE_INPUT_BYTES;
 
 use super::super::super::records::now_isoformat;
+use super::super::super::{CodexOutboxWake, CodexOutboxWakeSlot};
 use super::{library, reply, CallError, NativeReads, ReadConfig, DROPPED};
 
 pub(super) const CODEX_LIVE_DECISION: &str = "hook.codex_live_decision";
@@ -256,12 +257,18 @@ fn wake_outbox_after_settlement(reads: &NativeReads, config: &ReadConfig, genera
     else {
         return;
     };
-    let sender = reads.codex_live_outbox_wake.get_or_init(|| {
-        let (sender, pending) = mpsc::sync_channel::<(Arc<ReadConfig>, i64)>(1);
+    let wake = reads.codex_live_outbox_wake.get_or_init(|| {
+        let (signal, ready) = mpsc::sync_channel(1);
+        let pending: CodexOutboxWakeSlot = Arc::new(Mutex::new(None));
+        let slot = Arc::clone(&pending);
         thread::Builder::new()
             .name("daemon-codex-live-outbox".to_owned())
             .spawn(move || {
-                for (config, generation) in pending {
+                for () in ready {
+                    let next = slot.lock().unwrap_or_else(PoisonError::into_inner).take();
+                    let Some((config, generation)) = next else {
+                        continue;
+                    };
                     let message = json!({"store_effects": true, "outbox_generation": generation});
                     if let Ok(args) = signed_prepared_args(&config, message) {
                         let _ = library::call_resident_within(
@@ -274,12 +281,20 @@ fn wake_outbox_after_settlement(reads: &NativeReads, config: &ReadConfig, genera
                 }
             })
             .ok()?;
-        Some(sender)
+        Some(CodexOutboxWake { pending, signal })
     });
-    if let Some(sender) = sender {
-        // A queued notification wakes the worker to read the current outbox.
-        // If the wake is lost, the durable outbox still has a safety poll.
-        let _ = sender.try_send((current, generation));
+    if let Some(wake) = wake {
+        // One pending notification is enough to read the durable outbox.
+        // Request threads can enqueue out of commit order.
+        let mut pending = wake.pending.lock().unwrap_or_else(PoisonError::into_inner);
+        if pending
+            .as_ref()
+            .is_none_or(|(config, queued)| !Arc::ptr_eq(config, &current) || generation > *queued)
+        {
+            *pending = Some((current, generation));
+        }
+        drop(pending);
+        let _ = wake.signal.try_send(());
     }
 }
 
