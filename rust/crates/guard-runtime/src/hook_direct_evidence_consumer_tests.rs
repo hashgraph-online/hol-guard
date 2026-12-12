@@ -439,16 +439,24 @@ fn a_displaced_publisher_drains_at_shutdown_after_it_withdraws() {
             Some(SECOND),
             "restore_first={restore_first}"
         );
+        let queue = fixture.store.direct_evidence();
+        assert!(queue.offer(json!({"kind": "settled-evidence"})));
         assert_eq!(
             request(&fixture, GENERATION, FIRST, false).unwrap_err(),
             STALE,
             "only the shutdown flush may name a withdrawn consumer"
         );
+        assert_eq!(queue.pending_len(), 1, "restore_first={restore_first}");
         let flush = request(&fixture, GENERATION, FIRST, true).unwrap();
         assert_eq!(
             flush["consumer"]["quiesced"], true,
             "restore_first={restore_first}: {flush}"
         );
+        assert_eq!(
+            flush["record_count"], 1,
+            "restore_first={restore_first}: {flush}"
+        );
+        assert_eq!(queue.pending_len(), 0, "restore_first={restore_first}");
         assert_eq!(
             request(
                 &fixture,

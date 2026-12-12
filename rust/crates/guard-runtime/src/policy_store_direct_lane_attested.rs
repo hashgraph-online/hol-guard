@@ -219,10 +219,12 @@ impl PolicySnapshotStore {
             Swap::Withdraw | Swap::Settle => None,
         };
         drop(kept);
-        drop(slot);
         // Whatever leaves the lane stays drainable by its own publisher only,
-        // apart from the active selection above.
+        // apart from the active selection above. It is recorded before the
+        // binding lock is released: a push that changes the policy clears the
+        // list under that lock, so it cannot run between the swap and this.
         self.remember_withdrawn(current);
+        drop(slot);
         Some(Arc::clone(replaced))
     }
 
@@ -271,6 +273,12 @@ impl PolicySnapshotStore {
     /// like a restored binding that leaves. Active admission never selects it.
     #[cfg(unix)]
     fn withdraw_replaced(&self, replaced: &Arc<DirectLaneBinding>) {
+        // Held throughout, as a push holds it while it clears the drain list
+        // and the record for a new policy, so a withdrawal never re-adds a
+        // binding from a policy that push has already retired.
+        let Ok(slot) = self.direct_lane.lock() else {
+            return;
+        };
         let Ok(mut kept) = self.direct_lane_replaced.lock() else {
             return;
         };
@@ -283,6 +291,7 @@ impl PolicySnapshotStore {
         *kept = None;
         drop(kept);
         self.remember_withdrawn(replaced);
+        drop(slot);
     }
 
     #[cfg(unix)]
