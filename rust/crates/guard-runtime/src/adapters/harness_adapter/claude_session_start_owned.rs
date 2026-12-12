@@ -24,18 +24,15 @@ pub(crate) struct Prepared {
 }
 
 impl Prepared {
-    pub(crate) fn new(guard_home: &Path, frozen: bool, args: &Map<String, Value>) -> Option<Self> {
+    pub(crate) fn new(ctx: Ctx, frozen: bool, args: &Map<String, Value>) -> Option<Self> {
         let paths = claude::session_start(args).ok()?;
-        let ctx = Ctx::parse(args.get("context")).ok()?;
         if !ctx.home.is_absolute()
             || ctx
                 .workspace
                 .as_ref()
                 .is_some_and(|path| !path.is_absolute())
-            || ctx.guard_home != guard_home
             || !ctx.default_home()
-            || caller::frozen(&ctx).ok()? != frozen
-            || Path::new(paths["guard_home"].as_str()?) != guard_home
+            || Path::new(paths["guard_home"].as_str()?) != ctx.guard_home
             || Path::new(paths["home"].as_str()?) != ctx.home
             || paths["workspace"].as_str().map(Path::new) != ctx.workspace.as_deref()
             || (frozen && !caller::can_rebind(&ctx).ok()?)
@@ -62,37 +59,8 @@ impl Prepared {
         })
     }
 
-    pub(crate) fn launch_matches(&self, state: &Map<String, Value>, deadline: Instant) -> bool {
-        let Some((executable, package_root, version)) = self.identity() else {
-            return false;
-        };
-        let text = |key| state.get(key).and_then(Value::as_str);
-        let source = if self.frozen {
-            executable
-        } else {
-            package_root
-        };
-        version == crate::PACKAGE_VERSION
-            && Path::new(executable).is_absolute()
-            && Path::new(source).is_absolute()
-            && text("executable") == Some(executable)
-            && text("source_root") == Some(source)
-            && text("package_version") == Some(version)
-            && text("runtime_fingerprint").is_some_and(|fingerprint| {
-                installed_runtime_dependency(
-                    executable,
-                    source,
-                    version,
-                    fingerprint,
-                    self.frozen,
-                    deadline,
-                )
-                .is_some()
-            })
-    }
-
     pub(crate) fn publish(self, url: &str, deadline: Instant) -> Option<String> {
-        let (executable, package_root, version) = self.identity()?;
+        let (executable, package_root, version) = identity(&self.ctx)?;
         let state_path = self.ctx.guard_home.join("daemon-state.json");
         let daemon = verified_installed_daemon(
             &state_path,
@@ -135,14 +103,49 @@ impl Prepared {
         .run();
         matches!(result, RefreshResult::Refreshed).then_some(self.output)
     }
+}
 
-    fn identity(&self) -> Option<(&str, &str, &str)> {
-        Some((
-            caller::resolved_executable(&self.ctx).ok()?,
-            caller::package_root(&self.ctx).ok()?,
-            caller::version(&self.ctx).ok()?,
-        ))
+/// Authenticate the launch preparation before it may be used by either path.
+pub(crate) fn launch_context(
+    guard_home: &Path,
+    frozen: bool,
+    args: &Map<String, Value>,
+    state: &Map<String, Value>,
+    deadline: Instant,
+) -> Option<Ctx> {
+    let ctx = Ctx::parse(args.get("context")).ok()?;
+    if ctx.guard_home != guard_home || caller::frozen(&ctx).ok()? != frozen {
+        return None;
     }
+    let (executable, package_root, version) = identity(&ctx)?;
+    let text = |key| state.get(key).and_then(Value::as_str);
+    let source = if frozen { executable } else { package_root };
+    if version != crate::PACKAGE_VERSION
+        || !Path::new(executable).is_absolute()
+        || !Path::new(source).is_absolute()
+        || text("executable") != Some(executable)
+        || text("source_root") != Some(source)
+        || text("package_version") != Some(version)
+    {
+        return None;
+    }
+    let _dependency = installed_runtime_dependency(
+        executable,
+        source,
+        version,
+        text("runtime_fingerprint")?,
+        frozen,
+        deadline,
+    )?;
+    Some(ctx)
+}
+
+fn identity(ctx: &Ctx) -> Option<(&str, &str, &str)> {
+    Some((
+        caller::resolved_executable(ctx).ok()?,
+        caller::package_root(ctx).ok()?,
+        caller::version(ctx).ok()?,
+    ))
 }
 
 #[cfg(all(test, unix))]

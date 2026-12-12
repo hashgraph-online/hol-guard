@@ -548,7 +548,9 @@ def claude_session_start(
         args=request_args,
         extra_features=(feature,),
     )
-    if answer == {"status": "compatibility"} or (answer is None and not prepared):
+    if answer is None and launch is None and not prepared:
+        return None, None
+    if answer == {"status": "compatibility"}:
         if launch is None:
             return None, None
         # Preparing the launch may initialize the trust cache or stage a

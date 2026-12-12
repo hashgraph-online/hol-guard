@@ -84,9 +84,14 @@ fn refresh_legacy(frozen: bool, bridge: bool, replaced: bool) {
         json!({"hooks":{"SessionStart":sessions}}).to_string(),
     )
     .unwrap();
-    let prepared = Prepared::new(&guard.home, frozen, args).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
-    assert!(prepared.launch_matches(&state, deadline));
+    if frozen && bridge {
+        let mut untrusted = state.clone();
+        untrusted.insert("runtime_fingerprint".into(), json!("0".repeat(64)));
+        assert!(launch_context(&guard.home, frozen, args, &untrusted, deadline).is_none());
+    }
+    let ctx = launch_context(&guard.home, frozen, args, &state, deadline).unwrap();
+    let prepared = Prepared::new(ctx, frozen, args).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let user_only = json!({"hooks":{"SessionStart":[user]}}).to_string();
     let health = Reply::Health(

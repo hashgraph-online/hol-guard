@@ -8,22 +8,18 @@ use serde_json::{json, Map, Value};
 
 use super::{ensure, ensure_of, launcher_environment, records, retire::Deadline, Request};
 use crate::daemon_edge::standalone::LaunchConfig;
-use crate::harness_adapter::claude_session_start_owned::Prepared;
+use crate::harness_adapter::claude_session_start_owned::{launch_context, Prepared};
 
 pub(crate) const FEATURE: &str = "claude-session-start-managed-v1";
 pub(super) const OP: &str = "claude_session_start";
 
 pub(super) fn answer(request: &Request, caller: &super::host::Caller, budget: Deadline) -> Value {
-    let defer = || json!({"status": "compatibility"});
+    let refuse = || json!({"error": "Guard could not authenticate the Claude SessionStart daemon launch. Run `hol-guard repair`.", "kind": "runtime"});
     let Some(deadline) = budget.0 else {
-        return defer();
-    };
-    let Some(prepared) = Prepared::new(&caller.guard_home, caller.frozen_runtime, &request.args)
-    else {
-        return defer();
+        return refuse();
     };
     let Some(current) = request.launch.get("state").and_then(Value::as_object) else {
-        return defer();
+        return refuse();
     };
     if request.executable.is_some()
         || request.start_lock_held
@@ -34,17 +30,36 @@ pub(super) fn answer(request: &Request, caller: &super::host::Caller, budget: De
         || !serde_json::to_vec(&request.launch)
             .is_ok_and(|line| LaunchConfig::parse(&line).is_some())
         || !serve_matches(request, deadline)
-        || !prepared.launch_matches(current, deadline)
-        || live_compatible_peer(caller, current)
         || budget.passed()
     {
-        return defer();
+        return refuse();
     }
+    let Some(ctx) = launch_context(
+        &caller.guard_home,
+        caller.frozen_runtime,
+        &request.args,
+        current,
+        deadline,
+    ) else {
+        return refuse();
+    };
     let Ok(environment) = launcher_environment::resolve(request, caller) else {
-        return defer();
+        return refuse();
     };
     if budget.passed() {
+        return refuse();
+    }
+    // The caller may reuse the preparation on this reply, so prove it before
+    // deferring a settings shape or a manager-compatible peer.
+    let defer = || json!({"status": "compatibility"});
+    let Some(prepared) = Prepared::new(ctx, caller.frozen_runtime, &request.args) else {
         return defer();
+    };
+    if live_compatible_peer(caller, current) {
+        return defer();
+    }
+    if budget.passed() {
+        return refuse();
     }
     let launch = ensure_of(request, &environment);
     // After entering ensure the daemon may have changed, even on failure.

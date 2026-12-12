@@ -65,6 +65,21 @@ def test_compatibility_reuses_prepared_launch(monkeypatch: pytest.MonkeyPatch, t
     assert preparations == [tmp_path]
 
 
+def test_unconfirmed_preparation_cannot_launch_through_compatibility(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature: True)
+    monkeypatch.setattr(native_daemon_manage, "_default_guard_daemon_start_timeout", lambda: 5.0)
+    monkeypatch.setattr(native_daemon_manage, "_ensure_request_extra", lambda *_args, **_kwargs: {"launch": {}})
+
+    def dispatch(*_args: object, extra: Callable[[], dict[str, object]], **_kwargs: object) -> None:
+        extra()
+
+    monkeypatch.setattr(native_daemon_manage, "_daemon_manage", dispatch)
+    with pytest.raises(RuntimeError, match="did not confirm"):
+        native_daemon_manage.claude_session_start(tmp_path, lambda: pytest.fail("facts were not sent"))
+
+
 @pytest.mark.parametrize("reply", [None, {"status": "completed"}, {"status": "unknown"}])
 def test_frozen_session_start_never_replays_an_ambiguous_reply(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, reply: dict[str, str] | None
