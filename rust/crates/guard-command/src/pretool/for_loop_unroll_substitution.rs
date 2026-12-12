@@ -195,7 +195,8 @@ fn double_quoted(
 /// context, so each `"` here flips what they take to be quoted. A pair flips
 /// it back before the word ends. Between the two, they misread only the plain
 /// characters this word allows, never a quote, a parenthesis, a backslash or
-/// the loop variable, so the misreading can only add a refusal.
+/// the loop variable, so the misreading can only add a refusal. A `\` before
+/// a letter is the one backslash either kind keeps (see the match below).
 fn single_quoted(
     chars: &[(usize, char)],
     i: &mut usize,
@@ -218,9 +219,10 @@ fn single_quoted(
             }
             // A `\` here would put the other quote scanners, which do not
             // track single quotes, out of step with the shell. A `\` before a
-            // letter, as in `awk -F'\t'`, escapes nothing any of them reads,
-            // so a list that binds no name keeps it.
-            '\\' if literal_double && next(chars, *i).is_some_and(|c| c.is_ascii_alphabetic()) => {
+            // letter, as in `awk -F'\t'` or `tr '\n' ' '`, escapes nothing any
+            // of them reads: quoted or bare, they take the letter as a plain
+            // character, so either kind of list keeps it.
+            '\\' if next(chars, *i).is_some_and(|c| c.is_ascii_alphabetic()) => {
                 inner.push('\\');
             }
             '(' | ')' | '\\' => return None,

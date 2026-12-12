@@ -93720,6 +93720,152 @@
       },
       "cwd": "hidden_folders",
       "expect": "allow"
+    },
+    {
+      "id": "shell-loop-labels-checks-joined-on-one-line",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for p in 12 13; do echo \"$p: $(gh pr checks $p --repo example-org/widgets | tr '\\n' ' ')\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-loop-labels-a-tab-split-checks-column",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for p in 12 13; do echo \"$p: $(gh pr checks $p --repo example-org/widgets | awk -F'\\t' '{print $2}')\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-loop-labels-a-checks-column",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for p in 12 13; do echo \"$p: $(gh pr checks $p --repo example-org/widgets | awk '{print $2}')\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-loop-labels-checks-then-merges-each",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for p in 12 13; do echo \"$p: $(gh pr checks $p --repo example-org/widgets | tr '\\n' ' ')\"; gh pr merge $p --repo example-org/widgets --squash; done"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-loop-labels-a-joined-read-then-removes",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for f in README.md CHANGELOG.md; do echo \"$f: $(tr '\\n' ' ' < $f)\"; rm $f; done"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "shell-loop-labels-gauntlet-joined-opening-lines",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for f in README.md src/settings.ts; do echo \"$f: $(head -3 $f | tr '\\n' ' ')\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-loop-labels-gauntlet-tab-split-first-field",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for f in README.md src/settings.ts; do echo \"$f: $(head -1 $f | awk -F'\\t' '{print $1}')\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-loop-labels-gauntlet-line-count-trimmed",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for f in README.md src/settings.ts; do echo \"$f: $(wc -l < \"$f\" | tr -d '\\n')\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
     }
   ],
   "mcp_cases": [
