@@ -94,9 +94,7 @@ def _native_presence(affected: str) -> int | None:
     return completed.returncode
 
 
-def _legacy_presence(
-    affected: str, isatty: Callable[[], bool], read_line: Callable[[str], str], stream: TextIO
-) -> int:
+def _legacy_presence(affected: str, isatty: Callable[[], bool], read_line: Callable[[str], str], stream: TextIO) -> int:
     if not isatty():
         return _INTERACTIVE_REQUIRED
     print(_NO_GATE_NOTICE, file=stream)
