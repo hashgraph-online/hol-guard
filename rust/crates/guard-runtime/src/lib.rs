@@ -112,6 +112,7 @@ mod bounded_hook_bridge_render;
 mod browser_cli;
 mod browser_connect_cli;
 mod browser_connect_guidance;
+mod browser_connect_link;
 mod browser_debug_ports;
 mod browser_driver_builder_command;
 mod browser_driver_connect;
