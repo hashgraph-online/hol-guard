@@ -242,13 +242,14 @@ impl NativeEvidenceConsumer {
 }
 
 /// A relay commit queues evidence without the consumer gate, and a ticket it
-/// still holds can commit after this drain answered. Read the held tickets
-/// first: a commit in flight has left them but still counts as a producer.
+/// still holds can commit after this drain answered.
 fn settled(
     store: &PolicySnapshotStore,
     queue: &crate::hook_direct_evidence::DirectEvidenceQueue,
 ) -> bool {
-    !store.mcp_relay_pending().has_unsettled(Instant::now()) && !queue.has_unsettled_work()
+    store
+        .mcp_relay_pending()
+        .settled_with(queue, Instant::now())
 }
 
 fn pending_fatal(store: &PolicySnapshotStore) -> Option<Value> {
