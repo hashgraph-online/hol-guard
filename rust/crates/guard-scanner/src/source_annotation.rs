@@ -130,16 +130,21 @@ fn is_ternary_label(key: &str, value: &str, before: &str, rest: &str) -> bool {
         return false;
     };
     let inside = &key[..key.len() - quote.len_utf8()];
-    let (head, opened) = match inside.rfind(quote) {
-        Some(open) if inside[..open].trim().is_empty() => (before, &inside[open + 1..]),
-        Some(open) => (&inside[..open], &inside[open + 1..]),
+    // The first branch is `opened` followed by `tail`: the quoted name may
+    // open in front of the match or inside it.
+    let (head, opened, tail) = match inside.rfind(quote) {
+        Some(open) if inside[..open].trim().is_empty() => (before, &inside[open + 1..], ""),
+        Some(open) => (&inside[..open], &inside[open + 1..], ""),
         None => match before.rfind(quote) {
-            Some(open) if !inside.contains([':', '=']) => (&before[..open], &before[open + 1..]),
-            _ => return false,
+            Some(open) => (&before[..open], &before[open + 1..], inside),
+            None => return false,
         },
     };
     let head = head.trim_end();
-    !opened.contains([':', '='])
+    opened.len() + tail.len() <= MAX_LABEL
+        && plain_words(opened)
+        && plain_words(tail)
+        && !(opened.is_empty() && tail.is_empty())
         && head.ends_with('?')
         && !head.ends_with("??")
         && plain_label(value)
@@ -159,13 +164,13 @@ fn plain_label(value: &str) -> bool {
             .and_then(|v| v.strip_suffix(quote)),
         _ => Some(value),
     };
-    inner.is_some_and(|inner| {
-        !inner.is_empty()
-            && inner.len() <= MAX_LABEL
-            && inner
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || matches!(c, '-' | '_' | ' '))
-    })
+    inner.is_some_and(|inner| !inner.is_empty() && inner.len() <= MAX_LABEL && plain_words(inner))
+}
+
+/// Lower-case letters, spaces, `-` and `_` only.
+fn plain_words(text: &str) -> bool {
+    text.chars()
+        .all(|c| c.is_ascii_lowercase() || matches!(c, '-' | '_' | ' '))
 }
 
 fn is_generic_double(key: &str, value: &str, rest: &str) -> bool {

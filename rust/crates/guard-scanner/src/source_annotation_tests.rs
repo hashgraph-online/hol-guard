@@ -89,6 +89,7 @@ fn review_found_bypasses_stay_flagged() {
         format!("password: serialize<number>({digits})"),
         format!("const token = identity<bigint>({digits}n);"),
         format!("const kind = isEmail ? 'reset_token' : 'label' + '{mixed}';"),
+        format!("const kind = ok ? '{mixed}_token' : 'invite';"),
     ];
     for line in &lines {
         assert!(flagged(line), "stays flagged: {line}");
