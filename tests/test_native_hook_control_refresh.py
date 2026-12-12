@@ -492,18 +492,35 @@ def _post_tool_rejections(
     return [call.kwargs["reason_code"] for call in unavailable.call_args_list], calls
 
 
+@pytest.mark.parametrize("decision", [{"decision": "refresh", "generation": 3}, None])
 def test_superseded_post_tool_snapshot_retries_under_refreshed_binding(
-    worker: HookWorker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    worker: HookWorker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, decision: dict[str, object] | None
 ) -> None:
     # A contained test run publishes its own snapshot while the tool runs, so
     # the result review must rebind instead of answering fail-safe.
     monkeypatch.setattr(worker, "_native_policy_snapshot", Mock(return_value={"generation": 4, "mode": "observe"}))
+    plan = Mock(return_value=decision)
+    monkeypatch.setattr(review, "native_review_retry_decision", plan)
     codes = [review.SNAPSHOT_NOT_CURRENT_ERROR, "native_hook_edge_unavailable"]
     reasons, calls = _post_tool_rejections(worker, tmp_path, monkeypatch, codes, time.monotonic() + 2)
     assert [call["policy_snapshot"]["generation"] for call in calls] == [3, 4]
     assert [call["observe_mode"] for call in calls] == [False, True]
     worker.policy_snapshot_publisher.request_control_binding_refresh.assert_called_once()
     assert worker.policy_snapshot_publisher.request_control_binding_refresh.call_args.args == (3,)
+    assert plan.call_args.kwargs["failure_code"] == review.SNAPSHOT_NOT_CURRENT_ERROR
+    assert plan.call_args.kwargs["event_name"] == "PostToolUse"
+    assert reasons == ["native_post_tool_unavailable"]
+
+
+def test_post_tool_snapshot_refresh_respects_native_refusal(
+    worker: HookWorker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(review, "native_review_retry_decision", Mock(return_value={"decision": "unavailable"}))
+    reasons, calls = _post_tool_rejections(
+        worker, tmp_path, monkeypatch, [review.SNAPSHOT_NOT_CURRENT_ERROR], time.monotonic() + 2
+    )
+    assert len(calls) == 1
+    worker.policy_snapshot_publisher.request_control_binding_refresh.assert_not_called()
     assert reasons == ["native_post_tool_unavailable"]
 
 

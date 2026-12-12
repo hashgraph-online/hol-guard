@@ -15,6 +15,7 @@ use crate::resident_protocol::encode_response;
 
 pub(crate) const HOOK_POLICY_FENCE_WINDOW_FEATURE: &str = "hook-policy-fence-window-v1";
 pub(crate) const HOOK_REVIEW_FENCE_FEATURE: &str = "hook-review-fence-v1";
+pub(crate) const POST_TOOL_REVIEW_REFRESH_FEATURE: &str = "hook-post-tool-review-refresh-v1";
 pub(crate) const HOOK_POLICY_FENCE_WINDOW_WRITE_FEATURE: &str = "hook-policy-fence-window-write-v1";
 pub(crate) const HOOK_POLICY_FENCE_WINDOW_WAIT_FEATURE: &str = "hook-policy-fence-window-wait-v1";
 const REQUEST_SCHEMA: &str = "guard-hook-policy-fence-window-request.v1";
@@ -241,6 +242,7 @@ pub(crate) fn evaluate(request: &HookPolicyFenceWindowRequestV1) -> Result<Vec<u
                 | "review_enter"
                 | "review_leave"
                 | "review_decide"
+                | "review_post_tool_decide"
                 | "review_bind"
         )
     {
@@ -264,7 +266,10 @@ pub(crate) fn evaluate(request: &HookPolicyFenceWindowRequestV1) -> Result<Vec<u
             },
         }));
     }
-    if request.action == "review_decide" {
+    if matches!(
+        request.action.as_str(),
+        "review_decide" | "review_post_tool_decide"
+    ) {
         return review::evaluate(request);
     }
     if request.action == "review_bind" {
