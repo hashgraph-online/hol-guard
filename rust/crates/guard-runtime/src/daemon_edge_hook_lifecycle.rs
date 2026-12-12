@@ -355,7 +355,9 @@ impl Hook<'_> {
     ) -> Option<(Value, Option<String>)> {
         use crate::hook_authority_state_op::evaluate_local_claude_lifecycle;
 
-        if let Some(reply) = evaluate_local_claude_lifecycle(request, None, Duration::ZERO) {
+        if let Some(reply) =
+            evaluate_local_claude_lifecycle(request, None, Duration::ZERO, now_isoformat)
+        {
             return Some((reply, None));
         }
         let home = Path::new(&self.config.guard_home);
@@ -376,7 +378,8 @@ impl Hook<'_> {
             return None;
         }
         let key_id = from_vault.then(|| material.key_id.clone());
-        evaluate_local_claude_lifecycle(request, Some(material), wait).map(|reply| (reply, key_id))
+        evaluate_local_claude_lifecycle(request, Some(material), wait, now_isoformat)
+            .map(|reply| (reply, key_id))
     }
 
     /// Runs `op` with the request `shape` finishes.

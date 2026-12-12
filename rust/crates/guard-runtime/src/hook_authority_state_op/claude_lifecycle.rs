@@ -32,6 +32,7 @@ pub(crate) fn evaluate_local_claude_lifecycle(
     request: &HookAuthorityStateRequestV1,
     material: Option<PolicyIntegrityMaterial>,
     wait: Duration,
+    clock: impl FnOnce() -> Option<String>,
 ) -> Option<Value> {
     if request.schema != HOOK_AUTHORITY_STATE_REQUEST_SCHEMA
         || request.integrity_key_b64.is_some()
@@ -64,9 +65,13 @@ pub(crate) fn evaluate_local_claude_lifecycle(
             }
         }
         let foreign_key = std::cell::Cell::new(false);
+        // A notice can arrive while the caller resolves the key or waits for
+        // the write transaction. Judge freshness from inside that transaction.
+        let now = clock().ok_or(ERROR_STORE)?;
         let env = Env {
             key,
             key_id: key_id.as_deref(),
+            now: &now,
             foreign_key: Some(&foreign_key),
             ..*env
         };
