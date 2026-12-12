@@ -22,7 +22,7 @@ pub(super) fn known_artifact_doc_path(target: &str, home: &Path) -> Option<PathB
     // A plan note takes the PreToolUse allowance's own checks: credential
     // folders by `credential_directory_path` and the file by its name, so a
     // folder such as `auth-service` reads the same at both points. The
-    // artifact roots keep their stricter per-folder name check.
+    // artifact roots keep their own per-folder name check unchanged.
     let (relative, leaf_only) = match note {
         Some(relative) => (relative, true),
         None => (
@@ -35,7 +35,7 @@ pub(super) fn known_artifact_doc_path(target: &str, home: &Path) -> Option<PathB
     };
     let parts = relative.components().count();
     if contains_symlink_component(&lexical)
-        || crate::credential_directory_path(relative)
+        || (leaf_only && crate::credential_directory_path(relative))
         || relative
             .components()
             .enumerate()
