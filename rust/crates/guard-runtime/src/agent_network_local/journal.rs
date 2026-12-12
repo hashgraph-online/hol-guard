@@ -2,7 +2,7 @@
 //! encrypted snapshot under a shared file lock before every atomic replacement.
 //! Never hold the file lock over a worker call, a relay request or user review.
 use super::*;
-use crate::encrypted_secret_store::{atomic_write_bytes, EncryptedFileSecretStore};
+use crate::encrypted_secret_store::EncryptedFileSecretStore;
 
 const WRITE_FAILED: &str = "network_state_write_failed";
 const CHANGED: &str = "network_state_changed";
@@ -57,6 +57,12 @@ pub(super) fn commit(home: &Path, state: &State, encoded: &str) -> Result<(), &'
     crate::resident_state::try_lock_exclusive_briefly(&lock).map_err(|_| "network_state_busy")?;
     let mut store = EncryptedFileSecretStore::new(home);
     let path = store.path_for(SECRET_ID);
+    crate::resident_state::ensure_private_directory_under(
+        path.parent().ok_or(WRITE_FAILED)?,
+        home,
+        true,
+    )
+    .map_err(|_| WRITE_FAILED)?;
     let current = read(home, &path)?;
     if expected != current.as_deref().map_or(Revision::Absent, revision) {
         return Err(CHANGED);
@@ -76,7 +82,8 @@ pub(super) fn commit(home: &Path, state: &State, encoded: &str) -> Result<(), &'
     if bytes.len() as u64 > MAX_BYTES {
         return Err("network_state_too_large");
     }
-    atomic_write_bytes(&path, &bytes, 0o600).map_err(|_| WRITE_FAILED)?;
+    crate::policy_store::persist_private_bytes(&path, &bytes, MAX_BYTES, "network_state", home)
+        .map_err(|_| WRITE_FAILED)?;
     // Admission saves the destination and then the completed receipt. A clone
     // taken before this commit must retain its own independent revision.
     state.revision.set(revision(&bytes));
