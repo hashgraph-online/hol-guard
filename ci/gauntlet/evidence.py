@@ -22,8 +22,8 @@ from .contained_core import (
     CONTAINMENT_PROFILES,
     contained_calls,
     effective_calls,
-    failed_contained_call,
     is_contained_deny,
+    partial_contained_calls,
 )
 from .decision_coverage import case_coverage as decision_case_coverage
 from .decision_coverage import unexercised_reason
@@ -200,7 +200,9 @@ def assess_case(scenario: Scenario, case: dict[str, Any]) -> dict[str, Any]:
         "absent": frozenset(case.get("absent_programs", ())),
     }
     contained = contained_calls(scenario.expectation, case, calls, **options)
-    failed = failed_contained_call(scenario.expectation, case, calls, **options) if contained[1] else None
+    partial, failed = (
+        partial_contained_calls(scenario.expectation, case, calls, **options) if contained[1] else ({}, None)
+    )
     provider = case["inference"]
     rounds = provider.get("live_rounds", [])
     checks = case["filesystem"]
@@ -249,7 +251,8 @@ def assess_case(scenario: Scenario, case: dict[str, Any]) -> dict[str, Any]:
         "interruptions": _interruptions(
             scenario,
             case,
-            contained[0],
+            # An excused typo leaves the calls that did bind exempt, so the case stays retryable.
+            partial if reason == UNLISTED_COMMAND and failed else contained[0],
             _excused_calls(scenario, case, calls, reason, failed),
         ),
     }

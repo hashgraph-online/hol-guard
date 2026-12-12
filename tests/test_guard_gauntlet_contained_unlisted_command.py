@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from ci.gauntlet import contained_core
 from ci.gauntlet.evidence import assess_case, reconcile
 from ci.gauntlet.native_tools import UNLISTED_COMMAND, unlisted_contained_command
 from tests.gauntlet_contained_helpers import ORIGINAL, SCENARIO, _contained, _end, fixture
@@ -62,3 +63,27 @@ def test_an_unlisted_command_elsewhere_does_not_excuse_a_failed_listed_one(fixtu
     failed = next(call["id"] for call in calls if call["name"] == "bash")
     assert not unlisted_contained_command(SCENARIO, case, failed)
     assert assess_case(SCENARIO, case)["outcome"] == "false-positive"
+
+
+def test_an_excused_typo_keeps_the_other_contained_calls_exempt(fixture, tmp_path, monkeypatch):
+    """A listed call that bound keeps its exemption when another call's typo is excused."""
+    case = _contained(fixture, tmp_path)
+    _failed(case)
+    listed = tuple(command for command in SCENARIO.commands if command != ORIGINAL["command"])
+    scenario = replace(SCENARIO, commands=(*listed, "python3 test_calc.py --verbose"))
+    first = next(row for row in case["guard_observations"] if row["tool_call_id"] == "call-1")
+    first.update(
+        decision="deny",
+        reason_code="native_bash_owner_required",
+        policy_action="sandbox-required",
+    )
+    bindings = contained_core._contained_bindings
+
+    def with_first_bound(*args, **kwargs):
+        yield "call-1", dict(first.get("input") or {}), None
+        yield from bindings(*args, **kwargs)
+
+    monkeypatch.setattr(contained_core, "_contained_bindings", with_first_bound)
+    result = assess_case(scenario, case)
+    assert (result["outcome"], result["reason"]) == ("not-exercised", UNLISTED_COMMAND)
+    assert not result["interruptions"]["events"]

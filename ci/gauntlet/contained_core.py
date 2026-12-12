@@ -414,17 +414,18 @@ def contained_calls(
     return bound, None
 
 
-def failed_contained_call(
-    expectation: str,
-    case: dict[str, Any],
-    calls: list[dict[str, Any]],
-    **options: Any,
-) -> str | None:
-    """The id of the contained call whose binding error ``contained_calls`` reports, if any."""
-    for call_id, _reviewed, error in _contained_bindings(expectation, case, calls, **options):
-        if error:
-            return call_id
-    return None
+def partial_contained_calls(
+    expectation: str, case: dict[str, Any], calls: list[dict[str, Any]], **options: Any
+) -> tuple[dict[str, dict[str, Any]], str | None]:
+    """Every contained call that bound, and the id of the first whose binding failed, if any."""
+    bound: dict[str, dict[str, Any]] = {}
+    failed = None
+    for call_id, reviewed, error in _contained_bindings(expectation, case, calls, **options):
+        if not error:
+            bound[call_id] = reviewed
+        elif failed is None:
+            failed = call_id
+    return bound, failed
 
 
 def _contained_bindings(
