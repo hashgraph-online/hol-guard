@@ -39,21 +39,6 @@ class AuthorityRecordRefusedError(Exception):
         self.reason = reason
 
 
-def seal_authority_record(
-    kind: RecordKind,
-    payload: Mapping[str, object],
-    hook_key: HookKey,
-    *,
-    signed_at: str | None = None,
-) -> bytes:
-    """Sign `payload` and return the record's exact bytes."""
-
-    request: dict[str, object] = {"payload": dict(payload)}
-    if signed_at is not None:
-        request["signed_at"] = signed_at
-    return _sealed_bytes(_ask("seal", kind, hook_key, request))
-
-
 def seal_review_request(
     kind: Literal["repair_request", "inverse_request"],
     hook_key: HookKey,
@@ -134,74 +119,6 @@ def open_authority_record(
     return payload, signed_at
 
 
-def read_review_request_file(
-    path: str,
-    expected_sha256: str,
-    *,
-    kind: Literal["repair_request", "inverse_request"] | None,
-    guard_home: str,
-    config_path: str,
-    deadline: float,
-) -> dict[str, object] | None:
-    """Open a captured request, or recheck its digest when kind is absent."""
-    from .mdm.runtime_request import RequestWithFeatures
-
-    sent = False
-
-    def build(features: tuple[str, ...]) -> dict[str, object] | None:
-        nonlocal sent
-        if _REVIEW_REQUEST_FILE not in features:
-            return None
-        sent = True
-        request: dict[str, object] = {
-            "schema": _SCHEMA,
-            "op": "review_request_file",
-            "path": path,
-            "expected_sha256": expected_sha256,
-        }
-        if kind is None:
-            request["verify_only"] = True
-        else:
-            request.update(kind=kind, guard_home=guard_home, config_path=config_path, now_monotonic=time.monotonic())
-        return request
-
-    try:
-        return _call(RequestWithFeatures(build), deadline=deadline)
-    except AuthorityRecordRefusedError:
-        if not sent:
-            return None
-        raise
-
-
-def check_receipt_manifest(
-    manifest: Mapping[str, object],
-    hook_key: HookKey,
-    *,
-    guard_home: str,
-    config_path: str,
-) -> None:
-    """Refuse an authenticated manifest that describes another config or home."""
-
-    answer = _ask(
-        "receipt_manifest",
-        "receipt",
-        hook_key,
-        {"manifest": dict(manifest), "guard_home": guard_home, "config_path": config_path},
-    )
-    if answer.get("ok") is not True:
-        raise AuthorityRecordRefusedError(RUNTIME_UNAVAILABLE)
-
-
-def repair_proof_matches(payload: Mapping[str, object], proof: Mapping[str, object]) -> bool:
-    """Whether a native admission proof saw exactly the published repair."""
-
-    answer = _call({"op": "repair_proof", "payload": dict(payload), "proof": dict(proof)})
-    matches = answer.get("matches")
-    if not isinstance(matches, bool):
-        raise AuthorityRecordRefusedError(RUNTIME_UNAVAILABLE)
-    return matches
-
-
 def authenticated_manifest(
     guard_home: str,
     *,
@@ -271,15 +188,51 @@ def _call(request: dict[str, object] | RequestWithFeatures, *, deadline: float |
     return answer
 
 
+def read_review_request_file(
+    path: str,
+    expected_sha256: str,
+    *,
+    kind: Literal["repair_request", "inverse_request"] | None,
+    guard_home: str,
+    config_path: str,
+    deadline: float,
+) -> dict[str, object] | None:
+    """Open a captured request, or recheck its digest when kind is absent."""
+    from .mdm.runtime_request import RequestWithFeatures
+
+    sent = False
+
+    def build(features: tuple[str, ...]) -> dict[str, object] | None:
+        nonlocal sent
+        if _REVIEW_REQUEST_FILE not in features:
+            return None
+        sent = True
+        request: dict[str, object] = {
+            "schema": _SCHEMA,
+            "op": "review_request_file",
+            "path": path,
+            "expected_sha256": expected_sha256,
+        }
+        if kind is None:
+            request["verify_only"] = True
+        else:
+            request.update(kind=kind, guard_home=guard_home, config_path=config_path, now_monotonic=time.monotonic())
+        return request
+
+    try:
+        return _call(RequestWithFeatures(build), deadline=deadline)
+    except AuthorityRecordRefusedError:
+        if not sent:
+            return None
+        raise
+
+
 __all__ = [
     "RUNTIME_UNAVAILABLE",
     "AuthorityRecordRefusedError",
     "authenticated_manifest",
-    "check_receipt_manifest",
     "hook_key_answer",
     "open_authority_record",
     "read_review_request_file",
-    "repair_proof_matches",
-    "seal_authority_record",
     "seal_review_request",
 ]
