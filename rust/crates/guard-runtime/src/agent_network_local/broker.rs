@@ -10,6 +10,7 @@ use zeroize::Zeroize;
 pub(super) mod context_dispatch;
 mod enrollment;
 pub(super) mod intent;
+mod link;
 pub(crate) use intent::broker_intent;
 use intent::Intent;
 use owner_access::{Action, Owner};
@@ -249,6 +250,9 @@ fn exact(body: &Value, fields: &[&str]) -> Result<(), (u16, Value)> {
 
 fn quote(home: &Path, body: &Value) -> Reply {
     gate(home)?;
+    if body.get("link_existing_uaid").is_some() {
+        return link::preview(home, body);
+    }
     exact(body, &["agent_ref", "network_id"])?;
     let access = Owner::resolve(home)?;
     let mut intent = Intent::select(home, body, &access)?;
@@ -265,16 +269,9 @@ fn quote(home: &Path, body: &Value) -> Reply {
         .ok_or_else(|| (502, json!({"error":"broker_quote_invalid"})))?;
     intent.persist_quote(home, &quote)?;
     Ok(
-        json!({"intent_id":intent.id,"quote_id":quote.quote_id,"expires_at":quote.expires_at,"registration_fee_credits":quote.registration_fee_credits}),
+        json!({"intent_id":intent.id,"quote_id":quote.quote_id,"expires_at":quote.expires_at,
+            "registration_fee_credits":quote.registration_fee_credits,"billing":access.billing_preview()}),
     )
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct LinkedRuntime {
-    runtime_id: String,
-    uaid: String,
-    registration: String,
 }
 
 fn registration_identity(body: &Value) -> Result<(&str, String), (u16, Value)> {
@@ -292,45 +289,6 @@ fn registration_identity(body: &Value) -> Result<(&str, String), (u16, Value)> {
         return Err((400, json!({"error":"declared_provider_required"})));
     };
     Ok((display_name, provider))
-}
-
-fn register_owned(home: &Path, body: &Value) -> Reply {
-    gate(home)?;
-    exact(
-        body,
-        &[
-            "agent_ref",
-            "network_id",
-            "display_name",
-            "declared_provider",
-            "link_existing_uaid",
-        ],
-    )?;
-    let Some(uaid) = bounded_ascii(body.get("link_existing_uaid"), 512)
-        .filter(|value| membership_outbox::valid_recipient_uaid(value))
-    else {
-        return Err((400, json!({"error":"owned_uaid_required"})));
-    };
-    let (display_name, provider) = registration_identity(body)?;
-    let access = Owner::resolve(home)?;
-    let mut intent = Intent::select(home, body, &access)?;
-    let raw = access.request_checked(
-        home,
-        Action::Register,
-        &json!({"displayName":display_name,"declaredProvider":provider,"linkExistingUaid":&uaid}),
-        || intent.live(home),
-    )?;
-    let linked: LinkedRuntime = serde_json::from_slice(&raw)
-        .ok()
-        .filter(|runtime: &LinkedRuntime| {
-            is_uuid(&runtime.runtime_id) && runtime.uaid == uaid && runtime.registration == "linked"
-        })
-        .ok_or_else(|| (502, json!({"error":"broker_runtime_invalid"})))?;
-    intent.live(home)?;
-    intent.persist_link(home, &linked.runtime_id)?;
-    Ok(
-        json!({"intent_id":intent.id,"runtime_id":linked.runtime_id,"uaid":linked.uaid,"registration":"linked"}),
-    )
 }
 
 pub(crate) fn broker_pair(home: &Path, body: &Value) -> (u16, Value) {
@@ -354,7 +312,7 @@ pub(crate) fn broker_register(home: &Path, body: &Value) -> (u16, Value) {
     let result = if body.get("quote_id").is_some() {
         enrollment::enroll_runtime(home, body)
     } else {
-        register_owned(home, body)
+        link::register_owned(home, body)
     };
     result
         .map(|value| {
