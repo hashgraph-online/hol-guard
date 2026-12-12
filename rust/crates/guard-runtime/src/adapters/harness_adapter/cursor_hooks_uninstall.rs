@@ -34,9 +34,9 @@ pub(super) fn uninstall(ask: &Ask) -> Step<Doc> {
     // legacy path checks.
     let require_legacy_containment = format == HookFormat::Legacy
         || (recorded.is_none()
-            && !crate::cursor_hook_descriptor::read(&ctx.absolute(&descriptor)).is_some_and(
+            && crate::cursor_hook_descriptor::read(&ctx.absolute(&descriptor)).is_none_or(
                 |installed| {
-                    Path::new(&installed.constants.guard_home) == ctx.absolute(&ctx.guard_home)
+                    Path::new(&installed.constants.guard_home) != ctx.absolute(&ctx.guard_home)
                 },
             ));
     if require_legacy_containment {
@@ -103,15 +103,14 @@ pub(super) fn uninstall(ask: &Ask) -> Step<Doc> {
         .absolute(&descriptor)
         .symlink_metadata()
         .is_ok_and(|metadata| metadata.is_file());
+    let legacy_script_is_file = check_legacy_script && ctx.absolute(&script).is_file();
     let mut result = Doc::default();
     result
         .set("managed_hooks_path", files::path_value(&hooks))
         .set("restored", PyVal::Bool(restored))
         .set(
             "removed_hook_script",
-            PyVal::Bool(
-                !(check_legacy_script && ctx.absolute(&script).is_file()) && !descriptor_is_file,
-            ),
+            PyVal::Bool(!(descriptor_is_file || legacy_script_is_file)),
         );
     Ok(result)
 }
