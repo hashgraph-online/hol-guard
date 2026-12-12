@@ -15,11 +15,11 @@ def activity_response(response: Mapping[str, object]) -> dict[str, object]:
 
 
 def post_tool_edge_request_too_large(
-    request: Mapping[str, object], timeout_seconds: float, max_request_bytes: int
+    operation: str, request: Mapping[str, object], timeout_seconds: float, max_request_bytes: int
 ) -> bool:
-    """Check the combined request before a legacy writer can receive it."""
+    """Check the complete envelope before the resident can receive it."""
     envelope = {
-        "operation": "hook_evidence_writer",
+        "operation": operation,
         "request": dict(request),
         "deadline_budget_ms": max(1, int(timeout_seconds * 1_000)),
     }
@@ -130,6 +130,7 @@ def submit_post_tool_edge_evidence(
         _POST_TOOL_EDGE_V2_FEATURE,
         _POST_TOOL_SINGLE_ROUTE_FEATURE,
         ResidentEvidenceUnavailableError,
+        _PostToolEdgeRequestTooLargeError,
         native_runtime_status,
     )
 
@@ -147,7 +148,11 @@ def submit_post_tool_edge_evidence(
         and runtime.capabilities is not None
         and _POST_TOOL_SINGLE_ROUTE_FEATURE in runtime.capabilities.features
     ):
-        return client._queued(request, required_feature=_POST_TOOL_SINGLE_ROUTE_FEATURE, runtime_status=runtime)
+        try:
+            return client._queued(request, required_feature=_POST_TOOL_SINGLE_ROUTE_FEATURE, runtime_status=runtime)
+        except _PostToolEdgeRequestTooLargeError:
+            if receipt is not None:
+                return client.submit_native_decision_receipt(receipt)
     if receipt is None:
         assert payload is not None
         return client.submit_post_tool_activity(harness=harness, event="PostToolUse", payload=payload)

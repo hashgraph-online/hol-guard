@@ -78,6 +78,10 @@ class ResidentEvidenceUnavailableError(RuntimeError):
     reason: str = "resident_evidence_client_unavailable"
 
 
+class _PostToolEdgeRequestTooLargeError(ResidentEvidenceUnavailableError):
+    reason = "resident_evidence_client_post_tool_edge_request_too_large"
+
+
 def _unavailable(reason: str) -> ResidentEvidenceUnavailableError:
     error = ResidentEvidenceUnavailableError(f"Resident evidence client unavailable ({reason}).")
     error.reason = reason
@@ -155,6 +159,8 @@ class ResidentEvidenceClient:
         runtime = runtime_status if runtime_status is not None else native_runtime_status()
         capabilities = runtime.capabilities
         post_tool_edge = required_feature in (_POST_TOOL_EDGE_FEATURE, _POST_TOOL_EDGE_V2_FEATURE)
+        single_route = required_feature == _POST_TOOL_SINGLE_ROUTE_FEATURE
+        operation = "hook_post_tool_single_evidence" if single_route else "hook_evidence_writer"
         if capabilities is not None and required_feature not in capabilities.features:
             if post_tool_edge:
                 raise _unavailable("resident_evidence_client_post_tool_edge_feature_missing")
@@ -179,16 +185,14 @@ class ResidentEvidenceClient:
         }
         try:
             digest = "sha256:" + _canonical_request_sha256(request)
-            if post_tool_edge and post_tool_edge_request_too_large(request, timeout_seconds, _MAX_REQUEST_BYTES):
-                raise _unavailable("resident_evidence_client_post_tool_edge_request_too_large")
+            if (post_tool_edge or single_route) and post_tool_edge_request_too_large(
+                operation, request, timeout_seconds, _MAX_REQUEST_BYTES
+            ):
+                raise _PostToolEdgeRequestTooLargeError("Resident evidence request exceeds the transport limit.")
         except (TypeError, ValueError):
             raise _unavailable("resident_evidence_client_request_invalid") from None
         response = _resident_request(
-            operation=(
-                "hook_post_tool_single_evidence"
-                if required_feature == _POST_TOOL_SINGLE_ROUTE_FEATURE
-                else "hook_evidence_writer"
-            ),
+            operation=operation,
             request=request,
             guard_home=self._guard_home,
             timeout_seconds=timeout_seconds,
