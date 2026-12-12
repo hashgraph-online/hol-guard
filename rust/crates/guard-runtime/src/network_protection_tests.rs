@@ -350,6 +350,22 @@ fn shell_operators_after_a_bad_url_do_not_hide_it() {
 }
 
 #[test]
+fn a_web_page_named_as_a_read_path_meets_the_network_checks() {
+    let home = home_with(&saved_bundle(u64::MAX / 2));
+    for path in ["http://1.2.3.4:8080/i", "HTTP://1.2.3.4:8080/i"] {
+        let read = json!({"tool_name": "read", "tool_input": {"path": path}});
+        let blocked = apply(home.path(), &read, result("allow"));
+        assert_eq!(blocked.reason_code, "network_known_bad_url", "{path}");
+        validate_pre_tool_result_matrix(&blocked).unwrap();
+    }
+    let file = json!({"tool_name": "read", "tool_input": {"path": "notes/http-guide.md"}});
+    assert_eq!(
+        apply(home.path(), &file, result("allow")).reason_code,
+        "native_test"
+    );
+}
+
+#[test]
 fn message_and_subagent_tools_are_checked_but_submitted_prompts_are_not() {
     let home = home_with(&saved_bundle(u64::MAX / 2));
     let payload = json!({"tool_name": "Task", "tool_input": {"url": "http://1.2.3.4:8080/i"}});

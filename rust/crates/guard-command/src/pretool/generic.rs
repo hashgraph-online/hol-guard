@@ -157,7 +157,8 @@ pub fn network_targets(payload: &Value, limit: usize) -> Vec<String> {
         return Vec::new();
     };
     let mut targets = Vec::new();
-    for target in signals.url_values.into_iter().chain(
+    let read_urls = web_fetch::read_tool_urls(&signals);
+    for target in read_urls.into_iter().chain(signals.url_values).chain(
         signals
             .command
             .as_deref()

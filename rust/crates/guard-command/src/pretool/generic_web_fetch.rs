@@ -280,6 +280,23 @@ pub(super) fn request_reads(harness: &str, signals: &GenericSignals) -> (bool, b
     )
 }
 
+/// The web URLs a `read` call names as its path. Oh My Pi's `read` fetches
+/// them, so workspace blocked-host and known-bad-URL checks must see them.
+pub(super) fn read_tool_urls(signals: &GenericSignals) -> Vec<String> {
+    if signals.tool_name.as_deref() != Some("read") {
+        return Vec::new();
+    }
+    signals
+        .path_values
+        .iter()
+        .filter(|path| {
+            let lower = path.get(..8).unwrap_or(path).to_ascii_lowercase();
+            lower.starts_with("https://") || lower.starts_with("http://")
+        })
+        .cloned()
+        .collect()
+}
+
 /// Oh My Pi's `read` fetches an `http(s)://` path as a web page, the same GET
 /// its `fetch` tool makes, so such a read is a network request, judged by the
 /// plain public URL proof and decided by the installed network setting.
