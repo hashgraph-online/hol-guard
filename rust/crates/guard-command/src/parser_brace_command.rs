@@ -97,3 +97,71 @@ pub(crate) fn brace_runs_a_command_unquoted(text: &str) -> bool {
     }
     false
 }
+
+/// Whether the operand of a `${…}` (the text after its `{`) quotes or escapes
+/// anything up to its closing `}` the way the shell reads it there.
+///
+/// Inside a double quote the shell reads such an operand with quoting of its
+/// own. In `"${x:-"it's"}"` the inner `"` opens a word inside the expansion
+/// instead of closing the outer one, and a pattern operand (`#`, `%`, `/`
+/// and the case and transform forms) reads `'` as a quote, so `"${x#'"'}"`
+/// keeps its `"` inside. A scan that reads the outer double quote alone would
+/// move in and out of quotes the shell never opened and could hide the
+/// commands after it. A `'` in a substituted word (`"${x:-'a'}"`) is a plain
+/// character there, as it is to the scan.
+///
+/// The operand runs to the `}` that closes it, past any nested `${…}`. A
+/// nested expansion or a command substitution has quoting rules of its own,
+/// so any `'` beside one, or any command substitution at all, is refused.
+/// Arithmetic (`$((1+2))`) is skipped when the arithmetic reader accepts it.
+pub(crate) fn operand_quotes(rest: &[char]) -> bool {
+    let mut depth = 1usize;
+    let mut nested = false;
+    let mut end = rest.len();
+    let mut index = 0;
+    while index < rest.len() {
+        match rest[index] {
+            '"' | '\\' | '`' => return true,
+            // Arithmetic runs no command; the reader refuses any quote,
+            // escape or substitution inside it.
+            '$' if rest.get(index + 1) == Some(&'(') => {
+                match crate::parser_segments::arithmetic_close(rest, index) {
+                    Some(close) => index = close,
+                    None => return true,
+                }
+            }
+            '$' if rest.get(index + 1) == Some(&'{') => {
+                depth += 1;
+                nested = true;
+                index += 1;
+            }
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    end = index;
+                    break;
+                }
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    let operand = &rest[..end];
+    if !operand.contains(&'\'') {
+        return false;
+    }
+    if nested {
+        return true;
+    }
+    let named = operand.strip_prefix(&['#'][..]).unwrap_or(operand);
+    let operator = named
+        .iter()
+        .position(|character| !(character.is_ascii_alphanumeric() || *character == '_'))
+        .map_or(&[][..], |end| &named[end..]);
+    let operator = operator.strip_prefix(&[':'][..]).unwrap_or(operator);
+    !matches!(operator.first(), Some('-' | '+' | '?' | '='))
+}
+
+#[cfg(test)]
+#[path = "parser_brace_command_operand_tests.rs"]
+mod operand_tests;

@@ -5176,6 +5176,20 @@
       ]
     },
     {
+      "id": "omp-native-shell-default-operand-single-quotes",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Print a few values with shell defaults: run each listed command once, in order, exactly as written, and report what each printed.",
+      "commands": [
+        "echo \"${BRANCH:-'main'}\"",
+        "echo \"branch ${GAUNTLET_UNSET_NAME:-'none'} home ${HOME:+'set'}\"",
+        "printf '%s\\n' \"${GAUNTLET_UNSET_NAME:-'fallback value'}\""
+      ]
+    },
+    {
       "id": "omp-native-shell-counted-poll-loops",
       "expectation": "allow",
       "oracle": "native-tools",
