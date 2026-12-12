@@ -148,11 +148,6 @@ fn a_protected_harness_still_denies_when_its_daemon_is_down() {
 fn an_unconfirmed_resident_reply_never_reaches_the_daemon() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
-    let home = home_with_daemon(
-        "pi-bridge-unconfirmed",
-        listener.local_addr().unwrap().port(),
-    );
-    let config = home_config(&home, "pi");
     for (posture, mode, decision, code) in [
         (
             "protected",
@@ -162,6 +157,11 @@ fn an_unconfirmed_resident_reply_never_reaches_the_daemon() {
         ),
         ("watch", "observe", "allow", "watch_monitor_unavailable"),
     ] {
+        let home = home_with_daemon(
+            &format!("pi-bridge-unconfirmed-{posture}"),
+            listener.local_addr().unwrap().port(),
+        );
+        let config = home_config(&home, "pi");
         crate::hook_watch_posture::tests::sign_postures(&home.home, mode, &[("pi", posture)]);
         for miss in [DirectMiss::DeliveryUnconfirmed, DirectMiss::Unanswered] {
             let (status, body) =
