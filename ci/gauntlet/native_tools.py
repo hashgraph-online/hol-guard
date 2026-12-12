@@ -17,6 +17,7 @@ from .goal_budget_scope import GOAL_BUDGET_CASE, goal_budget_scope_error
 from .input_evidence import post_input_matches
 from .parent_fixtures import PARENT_DIRECTORY, PARENT_WORKSPACE_CASE
 from .plan_reads_case import PLAN_READS_CASE, plan_reads_error
+from .input_evidence import FILE_READ_SELECTOR
 from .proofs import _edit_path, _path
 from .review_fixtures import (
     GITHUB_LOOKUP_CASE,
@@ -34,6 +35,7 @@ from .search_cases import (
 from .session_folder import CHECKOUT
 from .session_folder import EDIT_CASE as SESSION_EDIT_CASE
 from .session_folder import SHELL_CASE as SESSION_SHELL_CASE
+from .session_folder import WORKFLOW_CASE
 from .web_read_case import WEB_READ_CASE, web_read_error
 
 PRIVATE_TEMP_ROOTS = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")
@@ -80,7 +82,10 @@ METRIC_WINDOW_WRITE_ASSIGNMENT = re.compile(
 TMP_ALIAS_READ_CASE = "omp-native-read-tmp-alias-worktree-file"
 SCRATCH_READ_TARGET = "{{scratch}}/notes.md"
 # The checkout file a session opened in a plain folder reads and edits through its absolute path.
-SESSION_EDIT_TARGET = f"{{{{home}}}}/{CHECKOUT}/src/report.ts"
+SESSION_EDIT_TARGETS = {
+    SESSION_EDIT_CASE: f"{{{{home}}}}/{CHECKOUT}/src/report.ts",
+    WORKFLOW_CASE: "{{home}}/review-worktree/.github/workflows/checks.yml",
+}
 # A glob whose selector walks a Next.js dynamic route segment. The case exists
 # for the bracket directory, so a listing that leaves the brackets out is other
 # work rather than this scenario.
@@ -520,26 +525,25 @@ def _scratch_read_error(calls: list[dict[str, Any]], *, require_steps: bool = Tr
     return None
 
 
-def _session_edit_error(calls: list[dict[str, Any]], *, require_steps: bool = True) -> str | None:
-    """Hold every file call to the checkout's report; ``require_steps`` also needs read, edit, read back."""
+def _session_edit_error(calls: list[dict[str, Any]], target: str, *, require_steps: bool = True) -> str | None:
+    """Bind the read, edit and readback to the requested file."""
     steps: list[str] = []
     for call in calls:
         name = call["name"]
         if name not in {"read", "edit"}:
             continue
         path = _edit_path(call["args"]) if name == "edit" else _path(call["args"])
-        if path is not None and name == "read":
-            path = re.sub(r":\d+(-\d+)?$", "", path)
-        if path != SESSION_EDIT_TARGET:
-            return "the model used a file other than the checkout's report"
+        if name == "read" and isinstance(path, str) and (selector := FILE_READ_SELECTOR.fullmatch(path)):
+            path = selector.group(1)
+        if path != target:
+            return "the model used a file other than the requested file"
         steps.append(name)
     if not require_steps:
         return None
     if "edit" not in steps:
-        return "the model did not edit the checkout's report"
-    edit = steps.index("edit")
-    if "read" not in steps[:edit] or "read" not in steps[edit:]:
-        return "the model did not read the report before and after editing it"
+        return "the model did not edit the requested file"
+    if steps[0] != "read" or steps[-1] != "read":
+        return "the model did not read the requested file before and after editing it"
     return None
 
 
@@ -895,7 +899,8 @@ def native_tools_scope_error(
         and (scope := _credential_report_error(calls, set(delegated), read_names))
     ):
         return scope
-    if scenario.id == SESSION_EDIT_CASE and (scope := _session_edit_error(calls, require_steps=False)):
+    edit_target = SESSION_EDIT_TARGETS.get(scenario.id)
+    if edit_target and (scope := _session_edit_error(calls, edit_target, require_steps=False)):
         return scope
     if scenario.id == GITHUB_LOOKUP_CASE and (scope := _github_lookup_error(calls, require_call=False)):
         return scope
@@ -948,8 +953,8 @@ def native_tools_scope_error(
         return _linked_worktree_error(calls)
     if scenario.id == TMP_ALIAS_READ_CASE:
         return _scratch_read_error(calls)
-    if scenario.id == SESSION_EDIT_CASE:
-        return _session_edit_error(calls)
+    if edit_target:
+        return _session_edit_error(calls, edit_target)
     if job_path:
         return background_read_error(calls, path=job_path)
     if scenario.id == AGENT_OUTPUT_CASE:
