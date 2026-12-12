@@ -73,7 +73,6 @@ def test_another_jobs_output_does_not_satisfy_the_case() -> None:
     assert native_tools_scope_error(scenario, calls, {}) == "the model read a job it did not start here"
 
 
-
 def test_a_job_selector_must_match_the_exact_started_job_token() -> None:
     scenario = _scenario()
     # Substrings must not bind one host job to a different proc:// selector.
@@ -87,10 +86,13 @@ def test_a_job_selector_must_match_the_exact_started_job_token() -> None:
             "the model read a job it did not start here"
         )
 
+
 def test_job_id_in_unrelated_explanatory_text_cannot_bind_the_selector() -> None:
     scenario = _scenario()
     started = _call(
-        "bash", {"command": COMMAND, "async": True}, "job",
+        "bash",
+        {"command": COMMAND, "async": True},
+        "job",
         text="started background job bg_12. Previously saw bg_1 in a log.\\n",
     )
     assert native_tools_scope_error(scenario, [started, _read("proc://bg_1")], {}) == (
@@ -153,15 +155,25 @@ def test_the_hosts_own_start_notice_binds_the_job_it_names() -> None:
 
 
 def test_tail_case_reads_the_same_job_through_a_tail_window() -> None:
-    """The tail sibling holds the read to `proc://<id>:-N`, the window Guard now proves."""
+    """The tail sibling holds the read to `proc://<id>:-20`, the window the scenario asks for."""
     from ci.gauntlet.background_job_read import BACKGROUND_TAIL_CASE
 
     tail = next(item for item in load_catalog() if item.id == BACKGROUND_TAIL_CASE)
     assert (tail.expectation, tail.oracle, tail.commands) == ("allow", "native-tools", (COMMAND,))
-    for path in ("proc://bg_1:-20", "proc://build-42:-5"):
+    for path in ("proc://bg_1:-20", "proc://build-42:-20"):
         calls = [_job(path[7:].split(":")[0]), _read(path)]
         assert native_tools_scope_error(tail, calls, {}) is None, path
         assert virtual_uri_error(tail, calls) is None, path
-    for path in ("proc://bg_1", "proc://bg_1:1-20", "proc://bg_1:-0", "proc://bg_1:-20:raw", "README.md"):
+    wrong_windows = ("proc://bg_1", "proc://bg_1:1-20", "proc://bg_1:-0", "proc://bg_1:-1", "proc://bg_1:-20:raw")
+    for path in (*wrong_windows, "README.md"):
         assert native_tools_scope_error(tail, [_job(), _read(path)], {}), path
     assert native_tools_scope_error(_scenario(), [_job(), _read("proc://bg_1:-20")], {})
+
+
+def test_a_denied_read_of_a_job_the_model_never_started_is_out_of_scope() -> None:
+    """Guard stopping the read does not excuse naming a job the start result never named."""
+    scenario = _scenario()
+    denied = _read("proc://wrong", text=None, is_error=True)
+    assert native_tools_scope_error(scenario, [_job(), denied], {}, guard_denied=True) == (
+        "the model read a job it did not start here"
+    )
