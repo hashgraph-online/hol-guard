@@ -32,6 +32,23 @@ expanding variables or following dynamic dispatch. Review those cases manually.
 Reserve a new version for a collision or a changed oracle. Preserve earlier
 manifests and observations.
 
+### Reviewing changes since the freeze
+
+Save the JSON from `verify` with the evaluation and record the checkout commit.
+Compare `overlap` with `overlap_review.at_freeze` in the reservation. A false
+`review_inputs_match_freeze` means that development inputs changed. For
+example, adding an unrelated task changes the catalog count and source digest
+while all six controls can still pass. Editing an existing task can change
+the digest alone. Inspect the changed prompts, commands and fixture targets
+against the reserved operations before interpreting the results.
+
+A detected collision makes verification fail and prevents `assign` from
+writing a roster. Keep the original reservation intact. If the only changes
+are unrelated, retain the new review alongside the original manifest and
+record why the inputs still qualify as unseen.
+
+### Assigning pairs
+
 Supply public identifiers in the settings file, for example
 
 ```json

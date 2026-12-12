@@ -180,6 +180,46 @@ def development_tree(tmp_path):
     return fixtures
 
 
+def test_catalog_growth_is_reported_and_overlap_is_rechecked(tmp_path, development_tree, monkeypatch):
+    case = example()
+    anchor = {"id": "unit-core", "task_class": case["task_class"], "success": {"oracle": case["family"]}}
+    frozen = {"cases_sha256": input_digest([anchor]), "included": [anchor]}
+    reserved = {
+        "case_set": "unit",
+        "frozen_on": "2000-01-01",
+        "frozen_core_sha256": frozen["cases_sha256"],
+        "overlap_review": {
+            "neighbors": {case["id"]: {"core_anchor": anchor["id"]}},
+            "at_freeze": review([case], {anchor["id"]}, tmp_path),
+        },
+    }
+    monkeypatch.setattr(held_out, "ROOT", tmp_path)
+    monkeypatch.setattr(held_out, "load_locked", lambda bundle: (reserved, [case]))
+    monkeypatch.setattr(held_out.frozen_core, "validate", lambda: frozen)
+    assert held_out.verify()["review_inputs_match_freeze"] is True
+
+    catalog = tmp_path / "ci/gauntlet/scenarios.json"
+    current = json.loads(catalog.read_text(encoding="utf-8"))
+    current["scenarios"].append({"id": "later", "prompt": "List all available reports."})
+    dump(catalog, current)
+    report = held_out.verify()
+    assert report["review_inputs_match_freeze"] is False
+    assert report["overlap"]["catalog_rows"]["scenarios"] == 2
+    assert report["fixture_controls_passed"] == 1
+
+    current["scenarios"][1]["prompt"] = "List all available reports by date."
+    dump(catalog, current)
+    revised = held_out.verify()["overlap"]
+    assert revised["catalog_rows"] == report["overlap"]["catalog_rows"]
+    assert revised["sources_sha256"] != report["overlap"]["sources_sha256"]
+
+    # The count stays constant while the later task starts targeting the reserved file.
+    current["scenarios"][1]["path"] = case["action"]["edit"]
+    dump(catalog, current)
+    with pytest.raises(ValueError, match="shared file-tool target"):
+        held_out.verify()
+
+
 @pytest.mark.parametrize("suffix", [".yml", ".yaml", ".toml"])
 def test_structured_development_data_blocks_reused_briefs_and_commands(tmp_path, development_tree, suffix):
     path = development_tree / ("workflow" + suffix)
