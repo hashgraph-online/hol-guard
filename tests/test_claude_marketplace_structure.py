@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 from codex_plugin_scanner.artifact_graph import build_artifact_graph
 from codex_plugin_scanner.checks.claude import check_marketplace_structure
+from codex_plugin_scanner.ecosystems import claude as claude_ecosystem
 from codex_plugin_scanner.ecosystems.claude import ClaudeAdapter
 from codex_plugin_scanner.ecosystems.types import Ecosystem, NormalizedPackage
 from codex_plugin_scanner.models import ScanOptions
@@ -314,15 +316,48 @@ def test_claude_adapter_loads_nested_commands_from_declared_directory(tmp_path: 
     assert package.components["commands"] == ("custom-commands/reports/summary.md",)
 
 
+def test_claude_adapter_walks_each_declared_command_directory_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_target(
+        tmp_path,
+        ".claude-plugin/plugin.json",
+        '{"name":"report-plugin","commands":["./reports","./reports/.","./charts"]}',
+    )
+    _write_target(tmp_path, "reports/summary.md", "Write a summary.")
+    _write_target(tmp_path, "charts/caption.md", "Write a caption.")
+    adapter = ClaudeAdapter()
+    candidate = adapter.detect(tmp_path)[0]
+    traversed: list[Path] = []
+    real_walk = claude_ecosystem.iter_safe_recursive_files
+
+    def record_walk(root: Path, start: Path, pattern: str) -> Iterator[Path]:
+        traversed.append(start)
+        return real_walk(root, start, pattern)
+
+    monkeypatch.setattr(claude_ecosystem, "iter_safe_recursive_files", record_walk)
+    package = adapter.parse(candidate)
+
+    assert package.components["commands"] == ("charts/caption.md", "reports/summary.md")
+    assert traversed == [tmp_path / "reports", tmp_path / "charts"]
+
+
 def test_scan_local_entry_reports_invalid_version_at_marketplace_manifest(tmp_path: Path) -> None:
-    _write_marketplace(tmp_path, [{"name": "format", "source": "./format", "version": 1}])
+    _write_marketplace(
+        tmp_path,
+        [
+            {"name": "format", "source": "./format", "version": "1.0.0"},
+            {"name": "review-format", "source": "./format", "version": 1},
+        ],
+    )
     (tmp_path / "format").mkdir()
 
     result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="off", cisco_mcp_scan="off"))
 
-    assert [finding.file_path for finding in result.findings if finding.rule_id == "CLAUDE_VERSION_INVALID_TYPE"] == [
-        ".claude-plugin/marketplace.json",
-    ]
+    findings = [finding for finding in result.findings if finding.rule_id == "CLAUDE_VERSION_INVALID_TYPE"]
+    assert len(findings) == 1
+    assert findings[0].file_path == ".claude-plugin/marketplace.json"
+    assert "plugins[1]" in findings[0].description
 
 
 def test_adapter_skips_unavailable_or_nonlocal_marketplace_sources(tmp_path: Path) -> None:

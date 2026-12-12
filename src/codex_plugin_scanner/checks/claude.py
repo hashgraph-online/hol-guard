@@ -291,12 +291,24 @@ def check_hooks_and_skills(package: NormalizedPackage) -> CheckResult:
 def run_claude_checks(package: NormalizedPackage, *, include_components: bool = True) -> tuple[CheckResult, ...]:
     """Run Claude ecosystem checks."""
 
-    manifest_checks = (
+    manifest_checks: tuple[CheckResult, ...] = (
         check_manifest_exists(package),
         check_required_fields(package),
         check_marketplace_structure(package),
         check_relative_paths(package),
     )
+    if package.manifest_entry_index is not None:
+        entry = f"plugins[{package.manifest_entry_index}]"
+        manifest_checks = tuple(
+            replace(
+                check,
+                findings=tuple(
+                    replace(finding, description=f"{finding.description} Check {entry} in the marketplace manifest.")
+                    for finding in check.findings
+                ),
+            )
+            for check in manifest_checks
+        )
     return (*manifest_checks, check_hooks_and_skills(package)) if include_components else manifest_checks
 
 

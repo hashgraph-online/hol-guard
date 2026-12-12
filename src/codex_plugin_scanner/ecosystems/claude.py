@@ -49,7 +49,7 @@ def _marketplace_plugins(manifest_path: Path) -> list[PackageCandidate]:
     plugin_base = _local_path(root, base) if isinstance(base, str) and base else None
 
     candidates: list[PackageCandidate] = []
-    for entry in entries:
+    for entry_index, entry in enumerate(entries):
         if not isinstance(entry, dict) or not isinstance(name := entry.get("name"), str) or not name.strip():
             continue
         plugin_root = _marketplace_plugin_root(root, entry.get("source"), plugin_base)
@@ -67,6 +67,7 @@ def _marketplace_plugins(manifest_path: Path) -> list[PackageCandidate]:
                 manifest_path=manifest_path,
                 detection_reason="local plugin declared in .claude-plugin/marketplace.json",
                 manifest_entry=entry,
+                manifest_entry_index=entry_index,
             )
         )
     return candidates
@@ -78,12 +79,14 @@ def _instruction_paths(root: Path, field: str, raw: object) -> tuple[str, ...]:
     else:
         values = raw if isinstance(raw, list) else [raw]
     paths: set[Path] = set()
+    seen: set[Path] = set()
     for value in values:
         if not isinstance(value, str) or not (value.startswith("./") or (field == "skills" and value == ".")):
             continue
         path = _local_path(root, value)
-        if path is None:
+        if path is None or path in seen:
             continue
+        seen.add(path)
         if path.is_dir() and field == "skills":
             skill = _local_path(path, "SKILL.md")
             if skill is not None and skill.is_file():
@@ -198,4 +201,5 @@ class ClaudeAdapter:
             components=components,
             policies=policies,
             raw_manifest=manifest,
+            manifest_entry_index=candidate.manifest_entry_index,
         )
