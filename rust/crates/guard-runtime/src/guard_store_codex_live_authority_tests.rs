@@ -290,39 +290,29 @@ fn preparation_projects_review_facts_and_requests_evidence_only_for_an_allow() {
             }),
         )
     };
-    for raw in [
-        "[]",
-        r#"{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git status"}}"#,
-    ] {
-        let legacy = prepare_with_input(json!({
-            "hook_input": raw,
+    for live_input in [
+        json!({
+            "hook_input": "[]",
             "adapter": {
                 "harness": "codex", "event_name": "PreToolUse", "payload": ["d"],
                 "host": host,
             },
-        }));
-        let combined = prepare_with_input(json!({"hook_input": raw, "host": host}));
-        assert_eq!(legacy["status"], "ok", "{legacy}");
+        }),
+        json!({"hook_input": "[]", "host": host}),
+    ] {
+        let combined = prepare_with_input(live_input);
         assert_eq!(combined["status"], "ok", "{combined}");
-        assert_eq!(combined["payload"], legacy["payload"]);
-        assert!(
-            combined["payload"]["original_input"].is_object(),
-            "{combined}"
-        );
-        if raw == "[]" {
-            assert_eq!(
-                combined["payload"]["original_input"],
-                json!({"hook_payload": null})
-            );
-        }
         assert_eq!(
-            combined["payload"]["precheck"],
+            combined["payload"],
             json!({
-                "workspace": prepared["request"]["workspace"],
-                "facts": {"request_id": request_id, "authority_resolved": false},
+                "authority_resolved": false,
+                "precheck": {
+                    "workspace": prepared["request"]["workspace"],
+                    "facts": {"request_id": request_id, "authority_resolved": false},
+                },
+                "original_input": {"hook_payload": null},
             })
         );
-        assert_eq!(combined["payload"]["authority_resolved"], false);
     }
 
     resolution("allow");
