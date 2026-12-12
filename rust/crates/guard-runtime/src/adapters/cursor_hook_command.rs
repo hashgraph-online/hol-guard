@@ -272,11 +272,6 @@ impl Syntax {
         })
     }
 
-    fn client(&mut self, command: &str) -> Vec<String> {
-        let tokens = self.cursor_tokens(command);
-        client_tokens(tokens)
-    }
-
     /// `hook_token_name`: the final path component of one token.
     pub(crate) fn name(&self, token: &str) -> String {
         if !self.windows {
@@ -290,6 +285,19 @@ impl Syntax {
         self.name(token).to_lowercase()
     }
 
+    /// A descriptor is managed only when the native bridge is its launcher.
+    fn descriptor<'a>(&self, tokens: &'a [String]) -> Option<&'a str> {
+        let [bridge, native, descriptor, path, flag, _] = tokens else {
+            return None;
+        };
+        (!bridge.is_empty()
+            && native == NATIVE_COMMAND
+            && descriptor == crate::cursor_hook_descriptor::FLAG
+            && flag == crate::cursor_hook_bridge::EVENT_FLAG
+            && self.lower_name(path) == crate::cursor_hook_descriptor::FILE_NAME)
+            .then_some(path.as_str())
+    }
+
     /// Whether the client argv inside the native bridge prefix boots the frozen launcher.
     pub(crate) fn boots_frozen(&mut self, command: &str) -> bool {
         let tokens = client_tokens(self.split_cursor(command).unwrap_or_default());
@@ -298,7 +306,11 @@ impl Syntax {
 
     /// `_is_structured_managed_cursor_hook_command`.
     pub(crate) fn is_structured(&mut self, command: &str) -> bool {
-        let tokens = self.client(command);
+        let tokens = self.cursor_tokens(command);
+        if self.descriptor(&tokens).is_some() {
+            return true;
+        }
+        let tokens = client_tokens(tokens);
         let Some(first) = tokens.first().map(|token| self.lower_name(token)) else {
             return false;
         };
@@ -321,7 +333,11 @@ impl Syntax {
     /// The script token `_live_cursor_hook_script_path` would check, before
     /// Python's path checks.
     pub(crate) fn live_script(&mut self, command: &str) -> Option<String> {
-        let tokens = self.client(command);
+        let tokens = self.cursor_tokens(command);
+        if let Some(path) = self.descriptor(&tokens) {
+            return Some(path.to_owned());
+        }
+        let tokens = client_tokens(tokens);
         let first = self.name(tokens.first()?);
         if first == HOOK_SCRIPT_NAME {
             return Some(tokens[0].clone());

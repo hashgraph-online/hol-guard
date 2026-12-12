@@ -11,6 +11,7 @@ use crate::bounded_hook_bridge::{read_hook_input, write_stdout, Input};
 use crate::claude_hook_bridge_render::py_strip;
 use crate::cursor_hook_bridge_response::unavailable_output;
 use crate::cursor_hook_bridge_script::read_client_constants;
+use crate::cursor_hook_descriptor;
 use crate::hook_env_stamp::{current_environment, environment_from, DecodedEnvironment};
 
 const ENV_PREFIX: &str = "HOL_GUARD_CURSOR_CAPTURED_";
@@ -70,22 +71,32 @@ pub(super) fn client(
     started: Instant,
     cwd: Option<&Path>,
 ) -> Option<Client> {
-    let [_, isolated, script, flag, event] = python_argv else {
-        return None;
+    let (constants, event) = match python_argv {
+        [descriptor, path, flag, event]
+            if descriptor == cursor_hook_descriptor::FLAG && flag == EVENT_FLAG =>
+        {
+            (
+                cursor_hook_descriptor::read(Path::new(path))?,
+                event.as_str(),
+            )
+        }
+        [_, isolated, script, flag, event]
+            if (isolated == "-I" || isolated == FROZEN_CLIENT_COMMAND) && flag == EVENT_FLAG =>
+        {
+            let script_path =
+                cwd.map_or_else(|| Path::new(script).to_path_buf(), |cwd| cwd.join(script));
+            // The legacy client searches sys.argv starting at its script path.
+            let event = if script == EVENT_FLAG { flag } else { event };
+            (read_client_constants(&script_path)?, event.as_str())
+        }
+        _ => return None,
     };
-    if (isolated != "-I" && isolated != FROZEN_CLIENT_COMMAND) || flag != EVENT_FLAG {
-        return None;
-    }
-    let script_path = cwd.map_or_else(|| Path::new(script).to_path_buf(), |cwd| cwd.join(script));
-    let constants = read_client_constants(&script_path)?;
     let budget = Duration::from_secs(constants.timeout_seconds);
     Some(Client {
         guard_home: constants.guard_home,
         home: constants.home,
         recovery_command: constants.recovery_command,
-        // `sys.argv` starts at the script, so a script named as the flag
-        // is the one the client reads its event after.
-        event: py_strip(if script == EVENT_FLAG { flag } else { event }).to_owned(),
+        event: py_strip(event).to_owned(),
         deadline: started.checked_add(budget)?,
     })
 }

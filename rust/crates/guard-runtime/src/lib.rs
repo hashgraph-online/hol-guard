@@ -437,6 +437,7 @@ mod cursor_hook_config;
 #[cfg(test)]
 #[path = "adapters/cursor_hook_config_tests.rs"]
 mod cursor_hook_config_tests;
+mod cursor_hook_descriptor;
 #[path = "adapters/cursor_hook_rebind.rs"]
 mod cursor_hook_rebind;
 #[cfg(test)]

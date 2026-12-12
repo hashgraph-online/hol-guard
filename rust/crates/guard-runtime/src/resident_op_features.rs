@@ -3,9 +3,10 @@
 //! approval features. Kept here so the approval-active protocol file stays
 //! small as operations are added.
 
-pub(crate) const CURSOR_BRIDGE_FEATURES: [&str; 2] = [
+pub(crate) const CURSOR_BRIDGE_FEATURES: [&str; 3] = [
     crate::cursor_hook_bridge::BRIDGE_FEATURE,
     crate::cursor_hook_bridge::FROZEN_BRIDGE_FEATURE,
+    crate::cursor_hook_descriptor::FEATURE,
 ];
 
 pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 8] = [

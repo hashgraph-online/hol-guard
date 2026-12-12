@@ -22,6 +22,9 @@ use super::{
 use crate::pyjson::{self, PyVal};
 
 pub(super) use super::cursor_ask::{Ask, Attestation, Facts};
+pub(super) use super::cursor_files::{
+    installed_format, managed_script_path, script_path, HookFormat,
+};
 use super::cursor_surfaces;
 
 #[path = "cursor_cli_manifest.rs"]
@@ -52,16 +55,8 @@ pub(super) fn hooks_path(ctx: &Ctx) -> PathBuf {
     ctx.home.join(".cursor").join("hooks.json")
 }
 
-pub(super) fn script_path(ctx: &Ctx) -> PathBuf {
-    ctx.home.join(".cursor").join("hooks").join(SCRIPT_NAME)
-}
-
 pub(super) fn managed_dir(ctx: &Ctx) -> PathBuf {
     ctx.guard_home.join("managed").join(HARNESS)
-}
-
-pub(super) fn managed_script_path(ctx: &Ctx) -> PathBuf {
-    managed_dir(ctx).join(SCRIPT_NAME)
 }
 
 pub(super) fn secret_path(ctx: &Ctx) -> PathBuf {
@@ -440,11 +435,19 @@ pub(crate) fn dispatch(
         }
         "health" => Ok(json!({ "verified": cursor_state::health(&ask)? })),
         "rebind" => cursor_rebind::rebind(&ask),
-        "frozen_hook_script" => Ok(json!({
-            "accepted": super::cursor_files::live_script(ctx, Path::new(
-                fields.get("script").and_then(Value::as_str).ok_or(Failure::Invalid)?,
-            )),
-        })),
+        "frozen_hook_script" => {
+            let path = Path::new(
+                fields
+                    .get("script")
+                    .and_then(Value::as_str)
+                    .ok_or(Failure::Invalid)?,
+            );
+            let legacy = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.eq_ignore_ascii_case(SCRIPT_NAME));
+            Ok(json!({ "accepted": legacy && super::cursor_files::live_script(ctx, path) }))
+        }
         _ => common(spec, op, ctx),
     }
 }

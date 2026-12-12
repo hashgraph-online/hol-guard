@@ -6,10 +6,70 @@ use std::fs;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
+use super::cursor::{self, SCRIPT_NAME};
 use super::{Ctx, Failure, Step};
 use crate::copilot_detect::universal_newlines;
+use crate::pyjson::PyVal;
 
 const SECRET_MAX_BYTES: usize = 4096;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum HookFormat {
+    Legacy,
+    Descriptor,
+}
+
+impl HookFormat {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Legacy => SCRIPT_NAME,
+            Self::Descriptor => crate::cursor_hook_descriptor::FILE_NAME,
+        }
+    }
+
+    pub(super) fn owns(self, bytes: &[u8]) -> bool {
+        match self {
+            Self::Legacy => {
+                std::str::from_utf8(bytes).is_ok_and(crate::cursor_hook_config::is_managed_script)
+            }
+            Self::Descriptor => crate::cursor_hook_descriptor::parse(bytes).is_some(),
+        }
+    }
+}
+
+pub(super) fn script_path(ctx: &Ctx, format: HookFormat) -> PathBuf {
+    ctx.home.join(".cursor").join("hooks").join(format.name())
+}
+
+pub(super) fn managed_script_path(ctx: &Ctx, format: HookFormat) -> PathBuf {
+    cursor::managed_dir(ctx).join(format.name())
+}
+
+/// The format named by the installed state, or the on-disk format for a
+/// legacy install without that field.
+pub(super) fn installed_format(ctx: &Ctx) -> HookFormat {
+    let hooks = cursor::hooks_path(ctx);
+    let state = cursor::digest_path(ctx, &hooks, "hooks-", "state");
+    if let Some(state) = cursor::read_object(ctx, &state) {
+        if let Some(path) = cursor::get(&state, "managed_hook_script_path").and_then(PyVal::as_str)
+        {
+            let path = ctx.absolute(Path::new(path));
+            for format in [HookFormat::Descriptor, HookFormat::Legacy] {
+                if path == ctx.absolute(&script_path(ctx, format)) {
+                    return format;
+                }
+            }
+        }
+    }
+    if ctx
+        .absolute(&script_path(ctx, HookFormat::Descriptor))
+        .is_file()
+    {
+        HookFormat::Descriptor
+    } else {
+        HookFormat::Legacy
+    }
+}
 
 pub(super) fn os(error: std::io::Error) -> Failure {
     Failure::Os(error.to_string())
@@ -64,8 +124,10 @@ pub(super) fn managed_script_name(path: &Path) -> bool {
         .components()
         .map(|part| part.as_os_str().to_string_lossy().to_lowercase())
         .collect();
-    let script = super::cursor::SCRIPT_NAME.to_lowercase();
-    if parts.last() != Some(&script) || parts.iter().any(|part| part == "..") || parts.len() < 3 {
+    let managed = parts.last().is_some_and(|name| {
+        name == SCRIPT_NAME || name == crate::cursor_hook_descriptor::FILE_NAME
+    });
+    if !managed || parts.iter().any(|part| part == "..") || parts.len() < 3 {
         return false;
     }
     let parents = &parts[parts.len() - 3..parts.len() - 1];

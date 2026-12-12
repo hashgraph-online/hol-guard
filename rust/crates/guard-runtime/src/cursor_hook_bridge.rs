@@ -1,7 +1,7 @@
 //! Native answers for Cursor's managed hook client.
 //!
 //! Guard installs Cursor's hooks as `guard-runtime cursor-hook-bridge
-//! <python> -I <script> --cursor-hook-event <event>`. For a `PreToolUse`
+//! --descriptor <path> --cursor-hook-event <event>`. For a `PreToolUse`
 //! hook (Cursor's `preToolUse`, `beforeShellExecution`,
 //! `beforeMCPExecution` and `beforeReadFile`) or a prompt the daemon reviews
 //! as a `UserPromptSubmit` that a live resident allows, denies or pauses for
@@ -40,9 +40,9 @@
 //! its `json.dumps` writes it; a path holding one is never a workspace, as
 //! the client's `Path.is_dir()` cannot encode it.
 //!
-//! The client steps named here are those of the Python client the bridge
-//! was ported from. That client is retired: the generated script now
-//! carries only the constants the bridge reads.
+//! The bridge still accepts installed legacy client argv and reads its
+//! constants as data. The client steps named here refer to the Python code
+//! that originally implemented them.
 
 use std::path::Path;
 use std::time::Instant;
@@ -74,7 +74,7 @@ pub(crate) const BRIDGE_COMMAND: &str = "cursor-hook-bridge";
 pub(crate) const BRIDGE_FEATURE: &str = "cursor-hook-bridge-v1";
 pub(crate) const FROZEN_BRIDGE_COMMAND: &str = "cursor-hook-frozen";
 pub(crate) const FROZEN_BRIDGE_FEATURE: &str = "cursor-hook-frozen-v1";
-const EVENT_FLAG: &str = "--cursor-hook-event";
+pub(crate) const EVENT_FLAG: &str = "--cursor-hook-event";
 /// A frozen Guard with no system Python runs the client script itself:
 /// `<guard> __guard-cursor-hook <script> --cursor-hook-event <event>`.
 const FROZEN_CLIENT_COMMAND: &str = "__guard-cursor-hook";

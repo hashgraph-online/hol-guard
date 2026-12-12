@@ -7,14 +7,13 @@ use std::path::Path;
 use serde_json::{json, Map, Value};
 
 use super::cursor::{
-    self, get, malformed, runtime, wire, Ask, Attestation, Facts, BLOCKING, EVENTS,
+    self, get, malformed, runtime, wire, Ask, Attestation, Facts, HookFormat, BLOCKING, EVENTS,
 };
 use super::cursor_files::live_script;
 use super::files::{self, Doc};
 use super::{path_text, Failure, Step};
 use crate::pyjson::PyVal;
 
-const TIMEOUT_SECONDS: &str = "45";
 const MUTATION_MATCHER: &str = "^(Write|Edit|StrReplace|MultiEdit|Delete)$";
 const SHELL_ROUTE_MATCHER: &str = "^(Write|Edit|StrReplace|MultiEdit|Delete|Shell)$";
 const SCRIPT_MALFORMED: &str = "Cursor hook script answer is malformed";
@@ -25,10 +24,11 @@ pub(super) fn entries(
     ask: &Ask,
     facts: &Facts,
     attestation: &Attestation,
+    format: HookFormat,
 ) -> Step<Vec<(&'static str, Step<PyVal>)>> {
     facts.require_bridge()?;
     let ctx = ask.ctx;
-    let script = path_text(&ctx.resolved(&cursor::script_path(ctx)));
+    let script = path_text(&ctx.resolved(&cursor::script_path(ctx, format)));
     let mut prefix = Vec::new();
     if let Some(bridge) = &facts.bridge {
         prefix.extend([bridge.clone(), "cursor-hook-bridge".to_owned()]);
@@ -43,7 +43,9 @@ pub(super) fn entries(
         .iter()
         .map(|event| {
             let mut argv = prefix.clone();
-            if interpreter.is_empty() && facts.frozen {
+            if format == HookFormat::Descriptor {
+                argv.push(crate::cursor_hook_descriptor::FLAG.into());
+            } else if interpreter.is_empty() && facts.frozen {
                 argv.push(facts.frozen_launcher.clone().unwrap_or_default());
                 argv.push("__guard-cursor-hook".into());
             } else if interpreter.is_empty() {
@@ -53,7 +55,7 @@ pub(super) fn entries(
             }
             argv.extend([
                 script.clone(),
-                "--cursor-hook-event".into(),
+                crate::cursor_hook_bridge::EVENT_FLAG.into(),
                 (*event).into(),
             ]);
             argv
@@ -70,7 +72,10 @@ pub(super) fn entries(
 fn entry(ask: &Ask, event: &str, command: String) -> PyVal {
     let mut doc = Doc::default();
     doc.set("command", PyVal::Str(command))
-        .set("timeout", PyVal::Int(TIMEOUT_SECONDS.into()))
+        .set(
+            "timeout",
+            PyVal::Int(crate::cursor_hook_script::HOOK_ENTRY_TIMEOUT_SECONDS.to_string()),
+        )
         .set("failClosed", PyVal::Bool(BLOCKING.contains(&event)));
     if event == "preToolUse" {
         let matcher = if ask.ctx.windows {
@@ -89,7 +94,7 @@ pub(super) fn all_entries(
     facts: &Facts,
     attestation: &Attestation,
 ) -> Step<Vec<(&'static str, PyVal)>> {
-    entries(ask, facts, attestation)?
+    entries(ask, facts, attestation, facts.format)?
         .into_iter()
         .map(|(event, entry)| Ok((event, entry?)))
         .collect()
@@ -218,7 +223,12 @@ fn script_kind(request: Value, field: &str) -> Step<Value> {
 }
 
 /// `cursor_hook_script_source`: the hook script this Guard would install.
-pub(super) fn script_source(ask: &Ask, facts: &Facts, attestation: &Attestation) -> Step<String> {
+pub(super) fn script_source(
+    ask: &Ask,
+    facts: &Facts,
+    attestation: &Attestation,
+    format: HookFormat,
+) -> Step<String> {
     let ctx = ask.ctx;
     let recovery = match &attestation.python {
         Some(python) => script_kind(
@@ -233,13 +243,17 @@ pub(super) fn script_source(ask: &Ask, facts: &Facts, attestation: &Attestation)
         )?,
         None => json!(facts.frozen_recovery.clone().ok_or(Failure::Invalid)?),
     };
-    if !recovery
-        .as_array()
-        .is_some_and(|items| items.iter().all(Value::is_string))
-    {
-        return Err(runtime(SCRIPT_MALFORMED));
-    }
+    let recovery =
+        serde_json::from_value::<Vec<String>>(recovery).map_err(|_| runtime(SCRIPT_MALFORMED))?;
     let home = (!ctx.default_home()).then(|| path_text(&ctx.home));
+    if format == HookFormat::Descriptor {
+        return crate::cursor_hook_descriptor::render(
+            path_text(&ctx.resolved(&ctx.guard_home)),
+            home,
+            recovery,
+        )
+        .ok_or_else(|| runtime(SCRIPT_MALFORMED));
+    }
     let source = script_kind(
         json!({
             "op": "render",

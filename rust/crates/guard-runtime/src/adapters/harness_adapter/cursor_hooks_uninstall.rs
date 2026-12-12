@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use super::copilot_install::rendered;
-use super::cursor::{self, Ask};
+use super::cursor::{self, Ask, HookFormat};
 use super::cursor_files::{read_text, restore, unlink, unlink_file, write_authorized};
 use super::cursor_hooks::without_managed;
 use super::files::{self, within_root, Doc};
@@ -14,7 +14,8 @@ use crate::pyjson::{self, PyVal};
 /// `uninstall_cursor_hooks`.
 pub(super) fn uninstall(ask: &Ask) -> Step<Doc> {
     let ctx = ask.ctx;
-    let (hooks, script) = (cursor::hooks_path(ctx), cursor::script_path(ctx));
+    let hooks = cursor::hooks_path(ctx);
+    let script = cursor::script_path(ctx, HookFormat::Legacy);
     within_root(ctx, &ctx.home, &hooks, "Cursor hooks")?;
     within_root(ctx, &ctx.home, &script, "Cursor hook script")?;
     let backup = cursor::digest_path(ctx, &hooks, "hooks-", "backup");
@@ -28,7 +29,12 @@ pub(super) fn uninstall(ask: &Ask) -> Step<Doc> {
     // cleaned by an earlier uninstall that could not delete the backup) is
     // already the user's file and is left as it is.
     let outcome = if ctx.absolute(&hooks).is_file() {
-        remove_managed(ask, &hooks, &script, &backup)?
+        remove_managed(
+            ask,
+            &hooks,
+            &cursor::script_path(ctx, cursor::installed_format(ctx)),
+            &backup,
+        )?
     } else {
         Removal::Unreadable
     };
@@ -43,20 +49,38 @@ pub(super) fn uninstall(ask: &Ask) -> Step<Doc> {
     }
     if ctx.absolute(&script).is_file() {
         let source = read_text(ctx, &script, "The Cursor hook script")?.unwrap_or_default();
-        if crate::cursor_hook_config::is_managed_script(&source) {
+        if HookFormat::Legacy.owns(source.as_bytes()) {
             unlink(ctx, &script)?;
         }
     }
-    let managed = cursor::managed_script_path(ctx);
-    within_root(ctx, &ctx.guard_home, &managed, "Cursor managed hook script")?;
-    unlink_file(ctx, &managed)?;
+    let managed = cursor::managed_script_path(ctx, HookFormat::Legacy);
+    if super::cursor_files::live_script(ctx, &managed)
+        && read_text(ctx, &managed, "The Cursor managed hook script")
+            .is_ok_and(|source| source.is_some_and(|text| HookFormat::Legacy.owns(text.as_bytes())))
+    {
+        within_root(ctx, &ctx.guard_home, &managed, "Cursor managed hook script")?;
+        unlink(ctx, &managed)?;
+    }
+    let descriptor = cursor::script_path(ctx, HookFormat::Descriptor);
+    for (root, path) in [
+        (&ctx.home, &descriptor),
+        (
+            &ctx.guard_home,
+            &cursor::managed_script_path(ctx, HookFormat::Descriptor),
+        ),
+    ] {
+        if crate::cursor_hook_descriptor::read(&ctx.absolute(path)).is_some() {
+            within_root(ctx, root, path, "Cursor hook descriptor")?;
+            unlink(ctx, path)?;
+        }
+    }
     let mut result = Doc::default();
     result
         .set("managed_hooks_path", files::path_value(&hooks))
         .set("restored", PyVal::Bool(restored))
         .set(
             "removed_hook_script",
-            PyVal::Bool(!ctx.absolute(&script).is_file()),
+            PyVal::Bool(!ctx.absolute(&script).is_file() && !ctx.absolute(&descriptor).is_file()),
         );
     Ok(result)
 }
