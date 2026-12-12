@@ -356,6 +356,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::hook_cli_input::STDIN_FEATURE,
     crate::hook_cli_input::STDIN_ADMISSION_FEATURE,
     crate::hook_payload_facts_op::CLI_AVAILABILITY_FEATURE,
+    crate::hook_evidence_writer_op::contained_failure::RECORD_FEATURE,
     crate::hook_render_op::unavailable_event::CLI_FEATURE,
     crate::hook_removal_sweep::DISCOVERY_FEATURE,
     crate::hook_removal_sweep::PLAN_FEATURE,
