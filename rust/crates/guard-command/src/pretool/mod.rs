@@ -1016,8 +1016,8 @@ fn holds_credential_keyword(lowered: &str) -> bool {
 
 /// Credential locations and environment reads: `.env`, `~/.ssh`,
 /// `process.env` and the like. A dotted read of a port variable such as
-/// `process.env.PORT` reads no secret, and a dotted name such as
-/// `jinja2.Environment` names no `.env` file.
+/// `process.env.PORT` reads no secret, and a called member such as
+/// `jinja2.Environment()` names no `.env` file.
 fn sensitive_location_text(value: &str) -> bool {
     let lowered = normalized_haystack(value);
     let lowered = crate::environment_secret_dump::without_node_port_reads(&lowered);

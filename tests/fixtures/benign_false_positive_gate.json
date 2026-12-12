@@ -7997,7 +7997,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "python3 -c \"import types; cfg = types.SimpleNamespace(environment='dev'); print(cfg.environment)\""
+        "command": "python3 -c \"import types; cfg = types.SimpleNamespace(environment=lambda: 'dev'); print(cfg.environment())\""
       },
       "cwd": "worktree",
       "expect": "allow",
