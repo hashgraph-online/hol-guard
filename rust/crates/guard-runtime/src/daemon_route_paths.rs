@@ -417,6 +417,7 @@ pub(crate) fn agent_network_dashboard_path(method: &str, path: &str) -> bool {
                     | "recovery"
                     | "connect-relay"
                     | "broker/quote"
+                    | "broker/intent"
                     | "broker/register"
                     | "broker/registration"
                     | "broker/pair"

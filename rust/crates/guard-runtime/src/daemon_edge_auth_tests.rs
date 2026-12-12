@@ -116,8 +116,12 @@ fn agent_network_routes_accept_only_the_local_dashboard_session_on_exposed_paths
     approval_claims["request_id"] = json!("request-fixture");
     let approval_link = session(&approval_claims, TOKEN);
 
+    let local = "http://127.0.0.1:5474";
     for (method, path, origin, session, expected) in [
-        ("GET", "status", "http://127.0.0.1:5474", &dashboard, true),
+        ("GET", "status", local, &dashboard, true),
+        ("POST", "broker/intent", local, &dashboard, true),
+        ("GET", "broker/intent", local, &dashboard, false),
+        ("POST", "broker/intent", local, &approval_link, false),
         (
             "POST",
             "key-package",
