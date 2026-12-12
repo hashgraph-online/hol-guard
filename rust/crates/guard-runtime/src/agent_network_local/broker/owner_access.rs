@@ -1,0 +1,341 @@
+//! Only the Cloud issuer and the broker verify signatures and authorize requests.
+//! These extra client checks prevent mixing pairings across an account switch.
+use super::*;
+use crate::cloud_bundle_fetch::resolve_auth;
+use crate::package_authority_op::ResidentSupplyChainStore;
+use agent_network_transport::enrollment::{self as oauth, DeviceKey};
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use serde_json::Map;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+const ISSUER: &str = "https://hol.org";
+const SCOPE: &str = "network:enroll";
+type Failure = (u16, Value);
+type Binding = [u8; 32];
+
+fn reconnect() -> Failure {
+    (401, json!({"error":"network_consent_required"}))
+}
+
+fn unavailable() -> Failure {
+    (503, json!({"error":"network_authorization_unavailable"}))
+}
+
+fn claims(token: &str, audience: &str, thumbprint: &str, now: i64) -> Option<Value> {
+    let mut parts = token.split('.');
+    let header: Value =
+        serde_json::from_slice(&URL_SAFE_NO_PAD.decode(parts.next()?).ok()?).ok()?;
+    let body: Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(parts.next()?).ok()?).ok()?;
+    if header["alg"] != "EdDSA"
+        || header["typ"] != "JWT"
+        || URL_SAFE_NO_PAD.decode(parts.next()?).ok()?.len() != 64
+        || parts.next().is_some()
+        || body["iss"] != ISSUER
+        || body["aud"] != audience
+        || body["client_id"] != "guard-local-daemon"
+        || thumbprint.is_empty()
+        || body["cnf"]["jkt"] != thumbprint
+        || body["machine"]["proofThumbprint"] != thumbprint
+        || body["exp"].as_i64()? <= now
+        || body["iat"].as_i64()? > now + 30
+    {
+        return None;
+    }
+    Some(body)
+}
+
+fn binding(claims: &Value) -> Option<Binding> {
+    let mut hash = Sha256::new();
+    for item in [
+        &claims["sub"],
+        &claims["workspace"]["workspaceId"],
+        &claims["machine"]["machineId"],
+        &claims["grant"]["grantId"],
+        &claims["cnf"]["jkt"],
+    ] {
+        let field = item.as_str()?.as_bytes();
+        if field.is_empty() {
+            return None;
+        }
+        hash.update((field.len() as u64).to_be_bytes());
+        hash.update(field);
+    }
+    Some(hash.finalize().into())
+}
+
+struct Pairing {
+    subject: Zeroizing<String>,
+    pem: Zeroizing<String>,
+    jwk: Map<String, Value>,
+    thumbprint: String,
+    binding: Binding,
+    expires: i64,
+}
+
+fn take_secret(map: &mut Map<String, Value>, name: &str) -> Option<Zeroizing<String>> {
+    match map.remove(name)? {
+        Value::String(v) if !v.is_empty() => Some(Zeroizing::new(v)),
+        _ => None,
+    }
+}
+
+impl Pairing {
+    fn read(home: &Path) -> Result<Self, Failure> {
+        let store = ResidentSupplyChainStore::new(
+            &home.join(crate::local_store_read::STORE_FILE_NAME),
+            home,
+        );
+        let context = brokered(|| resolve_auth(&store, false, None)).map_err(|e| match e {
+            SyncError::NotConfigured(_) | SyncError::AuthExpired(_) => reconnect(),
+            _ => unavailable(),
+        })?;
+        Self::parse(context, chrono::Utc::now().timestamp()).ok_or_else(reconnect)
+    }
+
+    fn parse(mut context: Map<String, Value>, now: i64) -> Option<Self> {
+        let subject = take_secret(&mut context, "access_token")?;
+        let mut key = context.remove("dpop_key_material")?;
+        let pem = take_secret(key.as_object_mut()?, "private_key_pem")?;
+        if context.get("issuer")? != ISSUER || key["algorithm"] != "ES256" {
+            return None;
+        }
+        let thumbprint = key["public_jwk_thumbprint"].as_str()?.to_owned();
+        let jwk = key["public_jwk"].as_object()?.clone();
+        let parent = claims(&subject, "local-daemon", &thumbprint, now)?;
+        if !matches!(
+            parent["authMethod"].as_str()?,
+            "oauth2_pkce" | "device_code" | "refresh_token"
+        ) || !parent["scope"]
+            .as_str()?
+            .split_ascii_whitespace()
+            .any(|s| s == "guard:runtime.sync")
+        {
+            return None;
+        }
+        Some(Self {
+            subject,
+            pem,
+            jwk,
+            thumbprint,
+            binding: binding(&parent)?,
+            expires: parent["exp"].as_i64()?,
+        })
+    }
+
+    fn key(&self) -> DeviceKey<'_> {
+        DeviceKey {
+            pem: &self.pem,
+            jwk: &self.jwk,
+        }
+    }
+
+    fn validate(&self, raw: &[u8], now: i64) -> Option<Grant> {
+        let mut reply: Map<String, Value> = serde_json::from_slice(raw).ok()?;
+        let token = take_secret(&mut reply, "access_token")?;
+        let ttl = reply.get("expires_in")?.as_i64()?;
+        if reply.len() != 4
+            || reply.get("token_type")? != "DPoP"
+            || reply.get("issued_token_type")? != "urn:ietf:params:oauth:token-type:access_token"
+            || reply.get("scope")? != SCOPE
+            || !(1..=300).contains(&ttl)
+        {
+            return None;
+        }
+        let child = claims(&token, oauth::RESOURCE, &self.thumbprint, now)?;
+        let expires = child["exp"].as_i64()?;
+        if child["authMethod"] != "token_exchange"
+            || child["scope"] != SCOPE
+            || child["grant"]["scopeIds"] != json!([SCOPE])
+            || binding(&child)? != self.binding
+            || expires > self.expires
+            || expires.checked_sub(child["iat"].as_i64()?)? != ttl
+        {
+            return None;
+        }
+        Some(Grant {
+            token,
+            expires,
+            binding: self.binding,
+        })
+    }
+
+    fn exchange(&self) -> Result<Grant, Failure> {
+        let now = chrono::Utc::now().timestamp();
+        let response = brokered(|| {
+            let answer = oauth::exchange(&self.subject, &self.key(), now);
+            if guard_command::egress_broker::needs_pending() {
+                Err(SyncError::Pending)
+            } else {
+                Ok(answer)
+            }
+        })
+        .map_err(|_| unavailable())?;
+        match response {
+            BrokerResponse::Accepted(bytes) => self
+                .validate(&Zeroizing::new(bytes), chrono::Utc::now().timestamp())
+                .ok_or_else(unavailable),
+            BrokerResponse::Refused(400 | 401 | 403) => Err(reconnect()),
+            BrokerResponse::Refused(429) => Err((429, json!({"error":"broker_rate_limited"}))),
+            _ => Err(unavailable()),
+        }
+    }
+}
+
+struct Grant {
+    token: Zeroizing<String>,
+    binding: Binding,
+    expires: i64,
+}
+
+// The resident has one active Cloud pairing. Never hold the cache lock over
+// I/O. Invalidating a session must not wait behind an outbound exchange.
+struct Cache {
+    generation: AtomicU64,
+    exchange_lock: Mutex<()>,
+    grant: Mutex<Option<Grant>>,
+}
+
+impl Cache {
+    const fn new() -> Self {
+        Self {
+            generation: AtomicU64::new(0),
+            exchange_lock: Mutex::new(()),
+            grant: Mutex::new(None),
+        }
+    }
+
+    fn clear(&self) {
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        if let Ok(mut slot) = self.grant.lock() {
+            *slot = None;
+        }
+    }
+
+    fn check(&self, generation: u64) -> Result<(), Failure> {
+        if self.generation.load(Ordering::SeqCst) != generation {
+            return Err(reconnect());
+        }
+        Ok(())
+    }
+
+    fn get(
+        &self,
+        generation: u64,
+        binding: Binding,
+        exchange: impl FnOnce() -> Result<Grant, Failure>,
+    ) -> Result<Zeroizing<String>, Failure> {
+        let _serial = self.exchange_lock.lock().map_err(|_| unavailable())?;
+        {
+            let mut slot = self.grant.lock().map_err(|_| unavailable())?;
+            self.check(generation)?;
+            if let Some(grant) = slot.as_ref() {
+                if grant.binding == binding && grant.expires > chrono::Utc::now().timestamp() + 5 {
+                    return Ok(grant.token.clone());
+                }
+            }
+            *slot = None;
+        }
+        let fresh = exchange()?;
+        let mut slot = self.grant.lock().map_err(|_| unavailable())?;
+        self.check(generation)?;
+        if fresh.binding != binding || fresh.expires <= chrono::Utc::now().timestamp() {
+            return Err(reconnect());
+        }
+        let token = fresh.token.clone();
+        *slot = Some(fresh);
+        Ok(token)
+    }
+}
+
+static CACHE: Cache = Cache::new();
+
+pub(crate) fn clear_owner_access() {
+    CACHE.clear();
+}
+
+pub(super) enum Action<'a> {
+    Quote,
+    Register,
+    Status(&'a str),
+    Pair,
+}
+
+pub(super) struct Owner {
+    pairing: Pairing,
+    generation: u64,
+}
+
+impl Owner {
+    pub(super) fn resolve(home: &Path) -> Result<Self, Failure> {
+        let generation = CACHE.generation.load(Ordering::SeqCst);
+        gate(home)?;
+        let (code, value) = capability(home);
+        if code != 200 {
+            return Err((code, value));
+        }
+        let pairing = Pairing::read(home).inspect_err(|_| CACHE.clear())?;
+        CACHE.check(generation)?;
+        Ok(Self {
+            pairing,
+            generation,
+        })
+    }
+
+    pub(super) fn binding(&self) -> Binding {
+        self.pairing.binding
+    }
+
+    pub(super) fn verify(&self, home: &Path) -> Result<(), Failure> {
+        CACHE.check(self.generation)?;
+        gate(home)?;
+        let current = Pairing::read(home).inspect_err(|_| CACHE.clear())?;
+        if current.binding != self.binding() {
+            CACHE.clear();
+            return Err(reconnect());
+        }
+        CACHE.check(self.generation)
+    }
+
+    pub(super) fn request(
+        &self,
+        home: &Path,
+        action: Action<'_>,
+        body: &Value,
+    ) -> Result<Zeroizing<Vec<u8>>, Failure> {
+        self.request_checked(home, action, body, || Ok(()))
+    }
+
+    pub(super) fn request_checked(
+        &self,
+        home: &Path,
+        action: Action<'_>,
+        body: &Value,
+        before_send: impl FnOnce() -> Result<(), Failure>,
+    ) -> Result<Zeroizing<Vec<u8>>, Failure> {
+        let token = CACHE.get(self.generation, self.binding(), || self.pairing.exchange())?;
+        self.verify(home)?;
+        before_send()?;
+        self.verify(home)?;
+        let owner = OwnerAuthorization {
+            token: &token,
+            key: self.pairing.key(),
+            now: chrono::Utc::now().timestamp(),
+        };
+        let operation = match action {
+            Action::Quote => BrokerOperation::Quote { owner },
+            Action::Register => BrokerOperation::Register { owner },
+            Action::Status(runtime_id) => BrokerOperation::RegistrationStatus { owner, runtime_id },
+            Action::Pair => BrokerOperation::StartPairing { owner },
+        };
+        let result = exchange(home, operation, body);
+        if matches!(result, Err((403, _))) {
+            CACHE.clear();
+            return result;
+        }
+        self.verify(home)?;
+        result
+    }
+}
+
+#[cfg(test)]
+mod tests;

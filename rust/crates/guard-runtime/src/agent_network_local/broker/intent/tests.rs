@@ -1,0 +1,116 @@
+use super::*;
+fn quoted() -> Intent {
+    Intent {
+        id: "intent".into(),
+        owner: [1; 32],
+        network_id: "network".into(),
+        agent_ref: "agent".into(),
+        agent: "identity".into(),
+        quote_id: "quote".into(),
+        fee: Some(7),
+        expires: (chrono::Utc::now() + chrono::Duration::minutes(1)).to_rfc3339(),
+        confirmation: None,
+        runtime_id: None,
+        finished: false,
+    }
+}
+
+#[test]
+fn restart_reconciles_same_name_agents_and_reversed_replies_without_another_debit() {
+    let home = tempfile::tempdir().unwrap();
+    let mut state = core::fresh();
+    let mut first = quoted();
+    let mut second = Intent {
+        id: "second".into(),
+        agent_ref: "ref-two".into(),
+        agent: "identity-two".into(),
+        network_id: "second-network".into(),
+        quote_id: "quote-two".into(),
+        ..quoted()
+    };
+    for item in [&mut first, &mut second] {
+        let quote = item.quote_id.clone();
+        let digest =
+            request_digest_with_limit(&(&quote, 7u64, "same name", "other"), 2048).unwrap();
+        assert_eq!(
+            item.reconcile_only(&quote, 7, "same name", "other"),
+            Ok(false)
+        );
+        item.accept(&quote, 7, digest).unwrap();
+        state.enrollments.push(item.clone());
+    }
+    core::save(home.path(), &state).unwrap();
+    drop(state);
+    let mut restored = core::load(home.path());
+    let items = &mut restored.enrollments;
+    assert_eq!(
+        items[0].reconcile_only("quote", 7, "same name", "other"),
+        Ok(true)
+    );
+    assert!(items[0]
+        .reconcile_only("quote-two", 7, "same name", "other")
+        .is_err());
+    second.attach_to(items, "runtime-two").unwrap();
+    assert!(first.attach_to(items, "runtime-two").is_err());
+    assert!(Intent {
+        agent: "stale".into(),
+        ..first.clone()
+    }
+    .attach_to(items, "runtime-one")
+    .is_err());
+    first.attach_to(items, "runtime-one").unwrap();
+    first.attach_to(items, "runtime-one").unwrap();
+    assert!(first.attach_to(items, "different").is_err());
+    core::save(home.path(), &restored).unwrap();
+    let saved = &core::load(home.path()).enrollments;
+    for (item, expected, runtime) in [
+        (&saved[0], first, "runtime-one"),
+        (&saved[1], second, "runtime-two"),
+    ] {
+        assert_eq!(item.network_id, expected.network_id);
+        assert_eq!(item.agent_ref, expected.agent_ref);
+        item.check_runtime(runtime).unwrap();
+    }
+}
+
+#[test]
+fn an_unreachable_resident_is_not_an_ended_run() {
+    let home = tempfile::tempdir().unwrap();
+    let reference = format!("sha256:{}", "a".repeat(64));
+    assert_eq!(target(home.path(), &reference).unwrap_err().0, 503);
+}
+
+#[test]
+fn only_the_exact_confirmed_receipt_survives_quote_expiry() {
+    let mut item = quoted();
+    assert!(item.accept("quote", 6, "a".into()).is_err());
+    assert!(item.accept("other", 7, "a".into()).is_err());
+    assert!(item.accept("quote", 7, "a".into()).is_ok());
+    assert!(item.accept("quote", 7, "a".into()).is_err());
+    item.expires = "2001-01-01T00:00:00Z".into();
+    assert!(!item.reclaimable(&[]));
+    let mut uncertain = vec![item.clone(); LIMIT];
+    assert!(Intent::make_room(&mut uncertain, &[]).is_ok());
+    assert_eq!(uncertain.len(), LIMIT);
+    uncertain.resize(2 * LIMIT, item.clone());
+    assert!(Intent::make_room(&mut uncertain, &[]).is_err());
+    assert!(item.accept("quote", 7, "a".into()).is_err());
+    assert!(item.accept("quote", 7, "b".into()).is_err());
+    let mut lost = item.clone();
+    lost.confirmation =
+        Some(request_digest_with_limit(&("quote", 7u64, "agent", "other"), 2048).unwrap());
+    assert_eq!(lost.reconcile_only("quote", 7, "agent", "other"), Ok(true));
+    assert!(lost.reconcile_only("quote", 7, "other", "other").is_err());
+    assert!(item.check_runtime("runtime").is_err());
+    item.runtime_id = Some("runtime".into());
+    assert!(!item.reclaimable(&[]));
+    item.finished = true;
+    assert!(!item.reclaimable(&["runtime".into()]));
+    assert!(item.reclaimable(&[]));
+    assert!(item.check_runtime("runtime").is_ok());
+    assert!(item.check_runtime("other").is_err());
+    item.confirmation = None;
+    item.runtime_id = None;
+    assert!(item.reclaimable(&[]));
+    assert!(item.accept("quote", 7, "a".into()).is_err());
+}

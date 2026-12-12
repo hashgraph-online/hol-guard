@@ -16,7 +16,6 @@ from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY, collect
 from ..hook_failure_bridge import native_hook_failure, native_stderr_hook_failure, outage_stderr_failure
 from ..hook_review.hook_fail_closed import CLI_BRIDGE_OUTAGE, fail_closed_response
 from ..hook_review.hook_worker import HookWorker
-from ..hook_review.hook_worker_unavailable import withhold_structured_destination, withholds_structured_destination
 from ..native_hook_availability import (
     availability_harness_response,
     canonical_hook_event_name,
@@ -172,18 +171,15 @@ def _unavailable_cli_response(
     guard_home: Path | None = None,
     deadline: float | None = None,
 ) -> dict[str, object]:
-    response = availability_harness_response(
+    return availability_harness_response(
         harness=harness,
         event_name=event_name,
         reason_code=reason_code,
         reason="HOL Guard could not complete the native hook decision safely.",
+        missing_worker=not worker_available,
         guard_home=guard_home,
         deadline=deadline,
     )
-    # Without a worker the managed destination cannot be resolved.
-    if not worker_available and withholds_structured_destination(harness=harness, event_name=event_name):
-        return withhold_structured_destination(response)
-    return response
 
 
 def try_native_hook_authority(

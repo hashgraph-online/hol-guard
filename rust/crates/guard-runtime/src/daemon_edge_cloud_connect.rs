@@ -208,7 +208,12 @@ fn with(mut flow: Map<String, Value>, fields: Value) -> Value {
 /// `_resolve_guard_cloud_connect_flow`: the flow the insights modal shows,
 /// or `None` when Guard Cloud connect is not required.
 fn resolve_flow(facts: &Map<String, Value>) -> Value {
-    if facts.get("required") != Some(&Value::Bool(true)) {
+    let enrolling = facts
+        .get("cloud_state")
+        .and_then(|s| s.get("purpose"))
+        .and_then(Value::as_str)
+        == Some("network_enrollment");
+    if !enrolling && facts.get("required") != Some(&Value::Bool(true)) {
         return Value::Null;
     }
     let default = default_flow(
@@ -235,7 +240,12 @@ fn resolve_flow(facts: &Map<String, Value>) -> Value {
     flow.extend(current.clone());
     match state.as_str() {
         "starting" | "running" => {
-            let detail = if flow.get("browser_opened") == Some(&Value::Bool(true)) {
+            let detail = if flow.get("purpose").and_then(Value::as_str)
+                == Some("network_enrollment")
+                && flow.get("browser_opened") == Some(&Value::Bool(true))
+            {
+                "Choose Networks in your browser. Registration fees require separate approval."
+            } else if flow.get("browser_opened") == Some(&Value::Bool(true)) {
                 "HOL Guard opened the secure sign-in flow in your browser. Finish sign-in there and \
                  this modal will unlock public sharing automatically."
             } else if state == "starting" {
@@ -311,7 +321,9 @@ fn start(host: &mut Host<'_, '_>, kind: Kind, request_id: &str) -> Result<Reply,
         json!({ "kind": kind.name(), "reason": reason }),
     )?;
     let connect_url = text(&facts, "connect_url").to_owned();
-    if kind == Kind::Cloud && facts.get("required") != Some(&Value::Bool(true)) {
+    let enrolling =
+        kind == Kind::Cloud && host.args.get("network_enrollment") == Some(&Value::Bool(true));
+    if kind == Kind::Cloud && !enrolling && facts.get("required") != Some(&Value::Bool(true)) {
         return Ok((
             409,
             json!({
@@ -323,11 +335,14 @@ fn start(host: &mut Host<'_, '_>, kind: Kind, request_id: &str) -> Result<Reply,
             }),
         ));
     }
-    let default = default_flow(
+    let mut default = default_flow(
         kind,
         &connect_url,
         facts.get("repair") == Some(&Value::Bool(true)),
     );
+    if enrolling {
+        default.insert("purpose".to_owned(), json!("network_enrollment"));
+    }
     let starting = with(
         default.clone(),
         json!({
@@ -344,6 +359,15 @@ fn start(host: &mut Host<'_, '_>, kind: Kind, request_id: &str) -> Result<Reply,
     )?;
     if begun.get("started") != Some(&Value::Bool(true)) {
         let current = begun.get("current").cloned().unwrap_or(Value::Null);
+        if enrolling && current["purpose"] != "network_enrollment" {
+            return Ok((
+                409,
+                json!({
+                    "error": "guard_cloud_connect_busy",
+                    "message": "Finish the other sign-in, then retry Networks."
+                }),
+            ));
+        }
         return Ok((202, wrap(kind, current, None)));
     }
     let opened = match host.step("connect.open", json!({ "connect_url": connect_url })) {
@@ -368,6 +392,9 @@ fn start(host: &mut Host<'_, '_>, kind: Kind, request_id: &str) -> Result<Reply,
     }
     let browser_opened = opened.get("browser_opened") == Some(&Value::Bool(true));
     let unlocks = match kind {
+        Kind::Cloud if enrolling => {
+            "choose Networks for this workspace. Registration fees require separate approval."
+        }
         Kind::Cloud => "this modal will unlock public sharing automatically.",
         Kind::PackageFirewall => "this page will unlock package-firewall controls automatically.",
     };

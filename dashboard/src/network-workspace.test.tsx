@@ -48,7 +48,8 @@ assert(disabled.includes("Open Experimental features"), "eligible disabled build
 const enabled = renderToStaticMarkup(
   <NetworkWorkspace alphaEligible={true} enabled onNavigate={() => undefined} />,
 );
-assert(enabled.includes("Build a trusted space for agents."), "enabled alpha builds show the Network workspace");
+assert(enabled.includes("Your Networks"), "enabled alpha builds show the Network chooser");
+assert(!enabled.includes("Build a trusted space for agents."), "wait for membership before showing first-use guidance");
 assert(enabled.includes("Alpha"), "enabled alpha builds label the workspace as Alpha");
 assert(enabled.includes('aria-label="Network sections"'), "Network tabs expose a screen-reader label");
 assert(!enabled.includes("plaintext"), "the dashboard does not render plaintext Network content");
@@ -90,7 +91,7 @@ const enrolledAddress = `${address};uid=member;registry=hol;proto=a2a;nativeId=r
 assert(readNetworkJoinRequest(JSON.stringify({ key_package: "abc123-_", relay_uaid: enrolledAddress }))?.relay_uaid === enrolledAddress,
   "join requests preserve the entire registered address");
 const enrollment = renderToStaticMarkup(<NetworkEnrollmentPanel />);
-assert(enrollment.includes('type="password"') && enrollment.includes("Get registration quote"), "enrollment starts with a masked key and a quote");
+assert(enrollment.includes("Update Guard") && !enrollment.includes('type="password"'), "a legacy daemon must be upgraded before enrollment");
 assert(!stable.includes("Get registration quote") && !disabled.includes("Get registration quote"), "enrollment is alpha opt-in only");
 assert(readNetworkJoinRequest(" abc123-_ ")?.key_package === "abc123-_",
   "existing plain join requests remain valid");

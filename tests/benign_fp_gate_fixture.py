@@ -296,6 +296,7 @@ def build_fixture(root: Path) -> BenignFixture:
     _git(parent, "init", "--quiet", "--initial-branch=main", home=home)
     write_parent_documents(parent)
     _write(parent / "src" / "one.ts", "export const one = 1;\n")
+    _write(parent / "src" / "two.ts", "export const two = 2;\n")
     # The formatted entry point the Gauntlet's Cargo package carries, which a
     # session checks with rustfmt after a `cd` into its source folder.
     _write(parent / "src" / "main.rs", 'fn main() {\n    println!("synthetic");\n}\n')
