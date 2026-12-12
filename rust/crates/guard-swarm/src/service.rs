@@ -306,25 +306,8 @@ impl Service {
                     run.agent.state = AgentState::Starting;
                 }
             }
-            "interrupt" if run.agent.controls.interrupt => {
-                run.cancel = run.cancel.max(1);
-                run.pending.clear();
-                run.agent.state = AgentState::Stopping;
-                run.event(
-                    "lifecycle",
-                    "Interrupt requested. Queued instructions cleared.",
-                );
-            }
-            "stop" if run.agent.controls.stop => {
-                run.cancel = 2;
-                run.pending.clear();
-                run.agent.state = if run.active {
-                    AgentState::Stopping
-                } else {
-                    AgentState::Stopped
-                };
-                run.event("lifecycle", "Stop requested. Queued instructions cleared.");
-            }
+            "interrupt" if run.agent.controls.interrupt => run.request_control(true),
+            "stop" if run.agent.controls.stop => run.request_control(false),
             _ => return Err("swarm_action_unavailable"),
         }
         run.agent.revision += 1;
