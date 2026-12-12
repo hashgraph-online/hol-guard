@@ -1,11 +1,15 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use rusqlite::config::DbConfig;
 use rusqlite::{ffi, Connection};
 use serde_json::{json, Value};
 
-use super::{classify, detail, probe, restore, run_command, suffixed, Detail, State};
+use super::{
+    classify, detail, observe_store_health, probe, restore, run_command, suffixed, usable_identity,
+    Detail, ObservedStoreHealth, State,
+};
 
 const WAIT: Duration = Duration::from_secs(1);
 
@@ -20,6 +24,44 @@ fn healthy_store(path: &Path) {
     connection
         .execute_batch("create table keep (value integer); insert into keep values (7);")
         .expect("seed");
+}
+
+#[test]
+fn drain_health_accepts_a_healthy_wal_without_another_open_connection() {
+    let (_dir, root) = tempdir();
+    let database = root.join("guard.db");
+    let writer = Connection::open(&database).unwrap();
+    writer
+        .set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+        .unwrap();
+    writer
+        .execute_batch(
+            "pragma journal_mode=WAL; pragma wal_autocheckpoint=0; \
+             create table fixture (value integer); insert into fixture values (7);",
+        )
+        .unwrap();
+    drop(writer);
+    assert!(suffixed(&database, "-wal").is_file());
+    assert!(suffixed(&database, "-shm").is_file());
+    assert_eq!(
+        observe_store_health(&database, Instant::now() + WAIT),
+        ObservedStoreHealth::Healthy
+    );
+}
+
+#[test]
+fn drain_health_distinguishes_in_place_shm_updates_from_replacement() {
+    let (_dir, root) = tempdir();
+    let database = root.join("guard.db");
+    healthy_store(&database);
+    let shm = suffixed(&database, "-shm");
+    fs::write(&shm, b"fixture").unwrap();
+    let initial = usable_identity(&database).unwrap();
+    fs::write(&shm, b"updated fixture").unwrap();
+    assert!(usable_identity(&database).as_ref() == Some(&initial));
+    fs::rename(&shm, root.join("old-shm")).unwrap();
+    fs::write(&shm, b"updated fixture").unwrap();
+    assert!(usable_identity(&database).as_ref() != Some(&initial));
 }
 
 fn text(path: &Path) -> String {

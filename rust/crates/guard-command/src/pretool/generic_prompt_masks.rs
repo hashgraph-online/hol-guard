@@ -101,7 +101,7 @@ pub(super) fn mask_format_options(value: &str) -> String {
                 || (verb && sentence.is_match(&rest))
                 || (tool && tool_sentence.is_match(&rest))
                 || (joined
-                    && (whole.as_str().to_ascii_lowercase().starts_with("re-format")
+                    && (["re-format", "need-format", "needs-format"].iter().any(|lead| whole.as_str().to_ascii_lowercase().starts_with(lead))
                         || key_storage.is_match(&pseudo.replace_all(value, "stream"))
                         || code_format::names_removable_storage(value)))
                 || (key

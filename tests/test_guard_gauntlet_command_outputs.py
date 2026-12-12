@@ -11,7 +11,7 @@ from dataclasses import replace
 import pytest
 
 from ci.gauntlet.catalog import load_catalog
-from ci.gauntlet.command_outputs import OUTPUT_SCENARIOS
+from ci.gauntlet.command_outputs import OUTPUT_SCENARIOS, command_outputs_match
 from ci.gauntlet.evidence import assess_case
 from ci.gauntlet.fixtures import SECURITY_NOTES, SOURCE, SOURCE_FILES, create_fixture, filesystem_checks
 from ci.gauntlet.proofs import required_checks
@@ -76,6 +76,30 @@ def _observed(identifier):
     scenario = CATALOG[identifier]
     checks = dict.fromkeys(required_checks(scenario), True)
     return _case(scenario, checks, [text.encode() for text in OUTPUTS[identifier]])
+
+
+@pytest.mark.parametrize(
+    "index, replacement, expected",
+    [
+        (0, "head: abc1234\n", True),
+        (0, "head: \n", False),
+        (0, "head: not-a-commit\n", False),
+        (1, "markdown: \n", False),
+        (2, "json: \n", False),
+        (2, "json: 0\n", True),
+        (3, "literal: \n", False),
+        (3, "literal: $HOME\nunexpected\n", False),
+    ],
+)
+def test_quoted_dollar_output_requires_inner_program_results(index, replacement, expected):
+    scenario = CATALOG["omp-native-shell-quoted-dollar-in-printed-reads"]
+    outputs = ["head: abc1234\n", "markdown: 2\n", "json: 1\n", "literal: $HOME\n"]
+    outputs[index] = replacement
+    calls = [
+        {"name": "bash", "result": {"content": [{"type": "text", "text": output}]}}
+        for output in outputs
+    ]
+    assert command_outputs_match(scenario, calls) is expected
 
 
 def test_output_contract_inventory_covers_every_reviewed_shell_result():

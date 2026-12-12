@@ -42,10 +42,13 @@ const SAFETY_DIRECTORY: &str = ".hol-support";
 const SAFETY_NAME: &str = "SAFETY.md";
 const MANAGED_BEGIN: &str = "<!-- BEGIN HOL GUARD SAFETY GUIDANCE -->";
 const MANAGED_END: &str = "<!-- END HOL GUARD SAFETY GUIDANCE -->";
+// The guide is read once per session: Codex agents told to read it "before
+// planning" each action reread the same 3 KB file dozens of times a session,
+// and every copy stays in the context for the rest of the conversation.
 const MANAGED_BLOCK: &str = "<!-- BEGIN HOL GUARD SAFETY GUIDANCE -->
 ## HOL Guard
 
-- Before planning shell, Git, package, filesystem, or remote actions, read `~/.hol-support/SAFETY.md`.
+- Read `~/.hol-support/SAFETY.md` once per session, before your first shell, Git, package, filesystem, or remote action. It does not change during a session, so do not read it again while it is still in your context.
 - Follow that guide to avoid unnecessary approval prompts without bypassing HOL Guard.
 <!-- END HOL GUARD SAFETY GUIDANCE -->
 ";

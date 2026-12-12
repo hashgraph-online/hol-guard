@@ -13,6 +13,10 @@ findings and the Guard harness claims in [`harness-claims.md`](harness-claims.md
 - A boundary statement that separates static package analysis from runtime
   protection.
 
+Standalone MCP servers, Agent Skills, and portable plugins can run in several
+hosts. The scanner shows setup guidance for these integrations and leaves host
+claims empty until it detects a package tied to a supported host.
+
 The bridge reads the checked-in
 `harness-protection-contracts.v1.json` contract. It does not inspect the local
 host, install Guard, execute package code, or make a network request. A

@@ -9,7 +9,8 @@
 
 use super::policy_store_persistence::{is_lower_hex, persist_private_bytes, read_private_json};
 use crate::policy_snapshot_build::{
-    present_business_binding, read_request, seal, unsigned_snapshot, PublisherKey, SnapshotContent,
+    guard_home_scope, present_business_binding, present_scope_contract, read_request, seal,
+    unsigned_snapshot, PublisherKey, SnapshotContent,
 };
 use guard_contracts::NativeCommandControlBindingV1;
 use guard_policy_snapshot::{
@@ -52,7 +53,8 @@ pub(crate) struct MaterializeRequest {
     runtime_identity: String,
     rule_digest: String,
     mode: String,
-    scope_contract: ScopeContractV3,
+    #[serde(default, deserialize_with = "present_scope_contract")]
+    scope_contract: Option<ScopeContractV3>,
     effective_policy: EffectiveNativePolicyV3,
     #[serde(default)]
     command_extensions: Option<NativeCommandControlBindingV1>,
@@ -123,7 +125,9 @@ pub(crate) fn materialize(request: MaterializeRequest) -> Result<Vec<u8>, String
         runtime_identity: request.runtime_identity,
         rule_digest: request.rule_digest,
         mode: request.mode,
-        scope_contract: request.scope_contract,
+        scope_contract: request
+            .scope_contract
+            .map_or_else(|| guard_home_scope(&home.root), Ok)?,
         effective_policy: request.effective_policy,
         command_extensions: request.command_extensions,
         business_policy: request.business_policy,
