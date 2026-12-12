@@ -515,10 +515,14 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 needs_rebase,
             )
             nested_config_dir = package_root / ".opencode"
-            nested_mcp_config = nested_config_dir / ".mcp.json"
-            if not nested_config_dir.is_symlink() and path_entry_exists(nested_mcp_config):
+            if not nested_config_dir.is_symlink():
                 security_checks += _maybe_rebase_checks(
-                    run_mcp_static_checks(nested_config_dir, nested_mcp_config),
+                    tuple(
+                        check
+                        for config in (nested_config_dir / ".mcp.json", nested_config_dir / "mcp.json")
+                        if path_entry_exists(config)
+                        for check in run_mcp_static_checks(nested_config_dir, config)
+                    ),
                     nested_config_dir,
                     scan_root_resolved,
                     enabled=True,
