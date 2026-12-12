@@ -87,6 +87,17 @@ def test_incomplete_gemini_hook_coverage(extension: Path, content: str) -> None:
     assert coverage["completedCheckCount"] < coverage["applicableCheckCount"]
 
 
+@pytest.mark.parametrize("options", [{"matcher": 5}, {"matcher": None}, {"sequential": "true"}])
+def test_gemini_hook_with_invalid_group_options_keeps_declared_event(extension: Path, options: dict) -> None:
+    hooks = {"BeforeTool": [{**options, "hooks": [{"type": "command", "command": "echo fixture"}]}]}
+    (extension / "hooks/hooks.json").write_text(json.dumps({"hooks": hooks}), encoding="utf-8")
+
+    report = scan_plugin(extension, _OPTIONS)
+
+    assert "hooks:BeforeTool" in report.declared_capabilities
+    assert any(finding.rule_id == "GEMINI_HOOKS_UNCHECKED" for finding in report.findings)
+
+
 @pytest.mark.parametrize("link_directory", [False, True])
 def test_linked_gemini_hook_config_is_incomplete(extension: Path, link_directory: bool) -> None:
     other = extension.parent / "other"

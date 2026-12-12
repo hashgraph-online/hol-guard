@@ -49,6 +49,8 @@ def _extension_hook_events(root: Path, path: Path) -> tuple[tuple[str, ...], boo
             if not isinstance(group, dict) or not isinstance(commands := group.get("hooks"), list):
                 complete = False
                 continue
+            if not isinstance(group.get("matcher", ""), str) or not isinstance(group.get("sequential", False), bool):
+                complete = False
             for hook in commands:
                 if (
                     not isinstance(hook, dict)
