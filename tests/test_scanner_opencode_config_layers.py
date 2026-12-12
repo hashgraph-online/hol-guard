@@ -1,5 +1,6 @@
 """OpenCode scanner workspace config layering and diagnostics."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -95,3 +96,45 @@ def test_opencode_keeps_mcp_security_checks_for_both_config_directories(
         ".mcp.json",
         *(f".opencode/{name}" for name in nested_names),
     }
+
+
+def test_opencode_checks_v1_tuples_and_v2_objects_from_their_declaring_files(tmp_path: Path) -> None:
+    hidden = tmp_path / ".opencode"
+    (hidden / "plugin").mkdir(parents=True)
+    (hidden / "plugin/preview.tsx").write_text("// Preview fixture.\n", encoding="utf-8")
+    (hidden / "local").mkdir()
+    (tmp_path / "opencode.json").write_text(
+        json.dumps({"plugin": [["./missing-legacy.ts", {}]]}), encoding="utf-8",
+    )
+    (hidden / "opencode.json").write_text(
+        json.dumps({
+            "plugin": [["./plugin/preview.tsx", {}]],
+            "plugins": [{"package": "./local"}, {"package": "./missing-v2", "options": {"label": "private-value"}}],
+        }),
+        encoding="utf-8",
+    )
+
+    result = scan_plugin(tmp_path, OPTIONS)
+
+    findings = [f for f in result.findings if f.rule_id.startswith("OPENCODE_PLUGIN_PATH_")]
+    assert {(f.rule_id, f.file_path) for f in findings} == {
+        ("OPENCODE_PLUGIN_PATH_MISSING", "opencode.json"),
+        ("OPENCODE_PLUGIN_PATH_MISSING", ".opencode/opencode.json"),
+    }
+    assert len(findings) == 2
+    assert all("private-value" not in f.description for f in findings)
+    assert "plugin_modules" in result.packages[0].components
+
+
+def test_opencode_reports_v2_files_and_withholds_absolute_file_urls(tmp_path: Path) -> None:
+    absolute = (tmp_path / "local").as_uri()
+    (tmp_path / "preview.ts").write_text("// Preview fixture.\n", encoding="utf-8")
+    (tmp_path / "opencode.json").write_text(
+        json.dumps({"plugins": ["./preview.ts", {"package": absolute}]}), encoding="utf-8",
+    )
+
+    result = scan_plugin(tmp_path, OPTIONS)
+
+    findings = [f for f in result.findings if f.rule_id.startswith("OPENCODE_PLUGIN_PATH_")]
+    assert {f.rule_id for f in findings} == {"OPENCODE_PLUGIN_PATH_NOT_DIRECTORY", "OPENCODE_PLUGIN_PATH_UNSAFE"}
+    assert all(f.file_path == "opencode.json" and absolute not in f.description for f in findings)
