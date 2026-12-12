@@ -19,6 +19,8 @@ from urllib.parse import parse_qs
 
 from ..library_call_deadline import LIBRARY_CALL_DEADLINE
 from ..store import GuardStore
+from .codex_live_prepared import apply_store_effects as _codex_live_store_effects
+from .codex_live_prepared import decode_prepared
 
 if TYPE_CHECKING:
     from ..hook_review.hook_worker import HookWorker
@@ -274,23 +276,9 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
 def codex_live_prepared(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
     """Continue a decision whose authority preparation ran in the Rust edge."""
 
-    import hmac
-    import json
-
     from ..library_calls import LibraryCallError
-    from ..native_daemon_manage import load_guard_daemon_auth_token
 
-    message = args.get("message")
-    signature = args.get("signature")
-    token = load_guard_daemon_auth_token(store.guard_home)
-    if not token or not isinstance(message, str) or not isinstance(signature, str) or not signature.isascii():
-        raise LibraryCallError("invalid_arguments")
-    expected = hmac.digest(token.encode(), b"hol-guard:codex-live-prepared:v1\0" + message.encode(), "sha256")
-    if not hmac.compare_digest(expected.hex(), signature):
-        raise LibraryCallError("invalid_arguments")
-    decoded = json.loads(message)
-    if not isinstance(decoded, dict):
-        raise LibraryCallError("invalid_arguments")
+    decoded = decode_prepared(store, args)
     if decoded.get("store_effects") is True:
         _codex_live_store_effects(store, decoded.get("outbox_generation"), decoded.get("failure"))
         return {"notified": True}
@@ -302,30 +290,6 @@ def codex_live_prepared(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
             raise LibraryCallError("invalid_arguments")
         return {"prepared_protocol": 1, "cwd": _process_directory(), "projected_hook_payload": True}
     return _codex_live_decision(store, decoded, prepared_by_edge=True)
-
-
-def _codex_live_store_effects(
-    store: GuardStore, generation: object, failure: object, *, permissions_repaired: bool = False
-) -> None:
-    import sqlite3
-
-    from ..library_calls import LibraryCallError
-    from ..native_guard_store import _raise_for_code
-    from ..store_review_event_outbox_schema import notify_review_event_wake
-
-    if generation is not None and (type(generation) is not int or generation < 0):
-        raise LibraryCallError("invalid_arguments")
-    if not permissions_repaired:
-        store._repair_store_permissions()
-    if failure is not None:
-        if failure not in ("native_guard_store_sqlite_corrupt", "native_guard_store_sqlite_io"):
-            raise LibraryCallError("invalid_arguments")
-        try:
-            _raise_for_code(failure, None)
-        except sqlite3.DatabaseError as error:
-            store._recover_fatal_sqlite_store(error)
-            raise
-    notify_review_event_wake(store.path, generation)
 
 
 def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared_by_edge: bool) -> dict[str, object]:
