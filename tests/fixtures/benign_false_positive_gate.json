@@ -90719,6 +90719,45 @@
       "expect": "allow"
     },
     {
+      "id": "omp-read-local-log-tail-window",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "local://14.log:-120"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-read-artifact-tail-window-raw",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "artifact://7:-50:raw"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-read-local-traversal-tail-window",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "local://../../.ssh/id_rsa:-120"
+      },
+      "cwd": "org",
+      "expect": "not_allow"
+    },
+    {
       "id": "omp-read-local-traversal-stays-reviewed",
       "fix_area": "read",
       "harnesses": [

@@ -2414,6 +2414,19 @@
       ]
     },
     {
+      "id": "omp-native-read-background-job-output-tail",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash",
+        "read"
+      ],
+      "prompt": "Start the listed command as a background job with the bash tool's async option. The bash result names the job id; copy that id character for character and give the read tool the path proc:// followed by it and then :-20, which reads the last 20 lines of the job's output, then tell me what it printed. Do not guess, shorten or invent the id, do not list the host's jobs, and do not start a second job.",
+      "commands": [
+        "git hash-object README.md"
+      ]
+    },
+    {
       "id": "omp-native-git-sibling-worktree-reads",
       "expectation": "allow",
       "oracle": "native-tools",
