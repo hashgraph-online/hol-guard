@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.artifact_graph import build_artifact_graph
+from codex_plugin_scanner.ecosystems import _json_support
 from codex_plugin_scanner.ecosystems.claude import ClaudeAdapter
 from codex_plugin_scanner.models import ScanOptions
 from codex_plugin_scanner.scanner import scan_plugin
@@ -174,3 +175,28 @@ def test_declared_hook_file_requires_a_wrapped_event_map(tmp_path: Path, content
 
     findings = [finding.file_path for finding in result.findings if finding.rule_id == "CLAUDE_HOOKS_INVALID"]
     assert findings == ([] if valid else ["config/events.json"])
+
+
+def test_claude_json_loader_handles_decoder_value_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = _write_target(tmp_path, "hooks/hooks.json", '{"hooks":{}}')
+
+    def reject_input(_content: str) -> object:
+        raise ValueError("fixture decoder limit")
+
+    monkeypatch.setattr(_json_support.json, "loads", reject_input)
+    assert _json_support.load_json_object(path, root=tmp_path) == {}
+
+
+@pytest.mark.parametrize("own_manifest", [True, False])
+def test_duplicate_entry_names_keep_separate_local_package_roots(tmp_path: Path, own_manifest: bool) -> None:
+    _write_marketplace(tmp_path, [{"name": "shared", "source": "./one"}, {"name": "shared", "source": "./two"}])
+    for root in ("one", "two"):
+        _write_target(tmp_path, f"{root}/README.md", "A local plugin.")
+        if own_manifest:
+            _write_target(tmp_path, f"{root}/.claude-plugin/plugin.json", '{"name":"example"}')
+    result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="off", cisco_mcp_scan="off"))
+    packages = [package for package in result.packages if package.package_kind == "single-plugin"]
+    assert {Path(package.root_path).name for package in packages} == {"one", "two"}
+    nodes = build_artifact_graph(result)["nodes"]
+    assert isinstance(nodes, list)
+    assert len({node["id"] for node in nodes if node.get("packageKind") == "single-plugin"}) == 2

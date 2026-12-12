@@ -24,7 +24,7 @@ def _covered_by_portable_package(
 
 
 def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandidate]:
-    unique: dict[tuple[str, str, str], PackageCandidate] = {}
+    unique: dict[tuple[str, str, str, str], PackageCandidate] = {}
     claude_marketplace_plugin_roots = {
         candidate.root_path.resolve()
         for candidate in candidates
@@ -51,6 +51,7 @@ def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandid
             candidate.ecosystem.value,
             str(manifest_key.resolve() if use_manifest_key and manifest_key else root),
             entry_name,
+            str(root) if candidate.manifest_entry is not None else "",
         )
         existing = unique.get(key)
         if existing is None:

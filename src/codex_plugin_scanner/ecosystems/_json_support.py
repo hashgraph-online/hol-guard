@@ -16,6 +16,6 @@ def load_json_object(path: Path, *, root: Path | None = None) -> dict[str, objec
         payload = json.loads(content)
         if isinstance(payload, dict):
             return payload
-    except (UnicodeDecodeError, json.JSONDecodeError, OSError, RecursionError):
+    except (ValueError, OSError, RecursionError):
         pass
     return {}

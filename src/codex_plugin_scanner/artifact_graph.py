@@ -65,7 +65,13 @@ def _package_id(package: PackageSummary, scan_root: Path) -> str | None:
     identity = [package.ecosystem, package.package_kind, relative.as_posix()]
     if package.ecosystem == "claude" and package.package_kind == "single-plugin" and path.name == "marketplace.json":
         # Several local packages can take their manifest from the same marketplace file.
-        identity.append(package.name or "")
+        package_root = Path(package.root_path)
+        if not package_root.is_relative_to(scan_root):
+            return None
+        root_relative = package_root.relative_to(scan_root)
+        if ".." in root_relative.parts:
+            return None
+        identity.extend([root_relative.as_posix(), package.name or ""])
     elif package.marketplace_manifest_path is not None:
         marketplace = Path(package.marketplace_manifest_path)
         if not marketplace.is_relative_to(scan_root):
