@@ -48,23 +48,38 @@ impl LinkGap {
         match self {
             Self::NoService => format!(
                 "No running HOL Guard service was found for the Guard home {home}. Start it with \
-                 `hol-guard daemon ensure`, or open the HOL Guard app, then run this command \
-                 again. If the app uses a different Guard home, pass it with --guard-home."
+                 `{ensure}`, or open the HOL Guard app, then run this command again. If the app \
+                 uses a different Guard home, pass it with --guard-home.",
+                ensure = recovery(guard_home, "ensure")
             ),
             Self::NoSigningKey => format!(
                 "HOL Guard's signing key in {home} could not be read by this user. Run this \
-                 command as the user who runs HOL Guard, or run `hol-guard daemon repair`."
+                 command as the user who runs HOL Guard, or run `{repair}`.",
+                repair = recovery(guard_home, "repair")
             ),
             Self::Unverified => format!(
                 "A HOL Guard service is recorded for the Guard home {home}, but it did not prove \
-                 it is that home's service, so no link was made. Run `hol-guard daemon ensure` \
-                 or restart the HOL Guard app, then run this command again."
+                 it is that home's service, so no link was made. Run `{ensure}` or restart \
+                 the HOL Guard app, then run this command again.",
+                ensure = recovery(guard_home, "ensure")
             ),
             Self::Unsigned => "HOL Guard is running, but it could not sign the confirmation \
                                link. Update HOL Guard, then run this command again."
                 .to_owned(),
         }
     }
+}
+
+/// `hol-guard daemon VERB` for this Guard home, quoted for the platform's
+/// shell, so the recovery acts on the home the person selected.
+fn recovery(guard_home: &Path, verb: &str) -> String {
+    crate::harness_shell_command::platform_command_line(&[
+        "hol-guard".to_owned(),
+        "daemon".to_owned(),
+        verb.to_owned(),
+        "--guard-home".to_owned(),
+        guard_home.display().to_string(),
+    ])
 }
 
 /// The signed confirmation page for `driver` and `harness`.

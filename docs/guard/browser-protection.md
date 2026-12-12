@@ -226,6 +226,9 @@ instead, and `--json` puts the same reason in `confirm_link_error` (`code` and `
 | `guard_service_unverified`     | The recorded service did not prove its identity. Run `hol-guard daemon ensure` or restart the app. |
 | `confirm_link_unsigned`        | Update HOL Guard, then run the command again.                                                      |
 
+Each message names the Guard home it checked, and its `hol-guard daemon` command carries that home as
+`--guard-home`, so the recovery acts on the same Guard as the connect command.
+
 Playwright MCP can also be connected without a link from **Connect a driver** under **Browser
 sessions** in the Browser area. Other drivers need the link from this command.
 

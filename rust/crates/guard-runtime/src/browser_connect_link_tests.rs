@@ -66,3 +66,20 @@ fn a_home_with_no_service_says_how_to_start_one() {
         None
     );
 }
+
+#[test]
+fn recovery_commands_name_the_selected_guard_home() {
+    let home = Path::new("/tmp/guard home's");
+    for gap in [LinkGap::NoService, LinkGap::Unverified] {
+        let message = gap.message(home);
+        assert!(
+            message.contains("hol-guard daemon ensure --guard-home '/tmp/guard home'\"'\"'s'"),
+            "{message}"
+        );
+    }
+    let message = LinkGap::NoSigningKey.message(home);
+    assert!(
+        message.contains("hol-guard daemon repair --guard-home '/tmp/guard home'\"'\"'s'"),
+        "{message}"
+    );
+}
