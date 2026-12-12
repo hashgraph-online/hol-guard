@@ -19,6 +19,7 @@ pub(crate) const SELF_COMMITTING_READS: &[&str] = &[
     "codex_live_allow_authority",
     "prepare_codex_live_decision",
     "complete_codex_live_decision",
+    "complete_codex_live_review",
     "record_codex_live_completion",
     "run_storage_housekeeping",
 ];
@@ -141,7 +142,9 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         // write lock itself only to record the continuation. That commit is
         // its own, so the call reports no committed write: no caller retries
         // it, and the outbox generation still follows its changes.
-        "complete_codex_live_decision" | "record_codex_live_completion" => Kind::Read,
+        "complete_codex_live_decision" | "complete_codex_live_review" | "record_codex_live_completion" => {
+            Kind::Read
+        }
         "list_command_activity_page"
         | "command_activity_analytics"
         | "get_command_activity_persistence_health"
@@ -207,7 +210,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         // outbox, so it cannot wait on the write lock.
         "read_legacy_codex_probe_receipt" => Kind::Snapshot,
         // The hook table and then the prompt table, read from one view.
-        "get_native_decision_receipt" => Kind::Snapshot,
+        "get_native_decision_receipt" | "read_validated_native_decision_receipt" => Kind::Snapshot,
         // One consistent view of the request and the allow issued for it.
         "peek_waited_exact_cloud_package_allow" => Kind::Snapshot,
         "consume_waited_exact_cloud_package_allow" => Kind::Write,
@@ -218,6 +221,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         "consume_native_review_approval"
         | "settle_native_review_reuse"
         | crate::hook_review_reuse_completion::METHOD
+        | crate::hook_review_reuse_completion::SELECTION_METHOD
         | "spend_native_review_live_resume"
         | crate::native_admitted_call::RECORD_METHOD
         | crate::native_admitted_call::REVIEW_METHOD

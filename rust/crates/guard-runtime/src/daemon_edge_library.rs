@@ -104,7 +104,7 @@ struct Resident {
     pending: Arc<Mutex<Pending>>,
     next_id: AtomicU64,
     #[cfg(unix)]
-    workspace_readiness: Mutex<HashMap<String, crate::hook_direct_readiness::Proof>>,
+    workspace_publication: Mutex<Option<readiness::PublicationProof>>,
 }
 
 /// One call waiting for the writer. Its deadline travels with it: the writer
@@ -246,7 +246,7 @@ fn call_resident_once(
     };
     let answer = answer.as_deref().map(decode);
     #[cfg(unix)]
-    if name == "hook.ready"
+    if matches!(name, "hook.ready" | "hook.prepare")
         && args.get("readiness_proof_version").and_then(Value::as_u64)
             == Some(readiness::PROOF_VERSION)
     {
@@ -378,7 +378,7 @@ fn start_resident(config: &ReadConfig) -> Option<Resident> {
         pending,
         next_id: AtomicU64::new(1),
         #[cfg(unix)]
-        workspace_readiness: Mutex::default(),
+        workspace_publication: Mutex::default(),
     })
 }
 

@@ -82,6 +82,22 @@ fn swarm_needs_the_scoped_resident_and_binds_each_reply() {
         answer["payload"]["snapshot"]["schema"],
         "guard-swarm-snapshot.v1"
     );
+    let mut lookup = frame.clone();
+    lookup["request"]["query"]["input"] = json!({"action":"launch_receipt","key":{
+        "request_id":"original","epoch":"stale","fingerprint":"a".repeat(64)
+    }});
+    let reply = crate::resident_protocol::evaluate_resident_bytes(
+        lookup.to_string().as_bytes(),
+        Some(&store),
+    );
+    #[cfg(feature = "agent_network_mls")]
+    {
+        let refused: Value = serde_json::from_slice(&reply.unwrap()).unwrap();
+        assert_eq!(refused["code"], "swarm_network_disabled");
+        assert!(refused["payload"].is_null());
+    }
+    #[cfg(not(feature = "agent_network_mls"))]
+    assert!(reply.is_err());
     let mut foreign = frame.clone();
     foreign["request"]["query"]["guard_home"] = json!(temp.path().join("foreign"));
     assert_eq!(
@@ -163,6 +179,46 @@ fn resident_drain_stops_swarm_even_when_another_request_retains_the_store() {
         assert!(Instant::now() < deadline, "fixture did not start");
         std::thread::sleep(Duration::from_millis(20));
     };
+    #[cfg(feature = "agent_network_mls")]
+    if crate::guard_config_load::network_alpha_eligible() {
+        fs::write(
+            home.join("config.toml"),
+            "experimental_agent_networks_enabled = true\n",
+        )
+        .unwrap();
+        let launch: guard_swarm::Launch = serde_json::from_value(launch.clone()).unwrap();
+        let key = launch.receipt_key().unwrap();
+        let request = json!({"schema":"guard-swarm-request.v1", "request_id":"lookup",
+            "query":{"guard_home":home,"cli_path":home.join("unused"),"input":{"action":"launch_receipt","key":key}}});
+        let frame = json!({"operation":"swarm","request":request});
+        let history = home.join("swarm-history.v1.json");
+        let before = fs::read(&history).ok();
+        let answer: Value = serde_json::from_slice(
+            &crate::resident_protocol::evaluate_resident_bytes(
+                frame.to_string().as_bytes(),
+                Some(&store),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(answer["status"], "ok", "{answer}");
+        assert_eq!(answer["request_id"], "lookup");
+        assert_eq!(
+            answer["request_sha256"],
+            request_digest_with_limit(&request, 32_768).unwrap()
+        );
+        let receipt = store.swarm().service.launch_receipt(&key).unwrap().unwrap();
+        assert_eq!(answer["payload"], json!({"receipt":receipt}));
+        assert_eq!(fs::read(&history).ok(), before);
+        assert!(store
+            .swarm()
+            .service
+            .snapshot()
+            .unwrap()
+            .adapters
+            .iter()
+            .any(|adapter| adapter.id == "codex" && adapter.installed));
+    }
     let admission = crate::resident_transport::start_resident_workers(
         Arc::new([0u8; crate::AUTH_TOKEN_BYTES]),
         Some(Arc::clone(&store)),

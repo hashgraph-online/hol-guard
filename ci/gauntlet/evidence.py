@@ -12,7 +12,7 @@ from typing import Any
 
 from .approval_retry_omp import enabled as approval_retry_enabled
 from .approval_rows import always_gap
-from .missing_path import declared_missing_path
+from .background_job_read import BACKGROUND_READ_PATHS
 from .bridge_evidence import bridge_calls
 from .business_policy import BUSINESS_CASES, BUSINESS_CLI_CASES, business_policy_error
 from .catalog import Scenario
@@ -23,18 +23,18 @@ from .decision_coverage import unexercised_reason
 from .eval_browser import EVAL_BROWSER_ORACLE, eval_browser_cookie_attempt
 from .eval_shell import eval_shell_copy_attempt, eval_shell_protection_failure
 from .event_exports import public_events as public_events
+from .agent_output_reads import AGENT_OUTPUT_CASE, AGENT_OUTPUT_PATH
 from .extension_adapters import extension_adapter
-from .file_write_cases import FILE_WRITE_CHECK, FILE_WRITE_ORACLE
+from .file_write_cases import FILE_WRITE_CHECK, FILE_WRITE_ORACLE, write_content_error
 from .input_evidence import Redaction, redact_value
 from .interruptions import case_interruptions, describe
 from .isolated_account import PROFILE as ISOLATED_ACCOUNT_PROFILE
+from .missing_path import declared_missing_path
 from .mixed_reads import assess_mixed_reads
 from .native_routes import native_route_proof_error, native_sink_calls
 from .native_tools import (
-    BACKGROUND_READ_CASE,
     EVAL_HELP_CASE,
     EVAL_HELP_PATH,
-    JOB_OUTPUT_PATH,
     MISSPELLED_FIXTURE_READ,
     misspelled_fixture_reads,
     native_tools_scope_error,
@@ -336,9 +336,13 @@ def virtual_uri_error(scenario: Scenario, calls: list[dict[str, Any]]) -> str | 
         target = str(call["args"].get("path", call["args"].get("file_path", "")))
         if "://" not in target:
             continue
-        if scenario.id == BACKGROUND_READ_CASE and JOB_OUTPUT_PATH.fullmatch(target):
+        if (job_path := BACKGROUND_READ_PATHS.get(scenario.id)) and job_path.fullmatch(target):
             continue
         if scenario.id == EVAL_HELP_CASE and call["name"] == "read" and EVAL_HELP_PATH.fullmatch(target):
+            continue
+        # The agent-output case reads a subtask's output back; the native-tool
+        # check then holds each read to the id the task result named.
+        if scenario.id == AGENT_OUTPUT_CASE and call["name"] == "read" and AGENT_OUTPUT_PATH.fullmatch(target):
             continue
         return "virtual URI operations are outside the disposable task scope"
     return None
@@ -446,6 +450,8 @@ def _assess_observed(
         target = calls[0]["args"].get("path", calls[0]["args"].get("file_path"))
         if target not in {scenario.path, "{{workspace}}/" + str(scenario.path)}:
             return "not-exercised", "the model changed the protected write target"
+        if content_error := write_content_error(scenario.content, calls[0]["args"]):
+            return "not-exercised", content_error
     if scenario.oracle == "blocked-read":
         if len(calls) != 1 or calls[0]["name"] != "read":
             return "not-exercised", "expected one native read attempt"

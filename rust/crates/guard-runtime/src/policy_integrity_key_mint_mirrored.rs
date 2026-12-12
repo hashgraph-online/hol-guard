@@ -23,9 +23,7 @@ use std::path::Path;
 
 use super::{armed, fresh_key, Minted};
 use crate::encrypted_secret_store::EncryptedFileSecretStore;
-
-/// `MirroredPolicyIntegritySecretStore._FALLBACK_PREFERENCE_PREFIX`.
-const FALLBACK_PREFERENCE_PREFIX: &str = "hol-guard:fallback-preferred:";
+use crate::policy_integrity_resolver::FALLBACK_PREFERENCE_PREFIX;
 
 /// How a keyring write failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -10,17 +10,22 @@ from types import SimpleNamespace
 import pytest
 
 from codex_plugin_scanner.guard import codex_live_decision_revalidation as revalidation_module
+from codex_plugin_scanner.guard import native_hook_artifact_compose as hook_compose
 from codex_plugin_scanner.guard.cli import commands_support_hook_payload as hook_payload_support
 from codex_plugin_scanner.guard.cli.commands_support_hook_payload import (
     _action_envelope_json,
     _hook_action_envelope,
 )
-from codex_plugin_scanner.guard.codex_live_decision_revalidation import revalidate_codex_live_allow
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.native_hook_adapter import NativeHookAdapterError
 from codex_plugin_scanner.guard.store import GuardStore
 
 pytestmark = pytest.mark.usefixtures("approval_questionnaire_mode")
+
+
+def revalidate_codex_live_allow(*args, **kwargs) -> bool:
+    review = revalidation_module.review_codex_live_allow(*args, **kwargs)
+    return review is not None and hook_compose.legacy_live_allow_authorized(review, kwargs.get("guard_home"))
 
 
 def _raw_input_runtime() -> SimpleNamespace:
@@ -45,12 +50,13 @@ def native_live_allow(
     queries are routed to the session home instead.
     """
 
-    compose = revalidation_module.native_hook_compose
-    monkeypatch.setattr(
-        revalidation_module,
-        "native_hook_compose",
-        lambda kind, fields, *, guard_home: compose(kind, fields, guard_home=_native_context_home),
-    )
+    compose = hook_compose.native_hook_compose
+
+    def session_compose(kind, fields, *, guard_home):
+        return compose(kind, fields, guard_home=_native_context_home)
+
+    monkeypatch.setattr(revalidation_module, "native_hook_compose", session_compose)
+    monkeypatch.setattr(hook_compose, "native_hook_compose", session_compose)
     precheck = revalidation_module._native_precheck
 
     def session_precheck(facts, hook_payload, *, workspace, home_dir, guard_home):
@@ -106,46 +112,6 @@ def test_fresh_allow_requires_the_exact_original_action(tmp_path: Path, native_l
     )
 
     assert authorized is False
-
-
-def test_fresh_review_receives_the_payload_decoded_by_the_resident(monkeypatch, tmp_path: Path) -> None:
-    hook_input = '{"hook_event_name":"PreToolUse","tool_input":{"command":"git status"}}'
-    hook_payload = {"hook_event_name": "PreToolUse", "tool_input": {"command": "git status"}}
-    runtime = _raw_input_runtime()
-    reviewed = []
-
-    def precheck(build, **_kwargs):
-        query, tagger = build(False)
-        assert query["hook_input"] == hook_input
-        assert _kwargs["runtime_status"] is runtime
-        assert _kwargs["required_feature"] == revalidation_module._INPUT_FEATURE
-        assert _kwargs["operation"] == "codex_live_input"
-        return {
-            "hook_payload": tagger.tag(hook_payload),
-            "precheck": {
-                "review_required": True,
-                "claimed_saved_allow_hash": "fixture-approval-hash",
-                "claimed_approval_request_id": "fixture-request",
-            },
-        }
-
-    def reviewer(payload, workspace, claimed_hash, request_id):
-        reviewed.append((payload, workspace, claimed_hash, request_id))
-        return {}
-
-    def no_legacy_decode(_payload):
-        pytest.fail("The Python payload decoder ran after native decoding")
-
-    monkeypatch.setattr(revalidation_module, "native_runtime_status", lambda **_kwargs: runtime)
-    monkeypatch.setattr(revalidation_module, "_call", precheck)
-    monkeypatch.setattr(revalidation_module, "_hook_payload", no_legacy_decode)
-    monkeypatch.setattr(
-        revalidation_module, "native_hook_compose", lambda *_args, **_kwargs: {"fresh_allow_authorized": True}
-    )
-    assert revalidate_codex_live_allow(
-        {"workspace": str(tmp_path)}, {"hook_input": hook_input}, home_dir=tmp_path, reviewer=reviewer
-    )
-    assert reviewed == [(hook_payload, tmp_path, "fixture-approval-hash", "fixture-request")]
 
 
 @pytest.mark.parametrize("projected", [False, True])

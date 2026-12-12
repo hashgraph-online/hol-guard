@@ -134,3 +134,57 @@ fn a_row_whose_mac_does_not_verify_is_never_claimed() {
         .unwrap();
     assert!(!claim_in(&connection, CALL, "relay-a", SERVER, NOW + 1, KEY).unwrap());
 }
+
+#[test]
+fn a_record_writes_all_of_its_row_or_none_of_it() {
+    let connection = store();
+    let rows = |connection: &Connection| -> i64 {
+        connection
+            .query_row(
+                "select count(*) from guard_relay_approved_calls",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    // The insert fails after the expired rows were deleted. One transaction
+    // takes the write lock once, so the delete goes back with it.
+    connection
+        .execute_batch(
+            "create trigger refuse before insert on guard_relay_approved_calls \
+             begin select raise(abort, 'refused'); end;",
+        )
+        .unwrap();
+    let other = "ff66ff66ff66ff66ff66ff66ff66ff66ff66ff66ff66ff66ff66ff66ff66ff66";
+    assert!(record_in(&connection, &approved(other), NOW + HANDOFF_SECONDS, KEY).is_err());
+    assert_eq!(1, rows(&connection));
+    assert!(connection.is_autocommit());
+}
+
+#[test]
+fn a_record_joins_a_transaction_its_caller_already_holds() {
+    let connection = store();
+    let count = |connection: &Connection, digest: &str| -> i64 {
+        connection
+            .query_row(
+                "select count(*) from guard_relay_approved_calls where call_digest = ?1",
+                [digest],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let kept = "ee55ee55ee55ee55ee55ee55ee55ee55ee55ee55ee55ee55ee55ee55ee55ee55";
+    let dropped = "dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44dd44";
+    // A relayed browser admission records its approval inside its own
+    // immediate transaction; the row must commit with that transaction.
+    connection.execute_batch("begin immediate").unwrap();
+    record_in(&connection, &approved(kept), NOW, KEY).unwrap();
+    assert!(!connection.is_autocommit());
+    connection.execute_batch("commit").unwrap();
+    assert_eq!(1, count(&connection, kept));
+    // And it goes back when the caller rolls its transaction back.
+    connection.execute_batch("begin immediate").unwrap();
+    record_in(&connection, &approved(dropped), NOW, KEY).unwrap();
+    connection.execute_batch("rollback").unwrap();
+    assert_eq!(0, count(&connection, dropped));
+}

@@ -46,10 +46,11 @@ fn startup_limit(payload: &[u8]) -> Duration {
     }
 }
 
-fn publication_scoped_evidence(envelope: &serde_json::Value) -> bool {
+fn live_evidence_command(envelope: &serde_json::Value) -> bool {
     envelope["operation"] == "hook_direct_evidence_commit"
         && (!envelope["request"]["batch"]["consumer"].is_null()
-            || !envelope["request"]["batch"]["consumer_candidates"].is_null())
+            || !envelope["request"]["batch"]["consumer_candidates"].is_null()
+            || envelope["request"]["batch"]["observe_only"] == true)
 }
 
 fn opportunistic_config_command(envelope: &serde_json::Value) -> bool {
@@ -59,13 +60,25 @@ fn opportunistic_config_command(envelope: &serde_json::Value) -> bool {
     )
 }
 
+fn needs_same_live_runtime(envelope: &serde_json::Value) -> bool {
+    live_evidence_command(envelope) || opportunistic_config_command(envelope)
+}
+
+fn swarm_lookup(envelope: &serde_json::Value) -> bool {
+    envelope["operation"] == "swarm"
+        && matches!(
+            envelope["request"]["query"]["input"]["action"].as_str(),
+            Some("launch_receipt" | "enrollment_target")
+        )
+}
+
 /// Diagnostics and publication handoffs need the existing resident. Config
 /// and policy commands can fall back to their one-shot equivalents.
 fn requires_live_resident(payload: &[u8]) -> bool {
     crate::strict_json_value(payload).is_ok_and(|envelope| {
         envelope["operation"] == "resident_health"
-            || publication_scoped_evidence(&envelope)
-            || opportunistic_config_command(&envelope)
+            || needs_same_live_runtime(&envelope)
+            || swarm_lookup(&envelope)
     })
 }
 
@@ -187,15 +200,26 @@ fn try_state(
     let mut foreign_request = (!same_runtime)
         .then(|| crate::strict_json_value(payload).ok())
         .flatten();
-    if foreign_request.as_ref().is_some_and(|envelope| {
-        publication_scoped_evidence(envelope) || opportunistic_config_command(envelope)
-    }) {
-        // Both operations require this runtime and must leave other peers running.
+    if foreign_request
+        .as_ref()
+        .is_some_and(needs_same_live_runtime)
+    {
+        // These operations require this runtime and must leave other peers running.
         return Ok(StateOutcome::Next);
     }
+    // An authenticated older resident may own the snapshot or launch.
+    // Query it without retiring it, even if it rejects the lookup.
+    let foreign_lookup = foreign_request.as_ref().is_some_and(swarm_lookup);
     // Hand the home over from an older resident nothing of its runtime
     // still uses; this client then starts its own resident.
-    if handoff::retire_orphaned_foreign_resident(state_base, scope, state, runtime_digest, deadline)
+    if !foreign_lookup
+        && handoff::retire_orphaned_foreign_resident(
+            state_base,
+            scope,
+            state,
+            runtime_digest,
+            deadline,
+        )
     {
         note("client_state_foreign_retired", 1);
         handoff_record::record(
@@ -285,6 +309,7 @@ fn try_state(
         timeout,
         &identity,
     ) {
+        Ok(reply) if foreign_lookup => return Ok(StateOutcome::Answered(reply)),
         // A foreign resident that rejects this runtime's policy snapshot or
         // a request it predates never will admit it; replace it with a
         // resident of our runtime.
@@ -664,6 +689,7 @@ mod startup_limit_tests {
         ));
         assert!(requires_live_resident(br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"consumer":{"resident_generation":7}}}}"#));
         assert!(requires_live_resident(br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"consumer_candidates":{"attempted":"test"}}}}"#));
+        assert!(requires_live_resident(br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"observe_only":true}}}"#));
         assert!(!requires_live_resident(br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"shutdown":false}}}"#));
         assert!(!requires_live_resident(
             br#"{"operation":"prompt_analyze"}"#
@@ -685,7 +711,20 @@ mod startup_limit_tests {
         let drain = br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"shutdown":true,"consumer":{"resident_generation":7}}}}"#.as_slice();
         let config = br#"{"operation":"guard_config_load"}"#.as_slice();
         let policy = br#"{"operation":"policy_effective"}"#.as_slice();
-        for payload in [health, drain, config, policy] {
+        let receipt =
+            br#"{"operation":"swarm","request":{"query":{"input":{"action":"launch_receipt"}}}}"#
+                .as_slice();
+        let enrollment = br#"{"operation":"swarm","request":{"query":{"input":{"action":"enrollment_target"}}}}"#.as_slice();
+        assert!(!requires_live_resident(
+            br#"{"operation":"swarm","request":{"query":{"input":{"action":"launch"}}}}"#
+        ));
+        for payload in [receipt, enrollment] {
+            let envelope = crate::strict_json_value(payload).unwrap();
+            assert!(super::swarm_lookup(&envelope));
+            assert!(!super::needs_same_live_runtime(&envelope));
+            assert!(!super::handoff::requires_own_runtime(payload));
+        }
+        for payload in [health, drain, config, policy, receipt, enrollment] {
             let result = client_request_with_deadline(
                 &root,
                 payload,

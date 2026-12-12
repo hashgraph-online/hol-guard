@@ -10,7 +10,13 @@ from typing import Any
 
 from .artifact_graph import build_artifact_graph
 from .models import IntegrationResult, ScanResult, Severity
-from .score_registry import SCORE_DIMENSION_WEIGHTS, SECURITY_SCORE_VERSION
+from .score_registry import (
+    PACKAGE_DIGEST_ASSERTED,
+    SCORE_DIMENSION_WEIGHTS,
+    SECURITY_SCORE_VERSION,
+    SOURCE_REVISION_ASSERTED,
+    collect_provenance_signals,
+)
 from .verification_evidence import redacted_verification_traces, successful_stdio_trace
 from .version import __version__
 
@@ -72,7 +78,15 @@ def _analyzer_gaps(result: ScanResult) -> list[dict[str, object]]:
             item.strip() for item in integration.metadata.get("analyzer_gaps", "").split(",") if item.strip()
         )
         not_applicable = integration.metadata.get("applicability") == "not_applicable"
-        if (status in complete_statuses and not failed_analyzers) or not_applicable:
+        if not_applicable:
+            continue
+        input_coverage = integration.metadata.get("input_coverage")
+        if status in complete_statuses and input_coverage in {"skipped", "incomplete"}:
+            kind = "analyzer_skipped" if input_coverage == "skipped" else "analyzer_incomplete"
+            gaps.append(
+                {"id": f"{kind}:{integration.name}", "kind": kind, "name": integration.name, "status": "partial"}
+            )
+        if status in complete_statuses and not failed_analyzers:
             continue
         kind = {
             "unavailable": "analyzer_unavailable",
@@ -149,8 +163,8 @@ def _score_dimensions(
     effective_score: int,
     coverage: dict[str, int],
     has_identity: bool,
+    provenance_signals: tuple[str, ...],
     runtime_verified: bool,
-    incomplete_integrations: list[str],
     critical_findings: int,
     high_findings: int,
     policy_pass: bool,
@@ -158,17 +172,18 @@ def _score_dimensions(
     values = {
         "securityBehavior": max(0, min(100, effective_score)),
         "packageProtocolConformance": coverage["coveragePercent"],
-        "sourceDependencyProvenance": 100 if has_identity else 0,
+        "sourceDependencyProvenance": len(provenance_signals) * 25,
         "runtimeBehavior": 100 if runtime_verified else 0,
-        "maintenanceReliability": 50 if incomplete_integrations else 100,
+        # Integration completion belongs to coverage. Maintenance needs its own evidence.
+        "maintenanceReliability": 0,
         "transparency": 100 if has_identity else 50,
     }
     evidence = {
         "securityBehavior": "static-findings",
         "packageProtocolConformance": "coverage",
-        "sourceDependencyProvenance": "source-identity" if has_identity else "missing-identity",
+        "sourceDependencyProvenance": "+".join(provenance_signals) or "no-provenance-evidence",
         "runtimeBehavior": "behavior-receipt" if runtime_verified else "no-behavior-receipt",
-        "maintenanceReliability": "integration-status",
+        "maintenanceReliability": "no-maintenance-evidence",
         "transparency": "redacted-evidence",
     }
     weighted_score = round(sum(values[name] * weight for name, weight in SCORE_DIMENSION_WEIGHTS.items()) / 100)
@@ -262,7 +277,10 @@ def build_universal_result(
     critical_findings = sum(1 for finding in decision_result.findings if finding.severity is Severity.CRITICAL)
     high_findings = sum(1 for finding in decision_result.findings if finding.severity is Severity.HIGH)
     coverage = _coverage(decision_result, incomplete_integrations, profile)
-    has_identity = bool(source_revision or package_digest)
+    provenance_signals = collect_provenance_signals(decision_result, source_revision, package_digest)
+    has_revision = SOURCE_REVISION_ASSERTED in provenance_signals
+    has_digest = PACKAGE_DIGEST_ASSERTED in provenance_signals
+    has_identity = has_revision or has_digest
     traces = redacted_verification_traces(verification)
     capability_snapshot = _capability_snapshot(traces, result.declared_capabilities)
     has_behavior_receipts = any(trace.get("transport") == "stdio" for trace in traces)
@@ -290,14 +308,14 @@ def build_universal_result(
     checks_complete = coverage["completedCheckCount"] == coverage["applicableCheckCount"]
     coverage_complete = checks_complete and not incomplete_integrations and coverage["analyzerGapCount"] == 0
     confidence = "medium" if has_identity else "low"
-    if has_identity and runtime_verified and coverage_complete and freshness == "fresh":
+    if has_revision and has_digest and runtime_verified and coverage_complete and freshness == "fresh":
         confidence = "high"
     score_dimensions, security_score, score_reason_codes = _score_dimensions(
         effective_score=effective_score,
         coverage=coverage,
         has_identity=has_identity,
+        provenance_signals=provenance_signals,
         runtime_verified=runtime_verified,
-        incomplete_integrations=incomplete_integrations,
         critical_findings=critical_findings,
         high_findings=high_findings,
         policy_pass=policy_pass,
@@ -306,10 +324,10 @@ def build_universal_result(
     if critical_findings > 0 or not policy_pass:
         safety_gate = "blocked"
         tier = "blocked"
-    elif freshness == "stale" or high_findings > 0 or incomplete_integrations or not verify_pass:
+    elif freshness == "stale" or high_findings > 0 or incomplete_integrations or not checks_complete or not verify_pass:
         safety_gate = "review"
         tier = "reviewed"
-    elif confidence == "high" and security_score >= 90:
+    elif confidence == "high" and min(effective_score, coverage["coveragePercent"]) >= 90:
         safety_gate = "pass"
         tier = "verified"
     else:

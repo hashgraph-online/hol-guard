@@ -37,7 +37,7 @@ fn pending_overlay_cannot_prime_the_readiness_proof() {
 }
 
 #[test]
-fn readiness_uses_an_exact_workspace_and_the_child_that_prepared_it() {
+fn readiness_probes_the_requested_workspace_with_the_live_childs_publication() {
     let _registry = RESIDENT_REGISTRY_TEST_LOCK.lock().unwrap();
     let home = tempfile::tempdir().unwrap();
     let guard_home = home.path().to_str().unwrap();
@@ -59,32 +59,48 @@ fn readiness_uses_an_exact_workspace_and_the_child_that_prepared_it() {
         .unwrap(),
     )
     .unwrap();
-    let call = || {
+    let call = |method| {
         call_resident_within(
             &config,
-            "hook.ready",
+            method,
             json!({"workspace": "/work", "readiness_proof_version": PROOF_VERSION}),
             Duration::from_secs(5),
         )
     };
-    let no_probe = |_: &Proof| panic!("workspace has no usable proof");
-    assert_eq!(call(), Ok(json!({"prepared": true})));
+    let no_probe = |_: &str, _: &Proof| panic!("child has no usable publication proof");
+    assert_eq!(call("hook.ready"), Ok(json!({"prepared": true})));
     assert!(!check_workspace(&config, "/work", no_probe));
-    assert_eq!(call(), Ok(reply(1)));
-    assert!(!check_workspace(&config, "/work/child", no_probe));
-    assert!(check_workspace(&config, "/work", |_| true));
+    assert_eq!(call("hook.prepare"), Ok(reply(1)));
+    assert!(check_workspace(
+        &config,
+        "/other-work",
+        |requested, proof| {
+            assert_eq!(requested, "/other-work");
+            assert_eq!(Some(proof), proof_from_reply(&reply(1)).as_ref());
+            true
+        }
+    ));
+    assert!(!check_workspace(&config, "/work/child", |requested, _| {
+        assert_eq!(requested, "/work/child");
+        false
+    }));
 
     let original = current_resident(guard_home).unwrap();
     let mut changed_proof = false;
-    assert!(!check_workspace(&config, "/work", |_| {
-        record(&original, "/work", Some(&reply(2)));
+    record(&original, "/work/child", None);
+    assert!(check_workspace(&config, "/work", |_, _| true));
+    assert!(!check_workspace(&config, "/work", |_, _| {
+        record(&original, "/other-work", Some(&reply(2)));
         changed_proof = true;
         true
     }));
     assert!(changed_proof);
+    record(&original, "/other-work", None);
+    assert!(!check_workspace(&config, "/other-work", no_probe));
+    record(&original, "/work", Some(&reply(2)));
     let replacement = Arc::new(start_resident(&config).unwrap());
     let mut swapped_resident = false;
-    assert!(!check_workspace(&config, "/work", |_| {
+    assert!(!check_workspace(&config, "/work", |_, _| {
         residents()
             .lock()
             .unwrap()

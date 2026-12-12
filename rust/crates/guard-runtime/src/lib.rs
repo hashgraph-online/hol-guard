@@ -266,6 +266,7 @@ mod codex_hook_manifest_build;
 mod codex_hook_manifest_iso_time;
 mod codex_hook_manifest_refusal;
 mod codex_hook_manifest_verify_op;
+mod codex_hook_observation_identity;
 mod codex_hook_paths_op;
 #[cfg(unix)]
 mod codex_hook_private_group;
@@ -894,6 +895,7 @@ mod hook_failure_op;
 mod hook_launch_scan;
 #[path = "adapters/hook_python_identity.rs"]
 mod hook_python_identity;
+mod hook_removal_presence;
 mod hook_removal_prune;
 mod hook_removal_sweep;
 mod hook_watch_posture;

@@ -32,7 +32,6 @@ type Object = Map<String, Value>;
 const TOOL_MATCHER: &str = "Bash|Read|Write|Edit|MultiEdit|^apply_patch$|mcp__.*";
 pub(super) const MISSING: &str = "admission_hook_authority_missing";
 pub(super) const INVALID: &str = "admission_hook_binding_invalid";
-const CHANNEL: [&str; 2] = ["hook_probe", "native_receipt"];
 
 pub(super) fn invalid() -> Fault {
     Fault::Transition(INVALID)
@@ -60,12 +59,10 @@ pub(super) struct Launch {
     pub(super) manifest_sha256: String,
 }
 
-/// The command syntax the request names: this host's, with the long spelling
-/// of every short path the caller already resolved.
+/// Read using this host's syntax unless the request names another platform.
 pub(super) fn syntax_of(call: &Call<'_>) -> Step<Syntax> {
-    let windows = call.args.get("windows").and_then(Value::as_bool);
     let long_paths = call.args.get("long_paths").and_then(Value::as_object);
-    let (Some(windows), Some(long_paths)) = (windows, long_paths) else {
+    let Some(long_paths) = long_paths else {
         return Err(Fault::Transition("files_invalid"));
     };
     let long_paths: BTreeMap<String, String> = long_paths
@@ -73,7 +70,8 @@ pub(super) fn syntax_of(call: &Call<'_>) -> Step<Syntax> {
         .map(|(short, long)| long.as_str().map(|long| (short.clone(), long.to_owned())))
         .collect::<Option<_>>()
         .ok_or(Fault::Transition("files_invalid"))?;
-    Ok(Syntax::new(windows, long_paths))
+    Syntax::from_host_hint(call.args.get("windows"), long_paths)
+        .ok_or(Fault::Transition("files_invalid"))
 }
 
 pub(super) fn observed(call: &mut Call<'_>, syntax: &mut Syntax) -> Step<Launch> {
@@ -208,8 +206,8 @@ fn installed(
             .iter()
             .any(|entry| entry.get("role").and_then(Value::as_str) == Some(role))
     };
-    let modern = CHANNEL.iter().all(|role| held(role));
-    if !modern && CHANNEL.iter().any(|role| held(role)) {
+    let modern = held("native_receipt");
+    if !modern && held("hook_probe") {
         return Err(invalid());
     }
     Ok((argv, environment, modern))

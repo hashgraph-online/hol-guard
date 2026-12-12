@@ -143,11 +143,21 @@ impl Service {
     }
 
     pub fn launch(&self, request: Launch) -> Result<Agent, &'static str> {
-        request.validate()?;
+        self.launch_inner(request, None)
+    }
+
+    fn launch_inner(
+        &self,
+        request: Launch,
+        limits: Option<RunLimits>,
+    ) -> Result<Agent, &'static str> {
+        let key = match limits {
+            Some(value) => request.bounded_receipt_key(value)?,
+            None => request.receipt_key()?,
+        };
         self.check_epoch(&request.epoch)?;
-        let fingerprint = digest(&request)?;
         let admit = |registry: &Registry| -> Result<Option<Agent>, &'static str> {
-            if let Some(agent) = replay(registry, &request.request_id, &fingerprint, false)? {
+            if let Some(agent) = replay(registry, &request.request_id, &key.fingerprint, false)? {
                 return Ok(Some(agent));
             }
             if registry.runs.values().filter(|r| r.active).count() >= MAX_RUNS {
@@ -158,6 +168,7 @@ impl Service {
         if let Some(agent) = admit(&*self.registry.lock().map_err(|_| "swarm_unavailable")?)? {
             return Ok(agent);
         }
+        let cutoff = limits.map(RunLimits::cutoff).transpose()?;
         // Disk lookups run without the registry lock: a slow PATH folder or
         // network workspace must not hold up stop, interrupt or shutdown
         // for runs already going.
@@ -185,6 +196,9 @@ impl Service {
         if let Some(agent) = admit(&registry)? {
             return Ok(agent);
         }
+        if cutoff.is_some_and(Cutoff::expired) {
+            return Err("swarm_work_expired");
+        }
         if registry.runs.len() >= 64 {
             let old = registry
                 .runs
@@ -198,7 +212,7 @@ impl Service {
                 return Err("swarm_run_limit");
             }
         }
-        let id = format!("run-{}", &fingerprint[..32]);
+        let id = key.run_id()?;
         let now = now_ms();
         let agent = Agent {
             id: id.clone(),
@@ -229,6 +243,7 @@ impl Service {
             activity: None,
         };
         let mut run = Run {
+            cutoff,
             agent,
             executable,
             cli_path,
@@ -245,7 +260,7 @@ impl Service {
         registry.runs.insert(id.clone(), run);
         registry
             .receipts
-            .insert(request.request_id, (fingerprint, id.clone()));
+            .insert(request.request_id, (key.fingerprint, id.clone()));
         drop(registry);
         self.start_worker(id)?;
         Ok(agent)
@@ -477,3 +492,8 @@ fn replay(
 #[cfg(test)]
 #[path = "service_tests.rs"]
 mod tests;
+
+#[path = "launch_key.rs"]
+mod launch_key;
+pub(crate) use launch_key::Cutoff;
+pub use launch_key::{LaunchKey, RunLimits};

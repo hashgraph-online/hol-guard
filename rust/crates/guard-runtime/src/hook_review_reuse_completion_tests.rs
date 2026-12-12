@@ -1,4 +1,4 @@
-use super::{complete_with_clock, METHOD};
+use super::{complete_selection, complete_with_clock, METHOD};
 use crate::guard_store_args::Args;
 use crate::guard_store_native_review_consume::unix_millis;
 use crate::guard_store_native_review_consume_tests::{call, settle_home};
@@ -35,6 +35,109 @@ fn witness_count(home: &Path) -> i64 {
             |row| row.get(0),
         )
         .unwrap()
+}
+
+fn pause_plan(saved_decision: bool) -> Value {
+    json!({
+        "saved_decision": saved_decision,
+        "custom_response": false,
+        "containment_receipt_only": false,
+        "package_response": false,
+    })
+}
+
+#[test]
+fn selection_preserves_precedence_and_spends_only_the_selected_allow() {
+    let (home, args) = settle_home("select-terminal-review", false);
+    let mut args = review_args(args);
+    args["spend"] = json!(false);
+    args["peek"] = json!(true);
+    let review = args
+        .as_object_mut()
+        .unwrap()
+        .remove("terminal_review")
+        .unwrap();
+    args["terminal_selection"] = json!({"terminal_review": review});
+    args["pause_plan"] = pause_plan(true);
+    let select = |args: &Value| {
+        let reply = call(
+            &home,
+            &json!({"action": "reuse", "method": "settle_native_review_reuse", "args": args}),
+            "hook_review_pause_effect",
+        );
+        assert_eq!(reply["status"], "ok", "{reply}");
+        reply["payload"].clone()
+    };
+
+    assert_eq!(
+        select(&args),
+        json!({"action": "saved_decision", "reuse": null, "response": null})
+    );
+    assert_eq!(witness_count(&home), 0);
+
+    args["pause_plan"]["saved_decision"] = json!(false);
+    args["terminal_selection"]["spend_before_ms"] = json!(0);
+    assert_eq!(select(&args)["action"], "expired");
+    assert_eq!(witness_count(&home), 0);
+
+    args["terminal_selection"]
+        .as_object_mut()
+        .unwrap()
+        .remove("spend_before_ms");
+    let selected = select(&args);
+    assert_eq!(selected["action"], "reuse");
+    assert_eq!(selected["reuse"], "allowed");
+    assert_eq!(selected["response"]["approval_reuse_status"], "accepted");
+    assert_eq!(witness_count(&home), 1);
+
+    let writer = Connection::open(home.join("guard.db")).unwrap();
+    writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+    assert_eq!(
+        select(&args),
+        json!({"action": "queue", "reuse": null, "response": null})
+    );
+    writer.execute_batch("ROLLBACK").unwrap();
+    drop(writer);
+    assert_eq!(witness_count(&home), 1);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn a_late_selection_dispatch_keeps_a_pending_allow_unspent() {
+    let (home, args) = settle_home("late-selection-dispatch", false);
+    let mut args = review_args(args);
+    args["pause_plan"] = pause_plan(false);
+
+    let select = |args: &Value| {
+        let connection = Connection::open(home.join("guard.db")).unwrap();
+        connection.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let answer = complete_selection(
+            &connection,
+            home.to_str().unwrap(),
+            &Args(args.as_object().unwrap()),
+        )
+        .unwrap();
+        connection.execute_batch("COMMIT").unwrap();
+        answer
+    };
+
+    // The preflight found this approval, but dispatch entered after its deadline.
+    args["spend_before_ms"] = json!(0);
+    assert_eq!(
+        select(&args),
+        json!({"action": "reuse", "reuse": "pending", "response": null})
+    );
+    assert_eq!(witness_count(&home), 0);
+
+    args.as_object_mut().unwrap().remove("spend_before_ms");
+    assert_eq!(select(&args)["reuse"], "allowed");
+    assert_eq!(witness_count(&home), 1);
+    args["spend_before_ms"] = json!(0);
+    assert_eq!(
+        select(&args),
+        json!({"action": "expired", "reuse": null, "response": null})
+    );
+    std::fs::remove_dir_all(home).unwrap();
 }
 
 #[test]

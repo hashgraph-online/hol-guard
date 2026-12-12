@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import cast
 
 from .mdm.runtime_request import _STATUS_TIMEOUT_SECONDS, runtime_offers
+from .native_guard_store import GUARD_STORE_MAX_REQUEST_BYTES
 from .native_hook_adapter import (
     _INVALID,
     _MAX_PLAIN_BYTES,
@@ -17,6 +19,7 @@ from .native_hook_adapter import (
     NativeHookAdapterError,
     _call,
     _envelope_builder,
+    _host_facts,
 )
 from .native_hook_adapter_wire import _Tagger, _UnrepresentableError
 from .native_hook_artifact_compose import NativeHookComposeError, _answer_valid, native_hook_compose
@@ -50,6 +53,26 @@ def _hook_payload(payload: Mapping[str, object]) -> dict[str, object] | None:
     except json.JSONDecodeError:
         return None
     return cast(dict[str, object], decoded) if isinstance(decoded, dict) else None
+
+
+def codex_live_store_input(payload: Mapping[str, object], *, home_dir: Path | None) -> dict[str, object] | None:
+    """Forward the original input and caller context to the native store."""
+    raw = payload.get("hook_input")
+    if not isinstance(raw, str) or len(raw) > _MAX_PLAIN_BYTES:
+        return None
+    try:
+        if len(raw.encode()) > _MAX_PLAIN_BYTES:
+            return None
+        request: dict[str, object] = {
+            "hook_input": raw,
+            "home_dir": None if home_dir is None else str(home_dir),
+            "path_env": os.environ.get("PATH") or None,
+            "host": _host_facts(),
+        }
+        json.dumps(request, ensure_ascii=False).encode()
+    except ValueError:
+        return None
+    return request if len(json.dumps(request)) < GUARD_STORE_MAX_REQUEST_BYTES - 64 * 1024 else None
 
 
 def _native_input(
@@ -93,6 +116,10 @@ def _native_input(
         if error.code in _INPUT_COMPATIBILITY_CODES:
             return None
         raise
+    return _unpack_native_input(answer)
+
+
+def _unpack_native_input(answer: object) -> tuple[dict[str, object] | None, dict[str, object] | None]:
     if answer == {"hook_payload": None}:
         return None, None
     if not isinstance(answer, dict) or set(answer) != {"precheck", "hook_payload"}:
@@ -165,7 +192,7 @@ def _prior_native_precheck(
     )
 
 
-def revalidate_codex_live_allow(
+def review_codex_live_allow(
     request: object,
     payload: Mapping[str, object],
     *,
@@ -176,33 +203,31 @@ def revalidate_codex_live_allow(
     request_id: str | None = None,
     authority_resolved: bool = False,
     prepared: Mapping[str, object] | None = None,
-) -> bool:
-    """Return true only when the exact original action is freshly allowed.
+) -> dict[str, object] | None:
+    """Run a fresh review after the resident binds the original action.
 
-    Whether the payload still names the approved action, what saved allow the
-    fresh review may claim, and whether that review authorizes the completion
-    are all answered by the resident. Python invokes the hook reviewer
-    between the resident's precheck and settlement.
+    The resident supplies any claim for the exact approved action. The
+    returned worker response goes to the resident for settlement.
     """
 
     hook_input = payload.get("hook_input")
     if not isinstance(hook_input, str):
-        return False
+        return None
     facts: dict[str, object] | None
     if prepared is not None and "precheck" in prepared:
         projection = _mapping(prepared["precheck"])
         if projection is None:
-            return False
+            return None
         facts = _mapping(projection.get("facts"))
         if (
             facts is None
             or facts.get("request_id") != request_id
             or facts.get("authority_resolved") is not authority_resolved
         ):
-            return False
+            return None
         workspace_value = projection.get("workspace")
         if workspace_value is not None and not isinstance(workspace_value, str):
-            return False
+            return None
     else:
         request_mapping = _mapping(request) or {}
         previous_mapping = _mapping(previous) or {}
@@ -221,11 +246,16 @@ def revalidate_codex_live_allow(
         }
     workspace = Path(workspace_value) if isinstance(workspace_value, str) and workspace_value else None
     try:
-        native_input = _native_input(facts, hook_input, workspace=workspace, home_dir=home_dir, guard_home=guard_home)
+        if prepared is not None and "original_input" in prepared:
+            native_input = _unpack_native_input(prepared["original_input"])
+        else:
+            native_input = _native_input(
+                facts, hook_input, workspace=workspace, home_dir=home_dir, guard_home=guard_home
+            )
         if native_input is None:
             hook_payload = _hook_payload(payload)
             if hook_payload is None:
-                return False
+                return None
             precheck = _native_precheck(
                 facts, hook_payload, workspace=workspace, home_dir=home_dir, guard_home=guard_home
             )
@@ -236,33 +266,18 @@ def revalidate_codex_live_allow(
         else:
             hook_payload, precheck = native_input
     except (NativeHookAdapterError, NativeHookComposeError, ValueError):
-        return False
+        return None
     if hook_payload is None or precheck is None or precheck.get("review_required") is not True:
-        return False
+        return None
     if not _answer_valid("codex_live_allow_precheck", precheck):
-        return False
+        return None
 
     claimed_saved_allow_hash = _text(precheck.get("claimed_saved_allow_hash"))
     claimed_approval_request_id = _text(precheck.get("claimed_approval_request_id"))
     try:
-        fresh_review = reviewer(
-            hook_payload,
-            workspace,
-            claimed_saved_allow_hash,
-            claimed_approval_request_id,
-        )
+        return _mapping(reviewer(hook_payload, workspace, claimed_saved_allow_hash, claimed_approval_request_id))
     except Exception:
-        fresh_review = None
-
-    try:
-        settled = native_hook_compose(
-            "codex_live_allow_settle",
-            {"fresh_review": _mapping(fresh_review)},
-            guard_home=guard_home,
-        )
-    except NativeHookComposeError:
-        return False
-    return settled.get("fresh_allow_authorized") is True
+        return None
 
 
-__all__ = ["FreshHookReviewer", "revalidate_codex_live_allow"]
+__all__ = ["FreshHookReviewer", "codex_live_store_input", "review_codex_live_allow"]

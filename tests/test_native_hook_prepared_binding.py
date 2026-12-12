@@ -4,12 +4,15 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
 from codex_plugin_scanner.guard.hook_review import hook_worker_native_review as review
+from codex_plugin_scanner.guard.hook_review import hook_worker_readiness
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
+from codex_plugin_scanner.guard.routes import hook_calls
 from codex_plugin_scanner.guard.store import GuardStore
 
 
@@ -37,6 +40,85 @@ def _review_prompt(worker: HookWorker, workspace: Path, deadline: float) -> dict
         deadline=deadline,
         workspace_policy_observed=True,
     )
+
+
+@pytest.mark.parametrize(("version", "include_proof"), [(1, True), (True, False), (None, False)])
+def test_hook_prepare_negotiates_the_workspace_proof(
+    worker: HookWorker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: object, include_proof: bool
+) -> None:
+    monkeypatch.setattr(hook_calls, "_server", lambda *_: SimpleNamespace(hook_worker=worker))
+    publish = Mock(return_value={"workspace_preparation": {"acknowledged": True}})
+    monkeypatch.setattr(hook_worker_readiness, "workspace_readiness_step", publish)
+    registration_probe = {"workspace": str(tmp_path), "observed_at_unix_ns": 100, "reuse_with": []}
+    registration = {"receipt": None}
+    hook_calls.hook_prepare(
+        worker.store,
+        {
+            "workspace": str(tmp_path),
+            "remaining_seconds": 1,
+            "workspace_preparation_version": 2,
+            "workspace_convergence": {"action": "begin"},
+            "readiness_proof_version": version,
+            "workspace_registration_probe": registration_probe,
+            "workspace_registration": registration,
+        },
+    )
+    assert publish.call_args.kwargs["include_proof"] is include_proof
+    assert publish.call_args.kwargs["registration_probe"] == registration_probe
+    assert publish.call_args.kwargs["registration"] == registration
+
+
+def test_only_begin_registers_with_the_receipt_protocol(
+    worker: HookWorker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    publisher = worker.policy_snapshot_publisher
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    other_workspace = tmp_path / "other-workspace"
+    other_workspace.mkdir()
+    assert publisher.register_workspace(other_workspace)
+    monkeypatch.setattr(worker, "_publish_native_policy", True)
+    register = Mock(wraps=publisher.register_workspace)
+    start = Mock()
+    wait = Mock()
+    nudge = Mock()
+    monkeypatch.setattr(publisher, "register_workspace", register)
+    monkeypatch.setattr(publisher, "start", start)
+    monkeypatch.setattr(publisher, "wait_until_ready", wait)
+    monkeypatch.setattr(publisher, "nudge_retry", nudge)
+    monkeypatch.setattr(publisher, "_workspace_registration_owner", "1" * 32)
+
+    def step(action: str, candidate: Path, registration: object = None) -> dict[str, object]:
+        request = {"action": action} if action == "begin" else {"action": action, "wait_ms": 20}
+        return hook_worker_readiness.workspace_readiness_step(
+            worker,
+            candidate,
+            request,
+            deadline=time.monotonic() + 2,
+            include_proof=False,
+            registration=registration,
+        )
+
+    started = step("begin", workspace, {"receipt": None})
+    registration = started["workspace_registration"]
+    assert registration == {"receipt": publisher.workspace_registration_receipt(workspace)}
+    assert registration != {"receipt": None}
+    assert step("wait", workspace, registration)["workspace_registration"] == registration
+    assert step("retry", workspace, registration)["workspace_registration"] == registration
+    assert register.call_count == 1
+    assert wait.call_count == 2
+
+    assert step("retry", other_workspace, registration)["workspace_registration"] == {"receipt": None}
+    monkeypatch.setattr(publisher, "_workspace_registration_owner", "2" * 32)
+    assert step("retry", workspace, registration)["workspace_registration"] == {"receipt": None}
+    assert register.call_count == 1
+    assert start.call_count == 3
+    assert wait.call_count == 2
+    assert nudge.call_count == 2
+
+    # The previous daemon sends no receipt and still delegates registration.
+    assert "workspace_registration" not in step("wait", workspace)
+    assert register.call_count == 2
 
 
 def test_initial_observation_keeps_the_existing_refresh(

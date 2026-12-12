@@ -1,10 +1,14 @@
-//! Decode and admit the CLI's captured hook input before the review starts.
+//! Read and admit the CLI's hook input before the review starts.
 
+use std::fs::{self, File};
 use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
+use crate::bounded_hook_bridge::{read_hook_input_bounded, Input};
 use crate::hook_env_stamp::HOOK_EXECUTION_ENVIRONMENT_KEY;
 use crate::hook_payload_facts_op::{
     cli_admission_result, cli_environment_projection, CLI_EVENT_KEYS, HINT_MILLISECONDS,
@@ -14,14 +18,74 @@ use crate::pyjson::{parse_mapping_lone_surrogates, PyVal};
 
 pub(crate) const COMMAND: &str = "hook-cli-input";
 pub(crate) const FEATURE: &str = "native-hook-cli-input-v1";
+pub(crate) const EVENT_FILE_FEATURE: &str = "native-hook-cli-event-file-v1";
+pub(crate) const STDIN_COMMAND: &str = "hook-cli-stdin";
+pub(crate) const STDIN_FEATURE: &str = "native-hook-cli-stdin-v1";
 const MAX_PAYLOAD_BYTES: usize = 6 * 1024 * 1024;
 const MAX_REQUEST_BYTES: usize = 2 * MAX_PAYLOAD_BYTES + 512 * 1024;
+const MAX_STDIN_WAIT_MILLIS: u64 = 10_000;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
-    payload_json: String,
+    payload_json: Option<String>,
+    event_file: Option<PathBuf>,
     execution_environment_inputs: Option<Value>,
+}
+
+/// Read the caller's real stdin. The next CLI step admits the captured text
+/// with the same request and environment facts as the compatibility path.
+pub(crate) fn run_stdin(timeout_millis: &str) -> Result<String, String> {
+    let millis = timeout_millis
+        .parse::<u64>()
+        .ok()
+        .filter(|millis| (1..=MAX_STDIN_WAIT_MILLIS).contains(millis))
+        .ok_or("hook_cli_stdin_invalid_budget")?;
+    let deadline = Instant::now() + Duration::from_millis(millis);
+    let Input::Read(bytes) = read_hook_input_bounded(deadline, MAX_PAYLOAD_BYTES) else {
+        return Err("hook_cli_stdin_incomplete".to_owned());
+    };
+    decode_stdin(&bytes)
+}
+
+fn decode_stdin(bytes: &[u8]) -> Result<String, String> {
+    let too_large = || "hook_cli_stdin_too_large".to_owned();
+    if bytes.len() > MAX_PAYLOAD_BYTES {
+        return Err(too_large());
+    }
+    let body = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    let text = String::from_utf8_lossy(body);
+    // Python's str.strip also recognizes the C0 information separators.
+    let text =
+        text.trim_matches(|ch: char| ch.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&ch));
+    if text.len() > MAX_PAYLOAD_BYTES {
+        return Err(too_large());
+    }
+    Ok(text.to_owned())
+}
+
+fn read_event_file(path: &Path) -> Result<String, &'static str> {
+    // This command runs with the caller's credentials, but its working
+    // directory belongs to the runtime bundle.
+    if !path.is_absolute() || !fs::metadata(path).is_ok_and(|metadata| metadata.is_file()) {
+        return Err("unreadable");
+    }
+    let file = File::open(path).map_err(|_| "unreadable")?;
+    if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
+        return Err("unreadable");
+    }
+    let mut bytes = Vec::new();
+    file.take((MAX_PAYLOAD_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "unreadable")?;
+    if bytes.len() > MAX_PAYLOAD_BYTES {
+        return Err("too_large");
+    }
+    let text = String::from_utf8(bytes).map_err(|_| "invalid")?;
+    if text.contains('\r') {
+        return Ok(text.replace("\r\n", "\n").replace('\r', "\n"));
+    }
+    Ok(text)
 }
 
 pub(crate) fn run(input: impl Read) -> Result<Value, String> {
@@ -35,14 +99,21 @@ pub(crate) fn run(input: impl Read) -> Result<Value, String> {
     }
     let request: Request =
         serde_json::from_slice(&packet).map_err(|_| "hook_cli_input_request_invalid".to_owned())?;
-    let text = request.payload_json.as_str();
+    let text = match (request.payload_json, request.event_file) {
+        (Some(text), None) => text,
+        (None, Some(path)) => match read_event_file(&path) {
+            Ok(text) => text,
+            Err(error) => return Ok(json!({ "input_error": error })),
+        },
+        _ => return Err("hook_cli_input_request_invalid".to_owned()),
+    };
     if text.len() > MAX_PAYLOAD_BYTES {
         return Ok(json!({ "input_error": "too_large" }));
     }
     let (parsed, mapped) = if text.is_empty() {
         (PyVal::Null, false)
     } else {
-        let Ok(parsed) = parse_mapping_lone_surrogates(text) else {
+        let Ok(parsed) = parse_mapping_lone_surrogates(&text) else {
             return Ok(json!({ "input_error": "invalid" }));
         };
         (parsed.value, parsed.mapped)
@@ -90,6 +161,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cli_stdin_replaces_invalid_utf8_and_only_removes_the_first_bom() {
+        assert_eq!(
+            decode_stdin(b"\xef\xbb\xbf\x1c  caf\xc3\xa9 \xff\x1f").unwrap(),
+            "café �"
+        );
+        assert_eq!(
+            decode_stdin(b"\xef\xbb\xbf\xef\xbb\xbf{}").unwrap(),
+            "\u{feff}{}"
+        );
+    }
+
+    #[test]
+    fn cli_stdin_refuses_input_above_the_admission_limit() {
+        let full = vec![b'a'; MAX_PAYLOAD_BYTES];
+        assert_eq!(decode_stdin(&full).unwrap().len(), MAX_PAYLOAD_BYTES);
+        for oversized in [
+            vec![b'a'; MAX_PAYLOAD_BYTES + 1],
+            vec![0xff; MAX_PAYLOAD_BYTES],
+        ] {
+            assert_eq!(
+                decode_stdin(&oversized).unwrap_err(),
+                "hook_cli_stdin_too_large"
+            );
+        }
+    }
+
+    #[test]
     fn admits_the_raw_input_with_the_same_budget_and_event_precedence() {
         let raw = r#"{"event":"afterReadFile","event":"beforeShellExecution","hook_event_name":"Stop","guard_remaining_seconds":NaN,"guard_remaining_ms":800,"tool_input":{"text":"caf\u00e9"}}"#;
         let request = json!({
@@ -121,5 +219,46 @@ mod tests {
         request["payload_json"] = json!("{");
         let unreadable_input = run(request.to_string().as_bytes()).unwrap();
         assert_eq!(unreadable_input["input_error"], "invalid");
+    }
+
+    #[test]
+    fn reads_an_event_file_with_the_same_text_and_admission_as_the_cli() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("événement.json");
+        let raw = "{\r\n\"hook_event_name\":\"PreToolUse\",\r\"guard_remaining_ms\":800,\"text\":\"café\",\"value\":NaN}";
+        fs::write(&path, raw).unwrap();
+        let request = json!({ "event_file": path });
+        let answer = run(request.to_string().as_bytes()).unwrap();
+
+        assert_eq!(answer["event_name"], "PreToolUse");
+        assert_eq!(answer["budget_seconds"], 0.55);
+        assert_eq!(
+            answer["payload_json"],
+            raw.replace("\r\n", "\n").replace('\r', "\n")
+        );
+    }
+
+    #[test]
+    fn rejects_inaccessible_invalid_and_oversized_event_files() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("event.json");
+        let request = json!({ "event_file": path }).to_string();
+        assert_eq!(
+            run(request.as_bytes()).unwrap()["input_error"],
+            "unreadable"
+        );
+        fs::write(&path, [0xff]).unwrap();
+        assert_eq!(run(request.as_bytes()).unwrap()["input_error"], "invalid");
+        File::create(&path)
+            .unwrap()
+            .set_len((MAX_PAYLOAD_BYTES + 1) as u64)
+            .unwrap();
+        assert_eq!(run(request.as_bytes()).unwrap()["input_error"], "too_large");
+
+        let both = json!({ "event_file": path, "payload_json": "{}" }).to_string();
+        assert_eq!(
+            run(both.as_bytes()).unwrap_err(),
+            "hook_cli_input_request_invalid"
+        );
     }
 }

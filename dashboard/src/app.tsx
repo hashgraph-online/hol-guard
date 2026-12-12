@@ -332,6 +332,22 @@ export function App() {
   const [clearConfirm, setClearConfirm] = useState<{ harness?: string; all?: boolean } | null>(null);
   const [approvalGate, setApprovalGate] = useState<GuardApprovalGatePublicConfig | null>(null);
   const [networkAccess, setNetworkAccess] = useState({ alphaEligible: false, enabled: false });
+  const networkAvailable = networkAccess.alphaEligible && networkAccess.enabled;
+  const [enrollmentAgent, setEnrollmentAgent] = useState<string>();
+  useEffect(() => {
+    if (!networkAvailable || pathname !== "/networks") setEnrollmentAgent(undefined);
+  }, [networkAvailable, pathname]);
+  const wasAvailable = useRef(false);
+  const [returnedToDevice, setReturnedToDevice] = useState(false);
+  useEffect(() => {
+    if (wasAvailable.current && !networkAvailable && view === "networks") {
+      setReturnedToDevice(true);
+      navigate("/swarm");
+    } else if (networkAvailable || view !== "swarm") {
+      setReturnedToDevice(false);
+    }
+    wasAvailable.current = networkAvailable;
+  }, [networkAvailable, view]);
   const networkSettings = useRef({ version: 0, pendingWrites: 0, reconcile: false });
   const updateNetworkAccess = useCallback((settings: GuardSettings) => {
     setNetworkAccess({
@@ -537,15 +553,19 @@ export function App() {
 
   useEffect(() => {
     let cancelled = false;
-    const { version, pendingWrites } = networkSettings.current;
-    fetchSettings()
-      .then((payload) => {
-        if (!cancelled) {
-          if (payload.settings.approval_gate !== undefined) setApprovalGate(payload.settings.approval_gate);
-          if (pendingWrites === 0 && version === networkSettings.current.version) updateNetworkAccess(payload.settings);
-        }
-      })
-      .catch(() => {});
+    let latest = 0;
+    function refreshSettings() {
+      const { version, pendingWrites } = networkSettings.current;
+      const request = ++latest;
+      void fetchSettings().then(({ settings }) => {
+        if (cancelled || request !== latest) return;
+        if (settings.approval_gate !== undefined) setApprovalGate(settings.approval_gate);
+        if (pendingWrites === 0 && version === networkSettings.current.version) updateNetworkAccess(settings);
+      }).catch(() => {});
+    }
+    refreshSettings();
+    const checkScope = view === "networks" || view === "swarm";
+    if (checkScope) window.addEventListener("focus", refreshSettings);
     if (view === "about" || view === "releases") {
       fetchGuardUpdateStatus()
         .then((status) => {
@@ -555,7 +575,10 @@ export function App() {
         })
         .catch(() => {});
     }
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      if (checkScope) window.removeEventListener("focus", refreshSettings);
+    };
   }, [view, updateNetworkAccess]);
 
   useEffect(() => {
@@ -1114,7 +1137,13 @@ export function App() {
       codexResume={codexResume}
       approvalGate={approvalGate}
       onRetryResume={handleRetryResume}
-      swarmContent={<Suspense fallback={<LazyFallback />}><SwarmWorkspace onNavigate={navigate} onOpenRequest={handleOpenRequest} reviews={requests.kind === "ready" ? requests.items : null} /></Suspense>}
+      swarmContent={<>
+        {returnedToDevice && <p role="status">Networks is off. Local Swarm agents are still available.</p>}
+        <Suspense fallback={<LazyFallback />}><SwarmWorkspace onEnroll={networkAvailable ? ref => {
+          setEnrollmentAgent(ref);
+          navigate("/networks");
+        } : undefined} onNavigate={navigate} onOpenRequest={handleOpenRequest} reviews={requests.kind === "ready" ? requests.items : null} /></Suspense>
+      </>}
       homeContent={
         <Suspense fallback={<LazyFallback />}>
           <HomeWorkspace
@@ -1205,8 +1234,8 @@ export function App() {
             contextOnly={view === "cigar"} onNavigate={navigate} onApprovalGateChange={setApprovalGate} performSettingsWrite={performSettingsWrite} />
         </Suspense>
       }
-      networkContent={<Suspense fallback={<LazyFallback />}><NetworkWorkspace route={pathname} alphaEligible={networkAccess.alphaEligible} enabled={networkAccess.enabled} onNavigate={navigate} /></Suspense>}
-      networkAvailable={networkAccess.alphaEligible && networkAccess.enabled}
+      networkContent={<Suspense fallback={<LazyFallback />}><NetworkWorkspace enrollmentAgent={enrollmentAgent} route={pathname} alphaEligible={networkAccess.alphaEligible} enabled={networkAccess.enabled} onNavigate={navigate} /></Suspense>}
+      networkAvailable={networkAvailable}
       vaultContent={
         <Suspense fallback={<LazyFallback />}>
           <VaultWorkspace onNavigate={navigate} />

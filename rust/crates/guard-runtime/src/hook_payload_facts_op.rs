@@ -139,7 +139,26 @@ pub(crate) fn cli_availability(input: &[u8]) -> Result<Value, String> {
     }
     let payload: Map<String, Value> = serde_json::from_slice(input)
         .map_err(|_| "hook_availability_request_invalid".to_owned())?;
-    Ok(availability_response(&payload))
+    Ok(availability_query(&payload))
+}
+
+pub(crate) fn availability_query(payload: &Map<String, Value>) -> Value {
+    let mut response = availability_response(payload);
+    if let Some(route) = payload
+        .get("worker_route_request")
+        .and_then(Value::as_object)
+    {
+        if let Some(harness) = route.get("harness").and_then(Value::as_str) {
+            let event = route
+                .get("event_name")
+                .and_then(Value::as_str)
+                .or_else(|| response["worker_event_name"].as_str())
+                .unwrap_or("PreToolUse");
+            response["worker_route"] =
+                json!(crate::hook_worker_route::select(harness, event, route));
+        }
+    }
+    response
 }
 
 pub(crate) fn availability_response(payload: &Map<String, Value>) -> Value {

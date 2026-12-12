@@ -15,7 +15,7 @@ import { NavigationLink, navigateFromAnchor, shellHref } from "./shell-navigatio
 import { LocalGuardStatusCopy } from "./shell-navigation-status";
 import {
   NAVIGATION_GROUPS,
-  SHELL_NAV_ITEMS,
+  visibleNavigationItems,
 } from "./shell-navigation-model";
 import type { ShellNavigationProps } from "./shell-navigation-model";
 
@@ -156,7 +156,7 @@ export function NavigationDrawer(
             <section key={group.id} aria-labelledby={`guard-navigation-group-${group.id}`}>
               <h3 id={`guard-navigation-group-${group.id}`}>{group.label}</h3>
               <nav aria-label={`${group.label} sections`}>
-                {SHELL_NAV_ITEMS.filter((item) => item.group === group.id && (item.view !== "networks" || props.networkAvailable === true)).map((item) => (
+                {visibleNavigationItems(props.networkAvailable).filter(item => item.group === group.id).map((item) => (
                   <NavigationLink
                     key={item.href}
                     item={item}
