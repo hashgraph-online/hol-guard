@@ -7,6 +7,7 @@ ask its individual ops so a test can stop between them.
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,11 @@ from codex_plugin_scanner.guard.codex_harness_client import (
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.native_harness_client import ask
 from codex_plugin_scanner.guard.runtime_transition import TransitionFile
+
+
+def publication_syntax_fields() -> dict[str, object]:
+    """Supply the explicit platform required by the individual publication operations."""
+    return {"windows": os.name == "nt", "long_paths": {}}
 
 
 def publish_hooks(
