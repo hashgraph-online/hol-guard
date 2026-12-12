@@ -201,7 +201,6 @@ fn executable_file(candidate: &Path) -> bool {
 }
 
 mod authority;
-mod cargo_sources;
 mod contained;
 #[cfg(test)]
 mod contained_tests;
