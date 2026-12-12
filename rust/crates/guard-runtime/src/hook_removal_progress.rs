@@ -106,7 +106,9 @@ pub(super) fn abandoned(work: &AbandonedWorkflow) -> Result<Value, String> {
             acknowledged.contains(entry.harness.as_str())
                 && Path::new(&entry.original_path).is_absolute()
                 && copy.parent() == Some(backup_dir.as_path())
-                && copy.symlink_metadata().is_ok()
+                && copy
+                    .symlink_metadata()
+                    .is_ok_and(|metadata| metadata.is_file())
         })
         .map(plan::ReportedBackup::from)
         .collect();
@@ -376,6 +378,18 @@ mod tests {
         );
         fs::remove_file(saved_copy).unwrap();
         assert_eq!(run(&request).unwrap()["backups"], json!([]));
+        fs::create_dir(saved_copy).unwrap();
+        assert_eq!(run(&request).unwrap()["backups"], json!([]));
+        fs::remove_dir(saved_copy).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.path().join("missing-backup"), saved_copy).unwrap();
+            assert_eq!(run(&request).unwrap()["backups"], json!([]));
+            assert!(Path::new(saved_copy)
+                .symlink_metadata()
+                .unwrap()
+                .is_symlink());
+        }
         assert!(directory.is_dir());
     }
 }
