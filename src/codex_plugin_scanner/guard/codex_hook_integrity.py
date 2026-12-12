@@ -22,7 +22,6 @@ from .local_authority_integrity import LOCAL_AUTHORITY_INTEGRITY_MAC_ALGORITHM
 
 HOOK_MANIFEST_SCHEMA_VERSION = 2
 HOOK_MANIFEST_MAC_ALGORITHM = LOCAL_AUTHORITY_INTEGRITY_MAC_ALGORITHM
-_PRIVATE_FILE_MODE = 0o600
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,24 +148,6 @@ def _hook_key(op: _KeyOp, guard_home: Path) -> HookSecretMaterial:
     return HookSecretMaterial(installation_id, key_id, fingerprint, guard_home)
 
 
-def load_authenticated_hook_manifest_path(
-    guard_home: Path,
-    path: Path,
-) -> dict[str, object]:
-    """Authenticate an explicit private manifest path without creating state."""
-    from .codex_hook_authority_record import AuthorityRecordRefusedError, authenticated_manifest
-
-    path_text = os.path.abspath(path)
-    check_hook_validation_deadline()
-    try:
-        manifest = authenticated_manifest(_home_text(guard_home), path=path_text)
-    except AuthorityRecordRefusedError as exc:
-        check_hook_validation_deadline()
-        raise manifest_refusal(exc.reason) from exc
-    check_hook_validation_deadline()
-    return manifest
-
-
 _REPAIR = "run `hol-guard install codex` to repair it."
 _MANIFEST_MESSAGES = {
     "codex_hook_manifest_missing": f"The authenticated Codex hook manifest is missing; {_REPAIR}",
@@ -201,16 +182,6 @@ def manifest_refusal(reason: str) -> CodexHookIntegrityError:
         reason, "The private Codex hook authentication key is not usable; repair the Codex installation."
     )
     return CodexHookIntegrityError(reason, message)
-
-
-def atomic_write_text(
-    path: Path,
-    text: str,
-    *,
-    mode: int = _PRIVATE_FILE_MODE,
-    on_publish: Callable[[tuple[int, int, int, int, int]], None] | None = None,
-) -> None:
-    atomic_write_bytes(path, text.encode("utf-8"), mode=mode, private=False, on_publish=on_publish)
 
 
 def atomic_write_bytes(
@@ -256,8 +227,6 @@ __all__ = [
     "HOOK_MANIFEST_SCHEMA_VERSION",
     "CodexHookIntegrityError",
     "HookSecretMaterial",
-    "atomic_write_text",
     "hook_manifest_file",
     "hook_secret_file",
-    "load_authenticated_hook_manifest_path",
 ]
