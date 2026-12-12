@@ -6,7 +6,7 @@ use super::*;
 use crate::claude_session_start_contract::settings_current;
 use crate::claude_session_start_live::tests::{live_home, serve, Reply, CURRENT_HEALTH};
 
-fn live_drift(replace_settings: bool) {
+fn live_drift(replace_settings: bool, frozen: bool) {
     let fixture: Value = serde_json::from_str(include_str!(
         "../../../../tests/fixtures/claude_session_start/settings-current.v1.json"
     ))
@@ -16,13 +16,26 @@ fn live_drift(replace_settings: bool) {
     fs::create_dir(&package).unwrap();
     fs::write(package.join("__init__.py"), "# source install fixture\n").unwrap();
     let root = source.path().to_str().unwrap();
-    let executable = source.path().join("python3");
+    let executable = source
+        .path()
+        .join(if frozen { "hol-guard-core" } else { "python3" });
     let version = crate::PACKAGE_VERSION;
-    let fingerprint =
-        crate::runtime_fingerprint::installed_fingerprint(root, version, None).unwrap();
+    let (daemon_root, fingerprint) = if frozen {
+        let bytes = b"fixture frozen core";
+        fs::write(&executable, bytes).unwrap();
+        (
+            executable.to_str().unwrap(),
+            hex::encode(ring::digest::digest(&ring::digest::SHA256, bytes).as_ref()),
+        )
+    } else {
+        (
+            root,
+            crate::runtime_fingerprint::installed_fingerprint(root, version, None).unwrap(),
+        )
+    };
     let (guard, listener, state) = live_home("session-start-owned-refresh", |state| {
         state.insert("executable".into(), json!(executable));
-        state.insert("source_root".into(), json!(root));
+        state.insert("source_root".into(), json!(daemon_root));
         state.insert("runtime_fingerprint".into(), json!(fingerprint));
     });
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -44,7 +57,12 @@ fn live_drift(replace_settings: bool) {
         "runtime_build": runtime_build(),
         "daemon_hook_command": [runtime, "claude-hook-bridge", contract.daemon_hook_marker],
         "bridge_config": bridge_config,
-        "refresh_identity": {"executable": executable, "package_root": root, "version": version},
+        "refresh_identity": {
+            "executable": executable,
+            "package_root": root,
+            "version": version,
+            "frozen": frozen,
+        },
     })
     .to_string();
     let user_handler = json!({"type": "command", "command": "example-user-hook"});
@@ -111,10 +129,15 @@ fn live_drift(replace_settings: bool) {
 
 #[test]
 fn authenticated_live_drift_refreshes_the_owned_session() {
-    live_drift(false);
+    live_drift(false, false);
+}
+
+#[test]
+fn authenticated_frozen_daemon_refreshes_the_owned_session() {
+    live_drift(false, true);
 }
 
 #[test]
 fn authenticated_live_drift_preserves_a_replaced_session_binding() {
-    live_drift(true);
+    live_drift(true, false);
 }

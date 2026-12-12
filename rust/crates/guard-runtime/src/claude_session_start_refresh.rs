@@ -1,5 +1,5 @@
-//! Bind native SessionStart repair to the current runtime and the source
-//! install whose daemon can authenticate itself before any settings write.
+//! Bind native SessionStart repair to the current runtime and the install
+//! whose daemon can authenticate itself before any settings write.
 
 use std::fs;
 use std::path::Path;
@@ -29,6 +29,8 @@ struct RefreshIdentity {
     executable: String,
     package_root: String,
     version: String,
+    #[serde(default)]
+    frozen: bool,
 }
 
 fn bounded_daemon(
@@ -52,6 +54,7 @@ fn bounded_daemon(
                 &identity.executable,
                 &identity.package_root,
                 &identity.version,
+                identity.frozen,
                 deadline,
             ));
         })
@@ -113,10 +116,15 @@ pub(super) fn run(
         &daemon.url,
     )?);
     let home = fs::canonicalize(&config.home_dir).ok()?;
+    let package_root = if refresh_identity.frozen {
+        Path::new(&refresh_identity.executable).parent()?.to_str()?
+    } else {
+        &refresh_identity.package_root
+    };
     match (LiveRefresh {
         home: &home,
         state_path,
-        package_root: &refresh_identity.package_root,
+        package_root,
         contract: &contract,
         session_argv: &session_argv,
         daemon_argv: &daemon_argv,

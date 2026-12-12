@@ -181,6 +181,7 @@ fn owned_refresh_facts_require_the_installed_tree_and_the_same_daemon_generation
             executable,
             source,
             version,
+            false,
             Instant::now() + Duration::from_secs(5),
         )
     };

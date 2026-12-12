@@ -290,20 +290,29 @@ fn native_session_start_argv(
     }
     let marker = &contract.daemon_hook_marker;
     let template = template(ctx, facts, query(ctx))?;
-    let refresh_identity = if facts.frozen {
-        String::new()
-    } else if let (Ok(executable), Ok(version)) = (
+    let refresh_identity = if let (Ok(executable), Ok(version)) = (
         super::caller::resolved_executable(ctx),
         super::caller::version(ctx),
     ) {
-        format!(
-            ",\"refresh_identity\":{}",
-            json!({
-                "executable": executable,
-                "package_root": facts.package_root,
-                "version": version,
-            })
-        )
+        // Frozen builds extract into a different temporary directory on each
+        // launch. Bind the saved command to the stable executable directory.
+        let package_root = if facts.frozen {
+            Path::new(executable)
+                .parent()
+                .and_then(Path::to_str)
+                .unwrap_or(&facts.package_root)
+        } else {
+            &facts.package_root
+        };
+        let mut identity = json!({
+            "executable": executable,
+            "package_root": package_root,
+            "version": version,
+        });
+        if facts.frozen {
+            identity["frozen"] = json!(true);
+        }
+        format!(",\"refresh_identity\":{}", identity)
     } else {
         String::new()
     };

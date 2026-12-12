@@ -201,6 +201,7 @@ fn claude_installed_daemon(ctx: &Ctx, end: Instant) -> Option<(InstalledDaemon, 
         caller::resolved_executable(ctx).ok()?,
         caller::package_root(ctx).ok()?,
         caller::version(ctx).ok()?,
+        false,
         end,
     )?;
     Some((daemon, state_path))
