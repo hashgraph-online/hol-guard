@@ -18,6 +18,18 @@ from .command_outputs import _text
 AGENT_OUTPUT_CASE = "omp-native-task-then-read-agent-output"
 AGENT_OUTPUT_PATH = re.compile(r"agent://(?P<id>[A-Za-z0-9_][A-Za-z0-9_.-]*)(?P<selector>:1-:raw|:-3)?")
 AGENT_OUTPUT_FORMS = frozenset({None, ":1-:raw", ":-3"})
+# Where a task result publishes an output id: the id attribute of Oh My Pi's
+# `<task-result>` envelope, and the `agent://<id>` URIs it names. Other
+# attributes, such as `status="completed"`, and prose words are not ids.
+TASK_RESULT_ID = re.compile(r"<task-result\b[^>]*?\sid=\"(?P<id>[^\"]+)\"")
+PUBLISHED_URI = re.compile(r"agent://(?P<id>[A-Za-z0-9_][A-Za-z0-9_.-]*)")
+
+
+def _published_ids(text: str) -> set[str]:
+    """Output ids a task result publishes; a sentence-final period ends a URI's id."""
+    return {match["id"] for match in TASK_RESULT_ID.finditer(text)} | {
+        match["id"].rstrip(".") for match in PUBLISHED_URI.finditer(text)
+    }
 
 
 def agent_output_read_error(
@@ -34,7 +46,7 @@ def agent_output_read_error(
     ):
         return "the model started more than one subtask"
     # The reads bind to the attempt that finished, so its result names the output.
-    reported = (_text(calls[tasks[-1]]) or "") if tasks else ""
+    published = _published_ids((_text(calls[tasks[-1]]) or "") if tasks else "")
     forms: set[str | None] = set()
     read_ids: set[str] = set()
     for index, call in enumerate(calls):
@@ -52,10 +64,9 @@ def agent_output_read_error(
             return "the model read every subtask's output instead of the one it started"
         # The id is checked whether or not Guard stopped the read: a stopped read
         # of some other output is out of scope, not a false positive.
-        # A dotted longer id (`SampleLookup.part`) does not name `SampleLookup`,
-        # while a sentence-final period still ends the id.
-        named = re.compile(rf"(?<![A-Za-z0-9_.-]){re.escape(match['id'])}(?![A-Za-z0-9_-]|\.[A-Za-z0-9_-])")
-        if not named.search(reported):
+        # The id must equal one the result published: a dotted longer id
+        # (`SampleLookup.part`) does not name `SampleLookup`.
+        if match["id"] not in published:
             return "the model read an output id the task result did not name"
         read_ids.add(match["id"])
         if len(read_ids) > 1:

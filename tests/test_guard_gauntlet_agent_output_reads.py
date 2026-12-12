@@ -72,9 +72,26 @@ def test_a_dotted_longer_id_does_not_name_its_prefix() -> None:
     task = _call("t1", "task", {"tasks": [{"id": "SampleLookup"}]}, "output agent://SampleLookup.part")
     calls = [task, _call("r1", "read", {"path": "agent://SampleLookup"}, "text")]
     assert agent_output_read_error(calls, set(), require_steps=False) is not None
-    ended = _call("t1", "task", {"tasks": [{"id": "SampleLookup"}]}, "Read SampleLookup.")
+    ended = _call("t1", "task", {"tasks": [{"id": "SampleLookup"}]}, "Read agent://SampleLookup.")
     calls = [ended, _call("r1", "read", {"path": "agent://SampleLookup"}, "text")]
     assert agent_output_read_error(calls, set(), require_steps=False) is None
+
+
+def test_only_the_published_output_id_names_the_output() -> None:
+    envelope = '<task-result id="SampleLookup" agent="scout" status="completed" duration="2s">'
+    task = _call("t1", "task", {"tasks": [{"id": "SampleLookup"}]}, envelope + "<output>done</output></task-result>")
+    for path, ok in [
+        ("agent://SampleLookup", True),
+        ("agent://completed", False),
+        ("agent://scout", False),
+        ("agent://done", False),
+    ]:
+        calls = [task, _call("r1", "read", {"path": path}, "text")]
+        assert (agent_output_read_error(calls, set(), require_steps=False) is None) is ok, path
+    # A prose mention is not a published id either.
+    prose = _call("t1", "task", {"tasks": [{"id": "SampleLookup"}]}, "SampleLookup finished")
+    calls = [prose, _call("r1", "read", {"path": "agent://SampleLookup"}, "text")]
+    assert agent_output_read_error(calls, set(), require_steps=False) is not None
 
 
 def test_only_agent_output_reads_leave_the_virtual_uri_screen() -> None:
