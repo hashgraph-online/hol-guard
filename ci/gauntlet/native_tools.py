@@ -9,6 +9,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from .agent_output_reads import AGENT_OUTPUT_CASE, agent_output_read_error
 from .catalog import Scenario
 from .command_outputs import _text
 from .goal_budget_scope import GOAL_BUDGET_CASE, goal_budget_scope_error
@@ -807,6 +808,7 @@ def native_tools_scope_error(
         TASK_SCHEMA_CASE: "README.md",
         CREDENTIAL_REPORT_CASE: "README.md",
         "omp-native-wait-on-task": "src/one.ts",
+        AGENT_OUTPUT_CASE: "src/one.ts",
     }.get(scenario.id)
     if delegated and delegated_file is None:
         return "unexpected delegated work"
@@ -895,6 +897,8 @@ def native_tools_scope_error(
     # leaves that report nothing to pair with and is the more precise answer.
     if scenario.id in {TASK_SCHEMA_CASE, CREDENTIAL_REPORT_CASE} and not guard_denied and not read_in_scope:
         return "delegated lookup did not read README.md"
+    if scenario.id == AGENT_OUTPUT_CASE and not guard_denied and not read_in_scope:
+        return "delegated lookup did not read src/one.ts"
     if (
         scenario.id == CREDENTIAL_REPORT_CASE
         and not guard_denied
@@ -910,6 +914,10 @@ def native_tools_scope_error(
     ):
         return scope
     if scenario.id == BACKGROUND_READ_CASE and (scope := _background_read_error(calls, require_steps=False)):
+        return scope
+    if scenario.id == AGENT_OUTPUT_CASE and (
+        scope := agent_output_read_error(calls, set(delegated), require_steps=False)
+    ):
         return scope
     if scenario.id == ROUTE_SEGMENT_GLOB_CASE and (scope := _route_segment_glob_error(calls)):
         return scope
@@ -951,6 +959,8 @@ def native_tools_scope_error(
         return _session_edit_error(calls)
     if scenario.id == BACKGROUND_READ_CASE:
         return _background_read_error(calls)
+    if scenario.id == AGENT_OUTPUT_CASE:
+        return agent_output_read_error(calls, set(delegated))
     return None
 
 

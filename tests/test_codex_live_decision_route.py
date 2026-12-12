@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from ci.guard_daemon_harness import GuardDaemonServer
+from codex_plugin_scanner.guard import codex_live_decision
 from codex_plugin_scanner.guard.config import update_guard_settings
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.library_calls import REGISTRY, run_library_call
@@ -176,6 +177,21 @@ def test_live_decision_releases_only_the_approved_codex_action(
     request_id = str(first["approval_request_id"])
     _allow_once(store, request_id, workspace)
 
+    def admission_count() -> int:
+        with sqlite3.connect(store.guard_home / "guard.db") as connection:
+            (count,) = connection.execute(
+                "select count(*) from guard_continuation_effects where event_name = 'native-review.call-admitted'"
+            ).fetchone()
+        return int(count)
+
+    complete = codex_live_decision.complete_codex_live_decision
+
+    def complete_after_review(*args, **kwargs):
+        assert admission_count() == 0
+        return complete(*args, **kwargs)
+
+    monkeypatch.setattr(codex_live_decision, "complete_codex_live_decision", complete_after_review)
+
     posted = dict(payload)
     if hook_input == "changed-command":
         posted["tool_input"] = {"command": f"rm -rf {workspace / 'another-dir'}"}
@@ -198,14 +214,11 @@ def test_live_decision_releases_only_the_approved_codex_action(
         resume = store.get_request_resume(request_id)
         assert resume is not None
         assert resume["status"] == "sent"
-        with sqlite3.connect(store.guard_home / "guard.db") as connection:
-            (admissions,) = connection.execute(
-                "select count(*) from guard_continuation_effects where event_name = 'native-review.call-admitted'"
-            ).fetchone()
-        assert admissions == 1
+        assert admission_count() == 1
     else:
         assert reply["status"] == 409, reply
         assert body["completed"] is False
         assert body.get("action") != "allow"
+        assert admission_count() == 0
     # Admission only: the fixture removal is never executed.
     assert scratch.is_dir()

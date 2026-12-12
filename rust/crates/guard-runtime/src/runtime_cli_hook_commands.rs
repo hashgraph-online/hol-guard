@@ -9,6 +9,14 @@ use crate::{
 };
 
 pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
+    if let [command, flag, timeout_millis] = args {
+        if command == hook_cli_input::STDIN_COMMAND && flag == "--stdin" {
+            return Some(
+                hook_cli_input::run_stdin(timeout_millis)
+                    .and_then(|text| write_bytes_response(text.as_bytes())),
+            );
+        }
+    }
     let [command, flag] = args else {
         return None;
     };

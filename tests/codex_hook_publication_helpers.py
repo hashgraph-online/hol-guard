@@ -24,7 +24,6 @@ from codex_plugin_scanner.guard.codex_hook_manifest import (
 from codex_plugin_scanner.guard.codex_hook_self_binding import (
     ask_hook_owners,
     install_fields,
-    short_path_fields,
 )
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.native_owned import codex_install_transaction
@@ -170,7 +169,7 @@ def install_config_hooks(
         "config": str(config_path),
         **flow.legacy_fields(context),
         **install_fields(adapter._runtime_guard_home(context), None),
-        **short_path_fields(),
+        **flow.publication_syntax_fields(),
     }
     answer = adapter._codex("config_hooks", context, **request)
     installed = wire.decode(adapter._reply_text(answer, "payload"))
@@ -253,7 +252,7 @@ def write_authenticated_hook_config_owned(
         "spec": _spec_payload(spec),
         "package_roots": [str(root) for root in _python_package_roots()],
         "budget_spent": False,
-        **short_path_fields(),
+        **flow.publication_syntax_fields(),
     }
     answer = publish()
     flow.raise_publication_error(answer)

@@ -17,6 +17,7 @@ pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 8] = [
 pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::resident_hook_edge_envelope::FEATURE,
     crate::hook_worker_route::FEATURE,
+    crate::hook_direct_counters::VIA_DAEMON_FEATURE,
     #[cfg(any(unix, windows))]
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE,
     #[cfg(windows)]
@@ -342,6 +343,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::hook_payload_facts_op::CLI_ENVIRONMENT_FEATURE,
     crate::hook_cli_input::FEATURE,
     crate::hook_cli_input::EVENT_FILE_FEATURE,
+    crate::hook_cli_input::STDIN_FEATURE,
     crate::hook_payload_facts_op::CLI_AVAILABILITY_FEATURE,
     crate::hook_render_op::unavailable_event::CLI_FEATURE,
     crate::hook_removal_sweep::DISCOVERY_FEATURE,

@@ -326,6 +326,51 @@ fn same_snapshot_replacement_drains_under_the_acked_owner_until_the_ack_moves() 
 }
 
 #[test]
+fn withdrawn_publisher_quiesces_while_a_peer_ack_owns_the_queue() {
+    let fixture = managed_fixture("native-evidence-peer-ack");
+    let first = bind(&fixture, FIRST);
+    write_ack(&fixture, FIRST);
+    let second = bind(&fixture, SECOND);
+    let queue = fixture.store.direct_evidence();
+    assert!(queue.offer(json!({"kind": "settled-evidence"})));
+    // SECOND still holds its lease, so it may yet own pages.
+    assert_eq!(
+        request(&fixture, GENERATION, SECOND, true).unwrap_err(),
+        STALE
+    );
+
+    // Withdrawal releases SECOND's lease but leaves FIRST's ACK in place.
+    drop(second);
+    let reply = request(&fixture, GENERATION, SECOND, true).unwrap();
+    assert_eq!(reply["consumer"]["quiesced"], true);
+    assert_eq!(reply["record_count"], 0);
+    assert_eq!(queue.pending_len(), 1);
+    assert_eq!(
+        request(&fixture, GENERATION, SECOND, false).unwrap_err(),
+        STALE
+    );
+    assert_eq!(
+        request(&fixture, GENERATION + 1, SECOND, true).unwrap_err(),
+        STALE
+    );
+    // The attested owner never hands off while its own ACK stands.
+    assert_eq!(
+        request(&fixture, GENERATION, FIRST, true).unwrap_err(),
+        STALE
+    );
+    assert!(queue.consumer.tick(&fixture.store));
+    assert_eq!(queue.pending_len(), 0);
+
+    // With no live peer behind the ACK, nobody owns the queue, so the
+    // withdrawn publication must not report itself quiesced.
+    drop(first);
+    assert_eq!(
+        request(&fixture, GENERATION, SECOND, true).unwrap_err(),
+        STALE
+    );
+}
+
+#[test]
 fn relay_settles_its_queued_receipt_after_the_publication_is_withdrawn() {
     use crate::guard_store_tool_call_evidence_tests::{build_database, count, vectors};
 

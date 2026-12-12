@@ -3,7 +3,7 @@
 use std::fmt;
 
 use guard_command::hook_adapter_value::{OMap, OValue};
-use guard_contracts::{ActionEnvelopeQueryV1, CodexLiveAllowPrecheckQueryV1};
+use guard_contracts::{ActionEnvelopeQueryV1, CodexLiveAllowPrecheckQueryV1, HookAdapterHostV1};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -23,8 +23,24 @@ pub(crate) const FEATURE: &str = "hook-adapter-codex-live-input-v1";
 const MAX_STORE_INPUT_BYTES: usize = 1024 * 1024;
 
 #[derive(Deserialize)]
+#[serde(untagged)]
+enum StoreInput {
+    Raw(RawStoreInput),
+    Legacy(LegacyStoreInput),
+}
+
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct StoreInput {
+struct RawStoreInput {
+    hook_input: String,
+    home_dir: Option<String>,
+    path_env: Option<String>,
+    host: HookAdapterHostV1,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LegacyStoreInput {
     adapter: ActionEnvelopeQueryV1,
     hook_input: String,
 }
@@ -36,11 +52,26 @@ pub(crate) fn store_projection(input: &Value, prepared: &Value) -> Option<Value>
     if raw.len() > MAX_STORE_INPUT_BYTES {
         return None;
     }
-    let mut input: StoreInput = serde_json::from_value(input.clone()).ok()?;
+    let (mut adapter, hook_input) = match serde_json::from_value(input.clone()).ok()? {
+        StoreInput::Raw(input) => (
+            ActionEnvelopeQueryV1 {
+                harness: "codex".to_owned(),
+                event_name: "PreToolUse".to_owned(),
+                payload: OValue::Map(OMap::new()).to_wire(),
+                workspace: None,
+                home_dir: input.home_dir,
+                devin_project_dir: None,
+                path_env: input.path_env,
+                host: input.host,
+            },
+            input.hook_input,
+        ),
+        StoreInput::Legacy(input) => (input.adapter, input.hook_input),
+    };
     let facts = serde_json::from_value(prepared.get("facts")?.clone()).ok()?;
     // Only the persisted approval may choose the workspace for this review.
-    input.adapter.workspace = prepared.get("workspace")?.as_str().map(str::to_owned);
-    precheck(&input.adapter, &facts, &input.hook_input).ok()
+    adapter.workspace = prepared.get("workspace")?.as_str().map(str::to_owned);
+    precheck(&adapter, &facts, &hook_input).ok()
 }
 
 #[derive(Deserialize, Serialize)]
