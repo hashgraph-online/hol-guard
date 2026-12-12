@@ -461,6 +461,32 @@ def test_frozen_cursor_timeout_returns_one_complete_event_response(
         assert answer == {}
 
 
+@pytest.mark.parametrize(("accepted", "lookup_time", "exit_code"), [(True, 45.0, 2), (True, 44.0, 3), (False, 45.0, 3)])
+def test_frozen_cursor_discovery_timeout_requires_an_accepted_script(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    accepted: bool,
+    lookup_time: float,
+    exit_code: int,
+) -> None:
+    from codex_plugin_scanner.guard import native_hook_bridge
+
+    now = 0.0
+    monkeypatch.setattr(cursor_client, "time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(cursor_client, "ask", lambda *_args, **_kwargs: {"accepted": accepted})
+
+    def discover(*_args, **_kwargs):
+        nonlocal now
+        assert accepted
+        now = lookup_time
+        return None
+
+    monkeypatch.setattr(native_hook_bridge, "native_hook_bridge_executable", discover)
+    assert cursor_client.run_frozen_cursor_hook(["hook.py", "--cursor-hook-event", "beforeReadFile"]) == exit_code
+    output = capsys.readouterr().out
+    assert (json.loads(output)["permission"] if output else None) == ("deny" if exit_code == 2 else None)
+
+
 def test_frozen_cursor_launch_reads_the_managed_client_without_running_it(
     tmp_path: Path, native_hook_force: Path
 ) -> None:
