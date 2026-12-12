@@ -498,11 +498,11 @@
       {
         "path": [
           "src/codex_plugin_scanner/guard/resident_evidence_client.py",
+          "src/codex_plugin_scanner/guard/resident_evidence_contained.py",
           "src/codex_plugin_scanner/guard/resident_evidence_edge.py",
           "src/codex_plugin_scanner/guard/route_metrics.py",
           "src/codex_plugin_scanner/guard/resident_evidence_drain.py",
-          "src/codex_plugin_scanner/guard/resident_evidence_dispatch.py",
-          "src/codex_plugin_scanner/guard/resident_route_counters.py"
+          "src/codex_plugin_scanner/guard/resident_evidence_dispatch.py"
         ],
         "reason": "Reviewed generic evidence adapters: the resident owns evidence persistence and native route decisions, while these callers carry bounded requests, acknowledgements, counters, and sanitized route dimensions. Count the complete adapters in runtime scope rather than treating their Python transport code as a decision implementation."
       },
@@ -655,14 +655,13 @@
           "src/codex_plugin_scanner/guard/inventory_item_description.py",
           "src/codex_plugin_scanner/guard/local_cli_hook.py",
           "src/codex_plugin_scanner/guard/local_cli_trust.py",
-          "src/codex_plugin_scanner/guard/runtime_transition_hook_probe.py",
           "src/codex_plugin_scanner/guard/skill_document_evidence.py",
           "src/codex_plugin_scanner/guard/store_extension_control_manifest.py",
           "src/codex_plugin_scanner/guard/store_policy_list.py",
           "src/codex_plugin_scanner/guard/trust_metadata_boundary.py",
           "src/codex_plugin_scanner/guard/policy_bundle_decisions.py"
         ],
-        "reason": "Reviewed: shared policy, inventory, store and consumer modules: consumer/service (runtime runner), capabilities, local_cli_* trust decisions (native_mcp_tool_policy), business_policy_document_import (policy snapshot publisher and recovery), store_* mixins on the policy/MCP/extension paths, skill_document_evidence, trust_metadata_boundary, inventory_item_description, runtime_transition_hook_probe (daemon/server) and policy_bundle_decisions (local_supply_chain policy-bundle handling)."
+        "reason": "Reviewed: shared policy, inventory, store and consumer modules: consumer/service (runtime runner), capabilities, local_cli_* trust decisions (native_mcp_tool_policy), business_policy_document_import (policy snapshot publisher and recovery), store_* mixins on the policy/MCP/extension paths, skill_document_evidence, trust_metadata_boundary, inventory_item_description and policy_bundle_decisions (local_supply_chain policy-bundle handling)."
       },
       {
         "path": [
@@ -804,6 +803,12 @@
           "src/codex_plugin_scanner/guard/cli/command_extension_listing.py"
         ],
         "reason": "Reviewed and retained in runtime scope: the CLI reaches it lazily when `command extensions` runs, so the import graph counts it as lazy. It is transport and presentation only -- it asks the daemon for the delivered catalog over the same route `command controls` uses, falls back to the packaged catalog when nothing answers, and renders what comes back. The native read model still owns the catalog, so nothing here re-derives an extension."
+      },
+      {
+        "path": [
+          "src/codex_plugin_scanner/guard/cli/contained_failure_note.py"
+        ],
+        "reason": "Reviewed and retained in runtime scope: the Python fallback contained-test sink reaches it lazily from cli/commands_dispatch_contained when a contained run fails. It is transport and presentation only -- it forwards the failure's harness, kind, reason code and exit status to the resident's submit_contained_failure operation and prints whether the record was kept. The resident owns the receipt and activity row, and nothing here decides or changes the run's outcome."
       },
       {
         "path": [

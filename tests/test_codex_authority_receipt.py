@@ -245,7 +245,7 @@ def retained_installation(tmp_path, monkeypatch):
     monkeypatch.setenv("USERPROFILE", str(context.home_dir))
     source_root = Path(adapter.__file__).resolve().parents[2]
     adapter_relative = Path(adapter.__file__).relative_to(source_root)
-    sources = {path for role, path in adapter._hook_manifest_spec(context).packaged_file_paths if role != "bridge"} | {
+    sources = set(harness_support.codex_generation_sources(adapter._hook_manifest_spec(context))) | {
         Path(adapter.__file__)
     }
     bridges = []

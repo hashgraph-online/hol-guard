@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, cast
 
 from ..native_guard_store import NativeGuardStoreUnavailable
 from ..native_hook_adapter import NativeHookAdapterError
-from ..native_hook_authority_state import hook_authority_integrity_key
 from ..native_hook_edge import review_evidence_parts, review_payload_facts
 from ..native_hook_render import (
     native_exact_command_block_response,
@@ -35,6 +34,7 @@ from ..native_hook_review_pause import (
 )
 from ..native_package_review_plan import native_package_review_response
 from ..store_approval_queries import hook_approval_center_url as native_review_approval_center_url
+from ..store_policy_integrity_handoff import policy_integrity_material
 from .hook_fail_closed import (
     canonical_harness,
     fail_closed_pre_tool,
@@ -449,7 +449,7 @@ def _claude_notice_key(store: object, deadline: float | None) -> dict[str, str] 
 
     if not _notice_time_left(deadline):
         return None
-    key = hook_authority_integrity_key(cast("GuardStore", store), create_key=True)
+    key = policy_integrity_material(cast("GuardStore", store), create=True)
     if key is None or not _notice_time_left(deadline):
         return None
     return key

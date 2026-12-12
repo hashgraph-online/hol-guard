@@ -11,6 +11,33 @@ const FIRST: &str = "11111111111111111111111111111111";
 const SECOND: &str = "22222222222222222222222222222222";
 const GENERATION: u64 = 77;
 
+#[test]
+fn route_counter_observation_leaves_pending_evidence_untouched() {
+    let fixture = managed_fixture("observe-direct-route-counters");
+    let queue = fixture.store.direct_evidence();
+    assert!(queue.offer(json!({"kind": "settled-evidence"})));
+    queue
+        .counters()
+        .record(crate::hook_direct_counters::HarnessSlot::of("codex"), None);
+    let observe = |home: &std::path::Path, shutdown| {
+        let request = serde_json::from_value(json!({
+            "guard_home": home,
+            "batch": {"budget_ms": 100, "shutdown": shutdown, "observe_only": true},
+        }))
+        .unwrap();
+        commit_page(&request, &fixture.store)
+    };
+    let reply: Value = serde_json::from_slice(&observe(&fixture.root, false).unwrap()).unwrap();
+    assert_eq!(reply["counters"]["by_harness"]["codex"]["answer"], 1);
+    assert_eq!(reply["record_count"], 0);
+    assert_eq!(
+        observe(&fixture.root, true).unwrap_err(),
+        "direct_hook_evidence_observation_invalid"
+    );
+    assert!(observe(&fixture.root.join("other"), false).is_err());
+    assert_eq!(queue.pending_len(), 1);
+}
+
 fn managed_fixture(label: &str) -> Fixture {
     let mut fixture = fixture(label);
     fixture.store = PolicySnapshotStore::new_with_resident_generation(
@@ -270,14 +297,18 @@ fn withdrawal_stops_scheduling_and_final_flush_waits_for_exclusive_ownership() {
 }
 
 #[test]
-fn same_snapshot_replacement_cannot_use_the_old_ack_or_retire_the_new_owner() {
+fn same_snapshot_replacement_drains_under_the_acked_owner_until_the_ack_moves() {
     let fixture = managed_fixture("native-evidence-replacement");
     let _first = bind(&fixture, FIRST);
     write_ack(&fixture, FIRST);
     let _second = bind(&fixture, SECOND);
     let queue = fixture.store.direct_evidence();
+    // A same-policy push cannot unbind the consumer the live ACK names
+    // (`policy_store_direct_lane_attested.rs`), so the first owner drains.
     assert!(queue.offer(json!({"kind": "settled-evidence"})));
-    assert!(!queue.consumer.tick(&fixture.store));
+    assert!(queue.consumer.tick(&fixture.store));
+    assert_eq!(queue.pending_len(), 0);
+    // Neither publication has withdrawn while the ACK stands.
     assert_eq!(
         request(&fixture, GENERATION, FIRST, true).unwrap_err(),
         STALE
@@ -286,8 +317,9 @@ fn same_snapshot_replacement_cannot_use_the_old_ack_or_retire_the_new_owner() {
         request(&fixture, GENERATION, SECOND, true).unwrap_err(),
         STALE
     );
-    assert_eq!(queue.pending_len(), 1);
 
+    // Once the ACK moves, the new owner drains and is never retired.
+    assert!(queue.offer(json!({"kind": "settled-evidence"})));
     write_ack(&fixture, SECOND);
     assert!(queue.consumer.tick(&fixture.store));
     assert_eq!(queue.pending_len(), 0);

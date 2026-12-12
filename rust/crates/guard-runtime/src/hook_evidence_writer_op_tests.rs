@@ -13,6 +13,8 @@ use super::{
 };
 use crate::guard_store_cmd_vectors_tests::{build_database, dump, temp_home};
 
+#[path = "hook_evidence_writer_op_tests_contained.rs"]
+mod contained;
 #[path = "hook_evidence_writer_op_tests_edge.rs"]
 mod edge;
 

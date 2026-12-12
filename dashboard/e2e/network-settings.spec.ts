@@ -25,6 +25,7 @@ async function settingsFixture(page: Page, eligible: boolean, delayFirstSave = f
     else if (path === "/v1/receipts") json = emptyReceiptsPayload;
     else if (path === "/v1/policy") json = emptyPoliciesPayload;
     else if (path === "/v1/inventory") json = emptyInventoryPayload;
+    else if (path === "/v1/agent-network/status") json = { enabled, networks: 0, local_networks: [] };
     else if (path === "/v1/settings") {
       if (request.method() === "POST") {
         const draft = request.postDataJSON().settings;
@@ -46,6 +47,7 @@ async function settingsFixture(page: Page, eligible: boolean, delayFirstSave = f
     toggle: page.getByRole("switch", { name: "Enable Agent Networks" }),
     save: page.getByRole("button", { name: "Save settings", exact: true }),
     networks: page.locator('[data-navigation-item="networks"]'),
+    disableElsewhere: () => { enabled = false; },
     release: () => { released = true; releaseFirstSave(); },
     readsAfterRelease: () => readsAfterRelease,
     writes,
@@ -54,16 +56,231 @@ async function settingsFixture(page: Page, eligible: boolean, delayFirstSave = f
 
 test("alpha saves Network opt-in and updates the shell immediately", async ({ page }) => {
   const { toggle, save, networks, writes } = await settingsFixture(page, true);
+  const swarm = page.locator('[data-navigation-item="swarm"]');
+  await expect(swarm.first()).toBeAttached();
   await expect(toggle).not.toBeChecked();
   await expect(networks).toHaveCount(0);
   await toggle.click();
   await save.click();
   await expect(networks.first()).toBeAttached();
+  await expect(swarm).toHaveCount(0);
   await toggle.click();
   await save.click();
   await expect(networks).toHaveCount(0);
+  await expect(swarm.first()).toBeAttached();
   expect(writes).toEqual([true, false]);
 });
+
+for (const width of [375, 1280]) {
+  test(`Networks opens local Swarm first and preserves history at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 820 });
+    const remote: string[] = [];
+    page.on("request", request => {
+      if (request.url().includes("/v1/agent-network/")) remote.push(request.url());
+    });
+    const { toggle, save, networks, disableElsewhere } = await settingsFixture(page, true);
+    await toggle.click();
+    await save.click();
+    await expect(networks.first()).toBeAttached();
+    const mobile = width < 768;
+    const menu = page.getByTestId("mobile-more-navigation");
+    if (mobile) await menu.click();
+    const entry = page.locator(`[data-navigation-item="networks"][data-navigation-variant="${mobile ? "drawer" : "sidebar"}"]`);
+    await entry.press("Enter");
+    await expect(page).toHaveURL(/\/swarm(\?|$)/);
+    const scope = page.getByRole("navigation", { name: "Swarm scope" });
+    await expect(scope.getByText("This device")).toHaveAttribute("aria-current", "location");
+    await expect(page.getByRole("heading", { name: /^Swarm/ })).toBeVisible();
+    if (mobile) await menu.click();
+    await expect(entry).toHaveAttribute("aria-current", "page");
+    if (mobile) await page.keyboard.press("Escape");
+    expect(remote).toEqual([]);
+    await scope.getByText("Browse Networks").press("Enter");
+    await expect(page).toHaveURL(/\/networks(\?|$)/);
+    await expect(scope.getByText("Browse Networks")).toHaveAttribute("aria-current", "location");
+    await expect.poll(() => remote.length).toBeGreaterThan(0);
+    await page.goBack();
+    await expect(scope.getByText("This device")).toHaveAttribute("aria-current", "location");
+    await expect(page.getByRole("heading", { name: /^Swarm/ })).toBeVisible();
+    await page.goForward();
+    await expect(scope.getByText("Browse Networks")).toHaveAttribute("aria-current", "location");
+    let release!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    await page.route("**/v1/agent-network/networks", async route => {
+      await hold;
+      await route.fulfill({ json: { network_id: "late" } });
+    });
+    await page.getByRole("button", { name: "Create a Network", exact: true }).click();
+    const name = page.getByLabel("Network name", { exact: true });
+    await name.fill("Research team");
+    await page.getByRole("button", { name: "Join a Network", exact: true }).click();
+    await expect(page).toHaveURL(/\/networks\/join(\?|$)/);
+    await page.goBack();
+    await expect(name).toHaveValue("Research team");
+    const creating = page.waitForRequest("**/v1/agent-network/networks");
+    await page.getByRole("button", { name: "Create Network", exact: true }).click();
+    await creating;
+    disableElsewhere();
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(scope).toHaveCount(0);
+    const finished = page.waitForEvent("requestfinished", req => req.url().endsWith("/v1/agent-network/networks"));
+    release();
+    await finished;
+    await page.getByRole("heading", { name: /^Swarm/ }).waitFor();
+    await expect(page).toHaveURL(/\/swarm(\?|$)/);
+    await expect(page.getByText(/Local Swarm agents are still available/)).toBeVisible();
+    await expect(networks).toHaveCount(0);
+    await expect(page.locator('[data-navigation-item="swarm"]').first()).toBeAttached();
+  });
+}
+
+test("a focus read cannot restore a revoked agent or report a failed read as empty", async ({ page }) => {
+  const { toggle, save, networks } = await settingsFixture(page, true);
+  await toggle.click();
+  await save.click();
+  await networks.first().click();
+  await page.getByText("Browse Networks", { exact: true }).click();
+  let releaseWrite!: () => void;
+  const writing = new Promise<void>(resolve => { releaseWrite = resolve; });
+  let releaseRead!: () => void;
+  const reading = new Promise<void>(resolve => { releaseRead = resolve; });
+  let reads = 0;
+  let revoked = false;
+  await page.route("**/v1/agent-network/agents/agent-0/revoke", async route => {
+    await writing;
+    revoked = true;
+    await route.fulfill({ json: { agent_id: "agent-0", state: "revoked" } });
+  });
+  await page.route("**/v1/agent-network/agents", async route => {
+    const state = revoked ? "revoked" : "paired";
+    if (++reads === 3) await reading;
+    await route.fulfill({ json: { items: [{ agent_id: "agent-0", display_name: "Planner", state }] } });
+  });
+  await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Agents" }).click();
+  const revoke = page.getByRole("button", { name: "Revoke" });
+  await page.route("**/v1/agent-network/agents/agent-0/pause", route => route.abort());
+  await page.getByRole("button", { name: "Pause" }).click();
+  const updateError = page.getByText(/Guard could not confirm the update/);
+  await expect(updateError).toBeVisible();
+  await expect(revoke).toBeVisible();
+  const submitted = page.waitForRequest("**/v1/agent-network/agents/agent-0/revoke");
+  await revoke.click();
+  await submitted;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect.poll(() => reads).toBe(3);
+  await expect(page.getByText("Loading registered runtimes…")).toBeVisible();
+  releaseWrite();
+  await expect(page.getByText("revoked", { exact: true })).toBeVisible();
+  await expect(updateError).toHaveCount(0);
+  const received = page.waitForResponse("**/v1/agent-network/agents");
+  releaseRead();
+  await received;
+  await expect(revoke).toHaveCount(0);
+  await page.route("**/v1/agent-network/agents", route => route.abort());
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByText("Guard could not read the live agent roster.")).toBeVisible();
+  await expect(page.getByText("No runtimes are registered on this device.")).toHaveCount(0);
+});
+
+test("Network Swarm isolates memberships and clears unavailable peers", async ({ page }) => {
+  const { toggle, save, networks } = await settingsFixture(page, true);
+  await toggle.click();
+  await save.click();
+  await networks.first().click();
+  let offline = false;
+  const writes: string[] = [];
+  page.on("request", request => {
+    if (request.method() !== "GET" && /\/v1\/(swarm|agent-network)/.test(request.url())) writes.push(request.url());
+  });
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: 2,
+    local_networks: ["alpha", "beta"].map(network_id => ({
+      network_id, display_name: "Design", can_invite: false, mls_epoch: 3, mls_epoch_update_required: network_id === "beta",
+    })),
+  } }));
+  await page.route("**/v1/agent-network/agents", route => offline ? route.abort() : route.fulfill({ json: {
+    items: ["alpha", "beta", "alpha"].map((network_id, i) => ({
+      network_id, agent_id: "agent-" + i, display_name: "Planner", provider: "api", fingerprint_prefix: "key-" + i,
+      state: i === 2 ? "revoked" : "paired", capability_state: "verified",
+    })),
+  } }));
+  await page.getByText("Browse Networks", { exact: true }).click();
+  const choose = (id: string) => page.getByRole("list", { name: "Local Networks" }).getByRole("listitem")
+    .filter({ hasText: id }).getByRole("button", { name: "Design" }).click();
+  await choose("alpha");
+  const swarm = page.getByRole("region", { name: "Network Swarm" });
+  await expect(swarm).toContainText("agent-0");
+  await expect(swarm).not.toContainText(/agent-[12]/);
+  await page.getByRole("button", { name: "All Networks" }).click();
+  await choose("beta");
+  await expect(swarm).toContainText("agent-1");
+  await expect(swarm).not.toContainText(/agent-[02]/);
+  await expect(swarm).toContainText("Keys need an update");
+  await expect(swarm.getByRole("button")).toHaveCount(0);
+  offline = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(swarm).toContainText("Agent records unavailable");
+  await expect(swarm).not.toContainText("Planner");
+  offline = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(swarm).toContainText("agent-1");
+  expect(writes).toEqual([]);
+  await page.getByRole("button", { name: "All Networks" }).click();
+  await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Agents" }).click();
+  await page.getByRole("button", { name: "Register", exact: true }).click();
+  for (const field of ["Agent id", "Display name", "Fingerprint sha256", "Capability digest", "Public key"]) {
+    await page.getByRole("textbox", { name: field, exact: true }).first().fill("a".repeat(64));
+  }
+  const submit = page.getByRole("button", { name: "Register securely" });
+  await expect(submit).toBeDisabled();
+  await page.getByRole("combobox", { name: "Destination Network" }).selectOption({ label: "Design · alpha" });
+  const registration = page.waitForRequest(req => req.url().endsWith("/v1/agent-network/agents") && req.method() === "POST");
+  await submit.click();
+  expect((await registration).postDataJSON().network_id).toBe("alpha");
+});
+
+for (const viaDevice of [false, true]) {
+test(`a completed join refreshes All Networks after ${viaDevice ? "a visit to This device" : "leaving the form"}`, async ({ page }) => {
+  const { toggle, save, networks } = await settingsFixture(page, true);
+  await toggle.click();
+  await save.click();
+  await networks.first().click();
+  let joined = false;
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: Number(joined),
+    local_networks: joined ? [{ network_id: "team", display_name: "New team", can_invite: false }] : [],
+  } }));
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/v1/agent-network/join", async route => {
+    await hold;
+    joined = true;
+    await route.fulfill({ json: { network_id: "team" } });
+  });
+  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.getByRole("button", { name: "Join a Network", exact: true }).click();
+  await page.getByRole("textbox", { name: "Paste the invite from the owner" }).fill(JSON.stringify({
+    network_id: "team", display_name: "New team", invite_id: "invite",
+    expires_at: "2099-01-01T00:00:00Z", owner_public_key: "fixture",
+    owner_fingerprint_sha256: "a".repeat(64), signature: "fixture",
+    mls_welcome: "welcome", mls_ratchet_tree: "tree", mls_material_signature: "test",
+  }));
+  await page.getByLabel("The full owner fingerprint matches.").check();
+  const pending = page.waitForRequest("**/v1/agent-network/join");
+  await page.getByRole("button", { name: "Join Network", exact: true }).click();
+  await pending;
+  if (viaDevice) await page.getByText("This device", { exact: true }).first().click();
+  const listed = page.waitForResponse("**/v1/agent-network/status");
+  if (viaDevice) await page.getByText("Browse Networks", { exact: true }).click();
+  else await page.getByRole("button", { name: "All Networks" }).click();
+  await listed;
+  await expect(page.getByRole("button", { name: "New team" })).toHaveCount(0);
+  release();
+  await expect(page.getByRole("button", { name: "New team" })).toBeVisible();
+  await expect(page.getByText(/Network saved/)).toBeVisible();
+  await expect(page).toHaveURL(/\/networks(\?|$)/);
+});
+}
 
 test("a stale Settings response cannot restore Networks after a newer save", async ({ page }) => {
   const { toggle, save, networks, release, readsAfterRelease, writes } = await settingsFixture(page, true, true);

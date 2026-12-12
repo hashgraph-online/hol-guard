@@ -104,7 +104,7 @@ struct Resident {
     pending: Arc<Mutex<Pending>>,
     next_id: AtomicU64,
     #[cfg(unix)]
-    workspace_readiness: Mutex<HashMap<String, crate::hook_direct_readiness::Proof>>,
+    workspace_publication: Mutex<Option<readiness::PublicationProof>>,
 }
 
 /// One call waiting for the writer. Its deadline travels with it: the writer
@@ -378,7 +378,7 @@ fn start_resident(config: &ReadConfig) -> Option<Resident> {
         pending,
         next_id: AtomicU64::new(1),
         #[cfg(unix)]
-        workspace_readiness: Mutex::default(),
+        workspace_publication: Mutex::default(),
     })
 }
 
