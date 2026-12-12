@@ -41,8 +41,7 @@ def _mcp_probe_input(protocol_version: str) -> str:
         params = _mcp_request_metadata(protocol_version)
         requests: list[dict[str, object]] = [_mcp_request(1, "server/discover", params)]
         requests.extend(
-            _mcp_request(index, method, params)
-            for index, method in enumerate(MCP_BEHAVIOR_METHODS, start=2)
+            _mcp_request(index, method, params) for index, method in enumerate(MCP_BEHAVIOR_METHODS, start=2)
         )
         return "".join(json.dumps(request, separators=(",", ":")) + "\n" for request in requests)
     requests: list[dict[str, object]] = [
@@ -210,12 +209,16 @@ def _mcp_responses_by_id(messages: list[dict[str, object]]) -> dict[int, dict[st
 def _complete_list_result(response: dict[str, object], field: str, protocol: str) -> dict[str, object] | None:
     result = response.get("result")
     default_type = "complete" if protocol == MCP_PROTOCOL_VERSIONS[1] else None
-    return result if (
-        isinstance(result, dict)
-        and "error" not in response
-        and isinstance(result.get(field), list)
-        and result.get("resultType", default_type) == "complete"
-    ) else None
+    return (
+        result
+        if (
+            isinstance(result, dict)
+            and "error" not in response
+            and isinstance(result.get(field), list)
+            and result.get("resultType", default_type) == "complete"
+        )
+        else None
+    )
 
 
 def _lifecycle_result(replies: dict[int, dict[str, object]]) -> dict[str, object] | None:

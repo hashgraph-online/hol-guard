@@ -243,9 +243,16 @@ def test_duplicate_stdio_lifecycle_replies_do_not_verify_discovery(tmp_path, mon
 
 @pytest.mark.skipif(os.name == "nt", reason="network-denied containment is unavailable on Windows")
 @pytest.mark.parametrize("protocol", ["2026-07-28", "2025-11-25"])
-@pytest.mark.parametrize(("mode", "expected_pages"), [
-    ("complete", 2), ("repeat", 2), ("overflow", 4), ("1024", 2), ("1025", 1),
-])
+@pytest.mark.parametrize(
+    ("mode", "expected_pages"),
+    [
+        ("complete", 2),
+        ("repeat", 2),
+        ("overflow", 4),
+        ("1024", 2),
+        ("1025", 1),
+    ],
+)
 def test_stdio_follows_bounded_pages_in_the_same_process(tmp_path: Path, protocol: str, mode: str, expected_pages: int):
     server_script = textwrap.dedent("""
         import json
@@ -306,9 +313,17 @@ def test_stdio_transcript_boundary_keeps_raw_content_out_of_reports(tmp_path, mo
     listing = {"resultType": "complete", "tools": [], "note": marker}
 
     def transcript() -> bytes:
-        return b"".join(json.dumps({
-            "jsonrpc": "2.0", "id": request_id, "result": result,
-        }).encode() + b"\n" for request_id, result in enumerate((discovery, listing), start=1))
+        return b"".join(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "result": result,
+                }
+            ).encode()
+            + b"\n"
+            for request_id, result in enumerate((discovery, listing), start=1)
+        )
 
     listing["note"] += " " * (256 * 1024 + extra_bytes - len(transcript()))
     output = transcript()
