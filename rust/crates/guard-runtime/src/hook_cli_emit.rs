@@ -13,6 +13,7 @@
 use std::path::Path;
 
 use guard_command::hook_responses::{hermes, Object};
+use guard_contracts::MAX_NATIVE_RESPONSE_BYTES;
 use serde_json::{json, Value};
 
 use crate::bounded_hook_bridge::muse::render_muse_document;
@@ -23,6 +24,7 @@ use crate::bounded_hook_bridge_render::{
 };
 use crate::claude_hook_bridge_render::py_strip;
 use crate::hook_cli_emit_redaction::redacted_hook_document;
+use crate::hook_failure_op::cli_delivery_failure;
 use crate::pyjson::{self, PyVal};
 
 /// `native_hook_exit_code._BLOCKING_ACTIONS`.
@@ -30,6 +32,80 @@ const BLOCKING_ACTIONS: [&str; 4] = ["review", "require-reapproval", "sandbox-re
 /// `native_hook_exit_code._PREEMPTIVE_EVENTS`: an envelope harness reads a
 /// blocking answer to these from its JSON, so the status stays 0.
 const PREEMPTIVE_EVENTS: [&str; 3] = ["PreToolUse", "UserPromptSubmit", "PermissionRequest"];
+
+// Leave room in the resident's bounded response for the schema, request ID,
+// and digest alongside the printed document.
+const CLI_EMIT_DOCUMENT_BUDGET_BYTES: usize = MAX_NATIVE_RESPONSE_BYTES - 128 * 1024;
+
+pub(crate) fn render_request(harness: &str, params: &Object) -> Result<Object, &'static str> {
+    let event_name = params
+        .get("event_name")
+        .and_then(Value::as_str)
+        .ok_or("native_hook_render_invalid")?;
+    let response_json = params
+        .get("response_json")
+        .and_then(Value::as_str)
+        .ok_or("native_hook_render_invalid")?;
+    // Name the caller's store so a recovery line repairs that install.
+    let guard_home = params
+        .get("guard_home")
+        .and_then(Value::as_str)
+        .map(Path::new);
+    // A bounded bridge prints the harness's own wire format for every harness.
+    let bridge = params
+        .get("bridge")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    // Callers that print their own document still read the policy action alone.
+    let printed = params
+        .get("document")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        .then(|| PrintedDocument {
+            home_dir: params.get("home_dir").and_then(Value::as_str),
+        });
+    let deliver =
+        !bridge && printed.is_some() && params.get("deliver_failure") == Some(&Value::Bool(true));
+    let result = match printed {
+        Some(printed) => cli_hook_emit_printed_document(
+            harness,
+            event_name,
+            response_json,
+            guard_home,
+            bridge,
+            &printed,
+        ),
+        None => cli_hook_emit_document(harness, event_name, response_json, guard_home, bridge),
+    }
+    .ok_or("native_hook_render_unrenderable")
+    .and_then(bounded_document)
+    .map(|mut document| {
+        if deliver {
+            document.entry("stderr").or_insert_with(|| json!(""));
+        }
+        document
+    });
+    result.or_else(|error| {
+        if !deliver {
+            return Err(error);
+        }
+        bounded_document(cli_delivery_failure(
+            harness,
+            event_name,
+            response_json == "{}",
+            guard_home.is_some(),
+        ))
+    })
+}
+
+fn bounded_document(document: Object) -> Result<Object, &'static str> {
+    if serde_json::to_vec(&document).map_or(usize::MAX, |bytes| bytes.len())
+        > CLI_EMIT_DOCUMENT_BUDGET_BYTES
+    {
+        return Err("native_hook_render_document_too_large");
+    }
+    Ok(document)
+}
 
 /// The compact spellings `is_grok_observe_only_event` reads as an event
 /// Grok reports but cannot reject.
