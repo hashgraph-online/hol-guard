@@ -260,6 +260,8 @@ mod tests {
         fs::create_dir_all(config.parent().unwrap()).unwrap();
         fs::write(&config, "{}").unwrap();
         let id = "0123456789abcdef0123456789abcdef";
+        let targets = ["claude-code", "codex", "cursor"]
+            .map(|harness| json!({"harness": harness, "hook_count": 1, "reasons": []}));
         let mut step = json!({
             "op": "hook_removal_workflow",
             "harness": "claude-code",
@@ -268,9 +270,7 @@ mod tests {
             "adapter_error": "fixture adapter outcome",
             "workflow": {
                 "stamp": "20261211T000000Z", "now": "2026-12-11T00:00:00+00:00", "source": "default",
-                "targets": ["claude-code", "codex", "cursor"].map(
-                    |harness| json!({"harness": harness, "hook_count": 1, "reasons": []})
-                ),
+                "targets": targets,
             },
         });
         let first = dispatch(&step).unwrap();
