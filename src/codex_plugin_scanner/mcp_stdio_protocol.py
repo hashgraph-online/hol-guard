@@ -14,6 +14,8 @@ _DISCOVERY_FIELDS = ("tools", "resources", "prompts")
 _MAX_DISCOVERY_PAGES = 4
 _MAX_CURSOR_LENGTH = 1024
 _MAX_DISCOVERY_OUTPUT_BYTES = 256 * 1024
+_MAX_LEGACY_PING_REPLIES = 8
+_MAX_PING_ID_LENGTH = 128
 
 
 def _mcp_request(request_id: int, method: str, params: dict[str, object] | None = None) -> dict[str, object]:
@@ -36,15 +38,14 @@ def _mcp_request_metadata(protocol_version: str) -> dict[str, object]:
     return {}
 
 
+def _mcp_frame(message: dict[str, object]) -> str:
+    return json.dumps(message, separators=(",", ":")) + "\n"
+
+
 def _mcp_probe_input(protocol_version: str) -> str:
     if protocol_version == MCP_PROTOCOL_VERSIONS[0]:
-        params = _mcp_request_metadata(protocol_version)
-        requests: list[dict[str, object]] = [_mcp_request(1, "server/discover", params)]
-        requests.extend(
-            _mcp_request(index, method, params) for index, method in enumerate(MCP_BEHAVIOR_METHODS, start=2)
-        )
-        return "".join(json.dumps(request, separators=(",", ":")) + "\n" for request in requests)
-    requests: list[dict[str, object]] = [
+        return _mcp_frame(_mcp_request(1, "server/discover", _mcp_request_metadata(protocol_version)))
+    return _mcp_frame(
         _mcp_request(
             1,
             "initialize",
@@ -53,11 +54,8 @@ def _mcp_probe_input(protocol_version: str) -> str:
                 "capabilities": {},
                 "clientInfo": {"name": "hol-plugin-scanner", "version": __version__},
             },
-        ),
-        {"jsonrpc": "2.0", "method": "notifications/initialized"},
-    ]
-    requests.extend(_mcp_request(index, method, {}) for index, method in enumerate(MCP_BEHAVIOR_METHODS, start=2))
-    return "".join(json.dumps(request, separators=(",", ":")) + "\n" for request in requests)
+        )
+    )
 
 
 def _parse_mcp_messages(stdout: str | bytes) -> list[dict[str, object]]:
@@ -149,6 +147,8 @@ def _mcp_trace_summary(messages: list[dict[str, object]]) -> str:
     allowed_capabilities = {"tools", "resources", "prompts", "logging", "completions", "tasks", "extensions"}
     summary: list[dict[str, object]] = []
     for message in messages:
+        if "method" in message:
+            continue
         entry: dict[str, object] = {}
         if isinstance(message.get("id"), int):
             entry["id"] = message["id"]
@@ -242,30 +242,63 @@ class _McpDiscoveryPages:
         self.requests = {field: [index] for index, field in enumerate(_DISCOVERY_FIELDS, start=2)}
         self.cursors: dict[str, set[str]] = {field: set() for field in self.requests}
         self.next_id = len(self.requests) + 2
+        self.sent_ids = {1}
+        self.early_replies: set[int] = set()
+        self.legacy_ping_ids: set[int | str] = set()
+
+    def _legacy_ping_replies(self, messages: list[dict[str, object]]) -> list[str]:
+        replies: list[str] = []
+        for message in messages:
+            if len(self.legacy_ping_ids) >= _MAX_LEGACY_PING_REPLIES:
+                break
+            if message.get("method") != "ping":
+                continue
+            identifier = message.get("id")
+            valid_id = (type(identifier) is int and abs(identifier) < 2**53) or (
+                isinstance(identifier, str) and len(identifier) <= _MAX_PING_ID_LENGTH
+            )
+            if valid_id and isinstance(identifier, (int, str)) and identifier not in self.legacy_ping_ids:
+                self.legacy_ping_ids.add(identifier)
+                replies.append(_mcp_frame({"jsonrpc": "2.0", "id": identifier, "result": {}}))
+        return replies
 
     def advance(self, stdout: bytes) -> tuple[bytes, bool]:
         if len(stdout) > _MAX_DISCOVERY_OUTPUT_BYTES:
             return b"", True
         try:
-            replies = _mcp_responses_by_id(_parse_mcp_messages(stdout))
+            messages = _parse_mcp_messages(stdout)
         except (ValueError, RecursionError):
             # A read can end in the middle of a frame.
             return b"", False
+        replies = _mcp_responses_by_id(messages)
+        self.early_replies.update(replies.keys() - self.sent_ids)
+        outgoing = self._legacy_ping_replies(messages) if self.protocol == MCP_PROTOCOL_VERSIONS[1] else []
         if 1 not in replies:
-            return b"", False
+            return "".join(outgoing).encode("utf-8"), False
         handshake = _lifecycle_result(replies)
         if self.protocol == MCP_PROTOCOL_VERSIONS[0]:
             if not _valid_modern_mcp_discovery(handshake):
                 return b"", True
         elif not isinstance(handshake, dict) or handshake.get("protocolVersion") != self.protocol:
             return b"", True
-        outgoing: list[str] = []
+        if len(self.sent_ids) == 1:
+            if self.protocol == MCP_PROTOCOL_VERSIONS[1]:
+                outgoing.append(_mcp_frame({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+            params = _mcp_request_metadata(self.protocol)
+            for index, method in enumerate(MCP_BEHAVIOR_METHODS, start=2):
+                outgoing.append(_mcp_frame(_mcp_request(index, method, params)))
+                self.sent_ids.add(index)
+            return "".join(outgoing).encode("utf-8"), False
         waiting = False
         for field, chain in self.requests.items():
             if chain[-1] not in replies:
                 waiting = True
                 continue
-            result = _complete_list_result(replies[chain[-1]], field, self.protocol)
+            result = (
+                None
+                if chain[-1] in self.early_replies
+                else _complete_list_result(replies[chain[-1]], field, self.protocol)
+            )
             token = result.get("nextCursor") if result is not None else None
             if (
                 isinstance(token, str)
@@ -276,9 +309,10 @@ class _McpDiscoveryPages:
                 params = _mcp_request_metadata(self.protocol)
                 params["cursor"] = token
                 request = _mcp_request(self.next_id, f"{field}/list", params)
-                outgoing.append(json.dumps(request, separators=(",", ":")) + "\n")
+                outgoing.append(_mcp_frame(request))
                 self.cursors[field].add(token)
                 chain.append(self.next_id)
+                self.sent_ids.add(self.next_id)
                 self.next_id += 1
                 waiting = True
         return "".join(outgoing).encode("utf-8"), not waiting
@@ -286,6 +320,8 @@ class _McpDiscoveryPages:
     def completed_fields(self, replies: dict[int, dict[str, object]]) -> set[str]:
         completed: set[str] = set()
         for field, chain in self.requests.items():
+            if any(request_id in self.early_replies for request_id in chain):
+                continue
             results = [_complete_list_result(replies.get(request_id, {}), field, self.protocol) for request_id in chain]
             if all(
                 result is not None and (result.get("nextCursor") is not None) == (index < len(chain) - 1)
