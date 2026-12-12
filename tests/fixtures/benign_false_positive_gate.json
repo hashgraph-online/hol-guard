@@ -8145,6 +8145,24 @@
       "requires_sandbox": true
     },
     {
+      "id": "python-heredoc-with-a-quote-in-a-comment-runs-in-eval-sandbox",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'EOF'\nfrom importlib import import_module\n# the name is only known at run time, so it's looked up here\nfor name in ['json', 'csv']:\n    print(import_module(name).__name__)\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "python-heredoc-imports-a-library-that-names-builtins",
       "fix_area": "shell",
       "harnesses": [
