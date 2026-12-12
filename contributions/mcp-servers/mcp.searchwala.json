@@ -40,8 +40,8 @@
     "https://github.com/SandeepAi369/SearchWala/blob/main/docs/MCP.md"
   ],
   "saferAlternatives": [
-    "Run `search_status` to inspect available domain categories, engine health, and cache stats without making external network requests.",
-    "To restrict `search_web` and `search_passages` to specific domains, provide a nonempty `include_domains` and set `strict_domains: true` on the request or `MCP_STRICT_DOMAINS=1` in the server environment. Use `exclude_domains` to omit specific domains.",
+    "Run `search_status` first to inspect available search domains, engine health, and cache stats without making external network requests.",
+    "Scope `search_web` and `search_passages` with `include_domains` + `strict_domains: true` or `exclude_domains`; `MCP_STRICT_DOMAINS=1` only restricts searches when `include_domains` is also set.",
     "Prefer domain-scoped search tools over arbitrary `extract_url` calls when fetching third-party documentation or untrusted web pages."
   ]
 }

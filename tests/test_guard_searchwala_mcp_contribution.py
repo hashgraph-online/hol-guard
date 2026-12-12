@@ -9,8 +9,13 @@ from typing import Any, Literal
 
 import pytest
 
+from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.local_cli_trust import utc_now
-from codex_plugin_scanner.guard.mcp_tool_calls import build_tool_call_artifact
+from codex_plugin_scanner.guard.mcp_tool_calls import (
+    build_tool_call_artifact,
+    build_tool_call_hash,
+    evaluate_tool_call,
+)
 from codex_plugin_scanner.guard.models import GuardArtifact
 from codex_plugin_scanner.guard.runtime.extension_control_contract import ControlLayerKind, ControlState
 from codex_plugin_scanner.guard.runtime.generated_command_catalog import GeneratedCommandCatalog
@@ -24,7 +29,7 @@ from scripts.native_directory_inventory import catalog_rows
 
 from . import mcp_policy_catalog_fixture
 from .local_cli_native_fixture import native_local_cli_grant_resident  # noqa: F401
-from .mcp_extension_driver import apply_contributed_mcp_decision, apply_local_mcp_extension_decision
+from .mcp_extension_driver import apply_contributed_mcp_decision
 from .test_guard_mcp_server_grants import _AuthorityStore, _layer
 from .test_native_source_program import canonical_packs as canonical_packs
 from .test_native_source_program import compiler as compiler
@@ -145,10 +150,28 @@ def test_custom_device_grant_keeps_precedence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, custom_state: Literal["allow", "block"]
 ) -> None:
     server = identity()
-    store = GuardStore(tmp_path / "guard-home")
+    authority = enabled()
+    config = GuardConfig(guard_home=authority.guard_home, workspace=tmp_path / "workspace", mode="prompt")
+    store = GuardStore(config.guard_home)
     monkeypatch.setattr(
-        store, "read_extension_control_authority_for_registry", enabled().read_extension_control_authority_for_registry
+        store,
+        "read_extension_control_authority_for_registry",
+        authority.read_extension_control_authority_for_registry,
     )
+    call_artifact = artifact("search_web")
+    arguments = {"query": "rust"}
+    call_hash = build_tool_call_hash(call_artifact, arguments, workspace=config.workspace, config=config)
+    baseline = evaluate_tool_call(
+        store=store,
+        config=config,
+        artifact=call_artifact,
+        artifact_hash=call_hash,
+        arguments=arguments,
+        claim_saved_approval=False,
+    )
+    assert baseline.action == "review"
+    assert baseline.source == "catalog-mcp-extension"
+
     cli = UnlistedCliIdentity(
         cli_id=f"local-cli.mcp-{server.identity_hash[:8]}",
         name=COMMAND,
@@ -175,5 +198,13 @@ def test_custom_device_grant_keeps_precedence(
         updated_at=utc_now(),
         command_states={"search_web": custom_state},
     )
-    decision = apply_local_mcp_extension_decision(store, artifact("search_web"), "review")
-    assert decision is not None and decision[:2] == (custom_state, "local-mcp-extension")
+    decision = evaluate_tool_call(
+        store=store,
+        config=config,
+        artifact=call_artifact,
+        artifact_hash=call_hash,
+        arguments=arguments,
+        claim_saved_approval=False,
+    )
+    assert decision.action == custom_state
+    assert decision.source == "local-mcp-extension"
