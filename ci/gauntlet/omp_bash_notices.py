@@ -13,13 +13,13 @@ saying so. The command's stdout is unchanged.
 Oh My Pi 19.4 rewrote every notice as a short bracketed line
 (``[took 1.42s]``, ``[next call: cwd → …]``, ``[shell busy; state not kept]``).
 Earlier pins spell them as sentences (``Wall time: 1.42 seconds``). A result
-uses one spelling throughout, so each dialect is tried as a whole and the one
-whose notices are present wins.
+uses one spelling throughout. The terminal notice selects the dialect, and
+any notice left after validation makes the result invalid.
 
 Only those exact notices are removed here: the reset notice when it names the
 session workspace, and the copied-shell notice when it is the last line. Any
-other notice, or a reset naming another directory, stays in the text so the
-output check fails instead of accepting output the fixture cannot explain.
+recognized malformed notice, mixed dialect, or reset naming another directory
+fails validation instead of accepting output the fixture cannot explain.
 """
 
 from __future__ import annotations
@@ -92,11 +92,28 @@ def without_bash_notices(details: dict[str, Any], text: str) -> str | None:
 
     None means a notice the run's metadata promises is missing or malformed.
     """
-    results = [_without_all(dialect, details, text) for dialect in _DIALECTS]
-    stripped = [kept for kept in results if kept is not None and kept != text]
-    if stripped:
-        return stripped[0]
-    return text if text in results else None
+    dialect = _terminal_notice_dialect(text)
+    kept = _without_all(dialect or _BRACKETS, details, text)
+    if kept is None or _terminal_notice_dialect(kept) is not None:
+        return None
+    return kept
+
+
+def _terminal_notice_dialect(text: str) -> _Dialect | None:
+    # A notice is a trailing line after stdout, not a substring in it.
+    # Select its dialect before validation; a different dialect cannot
+    # turn a failed parse into successful unchanged stdout.
+    _, separator, line = text.rstrip("\n").rpartition("\n")
+    if not separator:
+        return None
+    for dialect in _DIALECTS:
+        if (
+            line.startswith(dialect.wall_time.partition("{")[0])
+            or line.startswith(dialect.reset_prefix.lstrip("\n"))
+            or line == dialect.fork
+        ):
+            return dialect
+    return None
 
 
 def _without_all(dialect: _Dialect, details: dict[str, Any], text: str) -> str | None:
