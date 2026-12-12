@@ -484,7 +484,9 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
         .expires_at = "2000-01-01T00:00:00Z".into();
     super::super::context::retire_expired_context(&mut archived, chrono::Utc::now());
     let archive_home = tempfile::tempdir().unwrap();
-    save(archive_home.path(), &archived).unwrap();
+    let mut archive = load(archive_home.path());
+    archive.context_receipts = std::mem::take(&mut archived.context_receipts);
+    save(archive_home.path(), &archive).unwrap();
     assert_eq!(
         admit_verified_context_enabled(
             archive_home.path(),
