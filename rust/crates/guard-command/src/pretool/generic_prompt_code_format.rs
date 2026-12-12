@@ -12,6 +12,10 @@ use super::{PSEUDO_DEVICE, STORAGE_NOUN};
 const FILESYSTEM: &str =
     r"\b(?:ntfs|exfat|fat(?:12|16|32)?|vfat|ext[234]|apfs|hfs\+?|btrfs|xfs|zfs|f2fs)\b";
 
+/// Removable media that keeps a hyphen-joined `format` name the verb. A bare
+/// `media` (a media file) does not count.
+pub(super) const REMOVABLE_MEDIA: &str = r"(?i)\b(?:removable\s+(?:media|storage|devices?)|(?:memory|micro\s*sd|cf|flash)\s*cards?|(?:thumb|flash|pen)\s*drives?|(?:usb|memory)\s*sticks?)\b";
+
 /// Removable media and block device names that [`STORAGE_NOUN`] leaves out:
 /// `the memory card`, `the stick`, `sdb1`, `mmcblk0`, `PhysicalDrive0`.
 /// `sdk` is a software kit, not a disk.

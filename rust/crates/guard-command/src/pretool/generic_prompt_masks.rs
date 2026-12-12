@@ -56,10 +56,8 @@ const PSEUDO_DEVICE: &str =
 /// storage anywhere in the prompt (`format=ntfs on \\.\PhysicalDrive0`, a disk
 /// named on the line before `format=quick`). Only the word itself is masked, so a flag or a
 /// command before it stays visible to the action scan. A hyphen-joined name
-/// with `format` as one part (`needs-format`, `format-check`) is a label,
-/// script or target, not the verb, unless anything [`KEY_STORAGE`] reads as
-/// storage appears anywhere in the prompt (`disk-format`, `on the backup disk,
-/// re-format it`, `format-volume as NTFS`). `re-format` is always the verb.
+/// (`needs-format`, `format-check`) is a label, not the verb, unless the prompt
+/// names storage or removable media anywhere, or it is `re-format`.
 /// `format` applied to source
 /// code is masked first, by [`code_format::mask_code_format`].
 pub(super) fn mask_format_options(value: &str) -> String {
@@ -69,6 +67,9 @@ pub(super) fn mask_format_options(value: &str) -> String {
     static PSEUDO: OnceLock<Regex> = OnceLock::new();
     static TOOL_SENTENCE: OnceLock<Regex> = OnceLock::new();
     static KEY_STORAGE_ANYWHERE: OnceLock<Regex> = OnceLock::new();
+    static REMOVABLE: OnceLock<Regex> = OnceLock::new();
+    let removable = REMOVABLE
+        .get_or_init(|| Regex::new(code_format::REMOVABLE_MEDIA).expect("bounded removable media"));
     let pseudo = PSEUDO.get_or_init(|| Regex::new(PSEUDO_DEVICE).expect("bounded pseudo device"));
     let key_storage =
         KEY_STORAGE_ANYWHERE.get_or_init(|| Regex::new(KEY_STORAGE).expect("bounded key storage"));
@@ -104,7 +105,8 @@ pub(super) fn mask_format_options(value: &str) -> String {
                 || (tool && tool_sentence.is_match(&rest))
                 || (joined
                     && (whole.as_str().to_ascii_lowercase().starts_with("re-format")
-                        || key_storage.is_match(&pseudo.replace_all(value, "stream"))))
+                        || key_storage.is_match(&pseudo.replace_all(value, "stream"))
+                        || removable.is_match(value)))
                 || (key
                     && (tool_sentence
                         .is_match(&pseudo.replace_all(sentence_before(&value[..whole.start()]), "stream"))

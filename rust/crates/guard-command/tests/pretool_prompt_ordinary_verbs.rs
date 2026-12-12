@@ -90,6 +90,9 @@ fn a_hyphen_joined_format_name_stays_benign() {
     assert_not_benign("Run format-volume now.");
     assert_not_benign("echo needs-format; format C:");
     assert_not_benign("On the backup disk, re-format it.");
+    assert_not_benign("Run auto-format on the removable media.");
+    assert_not_benign("Run quick-format on the memory card.");
+    assert_allowed("Run auto-format on the media files and report what changed.");
     assert_not_benign("Then re-format it as NTFS.");
     assert_not_benign("Run format-it on the USB stick.");
     assert_allowed("Run make formatter-format and report what changed.");
