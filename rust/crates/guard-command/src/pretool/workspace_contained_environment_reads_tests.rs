@@ -56,10 +56,21 @@ fn only_the_environment_words_are_set_aside() {
 #[test]
 fn a_program_passing_its_environment_on_runs_contained() {
     let ws = workspace("environment-reads", true);
-    for command in PASSES_ENVIRONMENT.iter().chain(FED_ON_STDIN) {
+    for command in PASSES_ENVIRONMENT {
         for harness in ["codex", "claude-code", "omp"] {
             let (reason, _) = outcome(harness, command, &ws);
             assert_eq!(reason == CONTAINED, host(), "{reason} {harness}: {command}");
+        }
+    }
+    // Windows reads a fed program through its own planner, which this rule
+    // does not change, so only the hosts the input route serves are pinned.
+    if !host() {
+        return;
+    }
+    for command in FED_ON_STDIN {
+        for harness in ["codex", "claude-code", "omp"] {
+            let (reason, _) = outcome(harness, command, &ws);
+            assert_eq!(reason, CONTAINED, "{harness}: {command}");
         }
     }
 }
