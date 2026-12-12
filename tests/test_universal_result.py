@@ -487,7 +487,10 @@ def test_capability_snapshot_and_drift_are_source_bound() -> None:
 
     legacy_snapshot = {key: value for key, value in snapshot.items() if key != "stdioDiscoveryVerified"}
     legacy_baseline = build_json_payload(
-        result, verification=verification, previous_capability_snapshot=legacy_snapshot, now=TEST_NOW,
+        result,
+        verification=verification,
+        previous_capability_snapshot=legacy_snapshot,
+        now=TEST_NOW,
     )["universal"]
     assert legacy_baseline["drift"] == {"status": "unknown", "changedCapabilities": []}
 

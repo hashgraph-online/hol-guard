@@ -298,8 +298,14 @@ def build_universal_result(
         and any(successful_stdio_trace(trace) for trace in traces)
     )
     behavior_incomplete = (has_behavior_receipts and not runtime_verified) or failed_stdio_case(verification)
-    capability_snapshot = None if behavior_incomplete else _capability_snapshot(
-        traces, result.declared_capabilities, stdio_discovery_verified=runtime_verified,
+    capability_snapshot = (
+        None
+        if behavior_incomplete
+        else _capability_snapshot(
+            traces,
+            result.declared_capabilities,
+            stdio_discovery_verified=runtime_verified,
+        )
     )
     now = now or datetime.now(timezone.utc)
     collected_at = _parse_timestamp(result.timestamp)

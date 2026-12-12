@@ -330,7 +330,8 @@ def probe_mcp_stdio_server(
                     paginated_fields.add(field)
                 else:
                     successful_fields.add(field)
-    discovery_complete = required_fields.issubset(successful_fields) and required_fields.isdisjoint(paginated_fields)
+    successful_fields.difference_update(paginated_fields)
+    discovery_complete = required_fields.issubset(successful_fields)
     if discovery_complete:
         discovery_message = f"MCP discovery responses were observed for {', '.join(sorted(successful_fields))}"
     elif required_fields & paginated_fields:
@@ -352,7 +353,7 @@ def probe_mcp_stdio_server(
         timed_out=result.timed_out,
         protocol_version=protocol_version if protocol_version in MCP_PROTOCOL_VERSIONS else None,
         transport="stdio",
-        capabilities=tuple(sorted(successful_fields - paginated_fields)) if discovery_complete else (),
+        capabilities=tuple(sorted(successful_fields)) if discovery_complete else (),
         discovery_complete=discovery_complete,
         evidence_hash=evidence_hash,
     )

@@ -14,8 +14,12 @@ TEST_NOW = datetime(2026, 11, 30, tzinfo=timezone.utc)
 
 def test_stdio_failure_without_trace_does_not_publish_a_capability_snapshot():
     result = ScanResult(
-        score=100, grade="A", categories=(), timestamp="2026-11-28T00:00:00Z",
-        plugin_dir="plugin", declared_capabilities=("manifest:fixture",),
+        score=100,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        declared_capabilities=("manifest:fixture",),
     )
     failed = VerificationResult(
         verify_pass=False,
@@ -23,7 +27,9 @@ def test_stdio_failure_without_trace_does_not_publish_a_capability_snapshot():
         workspace="plugin",
     )
     universal = build_json_payload(
-        result, verification=failed, now=TEST_NOW,
+        result,
+        verification=failed,
+        now=TEST_NOW,
         previous_capability_snapshot={"observed": ["transport:stdio"], "stdioDiscoveryVerified": True},
     )["universal"]
 
@@ -53,8 +59,16 @@ def test_universal_confidence_requires_successful_redacted_stdio_evidence(change
         plugin_dir="plugin",
     )
     valid_trace = RuntimeTrace(
-        "mcp", "stdio", (), 0, "{}", "", transport="stdio", evidence_hash="a" * 64,
-        capabilities=("tools",), discovery_complete=True,
+        "mcp",
+        "stdio",
+        (),
+        0,
+        "{}",
+        "",
+        transport="stdio",
+        evidence_hash="a" * 64,
+        capabilities=("tools",),
+        discovery_complete=True,
     )
     verification = VerificationResult(
         verify_pass=True, cases=(), workspace="plugin", traces=(replace(valid_trace, **changes),)

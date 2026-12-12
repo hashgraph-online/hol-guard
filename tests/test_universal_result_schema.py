@@ -177,7 +177,8 @@ def test_artifact_graph_contract_matches_scan_report_and_preserves_graphless_rep
     graph["nodes"] *= 513
     graph["edges"] = [{"from": "root", "to": "root", "type": "contains"}] * 1025
     assert {tuple(error.path) for error in validator.iter_errors(universal)} == {
-        ("artifactGraph", "nodes"), ("artifactGraph", "edges"),
+        ("artifactGraph", "nodes"),
+        ("artifactGraph", "edges"),
     }
     del universal["artifactGraph"]
     validator.validate(universal)
