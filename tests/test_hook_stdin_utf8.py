@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,7 @@ from codex_plugin_scanner.guard.cli.commands_support_hook_payload_loader import 
     read_hook_payload_text,
     read_stdin_text,
 )
+from codex_plugin_scanner.guard.native_payload_facts import native_cli_hook_input
 
 _PAYLOAD = {"hook_event_name": "PreToolUse", "tool_input": {"file_path": "C:/Users/zoë/café.txt"}}
 
@@ -65,3 +67,21 @@ def test_fallback_decodes_the_same_captured_file_contents(tmp_path: Path) -> Non
     path.write_text("{}", encoding="utf-8")
 
     assert load_hook_payload(str(path), captured_text=captured_text) == _PAYLOAD
+
+
+def test_native_cli_input_reads_relative_event_file_in_the_caller_directory(
+    native_hook_force: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert native_hook_force.parent != tmp_path
+    monkeypatch.chdir(tmp_path)
+    path = Path("événement.json")
+    path.write_bytes(("\r\n" + json.dumps(_PAYLOAD, ensure_ascii=False)).encode())
+    started_at = time.monotonic()
+
+    result = native_cli_hook_input(event_file=str(path), started_at=started_at)
+
+    assert result is not None
+    payload, (event, deadline, _) = result
+    assert payload == _PAYLOAD
+    assert event == "PreToolUse"
+    assert deadline > started_at
