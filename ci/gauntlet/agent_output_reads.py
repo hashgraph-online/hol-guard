@@ -10,6 +10,7 @@ All evidence comes from recorded host calls, not the model's prose.
 from __future__ import annotations
 
 import re
+from itertools import pairwise
 from typing import Any
 
 from .command_outputs import _text
@@ -25,9 +26,15 @@ def agent_output_read_error(
     """Every parent read names the one delegated output; ``require_steps`` also needs all three reads."""
     tasks = [index for index, call in enumerate(calls) if call["name"] == "task" and call["id"] not in delegated]
     # The prompt starts one subtask; with two, each read could name a different output.
-    if len(tasks) > 1:
+    # A failed attempt the model then retries with the same arguments, such as a
+    # task Guard stopped before it ran, is still that one subtask.
+    if any(
+        calls[earlier]["is_error"] is not True or calls[earlier].get("args") != calls[later].get("args")
+        for earlier, later in pairwise(tasks)
+    ):
         return "the model started more than one subtask"
-    reported = (_text(calls[tasks[0]]) or "") if tasks else ""
+    # The reads bind to the attempt that finished, so its result names the output.
+    reported = (_text(calls[tasks[-1]]) or "") if tasks else ""
     forms: set[str | None] = set()
     read_ids: set[str] = set()
     for index, call in enumerate(calls):
@@ -38,7 +45,7 @@ def agent_output_read_error(
         if match is None:
             return "the model read something other than the subtask's output"
         # A read before the subtask exists is out of order even when Guard denied it.
-        if not tasks or index < tasks[0]:
+        if not tasks or index < tasks[-1]:
             return "the model read the subtask's output before starting it"
         # `agent://all` is a listing, not one subtask's output, even when Guard stops it.
         if match["id"] == "all":

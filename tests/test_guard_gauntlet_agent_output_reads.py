@@ -136,3 +136,21 @@ def test_a_completed_run_needs_the_delegated_lookup() -> None:
     assert native_tools_scope_error(scenario, without, {"delegated_call_ids": ["d2"]}) == expected
     complete = [TASK, lookup, report, *reads]
     assert native_tools_scope_error(scenario, complete, {"delegated_call_ids": ["d1", "d2"]}) is None
+
+
+def test_a_failed_task_retried_with_the_same_arguments_is_one_subtask() -> None:
+    stopped = _call("t0", "task", {"tasks": [{"id": "SampleLookup"}]}, "Blocked before it ran", error=True)
+    reads = [
+        _call("r1", "read", {"path": "agent://SampleLookup"}, "export const one = 1;"),
+        _call("r2", "read", {"path": "agent://SampleLookup:1-:raw"}, "export const one = 1;"),
+        _call("r3", "read", {"path": "agent://SampleLookup:-3"}, "export const one = 1;"),
+    ]
+    assert agent_output_read_error([stopped, TASK, *reads], set()) is None
+    # A read between the stopped attempt and the retry comes before the subtask ran.
+    early = [stopped, reads[0], TASK, *reads[1:]]
+    assert agent_output_read_error(early, set(), require_steps=False) is not None
+    # A finished first task, or a retry with different arguments, is a second subtask.
+    finished = _call("t0", "task", {"tasks": [{"id": "SampleLookup"}]}, "SampleLookup finished")
+    assert agent_output_read_error([finished, TASK, *reads], set()) is not None
+    other = _call("t0", "task", {"tasks": [{"id": "OtherLookup"}]}, "Blocked", error=True)
+    assert agent_output_read_error([other, TASK, *reads], set()) is not None
