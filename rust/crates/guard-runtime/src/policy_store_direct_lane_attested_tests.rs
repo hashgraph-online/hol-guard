@@ -301,3 +301,51 @@ fn every_displaced_consumer_keeps_its_shutdown_drain_after_later_pushes() {
         .evidence_consumer_binding("never-bound", true)
         .is_none());
 }
+
+#[test]
+fn the_ack_owner_retakes_the_lane_after_a_one_shot_leaves_it_bound() {
+    let fixture = managed_fixture("attested-owner-retake");
+    let daemon = bind(&fixture, DAEMON);
+    write_ack(&fixture, DAEMON);
+    let one_shot = bind(&fixture, ONE_SHOT);
+    assert_eq!(admitted_consumer(&fixture), Ok(Some(DAEMON.into())));
+
+    // One read finds the daemon's lease unheld, so the restored binding
+    // leaves and the one-shot binding is bound again.
+    fs2::FileExt::unlock(&daemon).unwrap();
+    assert_eq!(
+        admitted_consumer(&fixture),
+        Err(DirectLaneDefer::AckMismatch)
+    );
+    fs2::FileExt::lock_exclusive(&daemon).unwrap();
+
+    // The one-shot publisher exits. The ACK still names the daemon, whose
+    // lease is held, so the daemon's binding serves the lane again.
+    drop(one_shot);
+    assert_eq!(admitted_consumer(&fixture), Ok(Some(DAEMON.into())));
+    assert_eq!(
+        structured_view(&fixture),
+        Some(Some(json!({"publication": DAEMON})))
+    );
+    assert!(fixture
+        .store
+        .evidence_consumer_binding(DAEMON, false)
+        .is_some());
+}
+
+#[test]
+fn a_released_owner_is_not_retaken() {
+    let fixture = managed_fixture("attested-owner-released");
+    let daemon = bind(&fixture, DAEMON);
+    write_ack(&fixture, DAEMON);
+    let one_shot = bind(&fixture, ONE_SHOT);
+    assert_eq!(admitted_consumer(&fixture), Ok(Some(DAEMON.into())));
+    drop(daemon);
+    assert!(admitted_consumer(&fixture).is_err());
+    drop(one_shot);
+    assert_eq!(
+        admitted_consumer(&fixture),
+        Err(DirectLaneDefer::AckMismatch)
+    );
+    assert_eq!(structured_view(&fixture), None);
+}

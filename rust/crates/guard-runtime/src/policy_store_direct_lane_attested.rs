@@ -119,10 +119,82 @@ impl PolicySnapshotStore {
     pub(super) fn attested_direct_binding(&self) -> Option<Arc<DirectLaneBinding>> {
         let current = self.direct_lane.lock().ok()?.clone()?;
         #[cfg(unix)]
-        if let Some(attested) = self.settle_replaced_binding(&current) {
+        if let Some(attested) = self
+            .settle_replaced_binding(&current)
+            .or_else(|| self.retake_withdrawn_owner(&current))
+        {
             return Some(attested);
         }
         Some(current)
+    }
+
+    /// The withdrawn binding the live ACK still names, bound again once the
+    /// bound binding's own publisher has released its lease.
+    ///
+    /// A lease check that fails while its publisher still runs withdraws the
+    /// owner's binding and leaves a one-shot binding bound. Once that one-shot
+    /// publisher exits, no publisher holds the bound binding's lease and no
+    /// ACK names it, so every lookup would defer until the owner published
+    /// again. The owner takes the lane back only while its own lease is held.
+    #[cfg(unix)]
+    fn retake_withdrawn_owner(
+        &self,
+        current: &Arc<DirectLaneBinding>,
+    ) -> Option<Arc<DirectLaneBinding>> {
+        let owner = self
+            .direct_lane_withdrawn
+            .lock()
+            .ok()?
+            .iter()
+            .rev()
+            .find(|held| {
+                held.generation == current.generation
+                    && held.policy_digest == current.policy_digest
+                    && held.evidence_consumer.is_some()
+                    && held.evidence_consumer != current.evidence_consumer
+            })
+            .map(Arc::clone)?;
+        let ack = self.read_direct_lane_ack().ok()?;
+        if !live_publisher_ack(&ack)
+            || ack.generation != current.generation
+            || ack.policy_digest != current.policy_digest
+            || ack.evidence_consumer == current.evidence_consumer
+            || current.workspace_readiness_lease.is_none()
+            || self.lease_held(current)
+        {
+            return None;
+        }
+        let owner = if ack.evidence_consumer == owner.evidence_consumer {
+            owner
+        } else {
+            self.withdrawn_direct_binding(ack.evidence_consumer.as_deref()?)
+                .filter(|held| {
+                    held.generation == current.generation
+                        && held.policy_digest == current.policy_digest
+                })?
+        };
+        if !self.lease_held(&owner) {
+            return None;
+        }
+        let mut slot = self.direct_lane.lock().ok()?;
+        if !slot
+            .as_ref()
+            .is_some_and(|bound| Arc::ptr_eq(bound, current))
+        {
+            // A concurrent push or read won; use what it bound.
+            return slot.clone();
+        }
+        if let Ok(mut kept) = self.direct_lane_replaced.lock() {
+            *kept = None;
+        }
+        if let Ok(mut withdrawn) = self.direct_lane_withdrawn.lock() {
+            withdrawn.retain(|held| !Arc::ptr_eq(held, &owner));
+        }
+        *slot = Some(Arc::clone(&owner));
+        // Recorded under the binding lock, as in a swap, for its publisher's drain.
+        self.remember_withdrawn(current);
+        drop(slot);
+        Some(owner)
     }
 
     #[cfg(unix)]
