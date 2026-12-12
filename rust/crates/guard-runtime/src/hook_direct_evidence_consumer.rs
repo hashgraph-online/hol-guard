@@ -90,21 +90,25 @@ impl NativeEvidenceConsumer {
         }
         let queue = store.direct_evidence();
         if store.evidence_consumer_publication().as_deref() != Some(publication) {
-            if !batch.shutdown || !superseded(store, publication) {
+            if !batch.shutdown {
                 return Err(STALE.to_owned());
             }
             // The attested peer owns the queue. Wait out any page this
             // publication committed before it lost the ACK, then hand off.
-            let _state = self.exclusive_until(deadline)?;
-            if !superseded(store, publication) {
-                return Err(STALE.to_owned());
+            // Otherwise a publisher another publisher displaced still drains
+            // its own queue below, from the binding withdrawn with its lease.
+            if superseded(store, publication) {
+                let _state = self.exclusive_until(deadline)?;
+                if !superseded(store, publication) {
+                    return Err(STALE.to_owned());
+                }
+                let acknowledged = acknowledge(store, batch);
+                return CommittedBatch::default().into_wire_with_consumer(
+                    queue,
+                    acknowledged,
+                    Some(self.status(true)),
+                );
             }
-            let acknowledged = acknowledge(store, batch);
-            return CommittedBatch::default().into_wire_with_consumer(
-                queue,
-                acknowledged,
-                Some(self.status(true)),
-            );
         }
         // Observers neither acquire the consumer gate nor start a writer.
         if !batch.shutdown {
