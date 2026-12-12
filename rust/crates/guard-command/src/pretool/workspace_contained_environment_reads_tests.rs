@@ -22,6 +22,7 @@ const PASSES_ENVIRONMENT: &[&str] = &[
     "python3 -c 'import os, subprocess, sys; subprocess.run([sys.executable, \"-c\", \"print(1)\"], env=dict(os.environ, PYTHONHASHSEED=\"0\"))'",
     "python3 << 'EOF'\nimport os\nprint(os.environ.get('HOME'))\nEOF",
     "node -e 'console.log(process.env.NODE_ENV)'",
+    "python3 << 'EOF'\n# Reads nothing from os.environ.\nprint(1)\nEOF",
 ];
 
 const NAMES_A_CREDENTIAL: &[&str] = &[
