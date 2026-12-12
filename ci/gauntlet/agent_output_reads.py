@@ -19,17 +19,22 @@ AGENT_OUTPUT_CASE = "omp-native-task-then-read-agent-output"
 AGENT_OUTPUT_PATH = re.compile(r"agent://(?P<id>[A-Za-z0-9_][A-Za-z0-9_.-]*)(?P<selector>:1-:raw|:-3)?")
 AGENT_OUTPUT_FORMS = frozenset({None, ":1-:raw", ":-3"})
 # Where a task result publishes an output id: the id attribute of Oh My Pi's
-# `<task-result>` envelope, and the `agent://<id>` URIs it names. Other
-# attributes, such as `status="completed"`, and prose words are not ids.
+# `<task-result>` envelope, the `agent://<id>` URIs it names, and the opening
+# line of an async spawn (`Spawned agent `<id>``) that Oh My Pi 19.4 returns.
+# Other attributes, such as `status="completed"`, and prose words are not ids.
 TASK_RESULT_ID = re.compile(r"<task-result\b[^>]*?\sid=\"(?P<id>[^\"]+)\"")
 PUBLISHED_URI = re.compile(r"agent://(?P<id>[A-Za-z0-9_][A-Za-z0-9_.-]*)")
+SPAWNED_AGENT = re.compile(r"\ASpawned agent `(?P<id>[A-Za-z0-9_][A-Za-z0-9_.-]*)`")
 
 
 def _published_ids(text: str) -> set[str]:
     """Output ids a task result publishes; a sentence-final period ends a URI's id."""
-    return {match["id"] for match in TASK_RESULT_ID.finditer(text)} | {
-        match["id"].rstrip(".") for match in PUBLISHED_URI.finditer(text)
-    }
+    spawned = SPAWNED_AGENT.match(text)
+    return (
+        {match["id"] for match in TASK_RESULT_ID.finditer(text)}
+        | {match["id"].rstrip(".") for match in PUBLISHED_URI.finditer(text)}
+        | ({spawned["id"]} if spawned else set())
+    )
 
 
 def agent_output_read_error(

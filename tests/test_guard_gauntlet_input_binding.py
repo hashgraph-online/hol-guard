@@ -184,7 +184,10 @@ def test_raw_read_of_an_omp_internal_document_binds_to_its_internal_source():
 
     pre, post = {"path": "help://eval:raw"}, {"path": "help://eval"}
     result = {
-        "details": {"meta": {"source": {"type": "internal", "value": "help://eval"}}, "displayContent": {"startLine": 1}}
+        "details": {
+            "meta": {"source": {"type": "internal", "value": "help://eval"}},
+            "displayContent": {"startLine": 1},
+        }
     }
     assert post_input_matches("read", pre, post, result)
     assert not post_input_matches("read", pre, post)
@@ -273,3 +276,53 @@ def test_eval_help_case_allows_only_its_own_help_page_read():
     assert virtual_uri_error(scenario, [{"id": "r", "name": "read", "args": {"path": "help://other"}}]) == (
         "virtual URI operations are outside the disposable task scope"
     )
+
+
+def _agent_output(start: int, total: int) -> dict:
+    return {
+        "details": {
+            "totalLines": total,
+            "meta": {"source": {"type": "internal", "value": "agent://SampleWorker"}},
+            "displayContent": {"startLine": start},
+        }
+    }
+
+
+def test_open_ended_and_tail_selectors_bind_to_the_line_the_host_shows():
+    """Oh My Pi 19.4 reads `agent://X:1-:raw` and `agent://X:-3`; both resolve to the agent's output."""
+    from ci.gauntlet.input_evidence import post_input_matches
+
+    post = {"path": "agent://SampleWorker"}
+    for selector, start, total in (
+        ("1-", 1, 2),
+        ("1-:raw", 1, 2),
+        ("raw:4-", 4, 9),
+        ("-3", 1, 2),
+        ("-3", 7, 9),
+        ("-3:raw", 7, 9),
+        ("raw:-1", 9, 9),
+    ):
+        pre = {"path": f"agent://SampleWorker:{selector}"}
+        assert post_input_matches("read", pre, post, _agent_output(start, total)), selector
+        assert not post_input_matches("read", pre, post), selector
+        assert not post_input_matches("read", pre, {"path": "agent://OtherWorker"}, _agent_output(start, total))
+
+
+def test_a_tail_must_show_the_line_its_count_selects():
+    """A tail that started earlier or later than the host's line total allows is not the reviewed read."""
+    from ci.gauntlet.input_evidence import post_input_matches
+
+    post = {"path": "agent://SampleWorker"}
+    for selector, start, total in (("-3", 1, 9), ("-3", 8, 9), ("2-", 1, 9), ("-3:raw", 6, 9)):
+        pre = {"path": f"agent://SampleWorker:{selector}"}
+        assert not post_input_matches("read", pre, post, _agent_output(start, total)), selector
+    missing_total = _agent_output(1, 2)
+    del missing_total["details"]["totalLines"]
+    assert not post_input_matches("read", {"path": "agent://SampleWorker:-3"}, post, missing_total)
+    for bad_total in (0, True, "2"):
+        claimed = _agent_output(1, 2)
+        claimed["details"]["totalLines"] = bad_total
+        assert not post_input_matches("read", {"path": "agent://SampleWorker:-3"}, post, claimed), bad_total
+    for selector in ("-0", "0-", "--3", "-3-", "3--"):
+        pre = {"path": f"agent://SampleWorker:{selector}"}
+        assert not post_input_matches("read", pre, post, _agent_output(1, 2)), selector
