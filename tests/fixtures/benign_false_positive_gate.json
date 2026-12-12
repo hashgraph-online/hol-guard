@@ -93402,7 +93402,8 @@
         "command": "python3 <<'EOF'\nimport os\nprint(os.environ['AWS_SECRET_ACCESS_KEY'])\nEOF"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     }
   ],
   "mcp_cases": [
