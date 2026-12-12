@@ -7,7 +7,7 @@
 
 use std::fs;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
@@ -23,8 +23,7 @@ const PATH_INVALID: Fault = Fault::Transition("authority_repair_request_path_inv
 const CHANGED: Fault = Fault::Transition("authority_repair_request_changed");
 
 /// The artifact path: absolute, under a parent that already resolves to itself.
-fn request_path(call: &Call<'_>) -> Step<PathBuf> {
-    let path = PathBuf::from(call.text("path")?);
+fn validate_path(path: &Path) -> Step<()> {
     let parent = path.parent().ok_or(PATH_INVALID)?;
     if !path.is_absolute()
         || path.file_name().is_none()
@@ -32,7 +31,7 @@ fn request_path(call: &Call<'_>) -> Step<PathBuf> {
     {
         return Err(PATH_INVALID);
     }
-    Ok(path)
+    Ok(())
 }
 
 /// `_stable_directory_metadata`: the same private directory, mode unchanged.
@@ -95,7 +94,8 @@ fn sync_directory(_path: &Path) -> std::io::Result<()> {
 /// answer the digest of the bytes read back.
 pub(super) fn create_op(call: &mut Call<'_>) -> Step<Value> {
     call.budget.inverse()?;
-    let path = request_path(call)?;
+    let path = Path::new(call.text("path")?);
+    validate_path(path)?;
     let parent = path.parent().ok_or(PATH_INVALID)?;
     let encoded = STANDARD
         .decode(call.text("encoded")?)
@@ -119,7 +119,7 @@ pub(super) fn create_op(call: &mut Call<'_>) -> Step<Value> {
         return Err(PATH_INVALID);
     }
     sync_directory(parent)?;
-    if read_private(&path, MAX_REQUEST, true).as_deref() != Some(encoded.as_slice()) {
+    if read_private(path, MAX_REQUEST, true).as_deref() != Some(encoded.as_slice()) {
         return Err(CHANGED);
     }
     Ok(json!(sha256_hex(&encoded)))
@@ -129,7 +129,12 @@ pub(super) fn create_op(call: &mut Call<'_>) -> Step<Value> {
 /// carry `expected_sha256`.
 pub(super) fn read_op(call: &mut Call<'_>) -> Step<Value> {
     call.budget.inverse()?;
-    let expected = call.text("expected_sha256")?;
+    let raw = read_review_artifact(Path::new(call.text("path")?), call.text("expected_sha256")?)?;
+    Ok(json!(STANDARD.encode(raw)))
+}
+
+/// The exact bytes, for either the legacy wire or the local authenticator.
+pub(crate) fn read_review_artifact(path: &Path, expected: &str) -> Step<Vec<u8>> {
     if expected.len() != 64
         || !expected
             .bytes()
@@ -137,17 +142,19 @@ pub(super) fn read_op(call: &mut Call<'_>) -> Step<Value> {
     {
         return Err(Fault::Transition("authority_repair_request_digest_invalid"));
     }
-    let path = request_path(call)?;
-    let raw = read_private(&path, MAX_REQUEST, true).ok_or(CHANGED)?;
+    validate_path(path)?;
+    let raw = read_private(path, MAX_REQUEST, true).ok_or(CHANGED)?;
     if sha256_hex(&raw) != expected {
         return Err(CHANGED);
     }
-    Ok(json!(STANDARD.encode(raw)))
+    Ok(raw)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
+
     use crate::transition_files::dispatch;
     use crate::transition_files::inspect::resolve_lenient;
 

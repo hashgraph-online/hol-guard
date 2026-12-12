@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from ..ecosystems.opencode import OpenCodePackage
 from ..ecosystems.types import NormalizedPackage
@@ -85,11 +85,76 @@ def check_opencode_config(package: NormalizedPackage) -> CheckResult:
     )
 
 
+def _plugin_entries(configured: object) -> list[tuple[int | str, object]]:
+    if isinstance(configured, list):
+        return list(enumerate(configured))
+    if isinstance(configured, dict):
+        return list(configured.items())
+    return []
+
+
+def _plugin_reference(entry: object, *, legacy: bool) -> str | None:
+    if legacy and isinstance(entry, list) and len(entry) == 2 and isinstance(entry[1], dict):
+        entry = entry[0]
+    elif not legacy and isinstance(entry, dict):
+        entry = entry.get("package")
+    return entry if isinstance(entry, str) else None
+
+
+def _check_local_plugin(
+    root: Path,
+    source: Path | None,
+    value: str,
+    *,
+    directory_required: bool,
+) -> Finding | None:
+    private_path = (
+        value.startswith(("/", "\\")) or bool(PureWindowsPath(value).drive) or value.lower().startswith("file:")
+    )
+    if not private_path and not value.startswith("."):
+        return None
+    file = _config_file(root, source)
+    if private_path or any(ord(char) < 32 for char in value):
+        return _finding(
+            "OPENCODE_PLUGIN_PATH_UNSAFE",
+            "OpenCode plugin path is not a relative repository path",
+            "The plugin reference uses an absolute path, file URL, or invalid path characters.",
+            "Use only relative in-repository plugin paths.",
+            file_path=file,
+        )
+    base = source.parent.relative_to(root) if source is not None and source.parent.is_relative_to(root) else Path()
+    relative = base / value
+    if not is_safe_relative_path(root, relative.as_posix()):
+        return _finding(
+            "OPENCODE_PLUGIN_PATH_UNSAFE",
+            "OpenCode plugin path escapes the repository",
+            f'The plugin reference "{value}" resolves outside the repository root.',
+            "Use only relative in-repository plugin paths.",
+            file_path=file,
+        )
+    target = root / relative
+    if not target.exists():
+        return _finding(
+            "OPENCODE_PLUGIN_PATH_MISSING",
+            "OpenCode plugin path is missing",
+            f'The plugin reference "{value}" does not exist.',
+            "Fix plugin path references in opencode config.",
+            file_path=file,
+        )
+    if directory_required and not target.is_dir():
+        return _finding(
+            "OPENCODE_PLUGIN_PATH_NOT_DIRECTORY",
+            "OpenCode plugin reference must point to a directory",
+            f'The OpenCode V2 plugin reference "{value}" does not point to a directory.',
+            "Point to the plugin directory containing its server or index file.",
+            file_path=file,
+        )
+    return None
+
+
 def check_opencode_plugins(package: NormalizedPackage) -> CheckResult:
     manifest = package.raw_manifest
-    root = package.root_path
-    configured_plugins = manifest.get("plugins")
-    if configured_plugins is None:
+    if all(manifest.get(field) is None for field in ("plugin", "plugins")):
         return CheckResult(
             name="OpenCode plugin references resolve",
             passed=True,
@@ -98,29 +163,26 @@ def check_opencode_plugins(package: NormalizedPackage) -> CheckResult:
             message="No plugin references declared in OpenCode config.",
             applicable=False,
         )
-    entries: list[tuple[int | str, object]] = []
-    if isinstance(configured_plugins, list):
-        entries.extend(enumerate(configured_plugins))
-    elif isinstance(configured_plugins, dict):
-        entries.extend(configured_plugins.items())
+    config_sources = package.plugin_sources if isinstance(package, OpenCodePackage) else {}
+    findings = []
+    for field in ("plugin", "plugins"):
+        configured = manifest.get(field)
+        sources = config_sources.get(field, {})
+        legacy = field == "plugin"
+        for key, entry in _plugin_entries(configured):
+            value = _plugin_reference(entry, legacy=legacy)
+            if value is None:
+                continue
+            finding = _check_local_plugin(
+                package.root_path,
+                sources.get(key, package.manifest_path),
+                value,
+                directory_required=not legacy and isinstance(configured, list),
+            )
+            if finding is not None:
+                findings.append(finding)
 
-    sources = package.plugin_sources if isinstance(package, OpenCodePackage) else {}
-    unsafe: list[tuple[str, str]] = []
-    missing: list[tuple[str, str]] = []
-    for key, value in entries:
-        if not isinstance(value, str) or not value.startswith((".", "/")):
-            continue
-        source = sources.get(key, package.manifest_path)
-        file = _config_file(root, source)
-        base = source.parent.relative_to(root) if source is not None and source.parent.is_relative_to(root) else Path()
-        relative = base / value
-        if not is_safe_relative_path(root, relative.as_posix()):
-            unsafe.append((value, file))
-            continue
-        if not (root / relative).exists():
-            missing.append((value, file))
-
-    if not unsafe and not missing:
+    if not findings:
         return CheckResult(
             name="OpenCode plugin references resolve",
             passed=True,
@@ -128,32 +190,12 @@ def check_opencode_plugins(package: NormalizedPackage) -> CheckResult:
             max_points=4,
             message="OpenCode plugin references resolve locally.",
         )
-    findings = [
-        _finding(
-            "OPENCODE_PLUGIN_PATH_UNSAFE",
-            "OpenCode plugin path escapes the repository",
-            f'The plugin reference "{path}" resolves outside the repository root.',
-            "Use only relative in-repository plugin paths.",
-            file_path=file,
-        )
-        for path, file in unsafe
-    ]
-    findings.extend(
-        _finding(
-            "OPENCODE_PLUGIN_PATH_MISSING",
-            "OpenCode plugin path is missing",
-            f'The plugin reference "{path}" does not exist.',
-            "Fix plugin path references in opencode config.",
-            file_path=file,
-        )
-        for path, file in missing
-    )
     return CheckResult(
         name="OpenCode plugin references resolve",
         passed=False,
         points=0,
         max_points=4,
-        message=f"OpenCode plugin path issues: {', '.join(path for path, _ in [*unsafe, *missing][:3])}",
+        message=f"OpenCode plugin path issues: {len(findings)}",
         findings=tuple(findings),
     )
 

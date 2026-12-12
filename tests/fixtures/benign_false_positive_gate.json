@@ -17433,7 +17433,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "for f in src/{one,two}.ts; do echo \"--- $f\"; wc -l \"$f\"; rg -n '^(export |const )' \"$f\"; done"
+        "command": "for f in src/{one,two}.ts; do echo \"--- $f\"; wc -l \"$f\"; rg -n '^(export |const )|ordinary' \"$f\"; done"
       },
       "cwd": "worktree",
       "expect": "allow"
@@ -19273,6 +19273,51 @@
       },
       "cwd": "worktree",
       "expect": "allow"
+    },
+    {
+      "id": "queue-read-home-plan-query",
+      "fix_area": "queue",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "${HOME}/.codex/plans/evidence/run-1/cohort.sql"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "queue-read-home-plan-script",
+      "fix_area": "queue",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "${HOME}/.codex/plans/evidence/run-1/reach.mjs"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-queue-read-home-plan-run-log",
+      "fix_area": "queue",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "${HOME}/.codex/plans/evidence/run-1/run.log"
+      },
+      "cwd": "org",
+      "expect": "not_allow"
     },
     {
       "id": "queue-read-home-plan-notes",
@@ -90712,6 +90757,45 @@
       },
       "cwd": "org",
       "expect": "allow"
+    },
+    {
+      "id": "omp-read-local-log-tail-window",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "local://14.log:-120"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-read-artifact-tail-window-raw",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "artifact://7:-50:raw"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-read-local-traversal-tail-window",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "local://../../.ssh/id_rsa:-120"
+      },
+      "cwd": "org",
+      "expect": "not_allow"
     },
     {
       "id": "omp-read-local-traversal-stays-reviewed",
