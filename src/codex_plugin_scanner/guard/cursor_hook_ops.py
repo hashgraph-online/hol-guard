@@ -114,7 +114,7 @@ def run_frozen_cursor_hook(argv: Sequence[str]) -> int:
             _FROZEN_BRIDGE_FEATURE, guard_home=context.guard_home, deadline_monotonic=deadline
         )
         if native is None:
-            return 3
+            return _frozen_cursor_timeout(argv) if time.monotonic() >= deadline else 3
         # The loader sees the isolated environment. The bridge reads the
         # original variables as data when it stamps the hook.
         environment = _isolated_environment_with(("HOL_GUARD_DESKTOP", "HOL_GUARD_DESKTOP_HOOK_PROXY"))
