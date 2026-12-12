@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from collections.abc import Mapping
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from codex_plugin_scanner.cli import main
-from codex_plugin_scanner.guard import hook_removal_sweep
+from codex_plugin_scanner.guard import hook_removal_presence, hook_removal_sweep, native_runtime
 from codex_plugin_scanner.guard.approval_gate import ApprovalGateError
 from codex_plugin_scanner.guard.cli.commands_lifecycle_gate import lifecycle_gate_requirement
 from codex_plugin_scanner.guard.harness_context import HarnessContext
@@ -272,6 +274,51 @@ def test_typed_presence_refuses_non_interactive_and_wrong_phrase() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("returncode", "expected"),
+    [
+        (0, None),
+        (3, "approval_gate_interactive_required"),
+        (4, "approval_gate_confirmation_declined"),
+        (5, "approval_gate_confirmation_declined"),
+        (-2, "approval_gate_confirmation_declined"),
+        (2, "approval_gate_confirmation_declined"),
+    ],
+)
+def test_native_presence_uses_the_bundled_launcher_and_inherits_the_terminal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int, expected: str | None
+) -> None:
+    executable = tmp_path / "hol-guard-runtime"
+    runtime = SimpleNamespace(
+        available=True,
+        compatible=True,
+        manifest=object(),
+        identity=SimpleNamespace(path=executable),
+        capabilities=SimpleNamespace(features=("native-hook-removal-presence-v1",)),
+    )
+    monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: runtime)
+
+    def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        assert argv == [str(executable), "hook-removal-presence", "codex"]
+        assert kwargs.keys() == {"cwd", "env", "check"}
+        assert kwargs["cwd"] == executable.parent
+        return subprocess.CompletedProcess(argv, returncode)
+
+    def unexpected_input(_prompt: str) -> str:
+        pytest.fail("the parent tried to read after selecting the native prompt")
+
+    monkeypatch.setattr(
+        hook_removal_presence, "subprocess", SimpleNamespace(run=run, SubprocessError=subprocess.SubprocessError)
+    )
+    monkeypatch.setattr("builtins.input", unexpected_input)
+    if expected is None:
+        require_typed_presence(affected="codex")
+    else:
+        with pytest.raises(ApprovalGateError) as failure:
+            require_typed_presence(affected="codex")
+        assert failure.value.code == expected
+
+
 def test_lifecycle_gate_requires_step_up_for_hooks_remove_but_not_dry_run() -> None:
     import argparse
 
@@ -316,17 +363,30 @@ def test_cli_hooks_remove_dry_run_changes_nothing(tmp_path: Path, capsys: pytest
     assert settings.read_bytes() == original
 
 
-def test_cli_hooks_remove_with_typed_phrase_on_tty(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("native_outcome", [None, 0])
+def test_cli_hooks_remove_reaches_the_removal_handler_after_confirmation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], native_outcome: int | None
 ) -> None:
+    from codex_plugin_scanner.guard.cli import commands_remove_hooks
+
     home, guard_home, settings = _write_settings(tmp_path)
+    original = settings.read_bytes()
+    removal_calls: list[bool] = []
+
+    def pretend_remove(*, dry_run: bool, **_kwargs: object) -> dict[str, object]:
+        removal_calls.append(dry_run)
+        return {"status": "removed"}
+
+    monkeypatch.setattr(commands_remove_hooks, "plan_hook_removal", lambda *_args: [])
+    monkeypatch.setattr(commands_remove_hooks, "remove_all_guard_hooks", pretend_remove)
+    monkeypatch.setattr(hook_removal_presence, "_native_presence", lambda _affected: native_outcome)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
     monkeypatch.setattr("builtins.input", lambda _prompt="": CONFIRMATION_PHRASE)
     assert main(_remove_args(home, guard_home, "--json")) == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["status"] == "removed"
-    assert GUARD_COMMAND not in settings.read_text()
-    assert USER_COMMAND in settings.read_text()
+    assert removal_calls == [False]
+    assert settings.read_bytes() == original
 
 
 def test_finalize_without_an_answer_reports_only_copies_still_on_disk(
