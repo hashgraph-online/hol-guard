@@ -400,12 +400,13 @@ fn older_publication_quiesces_after_the_newer_publisher_withdraws_cleanly() {
         STALE
     );
 
-    // Evidence nobody can drain still holds the drain open.
-    assert!(fixture
-        .store
-        .direct_evidence()
-        .offer(json!({"kind": "late"})));
-    assert_eq!(stale(true), STALE);
+    // Evidence that arrives late is drained by the withdrawn publication
+    // itself, from the binding it withdrew with its lease.
+    let queue = fixture.store.direct_evidence();
+    assert!(queue.offer(json!({"kind": "late"})));
+    let reply = request(&fixture, GENERATION, SECOND, true).unwrap();
+    assert_eq!(reply["record_count"], 1, "{reply}");
+    assert_eq!(queue.pending_len(), 0);
 }
 
 #[test]
@@ -491,6 +492,66 @@ fn final_flush_waits_for_an_admitted_decision_that_has_not_offered_its_record() 
     let complete = request(&fixture, GENERATION, FIRST, true).unwrap();
     assert_eq!(complete["consumer"]["quiesced"], true);
     assert_eq!(complete["record_count"], 1);
+}
+
+/// A one-shot publisher binds the same policy for its own consumer, so the
+/// daemon's binding is displaced. `restore_first` reads the lane once before
+/// the daemon withdraws, which swaps the daemon's binding back in.
+fn displaced_daemon_withdraws(label: &str, restore_first: bool) -> (Fixture, File) {
+    let fixture = managed_fixture(label);
+    let daemon = bind(&fixture, FIRST);
+    write_ack(&fixture, FIRST);
+    let one_shot = bind(&fixture, SECOND);
+    if restore_first {
+        assert_eq!(
+            fixture.store.evidence_consumer_publication().as_deref(),
+            Some(FIRST)
+        );
+    }
+    fs::remove_file(ack_path(&fixture)).unwrap();
+    fs2::FileExt::unlock(&daemon).unwrap();
+    (fixture, one_shot)
+}
+
+#[test]
+fn a_displaced_publisher_drains_at_shutdown_after_it_withdraws() {
+    for restore_first in [false, true] {
+        let (fixture, _one_shot) =
+            displaced_daemon_withdraws("native-evidence-displaced-drain", restore_first);
+        assert_eq!(
+            fixture.store.evidence_consumer_publication().as_deref(),
+            Some(SECOND),
+            "restore_first={restore_first}"
+        );
+        let queue = fixture.store.direct_evidence();
+        assert!(queue.offer(json!({"kind": "settled-evidence"})));
+        assert_eq!(
+            request(&fixture, GENERATION, FIRST, false).unwrap_err(),
+            STALE,
+            "only the shutdown flush may name a withdrawn consumer"
+        );
+        assert_eq!(queue.pending_len(), 1, "restore_first={restore_first}");
+        let flush = request(&fixture, GENERATION, FIRST, true).unwrap();
+        assert_eq!(
+            flush["consumer"]["quiesced"], true,
+            "restore_first={restore_first}: {flush}"
+        );
+        assert_eq!(
+            flush["record_count"], 1,
+            "restore_first={restore_first}: {flush}"
+        );
+        assert_eq!(queue.pending_len(), 0, "restore_first={restore_first}");
+        assert_eq!(
+            request(
+                &fixture,
+                GENERATION,
+                "44444444444444444444444444444444",
+                true
+            )
+            .unwrap_err(),
+            STALE
+        );
+    }
 }
 
 #[path = "hook_direct_evidence_consumer_relay_tests.rs"]

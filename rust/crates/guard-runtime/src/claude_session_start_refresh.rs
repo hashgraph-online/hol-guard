@@ -127,6 +127,7 @@ pub(super) fn run(
         package_root,
         contract: &contract,
         session_argv: &session_argv,
+        previous_fallback: None,
         daemon_argv: &daemon_argv,
         daemon: &daemon,
         deadline,

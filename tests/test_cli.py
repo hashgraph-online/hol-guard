@@ -154,7 +154,7 @@ class TestMain:
         assert '"releaseDiff"' in output
         assert '"status": "unchanged"' in output
 
-    def test_scan_help_explains_cisco_mcp_extra_requirement(self, capsys):
+    def test_scan_help_explains_cisco_mcp_dependency_group(self, capsys):
         parser = cli_module._build_parser("plugin-scanner", program_mode="scanner")
 
         with contextlib.suppress(SystemExit):
@@ -163,8 +163,8 @@ class TestMain:
         output = capsys.readouterr().out
 
         assert "--cisco-mcp-scan" in output
-        assert "[cisco]" in output
-        assert "Python 3.11+" in output
+        assert "cisco-mcp dependency group" in " ".join(output.split())
+        assert "Python 3.11.4 or later" in " ".join(output.split())
 
     def test_scan_help_lists_common_workflows(self, capsys):
         parser = cli_module._build_parser("plugin-scanner", program_mode="scanner")

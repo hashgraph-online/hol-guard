@@ -57,7 +57,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 #[path = "hook_evidence_contained_failure.rs"]
-mod contained_failure;
+pub(crate) mod contained_failure;
 #[path = "hook_evidence_final_pre_tool.rs"]
 mod final_pre_tool;
 #[path = "hook_evidence_post_tool.rs"]

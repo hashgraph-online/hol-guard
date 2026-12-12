@@ -147,6 +147,15 @@ pub(super) fn peel(
         characters[tilde] = '.';
     }
     let text: String = characters.iter().collect();
+    if report.is_none()
+        && log.is_none()
+        && quiet.is_none()
+        && !rewritten_home
+        && home_program.is_none()
+        && lexer::unwrapped_python_heredoc(&text)
+    {
+        return Ok(None);
+    }
     // The core runs in `workspace`, so a glob is only read there: names
     // matched from another directory would point the core at other files.
     let base = Path::new(workspace);
@@ -973,3 +982,7 @@ fn require_blanks(characters: &[char], index: usize) -> Option<usize> {
 #[cfg(all(test, unix))]
 #[path = "sink_peel_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "sink_peel_heredoc_tests.rs"]
+mod heredoc_tests;

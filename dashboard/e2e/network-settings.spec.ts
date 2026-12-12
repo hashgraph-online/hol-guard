@@ -253,6 +253,10 @@ test("work requests send only bounded terms through the approved context hook", 
   await expect(note).toHaveValue("Keep this private draft");
   await page.getByRole("combobox", { name: "Send" }).selectOption("plan");
   await page.getByLabel("Capability pack", { exact: true }).setInputFiles({
+    name: "oversized.md", mimeType: "text/markdown", buffer: Buffer.alloc(256 * 1024 + 1, "a"),
+  });
+  await expect(page.getByText(/up to 256 KiB/)).toBeVisible();
+  await page.getByLabel("Capability pack", { exact: true }).setInputFiles({
     name: "private-pack", mimeType: "application/octet-stream", buffer: Buffer.from("abc"),
   });
   const send = page.getByRole("button", { name: "Approve and send" });

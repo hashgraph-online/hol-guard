@@ -18,14 +18,14 @@ enum EncryptionInput {
 fn encryption_input(body: &Value) -> Result<EncryptionInput, (u16, Value)> {
     let invalid = || (400, json!({"error":"validation_failed"}));
     if let Some(input) = body.get("context_documents") {
-        if !body.as_object().is_some_and(|fields| fields.len() == 2) {
+        if body.as_object().is_none_or(|fields| fields.len() != 2) {
             return Err(invalid());
         }
         let draft = serde_json::from_value(input.clone()).map_err(|_| invalid())?;
         return Ok(EncryptionInput::ContextDocuments(draft));
     }
     if let Some(input) = body.get("context") {
-        if !body.as_object().is_some_and(|fields| fields.len() == 2) {
+        if body.as_object().is_none_or(|fields| fields.len() != 2) {
             return Err(invalid());
         }
         let delivery: guard_contracts::AgentNetworkContextDeliveryV1 =

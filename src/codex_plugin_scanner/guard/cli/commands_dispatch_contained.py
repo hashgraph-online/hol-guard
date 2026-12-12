@@ -69,7 +69,7 @@ def _run_guard_execute_contained_test_command(
     from ..runtime.restricted_pytest import RestrictedPytestError
     from ..runtime.restricted_workspace_grant_lookup import grant_store
     from .commands_hook_native_authority import try_native_hook_authority
-    from .contained_failure_note import receipt_kind, record_contained_failure
+    from .contained_failure_note import record_contained_failure
 
     if guard_home is None or workspace is None or context is None or store is None:
         return 126
@@ -135,7 +135,7 @@ def _run_guard_execute_contained_test_command(
         record_contained_failure(
             store,
             harness=str(getattr(args, "harness", "omp")),
-            kind=receipt_kind(seen.get("receipt")),
+            receipt=seen.get("receipt"),
             reason_code=error.reason_code,
             exit_code=error.exit_code,
             payload=payload,

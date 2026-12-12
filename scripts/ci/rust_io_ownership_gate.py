@@ -48,6 +48,7 @@ from scripts.ci.rust_io_ownership_policy import (
     COMPATIBILITY_MODES,
     NATIVE_MODES,
     SCHEMA,
+    is_hook_cli_transport_capture,
 )
 from scripts.ci.rust_io_ownership_resolver import (
     FunctionIndex,
@@ -259,25 +260,6 @@ def _performs_no_operation(root: Path, path: str, name: str) -> bool:
     return len(candidates) == 1 and next(iter(_observations(candidates[0])), None) is None
 
 
-def _is_hook_cli_transport_capture(record: FunctionRecord, node: ast.Call, chain: tuple[str, ...]) -> bool:
-    if record.path != "src/codex_plugin_scanner/guard/cli/commands_support_hook_payload_loader.py":
-        return False
-    if record.qualname == "read_stdin_text":
-        return chain in {("sys", "stdin", "read"), ("stream", "read"), ("raw", "decode")}
-    if record.qualname != "read_hook_payload_text" or not isinstance(node.func, ast.Attribute):
-        return False
-    receiver = node.func.value
-    # Only the explicit CLI event file is transport input. Source reference
-    # and command content reads must still cross the Rust boundary.
-    return (
-        node.func.attr == "read_text"
-        and isinstance(receiver, ast.Call)
-        and _attribute_chain(receiver.func) == ("Path",)
-        and len(receiver.args) == 1
-        and _attribute_chain(receiver.args[0]) == ("event_file",)
-    )
-
-
 def _observations(record: FunctionRecord, shadowed: frozenset[str] = frozenset()) -> Iterable[IoObservation]:
     path = record.path
     if record.name in _EQUIVALENCE_FUNCTIONS:
@@ -305,7 +287,7 @@ def _observations(record: FunctionRecord, shadowed: frozenset[str] = frozenset()
             if kind is not None and operation is not None:
                 category = (
                     "transport_identity"
-                    if _is_hook_cli_transport_capture(record, node, chain)
+                    if is_hook_cli_transport_capture(path, record.qualname, node, chain)
                     else _category(path, kind)
                 )
                 yield IoObservation(path, node.lineno, operation, kind, category, True)

@@ -249,7 +249,11 @@ impl Backend {
             }
             Mode::Shared(_) => View::Shared {
                 client: None,
-                sources: self.include_notes(sources),
+                sources: if name == "network-dispatch" {
+                    sources
+                } else {
+                    self.include_notes(sources)
+                },
                 writable: if proposals && self.access.propose {
                     BTreeSet::from(["guard:notes".into()])
                 } else {
@@ -319,7 +323,7 @@ impl Backend {
                         .unwrap_or(Duration::from_secs(300))
                         .min(Duration::from_secs(300));
                     #[cfg(feature = "agent_network_mls")]
-                    let sources = if view == "action" {
+                    let sources = if matches!(view, "action" | "network-dispatch") {
                         sources.clone()
                     } else {
                         sources.union(&self.network_sources).cloned().collect()

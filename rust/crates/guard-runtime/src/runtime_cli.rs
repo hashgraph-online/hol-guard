@@ -362,6 +362,14 @@ pub(super) fn run() -> Result<(), String> {
             let response = hook_exit_code_op::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
+        [command, flag]
+            if command == crate::hook_evidence_writer_op::contained_failure::RECORD_COMMAND
+                && flag == "--stdin" =>
+        {
+            let response =
+                crate::hook_evidence_writer_op::contained_failure::run_record_command(io::stdin().lock())?;
+            write_bytes_response(&response)
+        }
         [command, flag] if codex_mcp_setup::is_command(command) && flag == "--stdin" => {
             let response = codex_mcp_setup::run_command(io::stdin().lock())?;
             write_bytes_response(&response)

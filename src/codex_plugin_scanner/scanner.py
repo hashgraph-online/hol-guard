@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 
 from .capabilities import extract_declared_capabilities, limit_capabilities
@@ -226,7 +227,9 @@ def _rebase_plugin_result(plugin_result: ScanResult, plugin_target: LocalPluginT
     )
 
 
-def _scan_single_plugin(plugin_dir: Path, options: ScanOptions) -> ScanResult:
+def _scan_single_plugin(
+    plugin_dir: Path, options: ScanOptions, *, excluded_mcp_credential_paths: frozenset[Path] = frozenset()
+) -> ScanResult:
     package_summary = _summarize_codex_plugin(plugin_dir)
     declared_capabilities = limit_capabilities(
         (*package_summary.declared_capabilities, *_declared_codex_child_capabilities(plugin_dir))
@@ -237,7 +240,8 @@ def _scan_single_plugin(plugin_dir: Path, options: ScanOptions) -> ScanResult:
         CategoryResult(name="Manifest Validation", checks=run_manifest_checks(plugin_dir)),
         CategoryResult(
             name="Security",
-            checks=run_security_checks(plugin_dir) + run_mcp_security_checks(plugin_dir, options, mcp_security_context),
+            checks=run_security_checks(plugin_dir, excluded_mcp_credential_paths=excluded_mcp_credential_paths)
+            + run_mcp_security_checks(plugin_dir, options, mcp_security_context),
         ),
         CategoryResult(name="Operational Security", checks=run_operational_security_checks(plugin_dir)),
         CategoryResult(name="Best Practices", checks=run_best_practice_checks(plugin_dir)),
@@ -286,10 +290,18 @@ def _build_repository_categories(
     return tuple(categories)
 
 
-def _scan_repository(repo_root: Path, options: ScanOptions) -> ScanResult:
+def _scan_repository(
+    repo_root: Path, options: ScanOptions, *, excluded_mcp_credential_paths: frozenset[Path] = frozenset()
+) -> ScanResult:
     discovery = discover_scan_targets(repo_root)
     plugin_results = tuple(
-        _rebase_plugin_result(_scan_single_plugin(target.plugin_dir, options), target, repo_root)
+        _rebase_plugin_result(
+            _scan_single_plugin(
+                target.plugin_dir, options, excluded_mcp_credential_paths=excluded_mcp_credential_paths
+            ),
+            target,
+            repo_root,
+        )
         for target in discovery.local_plugins
     )
     categories = _build_repository_categories(repo_root, plugin_results)
@@ -343,11 +355,13 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
         if package.ecosystem == Ecosystem.CODEX and package.package_kind == "marketplace"
     )
     claude_plugins_by_root: dict[Path, list[NormalizedPackage]] = {}
-    scanned_mcp_configs = {
-        package.manifest_path.resolve()
+    standalone_mcp_configs = frozenset(
+        package.manifest_path.absolute()
         for package in packages
         if package.ecosystem == Ecosystem.MCP and package.manifest_path is not None
-    }
+    )
+    scanned_mcp_configs = {path.resolve() for path in standalone_mcp_configs}
+    host_security_checks = partial(run_security_checks, excluded_mcp_credential_paths=standalone_mcp_configs)
     for package in packages:
         if package.ecosystem == Ecosystem.CLAUDE and package.package_kind == "single-plugin":
             claude_plugins_by_root.setdefault(package.root_path.resolve(), []).append(package)
@@ -369,7 +383,9 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
 
         if package.ecosystem == Ecosystem.CODEX:
             if package.package_kind == "marketplace":
-                codex_repo_result = _scan_repository(package_root, options)
+                codex_repo_result = _scan_repository(
+                    package_root, options, excluded_mcp_credential_paths=standalone_mcp_configs
+                )
                 codex_categories = list(codex_repo_result.categories)
                 codex_integrations = list(codex_repo_result.integrations)
                 if prefix:
@@ -393,7 +409,9 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 processed_packages.append(package)
                 continue
 
-            codex_result = _scan_single_plugin(package_root, options)
+            codex_result = _scan_single_plugin(
+                package_root, options, excluded_mcp_credential_paths=standalone_mcp_configs
+            )
             package_name = package.name or package_root.name
             if needs_rebase:
                 codex_plugin_result = _rebase_plugin_result(
@@ -460,7 +478,7 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 )
             )
             security_checks = _maybe_rebase_checks(
-                run_security_checks(package_root, instruction_files=instruction_files),
+                host_security_checks(package_root, instruction_files=instruction_files),
                 package_root,
                 scan_root_resolved,
                 needs_rebase,
@@ -522,7 +540,9 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 run_deepseek_harness_checks(package), package_root, scan_root_resolved, needs_rebase
             )
             security_checks = _maybe_rebase_checks(
-                run_security_checks(package_root, instruction_files=_declared_instruction_files(package_root, package)),
+                host_security_checks(
+                    package_root, instruction_files=_declared_instruction_files(package_root, package)
+                ),
                 package_root,
                 scan_root_resolved,
                 needs_rebase,
@@ -552,7 +572,9 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 needs_rebase,
             )
             security_checks = _maybe_rebase_checks(
-                run_security_checks(package_root, instruction_files=_declared_instruction_files(package_root, package)),
+                host_security_checks(
+                    package_root, instruction_files=_declared_instruction_files(package_root, package)
+                ),
                 package_root,
                 scan_root_resolved,
                 needs_rebase,
@@ -588,7 +610,9 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 needs_rebase,
             )
             security_checks = _maybe_rebase_checks(
-                run_security_checks(package_root, instruction_files=_declared_instruction_files(package_root, package)),
+                host_security_checks(
+                    package_root, instruction_files=_declared_instruction_files(package_root, package)
+                ),
                 package_root,
                 scan_root_resolved,
                 needs_rebase,
