@@ -57909,7 +57909,7 @@
         "command": "sed -n 1,6p src/routes.ts"
       },
       "tool_response": {
-        "stdout": "export const route = {\n  kind: isEmail ? 'reset_token' : 'Kq7xP9mN2vR8sT4w',\n};\n",
+        "stdout": "export const route = {\n  kind: isEmail ? 'reset_token' : 'Kq7vR2mX9pL4wT8zQ1sB6nYd',\n};\n",
         "stderr": ""
       },
       "cwd": "worktree",

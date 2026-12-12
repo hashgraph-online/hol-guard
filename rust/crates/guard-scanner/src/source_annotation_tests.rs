@@ -41,19 +41,32 @@ fn source_that_names_a_credential_without_holding_one_is_clean() {
 
 #[test]
 fn values_beside_those_shapes_stay_flagged() {
+    // Built at run time so secret scanners do not read the source as a key.
+    let api_line = format!(
+        "// api_token: {}\n",
+        ["Kq7x", "P9mN", "2vR8", "sT4w"].concat()
+    );
+    let mixed_line = format!(
+        "  kind: isEmail ? 'reset_token' : '{}',\n",
+        ["sk12", "3456", "7890", "abcd"].concat()
+    );
+    let digit_line = format!(
+        "  kind: isEmail ? 'reset_token' : '{}',\n",
+        ["Kq7x", "P9mN", "2vR8", "sT4w"].concat()
+    );
     let mut missed = Vec::new();
     for line in [
         // A commented-out setting or passphrase is not a sentence.
         "# admin password: correct horse battery staple\n",
-        "// api_token: Kq7xP9mN2vR8sT4w\n",
+        api_line.as_str(),
         "# token: which7Kq9xP2mN4vR8\n",
         // Outside a comment the sentence rule does not apply.
         "password: which horse battery staple\n",
         // A pattern whose value carries letters or digits.
         "const re = (/token: sk_live_51HxQ2mN8vR4tY7w/);\n",
         // A ternary branch that could be a value.
-        "  kind: isEmail ? 'reset_token' : 'sk1234567890abcd',\n",
-        "  kind: isEmail ? 'reset_token' : 'Kq7xP9mN2vR8sT4w',\n",
+        mixed_line.as_str(),
+        digit_line.as_str(),
         "  token: isEmail ? 'Kq7xP9mN2vR8sT4w' : null,\n",
         // A generic call that carries a literal, or a dotenv-style key.
         "  getToken: vi.fn<() => string>(() => \"sk-live-Kq7xP9mN2vR8\"),\n",
