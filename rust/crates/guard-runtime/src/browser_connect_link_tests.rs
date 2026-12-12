@@ -31,6 +31,18 @@ fn an_unreadable_key_is_named_instead_of_a_missing_service() {
 }
 
 #[test]
+fn a_state_file_with_an_unreadable_key_names_the_key() {
+    let (home, _listener, _state) = live_home("browser-connect-open-key", |_| {});
+    let key = home.home.join("daemon-auth-token");
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    let gap = connect_link(&home.home, &DRIVERS[0], "codex").unwrap_err();
+    assert_eq!(gap, LinkGap::NoSigningKey);
+}
+
+#[test]
 fn a_home_with_no_service_says_how_to_start_one() {
     let home = tempfile::tempdir().unwrap();
     let gap = connect_link(home.path(), &DRIVERS[0], "codex").unwrap_err();

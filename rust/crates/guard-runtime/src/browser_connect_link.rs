@@ -65,7 +65,7 @@ pub(crate) fn connect_link(
     driver: &Driver,
     harness: &str,
 ) -> Result<String, LinkGap> {
-    let daemon = local_service_url(guard_home).ok_or(LinkGap::NoService)?;
+    let daemon = local_service_url(guard_home)?;
     link_for_service(guard_home, &daemon, driver, harness)
 }
 
@@ -105,19 +105,25 @@ pub(crate) fn link_for_service(
 }
 
 /// The locator's service, else the service the authenticated daemon state
-/// names once it has proven itself.
-fn local_service_url(guard_home: &Path) -> Option<String> {
+/// names once it has proven itself. The state's proof needs the signing key,
+/// so an unreadable key is named before the proof instead of reading as a
+/// missing service.
+fn local_service_url(guard_home: &Path) -> Result<String, LinkGap> {
     if let Some(url) = crate::daemon_policy_authority::approval_center_daemon_url(guard_home)
         .filter(|url| !url.is_empty())
     {
-        return Some(url);
+        return Ok(url);
     }
     let state = guard_home.join("daemon-state.json");
     if !state.is_file() {
-        return None;
+        return Err(LinkGap::NoService);
+    }
+    if crate::daemon_policy_authority::load_guard_daemon_auth_token(guard_home).is_none() {
+        return Err(LinkGap::NoSigningKey);
     }
     let deadline = Instant::now() + SERVICE_PROOF_BUDGET;
-    crate::claude_session_start_live::verified_daemon_url(&state, CHALLENGE_EVENT, deadline).ok()
+    crate::claude_session_start_live::verified_daemon_url(&state, CHALLENGE_EVENT, deadline)
+        .map_err(|_| LinkGap::NoService)
 }
 
 #[cfg(all(test, unix))]
