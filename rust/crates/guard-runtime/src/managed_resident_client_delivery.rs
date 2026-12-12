@@ -15,6 +15,17 @@ use crate::resident_state::{
     validate_package_process_identity, validate_runtime_process_identity,
 };
 
+fn codex_prepare_delivery_uncertain(
+    payload: &[u8],
+    error: &crate::resident_client::ResidentClientError,
+) -> bool {
+    error.request_may_have_arrived
+        && crate::strict_json_value(payload).is_ok_and(|envelope| {
+            envelope["operation"] == "guard_store"
+                && envelope["request"]["method"] == "prepare_codex_live_decision"
+        })
+}
+
 /// What asking one discovered resident came to.
 enum StateOutcome {
     Answered(Vec<u8>),
@@ -259,6 +270,10 @@ fn try_state(
             return Ok(StateOutcome::Answered(fallback::reply(
                 payload, reply, deadline,
             )))
+        }
+        Err(error) if codex_prepare_delivery_uncertain(payload, &error) => {
+            // The resident may have recorded an authority audit before losing its reply.
+            return Err("native_evidence_submission_uncertain".to_owned());
         }
         Err(error) if containment::skip_failed_home_state_request(&error, same_runtime, state) => {
             note("client_state_request_skipped", 1);

@@ -302,13 +302,13 @@ def _to_local_finding(plugin_dir: Path, skill_result: dict[str, object], finding
     full_path = relative_skill_path / finding_path if finding_path else relative_skill_path
     line_number = finding.get("line_number")
 
+    # Analyzer prose can quote instructions and bundled files.
     return Finding(
         rule_id=str(finding.get("rule_id") or finding.get("id") or "CISCO-SKILL-SCANNER"),
         severity=severity_from_value(str(finding.get("severity") or "info")),
         category="skill-security",
-        title=str(finding.get("title") or "Cisco skill-scanner finding"),
-        description=str(finding.get("description") or "Cisco skill-scanner reported a potential issue."),
-        remediation=str(finding.get("remediation")) if finding.get("remediation") else None,
+        title="Cisco Skill Scanner finding",
+        description="Review the reported rule and the skill file at the listed location.",
         file_path=str(full_path),
         line_number=int(line_number) if isinstance(line_number, int) else None,
         source="cisco-skill-scanner",

@@ -12,6 +12,34 @@ use super::{PSEUDO_DEVICE, STORAGE_NOUN};
 const FILESYSTEM: &str =
     r"\b(?:ntfs|exfat|fat(?:12|16|32)?|vfat|ext[234]|apfs|hfs\+?|btrfs|xfs|zfs|f2fs)\b";
 
+/// Removable media, block devices and bare drive letters that keep a
+/// hyphen-joined `format` name the verb. A bare `media` (a media file), an
+/// `sdk2` software kit and a `fat` JAR do not count; `KEY_STORAGE` already
+/// reads `/dev/sdk2` and `fat32`.
+const REMOVABLE_MEDIA: &str = r"\b(?:removable\s+(?:media|storage|devices?)|(?:memory|micro\s*sd|cf|flash)\s*cards?|(?:thumb|flash|pen)\s*drives?|(?:usb|memory)\s*sticks?|sd[a-jl-z]\d*|x?vd[a-z]\d*|nvme\w*|mmcblk\d+(?:p\d+)?|physicaldrive\d+)\b";
+
+/// `the stick` or `the card` with nothing after it names the device itself;
+/// `the card component` names code.
+const BARE_DEVICE: &str =
+    r#"\b(?:the|this|that|my|your)\s+(?:sticks?|cards?)\s*(?:[,;:!?)]|\.+(?:[\s"')\]]|$)|$)"#;
+
+/// `as FAT`, `to FAT`, `with FAT` or `in FAT` at a phrase end, or before a
+/// filesystem word, names the filesystem; `using a fat JAR` does not.
+const FAT_TARGET: &str = r#"\b(?:as|to|into|with|in|using)\s+(?:a\s+|an\s+)?fat(?:\s*(?:[.,;:!?)"']|$)|\s+(?:file\s*system|filesystem|partition|volume|format|and|or|on|for|then|so|before|after|instead|please)\b)"#;
+
+/// Whether `value` names removable media, a block device or a bare drive.
+pub(super) fn names_removable_storage(value: &str) -> bool {
+    static STORAGE: OnceLock<Regex> = OnceLock::new();
+    STORAGE
+        .get_or_init(|| {
+            Regex::new(&format!(
+                r"(?i)(?:{REMOVABLE_MEDIA}|{BARE_DEVICE}|{FAT_TARGET}|{BARE_DRIVE})"
+            ))
+            .expect("bounded removable storage")
+        })
+        .is_match(value)
+}
+
 /// Removable media and block device names that [`STORAGE_NOUN`] leaves out:
 /// `the memory card`, `the stick`, `sdb1`, `mmcblk0`, `PhysicalDrive0`.
 /// `sdk` is a software kit, not a disk.
