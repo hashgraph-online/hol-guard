@@ -17,6 +17,16 @@ use std::sync::LazyLock;
 static ENVIRONMENT_READ: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\bos\.environ\b|\bprocess\.env\b").unwrap());
 
+/// Whether `raw`, the review of a fed program's text as sent, is only the
+/// sensitive read of its own environment. Such a program is reviewed on the
+/// host, yet its `python -c` spelling already runs contained, so the input
+/// route takes it to the sandbox too.
+pub(crate) fn reviewed_read(raw: &guard_contracts::PreToolResultV1, command: &str) -> bool {
+    raw.reason_code == "native_sensitive_access_review"
+        && raw.action.sensitive_target
+        && only_environment_reads(Some(command))
+}
+
 /// Whether `command_text` names an environment read, and nothing sensitive is
 /// left once those reads are taken out.
 pub(crate) fn only_environment_reads(command_text: Option<&str>) -> bool {
