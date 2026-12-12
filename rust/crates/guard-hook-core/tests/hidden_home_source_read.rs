@@ -175,3 +175,55 @@ fn a_hidden_directory_outside_the_home_directory_stays_unreviewable() {
     let result = review_post_tool(&read_result(&root, &outside, MANIFEST_TEXT));
     assert_ne!(result.model_output_action, "allow_original", "{result:?}");
 }
+
+#[test]
+fn an_agent_plan_folder_query_and_script_keep_their_output() {
+    let root = TestRoot::new();
+    for (relative, text) in [
+        (
+            ".codex/plans/evidence/run-1/summary.json",
+            "{\"cases\": []}\n",
+        ),
+        (".codex/plans/evidence/run-1/cohort.sql", "SELECT 1;\n"),
+        (
+            ".codex/plans/evidence/run-1/reach.mjs",
+            "export const reach = 1;\n",
+        ),
+        (".claude/plans/notes.md", "# Plan\n"),
+    ] {
+        let file = root.seed(relative, text);
+        let result = review_post_tool(&read_result(&root, &file, text));
+        assert_eq!(
+            result.model_output_action, "allow_original",
+            "{relative}: {result:?}"
+        );
+        assert_eq!(
+            result.reason_code, "source_full_scan_allow",
+            "{relative}: {result:?}"
+        );
+    }
+}
+
+#[test]
+fn agent_plan_folder_logs_sessions_and_secrets_stay_withheld() {
+    let root = TestRoot::new();
+    for relative in [
+        ".codex/plans/evidence/run-1/run.log",
+        ".codex/plans/evidence/run-1/session.jsonl",
+        ".codex/plans/evidence/run-1/config.toml",
+        ".codex/plans/secrets/reach.mjs",
+        ".codex/plans/github-token.py",
+        ".codex/auth.json",
+    ] {
+        let file = root.seed(relative, MANIFEST_TEXT);
+        let result = review_post_tool(&read_result(&root, &file, MANIFEST_TEXT));
+        assert_ne!(
+            result.model_output_action, "allow_original",
+            "{relative}: {result:?}"
+        );
+    }
+    let body = format!("const token = \"{}\";\n", token());
+    let leaked = root.seed(".codex/plans/evidence/run-1/leak.mjs", &body);
+    let result = review_post_tool(&read_result(&root, &leaked, &body));
+    assert_eq!(result.reason_code, "source_secret_match", "{result:?}");
+}
