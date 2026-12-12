@@ -1731,6 +1731,22 @@
    "body": "e1db85fb6831"
   },
   {
+   "verdict": "other-platform",
+   "note": "Other targets require a regular leaf in symlink metadata and still use the bounded read and canonical path recheck. Windows has a dedicated reparse-point check.",
+   "file": "rust/crates/guard-runtime/src/cursor_hook_descriptor.rs",
+   "item": "fn trusted_leaf(meta: &fs::Metadata) -> bool",
+   "cfg": "not(any(unix, windows))",
+   "body": "92e8fdd550fa"
+  },
+  {
+   "verdict": "windows-permissive",
+   "note": "POSIX owner and write-mode checks apply on Unix. Windows checks lexical path and size stability, refuses reparse leaves, and binds the canonical read to a single-link Windows file ID before open and after reading. The regular descriptor launch test exercises this read on Windows.",
+   "file": "rust/crates/guard-runtime/src/cursor_hook_descriptor.rs",
+   "item": "fn same_trusted_file(meta: &fs::Metadata, identity: &guard_secure_fs::FileIdentity) -> bool",
+   "cfg": "not(unix)",
+   "body": "3440b8820ca1"
+  },
+  {
    "verdict": "posix-primitive",
    "note": "Re-calling `listen` to deepen a bound socket's backlog is the POSIX route; Windows keeps the standard library's backlog. The arm changes only how many connects can wait to be accepted, never a decision: the daemon still serves 1024 connections at once there, and a connect that cannot wait fails rather than being answered.",
    "file": "rust/crates/guard-runtime/src/daemon_edge.rs",
@@ -2142,9 +2158,9 @@
    "verdict": "windows-unsupported",
    "note": "Off Unix a shutdown drain for a publication the live ACK does not attest keeps the earlier stale reply. The peer-ACK hand-off is read from the Unix ACK file and readiness leases; the Windows binding check (policy_store_direct_lane_windows_evidence.rs) has its own ACK records and no peer-ACK reader yet, so this is a known gap, not a proven equivalent.",
    "file": "rust/crates/guard-runtime/src/hook_direct_evidence_consumer.rs",
-   "item": "fn superseded(_store: &PolicySnapshotStore, _publication: &str) -> bool",
+   "item": "fn handed_off( _store: &PolicySnapshotStore, _queue: &crate::hook_direct_evidence::DirectEvidenceQueue, _publication: &str, ) -> Option<Handoff>",
    "cfg": "not(unix)",
-   "body": "8ca48bc64ec3"
+   "body": "05cba9485180"
   },
   {
    "verdict": "windows-unsupported",

@@ -255,6 +255,19 @@ fn prepare(registry: &Arc<Mutex<Registry>>, id: &str) -> Option<(Command, String
         run.agent.workspace.as_deref()?,
         &run.agent.blocked,
     );
+    if run.cutoff.is_some_and(|limit| limit.planning) {
+        // The plan key admits only a new Claude Code turn. Preserve Guard
+        // hooks and settings. No retry without flags on older CLI versions.
+        command.args([
+            "--tools",
+            "",
+            "--disable-slash-commands",
+            "--strict-mcp-config",
+            "--disallowedTools",
+            "mcp__*",
+            "--no-session-persistence",
+        ]);
+    }
     // Account and adapter preparation can outlast a short budget.
     if stop_before_spawn(run, shutdown) {
         return None;

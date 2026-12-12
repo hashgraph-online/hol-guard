@@ -86,6 +86,7 @@ runs:
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $true
         cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib encrypted_secret_store::tests::parallel_secret_initialization_uses_the_same_key -- --exact
+        cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib -- --exact agent_network_local::journal::tests::inherited_journal_is_protected_without_replacing_ciphertext agent_network_local::journal::tests::journal_repair_refuses_multiple_links
     - name: Test Windows compound command routing
       shell: pwsh
       run: |

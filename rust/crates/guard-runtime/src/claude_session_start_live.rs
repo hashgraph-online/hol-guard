@@ -209,6 +209,7 @@ fn verify_daemon(
 
 pub(crate) struct InstalledDaemon {
     pub(crate) url: DaemonUrl,
+    pub(crate) frozen_executable_dependency: Option<Value>,
     state: AuthenticatedState,
 }
 
@@ -224,32 +225,56 @@ impl InstalledDaemon {
     }
 }
 
-/// Verify the live daemon for an owned refresh from its installed Python tree.
+/// Verify the live daemon against the installed source tree or frozen core.
 pub(crate) fn verified_installed_daemon(
     state_path: &Path,
     executable: &str,
     source_root: &str,
     version: &str,
+    frozen: bool,
     deadline: Instant,
 ) -> Option<InstalledDaemon> {
     let state = authenticated_state(state_path).ok()?;
     current_daemon(&state).ok()?;
+    let source = if frozen { executable } else { source_root };
     if !Path::new(executable).is_absolute()
-        || !Path::new(source_root).is_absolute()
+        || !Path::new(source).is_absolute()
         || state.text("package_version") != version
         || state.text("executable") != executable
-        || state.text("source_root") != source_root
+        || state.text("source_root") != source
         || Instant::now() >= deadline
-        || !crate::runtime_fingerprint::matches_installed_tree_read_only(
-            source_root,
-            version,
-            state.text("runtime_fingerprint"),
-        )
     {
         return None;
     }
+    let fingerprint = state.text("runtime_fingerprint");
+    let frozen_executable_dependency = if frozen {
+        Some(
+            crate::transition_files::frozen_executable_dependency(
+                Path::new(executable),
+                fingerprint,
+                deadline,
+            )
+            .ok()?,
+        )
+    } else {
+        if !crate::runtime_fingerprint::matches_installed_tree_read_only(
+            source,
+            version,
+            fingerprint,
+        ) {
+            return None;
+        }
+        None
+    };
+    if Instant::now() >= deadline {
+        return None;
+    }
     let url = verify_daemon(state_path, &state, "SessionStart", deadline).ok()?;
-    (Instant::now() < deadline).then_some(InstalledDaemon { url, state })
+    (Instant::now() < deadline).then_some(InstalledDaemon {
+        url,
+        frozen_executable_dependency,
+        state,
+    })
 }
 
 /// The loopback URL of a daemon that is provably down: its authenticated

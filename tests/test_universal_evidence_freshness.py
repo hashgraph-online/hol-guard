@@ -59,6 +59,7 @@ def test_verified_evidence_requires_current_complete_scan(
                 stdout="[]",
                 stderr="",
                 transport="stdio",
+                discovery_complete=True,
                 evidence_hash="1" * 64,
             ),
         ),

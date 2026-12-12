@@ -166,6 +166,7 @@
         "evidenceHash": {"$ref": "#/$defs/sha256"},
         "redacted": {"const": true},
         "timedOut": {"type": "boolean"},
+        "discoveryComplete": {"type": "boolean", "description": "Whether required stdio discovery lists were fully inspected."},
         "statusCode": {"type": "integer", "minimum": 100, "maximum": 599},
         "rateLimit": {
           "description": "An HTTP rate limit at the remote endpoint or during OAuth metadata discovery.",
@@ -230,6 +231,7 @@
       "properties": {
         "declared": {"$ref": "#/$defs/stringList"},
         "observed": {"$ref": "#/$defs/stringList"},
+        "stdioDiscoveryVerified": {"const": true},
         "digest": {"$ref": "#/$defs/sha256"}
       }
     },

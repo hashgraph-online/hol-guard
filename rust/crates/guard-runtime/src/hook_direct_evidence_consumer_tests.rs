@@ -371,6 +371,45 @@ fn withdrawn_publisher_quiesces_while_a_peer_ack_owns_the_queue() {
 }
 
 #[test]
+fn older_publication_quiesces_after_the_newer_publisher_withdraws_cleanly() {
+    let fixture = managed_fixture("native-evidence-retired-peer");
+    let older = bind(&fixture, SECOND);
+    let newer = bind(&fixture, FIRST);
+    write_ack(&fixture, FIRST);
+    drop(older);
+    // FIRST crashed: its ACK stays behind with no lease, so the older
+    // publication may not claim the queue is settled on its behalf.
+    drop(newer);
+    let stale = |shutdown| request(&fixture, GENERATION, SECOND, shutdown).unwrap_err();
+    assert_eq!(stale(true), STALE);
+
+    // A clean withdrawal removes the ACK. No publisher is left to report the
+    // writer's health, so the drain waits while the writer is busy.
+    fs::remove_file(ack_path(&fixture)).unwrap();
+    crate::hook_evidence_writer_op::while_slot_busy(fixture.store.guard_home(), || {
+        let reply = request(&fixture, GENERATION, SECOND, true).unwrap();
+        assert_eq!(reply["consumer"]["quiesced"], false);
+    });
+    // The queue is settled, so the drain has nothing left to wait for.
+    let reply = request(&fixture, GENERATION, SECOND, true).unwrap();
+    assert_eq!(reply["consumer"]["quiesced"], true);
+    assert_eq!(reply["record_count"], 0);
+    assert_eq!(stale(false), STALE);
+    assert_eq!(
+        request(&fixture, GENERATION + 1, SECOND, true).unwrap_err(),
+        STALE
+    );
+
+    // Evidence that arrives late is drained by the withdrawn publication
+    // itself, from the binding it withdrew with its lease.
+    let queue = fixture.store.direct_evidence();
+    assert!(queue.offer(json!({"kind": "late"})));
+    let reply = request(&fixture, GENERATION, SECOND, true).unwrap();
+    assert_eq!(reply["record_count"], 1, "{reply}");
+    assert_eq!(queue.pending_len(), 0);
+}
+
+#[test]
 fn relay_settles_its_queued_receipt_after_the_publication_is_withdrawn() {
     use crate::guard_store_tool_call_evidence_tests::{build_database, count, vectors};
 
@@ -514,3 +553,6 @@ fn a_displaced_publisher_drains_at_shutdown_after_it_withdraws() {
         );
     }
 }
+
+#[path = "hook_direct_evidence_consumer_relay_tests.rs"]
+mod relay;

@@ -28,7 +28,12 @@ impl EncryptedFileSecretStore {
 
     /// Read an authenticated vault value without creating or upgrading files.
     pub(crate) fn get_existing_authenticated(&mut self, secret_id: &str) -> Option<String> {
-        let payload = serde_json::from_slice(&fs::read(self.path_for(secret_id)).ok()?).ok()?;
+        self.open_authenticated_bytes(&fs::read(self.path_for(secret_id)).ok()?)
+    }
+
+    /// Authenticate exactly the snapshot the caller read, without reopening the path.
+    pub(crate) fn open_authenticated_bytes(&mut self, bytes: &[u8]) -> Option<String> {
+        let payload = serde_json::from_slice(bytes).ok()?;
         if self.fernet_key.is_none() {
             let encoded = fs::read(&self.key_path).ok()?;
             let key = b64url_decode(encoded.trim_ascii()).ok()?;
@@ -42,10 +47,14 @@ impl EncryptedFileSecretStore {
 
     /// `set_secret` — Fernet-encrypt + atomic-write `{version,ciphertext}`.
     pub fn set_secret(&mut self, secret_id: &str, value: &str) -> std::io::Result<()> {
-        self.ensure_ready()?;
-        let payload = self.encrypt_fernet(value)?;
+        let bytes = self.seal_authenticated_bytes(value)?;
         let path = self.path_for(secret_id);
-        self.atomic_write_bytes(&path, serde_json::to_string(&payload)?.as_bytes(), 0o600)
+        self.atomic_write_bytes(&path, &bytes, 0o600)
+    }
+
+    pub(crate) fn seal_authenticated_bytes(&mut self, value: &str) -> std::io::Result<Vec<u8>> {
+        self.ensure_ready()?;
+        Ok(serde_json::to_vec(&self.encrypt_fernet(value)?)?)
     }
 
     /// `delete_secret`.

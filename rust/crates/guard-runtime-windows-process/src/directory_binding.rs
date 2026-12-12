@@ -19,6 +19,8 @@ use super::MAX_PATH;
 
 const ERROR_ALREADY_EXISTS: i32 = 183;
 
+#[path = "directory_inherited.rs"]
+mod inherited;
 #[path = "directory_paths.rs"]
 mod paths;
 pub use paths::path_is_within;

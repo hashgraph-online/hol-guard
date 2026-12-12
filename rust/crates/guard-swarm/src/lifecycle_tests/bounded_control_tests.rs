@@ -1,6 +1,38 @@
 use super::*;
 
 #[test]
+fn planning_turn_disables_tools_and_never_replays_as_a_run() {
+    let (dir, service, mut request) =
+        fixture(r#"printf '%s\n' '{"type":"result","is_error":false,"result":"Draft ready"}'"#);
+    let limits = RunLimits {
+        budget_seconds: 60,
+        deadline_ms: now_ms() + 60_000,
+    };
+    assert!(request.bounded_plan_receipt_key(limits).is_err());
+    assert!(service
+        .launch_bounded_plan(request.clone(), limits)
+        .is_err());
+    assert!(!dir.path().join("args.txt").exists());
+    request.harness = "claude-code".into();
+    let plan = request.bounded_plan_receipt_key(limits).unwrap();
+    let ordinary = request.bounded_receipt_key(limits).unwrap();
+    assert_ne!(plan, ordinary);
+    let run = service
+        .launch_bounded_plan(request.clone(), limits)
+        .unwrap();
+    let done = wait(&service, &run.id, |a| a.state == AgentState::Completed);
+    assert!(!done.controls.message);
+    let argv = fs::read_to_string(dir.path().join("args.txt")).unwrap();
+    assert!(argv.ends_with("--tools\n\n--disable-slash-commands\n--strict-mcp-config\n--disallowedTools\nmcp__*\n--no-session-persistence\n"));
+    assert!(!argv.contains(&request.task));
+    assert!(service.launch_bounded(request.clone(), limits).is_err());
+    assert!(service.launch_receipt(&ordinary).is_err());
+    assert!(service.bounded_result_digest(&plan).is_ok());
+    request.blocked = Some(Some(vec!["folder".into()]));
+    assert!(request.bounded_plan_receipt_key(limits).is_err());
+}
+
+#[test]
 fn completion_wins_a_late_stop_and_preserves_the_bound_result() {
     let (_dir, service, request) = fixture("");
     let limits = RunLimits {
@@ -79,6 +111,9 @@ fn attention_can_be_stopped_only_while_the_bounded_worker_is_live() {
             a.state == AgentState::NeedsAttention && a.pid.is_some() == active
         });
         assert_eq!(before.controls.stop, active);
+        let (observed, live) = service.launch_observation(&key).unwrap().unwrap();
+        assert_eq!(live, active);
+        assert_eq!(observed.state, AgentState::NeedsAttention);
         let count = service.events(&run.id).unwrap().len();
         let receipt = service.control_bounded(&key, false).unwrap();
         if active {

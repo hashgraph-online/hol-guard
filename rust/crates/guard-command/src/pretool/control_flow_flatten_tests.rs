@@ -530,7 +530,7 @@ fn a_wait_that_builds_up_across_passes_keeps_its_review() {
         "until nc -z localhost 5432; do sleep 1; done; until nc -z localhost 6379; do date; done",
         "until nc -z localhost 5432; do sleep 1; done && until nc -z localhost 6379; do sleep 1; done",
         "until nc -z localhost 5432; do sleep 1; done; until nc -z localhost 6379; do sleep 1; done > wait.log",
-        "until nc -z localhost 5432; do sleep 1; done; for f in a b; do sleep 1; done",
+        "until nc -z localhost 5432; do sleep 1; done; for f in $(ls); do sleep 1; done",
         // A later wait after a step is held to the same reading as the first.
         "until test -e a; do sleep 5; done; echo a; until test -e b; do rm -rf build; done",
         "until test -e a; do sleep 5; done; echo a; until test -e b; do sleep 5; done > wait.log",
