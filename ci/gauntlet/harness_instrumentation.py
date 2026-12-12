@@ -65,7 +65,7 @@ def case_environment(scenario_id: str, home: Path) -> dict[str, str]:
     return {
         "PYTHONPATH": str(hook),
         # Node gets the path JSON-quoted; Bun cannot quote, so it gets `--preload=`.
-        "NODE_OPTIONS": f"--require {json.dumps(str(preload))}",
+        "NODE_OPTIONS": f"--require {json.dumps(str(preload), ensure_ascii=False)}",
         "BUN_OPTIONS": f"--preload={preload}",
         "PI_TOUCH_ID": _SESSION,
     }
