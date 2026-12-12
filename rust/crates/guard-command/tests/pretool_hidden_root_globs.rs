@@ -14,10 +14,21 @@ use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, 
 use serde_json::json;
 
 fn allowed(harness: &str, command: &str, home: &std::path::Path) -> bool {
+    allowed_with_shell_home(harness, command, home, home)
+}
+
+/// The decision when the shell that runs the command expands `~` to
+/// `shell_home`, which may differ from the home Guard reads.
+fn allowed_with_shell_home(
+    harness: &str,
+    command: &str,
+    home: &std::path::Path,
+    shell_home: &std::path::Path,
+) -> bool {
     let environment = guard_contracts::GuardExecutionEnvironmentV1 {
         path: "/usr/bin:/bin".to_owned(),
         environment_digest: "0".repeat(64),
-        home: Some(home.to_str().unwrap().to_owned()),
+        home: Some(shell_home.to_str().unwrap().to_owned()),
         ..Default::default()
     };
     let cwd = home.join("work/repo");
@@ -171,5 +182,40 @@ fn a_walk_from_a_listable_hidden_folder_reads_like_its_written_out_reads() {
         ] {
             assert_eq!(allowed(harness, &command, &root), expected, "{harness}: {command}");
         }
+    }
+}
+
+/// `~` is the shell's home. When that is not the home Guard reads, a walk
+/// or a `[ -d ]` guard spelled with `~` runs in a tree no proof screened.
+#[test]
+fn a_tilde_walk_under_another_shell_home_keeps_review() {
+    let nonce = crate::unique_nanos::unique_nanos();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/hidden-root-globs")
+        .join(format!("shell-home-{}-{nonce}", std::process::id()));
+    for directory in [
+        "home/work/repo",
+        "home/.nvm/versions/node/v25.2.1/lib/node_modules/npm",
+        "elsewhere",
+    ] {
+        std::fs::create_dir_all(root.join(directory)).unwrap();
+    }
+    let root = std::fs::canonicalize(root).unwrap();
+    std::fs::write(
+        root.join("home/.nvm/versions/node/v25.2.1/lib/node_modules/npm/package.json"),
+        "{}\n",
+    )
+    .unwrap();
+    let (home, elsewhere) = (root.join("home"), root.join("elsewhere"));
+    for command in [
+        "cat ~/.nvm/versions/node/*/lib/node_modules/npm/package.json",
+        "[ -d ~/.nvm/versions/node/*/lib/node_modules ]",
+        "[ -d ~/.nvm/versions/node/* ]",
+    ] {
+        assert!(allowed("claude-code", command, &home), "{command}");
+        assert!(
+            !allowed_with_shell_home("claude-code", command, &home, &elsewhere),
+            "{command}"
+        );
     }
 }

@@ -148,6 +148,11 @@ pub(super) fn directory_glob_matches(
 /// Claude Code and Codex homes are no root either; their globs take the
 /// harness note proof.
 fn listed_hidden_home_root(root: &str, context: super::super::super::PathContext<'_>) -> bool {
+    // `~` is the shell's HOME, so the root is the folder checked here only
+    // while that is the home this proof reads.
+    if root.starts_with('~') && !context.shell_home_matches {
+        return false;
+    }
     let (Some(home), Some(path)) = (context.home_dir, super::directory_path(root, context)) else {
         return false;
     };

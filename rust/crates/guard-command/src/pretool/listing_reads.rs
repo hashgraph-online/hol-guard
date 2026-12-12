@@ -164,8 +164,9 @@ pub(super) fn tested_glob_operand(value: &str, context: super::PathContext<'_>) 
         })
         && (safe_reads::glob_file_matches(value, context).is_some()
             || safe_reads::directory_glob_file_matches(value, context).is_some()
-            || glob_matches::lists_like_its_matches(value, &[], context)
-            || listable_glob(value, context)
+            || ((!value.starts_with('~') || context.shell_home_matches)
+                && (glob_matches::lists_like_its_matches(value, &[], context)
+                    || listable_glob(value, context)))
             || search::safe_unmatched_glob_operand(value, context, false))
 }
 
