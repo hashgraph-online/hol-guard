@@ -177,6 +177,7 @@ def _resolve_legacy_args(
         "verify",
         "submit",
         "doctor",
+        "init-ci",
         "--version",
         "--list-ecosystems",
         "-h",
@@ -435,6 +436,10 @@ def _dispatch_scanner_command(
         return _run_submit(args)
     if args.command == "doctor":
         return _run_doctor(args)
+    if args.command == "init-ci":
+        from .ci_scaffold import run_init_ci
+
+        return run_init_ci(args.repository_dir, stdout=args.stdout)
     if args.command == "guard":
         _load_guard_command_hub()
         try:
