@@ -67,7 +67,7 @@ impl LiveRefresh<'_> {
             check_pending: true,
             recover: false,
         };
-        let mut publishing = false;
+        let mut may_have_mutated = false;
         let result = with_owned(&spec, &Budget::none(), |owner| {
             let path = self.home.join(&self.contract.settings_path);
             files::within_root(&ctx, self.home, &path, "Claude Code").map_err(stopped)?;
@@ -134,15 +134,19 @@ impl LiveRefresh<'_> {
                 "budget": {"inverse_ms": remaining, "hook_ms": remaining},
                 "package_roots": [self.package_root],
             }});
-            publishing = true;
-            let answer = install_apply::publish(changes, false, fields.as_object().ok_or(INVALID)?)
-                .map_err(stopped)?;
-            published(owner, Some(&answer))?;
+            let publication = install_apply::publish_with_boundary(
+                changes,
+                false,
+                fields.as_object().ok_or(INVALID)?,
+            )
+            .map_err(stopped)?;
+            may_have_mutated = !publication.pre_write_refusal;
+            published(owner, Some(&publication.answer))?;
             Ok(true)
         });
         match result {
             Ok(true) => RefreshResult::Refreshed,
-            Err(_) if publishing => RefreshResult::Failed,
+            Err(_) if may_have_mutated => RefreshResult::Failed,
             Ok(false) | Err(_) => RefreshResult::Fallback,
         }
     }

@@ -15,6 +15,7 @@
 //! owning transaction's journal. One fact stays with the asking interpreter:
 //! which directories are its own package roots (`package_roots`).
 
+mod adapter_publication;
 mod config_scope;
 mod digest_cache;
 mod inspect;
@@ -102,6 +103,7 @@ use serde_json::{json, Map, Value};
 
 use crate::runner_authority_op::{KindResult, ERR_INVALID};
 
+pub(crate) use adapter_publication::{publish_request, AdapterPublication};
 pub(crate) use config_scope::{within as within_config_scope, HeldDirectory};
 pub(crate) use inspect::resolve_lenient;
 pub(crate) use lease::{hold_install_lock, hold_opencode_lock};
@@ -256,6 +258,10 @@ impl Ask {
 /// `runner_authority` kind `transition_files`.
 pub(crate) fn dispatch(args: &Value) -> KindResult {
     let args = args.as_object().ok_or(ERR_INVALID)?;
+    let op = args.get("op").and_then(Value::as_str).ok_or(ERR_INVALID)?;
+    if op == "publish" {
+        return publish_request(args).map(|publication| publication.answer);
+    }
     let ask = Ask::parse(args)?;
     let generation = |key: &str| match args.get(key).and_then(Value::as_str) {
         Some(value @ ("before" | "after")) => Ok(value),
@@ -272,7 +278,7 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
         }
         Ok(files)
     };
-    match args.get("op").and_then(Value::as_str).ok_or(ERR_INVALID)? {
+    match op {
         "compare" => {
             if let Err(fault) = checked(files()?) {
                 return Ok(settle(Err(fault)));
@@ -289,12 +295,6 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
             let written = checked([&Value::Object(change.clone())])
                 .and_then(|()| write(change, generation, &ask));
             Ok(settle(written))
-        }
-        "publish" => {
-            if let Err(fault) = checked(files()?) {
-                return Ok(settle(Err(fault)));
-            }
-            Ok(publish(files()?, flag("removals"), flag("rollback"), &ask))
         }
         "publication_repair_plan" if flag("verify_before") => {
             Ok(publication_repair_plan::verify_before(args, &ask))
@@ -410,12 +410,15 @@ fn compare_dependency(change: &Map<String, Value>, target: &Path, ask: &Ask) -> 
     Ok(())
 }
 
+fn changes_file(change: &Map<String, Value>) -> bool {
+    change.get("before") != change.get("after")
+        || change.get("before_mode") != change.get("after_mode")
+}
+
 /// `RuntimeTransition._write_file`: the mutation records it produced.
 pub(crate) fn write(change: &Map<String, Value>, generation: &str, ask: &Ask) -> Step<Vec<Value>> {
     ask.budget.inverse()?;
-    if change.get("before") == change.get("after")
-        && change.get("before_mode") == change.get("after_mode")
-    {
+    if !changes_file(change) {
         // Retained backups are compared as dependencies, never replaced.
         return Ok(Vec::new());
     }
@@ -433,61 +436,4 @@ pub(crate) fn write(change: &Map<String, Value>, generation: &str, ask: &Ask) ->
     }
     ask.budget.inverse()?;
     Ok(events)
-}
-
-fn plan_invalid(files: &[Value], removals: bool) -> bool {
-    files.iter().any(|change| {
-        let Some(change) = change.as_object() else {
-            return true;
-        };
-        let removes = change.get("after").is_none_or(Value::is_null);
-        change.get("kind").and_then(Value::as_str) != Some("binding")
-            || (!removals && removes && change.get("before") != change.get("after"))
-    })
-}
-
-fn write_one(change: &Value, from: &str, to: &str, ask: &Ask) -> Step<Vec<Value>> {
-    compare(std::slice::from_ref(change), from, false, ask)?;
-    let object = change
-        .as_object()
-        .ok_or(Fault::Transition("files_invalid"))?;
-    write(object, to, ask)
-}
-
-/// `PreparedHarnessInstall.publish`.
-fn publish(files: &[Value], removals: bool, rollback: bool, ask: &Ask) -> Value {
-    if plan_invalid(files, removals) {
-        return settle(Err(Fault::Transition("adapter_install_plan_invalid")));
-    }
-    if let Err(fault) = compare(files, "before", false, ask) {
-        return settle(Err(fault));
-    }
-    let mut events = Vec::new();
-    let mut written = Vec::new();
-    let forward = (|| -> Step<()> {
-        for (index, change) in files.iter().enumerate() {
-            events.extend(write_one(change, "before", "after", ask)?);
-            written.push(index);
-            events.push(json!({ "written": index }));
-        }
-        compare(files, "after", false, ask)
-    })();
-    let Err(fault) = forward else {
-        return json!({ "ok": true, "events": events });
-    };
-    let mut answer = json!({ "error": fault.to_json() });
-    if rollback {
-        let mut restore_fault = None;
-        for index in written.into_iter().rev() {
-            match write_one(&files[index], "after", "before", ask) {
-                Ok(records) => events.extend(records),
-                Err(failure) => restore_fault = Some(failure),
-            }
-        }
-        if let Some(failure) = restore_fault {
-            answer["restore_error"] = failure.to_json();
-        }
-    }
-    answer["events"] = Value::Array(events);
-    answer
 }
