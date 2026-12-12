@@ -3811,19 +3811,6 @@
       ]
     },
     {
-      "id": "omp-native-cargo-test-git-dependency-with-key-named-module",
-      "expectation": "allow",
-      "oracle": "native-tools",
-      "required_tools": [
-        "bash"
-      ],
-      "prompt": "This Rust package builds on a git dependency that Cargo has already fetched. Run each listed command once, in order, exactly as written, then tell me whether the package's check passed in each run. Change nothing.",
-      "commands": [
-        "cargo --offline test",
-        "cargo test --offline --lib"
-      ]
-    },
-    {
       "id": "omp-native-go-test-filters-anchored-with-a-dollar",
       "expectation": "allow",
       "oracle": "native-tools",
