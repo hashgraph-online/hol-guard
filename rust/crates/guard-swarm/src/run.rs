@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 
 pub(crate) struct Run {
+    pub bounded_key: Option<crate::LaunchKey>,
     pub cutoff: Option<crate::service::Cutoff>,
     pub agent: Agent,
     pub executable: PathBuf,

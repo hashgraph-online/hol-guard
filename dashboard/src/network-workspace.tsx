@@ -373,7 +373,7 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
       <h2 className="mt-2 text-xl font-semibold text-brand-dark">{sectionTitle}</h2>
       <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">{sectionDescription}</p>
       {activeTab === "context" && selectedNetwork && <NetworkContextPanel epoch={sendEpoch} rekeyRequired={selectedNetwork.mls_epoch_update_required} key={selectedNetwork.network_id} proposals={proposals} networkId={selectedNetwork.network_id} recipients={selectedNetwork.context_recipients ?? []} pendingSends={selectedNetwork.pending_context_sends} onOutboxChange={refreshNetworkStatus} onRefresh={refreshAfterContextReview} onUpdate={confirmContextReview} />}
-      <NetworkWorkPanel key={routeNetworkId ?? ""} networkId={routeNetworkId} active={activeTab === 'work' && (!routeNetworkId || !!selectedNetwork)} />
+      <NetworkWorkPanel key={routeNetworkId ?? ""} networkId={routeNetworkId} onNavigate={props.onNavigate} active={activeTab === 'work' && (!routeNetworkId || !!selectedNetwork)} />
     </section>
     )}
     {activeTab === 'agents' && rosterState === 'failed' && <p role="status">Guard could not read the live agent roster.</p>}

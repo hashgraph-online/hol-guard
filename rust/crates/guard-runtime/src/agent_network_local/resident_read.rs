@@ -1,4 +1,4 @@
-//! Correlated read-only queries to the existing local Swarm resident.
+//! Correlated requests to the existing local Swarm resident.
 use super::*;
 use crate::package_authority_op::request_digest_with_limit;
 
@@ -7,6 +7,7 @@ use crate::package_authority_op::request_digest_with_limit;
 pub(super) enum Lookup<'a> {
     EnrollmentTarget { agent_ref: &'a str },
     LaunchReceipt { key: &'a guard_swarm::LaunchKey },
+    SyncNetworkWork {},
 }
 
 pub(super) fn lookup(home: &Path, input: Lookup<'_>) -> Result<Option<Value>, (u16, Value)> {

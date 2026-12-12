@@ -52,92 +52,12 @@ mod receipts;
 #[cfg(target_os = "macos")]
 pub(crate) use execution::Lane as ExecutionLane;
 
-#[derive(Deserialize)]
-#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
-pub(crate) enum Request {
-    List,
-    ListAgents,
-    Data,
-    ForgetHistory,
-    ForgetSaved,
-    ResumeErasure,
-    Proposals {
-        scope_id: String,
-    },
-    Proposal {
-        scope_id: String,
-        proposal_id: String,
-    },
-    AdmitProposal {
-        scope_id: String,
-        proposal_id: String,
-    },
-    #[cfg(feature = "agent_network_mls")]
-    AdmitNetworkContext {
-        scope_id: String,
-        package_id: String,
-    },
-    #[cfg(feature = "agent_network_mls")]
-    ApproveNetworkContextSend {
-        scope_id: String,
-        envelope: guard_contracts::AgentNetworkCiphertextEnvelopeV1,
-    },
-    RejectProposal {
-        scope_id: String,
-        proposal_id: String,
-    },
-    ClearNotes {
-        scope_id: String,
-    },
-    History {
-        scope_id: String,
-        #[serde(default)]
-        decision_id: Option<String>,
-    },
-    HistoryDetail {
-        scope_id: String,
-        history_id: String,
-    },
-    Grant {
-        workspace: PathBuf,
-        app: String,
-        sources: Vec<String>,
-        #[serde(default)]
-        shared_notes: NotesAccess,
-    },
-    Refresh {
-        scope_id: String,
-    },
-    Withdraw {
-        scope_id: String,
-        source_id: String,
-    },
-    Revoke {
-        scope_id: String,
-    },
-    Compile {
-        scope_id: String,
-        query: String,
-    },
-    Explain {
-        scope_id: String,
-        snapshot_id: String,
-    },
-    Action {
-        scope_id: String,
-        decision_id: String,
-        #[serde(default)]
-        snapshot_id: Option<String>,
-    },
-    Clear,
-    AuthorizeAgent {
-        session_id: String,
-        scope_id: String,
-    },
-    RevokeAgent {
-        session_id: String,
-    },
-}
+#[path = "context_assistance_engine_request.rs"]
+mod request;
+pub(crate) use request::Request;
+#[cfg(feature = "agent_network_mls")]
+#[path = "context_assistance_engine_network_work.rs"]
+mod network_work;
 
 struct Scope {
     root: SourceRoot,
@@ -149,6 +69,8 @@ struct Scope {
     contexts: BTreeMap<String, Context>,
     agent_contexts: BTreeMap<String, BTreeMap<String, Context>>,
     action_context: Option<actions::ActionContext>,
+    #[cfg(feature = "agent_network_mls")]
+    network_review: Option<network_work::Candidate>,
     history: crate::context_assistance_history::History,
     revoked: bool,
     epoch: guard_context_assistance::ContextEpoch,
@@ -158,7 +80,12 @@ struct Scope {
 
 impl Scope {
     fn context_count(&self) -> usize {
+        #[cfg(feature = "agent_network_mls")]
+        let network = usize::from(self.network_review.is_some());
+        #[cfg(not(feature = "agent_network_mls"))]
+        let network = 0;
         self.contexts.len()
+            + network
             + usize::from(self.action_context.is_some())
             + self
                 .agent_contexts
@@ -170,6 +97,10 @@ impl Scope {
         self.epoch.invalidate();
         self.contexts.clear();
         self.action_context = None;
+        #[cfg(feature = "agent_network_mls")]
+        {
+            self.network_review = None;
+        }
         self.agent_contexts.clear();
     }
     fn reserve_context(&mut self) {
@@ -243,6 +174,8 @@ impl Engine {
         engine.expire_notes(runtime)?;
         engine.restore_picked(runtime);
         engine.publish_hands();
+        #[cfg(feature = "agent_network_mls")]
+        engine.expire_network_reviews();
         #[cfg(target_os = "macos")]
         engine.maintain_execution_lane(runtime)?;
         Ok(())
@@ -282,33 +215,6 @@ impl Engine {
         let result = self.handle(runtime, request);
         self.publish_hands();
         result
-    }
-
-    #[cfg(feature = "agent_network_mls")]
-    pub(crate) fn approve_network_context_send(
-        &mut self,
-        runtime: &mut VerifiedRuntime,
-        scope_id: &str,
-        policy_generation: u64,
-        envelope: guard_contracts::AgentNetworkCiphertextEnvelopeV1,
-    ) -> Result<Value, RuntimeError> {
-        self.restore_picked(runtime);
-        self.expire_notes(runtime)?;
-        let scope = self
-            .scopes
-            .get_mut(scope_id)
-            .ok_or(RuntimeError::ScopeDenied)?;
-        policy_current(&self.home, scope, runtime)?;
-        if scope.revoked || scope.app != "dashboard" {
-            return Err(RuntimeError::ScopeDenied);
-        }
-        crate::agent_network_local::approve_context_envelope(
-            &self.home,
-            scope_id,
-            policy_generation,
-            envelope,
-        )
-        .map_err(|_| RuntimeError::ScopeDenied)
     }
 
     fn handle(
@@ -364,7 +270,9 @@ impl Engine {
                     .admit_network_context(runtime, &self.home, &package_id)
             }
             #[cfg(feature = "agent_network_mls")]
-            Request::ApproveNetworkContextSend { .. } => Err(RuntimeError::ScopeDenied),
+            Request::ApproveNetworkContextSend { .. }
+            | Request::PrepareNetworkWork { .. }
+            | Request::LaunchNetworkWork { .. } => Err(RuntimeError::ScopeDenied),
             Request::List => {
                 for scope in self.scopes.values_mut().filter(|scope| !scope.revoked) {
                     match policy_current(&self.home, scope, runtime) {
@@ -388,6 +296,8 @@ impl Engine {
                             );
                             result["network_context_workspace_id"] =
                                 json!(scope.graph.network_workspace_id());
+                            result["network_execution_verified"] =
+                                json!(runtime.status().execution_handoff_verified);
                             return result;
                         }
                         result
