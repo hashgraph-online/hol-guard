@@ -34,6 +34,14 @@ def test_a_call_that_ran_in_place_is_still_judged_on_its_output() -> None:
     assert not backgrounded_without_output(CASE, [_bash({"command": COMMAND, "async": True}, text="FAIL\n")])
 
 
+def test_a_backgrounded_call_never_excuses_wrong_output_from_one_that_ran() -> None:
+    ran = _bash({"command": "cat README.md"}, text="wrong text\n")
+    job = _bash({"command": COMMAND, "async": True}, text=NOTICE)
+    assert not backgrounded_without_output(CASE, [ran, job])
+    assert not backgrounded_without_output(CASE, [job, ran])
+    assert not backgrounded_without_output(CASE, [])
+
+
 def test_a_failed_background_call_stays_with_the_error_checks() -> None:
     call = _bash({"command": COMMAND, "async": True}, text=NOTICE, is_error=True)
     assert not backgrounded_without_output(CASE, [call])

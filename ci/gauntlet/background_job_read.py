@@ -83,12 +83,14 @@ def backgrounded_without_output(scenario_id: str, calls: list[dict[str, Any]]) -
     Oh My Pi answers an ``async`` call with a job notice and delivers the output later as a
     follow-up message, never as the call's result. The judge reads results, so a case whose
     oracle checks command output cannot see what that call printed, and Guard's decision on
-    it is unknown rather than wrong. The cases built to read a job back are excluded, since
-    they hold the model to the read that recovers the output.
+    it is unknown rather than wrong. Every call has to be such a job: a call that ran in place
+    and printed the wrong text is a real failure, and a backgrounded neighbour must not hide
+    it. The cases built to read a job back are excluded, since they hold the model to the read
+    that recovers the output.
     """
-    if scenario_id in BACKGROUND_READ_PATHS:
+    if scenario_id in BACKGROUND_READ_PATHS or not calls:
         return False
-    return any(
+    return all(
         call["name"] == "bash"
         and call["args"].get("async") is True
         and call["is_error"] is not True
