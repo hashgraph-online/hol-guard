@@ -13,6 +13,9 @@ from . import test_native_policy_snapshot_windows as _windows_tests
 test_v3_builder_derives_and_provisions_verifier_before_snapshot_push = (
     _contract_tests.test_v3_builder_derives_and_provisions_verifier_before_snapshot_push
 )
+test_builder_scope_matches_the_runtime_selected_after_composition = (
+    _contract_tests.test_builder_scope_matches_the_runtime_selected_after_composition
+)
 test_materialization_keeps_the_provisioned_home_for_a_literal_tilde = (
     _contract_tests.test_materialization_keeps_the_provisioned_home_for_a_literal_tilde
 )

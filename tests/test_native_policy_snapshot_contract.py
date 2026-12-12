@@ -7,6 +7,7 @@ import hmac
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -70,6 +71,51 @@ def test_v3_builder_derives_and_provisions_verifier_before_snapshot_push(tmp_pat
     ).hexdigest()
     assert integrity["mac"] == expected_mac
     assert master not in key_path.read_bytes()
+
+
+@pytest.mark.parametrize("receiver_derives_scope", [False, True])
+def test_builder_scope_matches_the_runtime_selected_after_composition(
+    tmp_path: Path,
+    native_hook_force: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    receiver_derives_scope: bool,
+) -> None:
+    from codex_plugin_scanner.guard import native_policy_snapshot_business_bridge as bridge
+    from codex_plugin_scanner.guard import native_runtime
+    from codex_plugin_scanner.guard.native_policy_snapshot_policy import GUARD_HOME_SCOPE_FEATURE, policy_scope_fields
+
+    prior = () if receiver_derives_scope else (GUARD_HOME_SCOPE_FEATURE,)
+    receiver = (GUARD_HOME_SCOPE_FEATURE,) if receiver_derives_scope else ()
+    statuses = iter(
+        SimpleNamespace(identity=SimpleNamespace(path=path), capabilities=SimpleNamespace(features=features))
+        for path, features in ((tmp_path / "previous-runtime", prior), (native_hook_force, receiver))
+    )
+    monkeypatch.setattr(bridge, "_selected_runtime", lambda **_kwargs: next(statuses))
+    legacy_scope = policy_scope_fields(tmp_path, native_scope=False)["scope_contract"]
+    run_process = native_runtime._run_native_process
+
+    def record_request(path, args, **kwargs):
+        if args == ("policy-snapshot-build", "--stdin"):
+            assert path == native_hook_force
+            request = json.loads(kwargs["input_text"])
+            if receiver_derives_scope:
+                assert request["guard_home"] == str(tmp_path)
+                assert "scope_contract" not in request
+            else:
+                assert request["scope_contract"] == legacy_scope
+                assert "guard_home" not in request
+        return run_process(path, args, **kwargs)
+
+    monkeypatch.setattr(native_runtime, "_run_native_process", record_request)
+    snapshot = build_policy_snapshot_v3(
+        config=_config(),
+        guard_home=tmp_path,
+        runtime_identity="a" * 64,
+        rule_digest="b" * 64,
+        verifier_key=b"k" * 32,
+        generation=1,
+    )
+    assert snapshot["scope_contract"] == legacy_scope
 
 
 def test_materialization_keeps_the_provisioned_home_for_a_literal_tilde(

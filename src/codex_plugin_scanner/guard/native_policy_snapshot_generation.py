@@ -22,7 +22,7 @@ from .native_policy_snapshot_constants import (
     NativePolicySnapshotError,
 )
 from .native_policy_snapshot_contract import _valid_u64_v3, snapshot_mac_matches_v3
-from .native_policy_snapshot_policy import _config_value, policy_scope_fields
+from .native_policy_snapshot_policy import _config_value
 from .native_policy_snapshot_windows_key import provision_native_policy_verifier_key
 
 if TYPE_CHECKING:
@@ -80,7 +80,7 @@ def _snapshot_request_v3(
     """
 
     from . import native_policy_snapshot
-    from .native_policy_snapshot_business_bridge import capture_business_binding, native_snapshot_derives_scope
+    from .native_policy_snapshot_business_bridge import _selected_runtime, capture_business_binding
 
     issued, expires = _validate_snapshot_request_v3(
         runtime_identity,
@@ -96,9 +96,9 @@ def _snapshot_request_v3(
     if business_policy is None:
         provision_native_policy_verifier_key(guard_home, policy_integrity_key)
     binding = capture_native_command_control_binding(command_extensions) if command_extensions is not None else None
-    # Refuse on the selected resident's availability before any composer
-    # spawn, so a missing consumer keeps its specific reason.
-    native_scope = native_snapshot_derives_scope(business=business_policy is not None)
+    # Preserve the unavailable-consumer error before the composer runs.
+    # The materializing receiver selects the scope fields at dispatch.
+    _ = _selected_runtime(business=business_policy is not None)
     effective_policy = effective_native_policy_v3(config, deadline_monotonic=deadline_monotonic, guard_home=guard_home)
     raw_mode = _config_value(config, "mode", "prompt")
     if not isinstance(raw_mode, str) or raw_mode not in _VALID_INPUT_MODES:
@@ -119,8 +119,6 @@ def _snapshot_request_v3(
         "expires_at_ms": expires,
         "renew_after_generation": renew_after_generation,
     }
-    if not native_scope:
-        request.update(policy_scope_fields(guard_home, native_scope=False))
     if binding is not None:
         request["command_extensions"] = binding
     if business_policy is not None:

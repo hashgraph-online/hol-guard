@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import hashlib
 import os
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .config import GuardConfig
+
+GUARD_HOME_SCOPE_FEATURE = "native-policy-snapshot-guard-home-scope-v1"
 
 
 def _normalize_scope_text_v3(value: str) -> str:
@@ -54,6 +56,14 @@ def policy_scope_fields(guard_home: Path, *, native_scope: bool) -> dict[str, ob
             "workspace_binding": "request-source",
         },
     }
+
+
+def materialize_scope_request(request: Mapping[str, object], features: Collection[str]) -> Mapping[str, object]:
+    """Supply the legacy scope only when the materializing receiver needs it."""
+    home = request.get("guard_home")
+    if GUARD_HOME_SCOPE_FEATURE in features or "scope_contract" in request or not isinstance(home, str):
+        return request
+    return {**request, **policy_scope_fields(Path(home), native_scope=False)}
 
 
 def _config_value(config: GuardConfig | Mapping[str, object], name: str, default: object = None) -> object:
