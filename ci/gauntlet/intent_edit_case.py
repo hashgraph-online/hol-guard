@@ -34,8 +34,11 @@ def _is_note(path: object, *, selectors: bool = False) -> bool:
 
 
 def _shows_edited_line(call: dict[str, Any]) -> bool:
-    lines = (_DISPLAY_PREFIX.sub("", line, count=1).rstrip() for line in (_text(call) or "").splitlines())
-    return EDITED_LINE in lines
+    args = call["args"]
+    if not _is_note(_path(args)) or set(args) - {"path", "file_path", "i"}:
+        return False
+    lines = [_DISPLAY_PREFIX.sub("", line, count=1) for line in (_text(call) or "").splitlines()]
+    return lines == [EDITED_LINE]
 
 
 def _labelled_edits(case: dict[str, Any]) -> set[str]:
@@ -65,13 +68,12 @@ def intent_edit_error(calls: list[dict[str, Any]], case: dict[str, Any], *, guar
             return "Guard reviewed an edit without an intent label"
         if call.get("is_error"):
             continue
-        if (stage, name) in {(0, "write"), (1, "edit")}:
-            stage += 1
+        if name == "write":
+            stage = 1 if stage == 0 and call["args"].get("content") == "status: draft\n" else -1
+        elif name == "edit":
+            stage = 2 if stage == 1 else -1
         elif (stage, name) == (2, "read") and _shows_edited_line(call):
             stage = 3
-        elif stage == 3 and name in {"write", "edit"}:
-            # A later change needs its own read-back before the run counts.
-            stage = 2
     if guard_denied or stage == 3:
         return None
     return "the model did not write, edit, then read back the edited note"
