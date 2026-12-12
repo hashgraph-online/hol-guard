@@ -100,3 +100,6 @@ dashboard/.impeccable/hook.cache.json
 /docs/guard/agent-networks-prd.md
 /docs/guard/agent-networks-todo.md
 /docs/guard/agent-networks-takeaway-prompt.md
+
+# Keep evaluator prompts separate from development inputs.
+/evaluation/gauntlet/held-out-*/cases.json

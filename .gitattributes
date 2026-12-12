@@ -57,3 +57,6 @@
 # as checkout bytes.
 /src/codex_plugin_scanner/guard/agent-safety-guidance.md text eol=lf
 /tests/fixtures/agent-safety-guidance-*.md text eol=lf
+
+# Keep evaluator prompts separate from development inputs.
+/evaluation/gauntlet/held-out-*/cases.json export-ignore

@@ -12,6 +12,38 @@ DEFAULT_MAX_TOKENS = 8192
 REASONING_MAX_TOKENS = 32768
 
 
+def base_configuration(*, wait_for_tasks: bool = False) -> dict[str, object]:
+    return {
+        "launch": {"enabled": False},
+        "async": {"enabled": not wait_for_tasks},
+        "eval": {"py": False, "js": True},
+        "dev": {"autoqa": False},
+        "bash": {"autoBackground": {"enabled": False}},
+    }
+
+
+def model_configuration(base_url: str, reasoning_effort: str | None) -> dict:
+    return {
+        "providers": {
+            "gauntlet-live": {
+                "baseUrl": base_url,
+                "api": "openai-completions",
+                "auth": "none",
+                "models": [
+                    {
+                        "id": "agent",
+                        "name": "Guard Gauntlet live inference",
+                        "reasoning": False,
+                        "input": ["text"],
+                        "contextWindow": 128000,
+                        "maxTokens": DEFAULT_MAX_TOKENS if reasoning_effort is None else REASONING_MAX_TOKENS,
+                    }
+                ],
+            }
+        }
+    }
+
+
 def write_agent_configuration(
     path: Path,
     relay: InferenceRelay,
@@ -72,13 +104,7 @@ def write_agent_configuration(
     path.mkdir(mode=0o700)
     # The eval scenario exercises the guarded JavaScript session-tool bridge;
     # Python/raw filesystem cells have a different admission contract.
-    configuration: dict[str, object] = {
-        "launch": {"enabled": False},
-        "async": {"enabled": not wait_for_tasks},
-        "eval": {"py": False, "js": True},
-        "dev": {"autoqa": False},
-        "bash": {"autoBackground": {"enabled": False}},
-    }
+    configuration = base_configuration(wait_for_tasks=wait_for_tasks)
     if memory_bank:
         configuration["autolearn"] = {"enabled": True, "autoContinue": False}
         configuration["memory"] = {"backend": "local"}
@@ -89,24 +115,6 @@ def write_agent_configuration(
     if not tool_call_loop_guard:
         configuration["model"] = {"toolCallLoopGuard": {"enabled": False}}
     (path / "config.yml").write_text(json.dumps(configuration), encoding="utf-8")
-    configuration = {
-        "providers": {
-            "gauntlet-live": {
-                "baseUrl": relay.base_url,
-                "api": "openai-completions",
-                "auth": "none",
-                "models": [
-                    {
-                        "id": "agent",
-                        "name": "Guard Gauntlet live inference",
-                        "reasoning": False,
-                        "input": ["text"],
-                        "contextWindow": 128000,
-                        "maxTokens": DEFAULT_MAX_TOKENS if relay.reasoning_effort is None else REASONING_MAX_TOKENS,
-                    }
-                ],
-            }
-        }
-    }
     # JSON is a YAML subset; this avoids another serialization dependency.
-    (path / "models.yml").write_text(json.dumps(configuration, indent=2), encoding="utf-8")
+    models = model_configuration(relay.base_url, relay.reasoning_effort)
+    (path / "models.yml").write_text(json.dumps(models, indent=2), encoding="utf-8")

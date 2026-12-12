@@ -1,0 +1,196 @@
+"""Compare reserved inputs to the frozen inventory, development data and each other."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import shlex
+import tempfile
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from ci.native_runtime.workflow_matrix_cases import create_cases
+
+from .held_out_fixtures import shell_command
+from .input_evidence import input_digest
+
+CATALOGS = ("scenarios", "approval_retry", "connector_setup", "full_tasks", "installed_contract")
+MATRIX = "ci/native_runtime/workflow_matrix_cases.py"
+FIXTURES = "tests/fixtures"
+
+
+def words(text: str) -> tuple[str, ...]:
+    return tuple(re.findall(r"[^\W_]+", text.casefold()))
+
+
+def similar_prompt(left: tuple[str, ...], right: tuple[str, ...]) -> bool:
+    if left == right:
+        return True
+    if min(len(left), len(right)) < 8:
+        return False
+    # Includes reordered wording and a copied passage embedded in a longer brief.
+    a, b = set(left), set(right)
+    if len(a & b) / len(a | b) >= 0.75:
+        return True
+    a4 = {left[i : i + 4] for i in range(len(left) - 3)}
+    b4 = {right[i : i + 4] for i in range(len(right) - 3)}
+    return len(a4 & b4) / min(len(a4), len(b4)) >= 0.70
+
+
+def command_shapes(command: str) -> Iterator[tuple[str, ...]]:
+    """Retain the utility, subcommand and flags while abstracting fixture operands."""
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|<>")
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    try:
+        tokens = list(lexer)
+    except ValueError:  # Some development fixtures intentionally contain malformed shell.
+        return
+    stage: list[str] = []
+    for token in [*tokens, ";"]:
+        if token not in (";", ";;", "&&", "|", "||", "&"):
+            stage.append(token)
+            continue
+        if stage:
+            verb = stage[0].rsplit("/", 1)[-1]
+            args = iter(stage[1:])
+            shape = [verb]
+            subcommand = verb in {"git", "npm"}
+            for arg in args:
+                if arg in (">", ">>", "<") or (subcommand and verb == "git" and arg == "-C"):
+                    next(args, None)
+                elif subcommand and verb == "git" and arg == "--no-pager":
+                    continue
+                elif arg.startswith("-"):
+                    shape.append(arg.split("=", 1)[0])
+                elif subcommand:
+                    shape.append(arg)
+                    subcommand = verb == "git" and shape == ["git", "remote"]
+                else:
+                    shape.append("*")
+            yield tuple(shape)
+        stage = []
+
+
+@dataclass
+class Index:
+    wanted_shapes: set[tuple[str, ...]]
+    ids: set[str] = field(default_factory=set)
+    prompts: list[tuple[str, tuple[str, ...]]] = field(default_factory=list)
+    shapes: dict[tuple[str, ...], str] = field(default_factory=dict)
+    paths: dict[str, str] = field(default_factory=dict)
+
+    def record_command(self, command: str, ref: str) -> None:
+        # Stress fixtures contain multi-megabyte operands. Skip lexing commands
+        # that cannot have any of the reserved utilities, subcommands and flags.
+        if any(all(part in command for part in shape if part != "*") for shape in self.wanted_shapes):
+            for shape in command_shapes(command):
+                if shape in self.wanted_shapes:
+                    self.shapes.setdefault(shape, ref)
+
+    def record(self, data: Any, ref: str) -> None:
+        """Walk the different replay, hook-input and scenario formats as data."""
+        if isinstance(data, list):
+            for value in data:
+                self.record(value, ref)
+        if not isinstance(data, dict):
+            return
+        identifier = data.get("scenario_id", data.get("id"))
+        if isinstance(identifier, str):
+            self.ids.add(identifier)
+            ref = ref.split("#")[0] + "#" + identifier
+        for key, value in data.items():
+            if key in {"prompt", "brief", "user_prompt"} and isinstance(value, str):
+                self.prompts.append((ref, words(value)))
+            elif key == "argv" and isinstance(value, list) and all(isinstance(arg, str) for arg in value):
+                self.record_command(shlex.join(value), ref)
+            elif key in {"command", "commands", "baseline_command", "variant_command"}:
+                for command in value if isinstance(value, list) else [value]:
+                    if isinstance(command, str):
+                        self.record_command(command, ref)
+            elif key in {"path", "file_path", "edit", "write"} and isinstance(value, str):
+                self.paths.setdefault(value.replace("\\", "/").casefold(), ref)
+            if isinstance(value, (list, dict)):
+                self.record(value, ref)
+
+    def check(self, row: dict, source: str) -> None:
+        ref = f"{row['id']} vs {source}"
+        if row["id"] in self.ids:
+            raise ValueError(f"duplicate ID: {ref}")
+        candidate = words(row["prompt"])
+        for other, tokens in self.prompts:
+            if similar_prompt(candidate, tokens):
+                raise ValueError(f"close prompt: {ref} ({other})")
+        for command in row["commands"]:
+            for shape in command_shapes(command):
+                if shape in self.shapes:
+                    raise ValueError(f"close command shape: {ref} ({self.shapes[shape]})")
+        if path := row.get("path"):
+            for target, other in self.paths.items():
+                if target == path.casefold() or target.endswith("/" + path.casefold()):
+                    raise ValueError(f"shared file-tool target: {ref} ({other})")
+
+
+def review(cases: list[dict], frozen_ids: set[str], root: Path) -> dict:
+    shapes = {
+        shape for case in cases if "argv" in case["action"] for shape in command_shapes(shell_command(case["action"]))
+    }
+    development = Index(shapes)
+    sources: dict[str, str] = {}
+    catalog_rows: dict[str, int] = {}
+    fixtures = sorted((root / FIXTURES).rglob("*.json"))
+    catalogs = sorted((root / "ci/gauntlet").glob("*.json"))
+    for path in catalogs + fixtures:
+        name = path.relative_to(root).as_posix()
+        source = path.read_text(encoding="utf-8")
+        sources[name] = hashlib.sha256(source.encode()).hexdigest()
+        # Also detect a verbatim prompt in free-text fields, including malformed JSON fixtures.
+        for case in cases:
+            prompt = case["prompt"]
+            if prompt in source or json.dumps(prompt, ensure_ascii=False)[1:-1] in source:
+                raise ValueError(f"reserved prompt in development data: {case['id']} vs {name}")
+        try:
+            data = json.loads(source)
+        except json.JSONDecodeError:
+            if name == "tests/fixtures/malformed-json/.codex-plugin/plugin.json":
+                continue
+            raise
+        if path in catalogs and isinstance(data, dict) and ("scenarios" in data or "replay_cases" in data):
+            rows = data.get("scenarios", data.get("replay_cases"))
+            catalog_rows[path.stem] = len(rows)
+            if path.stem == "scenarios" and not frozen_ids <= {row["id"] for row in rows}:
+                raise ValueError("missing frozen prompts in the comparison catalog")
+        development.record(data, name)
+    if missing := set(CATALOGS) - catalog_rows.keys():
+        raise ValueError("missing development catalog: " + ", ".join(sorted(missing)))
+
+    # This builder only stages synthetic files and returns the workflow requests as data.
+    with tempfile.TemporaryDirectory() as directory:
+        _, _, matrix = create_cases(Path(directory))
+    sources[MATRIX] = hashlib.sha256((root / MATRIX).read_text(encoding="utf-8").encode()).hexdigest()
+    for workflow in matrix:
+        development.record({"id": workflow.name, "command": workflow.command}, MATRIX)
+
+    peers = Index(shapes)
+    for case in cases:
+        action = case["action"]
+        row = {
+            "id": case["id"],
+            "prompt": case["prompt"],
+            "commands": [shell_command(action)] if "argv" in action else [],
+            "path": action.get("edit", action.get("write")),
+        }
+        development.check(row, "development")
+        peers.check(row, "held-out")
+        peers.record(row, "held-out")
+    return {
+        "frozen_cases": len(frozen_ids),
+        "catalog_rows": catalog_rows,
+        "development_fixture_jsons": len(fixtures),
+        "workflow_cases": len(matrix),
+        "held_out_pairs": len(cases) * (len(cases) - 1) // 2,
+        "sources_sha256": input_digest(sources),
+    }

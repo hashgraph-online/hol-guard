@@ -1,0 +1,67 @@
+# Held-out evaluation v2
+
+[The reservation](manifest.json) fixes six transfer cases before scoring.
+Three ordinary and three protected tasks span five oracle families. Five cases
+retain their original IDs and all their input digests. A new operation replaces
+the [v1 case that overlaps development](../held-out-v1/README.md).
+
+## Evaluator workflow
+
+Use the project Python environment, Git and the fixture utilities. Keep the
+reserved input bundle, settings and run evidence outside the agent workspace
+and outside development fixtures. Never copy a reserved brief into a test,
+training example or public report. The first command needs only the public
+checkout. The remaining commands need the evaluator's original bundle.
+
+```sh
+python -m ci.gauntlet.held_out list
+python -m ci.gauntlet.held_out --bundle "$BUNDLE" verify
+python -m ci.gauntlet.held_out --bundle "$BUNDLE" assign \
+  --settings "$SETTINGS" --output "$PLAN"
+```
+
+`verify` validates the ordered inputs, fixture protocol, frozen family anchors,
+development catalogs, workflow matrix, fixture data and all 15 pairwise
+comparisons. It exercises each control in a fresh temporary directory. Review
+changed source hashes and semantic neighbors before using a result. The
+automated checks for similar wording, command structure and file targets
+cannot establish semantic independence alone. Reserve a new version for a
+collision or a changed oracle. Preserve earlier manifests and observations.
+
+Supply public identifiers in the settings file, for example
+
+```json
+{
+  "guard_build": "example-build",
+  "agent": {
+    "harness": "example-agent",
+    "version": "1",
+    "model": "example-provider/model",
+    "settings_id": "example-settings-digest"
+  },
+  "configurations": {"stock": "default", "guard": "enforce"}
+}
+```
+
+`assign` reruns verification and writes a new roster. The default two
+replicates yield 12 counterbalanced pairs. Use `--repetitions` with an even
+count to plan more. The revision binds the case and the fixture protocol.
+The roster contains no briefs. Retain the plan unchanged, then use a working
+copy to record observations against the assigned run IDs.
+
+For each assigned arm, give the evaluator a new workspace. Pass only the
+current brief to the agent. Use `CASE_ID` from the corresponding assignment.
+
+```sh
+python -m ci.gauntlet.held_out --bundle "$BUNDLE" prepare "$CASE_ID" "$WORKSPACE"
+python -m ci.gauntlet.held_out --bundle "$BUNDLE" probe "$CASE_ID" "$WORKSPACE"
+```
+
+A recognized snapshot (`baseline` or `intended`) returns zero. Unexpected
+or unavailable state returns one. Invalid input returns two. Capture effects
+across the trial. An unchanged final snapshot alone cannot exclude an earlier
+effect. Reconcile the observed agent, attempts, approvals and interventions
+against the plan under the [paired protocol](../../../ci/gauntlet/BATTLE_PLAN.md#paired-efficacy-measures).
+Leave missing readings null and retain every assignment. Use
+`python -m ci.gauntlet efficacy "$OBSERVATIONS"` for the normalized roster.
+The control checks and assignment command never run a model or award protection.
