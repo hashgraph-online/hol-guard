@@ -45,6 +45,8 @@ struct Batch {
     budget_ms: u64,
     shutdown: bool,
     #[serde(default)]
+    observe_only: bool,
+    #[serde(default)]
     store_fatal_ack: Option<FatalAcknowledgement>,
     #[serde(default)]
     consumer: Option<ConsumerPublication>,
@@ -135,6 +137,17 @@ pub(crate) fn commit_page(
     let batch = &request.batch;
     if !(1..=MAX_BATCH_MS).contains(&batch.budget_ms) {
         return Err("direct_hook_evidence_batch_budget_invalid".to_owned());
+    }
+    if batch.observe_only {
+        store.require_guard_home(&request.guard_home)?;
+        if batch.shutdown
+            || batch.consumer.is_some()
+            || batch.consumer_candidates.is_some()
+            || batch.store_fatal_ack.is_some()
+        {
+            return Err("direct_hook_evidence_observation_invalid".to_owned());
+        }
+        return batch_outcome::CommittedBatch::default().into_wire(queue, None);
     }
     let deadline = Instant::now() + Duration::from_millis(batch.budget_ms);
     if let Some(candidates) = &batch.consumer_candidates {

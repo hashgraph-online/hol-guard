@@ -32,7 +32,6 @@ type Object = Map<String, Value>;
 const TOOL_MATCHER: &str = "Bash|Read|Write|Edit|MultiEdit|^apply_patch$|mcp__.*";
 pub(super) const MISSING: &str = "admission_hook_authority_missing";
 pub(super) const INVALID: &str = "admission_hook_binding_invalid";
-const CHANNEL: [&str; 2] = ["hook_probe", "native_receipt"];
 
 pub(super) fn invalid() -> Fault {
     Fault::Transition(INVALID)
@@ -208,8 +207,8 @@ fn installed(
             .iter()
             .any(|entry| entry.get("role").and_then(Value::as_str) == Some(role))
     };
-    let modern = CHANNEL.iter().all(|role| held(role));
-    if !modern && CHANNEL.iter().any(|role| held(role)) {
+    let modern = held("native_receipt");
+    if !modern && held("hook_probe") {
         return Err(invalid());
     }
     Ok((argv, environment, modern))
