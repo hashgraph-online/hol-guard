@@ -316,46 +316,6 @@ pub(super) fn render_source(
         .ok_or_else(|| Failure::Refusal("Pi extension render answer is malformed".to_owned()))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn windows_hook_bootstrap_is_only_rendered_for_the_previous_extension() {
-        let mut ctx = Ctx::parse(Some(&json!({
-            "home": "C:\\example\\home",
-            "guard_home": "C:\\example\\guard",
-            "user_home": "C:\\example\\home",
-            "caller": {
-                "executable": "C:\\example\\python.exe",
-                "package_root": "C:\\example\\site-packages",
-                "frozen": false,
-                "windows_base_prefix": "C:\\example",
-            },
-        })))
-        .unwrap();
-        ctx.windows = true;
-        let runtime = json!({
-            "installing_cli": [],
-            "windows": {"sink_command": [], "request_root": "C:\\example\\requests"},
-        });
-        let runtime = Runtime(runtime.as_object().unwrap());
-        let settings = Path::new("C:\\example\\settings.json");
-        for harness in ["omp", "pi"] {
-            let active =
-                render_source(&ctx, &runtime, "active", harness, harness, settings).unwrap();
-            assert!(!active.contains("bounded_cli_hook_bridge"));
-            assert!(active.contains("recover_guard_daemon_after_hook_failure"));
-            assert!(active.contains("GUARD_CLI_WRAPPER_ACCEPTS_JSON_ARGS = true"));
-            let previous =
-                render_source(&ctx, &runtime, "previous", harness, harness, settings).unwrap();
-            assert!(previous.contains("bounded_cli_hook_bridge import main_from_argv"));
-            assert!(previous.contains("recover_guard_daemon_after_hook_failure"));
-            assert!(previous.contains("GUARD_CLI_WRAPPER_ACCEPTS_JSON_ARGS = true"));
-        }
-    }
-}
-
 /// The versioned Core launcher the extension bakes once Desktop replaced it.
 pub(super) fn pinned_core(ctx: &Ctx, extension: &Path) -> Option<String> {
     let path = ctx.absolute(extension);
@@ -435,4 +395,44 @@ pub(super) fn names_extension(ctx: &Ctx, value: &str, settings: &Path, extension
     value == extension
         || reference(ctx, value, settings)
             .is_some_and(|path| ctx.resolved(&path) == ctx.resolved(Path::new(extension)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_hook_bootstrap_is_only_rendered_for_the_previous_extension() {
+        let mut ctx = Ctx::parse(Some(&json!({
+            "home": "C:\\example\\home",
+            "guard_home": "C:\\example\\guard",
+            "user_home": "C:\\example\\home",
+            "caller": {
+                "executable": "C:\\example\\python.exe",
+                "package_root": "C:\\example\\site-packages",
+                "frozen": false,
+                "windows_base_prefix": "C:\\example",
+            },
+        })))
+        .unwrap();
+        ctx.windows = true;
+        let runtime = json!({
+            "installing_cli": [],
+            "windows": {"sink_command": [], "request_root": "C:\\example\\requests"},
+        });
+        let runtime = Runtime(runtime.as_object().unwrap());
+        let settings = Path::new("C:\\example\\settings.json");
+        for harness in ["omp", "pi"] {
+            let active =
+                render_source(&ctx, &runtime, "active", harness, harness, settings).unwrap();
+            assert!(!active.contains("bounded_cli_hook_bridge"));
+            assert!(active.contains("recover_guard_daemon_after_hook_failure"));
+            assert!(active.contains("GUARD_CLI_WRAPPER_ACCEPTS_JSON_ARGS = true"));
+            let previous =
+                render_source(&ctx, &runtime, "previous", harness, harness, settings).unwrap();
+            assert!(previous.contains("bounded_cli_hook_bridge import main_from_argv"));
+            assert!(previous.contains("recover_guard_daemon_after_hook_failure"));
+            assert!(previous.contains("GUARD_CLI_WRAPPER_ACCEPTS_JSON_ARGS = true"));
+        }
+    }
 }
