@@ -6,6 +6,8 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[path = "managed_resident_evidence_route.rs"]
+mod evidence_route;
 #[path = "managed_resident_store_fallback.rs"]
 mod fallback;
 #[path = "managed_resident_client_restart_wait.rs"]
@@ -297,18 +299,34 @@ fn try_state(
     };
     #[cfg(unix)]
     let payload = compatible_payload.as_ref();
+    let submission = evidence_route::Submission::prepare(payload)?;
+    let payload = submission
+        .as_ref()
+        .map_or(payload, |submission| submission.payload.as_slice());
     let timeout = deadline.saturating_duration_since(Instant::now());
     if timeout.is_zero() {
         return Ok(StateOutcome::Expired);
     }
-    match crate::resident_client::send_request_for_digest_detailed(
+    let reply = crate::resident_client::send_request_for_digest_detailed(
         &state.transport,
         &state.endpoint,
         &token,
         payload,
         timeout,
         &identity,
-    ) {
+    );
+    if let Some(submission) = &submission {
+        match reply {
+            Ok(reply) => return submission.bind_reply(&reply).map(StateOutcome::Answered),
+            Err(ref error) if !containment::is_retryable_live_request_error(error) => {
+                // A missing reply cannot prove that the evidence or ACK was
+                // not applied. Stop before rediscovery or restart.
+                return Err("native_evidence_submission_uncertain".to_owned());
+            }
+            Err(_) => {}
+        }
+    }
+    match reply {
         Ok(reply) if foreign_lookup => return Ok(StateOutcome::Answered(reply)),
         // A foreign resident that rejects this runtime's policy snapshot or
         // a request it predates never will admit it; replace it with a
