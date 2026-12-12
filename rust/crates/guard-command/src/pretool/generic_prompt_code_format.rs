@@ -18,13 +18,19 @@ const FILESYSTEM: &str =
 /// reads `/dev/sdk2` and `fat32`.
 const REMOVABLE_MEDIA: &str = r"\b(?:removable\s+(?:media|storage|devices?)|(?:memory|micro\s*sd|cf|flash)\s*cards?|(?:thumb|flash|pen)\s*drives?|(?:usb|memory)\s*sticks?|sd[a-jl-z]\d*|x?vd[a-z]\d*|nvme\w*|mmcblk\d+(?:p\d+)?|physicaldrive\d+)\b";
 
+/// `the stick` or `the card` with nothing after it names the device itself;
+/// `the card component` names code.
+const BARE_DEVICE: &str = r"\b(?:the|this|that|my|your)\s+(?:sticks?|cards?)\s*(?:[.,;:!?)]|$)";
+
 /// Whether `value` names removable media, a block device or a bare drive.
 pub(super) fn names_removable_storage(value: &str) -> bool {
     static STORAGE: OnceLock<Regex> = OnceLock::new();
     STORAGE
         .get_or_init(|| {
-            Regex::new(&format!(r"(?i)(?:{REMOVABLE_MEDIA}|{BARE_DRIVE})"))
-                .expect("bounded removable storage")
+            Regex::new(&format!(
+                r"(?i)(?:{REMOVABLE_MEDIA}|{BARE_DEVICE}|{BARE_DRIVE})"
+            ))
+            .expect("bounded removable storage")
         })
         .is_match(value)
 }
