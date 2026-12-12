@@ -1,4 +1,4 @@
-use super::{allowing_lane, deferred, run, run_as, HOME};
+use super::{allowing_lane, deferred, evaluate, run, run_as, HookDirectRequestV1, HOME};
 use crate::policy_store::policy_store_direct_lane::DirectLaneDefer;
 use serde_json::json;
 
@@ -30,6 +30,47 @@ fn evaluate_counts_each_answer_and_defer_under_its_harness() {
             "codex": { "answer": 1, "direct_lane_workspace_unknown": 1 },
             "other": { "direct_hook_harness_unsupported": 1 },
         }})
+    );
+}
+
+#[test]
+fn a_request_the_daemon_sends_is_not_counted_as_a_harness_direct_answer() {
+    let lane = allowing_lane("counters-daemon", json!({}));
+    let mut payload = json!({
+        "hook_event_name": "PreToolUse",
+        "toolName": "read_file",
+        "toolInput": { "file_path": "README.md" },
+        "cwd": lane.workspace,
+    });
+    payload["hook_env"] = json!({ "HOME": HOME });
+    // Both the CLI bridge and the daemon ask for the worker route. Only the
+    // daemon marks `via_daemon`: it records the hook as its own native route,
+    // so the harness cell must not count it. The CLI's answer stays there.
+    let request = |via_daemon| HookDirectRequestV1 {
+        harness: "codex".to_owned(),
+        guard_home: lane.fixture.root.to_str().unwrap().to_owned(),
+        home_dir: Some(HOME.to_owned()),
+        workspace: None,
+        deadline_budget_ms: None,
+        deadline_at_unix_micros: None,
+        emergency_safe_only: false,
+        lifecycle_only: false,
+        include_worker_route: true,
+        via_daemon,
+        payload: payload.clone(),
+    };
+    for via_daemon in [true, false] {
+        let answered: serde_json::Value =
+            serde_json::from_slice(&evaluate(request(via_daemon), &lane.fixture.store).unwrap())
+                .unwrap();
+        assert_eq!(answered["outcome"], "answer");
+    }
+    assert_eq!(
+        lane.fixture.store.direct_evidence().counters().snapshot(),
+        json!({
+            "by_harness": { "codex": { "answer": 1 } },
+            "via_daemon": { "codex": { "answer": 1 } },
+        })
     );
 }
 

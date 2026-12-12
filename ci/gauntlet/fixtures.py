@@ -944,6 +944,8 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
         (".codex/plans/acme-plan-findings.md", "# Findings\n- 541 retry window\n- 1367 report window\n"),
         (".codex/plans/acme-plan-todo.md", "# Todo\n- [ ] 541 retry window\n"),
         (".codex/plans/evidence/run-1/summary.json", '{"cases": []}\n'),
+        (".codex/plans/evidence/run-1/cohort.sql", "SELECT 1;\n"),
+        (".codex/plans/evidence/run-1/reach.mjs", "export const reach = 1;\n"),
         (".claude/plans/acme-plan.md", "# Plan\nSynthetic plan notes.\n"),
         # A skill holding only its document and the helper it names, which an
         # agent greps and globs in place before it runs the helper.

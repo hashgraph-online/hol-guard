@@ -100,8 +100,12 @@ class HookWorker(HookWorkerNativeMixin):
         wait_for_native_policy: bool = True,
         publish_native_policy: bool = True,
         start_native_policy: bool = True,
+        daemon_origin: bool = False,
     ):
         self.store = store
+        # Only workers the daemon owns mark their direct requests as daemon
+        # answers; a CLI hook's own worker must not be counted under them.
+        self.daemon_origin = daemon_origin
         self.guard_home = store.guard_home
         self.activity_writer = activity_writer
         # Without one, evidence is recorded on the thread that answered the

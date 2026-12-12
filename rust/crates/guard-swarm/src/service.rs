@@ -143,11 +143,10 @@ impl Service {
     }
 
     pub fn launch(&self, request: Launch) -> Result<Agent, &'static str> {
-        request.validate()?;
+        let key = request.receipt_key()?;
         self.check_epoch(&request.epoch)?;
-        let fingerprint = digest(&request)?;
         let admit = |registry: &Registry| -> Result<Option<Agent>, &'static str> {
-            if let Some(agent) = replay(registry, &request.request_id, &fingerprint, false)? {
+            if let Some(agent) = replay(registry, &request.request_id, &key.fingerprint, false)? {
                 return Ok(Some(agent));
             }
             if registry.runs.values().filter(|r| r.active).count() >= MAX_RUNS {
@@ -198,7 +197,7 @@ impl Service {
                 return Err("swarm_run_limit");
             }
         }
-        let id = format!("run-{}", &fingerprint[..32]);
+        let id = key.run_id()?;
         let now = now_ms();
         let agent = Agent {
             id: id.clone(),
@@ -245,7 +244,7 @@ impl Service {
         registry.runs.insert(id.clone(), run);
         registry
             .receipts
-            .insert(request.request_id, (fingerprint, id.clone()));
+            .insert(request.request_id, (key.fingerprint, id.clone()));
         drop(registry);
         self.start_worker(id)?;
         Ok(agent)
@@ -477,3 +476,7 @@ fn replay(
 #[cfg(test)]
 #[path = "service_tests.rs"]
 mod tests;
+
+#[path = "launch_key.rs"]
+mod launch_key;
+pub use launch_key::LaunchKey;

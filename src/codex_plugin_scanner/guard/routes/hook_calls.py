@@ -116,7 +116,14 @@ def hook_prepare(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object
         proof_version = args.get("readiness_proof_version")
         supports_proof = type(proof_version) is int and proof_version == 1
         return workspace_readiness_step(
-            worker, workspace, step, deadline=deadline, include_proof=supports_proof, allow_late_ready=True
+            worker,
+            workspace,
+            step,
+            deadline=deadline,
+            include_proof=supports_proof,
+            allow_late_ready=True,
+            registration_probe=args.get("workspace_registration_probe"),
+            registration=args.get("workspace_registration"),
         ) or {"workspace_convergence": None}
     prepared = worker.prepare_workspace_policy(workspace, deadline=deadline)
     return _hook_prepare_refusal(worker) if prepared is None else {}
@@ -168,6 +175,8 @@ def hook_ready(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
                 args.get("workspace_convergence"),
                 deadline=deadline,
                 include_proof=supports_proof,
+                registration_probe=args.get("workspace_registration_probe"),
+                registration=args.get("workspace_registration"),
             )
         if native_preparation:
             return server.hook_worker.workspace_readiness_facts(
@@ -326,9 +335,7 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
     }
     review_admission = (
         {**relay_launch, "payload": reviewed_payload}
-        if reviewed_payload is not None
-        and reviewed_response is not None
-        and reviewed_response.get("approval_reuse_status") == "accepted"
+        if reviewed_payload is not None and reviewed_response is not None
         else None
     )
     result = complete_codex_live_decision(

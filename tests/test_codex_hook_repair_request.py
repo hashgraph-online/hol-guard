@@ -58,6 +58,53 @@ def _resign(plan, path, payload, *, purpose="codex-authority-repair-request"):
     return hashlib.sha256(raw).hexdigest()
 
 
+@pytest.mark.parametrize("supports_artifact", [False, True])
+def test_native_file_read_only_negotiates_before_sending(monkeypatch, supports_artifact):
+    from codex_plugin_scanner.guard import codex_hook_authority_record as authority
+    from codex_plugin_scanner.guard.mdm import runtime_request
+
+    deadline = time.monotonic() + 30
+
+    def answer(_feature, command, request, **_limits):
+        assert command == "codex-hook-authority-record"
+        assert _limits["deadline"] == deadline
+        features = ("codex-hook-review-request-file-v1",) if supports_artifact else ()
+        built = request.build(features)
+        if not supports_artifact:
+            assert built is None
+        else:
+            assert set(built) == {
+                "schema",
+                "op",
+                "path",
+                "expected_sha256",
+                "kind",
+                "guard_home",
+                "config_path",
+                "now_monotonic",
+            }
+            assert built["op"] == "review_request_file"
+        return None
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", answer)
+
+    def ask():
+        return authority.read_review_request_file(
+            "review.json",
+            "0" * 64,
+            kind="repair_request",
+            guard_home="guard",
+            config_path="config.toml",
+            deadline=deadline,
+        )
+
+    if supports_artifact:
+        with pytest.raises(authority.AuthorityRecordRefusedError, match="runtime_unavailable"):
+            ask()
+    else:
+        assert ask() is None
+
+
 # The runtime's review window and the slack its read-back may differ by.
 _REVIEW_SECONDS = 300.0
 _REVIEW_TIMESTAMP_SLACK_SECONDS = 1e-6
@@ -115,6 +162,36 @@ def test_exact_roundtrip_is_read_only_except_private_request(captured, tmp_path,
     assert after == before
     raw = path.read_text()
     assert "grant_id" not in raw and "session_nonce" not in raw and "approval_gate_input" not in raw
+
+
+def test_native_loader_keeps_artifact_bytes_and_key_lookup_in_rust(captured, monkeypatch):
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+
+    if not runtime_offers("codex-hook-review-request-file-v1"):
+        pytest.skip("the selected predecessor uses the legacy artifact reader")
+    _context, _config, _manifest, plan, path = captured
+    digest = _write(plan, path)
+
+    def legacy_read(*_args, **_kwargs):
+        pytest.fail("the launcher advertised the authenticated artifact reader")
+
+    monkeypatch.setattr(requests, "_read", legacy_read)
+    monkeypatch.setattr(requests, "load_hook_secret", legacy_read)
+    assert _load(plan, path, digest).payload() == plan.payload()
+
+
+def test_artifact_replacement_during_generation_check_is_refused(captured, monkeypatch):
+    _context, _config, _manifest, plan, path = captured
+    digest = _write(plan, path)
+    compare = requests._compare
+
+    def replace_artifact(checked_plan, deadline):
+        compare(checked_plan, deadline)
+        path.write_bytes(path.read_bytes() + b" ")
+
+    monkeypatch.setattr(requests, "_compare", replace_artifact)
+    with pytest.raises(TransitionError, match="authority_repair_request_changed"):
+        _load(plan, path, digest)
 
 
 def test_existing_request_is_never_overwritten(captured):

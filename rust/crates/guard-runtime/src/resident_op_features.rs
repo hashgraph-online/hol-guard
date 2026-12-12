@@ -18,6 +18,7 @@ pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 9] = [
 pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::resident_hook_edge_envelope::FEATURE,
     crate::hook_worker_route::FEATURE,
+    crate::hook_direct_counters::VIA_DAEMON_FEATURE,
     #[cfg(any(unix, windows))]
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE,
     #[cfg(windows)]
@@ -339,6 +340,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-policy-effective-publish-v1",
     "native-policy-file-io-v1",
     "native-hook-removal-sweep-v1",
+    crate::hook_removal_presence::FEATURE,
     crate::hook_payload_facts_op::CLI_ADMISSION_FEATURE,
     crate::hook_payload_facts_op::CLI_ENVIRONMENT_FEATURE,
     crate::hook_cli_input::FEATURE,
@@ -374,6 +376,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-local-authority-integrity-v1",
     "native-codex-hook-authority-record-v1",
     crate::codex_hook_authority_record::REVIEW_REQUEST_ASSEMBLY_FEATURE,
+    "codex-hook-review-request-file-v1",
     "native-runtime-transition-record-v1",
     "native-storage-retention-v1",
     "native-resident-state-prune-v1",

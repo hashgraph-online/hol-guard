@@ -13,13 +13,16 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from codex_plugin_scanner.guard.codex_hook_file_integrity import _native
+from codex_plugin_scanner.guard import codex_hook_authority_record as authority
+from codex_plugin_scanner.guard.codex_hook_file_integrity import _native, check_hook_validation_deadline
 from codex_plugin_scanner.guard.codex_hook_integrity import (
     HOOK_MANIFEST_MAC_ALGORITHM,
     HookSecretMaterial,
+    _home_text,
     _hook_key,
     _hook_key_answer,
     atomic_write_bytes,
+    manifest_refusal,
 )
 from codex_plugin_scanner.guard.local_authority_integrity import sign_local_authority_payload
 from codex_plugin_scanner.guard.native_owned import record_codex_mutation_identities
@@ -29,6 +32,27 @@ from tests.codex_hook_paths_support import canonical_manifest_bytes, hook_manife
 
 _HOOK_MANIFEST_INTEGRITY_PURPOSE = "codex-managed-hook-manifest"
 _PRIVATE_FILE_MODE = 0o600
+
+
+def load_authenticated_hook_manifest_path(guard_home: Path, path: Path) -> dict[str, object]:
+    """Read and authenticate a fixture manifest through the native operation."""
+    check_hook_validation_deadline()
+    try:
+        answer = authority._call(
+            {"op": "manifest_load", "guard_home": _home_text(guard_home), "path": os.path.abspath(path)}
+        )
+        manifest = answer.get("manifest")
+        if not isinstance(manifest, dict):
+            raise authority.AuthorityRecordRefusedError(authority.RUNTIME_UNAVAILABLE)
+    except authority.AuthorityRecordRefusedError as exc:
+        check_hook_validation_deadline()
+        raise manifest_refusal(exc.reason) from exc
+    check_hook_validation_deadline()
+    return manifest
+
+
+def atomic_write_text(path: Path, text: str, *, mode: int = _PRIVATE_FILE_MODE) -> None:
+    atomic_write_bytes(path, text.encode("utf-8"), mode=mode, private=False)
 
 
 def _identity(answer: dict[str, object]) -> dict[str, object]:
