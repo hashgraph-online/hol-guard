@@ -270,14 +270,18 @@ fn withdrawal_stops_scheduling_and_final_flush_waits_for_exclusive_ownership() {
 }
 
 #[test]
-fn same_snapshot_replacement_cannot_use_the_old_ack_or_retire_the_new_owner() {
+fn same_snapshot_replacement_drains_under_the_acked_owner_until_the_ack_moves() {
     let fixture = managed_fixture("native-evidence-replacement");
     let _first = bind(&fixture, FIRST);
     write_ack(&fixture, FIRST);
     let _second = bind(&fixture, SECOND);
     let queue = fixture.store.direct_evidence();
+    // A same-policy push cannot unbind the consumer the live ACK names
+    // (`policy_store_direct_lane_attested.rs`), so the first owner drains.
     assert!(queue.offer(json!({"kind": "settled-evidence"})));
-    assert!(!queue.consumer.tick(&fixture.store));
+    assert!(queue.consumer.tick(&fixture.store));
+    assert_eq!(queue.pending_len(), 0);
+    // Neither publication has withdrawn while the ACK stands.
     assert_eq!(
         request(&fixture, GENERATION, FIRST, true).unwrap_err(),
         STALE
@@ -286,8 +290,9 @@ fn same_snapshot_replacement_cannot_use_the_old_ack_or_retire_the_new_owner() {
         request(&fixture, GENERATION, SECOND, true).unwrap_err(),
         STALE
     );
-    assert_eq!(queue.pending_len(), 1);
 
+    // Once the ACK moves, the new owner drains and is never retired.
+    assert!(queue.offer(json!({"kind": "settled-evidence"})));
     write_ack(&fixture, SECOND);
     assert!(queue.consumer.tick(&fixture.store));
     assert_eq!(queue.pending_len(), 0);

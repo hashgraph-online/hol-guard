@@ -21,6 +21,20 @@ pub(in crate::policy_store) struct ReplacedDirectLane {
     /// True once a read restored the attested binding over this one. The
     /// restored binding stays bound only while its readiness lease is held.
     restored: bool,
+    /// True for a restored binding that left once its lease was released.
+    /// Only its publisher's shutdown drain can still reach it.
+    withdrawn: bool,
+}
+
+/// What a swap leaves in the replaced-binding record.
+#[cfg(unix)]
+enum Swap {
+    /// The ACK attests the replaced binding; keep `current` to swap back to.
+    Restore,
+    /// The restored binding's lease was released; keep it for its drain.
+    Withdraw,
+    /// The ACK moved to the displaced binding; the record ends.
+    Settle,
 }
 
 impl PolicySnapshotStore {
@@ -49,12 +63,16 @@ impl PolicySnapshotStore {
             *slot = None;
             return;
         }
-        let previous = slot.take().map(|kept| kept.binding).filter(|kept| {
-            kept.generation == next.generation
-                && kept.policy_digest == next.policy_digest
-                && kept.evidence_consumer.is_some()
-                && kept.evidence_consumer != next.evidence_consumer
-        });
+        let previous = slot
+            .take()
+            .filter(|kept| !kept.withdrawn)
+            .map(|kept| kept.binding)
+            .filter(|kept| {
+                kept.generation == next.generation
+                    && kept.policy_digest == next.policy_digest
+                    && kept.evidence_consumer.is_some()
+                    && kept.evidence_consumer != next.evidence_consumer
+            });
         if current.evidence_consumer.is_none()
             || current.evidence_consumer == next.evidence_consumer
         {
@@ -62,6 +80,7 @@ impl PolicySnapshotStore {
             *slot = previous.map(|binding| ReplacedDirectLane {
                 binding,
                 restored: false,
+                withdrawn: false,
             });
             return;
         }
@@ -81,6 +100,7 @@ impl PolicySnapshotStore {
         *slot = Some(ReplacedDirectLane {
             binding,
             restored: false,
+            withdrawn: false,
         });
     }
 
@@ -101,7 +121,7 @@ impl PolicySnapshotStore {
     ) -> Option<Arc<DirectLaneBinding>> {
         let (replaced, restored) = {
             let kept = self.direct_lane_replaced.lock().ok()?;
-            let kept = kept.as_ref()?;
+            let kept = kept.as_ref().filter(|kept| !kept.withdrawn)?;
             (Arc::clone(&kept.binding), kept.restored)
         };
         if replaced.generation != current.generation
@@ -110,48 +130,60 @@ impl PolicySnapshotStore {
             return None;
         }
         if restored {
+            let displaced_live = self.lease_held(&replaced);
+            if displaced_live && self.ack_names(&replaced) {
+                // The ACK moved to the displaced binding: its publisher now
+                // owns the lane, so the record ends.
+                return self.swap_replaced(current, &replaced, Swap::Settle);
+            }
             // The bound binding was restored; it stays only while its
             // publisher holds the readiness lease.
-            let lease = current.workspace_readiness_lease.as_ref()?;
-            if !readiness_lease::held(&self.state_base, lease) {
-                return self.swap_replaced(current, &replaced, false);
+            if !self.lease_held(current) {
+                return self.swap_replaced(current, &replaced, Swap::Withdraw);
             }
-            let displaced_live = replaced
-                .workspace_readiness_lease
-                .as_ref()
-                .is_some_and(|lease| readiness_lease::held(&self.state_base, lease));
             if !displaced_live {
                 // The displaced publisher exited; nothing remains to swap back to.
                 self.forget_replaced(&replaced);
             }
             return None;
         }
-        let lease = replaced.workspace_readiness_lease.as_ref()?;
-        if !readiness_lease::held(&self.state_base, lease) {
+        if !self.lease_held(&replaced) {
             // Its publisher is gone or has moved on; nothing can attest it again.
             self.forget_replaced(&replaced);
             return None;
         }
-        let ack = self.read_direct_lane_ack().ok()?;
-        if !live_publisher_ack(&ack)
-            || ack.generation != replaced.generation
-            || ack.policy_digest != replaced.policy_digest
-            || ack.evidence_consumer != replaced.evidence_consumer
-            || ack.evidence_consumer == current.evidence_consumer
-        {
+        if current.evidence_consumer == replaced.evidence_consumer || !self.ack_names(&replaced) {
             return None;
         }
-        self.swap_replaced(current, &replaced, true)
+        self.swap_replaced(current, &replaced, Swap::Restore)
     }
 
-    /// Bind `replaced` in place of `current`. With `keep_current`, `current`
-    /// becomes the replaced binding of a restore; otherwise the record ends.
+    #[cfg(unix)]
+    fn lease_held(&self, binding: &DirectLaneBinding) -> bool {
+        binding
+            .workspace_readiness_lease
+            .as_ref()
+            .is_some_and(|lease| readiness_lease::held(&self.state_base, lease))
+    }
+
+    /// Whether the live ACK names `binding`'s policy and consumer.
+    #[cfg(unix)]
+    fn ack_names(&self, binding: &DirectLaneBinding) -> bool {
+        self.read_direct_lane_ack().is_ok_and(|ack| {
+            live_publisher_ack(&ack)
+                && ack.generation == binding.generation
+                && ack.policy_digest == binding.policy_digest
+                && ack.evidence_consumer == binding.evidence_consumer
+        })
+    }
+
+    /// Bind `replaced` in place of `current`; `swap` says what the record keeps.
     #[cfg(unix)]
     fn swap_replaced(
         &self,
         current: &Arc<DirectLaneBinding>,
         replaced: &Arc<DirectLaneBinding>,
-        keep_current: bool,
+        swap: Swap,
     ) -> Option<Arc<DirectLaneBinding>> {
         let mut slot = self.direct_lane.lock().ok()?;
         let mut kept = self.direct_lane_replaced.lock().ok()?;
@@ -166,11 +198,45 @@ impl PolicySnapshotStore {
             return slot.clone();
         }
         *slot = Some(Arc::clone(replaced));
-        *kept = keep_current.then(|| ReplacedDirectLane {
-            binding: Arc::clone(current),
-            restored: true,
-        });
+        *kept = match swap {
+            // A restore keeps `current` to swap back to.
+            Swap::Restore => Some(ReplacedDirectLane {
+                binding: Arc::clone(current),
+                restored: true,
+                withdrawn: false,
+            }),
+            // A release keeps it only for its publisher's shutdown drain.
+            Swap::Withdraw => Some(ReplacedDirectLane {
+                binding: Arc::clone(current),
+                restored: false,
+                withdrawn: true,
+            }),
+            Swap::Settle => None,
+        };
         Some(Arc::clone(replaced))
+    }
+
+    /// A restored binding that left once its lease was released, for its
+    /// publisher's shutdown drain. Active admission never selects it.
+    #[cfg(unix)]
+    pub(super) fn withdrawn_direct_binding(
+        &self,
+        publication: &str,
+    ) -> Option<Arc<DirectLaneBinding>> {
+        let kept = self.direct_lane_replaced.lock().ok()?;
+        kept.as_ref()
+            .filter(|kept| kept.withdrawn)
+            .map(|kept| Arc::clone(&kept.binding))
+            .filter(|binding| binding.evidence_consumer.as_deref() == Some(publication))
+    }
+
+    /// Whether the withdrawn record still holds `binding`.
+    #[cfg(unix)]
+    pub(super) fn holds_withdrawn_binding(&self, binding: &Arc<DirectLaneBinding>) -> bool {
+        self.direct_lane_replaced.lock().is_ok_and(|kept| {
+            kept.as_ref()
+                .is_some_and(|kept| kept.withdrawn && Arc::ptr_eq(&kept.binding, binding))
+        })
     }
 
     #[cfg(unix)]

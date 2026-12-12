@@ -186,3 +186,31 @@ fn a_restored_binding_leaves_once_its_lease_is_released() {
     );
     assert_eq!(structured_view(&fixture), None);
 }
+
+#[test]
+fn a_withdrawn_restored_consumer_can_still_drain() {
+    let fixture = managed_fixture("attested-withdrawn-drain");
+    let daemon = bind(&fixture, DAEMON);
+    write_ack(&fixture, DAEMON);
+    let _one_shot = bind(&fixture, ONE_SHOT);
+    assert_eq!(admitted_consumer(&fixture), Ok(Some(DAEMON.into())));
+
+    // The daemon withdraws: it releases its lease and removes its ACK.
+    drop(daemon);
+    fs::remove_file(
+        fixture
+            .root
+            .join(DIRECT_LANE_ACK_DIRECTORY)
+            .join(DIRECT_LANE_ACK_FILE_NAME),
+    )
+    .unwrap();
+    assert!(admitted_consumer(&fixture).is_err());
+    assert!(fixture
+        .store
+        .evidence_consumer_binding(DAEMON, false)
+        .is_none());
+    assert!(fixture
+        .store
+        .evidence_consumer_binding(DAEMON, true)
+        .is_some());
+}

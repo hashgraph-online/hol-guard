@@ -356,12 +356,7 @@ impl PolicySnapshotStore {
     }
 
     pub(crate) fn evidence_consumer_publication(&self) -> Option<String> {
-        self.direct_lane
-            .lock()
-            .ok()?
-            .as_ref()?
-            .evidence_consumer
-            .clone()
+        self.attested_direct_binding()?.evidence_consumer.clone()
     }
 
     pub(crate) fn evidence_consumer_generation(&self) -> u64 {
@@ -375,10 +370,14 @@ impl PolicySnapshotStore {
         publication: &str,
         after_withdrawal: bool,
     ) -> Option<Arc<DirectLaneBinding>> {
-        let binding = self.attested_direct_binding()?;
-        if binding.evidence_consumer.as_deref() != Some(publication) {
+        let bound = self.attested_direct_binding()?;
+        let (binding, withdrawn) = if bound.evidence_consumer.as_deref() == Some(publication) {
+            (bound, false)
+        } else if after_withdrawal {
+            (self.withdrawn_direct_binding(publication)?, true)
+        } else {
             return None;
-        }
+        };
         let lease = binding.workspace_readiness_lease.as_ref()?;
         if after_withdrawal {
             // An expired, malformed or foreign ACK is not proof of withdrawal.
@@ -397,6 +396,9 @@ impl PolicySnapshotStore {
             if !readiness_lease::held(&self.state_base, lease) {
                 return None;
             }
+        }
+        if withdrawn {
+            return self.holds_withdrawn_binding(&binding).then_some(binding);
         }
         // The snapshot check takes the policy-state lock, which a concurrent
         // publication may hold while replacing the direct binding.
