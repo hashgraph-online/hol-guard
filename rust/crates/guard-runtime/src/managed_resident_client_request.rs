@@ -61,20 +61,24 @@ fn opportunistic_config_command(envelope: &serde_json::Value) -> bool {
 }
 
 fn needs_same_live_runtime(envelope: &serde_json::Value) -> bool {
-    live_evidence_command(envelope)
-        || opportunistic_config_command(envelope)
-        || (envelope["operation"] == "swarm"
-            && matches!(
-                envelope["request"]["query"]["input"]["action"].as_str(),
-                Some("launch_receipt" | "enrollment_target")
-            ))
+    live_evidence_command(envelope) || opportunistic_config_command(envelope)
+}
+
+fn swarm_lookup(envelope: &serde_json::Value) -> bool {
+    envelope["operation"] == "swarm"
+        && matches!(
+            envelope["request"]["query"]["input"]["action"].as_str(),
+            Some("launch_receipt" | "enrollment_target")
+        )
 }
 
 /// Diagnostics and publication handoffs need the existing resident. Config
 /// and policy commands can fall back to their one-shot equivalents.
 fn requires_live_resident(payload: &[u8]) -> bool {
     crate::strict_json_value(payload).is_ok_and(|envelope| {
-        envelope["operation"] == "resident_health" || needs_same_live_runtime(&envelope)
+        envelope["operation"] == "resident_health"
+            || needs_same_live_runtime(&envelope)
+            || swarm_lookup(&envelope)
     })
 }
 
@@ -203,9 +207,19 @@ fn try_state(
         // These operations require this runtime and must leave other peers running.
         return Ok(StateOutcome::Next);
     }
+    // An authenticated older resident may own the snapshot or launch.
+    // Query it without retiring it, even if it rejects the lookup.
+    let foreign_lookup = foreign_request.as_ref().is_some_and(swarm_lookup);
     // Hand the home over from an older resident nothing of its runtime
     // still uses; this client then starts its own resident.
-    if handoff::retire_orphaned_foreign_resident(state_base, scope, state, runtime_digest, deadline)
+    if !foreign_lookup
+        && handoff::retire_orphaned_foreign_resident(
+            state_base,
+            scope,
+            state,
+            runtime_digest,
+            deadline,
+        )
     {
         note("client_state_foreign_retired", 1);
         handoff_record::record(
@@ -295,6 +309,7 @@ fn try_state(
         timeout,
         &identity,
     ) {
+        Ok(reply) if foreign_lookup => return Ok(StateOutcome::Answered(reply)),
         // A foreign resident that rejects this runtime's policy snapshot or
         // a request it predates never will admit it; replace it with a
         // resident of our runtime.
@@ -704,9 +719,10 @@ mod startup_limit_tests {
             br#"{"operation":"swarm","request":{"query":{"input":{"action":"launch"}}}}"#
         ));
         for payload in [receipt, enrollment] {
-            assert!(super::needs_same_live_runtime(
-                &crate::strict_json_value(payload).unwrap()
-            ));
+            let envelope = crate::strict_json_value(payload).unwrap();
+            assert!(super::swarm_lookup(&envelope));
+            assert!(!super::needs_same_live_runtime(&envelope));
+            assert!(!super::handoff::requires_own_runtime(payload));
         }
         for payload in [health, drain, config, policy, receipt, enrollment] {
             let result = client_request_with_deadline(
