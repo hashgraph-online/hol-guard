@@ -78,3 +78,31 @@ fn values_beside_those_shapes_stay_flagged() {
     }
     assert!(missed.is_empty(), "no longer flagged: {missed:?}");
 }
+
+#[test]
+fn review_found_bypasses_stay_flagged() {
+    let mixed = ["Kq7x", "P9mN", "2vR8", "sT4w"].concat();
+    let digits = ["1837", "4659", "2018", "3746"].concat();
+    let lines = [
+        "// admin password: which horse battery staple".to_owned(),
+        format!("# lease token: is my {mixed}"),
+        format!("password: serialize<number>({digits})"),
+        format!("const token = identity<bigint>({digits}n);"),
+        format!("const kind = isEmail ? 'reset_token' : 'label' + '{mixed}';"),
+    ];
+    for line in &lines {
+        assert!(flagged(line), "stays flagged: {line}");
+    }
+}
+
+#[test]
+fn a_long_line_of_ternary_labels_scans_in_linear_time() {
+    let line = "ok ? 'reset-token' : 'invite', ".repeat(8 * 1024);
+    let started = std::time::Instant::now();
+    let _ = flagged(&line);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "long ternary line took {:?}",
+        started.elapsed()
+    );
+}
