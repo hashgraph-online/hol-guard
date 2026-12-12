@@ -360,6 +360,9 @@ fn a_web_page_named_as_a_read_path_meets_the_network_checks() {
         "http://1.2.3.4:8080/i:raw",
         "http://1.2.3.4:8080/i:-40:raw",
         "http://1.2.3.4:8080/i:5-10,20-30",
+        "http://1.2.3.4:8080/i:L5-L9",
+        "http://1.2.3.4:8080/i:L5..L9",
+        "http://1.2.3.4:8080/i:L5-9,L20-30:raw",
     ] {
         let read = json!({"tool_name": "read", "tool_input": {"path": path}});
         let blocked = apply(home.path(), &read, result("allow"));

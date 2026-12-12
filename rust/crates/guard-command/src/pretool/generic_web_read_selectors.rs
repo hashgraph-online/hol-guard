@@ -28,11 +28,19 @@ fn selector_token(token: &str) -> bool {
     if token.eq_ignore_ascii_case("raw") {
         return true;
     }
-    let lines = token.strip_prefix(['L', 'l']).unwrap_or(token);
-    lines.starts_with(|c: char| c.is_ascii_digit() || c == '-')
-        && lines
-            .chars()
-            .all(|c| c.is_ascii_digit() || matches!(c, '-' | '+' | ',' | '.'))
+    // The host lets `L` lead every endpoint: `L5-L9`, `L5..L9`, `L5-9,L20-30`.
+    let bytes = token.as_bytes();
+    let joint = |b: u8| matches!(b, b'-' | b'+' | b',' | b'.');
+    bytes
+        .first()
+        .is_some_and(|&b| b.is_ascii_digit() || matches!(b, b'-' | b'L' | b'l'))
+        && bytes.iter().enumerate().all(|(at, &b)| match b {
+            b'L' | b'l' => {
+                (at == 0 || joint(bytes[at - 1]))
+                    && bytes.get(at + 1).is_some_and(u8::is_ascii_digit)
+            }
+            _ => b.is_ascii_digit() || joint(b),
+        })
 }
 
 fn names_a_host(head: &str) -> bool {
@@ -64,6 +72,9 @@ mod tests {
             ":L40-50",
             ":40..60",
             ":L5..9:raw",
+            ":L5-L9",
+            ":L5..L9",
+            ":L5-9,L20-30",
         ] {
             let path = format!("{base}{suffix}");
             assert!(fetched_url_candidates(&path).contains(&base), "{path}");
