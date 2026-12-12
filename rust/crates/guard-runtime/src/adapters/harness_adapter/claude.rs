@@ -240,7 +240,7 @@ fn hook_argv(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
         "hook" => argv::hook_argv(ctx, &facts)?,
         "daemon" => argv::daemon_argv(ctx, &facts, &contract)?,
         "session_start" => argv::session_start_argv(ctx, &facts, &contract)?,
-        "python_session_start" => argv::python_session_start_argv(ctx, &facts, &contract)?,
+        "python_session_start" => argv::python_session_start_argv(ctx, &contract)?,
         _ => return Err(Failure::Invalid),
     };
     Ok(json!({ "argv": argv }))
@@ -282,7 +282,7 @@ pub(super) fn session_start_output(context: &str) -> String {
     )
 }
 
-fn session_start(fields: &Map<String, Value>) -> Step<Value> {
+pub(super) fn session_start(fields: &Map<String, Value>) -> Step<Value> {
     let argv = fields
         .get("argv")
         .and_then(Value::as_array)

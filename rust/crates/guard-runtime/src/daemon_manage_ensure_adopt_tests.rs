@@ -136,3 +136,80 @@ fn a_home_without_state_publishes_the_adopted_daemon() {
     assert_eq!(after["pid"], pid);
     assert_eq!(after["runtime_fingerprint"], "older-runtime");
 }
+
+#[cfg(unix)]
+fn selected_compatible_peer(under_lock: bool) {
+    use std::time::{Duration, Instant};
+
+    use super::{ensure_for_claude, locked, start_lock, Selection, START_LOCK_FILE};
+    use crate::claude_session_start_live::tests::{live_home, serve, Reply, CURRENT_HEALTH};
+
+    let label = format!("claude-ensure-compatible-peer-{under_lock}");
+    let (home, listener, daemon) = live_home(&label, |state| {
+        state.insert("source_root".into(), json!("/other-install"));
+        state.insert("executable".into(), json!("/other-install/guard"));
+        state.insert("runtime_fingerprint".into(), json!("peer-runtime"));
+    });
+    let caller = caller(&home.home);
+    let mut launch = launch(&home.home, "current-runtime");
+    launch.get_mut("state").unwrap()["package_version"] = json!(crate::PACKAGE_VERSION);
+    let env = BTreeMap::new();
+    let request = Ensure {
+        launch: &launch,
+        serve_executable: None,
+        executable: None,
+        home_dir: None,
+        launch_cwd: None,
+        preferred_port: None,
+        background_maintenance: false,
+        allow_windows_job_breakaway: false,
+        start_lock_held: false,
+        launcher_env: &env,
+        env_port: None,
+    };
+    let before = std::fs::read(&home.state_path).unwrap();
+    let details = json!({"guard_home": home.home}).to_string();
+    let server = serve(
+        listener,
+        daemon,
+        vec![
+            Reply::Health(200, CURRENT_HEALTH, None),
+            Reply::Details(details),
+        ],
+    );
+    let deadline = Deadline(Some(Instant::now() + Duration::from_secs(5)));
+    if under_lock {
+        let _lock = start_lock(&home.home, deadline).unwrap_or_else(|failure| {
+            panic!("fixture could not lock the home: {}", failure.reply());
+        });
+        let context = Context {
+            caller: &caller,
+            request: &request,
+            deadline,
+            current: launch["state"].as_object().unwrap().clone(),
+        };
+        assert!(
+            matches!(locked(&context, true), Ok(Selection::ReadOnly(live)) if !live.exact_install)
+        );
+    } else {
+        assert!(matches!(
+            ensure_for_claude(&caller, &request, deadline),
+            Ok(None)
+        ));
+    }
+    assert_eq!(server.join().unwrap(), ["/healthz", "/v1/healthz/details"]);
+    assert_eq!(std::fs::read(&home.state_path).unwrap(), before);
+    assert_eq!(home.home.join(START_LOCK_FILE).exists(), under_lock);
+}
+
+#[cfg(unix)]
+#[test]
+fn claude_session_start_defers_to_the_selected_compatible_peer() {
+    selected_compatible_peer(false);
+}
+
+#[cfg(unix)]
+#[test]
+fn claude_session_start_preserves_a_peer_selected_after_locking() {
+    selected_compatible_peer(true);
+}

@@ -104,7 +104,12 @@ def runtime_answer(
     return cast(dict[str, object], answer) if isinstance(answer, dict) else None
 
 
-def runtime_offers(feature: str, *, status_timeout_seconds: float = _STATUS_TIMEOUT_SECONDS) -> bool:
+def runtime_offers(
+    feature: str,
+    *,
+    status_timeout_seconds: float = _STATUS_TIMEOUT_SECONDS,
+    runtime_version: str | None = None,
+) -> bool:
     """Whether a compatible runtime offers `feature`, without asking it anything."""
 
     from ..native_runtime import native_runtime_status
@@ -115,5 +120,6 @@ def runtime_offers(feature: str, *, status_timeout_seconds: float = _STATUS_TIME
         and status.compatible
         and status.identity is not None
         and status.capabilities is not None
+        and (runtime_version is None or status.capabilities.runtime_version == runtime_version)
         and feature in status.capabilities.features
     )
