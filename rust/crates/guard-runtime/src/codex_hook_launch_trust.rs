@@ -24,13 +24,13 @@ use serde_json::{json, Map, Value};
 use crate::codex_hook_bridge::{decode_config_argument, BRIDGE_COMMAND};
 use crate::codex_hook_bridge_trust_files::{canonical, verify_executable_in, verify_regular_in};
 use crate::codex_hook_manifest_auth as manifest_auth;
+use crate::codex_hook_observation_identity::{observation_paths_match, receipt_reuses_bridge};
 use crate::hook_process_spawn::{isolated_daemon_start_command, isolated_guard_cli_command};
 
 /// The reason every launch refusal carries; the message says which check.
 pub(crate) const LAUNCH_INVALID: &str = "codex_hook_launch_invalid";
 const SCHEMA_VERSION: i64 = 2;
 const STATE_FILE: &str = "daemon-state.json";
-pub(crate) const LEGACY_PROBE_FILE: &str = "runtime_transition_hook_probe.py";
 const REQUIRED_ROLES: [&str; 7] = [
     "bridge",
     "daemon_entrypoint",
@@ -287,6 +287,10 @@ fn packaged_files<'a>(manifest: &'a Object, roots: &[PathBuf]) -> Checked<Packag
         .get("packaged_files")
         .and_then(Value::as_array)
         .ok_or_else(|| invalid("packaged-file identity is invalid"))?;
+    let bridge = files
+        .iter()
+        .filter_map(Value::as_object)
+        .find(|identity| identity.get("role").and_then(Value::as_str) == Some("bridge"));
     let mut packaged: Packaged<'a> = Vec::new();
     for value in files {
         let identity = mapping(Some(value), "packaged file")?;
@@ -295,7 +299,11 @@ fn packaged_files<'a>(manifest: &'a Object, roots: &[PathBuf]) -> Checked<Packag
             .and_then(Value::as_str)
             .filter(|role| packaged.iter().all(|(name, _)| name != role))
             .ok_or_else(|| invalid("packaged-file roles are invalid"))?;
-        verify_regular_in(value, Some(roots)).map_err(file)?;
+        if role != "native_receipt"
+            || !bridge.is_some_and(|bridge| receipt_reuses_bridge(identity, bridge))
+        {
+            verify_regular_in(value, Some(roots)).map_err(file)?;
+        }
         packaged.push((role, identity));
     }
     complete(&packaged)?;
@@ -318,23 +326,28 @@ fn complete(packaged: &Packaged<'_>) -> Checked<()> {
     Ok(())
 }
 
-/// The observation modules, when recorded, sit beside `runtime_path`.
 fn verify_observation_paths(packaged: &Packaged<'_>, runtime_path: &Path) -> Checked<()> {
-    let beside = |name: &str| Value::from(spelled(&canonical(&runtime_path.with_file_name(name))));
-    let path_of = |role: &str| packaged_role(packaged, role).map(|identity| identity.get("path"));
-    for (role, name) in [
-        ("hook_probe", LEGACY_PROBE_FILE),
-        ("native_receipt", "native_decision_receipt.py"),
-    ] {
-        if packaged.iter().any(|(found, _)| *found == role) && path_of(role)? != Some(&beside(name))
-        {
-            return Err((
-                LAUNCH_INVALID.to_owned(),
-                "managed Codex observation package path is invalid".to_owned(),
-            ));
-        }
+    let path_of = |role| {
+        packaged_role(packaged, role)
+            .ok()?
+            .get("path")?
+            .as_str()
+            .map(Path::new)
+    };
+    if path_of("bridge").is_some_and(|bridge| {
+        observation_paths_match(
+            bridge,
+            runtime_path,
+            path_of("native_receipt"),
+            path_of("hook_probe"),
+        )
+    }) {
+        return Ok(());
     }
-    Ok(())
+    Err((
+        LAUNCH_INVALID.to_owned(),
+        "managed Codex observation package path is invalid".to_owned(),
+    ))
 }
 
 /// `_verify_transport`: the packaged modules sit beside `runtime_path`, and

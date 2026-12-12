@@ -17,19 +17,13 @@ use serde_json::{Map, Value};
 use crate::guard_store_args::Args;
 use crate::guard_store_db::{query_all, value_error, Row, StoreResult};
 use crate::guard_store_json::{aware_epoch_micros, dumps_default};
+use crate::guard_store_native_receipts::validate_stored_receipt;
 use crate::resident_transport::constant_time_eq;
 
 const MAX_ROWS: usize = 128;
-/// `_MAX_COMMAND_BINDING_CHARACTERS` in `store_native_decision_receipts.py`.
-const MAX_BINDING_CHARACTERS: usize = 2_048;
 const MAX_TIMESTAMP_CHARACTERS: usize = 64;
 const MAX_BUDGET_MS: i64 = 60_000;
 const DEADLINE_EXPIRED: &str = "admission_deadline_expired";
-const BOOL_FIELDS: [&str; 3] = [
-    "workspace_bound",
-    "source_ref_external_allowed",
-    "observe_mode",
-];
 
 const QUERY: &str = "select r.*, a.occurred_at as activity_occurred_at, \
      a.policy_action as activity_policy_action, a.prompted as activity_prompted, \
@@ -159,7 +153,7 @@ fn matching_receipt(rows: Vec<Row>, digest: &str, since: i128, now: i128) -> Sto
         }
         let occurred = timestamp(field("occurred_at"));
         let recorded = timestamp(row.get("recorded_at").unwrap_or(&Value::Null));
-        let receipt = stored_receipt(row);
+        let receipt = validate_stored_receipt(row);
         let fresh = |instant: Option<i128>| instant.is_some_and(|at| since <= at && at <= now);
         let expected_status = if permitted {
             "allowed_unconfirmed"
@@ -208,32 +202,6 @@ fn prevented_attempt_digest(
     ]);
     let text = dumps_default(&parts).unwrap_or_default();
     hex::encode(Sha256::digest(text.as_bytes()))
-}
-
-/// `validate_stored_native_decision_receipt`: one stored row as the receipt
-/// it recorded, or `None` when the row is not a valid receipt.
-fn stored_receipt(mut row: Row) -> Option<Value> {
-    row.remove("recorded_at");
-    match row.remove("command_extensions_json") {
-        None | Some(Value::Null) => {}
-        Some(Value::String(text)) if text.chars().count() <= MAX_BINDING_CHARACTERS => {
-            row.insert(
-                "command_extensions".to_owned(),
-                serde_json::from_str(&text).ok()?,
-            );
-        }
-        Some(_) => return None,
-    }
-    for name in BOOL_FIELDS {
-        let flag = match row.get(name) {
-            Some(value) if is_zero(value) => false,
-            Some(value) if value.as_f64() == Some(1.0) || *value == Value::Bool(true) => true,
-            _ => return None,
-        };
-        row.insert(name.to_owned(), Value::Bool(flag));
-    }
-    let receipt = Value::Object(row);
-    crate::edge::standalone_receipt(&receipt, &Value::Null).then_some(receipt)
 }
 
 /// `_timestamp`: an aware instant in UTC microseconds.
