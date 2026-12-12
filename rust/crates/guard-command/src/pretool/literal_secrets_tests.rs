@@ -359,6 +359,26 @@ fn a_quoted_sql_password_holding_the_other_quote_is_a_secret() {
 }
 
 #[test]
+fn numbered_event_labels_require_both_the_field_and_the_complete_shape() {
+    for text in [
+        "eventKey: 'batch-42-v2'",
+        "source_event_key = 'ab_12_r3_end'",
+        r#"{"externalEventKey": "route-17-p4"}"#,
+    ] {
+        assert!(!holds_literal_secret(text), "{text}");
+    }
+    for text in [
+        "apiKey: 'batch-42-v2'",
+        "authEventKey: 'batch-42-v2'",
+        "eventKey: 'batch-421799-v2'",
+        "eventKey: 'batch-42-v2-Z7q6Mm9x'",
+        "eventKey: 'batch-42-v2', token: 'k7m2q9x4vb3n'",
+    ] {
+        assert!(holds_literal_secret(text), "{text}");
+    }
+}
+
+#[test]
 fn a_metric_name_carrying_a_window_is_not_a_secret() {
     for text in [
         "      metricKey: 'downloads_30d',",
