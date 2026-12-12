@@ -87,6 +87,7 @@ pub struct PathContext<'a> {
 
 mod brace_group;
 mod contained_wrapper;
+mod dotted_env_member;
 mod contained_wrapper_plan;
 mod git_format_value;
 mod glob_brace_alternatives;
@@ -1015,7 +1016,8 @@ fn holds_credential_keyword(lowered: &str) -> bool {
 
 /// Credential locations and environment reads: `.env`, `~/.ssh`,
 /// `process.env` and the like. A dotted read of a port variable such as
-/// `process.env.PORT` reads no secret.
+/// `process.env.PORT` reads no secret, and a dotted name such as
+/// `jinja2.Environment` names no `.env` file.
 fn sensitive_location_text(value: &str) -> bool {
     let lowered = normalized_haystack(value);
     let lowered = crate::environment_secret_dump::without_node_port_reads(&lowered);
@@ -1044,9 +1046,9 @@ fn sensitive_location_text(value: &str) -> bool {
         "~/.env",
         "id_rsa",
         "id_ed25519",
-        ".env",
     ];
     needles.iter().any(|needle| lowered.contains(needle))
+        || dotted_env_member::env_file_mention(&lowered)
         || crate::environment_secret_dump::printenv_may_print_secret(&lowered)
         || lowered.contains("os.environ")
         || lowered.contains("process.env")
