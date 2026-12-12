@@ -707,11 +707,16 @@ function Enrollment({ networks }) {
         const verified = await recoverNetworkIntent(previous.intent_id, previous.quote_id);
         if (!current()) return;
         if (typeof verified.confirmed !== "boolean" || verified.runtime_id !== null && !runtimeIdPattern.test(verified.runtime_id) || previous.runtime_id && verified.runtime_id !== previous.runtime_id) throw new NetworkSelectionChanged();
-        const receipt = verified.runtime_id ? { ...previous, runtime_id: verified.runtime_id } : previous;
-        setRuntime((current2) => current2?.runtime_id === receipt.runtime_id ? current2 : void 0);
-        setSaved(receipt);
-        if (verified.runtime_id) saveConfirmation(receipt);
-        return;
+        if (!verified.confirmed && verified.runtime_id === null && verified.expired === true) {
+          if (loadConfirmation()?.intent_id !== previous.intent_id || !saveConfirmation()) throw new NetworkSelectionChanged();
+          setError("That quote expired before Guard confirmed it. Request a fresh quote.");
+        } else {
+          const receipt = verified.runtime_id ? { ...previous, runtime_id: verified.runtime_id } : previous;
+          setRuntime((current2) => current2?.runtime_id === receipt.runtime_id ? current2 : void 0);
+          setSaved(receipt);
+          if (verified.runtime_id) saveConfirmation(receipt);
+          return;
+        }
       }
       setRuntime(void 0);
       const snapshot = await readSwarm(controller.signal);
@@ -817,7 +822,31 @@ function Enrollment({ networks }) {
   }
   const registered = runtime?.registration === "registered";
   const failed = runtime?.registration === "failed";
-  const action = registered ? "Connect agent" : saved?.runtime_id ? "Check registration" : saved ? "Retry saved registration" : fee != null ? `Register for ${fee} ${fee === 1 ? "credit" : "credits"}` : "Get registration quote";
+  function actionLabel() {
+    if (busy) return "Working…";
+    if (registered) return "Connect agent";
+    if (saved?.runtime_id) return "Check registration";
+    if (saved) return "Retry saved registration";
+    if (fee != null) return `Register for ${fee} ${fee === 1 ? "credit" : "credits"}`;
+    return "Get registration quote";
+  }
+  function primaryAction() {
+    if (needsConsent) return /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: reload });
+    if (connected || failed) return /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", onClick: () => {
+      saveConfirmation();
+      setName("");
+      setAgent("");
+      setNetwork("");
+      reload();
+    }, children: failed ? "Clear saved confirmation" : "Register another agent" }, "reset");
+    if (locked) return null;
+    return /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "submit", disabled: busy || !saved && (!validTarget || !validEnrollmentName(name.trim())), children: actionLabel() }, "submit");
+  }
+  function secondaryLabel() {
+    if (quote) return "Edit details";
+    if (saved || locked) return "Check saved registration";
+    return "Refresh agents";
+  }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-slate-200 bg-white p-5", "aria-labelledby": id, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { id, className: "font-semibold text-brand-dark", children: "Register an agent with Broker" }),
     checking ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking this device…" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -893,14 +922,8 @@ function Enrollment({ networks }) {
           failed && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Registration failed. You can clear this receipt and request a new quote." }),
           error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-amber-900", children: error }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-3", children: [
-            needsConsent ? /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: reload }) : connected || failed ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", onClick: () => {
-              saveConfirmation();
-              setName("");
-              setAgent("");
-              setNetwork("");
-              reload();
-            }, children: failed ? "Clear saved confirmation" : "Register another agent" }, "reset") : !locked && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "submit", disabled: busy || !saved && (!validTarget || !validEnrollmentName(name.trim())), children: busy ? "Working…" : action }, "submit"),
-            !connected && !needsConsent && !failed && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: busy, onClick: () => quote ? setQuote(void 0) : reload(), children: quote ? "Edit details" : saved || locked ? "Check saved registration" : "Refresh agents" })
+            primaryAction(),
+            !connected && !needsConsent && !failed && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: busy, onClick: () => quote ? setQuote(void 0) : reload(), children: secondaryLabel() })
           ] })
         ]
       }

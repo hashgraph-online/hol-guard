@@ -13,7 +13,7 @@ const confirmation = { intent_id,
   accepted_fee_credits: 7,
 };
 
-type EnrollmentMode = "recover" | "refuse" | "stale" | "stale-pending" | "manual" | "pending";
+type EnrollmentMode = "recover" | "refuse" | "stale" | "stale-pending" | "manual" | "pending" | "unsent";
 
 async function openNetwork(page: Page, mode: EnrollmentMode = "recover") {
   const calls: Array<{ action: string; body: unknown }> = [];
@@ -52,7 +52,7 @@ async function openNetwork(page: Page, mode: EnrollmentMode = "recover") {
       const action = path.slice("/v1/agent-network/broker/".length);
       if (action === "intent") {
         expect(request.postDataJSON()).toEqual({ intent_id, quote_id: confirmation.quote_id });
-        return route.fulfill({ json: { runtime_id: associated || mode === "manual" ? runtimeId : null, confirmed: true } });
+        return route.fulfill({ json: { runtime_id: associated || mode === "manual" ? runtimeId : null, confirmed: mode !== "unsent", expired: true } });
       }
       calls.push({ action, body: request.postDataJSON() });
       if (action === "quote") {
@@ -282,6 +282,17 @@ async function retryExpired(page: Page, { calls, openTab, panel, readSaved }: Aw
   expect(calls).toHaveLength(2);
   await retry.click();
 }
+
+test("expired unconfirmed receipt releases the form without replaying registration", async ({ page }) => {
+  const { panel, readSaved, calls, openTab } = await enrollFixture(page, "unsent");
+  await expect(panel.getByRole("alert")).toContainText("Guard could not confirm the outcome");
+  await page.reload();
+  await openTab("Agents");
+  await expect(panel.getByRole("alert")).toContainText("expired before Guard confirmed");
+  await expect(panel.getByRole("button", { name: "Get registration quote" })).toBeVisible();
+  expect(await readSaved()).toBeNull();
+  expect(calls.map(call => call.action)).toEqual(["quote", "register"]);
+});
 
 test("paid agent enrollment resumes an expired confirmation and its pending identity after reload", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

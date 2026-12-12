@@ -19,6 +19,8 @@ pub(in crate::agent_network_local) struct Intent {
     expires: String,
     confirmation: Option<String>,
     runtime_id: Option<String>,
+    #[serde(default)]
+    finished: bool,
 }
 
 fn stale() -> Failure {
@@ -65,7 +67,7 @@ fn target(home: &Path, reference: &str) -> Option<String> {
 fn journal<T>(
     home: &Path,
     network: Option<&str>,
-    f: impl FnOnce(&mut Vec<Intent>) -> Result<T, Failure>,
+    f: impl FnOnce(&mut Vec<Intent>, &[String]) -> Result<T, Failure>,
 ) -> Result<T, Failure> {
     let _lock = NETWORK_STATE_LOCK.lock().map_err(|_| stale())?;
     gate(home)?;
@@ -75,7 +77,7 @@ fn journal<T>(
     {
         return Err(stale());
     }
-    let result = f(&mut state.enrollments)?;
+    let result = f(&mut state.enrollments, &state.membership_runtimes)?;
     core::save(home, &state).map_err(|_| (500, json!({"error":"network_state_write_failed"})))?;
     Ok(result)
 }
@@ -106,6 +108,7 @@ impl Intent {
             expires: String::new(),
             confirmation: None,
             runtime_id: None,
+            finished: false,
         })
     }
 
@@ -115,14 +118,34 @@ impl Intent {
             self.fee = q.registration_fee_credits;
             self.expires.clone_from(&q.expires_at);
         }
-        journal(home, Some(&self.network_id), |items| {
-            items.retain(|i| {
-                i.runtime_id.is_some() || i.confirmation.is_some() || not_expired(&i.expires)
-            });
+        journal(home, Some(&self.network_id), |items, active| {
             if items.len() >= LIMIT {
-                return Err((409, json!({"error":"network_enrollment_limit"})));
+                let slot = items
+                    .iter()
+                    .position(|i| i.reclaimable(active))
+                    .ok_or_else(|| (409, json!({"error":"network_enrollment_limit"})))?;
+                items.remove(slot);
             }
             items.push(self.clone());
+            Ok(())
+        })
+    }
+
+    fn reclaimable(&self, active: &[String]) -> bool {
+        match &self.runtime_id {
+            Some(id) => self.finished && !active.contains(id),
+            None => self.confirmation.is_none() && !not_expired(&self.expires),
+        }
+    }
+
+    pub(super) fn finish(&self, home: &Path, id: &str) -> Result<(), Failure> {
+        journal(home, None, |items, _| {
+            let item = items
+                .iter_mut()
+                .find(|i| i.id == self.id && i.owner == self.owner)
+                .ok_or_else(stale)?;
+            item.check_runtime(id)?;
+            item.finished = true;
             Ok(())
         })
     }
@@ -152,7 +175,7 @@ impl Intent {
         if self.confirmation.is_none() {
             self.live(home)?;
         }
-        journal(home, None, |items| {
+        journal(home, None, |items, _| {
             let item = items
                 .iter_mut()
                 .find(|i| i.id == self.id && i.owner == self.owner)
@@ -198,7 +221,7 @@ impl Intent {
     }
 
     pub(super) fn attach(&self, home: &Path, id: &str) -> Result<(), Failure> {
-        journal(home, None, |items| {
+        journal(home, None, |items, _| {
             if items.iter().any(|i| {
                 i.runtime_id.as_deref() == Some(id)
                     && (i.agent != self.agent || i.owner != self.owner)
@@ -225,11 +248,18 @@ pub(crate) fn broker_intent(home: &Path, body: &Value) -> (u16, Value) {
         gate(home)?;
         exact(body, &["intent_id", "quote_id"])?;
         let access = Owner::resolve(home)?;
+        // Sample before reading the journal. A concurrent confirmation that
+        // wins before expiry must be observed before we permit a fresh quote.
+        let now = chrono::Utc::now();
         let intent = Intent::load(home, body, &access)?;
         if intent.quote_id.is_empty() || body["quote_id"] != intent.quote_id {
             return Err(stale());
         }
-        Ok(json!({"runtime_id":intent.runtime_id,"confirmed":intent.confirmation.is_some()}))
+        let expired = chrono::DateTime::parse_from_rfc3339(&intent.expires)
+            .is_ok_and(|deadline| deadline <= now);
+        Ok(
+            json!({"runtime_id":intent.runtime_id,"confirmed":intent.confirmation.is_some(),"expired":expired}),
+        )
     };
     read().map(|v| (200, v)).unwrap_or_else(|e| e)
 }
@@ -250,18 +280,26 @@ mod tests {
             expires: (chrono::Utc::now() + chrono::Duration::minutes(1)).to_rfc3339(),
             confirmation: None,
             runtime_id: None,
+            finished: false,
         };
         assert!(item.accept("quote", 6, "a".into()).is_err());
         assert!(item.accept("other", 7, "a".into()).is_err());
         assert!(item.accept("quote", 7, "a".into()).is_ok());
         item.expires = "2001-01-01T00:00:00Z".into();
+        assert!(!item.reclaimable(&[]));
         assert!(item.accept("quote", 7, "a".into()).is_ok());
         assert!(item.accept("quote", 7, "b".into()).is_err());
         assert!(item.check_runtime("runtime").is_err());
         item.runtime_id = Some("runtime".into());
+        assert!(!item.reclaimable(&[]));
+        item.finished = true;
+        assert!(!item.reclaimable(&["runtime".into()]));
+        assert!(item.reclaimable(&[]));
         assert!(item.check_runtime("runtime").is_ok());
         assert!(item.check_runtime("other").is_err());
         item.confirmation = None;
+        item.runtime_id = None;
+        assert!(item.reclaimable(&[]));
         assert!(item.accept("quote", 7, "a".into()).is_err());
     }
 }

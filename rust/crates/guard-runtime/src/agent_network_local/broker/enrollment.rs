@@ -68,7 +68,11 @@ pub(super) fn enroll_runtime(home: &Path, body: &Value) -> Reply {
         &json!({"quoteId":quote,"acceptedFeeCredits":fee,"displayName":display_name,"declaredProvider":provider}),
     )?;
     let response = registration_view(&raw, None)?;
-    intent.attach(home, response["runtime_id"].as_str().ok_or_else(invalid)?)?;
+    let id = response["runtime_id"].as_str().ok_or_else(invalid)?;
+    intent.attach(home, id)?;
+    if response["registration"] == "failed" {
+        intent.finish(home, id)?;
+    }
     Ok(response)
 }
 
@@ -86,7 +90,11 @@ pub(super) fn enrollment_status(home: &Path, body: &Value) -> Reply {
     let intent = Intent::load(home, body, &access)?;
     intent.check_runtime(id)?;
     let raw = access.request(home, Action::Status(id), &json!({}))?;
-    registration_view(&raw, Some(id))
+    let response = registration_view(&raw, Some(id))?;
+    if response["registration"] == "failed" {
+        intent.finish(home, id)?;
+    }
+    Ok(response)
 }
 
 #[derive(Deserialize)]
@@ -122,11 +130,14 @@ pub(super) fn pair_enrollment(home: &Path, body: &Value) -> Reply {
         .ok()
         .filter(|pair: &PendingPair| is_uuid(&pair.grant_id) && not_expired(&pair.expires_at))
         .ok_or_else(|| (502, json!({"error":"broker_pairing_invalid"})))?;
-    complete_pairing(
+    let paired = complete_pairing(
         home,
         &pending.pairing_code,
         Some((runtime_id, &pending.grant_id, &access, &intent)),
-    )
+    )?;
+    // A housekeeping write failure cannot undo an already stored credential.
+    let _ = intent.finish(home, runtime_id);
+    Ok(paired)
 }
 
 #[cfg(test)]

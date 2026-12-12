@@ -106,11 +106,16 @@ function Enrollment({ networks }: { networks: NonNullable<AgentNetworkLocalStatu
         if (typeof verified.confirmed !== "boolean"
           || (verified.runtime_id !== null && !runtimeIdPattern.test(verified.runtime_id))
           || (previous.runtime_id && verified.runtime_id !== previous.runtime_id)) throw new NetworkSelectionChanged();
-        const receipt = verified.runtime_id ? { ...previous, runtime_id: verified.runtime_id } : previous;
-        setRuntime(current => current?.runtime_id === receipt.runtime_id ? current : undefined);
-        setSaved(receipt);
-        if (verified.runtime_id) saveConfirmation(receipt);
-        return;
+        if (!verified.confirmed && verified.runtime_id === null && verified.expired === true) {
+          if (loadConfirmation()?.intent_id !== previous.intent_id || !saveConfirmation()) throw new NetworkSelectionChanged();
+          setError("That quote expired before Guard confirmed it. Request a fresh quote.");
+        } else {
+          const receipt = verified.runtime_id ? { ...previous, runtime_id: verified.runtime_id } : previous;
+          setRuntime(current => current?.runtime_id === receipt.runtime_id ? current : undefined);
+          setSaved(receipt);
+          if (verified.runtime_id) saveConfirmation(receipt);
+          return;
+        }
       }
       setRuntime(undefined);
       const snapshot = await readSwarm(controller.signal);
@@ -210,8 +215,26 @@ function Enrollment({ networks }: { networks: NonNullable<AgentNetworkLocalStatu
 
   const registered = runtime?.registration === "registered";
   const failed = runtime?.registration === "failed";
-  const action = registered ? "Connect agent" : saved?.runtime_id ? "Check registration"
-    : saved ? "Retry saved registration" : fee != null ? `Register for ${fee} ${fee === 1 ? "credit" : "credits"}` : "Get registration quote";
+  function actionLabel() {
+    if (busy) return "Working…";
+    if (registered) return "Connect agent";
+    if (saved?.runtime_id) return "Check registration";
+    if (saved) return "Retry saved registration";
+    if (fee != null) return `Register for ${fee} ${fee === 1 ? "credit" : "credits"}`;
+    return "Get registration quote";
+  }
+  function primaryAction() {
+    if (needsConsent) return <ConnectGuardCloudButton networkEnrollment label="Continue with Guard Cloud" onConnected={reload} />;
+    if (connected || failed) return <ActionButton key="reset" type="button" onClick={() => { saveConfirmation(); setName(""); setAgent(""); setNetwork(""); reload(); }}>
+      {failed ? "Clear saved confirmation" : "Register another agent"}</ActionButton>;
+    if (locked) return null;
+    return <ActionButton key="submit" type="submit" disabled={busy || (!saved && (!validTarget || !validEnrollmentName(name.trim())))}>{actionLabel()}</ActionButton>;
+  }
+  function secondaryLabel() {
+    if (quote) return "Edit details";
+    if (saved || locked) return "Check saved registration";
+    return "Refresh agents";
+  }
   return <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby={id}>
     <h3 id={id} className="font-semibold text-brand-dark">Register an agent with Broker</h3>
     {checking ? <p role="status">Checking this device…</p> : <form className="mt-3 space-y-3 text-sm" aria-busy={busy}
@@ -241,12 +264,9 @@ function Enrollment({ networks }: { networks: NonNullable<AgentNetworkLocalStatu
       {failed && <p role="status">Registration failed. You can clear this receipt and request a new quote.</p>}
       {error && <p role="alert" className="text-amber-900">{error}</p>}
       <div className="flex flex-wrap gap-3">
-        {needsConsent ? <ConnectGuardCloudButton networkEnrollment label="Continue with Guard Cloud" onConnected={reload} />
-        : connected || failed ? <ActionButton key="reset" type="button" onClick={() => { saveConfirmation(); setName(""); setAgent(""); setNetwork(""); reload(); }}>
-          {failed ? "Clear saved confirmation" : "Register another agent"}</ActionButton>
-        : !locked && <ActionButton key="submit" type="submit" disabled={busy || (!saved && (!validTarget || !validEnrollmentName(name.trim())))}>{busy ? "Working…" : action}</ActionButton>}
+        {primaryAction()}
         {!connected && !needsConsent && !failed && <ActionButton type="button" variant="quiet" disabled={busy} onClick={() => quote ? setQuote(undefined) : reload()}>
-          {quote ? "Edit details" : saved || locked ? "Check saved registration" : "Refresh agents"}</ActionButton>}
+          {secondaryLabel()}</ActionButton>}
       </div>
     </form>}
   </section>;
