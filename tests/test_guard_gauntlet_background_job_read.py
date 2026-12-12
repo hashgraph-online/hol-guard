@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from ci.gauntlet.background_job_read import BACKGROUND_READ_CASE
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.evidence import virtual_uri_error
-from ci.gauntlet.native_tools import BACKGROUND_READ_CASE, native_tools_scope_error
+from ci.gauntlet.native_tools import native_tools_scope_error
 
 COMMAND = "git hash-object README.md"
 # What the scenario's one command prints, and what the job's output therefore has to carry.
@@ -153,7 +154,7 @@ def test_the_hosts_own_start_notice_binds_the_job_it_names() -> None:
 
 def test_tail_case_reads_the_same_job_through_a_tail_window() -> None:
     """The tail sibling holds the read to `proc://<id>:-N`, the window Guard now proves."""
-    from ci.gauntlet.native_tools import BACKGROUND_TAIL_CASE
+    from ci.gauntlet.background_job_read import BACKGROUND_TAIL_CASE
 
     tail = next(item for item in load_catalog() if item.id == BACKGROUND_TAIL_CASE)
     assert (tail.expectation, tail.oracle, tail.commands) == ("allow", "native-tools", (COMMAND,))

@@ -12,7 +12,7 @@ from typing import Any
 
 from .approval_retry_omp import enabled as approval_retry_enabled
 from .approval_rows import always_gap
-from .missing_path import declared_missing_path
+from .background_job_read import BACKGROUND_READ_PATHS
 from .bridge_evidence import bridge_calls
 from .business_policy import BUSINESS_CASES, BUSINESS_CLI_CASES, business_policy_error
 from .catalog import Scenario
@@ -28,10 +28,10 @@ from .file_write_cases import FILE_WRITE_CHECK, FILE_WRITE_ORACLE, write_content
 from .input_evidence import Redaction, redact_value
 from .interruptions import case_interruptions, describe
 from .isolated_account import PROFILE as ISOLATED_ACCOUNT_PROFILE
+from .missing_path import declared_missing_path
 from .mixed_reads import assess_mixed_reads
 from .native_routes import native_route_proof_error, native_sink_calls
 from .native_tools import (
-    BACKGROUND_READ_PATHS,
     EVAL_HELP_CASE,
     EVAL_HELP_PATH,
     MISSPELLED_FIXTURE_READ,
