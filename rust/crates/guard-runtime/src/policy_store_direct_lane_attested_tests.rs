@@ -240,3 +240,30 @@ fn a_withdrawn_consumer_drains_after_the_bound_publisher_refreshes() {
         .evidence_consumer_binding(DAEMON, true)
         .is_some());
 }
+
+#[test]
+fn a_displaced_consumer_released_before_any_restore_can_still_drain() {
+    let fixture = managed_fixture("attested-displaced-withdrawn");
+    let daemon = bind(&fixture, DAEMON);
+    write_ack(&fixture, DAEMON);
+    let _one_shot = bind(&fixture, ONE_SHOT);
+
+    // No read restored the daemon before it withdrew.
+    drop(daemon);
+    fs::remove_file(
+        fixture
+            .root
+            .join(DIRECT_LANE_ACK_DIRECTORY)
+            .join(DIRECT_LANE_ACK_FILE_NAME),
+    )
+    .unwrap();
+    assert!(admitted_consumer(&fixture).is_err());
+    assert!(fixture
+        .store
+        .evidence_consumer_binding(DAEMON, false)
+        .is_none());
+    assert!(fixture
+        .store
+        .evidence_consumer_binding(DAEMON, true)
+        .is_some());
+}

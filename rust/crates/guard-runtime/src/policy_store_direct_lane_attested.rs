@@ -149,8 +149,9 @@ impl PolicySnapshotStore {
             return None;
         }
         if !self.lease_held(&replaced) {
-            // Its publisher is gone or has moved on; nothing can attest it again.
-            self.forget_replaced(&replaced);
+            // Its publisher is gone or has moved on; nothing can attest it
+            // again. A publisher shutting down still drains what it queued.
+            self.withdraw_replaced(&replaced);
             return None;
         }
         if current.evidence_consumer == replaced.evidence_consumer || !self.ack_names(&replaced) {
@@ -238,6 +239,28 @@ impl PolicySnapshotStore {
                 .as_ref()
                 .is_some_and(|held| Arc::ptr_eq(held, binding))
         })
+    }
+
+    /// End the record of a displaced binding whose lease was released before
+    /// any read restored it, keeping it for its publisher's shutdown drain
+    /// like a restored binding that leaves. Active admission never selects it.
+    #[cfg(unix)]
+    fn withdraw_replaced(&self, replaced: &Arc<DirectLaneBinding>) {
+        let Ok(mut kept) = self.direct_lane_replaced.lock() else {
+            return;
+        };
+        if !kept
+            .as_ref()
+            .is_some_and(|held| Arc::ptr_eq(&held.binding, replaced))
+        {
+            return;
+        }
+        *kept = None;
+        if replaced.evidence_consumer.is_some() {
+            if let Ok(mut withdrawn) = self.direct_lane_withdrawn.lock() {
+                *withdrawn = Some(Arc::clone(replaced));
+            }
+        }
     }
 
     #[cfg(unix)]

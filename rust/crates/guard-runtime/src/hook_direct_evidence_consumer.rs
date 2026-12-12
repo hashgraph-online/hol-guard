@@ -85,8 +85,13 @@ impl NativeEvidenceConsumer {
         deadline: Instant,
     ) -> Result<Vec<u8>, String> {
         let publication = requested.publication.as_str();
-        if requested.resident_generation != store.evidence_consumer_generation()
-            || store.evidence_consumer_publication().as_deref() != Some(publication)
+        if requested.resident_generation != store.evidence_consumer_generation() {
+            return Err(STALE.to_owned());
+        }
+        if store.evidence_consumer_publication().as_deref() != Some(publication)
+            // A publisher another publisher displaced still drains its own
+            // queue at shutdown, from the binding withdrawn with its lease.
+            && !(batch.shutdown && store.evidence_consumer_binding(publication, true).is_some())
         {
             return Err(STALE.to_owned());
         }
