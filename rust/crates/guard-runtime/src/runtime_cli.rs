@@ -102,6 +102,10 @@ pub(super) fn run() -> Result<(), String> {
         [command, rest @ ..] if command == codex_sandbox_check::CHECK_COMMAND => {
             std::process::exit(codex_sandbox_check::run(rest))
         }
+        #[cfg(unix)]
+        [command, rest @ ..] if command == binding_capture_op::CLI_COMMAND => {
+            binding_capture_op::run_cli(rest)
+        }
         // Guard Cloud's hosted action evaluator; the same JSON-lines loop as
         // `guard-cloud-action`, so a host with the wheel needs no other binary.
         [command, rest @ ..] if command == "cloud-action" => std::process::exit(
