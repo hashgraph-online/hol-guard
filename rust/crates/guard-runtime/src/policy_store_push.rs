@@ -17,6 +17,11 @@ impl PolicySnapshotStore {
                 .as_ref()
                 .and_then(|binding| binding.workspace_readiness_lease.as_ref())
                 .map(|lease| lease.publication.clone())
+        } else if cfg!(windows) {
+            direct_lane
+                .as_ref()
+                .and_then(|binding| binding.windows_workspace_readiness_lease.as_ref())
+                .map(|lease| lease.publication.clone())
         } else {
             None
         };
