@@ -3,10 +3,12 @@
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
+use crate::bounded_hook_bridge::{read_hook_input_bounded, Input};
 use crate::hook_env_stamp::HOOK_EXECUTION_ENVIRONMENT_KEY;
 use crate::hook_payload_facts_op::{
     cli_admission_result, cli_environment_projection, CLI_EVENT_KEYS, HINT_MILLISECONDS,
@@ -17,8 +19,11 @@ use crate::pyjson::{parse_mapping_lone_surrogates, PyVal};
 pub(crate) const COMMAND: &str = "hook-cli-input";
 pub(crate) const FEATURE: &str = "native-hook-cli-input-v1";
 pub(crate) const EVENT_FILE_FEATURE: &str = "native-hook-cli-event-file-v1";
+pub(crate) const STDIN_COMMAND: &str = "hook-cli-stdin";
+pub(crate) const STDIN_FEATURE: &str = "native-hook-cli-stdin-v1";
 const MAX_PAYLOAD_BYTES: usize = 6 * 1024 * 1024;
 const MAX_REQUEST_BYTES: usize = 2 * MAX_PAYLOAD_BYTES + 512 * 1024;
+const MAX_STDIN_WAIT_MILLIS: u64 = 10_000;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -26,6 +31,37 @@ struct Request {
     payload_json: Option<String>,
     event_file: Option<PathBuf>,
     execution_environment_inputs: Option<Value>,
+}
+
+/// Read the caller's real stdin. The next CLI step admits the captured text
+/// with the same request and environment facts as the compatibility path.
+pub(crate) fn run_stdin(timeout_millis: &str) -> Result<String, String> {
+    let millis = timeout_millis
+        .parse::<u64>()
+        .ok()
+        .filter(|millis| (1..=MAX_STDIN_WAIT_MILLIS).contains(millis))
+        .ok_or("hook_cli_stdin_invalid_budget")?;
+    let deadline = Instant::now() + Duration::from_millis(millis);
+    let Input::Read(bytes) = read_hook_input_bounded(deadline, MAX_PAYLOAD_BYTES) else {
+        return Err("hook_cli_stdin_incomplete".to_owned());
+    };
+    decode_stdin(&bytes)
+}
+
+fn decode_stdin(bytes: &[u8]) -> Result<String, String> {
+    let too_large = || "hook_cli_stdin_too_large".to_owned();
+    if bytes.len() > MAX_PAYLOAD_BYTES {
+        return Err(too_large());
+    }
+    let body = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    let text = String::from_utf8_lossy(body);
+    // Python's str.strip also recognizes the C0 information separators.
+    let text =
+        text.trim_matches(|ch: char| ch.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&ch));
+    if text.len() > MAX_PAYLOAD_BYTES {
+        return Err(too_large());
+    }
+    Ok(text.to_owned())
 }
 
 fn read_event_file(path: &Path) -> Result<String, &'static str> {
@@ -123,6 +159,33 @@ pub(crate) fn run(input: impl Read) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cli_stdin_replaces_invalid_utf8_and_only_removes_the_first_bom() {
+        assert_eq!(
+            decode_stdin(b"\xef\xbb\xbf\x1c  caf\xc3\xa9 \xff\x1f").unwrap(),
+            "café �"
+        );
+        assert_eq!(
+            decode_stdin(b"\xef\xbb\xbf\xef\xbb\xbf{}").unwrap(),
+            "\u{feff}{}"
+        );
+    }
+
+    #[test]
+    fn cli_stdin_refuses_input_above_the_admission_limit() {
+        let full = vec![b'a'; MAX_PAYLOAD_BYTES];
+        assert_eq!(decode_stdin(&full).unwrap().len(), MAX_PAYLOAD_BYTES);
+        for oversized in [
+            vec![b'a'; MAX_PAYLOAD_BYTES + 1],
+            vec![0xff; MAX_PAYLOAD_BYTES],
+        ] {
+            assert_eq!(
+                decode_stdin(&oversized).unwrap_err(),
+                "hook_cli_stdin_too_large"
+            );
+        }
+    }
 
     #[test]
     fn admits_the_raw_input_with_the_same_budget_and_event_precedence() {

@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import io
 import json
+import subprocess
+import sys
 import time
 from argparse import Namespace
 from pathlib import Path
@@ -73,6 +75,120 @@ def test_fallback_decodes_the_same_captured_file_contents(tmp_path: Path) -> Non
     path.write_text("{}", encoding="utf-8")
 
     assert load_hook_payload(str(path), captured_text=captured_text) == _PAYLOAD
+
+
+def test_native_cli_stdin_decodes_the_inherited_pipe(native_hook_force: Path) -> None:
+    raw = b'\xef\xbb\xbf \r\n{"name":"caf\xc3\xa9 \xff"}\n'
+    completed = subprocess.run(
+        [str(native_hook_force), "hook-cli-stdin", "--stdin", "2000"],
+        input=raw,
+        capture_output=True,
+        check=True,
+        timeout=5,
+    )
+    assert completed.stdout == '{"name":"café �"}\n'.encode()
+
+
+def test_native_cli_stdin_refuses_a_partial_read(native_hook_force: Path) -> None:
+    with subprocess.Popen(
+        [str(native_hook_force), "hook-cli-stdin", "--stdin", "300"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as process:
+        assert process.stdin is not None and process.stdout is not None
+        process.stdin.write(b'{"hook_event_name":')
+        process.stdin.flush()
+        # Leave the pipe open so the native deadline wins before EOF.
+        assert process.wait(timeout=5) != 0
+        assert process.stdout.read() == b""
+
+
+def _mock_os_stdin(monkeypatch: pytest.MonkeyPatch) -> None:
+    stream = SimpleNamespace(fileno=lambda: 0, isatty=lambda: False)
+    monkeypatch.setattr(sys, "stdin", stream)
+    monkeypatch.setattr(sys, "__stdin__", stream)
+
+
+def test_older_runtime_does_not_take_ownership_of_os_stdin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _mock_os_stdin(monkeypatch)
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(path=tmp_path / "runtime"),
+        capabilities=SimpleNamespace(features=("native-hook-cli-input-v1",)),
+    )
+    monkeypatch.setattr(native_payload_facts, "native_runtime_status", lambda **_kwargs: status)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("unsupported runtime was launched"))
+
+    assert native_payload_facts.native_cli_hook_stdin(started_at=time.monotonic()) is None
+
+
+@pytest.mark.parametrize("finished_at", [10.25, 20.0])
+def test_native_cli_stdin_uses_the_original_capture_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, finished_at: float
+) -> None:
+    _mock_os_stdin(monkeypatch)
+    native = tmp_path / "runtime"
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(path=native),
+        capabilities=SimpleNamespace(features=("native-hook-cli-stdin-v1",)),
+    )
+    clock = iter([10.0, finished_at])
+    monkeypatch.setattr(native_payload_facts, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+    monkeypatch.setattr(native_payload_facts, "native_runtime_status", lambda **_kwargs: status)
+
+    def run(argv, *, timeout, stdin, **_kwargs):
+        assert argv == [str(native), "hook-cli-stdin", "--stdin", "10000"]
+        assert stdin is None and timeout == 10.0
+        return subprocess.CompletedProcess(argv, 0, stdout=b"{}\n")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    result = native_payload_facts.native_cli_hook_stdin(started_at=10.0)
+    assert result is not None
+    assert result.text == ("{}" if finished_at < 20.0 else None)
+
+
+@pytest.mark.parametrize("complete", [False, True])
+def test_cli_routes_native_stdin_without_rereading_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, complete: bool
+) -> None:
+    now = 10.0
+    text = json.dumps(_PAYLOAD)
+    context = HarnessContext(home_dir=tmp_path, workspace_dir=None, guard_home=tmp_path / "guard")
+
+    def capture(*, started_at: float, **_kwargs: object) -> native_payload_facts.NativeCliStdinCapture:
+        nonlocal now
+        assert started_at == 10.0
+        now = 12.0
+        return native_payload_facts.NativeCliStdinCapture(text if complete else None)
+
+    def admit(*, raw_text: str, started_at: float) -> tuple[dict[str, object], native_payload_facts.CliAdmission]:
+        assert complete and raw_text == text and started_at == 12.0
+        return _PAYLOAD, ("PreToolUse", 12.3, None)
+
+    def review(_args, *, started_at, payload, admission, **_kwargs):
+        assert started_at == (12.0 if complete else 10.0)
+        assert payload == (_PAYLOAD if complete else {})
+        assert admission == ("PreToolUse", 12.3 if complete else 10.0, None)
+        return 0
+
+    monkeypatch.setattr(commands_hook, "time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(commands_hook, "native_cli_hook_stdin", capture)
+    monkeypatch.setattr(commands_hook, "native_cli_hook_input", admit)
+    monkeypatch.setattr(commands_hook, "read_hook_payload_text", lambda *a, **k: pytest.fail("stdin was read again"))
+    monkeypatch.setattr(commands_hook, "route_native_hook", review)
+    assert (
+        commands_hook._run_guard_hook_command(
+            Namespace(runtime_harness="copilot", event_file=None),
+            guard_home=context.guard_home,
+            context=context,
+            store=GuardStore(context.guard_home),
+        )
+        == 0
+    )
 
 
 def test_native_cli_input_reads_relative_event_file_in_the_caller_directory(
