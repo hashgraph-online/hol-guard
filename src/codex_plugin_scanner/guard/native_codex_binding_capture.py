@@ -4,23 +4,14 @@ The capture is private evidence that binds Codex hook ingress to a Rust
 native-edge receipt. It never authenticates ingress and never takes part in a
 hook decision. The runtime owns the marker, the per-run key, every keyed
 fingerprint, the sealed receipt and the output file; this module only forwards
-JSON text and reports whether the runtime recorded it.
-
-The capture is off unless a private marker exists, so each call first checks
-for that one file and returns without any runtime traffic when it is absent.
-Capture fails closed everywhere else, including Windows, where the runtime has
-no descriptor-relative private-file support.
+JSON text for diagnostic initialization and joins.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import threading
-from collections import deque
 from collections.abc import Callable, Mapping
-from contextlib import suppress
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 from uuid import uuid4
@@ -28,14 +19,12 @@ from uuid import uuid4
 BINDING_CAPTURE_FEATURE: Final = "codex-binding-capture-v1"
 _REQUEST_SCHEMA: Final = "guard-codex-binding-capture-request.v1"
 _RESULT_SCHEMA: Final = "guard-codex-binding-capture-result.v1"
-_MARKER_PARTS: Final = ("diagnostics", "codex-binding-capture.v2.json")
 _MAX_TEXT_BYTES: Final = 65536
 _TIMEOUT_SECONDS: Final = 2.0
 _JOIN_PROBE_RECORDS: Final = 129
 # One join row may exceed the 64 KiB capture ceiling so the runtime can return
 # record_size. The row still has to fit inside the 256 KiB request cap.
 _JOIN_RECORD_BYTES: Final = 256 * 1024 - 8192
-_QUEUE_LIMIT: Final = 8
 _canonical_request_sha256: Callable[[dict[str, object]], str] | None = None
 ensure_resident_prerequisite: Callable[[Path], bool] | None = None
 _resident_request: Callable[..., dict[str, object] | None] | None = None
@@ -67,15 +56,6 @@ def _bind_runtime_imports() -> tuple[
     if digest_fn is None or prepare_fn is None or request_fn is None:
         raise RuntimeError("binding capture runtime imports were not bound")
     return digest_fn, prepare_fn, request_fn
-
-
-def _marker_present(guard_home: Path) -> bool:
-    if os.name == "nt" or not guard_home.is_absolute():
-        return False
-    try:
-        return os.path.lexists(guard_home.joinpath(*_MARKER_PARTS))
-    except (OSError, ValueError):
-        return False
 
 
 def _exchange(guard_home: Path, command: dict[str, object]) -> object | None:
@@ -188,86 +168,3 @@ def join_binding_records(guard_home: Path, records: list[object]) -> dict[str, o
     payload = _exchange(guard_home, {"kind": "join", "records": encoded})
     result = payload.get("result") if isinstance(payload, Mapping) else None
     return dict(result) if isinstance(result, Mapping) else None
-
-
-@dataclass(frozen=True, slots=True)
-class _CaptureTask:
-    guard_home: Path
-    payload: str
-    receipt: str
-    event_name: str
-
-
-class CodexBindingCaptureWriter:
-    """Keep capture traffic out of native review and response delivery.
-
-    Submission snapshots bounded JSON after the authority fence, never waits
-    for the queue lock, and drops diagnostics when busy or full. The daemon
-    owns the worker; shutdown does not wait for an in-flight capture request.
-    """
-
-    def __init__(self) -> None:
-        self._pending: deque[_CaptureTask] = deque()
-        self._lock = threading.Lock()
-        self._stopped = threading.Event()
-        self._thread = threading.Thread(target=self._run, name="codex-binding-capture", daemon=True)
-        self._thread.start()
-
-    def submit_native_capture(
-        self,
-        *,
-        guard_home: Path,
-        payload: Mapping[str, object],
-        receipt: Mapping[str, object],
-    ) -> bool:
-        event_name = receipt.get("event_name")
-        if self._stopped.is_set() or receipt.get("harness") != "codex" or not isinstance(event_name, str):
-            return False
-        if not self._lock.acquire(blocking=False):
-            return False
-        try:
-            if self._stopped.is_set() or len(self._pending) >= _QUEUE_LIMIT or not _marker_present(guard_home):
-                return False
-            payload_text = _bounded_json(payload)
-            receipt_text = _bounded_json(receipt)
-            if payload_text is None or receipt_text is None:
-                return False
-            self._pending.append(_CaptureTask(guard_home, payload_text, receipt_text, event_name))
-            return True
-        finally:
-            self._lock.release()
-
-    def stop_capture(self) -> None:
-        # Never wait for an in-flight request. The event prevents queued work
-        # from running even if a submission temporarily owns the queue lock.
-        self._stopped.set()
-        if self._lock.acquire(blocking=False):
-            try:
-                self._pending.clear()
-            finally:
-                self._lock.release()
-
-    def _run(self) -> None:
-        while not self._stopped.wait(0.01):
-            with self._lock:
-                task = self._pending.popleft() if self._pending else None
-            if task is None or self._stopped.is_set():
-                continue
-            with suppress(OSError, json.JSONDecodeError):
-                _ = _exchange(
-                    task.guard_home,
-                    {
-                        "kind": "native",
-                        "payload": task.payload,
-                        "receipt": task.receipt,
-                        "event_name": task.event_name,
-                        "harness": "codex",
-                    },
-                )
-
-
-def start_codex_binding_capture_writer() -> CodexBindingCaptureWriter | None:
-    try:
-        return CodexBindingCaptureWriter()
-    except Exception:
-        return None

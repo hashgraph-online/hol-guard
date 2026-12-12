@@ -6,7 +6,6 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
-from ..native_codex_binding_capture import CodexBindingCaptureWriter
 from ..native_hook_decision import NativeHookDecisionError
 from ..native_hook_direct_route import native_or_daemon_edge
 from ..native_hook_render import (
@@ -76,7 +75,6 @@ if TYPE_CHECKING:
 
 class _HookWorkerNativeHost(Protocol):
     store: GuardStore
-    capture_writer: CodexBindingCaptureWriter | None
     daemon_origin: bool
 
     @property
@@ -240,7 +238,6 @@ class HookWorkerNativeMixin:
                 accepted_receipt = self._record_native_decision_receipt(edge.get("receipt"))
                 if delivery is not None:
                     delivery.receipt = accepted_receipt
-                    delivery.capture = edge.get("harness") == "codex"
                     delivery.receipt_recorded = edge.get("receipt_recorded") is True
                     delivery.activity_recorded = edge.get("activity_recorded") is True
             if direct_answer:

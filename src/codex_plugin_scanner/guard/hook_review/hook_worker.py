@@ -35,7 +35,6 @@ from typing import TYPE_CHECKING, Protocol, cast, final
 from ..codex_hook_launch_runtime import hook_processes_contained
 from ..config import load_guard_config
 from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
-from ..native_codex_binding_capture import CodexBindingCaptureWriter
 from ..native_hook_adapter import hook_adapter_memo
 from ..native_hook_availability import native_worker_event_route
 from ..native_hook_edge import review_raw_hook_native
@@ -103,7 +102,6 @@ class HookWorker(HookWorkerNativeMixin):
         home_dir: Path | None = None,
         activity_writer: CommandActivityWriter | None = None,
         evidence_dispatch: ResidentEvidenceDispatch | None = None,
-        capture_writer: CodexBindingCaptureWriter | None = None,
         wait_for_native_policy: bool = True,
         publish_native_policy: bool = True,
         start_native_policy: bool = True,
@@ -118,7 +116,6 @@ class HookWorker(HookWorkerNativeMixin):
         # Without one, evidence is recorded on the thread that answered the
         # hook, exactly as it was before the dispatch existed.
         self.evidence_dispatch = evidence_dispatch
-        self.capture_writer = capture_writer
         self._publish_native_policy = publish_native_policy
         self._last_native_decision_receipt: dict[str, object] | None = None
         from ..route_metrics import RouteMetricsRecorder
