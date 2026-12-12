@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from ci.gauntlet import held_out, held_out_fixtures
+from ci.gauntlet import held_out, held_out_fixtures, held_out_overlap
 from ci.gauntlet.held_out_overlap import Index, command_shapes, review
 from ci.gauntlet.input_evidence import input_digest
 
@@ -245,6 +245,23 @@ def test_interpreter_input_is_indexed_without_running_it(header):
 @pytest.mark.parametrize("header", ["cat <<END | grep bash", "cat <<END; bash other", "bash other && cat <<END"])
 def test_unrelated_interpreter_does_not_make_a_data_document_executable(header):
     assert ("wc", "-w", "*") not in set(command_shapes(header + "\nwc -w readings.txt\nEND\n"))
+
+
+def test_arithmetic_shifts_never_rescan_the_remaining_script(monkeypatch):
+    class Probe(held_out_overlap.StringIO):
+        visits = 0
+
+        def __next__(self):
+            type(self).visits += 1
+            return super().__next__()
+
+    monkeypatch.setattr(held_out_overlap, "StringIO", Probe)
+    count = 1000
+    script = "echo $((1 << 2))\n" * count + "wc -w notes.txt\n"
+    index = Index({("wc", "-w", "*")})
+    index.record_command(script, "script")
+    assert index.shapes == {("wc", "-w", "*"): "script"}
+    assert Probe.visits <= 2 * (count + 1)
 
 
 def test_shell_line_continuations_remain_one_command():

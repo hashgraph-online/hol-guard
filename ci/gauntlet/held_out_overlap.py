@@ -118,7 +118,21 @@ def _script_input(header: str, offset: int) -> bool:
     return _interpreter(stage)
 
 
-def _read_documents(stream: StringIO, header: str, offsets: list[int], scripts: list[str]) -> None:
+def _document_ends(command: str) -> dict[tuple[str, bool], int]:
+    """Index the last possible closing line for exact and tab-stripped delimiters."""
+    ends = {}
+    if "<<" in command:
+        offset = 0
+        for raw in StringIO(command):
+            value = raw.removesuffix("\n")
+            ends[value, False] = ends[value.lstrip("\t"), True] = offset
+            offset += len(raw)
+    return ends
+
+
+def _read_documents(
+    stream: StringIO, header: str, offsets: list[int], scripts: list[str], ends: dict[tuple[str, bool], int]
+) -> None:
     """Queue executable input in declaration order and leave data-only bodies out of the index."""
     for offset in offsets:
         tail = header[offset:]
@@ -127,12 +141,13 @@ def _read_documents(stream: StringIO, header: str, offsets: list[int], scripts: 
         strip_tabs = tail.startswith("-")
         try:
             delimiter = next(_lexer(tail.removeprefix("-")), None)
+            # Arithmetic shifts and malformed redirects usually have no closing
+            # line. Never rescan the rest of the script to establish that.
+            if delimiter is None or ends.get((delimiter, strip_tabs), -1) < stream.tell():
+                continue
             executable = _script_input(header, offset)
         except ValueError:
             continue
-        if delimiter is None:
-            continue
-        start = stream.tell()
         body: list[str] = []
         for raw in stream:
             value = raw.removesuffix("\n")
@@ -144,10 +159,6 @@ def _read_documents(stream: StringIO, header: str, offsets: list[int], scripts: 
                 break
             if executable:
                 body.append(value)
-        else:
-            # An unmatched shift, e.g. arithmetic, cannot hide later statements.
-            stream.seek(start)
-            return
 
 
 def _shell_lines(command: str, scripts: list[str]) -> Iterator[str]:
@@ -161,6 +172,7 @@ def _shell_lines(command: str, scripts: list[str]) -> Iterator[str]:
     comment = False
     command = command.replace("\r\n", "\n")
     stream = StringIO(command)
+    ends = _document_ends(command)
     documents: list[int] = []
     while char := stream.read(1):
         if comment and char != "\n":
@@ -175,7 +187,7 @@ def _shell_lines(command: str, scripts: list[str]) -> Iterator[str]:
         elif char == "\n" and quote is None:
             header = "".join(line)
             yield header
-            _read_documents(stream, header, documents, scripts)
+            _read_documents(stream, header, documents, scripts, ends)
             documents.clear()
             line.clear()
             comment = False
