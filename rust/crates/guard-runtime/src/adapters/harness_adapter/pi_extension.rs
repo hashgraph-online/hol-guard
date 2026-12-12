@@ -330,6 +330,7 @@ mod tests {
                 "executable": "C:\\example\\python.exe",
                 "package_root": "C:\\example\\site-packages",
                 "frozen": false,
+                "windows_base_prefix": "C:\\example",
             },
         })))
         .unwrap();
