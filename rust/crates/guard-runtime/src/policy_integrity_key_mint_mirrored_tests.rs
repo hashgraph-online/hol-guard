@@ -98,7 +98,7 @@ fn an_unreadable_vault_entry_or_marker_prevents_minting_in_both_backends() {
         let path = store.path_for(&reference);
         fs::write(&path, b"invalid fixture entry").unwrap();
 
-        assert_eq!(mint_with(&home.0, &keyring), Minted::Unavailable);
+        assert_eq!(mint_with(&home.0, &keyring).label(), "busy");
         assert!(keyring.items.borrow().is_empty());
         assert_eq!(fs::read(&path).unwrap(), b"invalid fixture entry");
         fs::remove_file(path).unwrap();
@@ -239,7 +239,7 @@ fn a_marked_vault_answers_alone() {
     assert_eq!(*probe.calls.borrow(), 0, "the keyring is not asked");
 
     vault(&home.0).delete_secret(&key_ref(&home.0));
-    assert_eq!(mint_with(&home.0, &probe), Minted::Unavailable);
+    assert_eq!(mint_with(&home.0, &probe), Minted::Busy);
     assert_eq!(*probe.calls.borrow(), 0);
     assert_eq!(vault(&home.0).get_secret(&key_ref(&home.0)), None);
 }

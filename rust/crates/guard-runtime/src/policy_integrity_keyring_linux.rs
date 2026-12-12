@@ -22,6 +22,7 @@
 
 use std::collections::HashMap;
 use std::fs::File;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Instant;
 
@@ -34,6 +35,25 @@ use super::mirrored::{Existing, Primary, WriteFailure};
 const APPLICATION: &str = "Python keyring library";
 /// `secretstorage`'s default content type for a stored secret.
 const CONTENT_TYPE: &str = "text/plain";
+static UNIQUE_READ_RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// The lifecycle fast path may leave one read running after a timeout.
+struct UniqueReadPermit;
+
+impl UniqueReadPermit {
+    fn acquire() -> Result<Self, ()> {
+        UNIQUE_READ_RUNNING
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .map(|_| Self)
+            .map_err(|_| ())
+    }
+}
+
+impl Drop for UniqueReadPermit {
+    fn drop(&mut self) {
+        UNIQUE_READ_RUNNING.store(false, Ordering::Release);
+    }
+}
 
 /// The Secret Service items of one keyring service name. Every call must end
 /// before `deadline`: a session bus that never answers is an error, so the
@@ -226,9 +246,16 @@ impl SecretServiceKeyring {
     }
 
     fn read_item(&self, secret_id: &str, unique: bool) -> Result<Option<String>, ()> {
+        let permit = if unique {
+            Some(UniqueReadPermit::acquire()?)
+        } else {
+            None
+        };
         let (service_name, secret_id) = (self.service_name.clone(), secret_id.to_owned());
         self.bounded(None, move || {
-            read(&service_name, &secret_id, unique).map_err(|()| WriteFailure::Refused)
+            let result = read(&service_name, &secret_id, unique);
+            drop(permit);
+            result.map_err(|()| WriteFailure::Refused)
         })
         .map_err(|_| ())
     }
@@ -253,7 +280,33 @@ impl Primary for SecretServiceKeyring {
 
 #[cfg(test)]
 mod tests {
-    use super::{connect_failure, Existing};
+    use super::{connect_failure, Existing, SecretServiceKeyring, UniqueReadPermit, WriteFailure};
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_timed_out_lifecycle_read_keeps_its_permit_until_settled() {
+        let keyring = SecretServiceKeyring {
+            service_name: "fixture".to_owned(),
+            deadline: Instant::now() + Duration::from_millis(100),
+            mint_lock: None,
+        };
+        let permit = UniqueReadPermit::acquire().expect("first permit");
+        let (release, wait) = mpsc::channel();
+        let (finished, done) = mpsc::channel();
+        let result = keyring.bounded(None, move || {
+            wait.recv().unwrap();
+            drop(permit);
+            finished.send(()).unwrap();
+            Ok(())
+        });
+
+        assert!(matches!(result, Err(WriteFailure::Unsettled)));
+        assert!(UniqueReadPermit::acquire().is_err());
+        release.send(()).unwrap();
+        done.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert!(UniqueReadPermit::acquire().is_ok());
+    }
 
     #[test]
     fn only_a_confirmed_absent_service_counts_as_no_keyring() {

@@ -139,14 +139,6 @@ pub(super) fn open_inspect_private_file(path: &Path) -> io::Result<std::fs::File
     Ok(file)
 }
 
-/// Read a private child under a held directory binding, allowing private inherited ACEs.
-pub(super) fn open_readonly_private_file(path: &Path) -> io::Result<std::fs::File> {
-    let file = open_raw_with_access(path, false, FILE_SHARE_READ, GENERIC_READ)?;
-    validate_handle(&file, false)?;
-    verify_private_access(&file, false)?;
-    Ok(file)
-}
-
 pub(super) fn open_directory_bound(
     path: &Path,
     allow_acl_repair: bool,

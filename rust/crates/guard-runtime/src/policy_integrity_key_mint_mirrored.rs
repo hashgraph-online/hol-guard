@@ -53,21 +53,27 @@ pub(super) fn mint(
         return if vault.get_secret(key_ref).is_some() {
             Minted::Present
         } else {
-            Minted::Unavailable
+            Minted::Busy
         };
     }
+    let fallback_key = vault.get_secret(key_ref);
+    let unreadable_entry = (fallback_key.is_none() && !vault.entry_is_absent(key_ref))
+        || (preference.is_none() && !vault.entry_is_absent(&marker));
     let Ok(primary_key) = primary.get(key_ref) else {
-        return Minted::Unavailable;
+        return if unreadable_entry {
+            Minted::Busy
+        } else {
+            Minted::Unavailable
+        };
     };
-    if primary_key.is_some() || vault.get_secret(key_ref).is_some() {
+    if primary_key.is_some() || fallback_key.is_some() {
         return Minted::Present;
     }
     if armed(home) {
         return Minted::Armed;
     }
-    let marker_unreadable = preference.is_none() && !vault.entry_is_absent(&marker);
-    if !vault.entry_is_absent(key_ref) || marker_unreadable {
-        return Minted::Unavailable;
+    if unreadable_entry {
+        return Minted::Busy;
     }
     let Some(key) = fresh_key() else {
         return Minted::Unavailable;

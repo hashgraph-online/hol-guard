@@ -60,7 +60,7 @@ fn an_unreadable_vault_entry_is_never_replaced() {
     let path = store.path_for(&reference);
     fs::write(&path, b"invalid fixture entry").unwrap();
 
-    assert_eq!(mint_once(&home.0), Minted::Unavailable);
+    assert_eq!(mint_once(&home.0).label(), "busy");
     assert_eq!(fs::read(path).unwrap(), b"invalid fixture entry");
 }
 
@@ -160,7 +160,7 @@ fn an_empty_store_key_is_never_replaced() {
         fs::create_dir_all(&secrets).expect("secrets");
         let key_path = secrets.join(STORE_KEY_FILE_NAME);
         fs::write(&key_path, contents).expect("empty key");
-        assert_eq!(mint_once(&home.0), Minted::Unavailable);
+        assert_eq!(mint_once(&home.0), Minted::Busy);
         assert_eq!(fs::read(&key_path).expect("key"), contents);
     }
 }

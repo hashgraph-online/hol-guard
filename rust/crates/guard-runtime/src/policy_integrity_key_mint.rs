@@ -288,9 +288,8 @@ fn locked_mint_mirrored(home: &Path, deadline: Instant, primary: &dyn mirrored::
 /// holds for it, so a fresh home never gets two `key.bin` files, one of which
 /// would leave the other's secrets unreadable.
 ///
-/// A `key.bin` that exists but holds no key is a damaged vault Python refuses
-/// to read. It is left as it is and the mint answers `unavailable`, since
-/// replacing it would orphan every secret encrypted under the lost key.
+/// A damaged `key.bin` yields a terminal `busy` reply. The compatibility
+/// caller must leave it in place because other secrets may depend on it.
 fn store_ready(
     home: &Path,
     store: &mut EncryptedFileSecretStore,
@@ -309,14 +308,18 @@ fn store_ready(
     }
     let _init = hold(&secrets.join(KEY_INIT_LOCK_FILE_NAME), deadline)?;
     match fs::read(secrets.join(STORE_KEY_FILE_NAME)) {
-        Ok(bytes) if bytes.trim_ascii().is_empty() => return Err(Minted::Unavailable),
+        Ok(bytes) if bytes.trim_ascii().is_empty() => return Err(Minted::Busy),
         Ok(_) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(_) => return Err(Minted::Unavailable),
+        Err(_) => return Err(Minted::Busy),
     }
-    store
-        .ensure_ready_with_key_init_lock()
-        .map_err(|_| Minted::Unavailable)
+    store.ensure_ready_with_key_init_lock().map_err(|error| {
+        if error.kind() == std::io::ErrorKind::InvalidData {
+            Minted::Busy
+        } else {
+            Minted::Unavailable
+        }
+    })
 }
 
 fn locked_mint(home: &Path, deadline: Instant) -> Minted {
@@ -332,7 +335,8 @@ fn locked_mint(home: &Path, deadline: Instant) -> Minted {
         return Minted::Armed;
     }
     if !store.entry_is_absent(&key_ref) {
-        return Minted::Unavailable;
+        // An existing unreadable entry must not trigger a compatibility mint.
+        return Minted::Busy;
     }
     if Instant::now() >= deadline {
         return Minted::Busy;
