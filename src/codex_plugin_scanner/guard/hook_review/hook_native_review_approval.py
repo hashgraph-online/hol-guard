@@ -106,6 +106,16 @@ def pause_native_pre_tool_for_approval(
 ) -> dict[str, object]:
     """Answer a native review from the edge's custom extension rule and review evidence."""
     launch = relay_launch(workspace, home_dir, final=claim_saved_approval or claimed_saved_allow_hash is not None)
+
+    def deliver(response: dict[str, object], *, pause_action: str) -> dict[str, object]:
+        if harness == "codex" and (not claim_saved_approval or claimed_saved_allow_hash is not None):
+            # A live recheck only borrows the claim. The caller records
+            # admission after the approval and continuation commit together.
+            return response
+        return admit_accepted_call(
+            store, harness=harness, payload=payload, response=response, pause_action=pause_action, relay_launch=launch
+        )
+
     # Custom-extension and saved exact-action blocks win over any allow or pending once approval.
     custom_value = None if local_cli_rule is None else local_cli_rule.get("harness_response")
     custom = custom_value if isinstance(custom_value, dict) else None
@@ -193,25 +203,11 @@ def pause_native_pre_tool_for_approval(
         # admission before the resident rejects the claim.
         if claimed_saved_allow_hash is not None:
             return saved
-        return admit_accepted_call(
-            store,
-            harness=harness,
-            payload=payload,
-            response=saved,
-            pause_action="saved_decision",
-            relay_launch=launch,
-        )
+        return deliver(saved, pause_action="saved_decision")
     if disposition == "saved_decision":
         return _policy_binding_failed(harness, native_result, guard_home)
     if disposition == "custom_response" and custom is not None:
-        return admit_accepted_call(
-            store,
-            harness=harness,
-            payload=payload,
-            response=custom,
-            pause_action="custom_response",
-            relay_launch=launch,
-        )
+        return deliver(custom, pause_action="custom_response")
     if disposition == "custom_response":
         return _policy_binding_failed(harness, native_result, guard_home)
     if reuse == "pending":
@@ -225,13 +221,9 @@ def pause_native_pre_tool_for_approval(
             deadline=deadline,
         )
         response = rendered[1] if rendered is not None and rendered[0] == "document" else None
-        return admit_accepted_call(
-            store,
-            harness=harness,
-            payload=payload,
-            response=response or fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline),
+        return deliver(
+            response or fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline),
             pause_action="reuse",
-            relay_launch=launch,
         )
     if disposition not in {"containment", "package_response", "queue"} or (
         facts["receipt_only"] != (disposition == "containment")
@@ -263,14 +255,7 @@ def pause_native_pre_tool_for_approval(
         else None
     )
     if package_review is not None and package_review.response is not None:
-        return admit_accepted_call(
-            store,
-            harness=harness,
-            payload=payload,
-            response=package_review.response,
-            pause_action="package_response",
-            relay_launch=launch,
-        )
+        return deliver(package_review.response, pause_action="package_response")
     # An Always allow on the queued review is saved under the install's package
     # key too, so the identical install in a linked worktree reuses it.
     package_approval = package_review.package_approval if package_review is not None else None

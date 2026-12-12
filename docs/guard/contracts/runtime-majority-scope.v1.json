@@ -152,6 +152,7 @@
           "src/codex_plugin_scanner/checks/*",
           "src/codex_plugin_scanner/ecosystems/*",
           "src/codex_plugin_scanner/_scanner_commands.py",
+          "src/codex_plugin_scanner/ci_scaffold.py",
           "src/codex_plugin_scanner/verification.py",
           "src/codex_plugin_scanner/reporting.py",
           "src/codex_plugin_scanner/trust_*.py",
@@ -612,11 +613,10 @@
       },
       {
         "path": [
-          "src/codex_plugin_scanner/guard/codex_hook_registration.py",
           "src/codex_plugin_scanner/guard/codex_hook_runtime_trust.py",
           "src/codex_plugin_scanner/guard/codex_hook_self_binding.py"
         ],
-        "reason": "Reviewed: codex hook registration, runtime trust and self-binding modules: runtime_trust is used by frozen_codex_runtime.trusted_hook_launch. codex_hook_self_binding asks the native runtime whether an existing Codex handler belongs to this installation, which registration consults before it will replace or refuse one (the native runtime also writes the refusal that decision produces); both are reached from the same adapter and stay in scope with it."
+        "reason": "Reviewed: Codex runtime trust and self-binding. The frozen runtime uses the launch trust client, and the Codex adapter uses the self-binding client to ask the native runtime about the installed hooks."
       },
       {
         "path": "src/codex_plugin_scanner/guard/store_policy_decision.py",
@@ -749,7 +749,6 @@
       {
         "path": [
           "src/codex_plugin_scanner/guard/codex_hook_authority_record.py",
-          "src/codex_plugin_scanner/guard/codex_hook_command_line.py",
           "src/codex_plugin_scanner/guard/codex_hook_events.py",
           "src/codex_plugin_scanner/guard/codex_hook_file_integrity.py",
           "src/codex_plugin_scanner/guard/codex_hook_integrity.py",
@@ -1390,17 +1389,6 @@
         "entry_points": [],
         "reason": "Resolving queued approval requests (approve, deny, bulk allow-once) and building the dashboard runtime snapshot. These run when a person acts in the approval center, the dashboard or the guard approvals command; no hook or MCP proxy call reaches them.",
         "evidence": "Every caller of apply_approval_resolution, build_runtime_snapshot and bulk_allow_read_only_once is outside runtime scope: the daemon control-plane routes (server_control_routes_post.py, server_control_policy.py), the dashboard read routes (server_dashboard_runtime_read.py) and the guard approvals command (cli/approval_commands.py). The remaining symbols are reached only from apply_approval_resolution, build_runtime_snapshot and bulk_allow_read_only_once. The retained in-scope part of approvals.py (request queueing, build_approval_request_url, primary_approval_request, silent_review_center_url) does not reference them, and the report validates this reference closure on every run."
-      },
-      {
-        "id": "codex-hook-health-intercept-check",
-        "category": "install_config",
-        "path": "src/codex_plugin_scanner/guard/codex_hook_registration.py",
-        "symbols": [
-          "live_guard_codex_hooks_intercept"
-        ],
-        "entry_points": [],
-        "reason": "Checked whether the installed Codex hooks still route shell tool calls through Guard. The hook health report was its former caller; it now has no caller on the request path. It inspects installed configuration and never runs on a hook call.",
-        "evidence": "No runtime module calls live_guard_codex_hooks_intercept. The retained hook registration and doctor-finalization code does not reference these symbols, and the report validates this reference closure on every run."
       },
       {
         "id": "unlisted-cli-check-for-mcp-probe",

@@ -310,6 +310,7 @@ class WorkerHost:
                 capture_writer=None,
                 wait_for_native_policy=False,
                 start_native_policy=False,
+                daemon_origin=True,
             )
         except Exception:
             _LOGGER.exception("Guard worker host could not build the native policy publisher")

@@ -1,14 +1,13 @@
-"""Exact ownership and legacy-adoption operations for Codex hook groups."""
+"""Test client for the resident's Codex registration operations."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import Collection, Mapping, Sequence
-from pathlib import Path
 from typing import Any
 
-from .codex_config import _Wire
-from .codex_hook_self_binding import answer_text, ask_hook_owners, install_fields
+from codex_plugin_scanner.guard.codex_config import _Wire
+from codex_plugin_scanner.guard.codex_hook_self_binding import answer_text, ask_hook_owners
 
 
 def legacy_binding_fields(
@@ -121,57 +120,8 @@ def live_guard_codex_hooks_intercept(hooks: object, *, windows: bool | None = No
     return _matches(hooks, windows).get("intercept") is True
 
 
-def install_managed_codex_hook_groups(
-    hooks: dict[str, object],
-    managed_groups: Mapping[str, dict[str, object]],
-    *,
-    current_guard_home: Path,
-    current_package_root: Path | None = None,
-) -> None:
-    """Append the managed groups once every remaining Guard handler has a proven owner.
-
-    The native runtime refuses while a Guard handler is not bound to
-    ``current_guard_home``; ``hooks`` is then left unchanged.
-    """
-
-    wire = _Wire(hooks, dict(managed_groups))
-    answer = ask_hook_owners(
-        "install",
-        hooks=wire.text(hooks),
-        managed=wire.text(dict(managed_groups)),
-        **install_fields(current_guard_home, current_package_root),
-    )
-    conflict = answer.get("conflict")
-    if isinstance(conflict, str):
-        raise RuntimeError(conflict)
-    installed = wire.decode(answer_text(answer, "hooks"))
-    hooks.clear()
-    hooks.update(installed)
-
-
-def codex_doctor_result(
-    warnings: Sequence[str],
-    hook_state: Mapping[str, object],
-    base_status: object,
-) -> tuple[list[str], object]:
-    """Doctor's Codex warnings and setup status, decided from live hook proof."""
-
-    answer = ask_hook_owners(
-        "doctor",
-        warnings=[str(item) for item in warnings],
-        hook_state=dict(hook_state),
-        base_status=base_status if isinstance(base_status, str) else None,
-    )
-    found = answer.get("warnings")
-    if not isinstance(found, list):
-        raise RuntimeError("codex_hook_owners answered without warnings")
-    return [str(item) for item in found], answer.get("status")
-
-
 __all__ = [
-    "codex_doctor_result",
     "exact_legacy_hook_bindings",
-    "install_managed_codex_hook_groups",
     "is_live_guard_codex_hook_command",
     "live_guard_codex_hooks_intercept",
     "live_owned_codex_event_matches",

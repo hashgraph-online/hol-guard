@@ -53,8 +53,8 @@ pub(crate) fn complete_review(
     args: &Args<'_>,
     owner: Option<&PolicySnapshotStore>,
 ) -> StoreResult<Value> {
-    let authorized = review::authorizes(args.opt_str("fresh_review_json")?);
-    complete_with_verdict(connection, guard_home, args, owner, Some(authorized))
+    let verdict = review::verdict(args.opt_str("fresh_review_json")?);
+    complete_with_verdict(connection, guard_home, args, owner, Some(verdict))
 }
 
 fn complete_with_verdict(
@@ -62,7 +62,7 @@ fn complete_with_verdict(
     guard_home: &str,
     args: &Args<'_>,
     owner: Option<&PolicySnapshotStore>,
-    fresh_verdict: Option<bool>,
+    fresh_review: Option<review::Verdict>,
 ) -> StoreResult<Value> {
     let request_id = args.str("request_id")?;
     let Some(request) = read_request(connection, guard_home, args, owner)? else {
@@ -95,7 +95,7 @@ fn complete_with_verdict(
                 owner,
                 request_id,
                 action,
-                fresh_verdict,
+                fresh_review.map(review::Verdict::authorizes),
             )
         },
         |decision| {
@@ -107,13 +107,7 @@ fn complete_with_verdict(
         |decision| authority_moved(connection, decision),
     )?;
     if action == "allow" && answer["completed"] == true {
-        let review = args.raw("review_admission_json").and_then(Value::as_str);
-        let now = args.raw("now").and_then(Value::as_str);
-        if let Some((review, now)) = review.zip(now) {
-            if admission::record(connection, guard_home, now, review) {
-                answer["review_admission_handled"] = Value::Bool(true);
-            }
-        }
+        admission::record_completed_review(connection, guard_home, args, fresh_review, &mut answer);
     }
     Ok(answer)
 }

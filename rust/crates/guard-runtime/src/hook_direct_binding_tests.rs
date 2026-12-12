@@ -65,6 +65,7 @@ fn other_harnesses_and_homes_defer() {
         emergency_safe_only: false,
         lifecycle_only: false,
         include_worker_route: false,
+        via_daemon: false,
         payload: allowed_payload(&lane),
     };
     let result: Value =

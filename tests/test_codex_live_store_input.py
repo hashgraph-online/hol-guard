@@ -12,12 +12,15 @@ from tests.test_codex_live_decision_revalidation import _raw_input_runtime
 pytestmark = pytest.mark.usefixtures("approval_questionnaire_mode")
 
 
-def test_live_store_input_keeps_the_raw_payload_and_omits_invalid_transport_text(tmp_path: Path) -> None:
+def test_live_store_input_forwards_raw_input_and_caller_context(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     raw = '{"hook_event_name":"PreToolUse","tool_input":{"command":"git status"}}'
+    monkeypatch.setenv("PATH", "/example/bin")
+    host = {"tilde_home": None, "default_home": None, "cwd": str(tmp_path)}
+    monkeypatch.setattr(revalidation_module, "_host_facts", lambda: host)
     projected = revalidation_module.codex_live_store_input({"hook_input": raw}, home_dir=tmp_path)
-    assert projected is not None
-    assert projected["hook_input"] == raw
-    assert projected["adapter"]["workspace"] is None
+    assert projected == {"hook_input": raw, "home_dir": str(tmp_path), "path_env": "/example/bin", "host": host}
     assert revalidation_module.codex_live_store_input({"hook_input": "\ud800"}, home_dir=tmp_path) is None
 
 
