@@ -376,6 +376,30 @@ def test_hook_worker_routes_out_of_scope_events_to_native_fail_safe(
     assert grok_session == {}
 
 
+@pytest.mark.usefixtures("native_hook_force")
+def test_hook_worker_uses_rust_permission_route_without_legacy_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unexpected_legacy_route(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("the current runtime must supply the worker route")
+
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker.legacy_worker_route",
+        unexpected_legacy_route,
+    )
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_direct.native_hook_direct", lambda **_kwargs: None)
+    guard_home = tmp_path / "guard-home"
+    worker = HookWorker(store=GuardStore(guard_home), publish_native_policy=False, start_native_policy=False)
+    answer = worker.review_http_payload(
+        payload={"hook_event_name": "copilotPermissionRequest"},
+        default_harness="copilot",
+        home_dir=tmp_path,
+        guard_home=guard_home,
+        workspace=None,
+    )
+    assert answer == {"hookSpecificOutput": {"hookEventName": "copilotPermissionRequest"}}
+
+
 def test_hook_worker_leaves_permission_requests_to_the_harness_prompt(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

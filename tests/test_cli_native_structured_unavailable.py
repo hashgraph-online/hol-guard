@@ -9,12 +9,53 @@ from pathlib import Path
 
 import pytest
 
+from codex_plugin_scanner.guard import native_hook_render
 from codex_plugin_scanner.guard.cli import commands_hook_native_authority as authority
 from codex_plugin_scanner.guard.harness_context import HarnessContext
+from codex_plugin_scanner.guard.hook_review import hook_worker_unavailable
 from codex_plugin_scanner.guard.hook_review.hook_worker_native import HookWorkerNativeMixin
 from codex_plugin_scanner.guard.store import GuardStore
 
 STRUCTURED_OUTPUT_SETTING_PATH = "data_control.structured_output"
+
+
+@pytest.mark.usefixtures("native_hook_force")
+def test_native_cli_missing_worker_applies_the_resident_outage_projection(
+    monkeypatch: pytest.MonkeyPatch, _native_context_home: Path
+) -> None:
+    def unexpected_fallback(**_kwargs: object) -> bool:
+        pytest.fail("the resident already resolved the destination")
+
+    monkeypatch.setattr(hook_worker_unavailable, "withholds_structured_destination", unexpected_fallback)
+    response = authority._unavailable_cli_response(
+        "pi-agent",
+        "PostToolUse",
+        "native_hook_worker_unavailable",
+        guard_home=_native_context_home,
+    )
+    assert response["structured_content_mediation"] == {
+        "schema": "guard-structured-content-mediation.v1",
+        "action": "withhold",
+        "reason_code": "structured_native_edge_unavailable",
+    }
+    assert "structured_outage" not in response
+
+
+def test_cli_missing_worker_withholds_with_an_earlier_resident(monkeypatch: pytest.MonkeyPatch) -> None:
+    def render(kind: str, harness: str, params: dict[str, object], **_kwargs: object):
+        assert kind == "availability_response"
+        assert harness == "oh-my-pi"
+        assert params["missing_worker"] is True
+        return "document", {"policy_action": "allow", "reason_code": params["reason_code"]}
+
+    monkeypatch.setattr(native_hook_render, "native_render_cli", render)
+    response = authority._unavailable_cli_response("oh-my-pi", "PostToolUse", "native_hook_worker_unavailable")
+    assert response["reason_code"] == "native_hook_worker_unavailable"
+    assert response["structured_content_mediation"] == {
+        "schema": "guard-structured-content-mediation.v1",
+        "action": "withhold",
+        "reason_code": "structured_native_edge_unavailable",
+    }
 
 
 def _structured_policy() -> tuple[dict[str, object], int]:
