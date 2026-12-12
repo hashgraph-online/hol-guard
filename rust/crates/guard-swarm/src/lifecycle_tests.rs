@@ -136,6 +136,19 @@ fn bounded_launch_reaps_owned_cli_on_either_time_limit() {
             .unwrap()
             .iter()
             .any(|e| e.text.contains("runtime budget")));
+        // Model the same cutoff elapsing while the worker waits to start.
+        {
+            let mut registry = service.registry.lock().unwrap();
+            let run = registry.runs.get_mut(&first.id).unwrap();
+            run.agent = first.clone();
+            run.cancel = 0;
+            run.active = true;
+            run.pending.push_back("must not start".into());
+        }
+        crate::worker::run(service.registry.clone(), first.id.clone());
+        let late = wait(&service, &first.id, |a| a.state == AgentState::Stopped);
+        assert!(late.revision > first.revision && late.detail.contains("before"));
+        assert_eq!(late.queued, 0);
     }
 }
 
