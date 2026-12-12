@@ -235,6 +235,10 @@ pub(super) fn open_raw_with_flags(
 }
 
 pub(super) fn validate_handle(handle: &std::fs::File, directory: bool) -> io::Result<()> {
+    validated_link_count(handle, directory).map(|_| ())
+}
+
+pub(super) fn validated_link_count(handle: &std::fs::File, directory: bool) -> io::Result<DWORD> {
     let raw = handle.as_raw_handle() as HANDLE;
     // SAFETY: `raw` is a live handle borrowed for the duration of each query.
     if unsafe { GetFileType(raw) } != FILE_TYPE_DISK {
@@ -271,7 +275,7 @@ pub(super) fn validate_handle(handle: &std::fs::File, directory: bool) -> io::Re
     {
         return Err(invalid_object(directory));
     }
-    Ok(())
+    Ok(information.nNumberOfLinks)
 }
 
 fn invalid_object(directory: bool) -> io::Error {
@@ -287,6 +291,12 @@ fn invalid_object(directory: bool) -> io::Error {
 
 /// Verify the exact owner-private file policy on an already-open handle.
 pub(super) fn verify_private_file(handle: &std::fs::File) -> io::Result<()> {
+    verify_file_acl(handle, true)
+}
+
+/// Before sealing a legacy file require the same owner and effective grants
+/// as a strict read. Only the inheritance state is allowed to change.
+pub(super) fn verify_file_acl(handle: &std::fs::File, protected: bool) -> io::Result<()> {
     let owner = current_process_sid()
         .map_err(|_| io::Error::other("current Windows owner SID unavailable"))?;
     let applied = GetSecurityInfo(
@@ -310,10 +320,10 @@ pub(super) fn verify_private_file(handle: &std::fs::File) -> io::Result<()> {
     let sddl = applied
         .as_sddl()
         .map_err(|_| io::Error::other("private file security descriptor unavailable"))?;
-    if !sddl.to_string_lossy().contains("D:P") {
+    if sddl.to_string_lossy().contains("D:P") != protected {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
-            "private file DACL is inheritable",
+            "unexpected private file DACL protection",
         ));
     }
     let system = "S-1-5-18"
@@ -330,7 +340,8 @@ pub(super) fn verify_private_file(handle: &std::fs::File) -> io::Result<()> {
             .ok_or_else(|| io::Error::other("private file DACL unavailable"))?;
         if ace.ace_type() != AceType::ACCESS_ALLOWED_ACE_TYPE
             || !ace.mask().contains(AccessRights::FileAllAccess)
-            || ace.flags().contains(AceFlags::Inherited)
+            || ace.flags().contains(AceFlags::InheritOnly)
+            || (protected && ace.flags().contains(AceFlags::Inherited))
         {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,

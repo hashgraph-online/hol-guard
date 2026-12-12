@@ -165,7 +165,7 @@ def probe_mcp_stdio_server(
     summary = _mcp_trace_summary(messages)
     stderr_digest = hashlib.sha256(result.stderr.encode()).hexdigest()
     redacted_stderr = f"[stderr redacted; {len(result.stderr.encode())} bytes; sha256={stderr_digest}]"
-    evidence_hash = hashlib.sha256(f"{summary}\n{stderr_digest}".encode()).hexdigest()
+    evidence_hash = hashlib.sha256(f"{summary}\n{stderr_digest}\n{discovery_complete}".encode()).hexdigest()
     trace = RuntimeTrace(
         component="mcp",
         name="stdio",
@@ -177,7 +177,8 @@ def probe_mcp_stdio_server(
         timed_out=result.timed_out,
         protocol_version=protocol_version if protocol_version in MCP_PROTOCOL_VERSIONS else None,
         transport="stdio",
-        capabilities=capability_names,
+        capabilities=tuple(sorted(successful_fields)) if discovery_complete else (),
+        discovery_complete=discovery_complete,
         evidence_hash=evidence_hash,
     )
     cases = [

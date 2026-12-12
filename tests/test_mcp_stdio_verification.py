@@ -205,6 +205,8 @@ def test_stdio_paginated_discovery_reports_incomplete_evidence(tmp_path, monkeyp
     assert not discovery.passed
     assert "additional pages" in discovery.message
     assert trace is not None and trace.protocol_version == protocol_version
+    assert trace.discovery_complete is False
+    assert trace.capabilities == ()
     assert json.loads(trace.stdout)[1]["hasNextPage"] is True
     if cursor:
         assert cursor not in trace.stdout
@@ -474,3 +476,28 @@ def test_behavior_verification_keeps_virtualenv_launcher_path(tmp_path: Path) ->
     assert error is None
     assert command is not None
     assert command[0] == str(launcher.absolute())
+
+
+def test_stdio_does_not_credit_a_paginated_unadvertised_list(tmp_path, monkeypatch):
+    messages = [
+        {
+            "id": 1,
+            "result": {
+                "resultType": "complete",
+                "supportedVersions": ["2026-07-28"],
+                "capabilities": {"tools": {}},
+            },
+        },
+        {"id": 2, "result": {"resultType": "complete", "tools": []}},
+        {"id": 3, "result": {"resultType": "complete", "resources": [], "nextCursor": "next-page"}},
+        {"id": 3, "result": {"resultType": "complete", "resources": []}},
+    ]
+    output = "\n".join(json.dumps({"jsonrpc": "2.0", **message}) for message in messages)
+    monkeypatch.setattr(
+        "codex_plugin_scanner.mcp_stdio_verification.run_bounded_scanner_process",
+        lambda *_args, **_kwargs: ScannerProcessResult(0, output, "", False),
+    )
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+
+    assert all(case.passed for case in cases)
+    assert trace is not None and trace.capabilities == ("tools",)

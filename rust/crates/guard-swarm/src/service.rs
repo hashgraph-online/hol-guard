@@ -143,16 +143,19 @@ impl Service {
     }
 
     pub fn launch(&self, request: Launch) -> Result<Agent, &'static str> {
-        self.launch_inner(request, None)
+        self.launch_inner(request, None, false)
     }
 
     fn launch_inner(
         &self,
         request: Launch,
         limits: Option<RunLimits>,
+        planning: bool,
     ) -> Result<Agent, &'static str> {
         let key = match limits {
+            Some(value) if planning => request.bounded_plan_receipt_key(value)?,
             Some(value) => request.bounded_receipt_key(value)?,
+            None if planning => return Err("swarm_plan_unsupported"),
             None => request.receipt_key()?,
         };
         self.check_epoch(&request.epoch)?;
@@ -168,7 +171,7 @@ impl Service {
         if let Some(agent) = admit(&*self.registry.lock().map_err(|_| "swarm_unavailable")?)? {
             return Ok(agent);
         }
-        let cutoff = limits.map(RunLimits::cutoff).transpose()?;
+        let cutoff = limits.map(|limits| limits.cutoff(planning)).transpose()?;
         // Disk lookups run without the registry lock: a slow PATH folder or
         // network workspace must not hold up stop, interrupt or shutdown
         // for runs already going.
@@ -306,25 +309,8 @@ impl Service {
                     run.agent.state = AgentState::Starting;
                 }
             }
-            "interrupt" if run.agent.controls.interrupt => {
-                run.cancel = run.cancel.max(1);
-                run.pending.clear();
-                run.agent.state = AgentState::Stopping;
-                run.event(
-                    "lifecycle",
-                    "Interrupt requested. Queued instructions cleared.",
-                );
-            }
-            "stop" if run.agent.controls.stop => {
-                run.cancel = 2;
-                run.pending.clear();
-                run.agent.state = if run.active {
-                    AgentState::Stopping
-                } else {
-                    AgentState::Stopped
-                };
-                run.event("lifecycle", "Stop requested. Queued instructions cleared.");
-            }
+            "interrupt" if run.agent.controls.interrupt => run.request_control(true),
+            "stop" if run.agent.controls.stop => run.request_control(false),
             _ => return Err("swarm_action_unavailable"),
         }
         run.agent.revision += 1;

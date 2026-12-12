@@ -10,6 +10,7 @@ pub(crate) fn fresh() -> State {
     device_digest.update(secret.as_bytes());
     let device_digest = hex::encode(device_digest.finalize());
     State {
+        revision: std::cell::Cell::new(journal::Revision::Absent),
         schema_version: SCHEMA.into(),
         device_key_id: format!("device-{}", &device_digest[..16]),
         device_secret: secret,
@@ -40,7 +41,7 @@ pub(crate) fn fresh() -> State {
         mls_invite_receipts: Vec::new(),
     }
 }
-fn recovery_state(reason: &str) -> State {
+pub(super) fn recovery_state(reason: &str) -> State {
     let mut state = fresh();
     state.recovery = RecoveryState {
         required: true,
@@ -50,15 +51,10 @@ fn recovery_state(reason: &str) -> State {
     state
 }
 pub(crate) fn load(home: &Path) -> State {
-    let mut store = crate::encrypted_secret_store::EncryptedFileSecretStore::new(home);
-    let state_file_exists = store.path_for(SECRET_ID).exists();
-    let Some(value) = store.get_secret(SECRET_ID) else {
-        return if state_file_exists {
-            recovery_state("local_state_unreadable")
-        } else {
-            fresh()
-        };
-    };
+    journal::load(home)
+}
+
+pub(super) fn decode(value: String) -> State {
     let value = Zeroizing::new(value);
     serde_json::from_str(value.as_str())
         .ok()
@@ -104,10 +100,7 @@ pub(crate) fn save(home: &Path, state: &State) -> Result<(), &'static str> {
     }
     let encoded =
         Zeroizing::new(serde_json::to_string(state).map_err(|_| "network_state_encode_failed")?);
-    let mut store = crate::encrypted_secret_store::EncryptedFileSecretStore::new(home);
-    store
-        .set_secret(SECRET_ID, &encoded)
-        .map_err(|_| "network_state_write_failed")
+    journal::commit(home, state, &encoded)
 }
 pub(crate) fn gate(home: &Path) -> Result<(), (u16, Value)> {
     if !crate::guard_config_load::network_alpha_eligible() {

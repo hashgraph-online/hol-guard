@@ -74,6 +74,49 @@ fn a_request_the_daemon_sends_is_not_counted_as_a_harness_direct_answer() {
     );
 }
 
+#[test]
+fn a_contained_sinks_receipt_only_question_is_not_a_harness_direct_answer() {
+    let lane = allowing_lane("counters-receipt-only", json!({}));
+    // The contained sink asks while it runs a call the harness hook already
+    // settled. The Gauntlet route judge adds harness answers to the daemon's
+    // routes, so counting this one there would report the hook twice.
+    let request = |receipt_only: Option<bool>| {
+        let mut payload = json!({
+            "hook_event_name": "PreToolUse",
+            "tool_name": "bash",
+            "tool_input": { "command": "pwd" },
+        });
+        if let Some(flag) = receipt_only {
+            payload["guard_containment_receipt_only"] = json!(flag);
+        }
+        HookDirectRequestV1 {
+            harness: "omp".to_owned(),
+            guard_home: lane.fixture.root.to_str().unwrap().to_owned(),
+            home_dir: Some(HOME.to_owned()),
+            workspace: None,
+            deadline_budget_ms: None,
+            deadline_at_unix_micros: None,
+            emergency_safe_only: false,
+            lifecycle_only: false,
+            include_worker_route: false,
+            via_daemon: false,
+            payload,
+        }
+    };
+    let answer =
+        |_: HookDirectRequestV1, _: &crate::policy_store::PolicySnapshotStore| Ok(json!({}));
+    for flag in [Some(true), Some(true), Some(false), None] {
+        crate::hook_direct_counters::counted(request(flag), &lane.fixture.store, answer).unwrap();
+    }
+    assert_eq!(
+        lane.fixture.store.direct_evidence().counters().snapshot(),
+        json!({
+            "by_harness": { "omp": { "answer": 2 } },
+            "receipt_only": { "omp": { "answer": 2 } },
+        })
+    );
+}
+
 fn payload_elsewhere(lane: &super::Lane) -> serde_json::Value {
     json!({
         "hook_event_name": "PreToolUse",

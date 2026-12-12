@@ -141,6 +141,7 @@ def test_partial_analyzer_gap_reduces_confidence_without_blocking_safety() -> No
                 {
                     "evidenceType": "behavior",
                     "transport": "stdio",
+                    "discoveryComplete": True,
                     "evidenceHash": "a" * 64,
                     "redacted": True,
                     "timed_out": False,

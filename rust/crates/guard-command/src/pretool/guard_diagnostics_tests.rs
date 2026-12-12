@@ -160,7 +160,6 @@ fn admits_only_exact_read_only_diagnostics() {
         "doctor --incident",
         "doctor codex",
         "doctor --json --incident",
-        "doctor --harnesses",
         "daemon",
         "daemon start",
         "daemon stop",

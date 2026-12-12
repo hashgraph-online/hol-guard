@@ -1,6 +1,7 @@
 //! Disposable CLI doubles exercise the actual stdin, JSONL, child ownership,
 //! action and shutdown paths without authenticating or calling a model.
 use crate::*;
+mod bounded_control_tests;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};

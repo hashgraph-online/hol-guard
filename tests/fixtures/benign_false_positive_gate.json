@@ -281,6 +281,91 @@
       "expect": "allow"
     },
     {
+      "id": "guard-doctor-native-report",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "claude-code",
+        "codex",
+        "zcode",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard doctor --native --json"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "guard-doctor-native-json-first",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "claude-code",
+        "codex",
+        "zcode",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard doctor --json --native"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "guard-doctor-harness-contracts",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "claude-code",
+        "codex",
+        "zcode",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard doctor --harnesses | head -30"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-guard-doctor-native-with-repair",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "claude-code",
+        "codex",
+        "zcode",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard doctor --native --repair"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-guard-doctor-native-other-home",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "claude-code",
+        "codex",
+        "zcode",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard doctor --native --guard-home /tmp/other"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-guard-command-controls-show-then-credentials",
       "fix_area": "shell",
       "harnesses": [

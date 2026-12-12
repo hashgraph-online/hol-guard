@@ -5,11 +5,12 @@ import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
 from codex_plugin_scanner.cli import main
-from codex_plugin_scanner.guard import hook_removal_presence, hook_removal_sweep, native_runtime
+from codex_plugin_scanner.guard import hook_removal, hook_removal_presence, hook_removal_sweep, native_runtime
 from codex_plugin_scanner.guard.approval_gate import ApprovalGateError
 from codex_plugin_scanner.guard.cli.commands_lifecycle_gate import lifecycle_gate_requirement
 from codex_plugin_scanner.guard.harness_context import HarnessContext
@@ -274,6 +275,7 @@ def test_typed_presence_refuses_non_interactive_and_wrong_phrase() -> None:
     )
 
 
+@pytest.mark.parametrize("planned", [False, True])
 @pytest.mark.parametrize(
     ("returncode", "expected"),
     [
@@ -286,20 +288,28 @@ def test_typed_presence_refuses_non_interactive_and_wrong_phrase() -> None:
     ],
 )
 def test_native_presence_uses_the_bundled_launcher_and_inherits_the_terminal(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int, expected: str | None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int, expected: str | None, planned: bool
 ) -> None:
     executable = tmp_path / "hol-guard-runtime"
+    plan: dict[str, object] = {"home": str(tmp_path), "workspace": None, "harnesses": ["codex"], "active": []}
+    features = ["native-hook-removal-presence-v1"]
+    if planned:
+        features.append("native-hook-removal-presence-plan-v1")
     runtime = SimpleNamespace(
         available=True,
         compatible=True,
         manifest=object(),
         identity=SimpleNamespace(path=executable),
-        capabilities=SimpleNamespace(features=("native-hook-removal-presence-v1",)),
+        capabilities=SimpleNamespace(features=features),
     )
     monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: runtime)
 
     def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
-        assert argv == [str(executable), "hook-removal-presence", "codex"]
+        assert argv[:2] == [str(executable), "hook-removal-presence"]
+        if planned:
+            assert argv[2] == "--plan" and json.loads(argv[3]) == plan
+        else:
+            assert argv[2:] == ["codex"]
         assert kwargs.keys() == {"cwd", "env", "check"}
         assert kwargs["cwd"] == executable.parent
         return subprocess.CompletedProcess(argv, returncode)
@@ -307,15 +317,20 @@ def test_native_presence_uses_the_bundled_launcher_and_inherits_the_terminal(
     def unexpected_input(_prompt: str) -> str:
         pytest.fail("the parent tried to read after selecting the native prompt")
 
+    def affected() -> str:
+        if planned:
+            pytest.fail("the parent scanned before the native prompt")
+        return "codex"
+
     monkeypatch.setattr(
         hook_removal_presence, "subprocess", SimpleNamespace(run=run, SubprocessError=subprocess.SubprocessError)
     )
     monkeypatch.setattr("builtins.input", unexpected_input)
     if expected is None:
-        require_typed_presence(affected="codex")
+        require_typed_presence(affected=affected, plan=plan)
     else:
         with pytest.raises(ApprovalGateError) as failure:
-            require_typed_presence(affected="codex")
+            require_typed_presence(affected=affected, plan=plan)
         assert failure.value.code == expected
 
 
@@ -413,12 +428,15 @@ def test_cli_hooks_remove_preserves_user_hooks_after_confirmation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], native_outcome: int | None
 ) -> None:
     home, guard_home, settings = _write_settings(tmp_path)
-    monkeypatch.setattr(hook_removal_presence, "_native_presence", lambda _affected: native_outcome)
+    scan = Mock(wraps=hook_removal._plan_hook_removal)
+    monkeypatch.setattr(hook_removal, "_plan_hook_removal", scan)
+    monkeypatch.setattr(hook_removal_presence, "_native_presence", lambda _affected, _plan: native_outcome)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
     monkeypatch.setattr("builtins.input", lambda _prompt="": CONFIRMATION_PHRASE)
     assert main(_remove_args(home, guard_home, "--json")) == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["status"] == "removed"
+    assert scan.call_count == (1 if native_outcome == 0 else 2)
     assert GUARD_COMMAND not in settings.read_text(encoding="utf-8")
     assert USER_COMMAND in settings.read_text(encoding="utf-8")
 

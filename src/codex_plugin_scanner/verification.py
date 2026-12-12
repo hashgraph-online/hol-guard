@@ -85,6 +85,7 @@ def build_verification_payload(result: VerificationResult) -> dict[str, object]:
                 "evidenceHash": trace.evidence_hash,
                 "redacted": trace.redacted,
                 "evidenceType": trace.evidence_type,
+                **({"discoveryComplete": trace.discovery_complete} if trace.discovery_complete is not None else {}),
                 **({"rateLimit": trace.remote_rate_limit.to_payload()} if trace.remote_rate_limit else {}),
             }
             for trace in result.traces
