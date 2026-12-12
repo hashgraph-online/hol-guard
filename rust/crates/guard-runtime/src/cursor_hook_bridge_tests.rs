@@ -155,26 +155,33 @@ fn the_workspace_is_the_first_directory_the_client_would_pick() {
         workspace(
             &payload,
             Some(format!("\t{}\n", dir("project")).into()),
-            false
+            false,
+            None,
         ),
         Ok(Some(dir("project")))
     );
     assert_eq!(
-        workspace(&payload, Some(missing.clone().into()), false),
+        workspace(&payload, Some(missing.clone().into()), false, None),
         Ok(Some(dir("root")))
     );
-    assert_eq!(workspace(&payload, None, false), Ok(Some(dir("root"))));
+    assert_eq!(
+        workspace(&payload, None, false, None),
+        Ok(Some(dir("root")))
+    );
     let camel = map(json!({"workspace_roots": [], "workspaceRoots": [dir("root")]}));
-    assert_eq!(workspace(&camel, None, false), Ok(Some(dir("root"))));
+    assert_eq!(workspace(&camel, None, false, None), Ok(Some(dir("root"))));
     let not_list = map(json!({"workspace_roots": dir("root"), "cwd": dir("cwd")}));
-    assert_eq!(workspace(&not_list, None, false), Ok(Some(dir("cwd"))));
+    assert_eq!(
+        workspace(&not_list, None, false, None),
+        Ok(Some(dir("cwd")))
+    );
     let nothing = map(json!({"workspace_roots": [missing], "cwd": 7}));
-    assert_eq!(workspace(&nothing, None, false), Ok(None));
+    assert_eq!(workspace(&nothing, None, false, None), Ok(None));
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStringExt;
         let undecodable = std::ffi::OsString::from_vec(b"/\xff".to_vec());
-        assert_eq!(workspace(&nothing, Some(undecodable), false), Err(()));
+        assert_eq!(workspace(&nothing, Some(undecodable), false, None), Err(()));
     }
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -466,7 +473,7 @@ fn only_the_installed_command_shape_is_answered() {
     };
     let started = Instant::now();
     let installed = argv(&["python3", "-I", &script, EVENT_FLAG, "preToolUse"]);
-    assert!(client(&installed, started).is_some());
+    assert!(client(&installed, started, None).is_some());
     for python_argv in [
         argv(&["python3", "-I", &script, EVENT_FLAG]),
         argv(&["python3", "-E", &script, EVENT_FLAG, "preToolUse"]),
@@ -479,7 +486,10 @@ fn only_the_installed_command_shape_is_answered() {
             "preToolUse",
         ]),
     ] {
-        assert!(client(&python_argv, started).is_none(), "{python_argv:?}");
+        assert!(
+            client(&python_argv, started, None).is_none(),
+            "{python_argv:?}"
+        );
     }
     std::fs::remove_dir_all(root).unwrap();
 }
