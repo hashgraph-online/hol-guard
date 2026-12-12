@@ -155,7 +155,10 @@ fn check(
             .is_some_and(|known| known != &receipt.run_digest)
         || !matches!(
             receipt.state,
-            AgentState::Running | AgentState::AwaitingInput | AgentState::NeedsAttention
+            AgentState::Running
+                | AgentState::AwaitingInput
+                | AgentState::NeedsAttention
+                | AgentState::Completed
         )
     {
         return Err(conflict());
@@ -255,6 +258,29 @@ mod tests {
         let mut other = fixture(home, "second");
         other["handoff_digest"] = json!("d".repeat(64));
         assert_eq!(check(home, "second", &other, active).unwrap(), conflict());
+    }
+
+    #[test]
+    fn completed_before_first_lookup_still_accepts_the_exact_result_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let mut body = fixture(home, "finished");
+        let completed = |key: &LaunchKey| {
+            Ok(LaunchReceipt {
+                state: AgentState::Completed,
+                ..active(key)?
+            })
+        };
+        body.as_object_mut().unwrap().remove("run_digest");
+        assert_eq!(check(home, "finished", &body, completed).unwrap().0, 200);
+        body["run_digest"] = json!("c".repeat(64));
+        body["result_digest"] = json!("f".repeat(64));
+        let done = confirm(home, "finished", "result", &body, completed).unwrap();
+        assert_eq!(done.1["state"], "completed");
+        let replay = confirm(home, "finished", "result", &body, |_| panic!()).unwrap();
+        assert_eq!(replay.1["result_digest"], body["result_digest"]);
+        body["result_digest"] = json!("e".repeat(64));
+        assert!(confirm(home, "finished", "result", &body, |_| panic!()).is_err());
     }
 
     #[test]

@@ -65,6 +65,10 @@ fn opportunistic_config_command(envelope: &serde_json::Value) -> bool {
 fn requires_live_resident(payload: &[u8]) -> bool {
     crate::strict_json_value(payload).is_ok_and(|envelope| {
         envelope["operation"] == "resident_health"
+            // A replacement has a different epoch and cannot verify either receipt.
+            || (envelope["operation"] == "swarm"
+                && matches!(envelope["request"]["query"]["input"]["action"].as_str(),
+                    Some("launch_receipt" | "enrollment_target")))
             || live_evidence_command(&envelope)
             || opportunistic_config_command(&envelope)
     })
@@ -687,7 +691,14 @@ mod startup_limit_tests {
         let drain = br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"shutdown":true,"consumer":{"resident_generation":7}}}}"#.as_slice();
         let config = br#"{"operation":"guard_config_load"}"#.as_slice();
         let policy = br#"{"operation":"policy_effective"}"#.as_slice();
-        for payload in [health, drain, config, policy] {
+        let receipt =
+            br#"{"operation":"swarm","request":{"query":{"input":{"action":"launch_receipt"}}}}"#
+                .as_slice();
+        let enrollment = br#"{"operation":"swarm","request":{"query":{"input":{"action":"enrollment_target"}}}}"#.as_slice();
+        assert!(!requires_live_resident(
+            br#"{"operation":"swarm","request":{"query":{"input":{"action":"launch"}}}}"#
+        ));
+        for payload in [health, drain, config, policy, receipt, enrollment] {
             let result = client_request_with_deadline(
                 &root,
                 payload,
