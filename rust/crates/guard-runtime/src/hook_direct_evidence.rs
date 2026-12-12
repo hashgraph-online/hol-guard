@@ -548,7 +548,7 @@ pub(crate) use drain_ops::drain;
 pub(crate) use drain_ops::WINDOWS_EVIDENCE_CONSUMER_FEATURE;
 pub(crate) use drain_ops::{
     commit_page, drain_managed, HookDirectEvidenceCommitRequestV1,
-    HOOK_DIRECT_EVIDENCE_HEALTH_FEATURE,
+    HOOK_DIRECT_EVIDENCE_HEALTH_ACK_FEATURE, HOOK_DIRECT_EVIDENCE_HEALTH_FEATURE,
 };
 #[cfg(any(unix, windows))]
 pub(crate) use drain_ops::{start_native_consumer, HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE};

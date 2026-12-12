@@ -1763,11 +1763,11 @@
    "body": "65b14e7d9154"
   },
   {
-   "verdict": "windows-unsupported",
-   "note": "The warm probe requires a POSIX file lock. The Windows route awaits the worker's workspace preparation response before acknowledging readiness.",
+   "verdict": "windows-equivalent",
+   "note": "Windows uses the same warm probe with a private LockFileEx publication bound to the current library child. The hosted Windows daemon readiness regression checks warm and revoked publications.",
    "file": "rust/crates/guard-runtime/src/daemon_edge_hook_readiness.rs",
    "item": "fn readiness -- non-Unix block",
-   "cfg": "not(unix)",
+   "cfg": "not(any(unix, windows))",
    "body": "c3c5b0aec95d"
   },
   {
@@ -2230,9 +2230,9 @@
    "verdict": "other-platform",
    "note": "Windows locks the gate with `LockFileEx` in its own arm; elsewhere `Unsupported` fails closed, because the store's single-writer rule has no substitute.",
    "file": "rust/crates/guard-runtime/src/hook_evidence_store_gate.rs",
-   "item": "fn open_gate(_path: &Path) -> Result<File, io::Error>",
+   "item": "fn open_gate(_path: &Path, _create: bool) -> Result<File, io::Error>",
    "cfg": "not(any(unix, windows))",
-   "body": "b73be37c214b"
+   "body": "5c9b26254e52"
   },
   {
    "file": "rust/crates/guard-runtime/src/hook_process_spawn.rs",
@@ -2708,11 +2708,11 @@
   },
   {
    "verdict": "windows-equivalent",
-   "note": "Only Unix issues a workspace readiness receipt. Windows acknowledges evidence ownership separately, without claiming a POSIX lock.",
+   "note": "Both platforms issue a receipt for their own exact workspace lock. The Windows evidence consumer keeps its independent publication identity. The hosted Windows daemon readiness regression exercises both.",
    "file": "rust/crates/guard-runtime/src/policy_store_push.rs",
    "item": "fn push_locked_with_admission -- cfg! expression",
    "cfg": "unix",
-   "body": "3f741de7a7c7"
+   "body": "f29a88ed52b7"
   },
   {
    "verdict": "posix-primitive",

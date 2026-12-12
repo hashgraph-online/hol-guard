@@ -93,6 +93,12 @@ runs:
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $true
         cargo test --manifest-path rust/Cargo.toml --locked --release -p guard-command --test integration pretool_windows_compound_shapes -- --nocapture
+    - name: Test Windows workspace publication readiness
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib windows_workspace_readiness -- --nocapture
     - name: Test Windows heredoc workspace spelling
       shell: pwsh
       run: |

@@ -7,9 +7,9 @@ use guard_policy_snapshot::POLICY_SNAPSHOT_PUSH_SCHEMA;
 use std::fs::{self, File, OpenOptions};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 
-const FIRST: &str = "11111111111111111111111111111111";
-const SECOND: &str = "22222222222222222222222222222222";
-const GENERATION: u64 = 77;
+pub(super) const FIRST: &str = "11111111111111111111111111111111";
+pub(super) const SECOND: &str = "22222222222222222222222222222222";
+pub(super) const GENERATION: u64 = 77;
 
 #[test]
 fn route_counter_observation_leaves_pending_evidence_untouched() {
@@ -38,7 +38,7 @@ fn route_counter_observation_leaves_pending_evidence_untouched() {
     assert_eq!(queue.pending_len(), 1);
 }
 
-fn managed_fixture(label: &str) -> Fixture {
+pub(super) fn managed_fixture(label: &str) -> Fixture {
     let mut fixture = fixture(label);
     fixture.store = PolicySnapshotStore::new_with_resident_generation(
         &fixture.root,
@@ -55,7 +55,7 @@ fn managed_fixture(label: &str) -> Fixture {
     fixture
 }
 
-fn bind(fixture: &Fixture, publication: &str) -> File {
+pub(super) fn bind(fixture: &Fixture, publication: &str) -> File {
     let lease = hold_lease(fixture, publication);
     push(fixture, Some(lane(fixture, publication, &lease))).unwrap();
     lease
@@ -126,7 +126,7 @@ fn ack_path(fixture: &Fixture) -> std::path::PathBuf {
     fixture.root.join("direct-lane").join("ack.json")
 }
 
-fn write_ack(fixture: &Fixture, publication: &str) {
+pub(super) fn write_ack(fixture: &Fixture, publication: &str) {
     write_current_ack(fixture);
     let path = ack_path(fixture);
     let mut ack: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();

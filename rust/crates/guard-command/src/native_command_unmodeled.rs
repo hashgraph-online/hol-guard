@@ -314,8 +314,9 @@ impl CompiledNativeCommandControls {
         // of a file read beside one that could not be, and this floor starts
         // at `review` and only rises.
         let sourced_bounded = sources_files && sourced.is_some();
-        if shell.contains("$'")
-            || shell.contains("$\"")
+        // A `$` inside single quotes, as in `grep -l 'x$'`, opens no quote
+        // (see `opens_dollar_quote`).
+        if crate::shell_plain_ansi_c::opens_dollar_quote(shell)
             // Reading `$((...))` as arithmetic rather than a program holds
             // only while every name it reads is bound to a number: a name
             // bound by `read`, `for` or another name may hold a subscript
@@ -2048,6 +2049,10 @@ mod heredoc_substitution_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_home_program_tests.rs"]
 mod home_program_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_quoted_dollar_tests.rs"]
+mod quoted_dollar_tests;
 
 /// `command` with each escape-free ANSI-C word written single-quoted, and
 /// each `${NAME:-$(...)}` written as the substitution it holds (see

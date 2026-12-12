@@ -78,6 +78,15 @@ fn expand(value: &str, context: PathContext<'_>) -> Option<Vec<String>> {
             return None;
         }
         (PathBuf::from(context.home_dir?), rest)
+    } else if let Some((home, rest)) = context
+        .home_dir
+        .and_then(|home| below_home(value, home).map(|rest| (home, rest)))
+    {
+        // The same pattern spelled from the absolute home, which is how a
+        // loop over `~/.nvm/versions/node/*` writes its header out. The words
+        // from the root down to home are the home this screen already reads,
+        // so they get the checks the `~/` spelling gives them and no others.
+        (PathBuf::from(home), rest)
     } else if value.starts_with('/') && Path::new(value).is_absolute() {
         (PathBuf::from("/"), value.trim_start_matches('/'))
     } else {
@@ -186,6 +195,16 @@ fn expand(value: &str, context: PathContext<'_>) -> Option<Vec<String>> {
                 .flatten()
         })
         .collect()
+}
+
+/// The part of `value` below the home directory `home`, when `value` spells
+/// a path inside it from the root. Home itself is not below home.
+fn below_home<'a>(value: &'a str, home: &str) -> Option<&'a str> {
+    let home = home.trim_end_matches('/');
+    (home.starts_with('/') && home.len() > 1)
+        .then(|| value.strip_prefix(home)?.strip_prefix('/'))
+        .flatten()
+        .filter(|rest| !rest.is_empty())
 }
 
 /// The user that owns the home directory, whose directories only it writes.

@@ -103,7 +103,10 @@ def test_native_live_decision_leaves_a_resolved_allow_for_fresh_review(
 ) -> None:
     request_id = "request-native-fresh-review"
     store, _ = _seed_resolved_request(tmp_path, request_id=request_id, action="allow", with_exact_allow=True)
-    payload = {"hook_input": '{"hook_event_name":"PreToolUse"}'}
+    payload = {
+        "hook_input": '{"hook_event_name":"PreToolUse"}',
+        "live_input_context": {"home_dir": "public fixture value"},
+    }
     calls: list[Mapping[str, object]] = []
 
     def review(_store: GuardStore, args: Mapping[str, object]) -> dict[str, object]:
@@ -111,7 +114,13 @@ def test_native_live_decision_leaves_a_resolved_allow_for_fresh_review(
         return {"status": 409, "body": {"completed": False, "error": "fresh_review_fixture"}, "no_store": False}
 
     monkeypatch.setitem(REGISTRY, "hook.codex_live_decision", review)
-    daemon = GuardDaemonServer(store, host="127.0.0.1", port=0)
+    daemon = GuardDaemonServer(
+        store,
+        host="127.0.0.1",
+        port=0,
+        home_dir=tmp_path,
+        environment={"HOME": str(tmp_path), "USERPROFILE": str(tmp_path)},
+    )
     daemon.start()
     try:
         request = urllib.request.Request(
@@ -128,6 +137,10 @@ def test_native_live_decision_leaves_a_resolved_allow_for_fresh_review(
         assert len(calls) == 1
         assert calls[0]["request_id"] == request_id
         assert calls[0]["payload"] == payload
+        context = calls[0]["live_input_context"]
+        assert isinstance(context, Mapping)
+        assert context["home_dir"] == str(tmp_path)
+        assert "hook_input" not in context
         resume = store.get_request_resume(request_id)
         assert resume is not None
         assert resume["status"] == "pending"

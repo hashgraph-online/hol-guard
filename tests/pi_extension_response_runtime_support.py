@@ -302,6 +302,7 @@ const handlers = {{}};
 const notifications = [];
 let guardResponse = {{ decision: "allow", model_output_action: "allow_original" }};
 
+{_generated_output_text_keys(source)}
 {_generated_preprocessing_helper(source)}
 {_generated_structured_helper(source)}
 
@@ -353,6 +354,11 @@ guardResponse = {{ decision: "allow", model_output_action: "allow_original", rev
 result.valid = (await handlers.tool_result(event, ctx)) === undefined;
 guardResponse = {{ decision: "allow", reason_code: "native_policy_not_ready" }};
 result.missing_directive = (await handlers.tool_result(event, ctx)) === undefined;
+const imageData = "A".repeat(16000);
+const image = {{ type: "image", mimeType: "image/png", data: imageData }};
+const imageEvent = {{ ...event, content: [...event.content, image] }};
+result.image_preserved = (await handlers.tool_result(imageEvent, ctx)) === undefined
+  && imageEvent.content[1].data === imageData;
 guardResponse = {{
   decision: "allow",
   model_output_action: "replace_with_reviewed_excerpt",

@@ -5,7 +5,10 @@
 //! answers `{"status", "body", "no_store"}` and the daemon writes exactly
 //! that; see `control_route_calls.py`.
 
+use guard_contracts::{HookAdapterHostV1, GUARD_STORE_MAX_REQUEST_BYTES};
 use serde_json::{json, Map, Value};
+
+use crate::hook_adapter_op::codex_live_input::MAX_STORE_INPUT_BYTES;
 
 use super::super::super::library::{self, CallError};
 use super::super::records::now_isoformat;
@@ -144,17 +147,93 @@ fn codex_live_without_review(
     }
 }
 
+fn codex_live_input_context(
+    args: &Map<String, Value>,
+    payload: &Map<String, Value>,
+    config: &ReadConfig,
+) -> Option<Value> {
+    let raw = payload.get("hook_input")?.as_str()?;
+    if raw.len() > MAX_STORE_INPUT_BYTES {
+        return None;
+    }
+    let environment = ["HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "PATH"]
+        .into_iter()
+        .filter_map(|key| std::env::var_os(key).map(|value| (key, value)))
+        .map(|(key, value)| Some((key.to_owned(), value.into_string().ok()?)))
+        .collect::<Option<_>>()?;
+    let expanded = crate::hook_direct::saved_decision::review_request::expanded_home(&environment)?;
+    let home = args
+        .get("home_dir")
+        .and_then(Value::as_str)
+        .filter(|home| !home.is_empty())?;
+    // The worker may start in the published daemon directory. Use the
+    // observed cwd only when it also describes the worker.
+    let cwd = std::env::current_dir()
+        .ok()?
+        .into_os_string()
+        .into_string()
+        .ok()?;
+    if config
+        .daemon_cwd
+        .as_deref()
+        .is_some_and(|configured| configured != cwd)
+    {
+        return None;
+    }
+    let tilde_home = (!expanded.starts_with('~')).then_some(expanded);
+    let path = environment.get("PATH").filter(|value| !value.is_empty());
+    let host = HookAdapterHostV1 {
+        tilde_home: tilde_home.clone(),
+        default_home: tilde_home,
+        cwd: Some(cwd),
+    };
+    live_context_within_store_limit(raw, home, path.map(String::as_str), &host)
+        .then(|| json!({"home_dir": home, "path_env": path, "host": host}))
+}
+
+fn live_context_within_store_limit(
+    raw: &str,
+    home: &str,
+    path: Option<&str>,
+    host: &HookAdapterHostV1,
+) -> bool {
+    // Bound the worker's ASCII JSON encoding, including the fixed object
+    // syntax, and leave room for the rest of the store request.
+    let escaped_bytes: usize = [
+        Some(raw),
+        Some(home),
+        path,
+        host.tilde_home.as_deref(),
+        host.default_home.as_deref(),
+        host.cwd.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .flat_map(str::chars)
+    .map(|ch| match ch {
+        '"' | '\\' => 2,
+        ' '..='~' => 1,
+        '\u{10000}'..=char::MAX => 12,
+        _ => 6,
+    })
+    .sum();
+    escaped_bytes < GUARD_STORE_MAX_REQUEST_BYTES - 64 * 1024 - 128
+}
+
 /// Answer a resident route, invoking its library worker for any remaining work.
 pub(super) fn respond_resident(
     config: &ReadConfig,
     reads: &NativeReads,
     name: &str,
-    args: Map<String, Value>,
+    mut args: Map<String, Value>,
     payload: &Map<String, Value>,
 ) -> Option<(u16, Value, bool)> {
     if name == CODEX_LIVE_DECISION {
         if let Some(answer) = codex_live_without_review(&args, config, reads) {
             return Some(answer);
+        }
+        if let Some(context) = codex_live_input_context(&args, payload, config) {
+            args.insert("live_input_context".to_owned(), context);
         }
     }
     respond(args, payload, |args| {
