@@ -24,6 +24,8 @@ _CONFIGS = (("hooks", "hooks", "hooks/hooks.json"), ("mcpServers", "mcp_files", 
 
 
 def _object(root: Path, path: Path) -> dict[str, object] | None:
+    if _local_path(root, path.relative_to(root).as_posix()) is None:
+        return None
     try:
         value = json.loads(read_text_file_within_root(root, path, max_bytes=_MAX_BYTES))
     except (OSError, ValueError, RecursionError):

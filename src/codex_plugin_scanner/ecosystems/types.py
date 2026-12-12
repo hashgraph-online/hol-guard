@@ -31,6 +31,8 @@ class PackageCandidate:
     root_path: Path
     manifest_path: Path | None = None
     detection_reason: str = ""
+    manifest_entry: dict[str, object] | None = None
+    manifest_entry_index: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,3 +52,4 @@ class NormalizedPackage:
     manifest_parse_error: bool = False
     manifest_parse_error_reason: str | None = None
     component_manifests: tuple[dict[str, object], ...] = ()
+    manifest_entry_index: int | None = None

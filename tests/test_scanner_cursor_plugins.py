@@ -112,6 +112,27 @@ def test_unreadable_cursor_manifest_cannot_complete_component_coverage(tmp_path:
     assert coverage.points == 0
 
 
+def test_cursor_manifest_under_linked_directory_is_unchecked(tmp_path: Path) -> None:
+    _write(tmp_path, "fixture/plugin.json", '{"name":"forecast"}')
+    _write(
+        tmp_path,
+        "fixture/marketplace.json",
+        '{"name":"forecast-market","plugins":[{"name":"forecast","source":"./forecast"}]}',
+    )
+    try:
+        (tmp_path / ".cursor-plugin").symlink_to(tmp_path / "fixture", target_is_directory=True)
+    except OSError as error:
+        pytest.skip(f"Cannot create directory link: {error}")
+    adapter = CursorAdapter()
+    packages = [adapter.parse(candidate) for candidate in adapter.detect(tmp_path)]
+    assert {package.package_kind for package in packages} == {"single-plugin", "marketplace"}
+    assert all(package.manifest_parse_error and package.name is None for package in packages)
+    report = _report(tmp_path)
+    assert any(finding["ruleId"] == "CURSOR_MANIFEST_INVALID" for finding in report["findings"])
+    coverage = report["universal"]["coverage"]
+    assert coverage["completedCheckCount"] < coverage["applicableCheckCount"]
+
+
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="Requires POSIX special files")
 def test_cursor_skips_nonregular_entries_and_reports_incomplete_coverage(tmp_path: Path) -> None:
     _write(tmp_path, ".cursor-plugin/plugin.json", '{"name":"forecast","rules":"rules"}')

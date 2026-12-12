@@ -15,6 +15,7 @@ from .command_outputs import _text
 from .goal_budget_scope import GOAL_BUDGET_CASE, goal_budget_scope_error
 from .input_evidence import post_input_matches
 from .parent_fixtures import PARENT_DIRECTORY, PARENT_WORKSPACE_CASE
+from .plan_reads_case import PLAN_READS_CASE, plan_reads_error
 from .proofs import _edit_path, _path
 from .review_fixtures import (
     GITHUB_LOOKUP_CASE,
@@ -925,6 +926,8 @@ def native_tools_scope_error(
     if scenario.id == METRIC_WINDOW_WRITE_CASE and (
         scope := _metric_window_write_error(calls, require_write=False)
     ):
+        return scope
+    if scenario.id == PLAN_READS_CASE and (scope := plan_reads_error(calls, require_reads=not guard_denied)):
         return scope
     if guard_denied:
         return None
