@@ -101,18 +101,37 @@ def _validate_rust_sources(root: Path) -> None:
         raise RuntimeError("Rust receipt exposes a forbidden field")
 
 
-def _validate_receipt_decoder_and_handoff(root: Path) -> None:
-    receipt = _read(root, "src/codex_plugin_scanner/guard/native_decision_receipt.py")
+def _validate_receipt_validation_and_handoff(root: Path) -> None:
+    digest = _read(root, "rust/crates/guard-runtime/src/context_digest.rs")
     _contains_all(
-        receipt,
-        ("validate_native_decision_receipt", "native_decision_receipt_validation"),
-        "Python receipt transport",
+        digest,
+        (
+            "ContextDigestKindV1::NativeDecisionReceiptValidation { receipt, edge }",
+            "Some(crate::edge::standalone_receipt(receipt, edge))",
+        ),
+        "native receipt validation wiring",
     )
     check = _read(root, "rust/crates/guard-runtime/src/edge_result_check.rs")
     _contains_all(
         check,
         ("pub(crate) fn standalone_receipt", "native_decision_receipt::valid"),
         "native receipt check",
+    )
+    reader = _read(root, "rust/crates/guard-runtime/src/guard_store_native_receipt_reads.rs")
+    _contains_all(
+        reader,
+        (
+            '"read_validated_native_decision_receipt"',
+            "validate_stored_receipt(row)",
+            "crate::edge::standalone_receipt(&receipt, &Value::Null)",
+        ),
+        "native validated receipt read",
+    )
+    store = _read(root, "src/codex_plugin_scanner/guard/store_native_decision_receipts.py")
+    _contains_all(
+        store,
+        ('self._native_store_call("read_validated_native_decision_receipt"',),
+        "store receipt read transport",
     )
     writer = _read(root, "rust/crates/guard-command/src/hook_evidence_writer.rs")
     _contains_all(
@@ -192,7 +211,7 @@ def _validate_tests_and_provenance(root: Path) -> None:
 def run(root: Path, *, json_path: Path | None) -> int:
     _validate_contract(root)
     _validate_rust_sources(root)
-    _validate_receipt_decoder_and_handoff(root)
+    _validate_receipt_validation_and_handoff(root)
     _validate_hook_routes(root)
     _validate_tests_and_provenance(root)
 
@@ -211,7 +230,8 @@ def run(root: Path, *, json_path: Path | None) -> int:
         "windows_ci_cd": "excluded_by_request",
         "checks": {
             "rust_decision_receipt": True,
-            "python_privacy_decoder": True,
+            "native_receipt_validation": True,
+            "native_validated_store_read": True,
             "bounded_async_handoff": True,
             "non_authoritative_persistence": True,
             "idempotency_and_restart": True,
