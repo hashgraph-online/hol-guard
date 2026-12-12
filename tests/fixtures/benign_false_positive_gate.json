@@ -14940,6 +14940,22 @@
       "expect": "allow"
     },
     {
+      "id": "gh-pr-view-state-after-report",
+      "fix_area": "gh",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr view 12 --json state"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
       "id": "gh-pr-edit-repo-body-file",
       "fix_area": "gh",
       "harnesses": [
