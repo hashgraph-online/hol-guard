@@ -143,16 +143,19 @@ impl Service {
     }
 
     pub fn launch(&self, request: Launch) -> Result<Agent, &'static str> {
-        self.launch_inner(request, None)
+        self.launch_inner(request, None, false)
     }
 
     fn launch_inner(
         &self,
         request: Launch,
         limits: Option<RunLimits>,
+        planning: bool,
     ) -> Result<Agent, &'static str> {
         let key = match limits {
+            Some(value) if planning => request.bounded_plan_receipt_key(value)?,
             Some(value) => request.bounded_receipt_key(value)?,
+            None if planning => return Err("swarm_plan_unsupported"),
             None => request.receipt_key()?,
         };
         self.check_epoch(&request.epoch)?;
@@ -168,7 +171,7 @@ impl Service {
         if let Some(agent) = admit(&*self.registry.lock().map_err(|_| "swarm_unavailable")?)? {
             return Ok(agent);
         }
-        let cutoff = limits.map(RunLimits::cutoff).transpose()?;
+        let cutoff = limits.map(|limits| limits.cutoff(planning)).transpose()?;
         // Disk lookups run without the registry lock: a slow PATH folder or
         // network workspace must not hold up stop, interrupt or shutdown
         // for runs already going.
