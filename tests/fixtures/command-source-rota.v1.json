@@ -1974,6 +1974,19 @@
       "rule_id": "command.rota.queue"
     },
     {
+      "command": "rota add -json --priority normal --name build",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.rota"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "add-go-bool-normal-review",
+      "rule_id": "command.rota.queue"
+    },
+    {
       "command": "rota announce --ask --priority low --name scan",
       "disabled_permissions": [],
       "enabled_extensions": [
