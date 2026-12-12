@@ -286,7 +286,7 @@ mod read_selectors;
 /// The web URLs a `read` call names as its path. Oh My Pi's `read` fetches
 /// them, so workspace blocked-host and known-bad-URL checks must see them,
 /// with any trailing line selector peeled the way the host peels it.
-pub(super) fn read_tool_urls(signals: &GenericSignals) -> Vec<String> {
+pub(super) fn read_tool_urls(signals: &GenericSignals) -> Vec<&str> {
     if signals.tool_name.as_deref() != Some("read") {
         return Vec::new();
     }

@@ -157,8 +157,12 @@ pub fn network_targets(payload: &Value, limit: usize) -> Vec<String> {
         return Vec::new();
     };
     let mut targets = Vec::new();
+    // Read URLs stay borrowed until the loop keeps one: past `limit` the
+    // caller reviews the call as naming too many destinations, so no more
+    // than `limit` of them are ever copied.
     let read_urls = web_fetch::read_tool_urls(&signals);
-    for target in read_urls.into_iter().chain(signals.url_values).chain(
+    let read_urls = read_urls.into_iter().map(str::to_owned);
+    for target in read_urls.chain(signals.url_values.iter().cloned()).chain(
         signals
             .command
             .as_deref()
