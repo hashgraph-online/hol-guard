@@ -498,6 +498,7 @@
       {
         "path": [
           "src/codex_plugin_scanner/guard/resident_evidence_client.py",
+          "src/codex_plugin_scanner/guard/resident_evidence_contained.py",
           "src/codex_plugin_scanner/guard/resident_evidence_edge.py",
           "src/codex_plugin_scanner/guard/route_metrics.py",
           "src/codex_plugin_scanner/guard/resident_evidence_drain.py",
@@ -802,6 +803,12 @@
           "src/codex_plugin_scanner/guard/cli/command_extension_listing.py"
         ],
         "reason": "Reviewed and retained in runtime scope: the CLI reaches it lazily when `command extensions` runs, so the import graph counts it as lazy. It is transport and presentation only -- it asks the daemon for the delivered catalog over the same route `command controls` uses, falls back to the packaged catalog when nothing answers, and renders what comes back. The native read model still owns the catalog, so nothing here re-derives an extension."
+      },
+      {
+        "path": [
+          "src/codex_plugin_scanner/guard/cli/contained_failure_note.py"
+        ],
+        "reason": "Reviewed and retained in runtime scope: the Python fallback contained-test sink reaches it lazily from cli/commands_dispatch_contained when a contained run fails. It is transport and presentation only -- it forwards the failure's harness, kind, reason code and exit status to the resident's submit_contained_failure operation and prints whether the record was kept. The resident owns the receipt and activity row, and nothing here decides or changes the run's outcome."
       },
       {
         "path": [

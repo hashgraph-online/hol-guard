@@ -16,9 +16,8 @@ from codex_plugin_scanner.guard.hook_review.hook_fail_closed import fail_closed_
 def test_bridge_harness_prints_the_resident_rendering(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[str, dict[str, object], str, float | None]] = []
 
-    def rendered(harness, response, *, event_name, guard_home=None, deadline=None, document=False):
-        del guard_home
-        assert document
+    def rendered(harness, response, *, event_name, deadline=None, document=False, deliver_failure=False, **_kwargs):
+        assert document and deliver_failure
         calls.append((harness, dict(response), event_name, deadline))
         return {"stdout": '{"decision":"deny"}', "stderr": "", "exit_code": 2}
 
@@ -74,8 +73,7 @@ def test_other_harness_prints_the_resident_document(monkeypatch: pytest.MonkeyPa
     calls: list[tuple[str, dict[str, object], str, float | None, bool]] = []
     printed = '{\n  "policy_action": "block",\n  "approval_url": "http://127.0.0.1/a#guard-token=Ab.c~d"\n}'
 
-    def rendered(harness, response, *, event_name, guard_home=None, deadline=None, document=False):
-        del guard_home
+    def rendered(harness, response, *, event_name, deadline=None, document=False, **_kwargs):
         calls.append((harness, dict(response), event_name, deadline, document))
         return {"stdout": printed, "exit_code": exit_code, "policy_action": "block"}
 
@@ -169,7 +167,9 @@ def test_the_document_request_names_this_home(monkeypatch: pytest.MonkeyPatch, t
     monkeypatch.setattr(render, "native_render_cli", native_render_cli)
     monkeypatch.setattr(render.Path, "home", classmethod(lambda _cls: Path("/Users/alice")))
     answer = {"policy_action": "allow"}
-    assert render.native_cli_hook_emit("codex", answer, event_name="Stop", guard_home=tmp_path, document=True) == {
+    assert render.native_cli_hook_emit(
+        "codex", answer, event_name="Stop", guard_home=tmp_path, document=True, deliver_failure=True
+    ) == {
         "stdout": "{}",
         "exit_code": 0,
     }
@@ -182,6 +182,7 @@ def test_the_document_request_names_this_home(monkeypatch: pytest.MonkeyPatch, t
     render.native_cli_hook_emit("codex", answer, event_name="Stop", document=True)
     assert sent[0]["kind"] == "cli_hook_emit"
     assert sent[0]["document"] is True
+    assert sent[0]["deliver_failure"] is True
     assert sent[0]["home_dir"] == "/Users/alice"
     assert sent[0]["guard_home"] == str(tmp_path)
     assert "document" not in sent[1] and "home_dir" not in sent[1]
@@ -230,8 +231,8 @@ def test_a_spent_review_budget_still_delivers_the_decided_answer(monkeypatch: py
     seen: list[float | None] = []
     printed = '{\n  "policy_action": "allow"\n}'
 
-    def rendered(harness, response, *, event_name, guard_home=None, deadline=None, document=False):
-        del harness, response, event_name, guard_home, document
+    def rendered(*_args, deadline=None, deliver_failure=False, **_kwargs):
+        assert deliver_failure
         seen.append(deadline)
         return {"stdout": printed, "exit_code": 0, "policy_action": "allow"}
 
@@ -257,3 +258,35 @@ def test_delivery_leaves_a_deadline_with_budget_left_alone() -> None:
     deadline = time.monotonic() + 30.0
     assert cli._delivery_deadline(deadline) == deadline
     assert cli._delivery_deadline(None) is None
+
+
+@pytest.mark.usefixtures("native_hook_force")
+@pytest.mark.parametrize(
+    ("event", "expected_stderr", "expected_code"),
+    [("PreToolUse", "HOL Guard blocked this action.\n", 2), ("Stop", "", 0)],
+)
+def test_native_delivery_refuses_an_unrenderable_reply_without_another_call(
+    monkeypatch: pytest.MonkeyPatch,
+    _native_context_home: Path,
+    capsys: pytest.CaptureFixture[str],
+    event: str,
+    expected_stderr: str,
+    expected_code: int,
+) -> None:
+    def unexpected_fallback(*_args, **_kwargs):
+        pytest.fail("the resident already delivered the fail-closed answer")
+
+    monkeypatch.setattr(cli, "native_stderr_hook_failure", unexpected_fallback)
+    stream = io.StringIO()
+    # Muse's bridge cannot print a response with a lone surrogate.
+    code = cli.emit_hook_review(
+        "muse",
+        {"policy_action": "allow", "reason": "\ud800"},
+        event_name=event,
+        guard_home=_native_context_home,
+        output_stream=stream,
+        deadline=time.monotonic() + 10,
+    )
+    assert code == expected_code
+    assert stream.getvalue() == ""
+    assert capsys.readouterr().err == expected_stderr

@@ -19,7 +19,11 @@ pub(super) const GUARD_EVENT_SCHEMA: &str = "hol-guard-runtime-guard-event.v1";
 /// `hook_policy_fence_window.POLICY_SOURCE_FENCE_WINDOW_EVENT`: a hook held
 /// while a policy update owned the business-source fence.
 pub const POLICY_SOURCE_FENCE_WINDOW_EVENT: &str = "policy_source_fence_window";
-const EVENT_NAMES: [&str; 1] = [POLICY_SOURCE_FENCE_WINDOW_EVENT];
+/// A contained run that stopped before or while running its command. The
+/// payload names the harness, the containment kind and the reason code, so a
+/// failure is never only an exit status in the agent's terminal.
+pub const CONTAINED_RUN_FAILED_EVENT: &str = "contained_run_failed";
+const EVENT_NAMES: [&str; 2] = [POLICY_SOURCE_FENCE_WINDOW_EVENT, CONTAINED_RUN_FAILED_EVENT];
 /// The largest payload one event carries, encoded.
 const MAX_PAYLOAD_BYTES: usize = 4096;
 

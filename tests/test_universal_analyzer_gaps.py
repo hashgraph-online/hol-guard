@@ -132,7 +132,8 @@ def test_partial_analyzer_gap_reduces_confidence_without_blocking_safety() -> No
         verify_pass=True,
         raw_score=100,
         effective_score=100,
-        source_revision="abc123",
+        source_revision="a" * 40,
+        package_digest="sha256:" + "b" * 64,
         now=datetime(2026, 1, 2, tzinfo=timezone.utc),
         verification={
             "verify_pass": True,
@@ -141,12 +142,16 @@ def test_partial_analyzer_gap_reduces_confidence_without_blocking_safety() -> No
                     "evidenceType": "behavior",
                     "transport": "stdio",
                     "evidenceHash": "a" * 64,
+                    "redacted": True,
+                    "timed_out": False,
+                    "returncode": 0,
                 }
             ],
         },
     )
 
     assert result["decision"]["confidence"] == "medium"
+    assert result["decision"]["scoreDimensions"]["runtimeBehavior"]["score"] == 100
     assert result["decision"]["safetyGate"] == "pass"
 
 
