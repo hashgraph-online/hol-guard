@@ -93644,7 +93644,7 @@
       "expect": "allow"
     },
     {
-      "id": "counted-poll-gauntlet-head-after-word-list",
+      "id": "counted-poll-gauntlet-branch-after-word-list",
       "fix_area": "shell",
       "harnesses": [
         "claude-code",
@@ -93656,7 +93656,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "for i in 1 2 3; do h=$(git log -1 --format=%h); case \"$h\" in ?*) break;; esac; sleep 1; done; echo \"head: $h\""
+        "command": "for i in 1 2 3; do b=$(git branch --show-current); [ -n \"$b\" ] && break; sleep 1; done; echo \"on: $b\""
       },
       "cwd": "worktree",
       "expect": "allow"
