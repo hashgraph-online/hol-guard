@@ -364,8 +364,9 @@ def test_mcp_security_on_mode_requires_dependency(monkeypatch, tmp_path: Path) -
     assert availability.max_points > 0
     assert availability.findings[0].rule_id == "CISCO-MCP-SCANNER-UNAVAILABLE"
     assert "cisco-mcp dependency group" in availability.findings[0].remediation
+    assert "Python 3.11.4 or later" in availability.findings[0].remediation
     text_report = build_plain_text(scan_plugin(plugin_dir, ScanOptions(cisco_mcp_scan="on")))
-    assert "cisco-mcp dependency group" in text_report
+    assert "cisco-mcp dependency group in a source checkout with Python 3.11.4 or later" in text_report
 
 
 def test_mcp_security_loads_mcpscanner_from_installed_distribution(monkeypatch, tmp_path: Path) -> None:
