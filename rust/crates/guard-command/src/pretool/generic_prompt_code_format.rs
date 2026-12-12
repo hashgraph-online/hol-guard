@@ -20,7 +20,11 @@ const REMOVABLE_MEDIA: &str = r"\b(?:removable\s+(?:media|storage|devices?)|(?:m
 
 /// `the stick` or `the card` with nothing after it names the device itself;
 /// `the card component` names code.
-const BARE_DEVICE: &str = r"\b(?:the|this|that|my|your)\s+(?:sticks?|cards?)\s*(?:[.,;:!?)]|$)";
+const BARE_DEVICE: &str =
+    r"\b(?:the|this|that|my|your)\s+(?:sticks?|cards?)\s*(?:[,;:!?)]|\.(?:\s|$)|$)";
+
+/// `as FAT`, `to FAT`, `with FAT` or `in FAT` names the filesystem; a `fat JAR` does not.
+const FAT_TARGET: &str = r"\b(?:as|to|into|with|in|using)\s+(?:a\s+|an\s+)?fat\b";
 
 /// Whether `value` names removable media, a block device or a bare drive.
 pub(super) fn names_removable_storage(value: &str) -> bool {
@@ -28,7 +32,7 @@ pub(super) fn names_removable_storage(value: &str) -> bool {
     STORAGE
         .get_or_init(|| {
             Regex::new(&format!(
-                r"(?i)(?:{REMOVABLE_MEDIA}|{BARE_DEVICE}|{BARE_DRIVE})"
+                r"(?i)(?:{REMOVABLE_MEDIA}|{BARE_DEVICE}|{FAT_TARGET}|{BARE_DRIVE})"
             ))
             .expect("bounded removable storage")
         })
