@@ -287,10 +287,9 @@ pub(crate) fn retire(work: &RetireWorkflow) -> Result<Value, String> {
     Ok(json!({"retired": true}))
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use std::fs;
-    use std::os::unix::fs::symlink;
 
     use super::*;
     use crate::harness_adapter::dispatch;
@@ -304,6 +303,8 @@ mod tests {
         let home = temp.path().join("home");
         let config = home.join(".claude/settings.json");
         fs::create_dir(&guard).unwrap();
+        #[cfg(windows)]
+        crate::resident_state::protect_windows_private_path(&guard, true, &guard).unwrap();
         fs::create_dir_all(config.parent().unwrap()).unwrap();
         let original = claude_settings().to_string();
         fs::write(&config, &original).unwrap();
@@ -365,8 +366,11 @@ mod tests {
         assert_eq!(dispatch(&step), Err(UNAVAILABLE));
     }
 
+    #[cfg(unix)]
     #[test]
     fn reads_an_applied_step_once_and_leaves_a_stopped_attempt_unknown() {
+        use std::os::unix::fs::symlink;
+
         let temp = tempfile::tempdir().unwrap();
         let guard = temp.path().join("guard");
         let home = temp.path().join("home");
