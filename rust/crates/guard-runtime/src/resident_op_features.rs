@@ -293,6 +293,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-workspace-review-decision-v1",
     "native-policy-in-memory-v1",
     "native-policy-snapshot-build-v1",
+    "native-policy-snapshot-guard-home-scope-v1",
     "native-policy-snapshot-inspect-v1",
     "native-policy-snapshot-materialize-v1",
     "native-policy-snapshot-publish-v1",

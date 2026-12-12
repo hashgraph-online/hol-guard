@@ -11,6 +11,7 @@ use guard_policy_snapshot::{
 };
 use serde::Deserialize;
 use std::io::Read;
+use std::path::{Path, PathBuf};
 use zeroize::{Zeroize, Zeroizing};
 
 const ERROR: &str = "native_policy_snapshot_build_invalid";
@@ -42,7 +43,10 @@ struct BuildRequest {
     runtime_identity: String,
     rule_digest: String,
     mode: String,
-    scope_contract: ScopeContractV3,
+    #[serde(default, deserialize_with = "present_scope_contract")]
+    scope_contract: Option<ScopeContractV3>,
+    #[serde(default)]
+    guard_home: Option<PathBuf>,
     effective_policy: EffectiveNativePolicyV3,
     #[serde(default)]
     command_extensions: Option<NativeCommandControlBindingV1>,
@@ -56,6 +60,25 @@ pub(crate) fn present_business_binding<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<BusinessPolicyBindingV1>, D::Error> {
     BusinessPolicyBindingV1::deserialize(deserializer).map(Some)
+}
+
+pub(crate) fn present_scope_contract<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<ScopeContractV3>, D::Error> {
+    ScopeContractV3::deserialize(deserializer).map(Some)
+}
+
+pub(crate) fn guard_home_scope(guard_home: &Path) -> Result<ScopeContractV3, String> {
+    let path = guard_home
+        .to_str()
+        .filter(|_| guard_home.is_absolute())
+        .ok_or_else(|| ERROR.to_owned())?;
+    Ok(ScopeContractV3 {
+        schema: "guard-native-scope.v1".into(),
+        kind: "guard-home".into(),
+        scope_digest: crate::policy_store::snapshot_scope_digest(path),
+        workspace_binding: "request-source".into(),
+    })
 }
 
 pub(crate) fn read_request(mut reader: impl Read) -> Result<(Zeroizing<Vec<u8>>, usize), String> {
@@ -152,11 +175,16 @@ pub(crate) fn build_from_reader(reader: impl Read) -> Result<Vec<u8>, String> {
     if request.schema != SCHEMA || request.version != 1 {
         return Err(ERROR.into());
     }
+    let scope_contract = match (request.scope_contract, request.guard_home) {
+        (Some(contract), None) => contract,
+        (None, Some(home)) => guard_home_scope(&home)?,
+        _ => return Err(ERROR.into()),
+    };
     let mut snapshot = unsigned_snapshot(SnapshotContent {
         runtime_identity: request.runtime_identity,
         rule_digest: request.rule_digest,
         mode: request.mode,
-        scope_contract: request.scope_contract,
+        scope_contract,
         effective_policy: request.effective_policy,
         command_extensions: request.command_extensions,
         business_policy: request.business_policy,

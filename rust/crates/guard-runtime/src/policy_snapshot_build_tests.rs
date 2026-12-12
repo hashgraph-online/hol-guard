@@ -27,6 +27,22 @@ fn build(value: &Value) -> Result<Vec<u8>, String> {
 }
 
 #[test]
+fn builds_scope_for_the_same_home_as_resident_admission() {
+    let home = tempfile::tempdir().unwrap();
+    let mut value = request();
+    value["guard_home"] = json!(home.path());
+    assert!(build(&value).is_err());
+    value["scope_contract"] = Value::Null;
+    assert!(build(&value).is_err());
+    value.as_object_mut().unwrap().remove("scope_contract");
+    let snapshot: PolicySnapshotV3 = serde_json::from_slice(&build(&value).unwrap()).unwrap();
+    assert_eq!(
+        snapshot.scope_contract.scope_digest,
+        crate::policy_store::scope_digest_for_test(&home.path().join("native-runtime"))
+    );
+}
+
+#[test]
 fn generated_business_snapshot_is_native_valid_and_key_is_not_output() {
     let value = request();
     let bytes = build(&value).unwrap();

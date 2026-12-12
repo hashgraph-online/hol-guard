@@ -42,6 +42,20 @@ def _scope_digest_v3(guard_home: Path) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def policy_scope_fields(guard_home: Path, *, native_scope: bool) -> dict[str, object]:
+    if native_scope:
+        return {"guard_home": str(guard_home.expanduser().absolute())}
+    # A downlevel builder only accepts an already projected scope contract.
+    return {
+        "scope_contract": {
+            "schema": "guard-native-scope.v1",
+            "kind": "guard-home",
+            "scope_digest": _scope_digest_v3(guard_home),
+            "workspace_binding": "request-source",
+        },
+    }
+
+
 def _config_value(config: GuardConfig | Mapping[str, object], name: str, default: object = None) -> object:
     if isinstance(config, Mapping):
         return config.get(name, default)

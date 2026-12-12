@@ -213,7 +213,6 @@ pub(super) fn authority_unchanged_fenced(store: &PolicySnapshotStore) -> bool {
     unchanged
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn scope_digest(guard_home: &str) -> String {
     scope_digest_string(&canonical_scope_text(guard_home))
 }

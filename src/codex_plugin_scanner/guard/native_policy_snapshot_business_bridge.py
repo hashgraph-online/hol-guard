@@ -108,10 +108,12 @@ def _selected_runtime(*, business: bool = True) -> NativeRuntimeStatus:
     return status
 
 
-def require_native_snapshot_runtime(*, business: bool) -> None:
-    """Fail closed unless the selected resident exposes the build/inspect ops."""
+def native_snapshot_derives_scope(*, business: bool) -> bool:
+    """Check build/inspect availability and the selected builder's scope capability."""
 
-    _selected_runtime(business=business)
+    selected = _selected_runtime(business=business)
+    assert selected.capabilities is not None
+    return "native-policy-snapshot-guard-home-scope-v1" in selected.capabilities.features
 
 
 def _native_content_operation(
@@ -230,7 +232,6 @@ def _build_native_business_snapshot(request: Mapping[str, object]) -> dict[str, 
         "runtime_identity",
         "rule_digest",
         "mode",
-        "scope_contract",
         "effective_policy",
         "issued_at_ms",
         "expires_at_ms",
@@ -239,6 +240,8 @@ def _build_native_business_snapshot(request: Mapping[str, object]) -> dict[str, 
     ):
         if (field in result) != (field in request) or result.get(field) != request.get(field):
             raise NativePolicySnapshotError("native_business_policy_content_invalid")
+    if "guard_home" not in request and result.get("scope_contract") != request.get("scope_contract"):
+        raise NativePolicySnapshotError("native_business_policy_content_invalid")
     if "business_policy" in result:
         # The constructor already ran the resident's full validation and the
         # caller re-checks the MAC. A business binding additionally takes the
