@@ -146,6 +146,24 @@ pub(super) const KNOWN_SKILL_DOC_ROOTS: &[&str] = &[
 pub(super) const KNOWN_AGENT_DOC_ROOTS: &[&str] =
     &[".agent/artifacts", ".claude/plans", ".codex/plans"];
 
+/// Home roots where agents keep planning and memory notes. The PreToolUse
+/// read allowance and the PostToolUse source check both read this list, so a
+/// read the first admits is never withheld by the second.
+pub const AGENT_NOTE_ROOTS: [&str; 4] = [
+    ".codex/plans",
+    ".codex/memories",
+    ".claude/plans",
+    ".grok/memory-v2",
+];
+
+/// The text a plan keeps: notes, evidence and data, and the source files it
+/// works through. Logs, transcripts and line-delimited session records are
+/// not on the list, since they can carry tool output verbatim.
+pub const AGENT_NOTE_EXTENSIONS: [&str; 18] = [
+    "md", "txt", "json", "csv", "tsv", "sql", "js", "mjs", "cjs", "ts", "mts", "cts", "tsx", "jsx",
+    "py", "sh", "yaml", "yml",
+];
+
 /// Extensions a project writes its own configuration and prose under. A
 /// credential file conventionally carries none of them: `.netrc`, `.npmrc`,
 /// `.pgpass` and `.git-credentials` are named for what they hold and end
