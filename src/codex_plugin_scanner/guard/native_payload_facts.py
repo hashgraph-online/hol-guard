@@ -39,6 +39,7 @@ _CLI_ADMISSION_MAX_ENVIRONMENT_RESPONSE_BYTES = _CLI_ADMISSION_MAX_ENVIRONMENT_R
 _CLI_ENVIRONMENT_LOOKUP_SECONDS = 0.25
 _CLI_INPUT_FEATURE = "native-hook-cli-input-v1"
 _CLI_EVENT_FILE_FEATURE = "native-hook-cli-event-file-v1"
+_CLI_EVENT_FILE_CAPTURE_LIMIT_SECONDS = 0.1
 _CLI_INPUT_WIRE_LIMIT = 12 * 1024 * 1024 + _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES
 
 CliAdmission = tuple[str | None, float, dict[str, object] | None]
@@ -238,7 +239,7 @@ def native_cli_hook_input(
     from .hook_execution_environment import cli_hook_environment_inputs
 
     transport_seconds = _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS
-    outage_fields: dict[str, object] = {}
+    transport_fields: dict[str, object] = {}
     # Keep enough transport metadata to render a lifecycle response even when
     # capability lookup consumes the deadline. JSON can escape field names.
     if raw_text is not None and (any(f'"{key}"' in raw_text for key in _CLI_TRANSPORT_FIELDS) or r"\u" in raw_text):
@@ -247,8 +248,7 @@ def native_cli_hook_input(
         except (ValueError, RecursionError):
             return None
         if isinstance(candidate, dict):
-            transport, transport_seconds = _cli_admission_wire(cast("dict[str, object]", candidate))
-            outage_fields = {key: transport[key] for key in _HOOK_EVENT_KEYS if key in transport}
+            transport_fields, transport_seconds = _cli_admission_wire(cast("dict[str, object]", candidate))
     identity: dict[str, object] = {}
 
     def request() -> Mapping[str, object] | str | None:
@@ -281,20 +281,23 @@ def native_cli_hook_input(
             return None
 
     deadline = started_at + transport_seconds
+    # A file's hint is still unknown. Limit the speculative capture and let
+    # the legacy loader read the hint before any longer lookup on a cold host.
+    lookup_deadline = (
+        min(deadline, started_at + _CLI_EVENT_FILE_CAPTURE_LIMIT_SECONDS) if event_file is not None else deadline
+    )
     facts = runtime_answer(
         _CLI_EVENT_FILE_FEATURE if event_file is not None else _CLI_INPUT_FEATURE,
         "hook-cli-input",
         request,
         output_limit=_CLI_INPUT_WIRE_LIMIT,
-        deadline=deadline,
+        deadline=lookup_deadline,
     )
     if facts is None:
-        if raw_text is not None and time.monotonic() >= deadline:
+        if time.monotonic() >= deadline:
             # The caller cannot inspect the input again after its admission
             # window. An unknown event takes the deciding fail-closed shape.
-            if outage_fields:
-                return outage_fields, (None, deadline, None)
-            return {}, ("PreToolUse", deadline, None)
+            return _expired_cli_input(transport_fields, deadline)
         return None
     payload = facts.get("payload")
     if payload is None:
@@ -307,7 +310,23 @@ def native_cli_hook_input(
             return None
     if not isinstance(payload, dict):
         return None
-    return cast("dict[str, object]", payload), _cli_admission_answer(facts, started_at, identity)
+    decoded = cast("dict[str, object]", payload)
+    admission = _cli_admission_answer(facts, started_at, identity)
+    if event_file is not None:
+        transport_fields, transport_seconds = _cli_admission_wire(decoded)
+        deadline = started_at + transport_seconds
+        if time.monotonic() >= deadline:
+            return _expired_cli_input(transport_fields, deadline)
+        event, review_deadline, environment = admission
+        admission = (event, min(review_deadline, deadline), environment)
+    return decoded, admission
+
+
+def _expired_cli_input(fields: Mapping[str, object], deadline: float) -> tuple[dict[str, object], CliAdmission]:
+    outage_fields = {key: fields[key] for key in _HOOK_EVENT_KEYS if key in fields}
+    if outage_fields:
+        return outage_fields, (None, deadline, None)
+    return {}, ("PreToolUse", deadline, None)
 
 
 def _cli_admission_answer(
