@@ -42,7 +42,7 @@ mod input;
 #[cfg(windows)]
 #[path = "bounded_hook_bridge_input_windows.rs"]
 mod input;
-pub(crate) use input::read_hook_input;
+pub(crate) use input::read_hook_input as read_hook_input_bounded;
 #[path = "bounded_hook_bridge_daemon.rs"]
 mod daemon;
 #[path = "bounded_hook_bridge_devin.rs"]
@@ -98,6 +98,10 @@ pub(crate) enum Input {
     Read(Vec<u8>),
     /// The deadline passed or stdin failed: Python's `_emit_failure`.
     Failed,
+}
+
+pub(crate) fn read_hook_input(deadline: Instant) -> Input {
+    read_hook_input_bounded(deadline, MAX_HOOK_INPUT_BYTES)
 }
 
 /// A hook the daemon can be asked about: the stamped text and its event.

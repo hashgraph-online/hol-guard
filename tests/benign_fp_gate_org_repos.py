@@ -172,6 +172,7 @@ def write_ignore_rule_repos(home: Path) -> None:
     write_test_key_repo(home)
     write_credential_named_source_repo(home)
     write_program_folder_repo(home)
+    write_hidden_folder_repo(home)
     write_binary_data_repo(home)
 
 
@@ -187,6 +188,23 @@ def write_program_folder_repo(home: Path) -> None:
     _git(repository, "init", "--quiet", "--initial-branch=main", home=home)
     _git(repository, "add", "-A", home=home)
     _git(repository, "commit", "--quiet", "-m", "vault-tools base", home=home)
+
+
+def write_hidden_folder_repo(home: Path) -> None:
+    # A parser library that commits review notes under `.notes/` and its fuzz
+    # build under `.fuzz/`. Both folders are the repository's own: every file
+    # in them is tracked and holds no credential.
+    repository = home / "Code" / "parser-kit"
+    _write(repository / "README.md", "# parser-kit\n")
+    _write(repository / "src" / "lib.rs", "pub fn parse() {}\n")
+    _write(repository / ".notes" / "plan.md", "Ship the parser first.\n")
+    _write(repository / ".notes" / "review" / "policy.md", "Review every change twice.\n")
+    _write(repository / ".fuzz" / "Dockerfile", "FROM rust:1\nRUN cargo install cargo-fuzz\n")
+    _write(repository / ".fuzz" / "build.sh", "#!/bin/sh\ncargo fuzz build\n")
+    _write(repository / ".fuzz" / "requirements-extra.txt", "atheris==2.3.0\n")
+    _git(repository, "init", "--quiet", "--initial-branch=main", home=home)
+    _git(repository, "add", "-A", home=home)
+    _git(repository, "commit", "--quiet", "-m", "parser-kit base", home=home)
 
 
 def write_test_key_repo(home: Path) -> None:

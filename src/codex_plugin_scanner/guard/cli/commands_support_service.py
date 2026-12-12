@@ -292,9 +292,17 @@ def _handle_daemon_repair(guard_home: Path, as_json: bool, *, home_dir: Path | N
 
 
 def _handle_daemon_stop(guard_home: Path, as_json: bool) -> int:
-    from ..daemon_stop import stop_guard_daemon
+    from ..daemon_stop import DaemonStopUnconfirmedError, stop_guard_daemon
 
-    _emit("daemon", stop_guard_daemon(guard_home), as_json)
+    try:
+        result = stop_guard_daemon(guard_home)
+    except DaemonStopUnconfirmedError as error:
+        if as_json:
+            _emit("daemon", error.as_payload(), True)
+        else:
+            print(str(error), file=sys.stderr)
+        return 1
+    _emit("daemon", result, as_json)
     return 0
 
 

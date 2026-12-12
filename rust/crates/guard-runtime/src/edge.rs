@@ -444,12 +444,12 @@ fn evaluate_validated_envelope<Lease>(
     let mut edge = GuardHookEdgeResultV2 {
         exact_command_block: None,
         review_evidence,
-        // Every edge carries its route so no hook asks again; only PreToolUse is routed.
         containment_route: Some(edge_route(&event_name, &result, recording_only)),
         containment_rewrite: None,
         local_cli_rule,
         receipt_recorded: false,
         activity_recorded: false,
+        post_tool_discovery_recorded: false,
         transition_hook_observation: crate::transition_hook_observation::observe(
             &envelope.raw_payload,
             &receipt_value,

@@ -6,6 +6,24 @@ const FIXTURE: &str = include_str!(concat!(
     "/../../../tests/fixtures/guard_config_parity.json"
 ));
 
+#[test]
+fn resident_rejects_oversized_requests_and_relative_workspaces() {
+    let mut request = json!({
+        "schema": SCHEMA,
+        "guard_home": std::env::temp_dir(),
+        "workspace": "project",
+    });
+    assert_eq!(
+        evaluate_resident(&request).unwrap_err(),
+        "guard_config_resident_workspace_not_absolute"
+    );
+    request["workspace"] = json!("a".repeat(MAX_REQUEST_BYTES as usize));
+    assert_eq!(
+        evaluate_resident(&request).unwrap_err(),
+        "guard_config_request_too_large"
+    );
+}
+
 fn scratch(label: &str) -> PathBuf {
     let nonce = crate::unique_nanos::unique_nanos();
     let root = std::env::temp_dir().join(format!(
@@ -168,5 +186,37 @@ fn canonical_workspace_rejects_symlinked_ancestors() {
     let mut lenient = request(root.join("alias/project"));
     lenient.require_canonical_workspace = false;
     assert!(load(&lenient).is_ok());
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn resident_load_answers_with_the_command_bytes() {
+    let root = scratch("resident");
+    fs::write(root.join("home/config.toml"), "mode = \"observe\"\n").unwrap();
+    fs::write(
+        root.join("ws/.hol-guard.toml"),
+        "security_level = \"strict\"\n",
+    )
+    .unwrap();
+    for request in [
+        json!({"schema": SCHEMA, "guard_home": root.join("home")}),
+        json!({"schema": SCHEMA, "guard_home": root.join("home"), "workspace": root.join("ws"),
+            "require_canonical_workspace": false, "managed": null}),
+    ] {
+        let command = run_command(request.to_string().as_bytes()).unwrap();
+        assert_eq!(evaluate_resident(&request).unwrap(), command);
+    }
+    fs::write(root.join("home/config.toml"), "mode = = x").unwrap();
+    let failing = json!({"schema": SCHEMA, "guard_home": root.join("home")});
+    assert_eq!(
+        evaluate_resident(&failing).unwrap(),
+        run_command(failing.to_string().as_bytes()).unwrap()
+    );
+    for invalid in [
+        json!({"schema": "other", "guard_home": root.join("home")}),
+        json!({"schema": SCHEMA, "guard_home": root.join("home"), "extra": 1}),
+    ] {
+        assert!(evaluate_resident(&invalid).is_err());
+    }
     let _ = fs::remove_dir_all(root);
 }

@@ -22,7 +22,7 @@ _WEAK_IDENTIFIER: Final[re.Pattern[str]] = re.compile(
     r"(?:[0-9]+|(?:request|req|session|sess|run|event)[._:-]?[0-9]+)",
     re.IGNORECASE,
 )
-_OPAQUE_STRONG_IDENTIFIER: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{15,511}")
+_OPAQUE_STRONG_IDENTIFIER: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:|-]{15,511}")
 _ISO_TIMESTAMP: Final[re.Pattern[str]] = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:[Zz]|[+-][0-9]{2}:[0-9]{2})"
 )

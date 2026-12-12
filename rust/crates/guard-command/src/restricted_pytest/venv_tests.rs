@@ -357,7 +357,7 @@ fn venv_admission_keeps_interpreter_environment_filtering() {
     ]);
     let filter = |source: &BTreeMap<String, String>| {
         environment::filter(
-            source, &workspace, &workspace, &private, &private, &allowed, false,
+            source, &workspace, &workspace, &private, &private, &allowed, false, None,
         )
     };
     let env = filter(&source).unwrap();
@@ -460,7 +460,7 @@ fn a_version_selector_reaches_the_run_only_as_a_version_name() {
     let private = fixture.0.join("private");
     let filter = |source: &BTreeMap<String, String>| {
         environment::filter(
-            source, &workspace, &workspace, &private, &private, &allowed, false,
+            source, &workspace, &workspace, &private, &private, &allowed, false, None,
         )
         .unwrap()
     };

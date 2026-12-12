@@ -72,7 +72,7 @@ class TestGuardProductFlow:
 
         assert excinfo.value.code == 0
         assert "Scan plugin ecosystems for CI and publish readiness." in output
-        assert "{scan,lint,verify,submit,doctor}" in output
+        assert "{scan,lint,verify,submit,doctor,init-ci}" in output
         assert "guard" not in output
         assert "protect" not in output
         assert "preflight" not in output
@@ -91,7 +91,7 @@ class TestGuardProductFlow:
 
         assert excinfo.value.code == 0
         assert "Run HOL Guard locally or scan plugin ecosystems for CI and publish readiness." in output
-        assert "{scan,lint,verify,submit,doctor,guard}" in output
+        assert "{scan,lint,verify,submit,doctor,init-ci,guard}" in output
 
     def test_guard_start_json_guides_first_run(self, tmp_path, capsys):
         home_dir = tmp_path / "home"

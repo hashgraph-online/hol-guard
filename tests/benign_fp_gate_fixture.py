@@ -185,6 +185,7 @@ class BenignFixture:
             "${GAUNTLET_ROOT}": str(self.tmp_org.parent),
             "${SCRATCH}": str(self.scratch),
             "${FEATURE_APP}": str(feature_app_path(self.home)),
+            "${HIDDEN_FOLDERS}": str(self.home / "Code" / "parser-kit"),
             # Private directory directly in /tmp holding the files a case stages before its commands.
             "${STAGE}": str(self.stage),
             # Left unresolved on purpose: the link is what the case is about.
@@ -233,6 +234,8 @@ class BenignFixture:
             "credential_named_sources": self.home / "Code" / "scanner-kit",
             # A checkout whose code sits in folders named for a vault feature.
             "program_folders": self.home / "Code" / "vault-tools",
+            # A checkout that commits its notes and fuzz build in hidden folders of its own.
+            "hidden_folders": self.home / "Code" / "parser-kit",
             # A checkout that commits gzip test data named for lexer tokens.
             "binary_data_sources": self.home / "Code" / "parser-lab",
             # A checkout whose Cargo configuration hands `rustc` a codegen backend.
@@ -296,6 +299,7 @@ def build_fixture(root: Path) -> BenignFixture:
     _git(parent, "init", "--quiet", "--initial-branch=main", home=home)
     write_parent_documents(parent)
     _write(parent / "src" / "one.ts", "export const one = 1;\n")
+    _write(parent / "src" / "two.ts", "export const two = 2;\n")
     # The formatted entry point the Gauntlet's Cargo package carries, which a
     # session checks with rustfmt after a `cd` into its source folder.
     _write(parent / "src" / "main.rs", 'fn main() {\n    println!("synthetic");\n}\n')

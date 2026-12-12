@@ -1,4 +1,6 @@
 //! Portable bounded argv admission for contained Node, Vitest and inline runs.
+#[path = "contained_argv_preflight.rs"]
+mod preflight;
 #[cfg(test)]
 #[path = "contained_argv_tests.rs"]
 mod tests;
@@ -1254,23 +1256,7 @@ pub fn evaluate(operation: &str, input: &Value) -> Option<Value> {
             let (core, seconds) = crate::contained_run_prefix::run_prefix_peel(&command);
             Ok(json!({ "core": core, "seconds": seconds }))
         }
-        "command_prefix_split" => {
-            let drop_data = input
-                .get("drop_data")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let (core_index, assignments, dropped_data) =
-                crate::contained_prefix::command_prefix_split(&command, drop_data);
-            let assignments: Vec<Value> = assignments
-                .into_iter()
-                .map(|(name, value)| json!([name, value]))
-                .collect();
-            Ok(json!({
-                "core_index": core_index,
-                "assignments": assignments,
-                "dropped_data": dropped_data,
-            }))
-        }
+        "command_prefix_split" => Ok(preflight::split_reply(input, &command)),
         _ => unreachable!(),
     };
     Some(match result {

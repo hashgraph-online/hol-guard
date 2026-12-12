@@ -1,11 +1,20 @@
-use super::core::{capability, gate};
-use super::delivery::bounded_ascii;
 use super::*;
+use super::{core::gate, delivery::bounded_ascii};
 use crate::cloud_bundle_fetch::{brokered, SyncError};
 use crate::encrypted_secret_store::EncryptedFileSecretStore;
+use guard_command::agent_network_transport::enrollment::OwnerAuthorization;
 use guard_command::agent_network_transport::{self, is_uuid, BrokerOperation, BrokerResponse};
 use zeroize::Zeroize;
 
+pub(super) mod context_dispatch;
+mod enrollment;
+pub(super) mod intent;
+mod link;
+pub(crate) use intent::broker_intent;
+use intent::Intent;
+use owner_access::{Action, Owner};
+mod owner_access;
+pub(crate) use owner_access::clear_owner_access;
 mod membership;
 pub(crate) use membership::broker_membership_poll;
 pub(super) mod membership_outbox;
@@ -68,6 +77,7 @@ fn exchange(
     operation: BrokerOperation<'_>,
     body: &Value,
 ) -> Result<Zeroizing<Vec<u8>>, (u16, Value)> {
+    let generation = owner_access::generation(home)?;
     let (code, assertion) = capability(home);
     if code != 200 {
         return Err((code, assertion));
@@ -86,17 +96,30 @@ fn exchange(
         }
     });
     match response {
-        Ok(BrokerResponse::Accepted(body)) => Ok(Zeroizing::new(body)),
+        Ok(BrokerResponse::Accepted(body)) => {
+            let bytes = Zeroizing::new(body);
+            owner_access::check_generation(home, generation)?;
+            gate(home)?;
+            Ok(bytes)
+        }
         Ok(BrokerResponse::Refused(401 | 403)) => {
             Err((403, json!({"error":"broker_authorization_failed"})))
         }
         Ok(BrokerResponse::Refused(404))
-            if matches!(operation, BrokerOperation::MembershipReceipt { .. }) =>
+            if matches!(
+                operation,
+                BrokerOperation::MembershipReceipt { .. } | BrokerOperation::ContextReceipt { .. }
+            ) =>
         {
-            Err((404, json!({"error":"broker_membership_receipt_not_found"})))
+            Err((404, json!({"error":"broker_ciphertext_receipt_not_found"})))
         }
         Ok(BrokerResponse::Refused(404)) => {
             Err((503, json!({"error":"broker_network_unavailable"})))
+        }
+        Ok(BrokerResponse::Refused(409))
+            if matches!(operation, BrokerOperation::Register { .. }) =>
+        {
+            Err((409, json!({"error":"broker_enrollment_conflict"})))
         }
         Ok(BrokerResponse::Refused(429)) => Err((429, json!({"error":"broker_rate_limited"}))),
         _ => Err((503, json!({"error":"broker_unavailable"}))),
@@ -105,12 +128,22 @@ fn exchange(
 
 fn pair(home: &Path, body: &Value) -> Reply {
     gate(home)?;
+    exact(body, &["pairing_code"])?;
     let Some(code) = bounded_ascii(body.get("pairing_code"), 128).map(Zeroizing::new) else {
         return Err((400, json!({"error":"pairing_code_required"})));
     };
-    if !valid_bearer(&code, "hol_pair_", 32) {
+    complete_pairing(home, &code, None)
+}
+
+fn complete_pairing(
+    home: &Path,
+    code: &str,
+    expected_pair: Option<(&str, &str, &Owner, &Intent)>,
+) -> Reply {
+    if !valid_bearer(code, "hol_pair_", 32) {
         return Err((400, json!({"error":"pairing_code_invalid"})));
     }
+    let generation = owner_access::generation(home)?;
     let mut store = EncryptedFileSecretStore::new(home);
     {
         let _state_lock = NETWORK_STATE_LOCK
@@ -121,19 +154,32 @@ fn pair(home: &Path, body: &Value) -> Reply {
             .ensure_ready()
             .map_err(|_| (500, json!({"error":"network_state_write_failed"})))?;
     }
-    let raw = exchange(
-        home,
-        BrokerOperation::Pair,
-        &json!({"pairingCode": code.as_str()}),
-    )?;
+    let raw = exchange(home, BrokerOperation::Pair, &json!({"pairingCode": code}))?;
     let grant: PairedGrant = serde_json::from_slice(&raw)
         .ok()
-        .filter(PairedGrant::validate)
+        .filter(|grant: &PairedGrant| {
+            grant.validate()
+                && expected_pair.is_none_or(|(runtime_id, grant_id, _, _)| {
+                    grant.runtime_id == runtime_id
+                        && grant.grant_id == grant_id
+                        && grant.relay_uaid.is_some()
+                })
+        })
         .ok_or_else(|| (502, json!({"error":"broker_grant_invalid"})))?;
+    if let Some((_, _, owner, intent)) = expected_pair {
+        owner.verify(home)?;
+        intent.live(home)?;
+    }
+    let _config = crate::guard_config_update::io::WriteLock::acquire(home)
+        .map_err(|_| (409, json!({"error":"network_state_busy"})))?;
     let _state_lock = NETWORK_STATE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     gate(home)?;
+    owner_access::check_generation(home, generation)?;
+    if let Some((runtime_id, _, _, intent)) = expected_pair {
+        intent.verify_pair_locked(home, runtime_id)?;
+    }
     // Save the index first. A failed secret write leaves an inactive index
     // entry, which readers ignore and a future pairing can reclaim.
     relay_worker::record_membership_runtime(home, &grant.runtime_id)?;
@@ -201,48 +247,43 @@ struct Quote {
     registration_fee_credits: Option<u64>,
 }
 
-fn owner_key(body: &Value) -> Result<Zeroizing<String>, (u16, Value)> {
-    let Some(key) = bounded_ascii(body.get("owner_key"), 512).map(Zeroizing::new) else {
-        return Err((400, json!({"error":"owner_key_required"})));
-    };
-    if !key.bytes().all(|byte| byte.is_ascii_graphic()) {
-        return Err((400, json!({"error":"owner_key_invalid"})));
+fn exact(body: &Value, fields: &[&str]) -> Result<(), (u16, Value)> {
+    if body
+        .as_object()
+        .is_some_and(|m| m.len() == fields.len() && fields.iter().all(|k| m.contains_key(*k)))
+    {
+        return Ok(());
     }
-    Ok(key)
+    Err((400, json!({"error":"invalid_enrollment_request"})))
 }
 
 fn quote(home: &Path, body: &Value) -> Reply {
     gate(home)?;
-    let key = owner_key(body)?;
-    let raw = exchange(home, BrokerOperation::Quote { owner_key: &key }, &json!({}))?;
+    if body.get("link_existing_uaid").is_some() {
+        return link::preview(home, body);
+    }
+    exact(body, &["agent_ref", "network_id"])?;
+    let access = Owner::resolve(home)?;
+    let mut intent = Intent::select(home, body, &access)?;
+    let raw = access.request(home, Action::Quote, &json!({}))?;
     let quote: Quote = serde_json::from_slice(&raw)
         .ok()
-        .filter(|quote: &Quote| is_uuid(&quote.quote_id) && not_expired(&quote.expires_at))
+        .filter(|quote: &Quote| {
+            is_uuid(&quote.quote_id)
+                && not_expired(&quote.expires_at)
+                && quote
+                    .registration_fee_credits
+                    .is_some_and(|fee| fee <= i32::MAX as u64)
+        })
         .ok_or_else(|| (502, json!({"error":"broker_quote_invalid"})))?;
+    intent.persist_quote(home, &quote)?;
     Ok(
-        json!({"quote_id":quote.quote_id,"expires_at":quote.expires_at,"registration_fee_credits":quote.registration_fee_credits}),
+        json!({"intent_id":intent.id,"quote_id":quote.quote_id,"expires_at":quote.expires_at,
+            "registration_fee_credits":quote.registration_fee_credits,"billing":access.billing_preview()}),
     )
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct LinkedRuntime {
-    runtime_id: String,
-    uaid: String,
-    registration: String,
-}
-
-fn register_owned(home: &Path, body: &Value) -> Reply {
-    gate(home)?;
-    let key = owner_key(body)?;
-    let Some(uaid) = bounded_ascii(body.get("link_existing_uaid"), 512).filter(|value| {
-        value.len() >= 4
-            && value
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'.' | b'_' | b'-'))
-    }) else {
-        return Err((400, json!({"error":"owned_uaid_required"})));
-    };
+fn registration_identity(body: &Value) -> Result<(&str, String), (u16, Value)> {
     let Some(display_name) = body
         .get("display_name")
         .and_then(Value::as_str)
@@ -256,24 +297,16 @@ fn register_owned(home: &Path, body: &Value) -> Reply {
     let Some(provider) = bounded_ascii(body.get("declared_provider"), 32) else {
         return Err((400, json!({"error":"declared_provider_required"})));
     };
-    let raw = exchange(
-        home,
-        BrokerOperation::RegisterOwned { owner_key: &key },
-        &json!({"displayName":display_name,"declaredProvider":provider,"linkExistingUaid":&uaid}),
-    )?;
-    let linked: LinkedRuntime = serde_json::from_slice(&raw)
-        .ok()
-        .filter(|runtime: &LinkedRuntime| {
-            is_uuid(&runtime.runtime_id) && runtime.uaid == uaid && runtime.registration == "linked"
-        })
-        .ok_or_else(|| (502, json!({"error":"broker_runtime_invalid"})))?;
-    Ok(json!({"runtime_id":linked.runtime_id,"uaid":linked.uaid,"registration":"linked"}))
+    Ok((display_name, provider))
 }
 
 pub(crate) fn broker_pair(home: &Path, body: &Value) -> (u16, Value) {
-    pair(home, body)
-        .map(|value| (201, value))
-        .unwrap_or_else(|error| error)
+    let result = if body.get("intent_id").is_some() {
+        enrollment::pair_enrollment(home, body)
+    } else {
+        pair(home, body)
+    };
+    result.map_or_else(std::convert::identity, |value| (201, value))
 }
 
 pub(crate) fn broker_quote(home: &Path, body: &Value) -> (u16, Value) {
@@ -283,7 +316,20 @@ pub(crate) fn broker_quote(home: &Path, body: &Value) -> (u16, Value) {
 }
 
 pub(crate) fn broker_register(home: &Path, body: &Value) -> (u16, Value) {
-    register_owned(home, body)
+    let result = if body.get("quote_id").is_some() {
+        enrollment::enroll_runtime(home, body)
+    } else {
+        link::register_owned(home, body)
+    };
+    match result {
+        Ok(value) if value["registration"] == "pending" => (202, value),
+        Ok(value) => (200, value),
+        Err(error) => error,
+    }
+}
+
+pub(crate) fn broker_registration_status(home: &Path, body: &Value) -> (u16, Value) {
+    enrollment::enrollment_status(home, body)
         .map(|value| (200, value))
         .unwrap_or_else(|error| error)
 }
@@ -299,6 +345,10 @@ mod tests {
         assert_eq!(broker_quote(home.path(), &json!({})), expected);
         assert_eq!(broker_pair(home.path(), &json!({})), expected);
         assert_eq!(broker_register(home.path(), &json!({})), expected);
+        assert_eq!(
+            broker_registration_status(home.path(), &json!({})),
+            expected
+        );
     }
 
     #[test]

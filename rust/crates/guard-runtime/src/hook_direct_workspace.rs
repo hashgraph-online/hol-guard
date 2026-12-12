@@ -119,7 +119,7 @@ fn is_temporary_root(candidate: &str) -> Result<bool, HookDirectDefer> {
 }
 
 /// The realpath the daemon validates, which is what the publisher settled.
-pub(super) fn settled_directory(candidate: &str) -> Result<String, HookDirectDefer> {
+pub(crate) fn settled_directory(candidate: &str) -> Result<String, HookDirectDefer> {
     let resolved = std::fs::canonicalize(Path::new(candidate))
         .map_err(|_| HookDirectDefer::WorkspaceInvalid)?;
     if !resolved.is_dir() {

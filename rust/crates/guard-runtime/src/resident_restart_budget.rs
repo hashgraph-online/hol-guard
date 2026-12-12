@@ -27,6 +27,7 @@ const BUDGET_LOCK_RETRY_DELAY: Duration = Duration::from_millis(25);
 const BUDGET_LOCK_RETRIES: u32 = 20;
 const BUDGET_SCHEMA: &str = "hol-guard-resident-restart-budget.v1";
 const BUDGET_LOCK_FILE: &str = "restart-budget.lock";
+pub(super) const CIRCUIT_OPEN: &str = "native_resident_restart_circuit_open";
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -144,6 +145,21 @@ pub(super) fn speculative_spawn_allowed(scope: &Path) -> Result<bool, String> {
     Ok(budget.attempts < SPECULATIVE_RESTART_CEILING)
 }
 
+/// Read the exact circuit delay without charging another attempt or holding
+/// the budget lock while a client waits.
+pub(super) fn circuit_delay(scope: &Path, deadline: Instant) -> Result<Duration, String> {
+    let private_root = crate::resident_state::private_root_for_scope(scope)?;
+    let _lock = acquire_budget_lock_waiting(scope, Some(deadline))?;
+    let path = scope.join("restart-budget.json");
+    #[cfg(windows)]
+    recover_interrupted_replace(&path, &private_root)?;
+    let circuit_until =
+        read_existing_budget(&path, &private_root)?.map_or(0, |budget| budget.circuit_until_ms);
+    Ok(Duration::from_millis(
+        circuit_until.saturating_sub(now_ms()?),
+    ))
+}
+
 pub(super) fn consume_for_spawn(
     state_base: &Path,
     scope: &Path,
@@ -180,7 +196,7 @@ pub(super) fn consume_for_spawn(
     // recorded by the spawn path once there is something running, so a failed
     // spawn never reads back as a healthy one.
     if let Err(reason) = &charged {
-        if reason.as_str() == "native_resident_restart_circuit_open" {
+        if reason.as_str() == CIRCUIT_OPEN {
             super::lifecycle_journal::record(scope, super::lifecycle_journal::Event::StartRefused);
         }
     }
@@ -226,7 +242,7 @@ fn consume_at(scope: &Path, deadline: Option<Instant>, at_ms: Option<u64>) -> Re
         backoff_steps: 0,
     });
     if budget.circuit_until_ms > now {
-        return Err("native_resident_restart_circuit_open".to_owned());
+        return Err(CIRCUIT_OPEN.to_owned());
     }
     if now.saturating_sub(budget.window_start_ms) >= RESTART_WINDOW_MS {
         budget.window_start_ms = now;
@@ -244,7 +260,7 @@ fn consume_at(scope: &Path, deadline: Option<Instant>, at_ms: Option<u64>) -> Re
             let encoded = serde_json::to_vec(&budget)
                 .map_err(|_| "native_resident_restart_budget_encode_failed".to_owned())?;
             write_private(&path, &encoded, &private_root)?;
-            return Err("native_resident_restart_circuit_open".to_owned());
+            return Err(CIRCUIT_OPEN.to_owned());
         }
     }
     budget.attempts += 1;

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -13,25 +12,6 @@ _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 _SIGNED_APPROVAL_LINK_UNAVAILABLE = (
     "HOL Guard could not create a signed approval link; open Inbox from Guard on this device, then retry."
 )
-
-
-def approval_review_url_from_payload(payload: Mapping[str, object]) -> str | None:
-    """Return the local approval-center URL the harness should open, if one exists."""
-
-    for key in ("primary_approval_url", "approval_url", "guardApprovalUrl"):
-        value = payload.get(key)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    queued = payload.get("approval_requests")
-    if not isinstance(queued, list):
-        return None
-    for item in queued:
-        if not isinstance(item, Mapping):
-            continue
-        value = item.get("approval_url")
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return None
 
 
 def live_approval_review_url(url: str, *, guard_home: Path | None) -> str:

@@ -271,6 +271,58 @@ pub(in crate::pretool) fn plain_public_url(raw: &str) -> bool {
         && !url.host_str().is_some_and(payloads::host_spells_data)
 }
 
+/// The request proofs an Oh My Pi call can carry: one of its `github`
+/// lookups, or a `read` of a public web page.
+pub(super) fn request_reads(harness: &str, signals: &GenericSignals) -> (bool, bool) {
+    (
+        super::github::proven_read(signals),
+        omp_public_web_read(harness, signals),
+    )
+}
+
+#[path = "generic_web_read_selectors.rs"]
+mod read_selectors;
+
+/// The web URLs a `read` call names as its path. Oh My Pi's `read` fetches
+/// them, so workspace blocked-host and known-bad-URL checks must see them,
+/// with any trailing line selector peeled the way the host peels it.
+pub(super) fn read_tool_urls(signals: &GenericSignals) -> Vec<&str> {
+    if signals.tool_name.as_deref() != Some("read") {
+        return Vec::new();
+    }
+    signals
+        .path_values
+        .iter()
+        .filter(|path| {
+            let lower = path.get(..8).unwrap_or(path).to_ascii_lowercase();
+            lower.starts_with("https://") || lower.starts_with("http://")
+        })
+        .flat_map(|path| read_selectors::fetched_url_candidates(path))
+        .collect()
+}
+
+/// Oh My Pi's `read` fetches an `http(s)://` path as a web page, the same GET
+/// its `fetch` tool makes, so such a read is a network request, judged by the
+/// plain public URL proof and decided by the installed network setting.
+fn omp_public_web_read(harness: &str, signals: &GenericSignals) -> bool {
+    let [path] = signals.path_values.as_slice() else {
+        return false;
+    };
+    harness == "omp"
+        && signals.tool_name.as_deref() == Some("read")
+        && (path.starts_with("https://") || path.starts_with("http://"))
+        && !signals.sensitive_target
+        && !signals.request_body_or_method
+        && !signals.package_present
+        && signals.command.is_none()
+        && signals.url_values.is_empty()
+        // The host fetches the URL with its line selector peeled, so the
+        // proof has to hold for the page it fetches, not only the text sent.
+        && read_selectors::fetched_url_candidates(path)
+            .into_iter()
+            .all(plain_public_url)
+}
+
 /// True only for a bounded GET-style fetch or search of public web content.
 pub(super) fn plain_public_web_request(signals: &GenericSignals) -> bool {
     let Some(tool) = signals.tool_name.as_deref() else {

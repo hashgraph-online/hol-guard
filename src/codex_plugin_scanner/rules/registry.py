@@ -19,10 +19,38 @@ _DOC_ROOT = "https://github.com/hashgraph-online/hol-guard/blob/main/docs/rules"
 _PUBLISHED_RULE_DOCS = {
     "gcloud-service-account-impersonation",
     "runtime-credential-access",
+    "npm-install-lifecycle-scripts",
     "uninspected-packaged-binary",
 }
 _PUBLISHED_RULE_LINKS_BY_ID = {
     "UNINSPECTED_PACKAGED_BINARY": "uninspected-packaged-binary",
+}
+_SAFE_EXAMPLES = {
+    "HARDCODED_SECRET": (
+        "Revoke and rotate the exposed credential, remove the literal from the reported file, "
+        "and load the replacement from an approved runtime secret store."
+    ),
+    "MCP_CREDENTIAL_PATH_ACCESS": (
+        "Remove the credential file or directory from the server's arguments, working directory, or environment. "
+        "Use a dedicated credential scoped to the service the server needs."
+    ),
+    "GITHUB_ACTION_UNPINNED": (
+        "Keep the repository and any action subdirectory in the reported uses field. Replace only the tag "
+        "or branch after @ with a reviewed full 40-character commit SHA from that repository."
+    ),
+    "SKILL_LOCAL_REFERENCE_UNAVAILABLE": (
+        "Bundle the referenced file inside the skill directory and link to it as references/guide.md."
+    ),
+    "SKILL_FRONTMATTER_INVALID": (
+        "Edit the reported SKILL.md. Use a name that matches its directory and provide a nonempty description. "
+        "For example, use name: summarize for a skill in a summarize directory."
+    ),
+    "MCP_REMOTE_URL_INSECURE": (
+        "Set the MCP server URL to its verified HTTPS endpoint, such as https://mcp.example/mcp."
+    ),
+    "GITHUB_ACTIONS_WRITE_ALL": (
+        "Set contents: read for a checkout-only job and grant additional scopes only to jobs that need them."
+    ),
 }
 
 
@@ -48,7 +76,9 @@ def _rule(
             f"{_DOC_ROOT}/{docs_slug}.md" if docs_slug in _PUBLISHED_RULE_DOCS else f"{_DOC_ROOT}/README.md#{docs_slug}"
         ),
         fixable=fixable,
-        safe_example=f"Use a documented safe configuration that avoids {title.lower()}, then rerun the scanner.",
+        safe_example=_SAFE_EXAMPLES.get(
+            rule_id, f"Use a documented safe configuration that avoids {title.lower()}, then rerun the scanner."
+        ),
         dangerous_example=f"Ship with {title.lower()} present or enabled without reviewing its impact.",
     )
 
@@ -59,6 +89,7 @@ RULE_SPECS: tuple[RuleSpec, ...] = (
     _rule("README_MISSING", "best-practices", Severity.LOW, 3, "readme-missing", fixable=True),
     _rule("SKILLS_DIR_MISSING", "best-practices", Severity.MEDIUM, 4, "skills-dir-missing"),
     _rule("SKILL_FRONTMATTER_INVALID", "best-practices", Severity.MEDIUM, 4, "skill-frontmatter-invalid"),
+    _rule("SKILL_LOCAL_REFERENCE_UNAVAILABLE", "best-practices", Severity.LOW, 0, "skill-local-reference-unavailable"),
     _rule("ENV_FILE_COMMITTED", "best-practices", Severity.HIGH, 5, "env-file-committed"),
     _rule("CODEXIGNORE_MISSING", "best-practices", Severity.LOW, 3, "codexignore-missing", fixable=True),
     _rule("SECURITY_MD_MISSING", "security", Severity.MEDIUM, 3, "security-md-missing", fixable=True),
@@ -100,6 +131,7 @@ RULE_SPECS: tuple[RuleSpec, ...] = (
         "dependabot-github-actions-missing",
     ),
     _rule("DEPENDENCY_LOCKFILE_MISSING", "operational-security", Severity.MEDIUM, 2, "dependency-lockfile-missing"),
+    _rule("NPM_INSTALL_LIFECYCLE_SCRIPTS", "operational-security", Severity.INFO, 0, "npm-install-lifecycle-scripts"),
     _rule("CISCO-SCANNER-UNAVAILABLE", "skill-security", Severity.LOW, 3, "cisco-scanner-unavailable"),
 )
 
@@ -112,6 +144,10 @@ def list_rule_specs() -> tuple[RuleSpec, ...]:
 
 def get_rule_spec(rule_id: str) -> RuleSpec | None:
     return _RULES_BY_ID.get(rule_id)
+
+
+def get_rule_safe_example(rule_id: str) -> str | None:
+    return _SAFE_EXAMPLES.get(rule_id)
 
 
 def get_rule_docs_url(rule_id: str) -> str:

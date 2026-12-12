@@ -90,6 +90,24 @@ def test_hold_expires_so_the_pool_probes_the_respawn_again(tmp_path: Path, monke
     assert not revival.restart_hold_active(pool._hold_key)
 
 
+def test_native_restart_wait_reuses_the_stream_during_a_python_hold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clients = _fake_clients(monkeypatch, [_BLOCKED, _BLOCKED, _BLOCKED])
+    pool = _pool(tmp_path)
+    deadline = time.monotonic() + 5
+    assert pool.request(b"legacy", deadline_monotonic=deadline) == _BLOCKED
+    held_until = revival._HOLDS[pool._hold_key]
+    client_module.record_native_resident_client_failure_hold_key(None)
+
+    assert pool.request(b"native", deadline_monotonic=deadline, native_restart_wait=True) == _BLOCKED
+    assert pool.request(b"native-again", deadline_monotonic=deadline, native_restart_wait=True) == _BLOCKED
+    assert len(clients) == 2
+    assert client_module.native_resident_client_failure_code() == revival.RESTART_BLOCKED_CODE
+    assert client_module.native_resident_client_failure_hold_key() is None
+    assert revival._HOLDS[pool._hold_key] == held_until
+
+
 def test_a_refused_runtime_does_not_hold_another_runtime_for_the_same_home(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

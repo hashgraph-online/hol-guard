@@ -420,20 +420,20 @@
   "command": "bash <<E'O'F\necho hi\nEOF",
   "entries": [
    {
-    "source": "embedded_script",
-    "kind": "heredoc",
-    "index": 0,
-    "delimiter": "E",
-    "quoted": false,
+    "bytes": 8,
+    "delimiter": "EOF",
     "executable": "bash",
     "executed": true,
     "execution_status": "executed",
-    "sha256": "8473737598d171f6237cd68775d0525c9f82052cbb8fd9f8b7b3a36c95b9fe45",
-    "bytes": 11,
-    "lines": 2,
+    "index": 0,
+    "kind": "heredoc",
+    "lines": 1,
+    "quoted": true,
+    "sha256": "ab08508fdf5ca4da5c4995987bc41c56c048aaa5eeb046417ae4049b7d40286e",
+    "source": "embedded_script",
     "span": {
-     "start": 13,
-     "end": 24
+     "end": 21,
+     "start": 13
     }
    }
   ]
@@ -1401,20 +1401,20 @@
   "command": "bash <<EOF\r\necho crlf\r\nEOF\r\n",
   "entries": [
    {
-    "source": "embedded_script",
-    "kind": "heredoc",
-    "index": 0,
-    "delimiter": "EOF",
-    "quoted": false,
+    "bytes": 11,
+    "delimiter": "EOF\r",
     "executable": "bash",
     "executed": true,
     "execution_status": "executed",
-    "sha256": "a1b585dcbcafdcb981f33f4ad770cda29d833635f880d03a3a57d5c373765419",
-    "bytes": 16,
-    "lines": 2,
+    "index": 0,
+    "kind": "heredoc",
+    "lines": 1,
+    "quoted": false,
+    "sha256": "2e03c8ce75e26c76904598dd6ad425366072be5b09bf51cd1e15892d256dc47c",
+    "source": "embedded_script",
     "span": {
-     "start": 12,
-     "end": 28
+     "end": 23,
+     "start": 12
     }
    }
   ]
@@ -1628,20 +1628,20 @@
   "command": "bash <<END-OF-SCRIPT\necho x\nEND-OF-SCRIPT",
   "entries": [
    {
-    "source": "embedded_script",
-    "kind": "heredoc",
-    "index": 0,
-    "delimiter": "END",
-    "quoted": false,
+    "bytes": 7,
+    "delimiter": "END-OF-SCRIPT",
     "executable": "bash",
     "executed": true,
     "execution_status": "executed",
-    "sha256": "4cd75c17798e0c47cf337b66b2180500031db9eb7e311716e8d3d62934878679",
-    "bytes": 20,
-    "lines": 2,
+    "index": 0,
+    "kind": "heredoc",
+    "lines": 1,
+    "quoted": false,
+    "sha256": "641da915aff92d2166ad038a3cf184f73b47a8b3f5a508bad472ec531d8423a7",
+    "source": "embedded_script",
     "span": {
-     "start": 21,
-     "end": 41
+     "end": 28,
+     "start": 21
     }
    }
   ]

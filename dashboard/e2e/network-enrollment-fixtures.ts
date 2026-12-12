@@ -1,0 +1,128 @@
+import { expect, type Page } from "@playwright/test";
+import { defaultSettingsPayload, emptyInventoryPayload, emptyPoliciesPayload, emptyReceiptsPayload, freeStateSnapshot } from "./fixture-states";
+
+export const intent_id = "f".repeat(64);
+export const selection = { agent_ref: "sha256:" + "a".repeat(64), network_id: "alpha" };
+export const runtimeId = "68294d43-217b-4e5b-8fac-1ef6759653a8";
+export const uaid = "uaid:aid:fixture;uid=fixture;registry=hol;proto=a2a;nativeId=runtime%3Afixture";
+export const storageKey = "guard-network-enrollment-confirmation-v2";
+export const confirmation = { intent_id,
+  display_name: "Research agent",
+  declared_provider: "other",
+  quote_id: "6a370b6e-842b-40fe-9b76-2f1fa66c4132",
+  accepted_fee_credits: 7,
+};
+
+type EnrollmentMode = "recover" | "refuse" | "stale" | "stale-pending" | "manual" | "pending" | "unsent";
+
+export async function openNetwork(page: Page, mode: EnrollmentMode = "recover") {
+  const calls: Array<{ action: string; body: unknown }> = [];
+  let epoch = "one";
+  const expiresAt = new Date(Date.now() + 60_000).toISOString();
+  let registrationRequests = 0;
+  let associated = false;
+  let statusRequests = 0;
+  let releaseFirst!: () => void;
+  const delayFirst = new Promise<void>((resolve) => { releaseFirst = resolve; });
+  await page.route("**/v1/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    let json: unknown = {};
+    if (path.endsWith("/initialize")) json = { auth_token: "test-session" };
+    else if (path === "/v1/runtime") json = freeStateSnapshot;
+    else if (path === "/v1/requests") json = { items: [], next_cursor: null, total_pending_count: 0, total_count: 0 };
+    else if (path === "/v1/receipts") json = emptyReceiptsPayload;
+    else if (path === "/v1/policy") json = emptyPoliciesPayload;
+    else if (path === "/v1/inventory") json = emptyInventoryPayload;
+    else if (path === "/v1/settings") json = {
+      ...defaultSettingsPayload,
+      settings: { ...defaultSettingsPayload.settings, network_alpha_eligible: true, experimental_agent_networks_enabled: true },
+    };
+    else if (path === "/v1/agent-network/status") json = { enabled: true, enrollment_auth: "cloud_dpop_v1",
+      networks: 1, local_networks: [{ network_id: "alpha", display_name: "Labs", can_invite: true }] };
+    else if (path === "/v1/swarm") json = {
+      schema: "guard-swarm-snapshot.v1", epoch, observed_at_ms: 1, adapters: [],
+      discovery: { state: "ready", limited: false, detail: "" },
+      agents: ["managed", "observed"].map(origin => ({ origin,
+        agent_ref: epoch === "one" ? selection.agent_ref : "sha256:" + "b".repeat(64), id: origin, label: "Local", harness: "codex",
+        state: "running", workspace: null, task: "private", model: null, pid: null, activity: null, detail: "", started_at_ms: 1,
+        updated_at_ms: 1, revision: 1, queued: 0, context_calls: 0, input_tokens: 0, output_tokens: 0,
+        controls: { message: false, stop: false, steer: false, interrupt: false } })),
+    };
+    else if (path === "/v1/agent-network/agents") json = { items: [], recovery_required: false };
+    else if (path.startsWith("/v1/agent-network/broker/")) {
+      const action = path.slice("/v1/agent-network/broker/".length);
+      if (action === "intent") {
+        expect(request.postDataJSON()).toEqual({ intent_id, quote_id: confirmation.quote_id });
+        return route.fulfill({ json: { runtime_id: associated || mode === "manual" ? runtimeId : null, confirmed: mode !== "unsent", expired: true } });
+      }
+      calls.push({ action, body: request.postDataJSON() });
+      if (action === "quote") {
+        json = { intent_id, quote_id: confirmation.quote_id, expires_at: expiresAt, registration_fee_credits: 7,
+          billing: { account_suffix: "aa11bb22", workspace_suffix: "cc33dd44" } };
+      } else if (action === "register") {
+        registrationRequests += 1;
+        if (registrationRequests === 1) {
+          if (mode === "stale" || mode === "stale-pending") await delayFirst;
+          else if (mode !== "pending") return route.fulfill({ status: 503, json: { error: "unavailable" } });
+        } else if (mode === "stale") {
+          return route.fulfill({ json: { runtime_id: runtimeId, registration: "registered", uaid, awaiting_credits: false } });
+        } else if (mode === "stale-pending") {
+          return route.fulfill({ status: 503, json: { error: "unavailable" } });
+        }
+        if (mode === "refuse") return route.fulfill({ status: 409, json: { error: "broker_enrollment_conflict" } });
+        associated = true;
+        return route.fulfill({ status: 202, json: { runtime_id: runtimeId, registration: "pending", uaid: null, awaiting_credits: false } });
+      } else if (action === "registration") {
+        statusRequests += 1;
+        if (mode === "stale-pending") return route.fulfill({ status: 503, json: { error: "unavailable" } });
+        if (statusRequests === 1 && mode !== "manual") json = { runtime_id: runtimeId, registration: "pending", uaid: null, awaiting_credits: true };
+        else json = { runtime_id: runtimeId, registration: "registered", uaid, awaiting_credits: false };
+      } else if (action === "pair") {
+        return route.fulfill({ status: 201, json: { runtime_id: runtimeId, state: "paired", relay_uaid: uaid } });
+      } else {
+        return route.fulfill({ status: 404 });
+      }
+    }
+    await route.fulfill({ json });
+  });
+  await page.goto("/networks?guardDaemon=http://127.0.0.1:4175");
+
+  const openTab = (name: "Agents" | "Activity" | "Work" | "Audit") => page.getByRole("navigation", { name: "Network sections" })
+    .getByRole("button", { name, exact: true }).click();
+  return { calls, openTab, releaseFirst, restart: () => { epoch = "two"; } };
+}
+
+export async function enrollFixture(page: Page, mode: EnrollmentMode = "recover") {
+  const { calls, openTab, releaseFirst } = await openNetwork(page, mode);
+  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const readSaved = () => page.evaluate((key) => {
+    const saved = sessionStorage.getItem(key);
+    return saved === null ? null : JSON.parse(saved);
+  }, storageKey);
+  await openTab("Agents");
+  await expect(panel.getByLabel("Broker API key")).toHaveCount(0);
+  const agent = panel.getByLabel("Managed agent");
+  await expect(agent.locator("option")).toHaveCount(2);
+  await agent.selectOption(selection.agent_ref);
+  await panel.getByLabel("Network for registration").selectOption("alpha");
+  const name = panel.getByRole("textbox", { name: "Agent name" });
+  const quote = panel.getByRole("button", { name: "Get registration quote" });
+  await name.fill("Research\u0085agent");
+  await expect(name).toHaveAttribute("aria-invalid", "true");
+  await expect(name).toHaveAccessibleDescription("Use up to 120 characters and remove any control characters.");
+  await expect(quote).toBeDisabled();
+  expect(calls).toEqual([]);
+  expect(await readSaved()).toBeNull();
+  await name.fill(confirmation.display_name);
+  await quote.click();
+  const accept = panel.getByRole("button", { name: "Register for 7 credits" });
+  await expect(accept).toBeEnabled();
+  await expect(panel.getByText(/Bill Guard Cloud account …aa11bb22/)).toBeVisible();
+  await expect(panel.getByText(/Workspace …cc33dd44/)).toBeVisible();
+  await expect(panel.locator("time")).toHaveAttribute("datetime", /T/);
+  await expect(panel.getByText(/publish “Research agent” with provider “other”/)).toBeVisible();
+  expect(calls).toEqual([{ action: "quote", body: selection }]);
+  await accept.click();
+  return { calls, openTab, panel, readSaved, releaseFirst };
+}

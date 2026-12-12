@@ -4,7 +4,7 @@
     "extension_id": "command.xrpl-muse-skill",
     "version": "1.2.0",
     "name": "XRPL Muse Skill protection",
-    "description": "Guards the xrpl-muse-skill ceremony: xrpl-trade builds unsigned transaction proposals and never signs; xrpl-sign --approve is the sole hash-bound, policy-gated signer; fresh installs stay read-only until the typed xrpl-trade live ceremony. Proposal, signing, and gate-transition commands review; read-only queries stay inert. Batch proposals, destination-allowlist changes, and approved-pair changes are guarded the same way.",
+    "description": "Guards the xrpl-muse-skill ceremony: xrpl-trade builds unsigned transaction proposals and never signs; xrpl-sign --approve is the sole hash-bound, policy-gated signer; fresh installs stay read-only until the typed xrpl-trade live ceremony. Proposal, signing, and gate-transition commands review; read-only queries stay inert. Batch proposals and destination-allowlist changes are guarded the same way.",
     "action_classes": [
       "xrpl transaction proposal",
       "xrpl transaction signing",
@@ -224,6 +224,29 @@
         "example_command": "xrpl-trade allowlist add --address r9e34ga9YxYHYoCe7UtWWpuLjp4iKs3gkB"
       },
       {
+        "permission_id": "command.xrpl-muse-skill.permission.read",
+        "implementation_version": "1.0.0",
+        "label": "Read-only XRPL queries",
+        "description": "Balance, quote, order-book, token-safety, and ledger-forensic reads. No transaction is built, signed, or submitted.",
+        "risk_tier": "low",
+        "baseline_floor": "allow",
+        "default_enabled": true,
+        "configurable": true,
+        "typed_capabilities": [],
+        "action_classes": [
+          "xrpl read-only query"
+        ],
+        "dependencies": [],
+        "conflicts": [],
+        "implied_permissions": [],
+        "introduced_version": "1.0.0",
+        "deprecated": false,
+        "safer_guidance": [
+          "Read-only XRPL inspection does not move funds."
+        ],
+        "example_command": "xrpl-trade balance"
+      },
+      {
         "permission_id": "command.xrpl-muse-skill.permission.pairs",
         "implementation_version": "1.2.0",
         "label": "Change the approved trading pairs",
@@ -246,29 +269,6 @@
           "Verify the pair's issuers out-of-band; a ticker alone never identifies a token on XRPL."
         ],
         "example_command": "xrpl-trade pairs add --pair FUZZY/XRP --base FUZZY --quote XRP"
-      },
-      {
-        "permission_id": "command.xrpl-muse-skill.permission.read",
-        "implementation_version": "1.0.0",
-        "label": "Read-only XRPL queries",
-        "description": "Balance, quote, order-book, token-safety, and ledger-forensic reads. No transaction is built, signed, or submitted.",
-        "risk_tier": "low",
-        "baseline_floor": "allow",
-        "default_enabled": true,
-        "configurable": true,
-        "typed_capabilities": [],
-        "action_classes": [
-          "xrpl read-only query"
-        ],
-        "dependencies": [],
-        "conflicts": [],
-        "implied_permissions": [],
-        "introduced_version": "1.0.0",
-        "deprecated": false,
-        "safer_guidance": [
-          "Read-only XRPL inspection does not move funds."
-        ],
-        "example_command": "xrpl-trade balance"
       }
     ],
     "rules": [
@@ -1543,7 +1543,7 @@
         "rule_version": "1.0.0",
         "permission_id": "command.xrpl-muse-skill.permission.allowlist",
         "title": "Payment destination allowlist change",
-        "description": "Matches xrpl-trade allowlist add and remove (record one pending change; write nothing) and allowlist approve (applies exactly the change named by its full change hash to the signer's policy). list and cancel are inert safe variants.",
+        "description": "Matches xrpl-trade allowlist add and remove (record one pending change; write nothing) and allowlist approve (applies exactly the change named by its full change hash to the signer's policy). Mutation subcommands stay under review even with help-like arguments. Use xrpl-trade allowlist --help for help without matching this rule.",
         "severity": "high",
         "risk_classes": [
           "financial_transaction"
@@ -1567,10 +1567,6 @@
                   "xrpl-trade"
                 ],
                 "forbidden_flags": [],
-                "forbidden_flags_before_delimiter": [
-                  "--help",
-                  "-h"
-                ],
                 "interleaved_options_with_values": [],
                 "options_with_values": [
                   "--address",
@@ -1591,10 +1587,6 @@
                   "xrpl-trade"
                 ],
                 "forbidden_flags": [],
-                "forbidden_flags_before_delimiter": [
-                  "--help",
-                  "-h"
-                ],
                 "interleaved_options_with_values": [],
                 "options_with_values": [
                   "--address",
@@ -1614,10 +1606,6 @@
                   "xrpl-trade"
                 ],
                 "forbidden_flags": [],
-                "forbidden_flags_before_delimiter": [
-                  "--help",
-                  "-h"
-                ],
                 "interleaved_options_with_values": [],
                 "options_with_values": [
                   "--hash"
@@ -1631,262 +1619,7 @@
             }
           ]
         },
-        "safe_variants": [
-          {
-            "variant_id": "help",
-            "title": "xrpl-trade allowlist command help (--help)",
-            "matcher": {
-              "op": "any.v1",
-              "config": {},
-              "matchers": [
-                {
-                  "op": "leading-subcommand.v1",
-                  "config": {
-                    "executables": [
-                      "xrpl-trade"
-                    ],
-                    "forbidden_flags": [],
-                    "forbidden_flags_before_delimiter": [
-                      "--help",
-                      "-h"
-                    ],
-                    "interleaved_options_with_values": [],
-                    "options_with_values": [
-                      "--address",
-                      "--destination-tag",
-                      "--label"
-                    ],
-                    "required_flags_anywhere": [
-                      "--help"
-                    ],
-                    "subcommands": [
-                      "allowlist",
-                      "add"
-                    ]
-                  }
-                },
-                {
-                  "op": "leading-subcommand.v1",
-                  "config": {
-                    "executables": [
-                      "xrpl-trade"
-                    ],
-                    "forbidden_flags": [],
-                    "forbidden_flags_before_delimiter": [
-                      "--help",
-                      "-h"
-                    ],
-                    "interleaved_options_with_values": [],
-                    "options_with_values": [
-                      "--address",
-                      "--destination-tag"
-                    ],
-                    "required_flags_anywhere": [
-                      "--help"
-                    ],
-                    "subcommands": [
-                      "allowlist",
-                      "remove"
-                    ]
-                  }
-                },
-                {
-                  "op": "leading-subcommand.v1",
-                  "config": {
-                    "executables": [
-                      "xrpl-trade"
-                    ],
-                    "forbidden_flags": [],
-                    "forbidden_flags_before_delimiter": [
-                      "--help",
-                      "-h"
-                    ],
-                    "interleaved_options_with_values": [],
-                    "options_with_values": [
-                      "--hash"
-                    ],
-                    "required_flags_anywhere": [
-                      "--help"
-                    ],
-                    "subcommands": [
-                      "allowlist",
-                      "approve"
-                    ]
-                  }
-                },
-                {
-                  "op": "executable.v1",
-                  "config": {
-                    "executables": [
-                      "xrpl-trade"
-                    ],
-                    "subcommands": [
-                      "allowlist"
-                    ],
-                    "allow_leading_options": false,
-                    "required_flags": [
-                      "--help"
-                    ]
-                  }
-                }
-              ]
-            }
-          },
-          {
-            "variant_id": "short-help",
-            "title": "xrpl-trade allowlist command help (-h)",
-            "matcher": {
-              "op": "any.v1",
-              "config": {},
-              "matchers": [
-                {
-                  "op": "leading-subcommand.v1",
-                  "config": {
-                    "executables": [
-                      "xrpl-trade"
-                    ],
-                    "forbidden_flags": [],
-                    "forbidden_flags_before_delimiter": [
-                      "--help",
-                      "-h"
-                    ],
-                    "interleaved_options_with_values": [],
-                    "options_with_values": [
-                      "--address",
-                      "--destination-tag",
-                      "--label"
-                    ],
-                    "required_flags_anywhere": [
-                      "-h"
-                    ],
-                    "subcommands": [
-                      "allowlist",
-                      "add"
-                    ]
-                  }
-                },
-                {
-                  "op": "leading-subcommand.v1",
-                  "config": {
-                    "executables": [
-                      "xrpl-trade"
-                    ],
-                    "forbidden_flags": [],
-                    "forbidden_flags_before_delimiter": [
-                      "--help",
-                      "-h"
-                    ],
-                    "interleaved_options_with_values": [],
-                    "options_with_values": [
-                      "--address",
-                      "--destination-tag"
-                    ],
-                    "required_flags_anywhere": [
-                      "-h"
-                    ],
-                    "subcommands": [
-                      "allowlist",
-                      "remove"
-                    ]
-                  }
-                },
-                {
-                  "op": "leading-subcommand.v1",
-                  "config": {
-                    "executables": [
-                      "xrpl-trade"
-                    ],
-                    "forbidden_flags": [],
-                    "forbidden_flags_before_delimiter": [
-                      "--help",
-                      "-h"
-                    ],
-                    "interleaved_options_with_values": [],
-                    "options_with_values": [
-                      "--hash"
-                    ],
-                    "required_flags_anywhere": [
-                      "-h"
-                    ],
-                    "subcommands": [
-                      "allowlist",
-                      "approve"
-                    ]
-                  }
-                },
-                {
-                  "op": "executable.v1",
-                  "config": {
-                    "executables": [
-                      "xrpl-trade"
-                    ],
-                    "subcommands": [
-                      "allowlist"
-                    ],
-                    "allow_leading_options": false,
-                    "required_flags": [
-                      "-h"
-                    ]
-                  }
-                }
-              ]
-            }
-          },
-          {
-            "variant_id": "list",
-            "title": "xrpl-trade allowlist list (shows the current allowlist; changes nothing)",
-            "matcher": {
-              "op": "any.v1",
-              "config": {},
-              "matchers": [
-                {
-                  "op": "leading-subcommand.v1",
-                  "config": {
-                    "executables": [
-                      "xrpl-trade"
-                    ],
-                    "forbidden_flags": [],
-                    "forbidden_flags_before_delimiter": [],
-                    "interleaved_options_with_values": [],
-                    "options_with_values": [],
-                    "required_flags_anywhere": [],
-                    "subcommands": [
-                      "allowlist",
-                      "list"
-                    ]
-                  }
-                }
-              ]
-            }
-          },
-          {
-            "variant_id": "cancel",
-            "title": "xrpl-trade allowlist cancel (discards the pending change; can never apply one)",
-            "matcher": {
-              "op": "any.v1",
-              "config": {},
-              "matchers": [
-                {
-                  "op": "leading-subcommand.v1",
-                  "config": {
-                    "executables": [
-                      "xrpl-trade"
-                    ],
-                    "forbidden_flags": [],
-                    "forbidden_flags_before_delimiter": [],
-                    "interleaved_options_with_values": [],
-                    "options_with_values": [],
-                    "required_flags_anywhere": [],
-                    "subcommands": [
-                      "allowlist",
-                      "cancel"
-                    ]
-                  }
-                }
-              ]
-            }
-          }
-        ]
+        "safe_variants": []
       },
       {
         "rule_id": "command.xrpl-muse-skill.pairs-change",
@@ -1923,12 +1656,19 @@
                 ],
                 "interleaved_options_with_values": [],
                 "options_with_values": [
-                  "--pair",
                   "--base",
-                  "--quote",
                   "--base-issuer",
-                  "--quote-issuer",
-                  "--label"
+                  "--label",
+                  "--n",
+                  "--ne",
+                  "--net",
+                  "--netw",
+                  "--netwo",
+                  "--networ",
+                  "--network",
+                  "--pair",
+                  "--quote",
+                  "--quote-issuer"
                 ],
                 "required_flags_anywhere": [],
                 "subcommands": [
@@ -1950,6 +1690,13 @@
                 ],
                 "interleaved_options_with_values": [],
                 "options_with_values": [
+                  "--n",
+                  "--ne",
+                  "--net",
+                  "--netw",
+                  "--netwo",
+                  "--networ",
+                  "--network",
                   "--pair"
                 ],
                 "required_flags_anywhere": [],
@@ -1972,7 +1719,14 @@
                 ],
                 "interleaved_options_with_values": [],
                 "options_with_values": [
-                  "--hash"
+                  "--hash",
+                  "--n",
+                  "--ne",
+                  "--net",
+                  "--netw",
+                  "--netwo",
+                  "--networ",
+                  "--network"
                 ],
                 "required_flags_anywhere": [],
                 "subcommands": [
@@ -1993,7 +1747,15 @@
                   "-h"
                 ],
                 "interleaved_options_with_values": [],
-                "options_with_values": [],
+                "options_with_values": [
+                  "--n",
+                  "--ne",
+                  "--net",
+                  "--netw",
+                  "--netwo",
+                  "--networ",
+                  "--network"
+                ],
                 "required_flags_anywhere": [],
                 "subcommands": [
                   "pairs",
@@ -2024,12 +1786,19 @@
                     ],
                     "interleaved_options_with_values": [],
                     "options_with_values": [
-                      "--pair",
                       "--base",
-                      "--quote",
                       "--base-issuer",
-                      "--quote-issuer",
-                      "--label"
+                      "--label",
+                      "--n",
+                      "--ne",
+                      "--net",
+                      "--netw",
+                      "--netwo",
+                      "--networ",
+                      "--network",
+                      "--pair",
+                      "--quote",
+                      "--quote-issuer"
                     ],
                     "required_flags_anywhere": [
                       "--help"
@@ -2053,6 +1822,13 @@
                     ],
                     "interleaved_options_with_values": [],
                     "options_with_values": [
+                      "--n",
+                      "--ne",
+                      "--net",
+                      "--netw",
+                      "--netwo",
+                      "--networ",
+                      "--network",
                       "--pair"
                     ],
                     "required_flags_anywhere": [
@@ -2077,7 +1853,14 @@
                     ],
                     "interleaved_options_with_values": [],
                     "options_with_values": [
-                      "--hash"
+                      "--hash",
+                      "--n",
+                      "--ne",
+                      "--net",
+                      "--netw",
+                      "--netwo",
+                      "--networ",
+                      "--network"
                     ],
                     "required_flags_anywhere": [
                       "--help"
@@ -2100,7 +1883,15 @@
                       "-h"
                     ],
                     "interleaved_options_with_values": [],
-                    "options_with_values": [],
+                    "options_with_values": [
+                      "--n",
+                      "--ne",
+                      "--net",
+                      "--netw",
+                      "--netwo",
+                      "--networ",
+                      "--network"
+                    ],
                     "required_flags_anywhere": [
                       "--help"
                     ],
@@ -2148,12 +1939,19 @@
                     ],
                     "interleaved_options_with_values": [],
                     "options_with_values": [
-                      "--pair",
                       "--base",
-                      "--quote",
                       "--base-issuer",
-                      "--quote-issuer",
-                      "--label"
+                      "--label",
+                      "--n",
+                      "--ne",
+                      "--net",
+                      "--netw",
+                      "--netwo",
+                      "--networ",
+                      "--network",
+                      "--pair",
+                      "--quote",
+                      "--quote-issuer"
                     ],
                     "required_flags_anywhere": [
                       "-h"
@@ -2177,6 +1975,13 @@
                     ],
                     "interleaved_options_with_values": [],
                     "options_with_values": [
+                      "--n",
+                      "--ne",
+                      "--net",
+                      "--netw",
+                      "--netwo",
+                      "--networ",
+                      "--network",
                       "--pair"
                     ],
                     "required_flags_anywhere": [
@@ -2201,7 +2006,14 @@
                     ],
                     "interleaved_options_with_values": [],
                     "options_with_values": [
-                      "--hash"
+                      "--hash",
+                      "--n",
+                      "--ne",
+                      "--net",
+                      "--netw",
+                      "--netwo",
+                      "--networ",
+                      "--network"
                     ],
                     "required_flags_anywhere": [
                       "-h"
@@ -2224,7 +2036,15 @@
                       "-h"
                     ],
                     "interleaved_options_with_values": [],
-                    "options_with_values": [],
+                    "options_with_values": [
+                      "--n",
+                      "--ne",
+                      "--net",
+                      "--netw",
+                      "--netwo",
+                      "--networ",
+                      "--network"
+                    ],
                     "required_flags_anywhere": [
                       "-h"
                     ],
@@ -2268,7 +2088,15 @@
                     "forbidden_flags": [],
                     "forbidden_flags_before_delimiter": [],
                     "interleaved_options_with_values": [],
-                    "options_with_values": [],
+                    "options_with_values": [
+                      "--n",
+                      "--ne",
+                      "--net",
+                      "--netw",
+                      "--netwo",
+                      "--networ",
+                      "--network"
+                    ],
                     "required_flags_anywhere": [],
                     "subcommands": [
                       "pairs",
@@ -2295,7 +2123,15 @@
                     "forbidden_flags": [],
                     "forbidden_flags_before_delimiter": [],
                     "interleaved_options_with_values": [],
-                    "options_with_values": [],
+                    "options_with_values": [
+                      "--n",
+                      "--ne",
+                      "--net",
+                      "--netw",
+                      "--netwo",
+                      "--networ",
+                      "--network"
+                    ],
                     "required_flags_anywhere": [],
                     "subcommands": [
                       "pairs",
@@ -2311,4 +2147,3 @@
     ]
   }
 }
-

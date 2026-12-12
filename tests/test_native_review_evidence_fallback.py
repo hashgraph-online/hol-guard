@@ -69,6 +69,8 @@ def _pause(
     local_cli_rule_blocked: bool | None = None,
     review_evidence: Mapping[str, object] | None = None,
     guard_home: Path | None = None,
+    *,
+    claim_saved_approval: bool = True,
 ) -> dict[str, object]:
     return review.pause_native_pre_tool_for_approval(
         object(),
@@ -85,6 +87,7 @@ def _pause(
             else local_cli_rule is not None and local_cli_rule.get("blocked") is True
         ),
         review_evidence=review_evidence,
+        claim_saved_approval=claim_saved_approval,
     )
 
 
@@ -209,6 +212,19 @@ def test_unavailable_retry_rendering_does_not_accept_or_requeue_the_review(
 
     assert response["policy_action"] == "block"
     assert "approval_reuse_status" not in response
+
+
+def test_codex_non_spending_retry_leaves_admission_to_the_caller(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    review = _settled_retry(monkeypatch, "allowed")
+    verdict = {"decision": "allow", "approval_reuse_status": "accepted"}
+    monkeypatch.setattr(review, "native_hook_review_pause", lambda *_a, **_k: PausePlan("reuse"))
+    monkeypatch.setattr(review, "native_render_cli", lambda *_a, **_k: ("document", verdict))
+    monkeypatch.setattr(review, "admit_accepted_call", lambda *_a, **_k: pytest.fail("admission before settlement"))
+
+    response = _pause(review, tmp_path, _REVIEW, review_evidence=_evidence(), claim_saved_approval=False)
+    assert response is verdict
 
 
 def _receipt_ask(

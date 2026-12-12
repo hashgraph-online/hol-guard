@@ -2,11 +2,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from codex_plugin_scanner.action_runner import _build_step_summary_lines
 from codex_plugin_scanner.cli_ui import build_plain_text
 from codex_plugin_scanner.ecosystems._json_support import load_json_object
 from codex_plugin_scanner.guard_coverage_bridge import _event_matches_surface, build_guard_coverage_bridge
-from codex_plugin_scanner.models import CategoryResult, PackageSummary, ScanResult
+from codex_plugin_scanner.models import CategoryResult, PackageSummary, ScanOptions, ScanResult
 from codex_plugin_scanner.reporting import build_json_payload, format_markdown
 from codex_plugin_scanner.scanner import scan_plugin
 
@@ -121,6 +123,40 @@ def test_bridge_is_omitted_without_runtime_components(tmp_path: Path) -> None:
     )
 
     assert build_guard_coverage_bridge(result) is None
+
+
+@pytest.mark.parametrize(
+    ("ecosystem", "files", "surface"),
+    [
+        ("mcp", {"mcp.json": '{"mcpServers":{"example":{"url":"https://example.test/mcp"}}}'}, "mcp_tool"),
+        ("skill", {"SKILL.md": "---\nname: example\ndescription: An example skill.\n---\nRead the notes.\n"}, "prompt"),
+        (
+            "agent-plugins",
+            {
+                "plugin.json": '{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"example"}',
+                "mcp.json": '{"mcpServers":{"example":{"url":"https://example.test/mcp"}}}',
+            },
+            "mcp_tool",
+        ),
+    ],
+)
+def test_standalone_scans_show_setup_guidance_without_host_claims(
+    tmp_path: Path, ecosystem: str, files: dict[str, str], surface: str
+) -> None:
+    target = tmp_path / "example"
+    target.mkdir()
+    for filename, content in files.items():
+        (target / filename).write_text(content, encoding="utf-8")
+    result = scan_plugin(target, options=ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
+
+    assert result.ecosystems == (ecosystem,)
+    payload = build_json_payload(result)
+    bridge = payload["guardCoverage"]
+    assert bridge["detectedSurfaces"] == [surface]
+    assert bridge["harnesses"] == []
+    assert "check the coverage matrix for the host that loads it" in bridge["boundary"]
+    assert "Install Guard locally" in format_markdown(result)
+    assert "Install Guard locally" in build_plain_text(result)
 
 
 def test_reports_include_contextual_bridge_only_when_relevant() -> None:

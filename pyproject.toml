@@ -45,11 +45,13 @@ classifiers = [
 ]
 dependencies = [
     "rich>=14.0,<15",
+    "markdown-it-py>=4.0,<5",
     "cryptography>=50.0.0",
     "sigstore>=4.5,<5",
     "keyring>=25.0",
     "packaging>=24.0",
     "jsonschema>=4.26.0",
+    "rfc3986-validator==0.1.1",
     "pyyaml>=6.0.3",
     "requests>=2.32,<3",
     "tomli>=2.0; python_version < '3.11'",

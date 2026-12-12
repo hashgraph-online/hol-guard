@@ -565,6 +565,7 @@
         "decision": {"$ref": "#/$defs/universalDecision"},
         "drift": {"$ref": "#/$defs/universalDrift"},
         "capabilitySnapshot": {"$ref": "#/$defs/capabilitySnapshot"},
+        "artifactGraph": {"$ref": "#/$defs/artifactGraph"},
         "coverage": {"$ref": "#/$defs/universalCoverage"},
         "resultHash": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
       }
@@ -580,7 +581,12 @@
         "comparable": {"type": "boolean"},
         "current": {"$ref": "#/$defs/releaseDiffArtifact"},
         "baseline": {"$ref": "#/$defs/releaseDiffArtifact"},
-        "scoreChange": {"type": ["integer", "null"], "minimum": -100, "maximum": 100},
+        "scoreChange": {
+          "description": "Current minus baseline security score when artifact kind, score version, and coverage basis match. For older reports without fingerprints, both recorded coverage percentages must match.",
+          "type": ["integer", "null"],
+          "minimum": -100,
+          "maximum": 100
+        },
         "findings": {"$ref": "#/$defs/releaseDiffFindings"},
         "capabilities": {"$ref": "#/$defs/releaseDiffCapabilities"}
       }
@@ -686,7 +692,25 @@
               "evidenceHash": {"type": ["string", "null"]},
               "redacted": {"type": "boolean"},
               "timedOut": {"type": "boolean"},
-              "statusCode": {"type": ["integer", "null"], "minimum": 100, "maximum": 599}
+              "statusCode": {"type": ["integer", "null"], "minimum": 100, "maximum": 599},
+              "rateLimit": {
+                "description": "An HTTP rate limit at the remote endpoint or during OAuth metadata discovery.",
+                "type": "object",
+                "required": ["stage"],
+                "additionalProperties": false,
+                "properties": {
+                  "stage": {"enum": ["endpoint", "resource-metadata", "issuer-metadata"]},
+                  "retryAfterSeconds": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}
+                }
+              }
+            },
+            "if": {"required": ["rateLimit"]},
+            "then": {
+              "required": ["statusCode"],
+              "properties": {"transport": {"const": "streamable-http"}},
+              "if": {"properties": {"rateLimit": {"properties": {"stage": {"const": "endpoint"}}}}},
+              "then": {"properties": {"statusCode": {"const": 429}}},
+              "else": {"properties": {"statusCode": {"enum": [401, 403]}}}
             }
           }
         }
@@ -745,6 +769,71 @@
         "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
       }
     },
+    "artifactGraph": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "nodes", "edges"],
+      "properties": {
+        "schemaVersion": {"const": "artifact-graph.v1"},
+        "truncated": {"type": "boolean"},
+        "nodes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 512,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "kind"],
+            "properties": {
+              "id": {"type": "string", "minLength": 1},
+              "kind": {"enum": ["artifact", "package", "surface", "capability", "dependency"]},
+              "dependencyEcosystem": {"enum": ["npm", "pypi"]},
+              "artifactKind": {"enum": ["plugin", "repository"]},
+              "ecosystem": {"type": "string", "minLength": 1},
+              "packageKind": {"type": "string", "minLength": 1},
+              "components": {"type": "array", "items": {"type": "string", "minLength": 1}},
+              "surfaceType": {"type": "string", "minLength": 1},
+              "value": {"type": "string", "minLength": 1},
+              "name": {"type": "string", "minLength": 1},
+              "marketplaceEntryName": {"type": "string", "minLength": 1},
+              "version": {"type": "string", "minLength": 1},
+              "declaredCapabilities": {"type": "array", "items": {"type": "string", "minLength": 1}}
+            },
+            "if": {"properties": {"kind": {"const": "dependency"}}},
+            "then": {
+              "required": ["dependencyEcosystem"],
+              "maxProperties": 3,
+              "properties": {"id": {"pattern": "^dependency-[a-f0-9]{64}$"}}
+            },
+            "else": {"properties": {"dependencyEcosystem": false}}
+          }
+        },
+        "edges": {
+          "type": "array",
+          "maxItems": 1024,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["from", "to", "type"],
+            "properties": {
+              "from": {"type": "string", "minLength": 1},
+              "to": {"type": "string", "minLength": 1},
+              "type": {"enum": ["contains", "exposes", "declares", "declaresDependency"]},
+              "scope": {"enum": ["runtime", "development", "optional", "peer"]}
+            },
+            "if": {"properties": {"type": {"const": "declaresDependency"}}},
+            "then": {
+              "required": ["scope"],
+              "properties": {
+                "from": {"pattern": "^package-[a-f0-9]{64}$"},
+                "to": {"pattern": "^dependency-[a-f0-9]{64}$"}
+              }
+            },
+            "else": {"properties": {"scope": false}}
+          }
+        }
+      }
+    },
     "universalCoverage": {
       "type": "object",
       "additionalProperties": false,
@@ -757,6 +846,8 @@
         "pointsCovered": {"type": "integer", "minimum": 0},
         "pointsAvailable": {"type": "integer", "minimum": 0},
         "coveragePercent": {"type": "integer", "minimum": 0, "maximum": 100},
+        "checkCoveragePercent": {"type": "integer", "minimum": 0, "maximum": 100},
+        "coverageFingerprint": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
         "analyzerGapCount": {"type": "integer", "minimum": 0},
         "analyzerGaps": {
           "type": "array",

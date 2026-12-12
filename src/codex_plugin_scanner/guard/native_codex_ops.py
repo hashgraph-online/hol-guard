@@ -19,7 +19,7 @@ from .codex_harness_client import (
     decode_live_hook_state,
     raise_untrusted,
 )
-from .codex_hook_registration import codex_doctor_result
+from .codex_hook_self_binding import ask_hook_owners
 from .codex_remote_client import (
     guarded_codex_launch_command,
     guarded_codex_launch_command_candidates,
@@ -28,6 +28,24 @@ from .codex_remote_client import (
 from .harness_context import HarnessContext, PreparedHarnessInstall
 
 _AUTHORITATIVE_HOOK_UNAVAILABLE_REASON = "codex_authoritative_hook_unavailable"
+
+
+def codex_doctor_result(
+    warnings: Sequence[str],
+    hook_state: Mapping[str, object],
+    base_status: object,
+) -> tuple[list[str], object]:
+    """Doctor's Codex warnings and setup status, decided from live hook proof."""
+    answer = ask_hook_owners(
+        "doctor",
+        warnings=[str(item) for item in warnings],
+        hook_state=dict(hook_state),
+        base_status=base_status if isinstance(base_status, str) else None,
+    )
+    found = answer.get("warnings")
+    if not isinstance(found, list):
+        raise RuntimeError("codex_hook_owners answered without warnings")
+    return [str(item) for item in found], answer.get("status")
 
 
 def _require_authoritative_shell_hook(context: HarnessContext) -> None:

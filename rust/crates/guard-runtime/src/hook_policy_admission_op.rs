@@ -79,7 +79,7 @@ fn reason(last_error: Option<&str>, resident_failure_streak: u64) -> String {
     format!("{PREFIX} {code}. {advice}")
 }
 
-fn waits_for_ack(last_error: Option<&str>, resident_failure_streak: u64) -> bool {
+pub(crate) fn waits_for_ack(last_error: Option<&str>, resident_failure_streak: u64) -> bool {
     let Some(code) = last_error.filter(|code| !code.is_empty()) else {
         return true;
     };

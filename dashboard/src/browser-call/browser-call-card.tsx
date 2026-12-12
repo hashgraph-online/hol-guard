@@ -11,7 +11,9 @@ import { CodePanel, McpCallFooter, mcpCallReason, subtitleOf } from "../mcp-call
 import { ConsequenceNote, EffectPill } from "../mcp-call/mcp-call-parts";
 import type { McpCallExplanation } from "../mcp-call/mcp-call-types";
 import { BrowserBurstSteps } from "./browser-burst-steps";
+import { BrowserCookieRows } from "./browser-cookie-rows";
 import { BrowserGatePrompt, browserGateNeedsSetup } from "./browser-gate-prompt";
+import { browserSecretUploadConsequence, browserSiteLabel } from "../mcp-call/browser-card";
 import { type BrowserFiles, browserFiles } from "./browser-files";
 import { BrowserInputPreview } from "./browser-input-preview";
 import { BrowserProfileLine } from "./browser-profile-line";
@@ -45,6 +47,11 @@ function listedChip(files: BrowserFiles | null): GuardBrowserSurfaceV1 | null {
   return "download";
 }
 
+/** True when an upload sends a file that looks like a key or sign-in data, shown or past the shown ones. */
+function sendsSecret(files: BrowserFiles | null): boolean {
+  return files?.direction === "sends" && (files.moreSensitive > 0 || files.files.some((file) => file.looksSensitive));
+}
+
 export function BrowserCallCard(props: {
   item: GuardApprovalRequest;
   card: GuardBrowserCardV1;
@@ -56,6 +63,9 @@ export function BrowserCallCard(props: {
   // The file row already says a file moves, so its matching chip would say it twice.
   const listed = listedChip(files);
   const chips = card.risk_chips.filter((chip) => chip !== listed);
+  const note = sendsSecret(files)
+    ? { ...explanation, consequence: browserSecretUploadConsequence(browserSiteLabel(card.site.origin)) }
+    : explanation;
   return (
     <section
       aria-label="What the agent is asking to do"
@@ -80,10 +90,11 @@ export function BrowserCallCard(props: {
           Watch let this call through. Guard would have stopped it.
         </p>
       )}
-      <ConsequenceNote explanation={explanation} />
+      <ConsequenceNote explanation={note} />
 
       <div className="border-t border-slate-100 px-4 py-2.5 sm:px-5">
         <BrowserSiteLine site={card.site} />
+        <BrowserCookieRows facts={explanation.facts} />
         <BrowserProfileLine profile={card.profile_line} />
         <BrowserInputPreview card={card} files={files} />
         <BrowserRiskChips chips={chips} />

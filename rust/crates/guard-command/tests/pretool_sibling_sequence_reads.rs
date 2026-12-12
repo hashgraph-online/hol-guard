@@ -374,6 +374,34 @@ fn rustfmt_rewrites_sibling_sources_that_pass_the_write_proof() {
     check_with(decide_stamped, &space, &[], &[allowed]);
 }
 
+/// `rustfmt --check` writes nothing, so it may lead a chain of proven steps.
+/// A rewrite still has to stand alone, and a check after another step keeps
+/// its review: that step could swap the file the proof screened.
+#[test]
+fn rustfmt_check_leads_a_chain_of_proven_steps() {
+    let (space, _cleanup) = space("rustfmt-check-chain");
+    let sibling = space.sibling.display();
+    let home = space.home.display();
+    check_with(
+        decide_stamped,
+        &space,
+        &[
+            format!("rustfmt --edition 2021 --check {sibling}/src/lib.rs && echo ok"),
+            format!("rustfmt --check {sibling}/src/lib.rs; cat {sibling}/README.md"),
+            format!("rustfmt --check -l {sibling}/src/lib.rs || echo needs-format"),
+        ],
+        &[
+            format!("rustfmt --edition 2021 {sibling}/src/lib.rs && echo ok"),
+            format!("rustfmt --check {sibling}/src/lib.rs && rm -rf {sibling}/src"),
+            format!("rustfmt --check {sibling}/README.md && echo ok"),
+            format!("ln -sf {home}/.ssh/id_rsa {sibling}/src/lib.rs; rustfmt --check {sibling}/src/lib.rs"),
+            format!("cat {sibling}/src/lib.rs | rustfmt --check {sibling}/src/lib.rs"),
+            // A piped stage starts with the check and could swap its file.
+            format!("rustfmt --check {sibling}/src/lib.rs | cat"),
+        ],
+    );
+}
+
 /// A `cd` compound ran `grep` and refused `egrep` beside a second step.
 ///
 /// One segment after the `cd` is proven on its own, so every spelling was

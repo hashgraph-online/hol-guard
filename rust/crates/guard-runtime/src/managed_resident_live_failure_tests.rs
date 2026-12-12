@@ -282,7 +282,7 @@ fn owner_release_classifies_the_lock_holder_by_live_state() {
 /// authenticated probe test builds. Unix mode bits keep the published token
 /// out of other users' reach; the Windows spawn path is covered separately.
 #[cfg(unix)]
-fn private_live_root(label: &str) -> std::path::PathBuf {
+pub(super) fn private_live_root(label: &str) -> std::path::PathBuf {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     let root = std::env::temp_dir().join(format!(
@@ -495,7 +495,7 @@ fn a_scope_that_cannot_be_written_publishes_no_state() {
 
 /// Count connections reaching `listener` until `stop` fires.
 #[cfg(unix)]
-fn count_connections(
+pub(super) fn count_connections(
     listener: std::net::TcpListener,
     stop: std::sync::mpsc::Receiver<()>,
 ) -> thread::JoinHandle<usize> {

@@ -26,8 +26,8 @@ use crate::shell_structure::ShellCommandSubstitution;
 /// What a character the projection may not carry becomes in a message.
 pub(super) const STAND_IN: char = '_';
 
-/// Whether `substitution` is the whole value of `git commit`'s `-m` or
-/// `--message`: its command begins `git commit`, every word after that but
+/// Identify a GitHub text flag or a Git commit message. For Git,
+/// the command begins `git commit`, every word after that but
 /// the last is a flag known to take no value, and the last one, set apart by
 /// a blank, is `-m` or `--message`. A flag that takes a value, a repeated
 /// `-m` or `--` would make Git read the substitution as that value or as a
@@ -40,12 +40,10 @@ pub(super) fn message_slot(
     chars: &[char],
     spans: &[ShellCommandSubstitution],
     substitution: &ShellCommandSubstitution,
-) -> bool {
-    let Some(opens) = substitution.start.checked_sub(1) else {
-        return false;
-    };
+) -> Option<Message> {
+    let opens = substitution.start.checked_sub(1)?;
     if chars.get(opens) != Some(&'"') {
-        return false;
+        return None;
     }
     // `--message="$(...)"` is the same slot written as one word: the shell
     // joins the flag and the quoted value, and Git splits them at `=`.
@@ -56,7 +54,7 @@ pub(super) fn message_slot(
         .and_then(|before| chars.get(before))
         .is_some_and(|before| *before == ' ' || *before == '\t')
     {
-        return false;
+        return None;
     }
     let (mut single, mut double, mut escaped) = (false, false, false);
     let mut begins = 0usize;
@@ -83,27 +81,33 @@ pub(super) fn message_slot(
             .iter()
             .any(|span| span.start < opens && span.end > begins)
     {
-        return false;
+        return None;
     }
     let segment: String = chars[begins..word_ends].iter().collect();
     // An escaped blank joins the words on either side into one, so the
     // words split here would not be the words the shell passes.
     if segment.contains("\\ ") || segment.contains("\\\t") {
-        return false;
+        return None;
     }
     // A line continuation is removed, so the words on either side of it join
     // unless a blank already stands between them.
     let segment = segment.replace("\\\n", "");
     let raw_words: Vec<&str> = segment.split_whitespace().collect();
     if gh_text::text_flag(&raw_words) {
-        return true;
+        return Some(Message::GitHub);
     }
     let mut owned = split_shell_words(&segment);
     if joined.is_some() {
         owned.push("--message".to_owned());
     }
     let words: Vec<&str> = owned.iter().map(String::as_str).collect();
-    commit_message_flag(&words)
+    commit_message_flag(&words).then_some(Message::Git)
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Message {
+    Git,
+    GitHub,
 }
 
 /// The flag of the joined `--message=<value>` spelling, up to its value.

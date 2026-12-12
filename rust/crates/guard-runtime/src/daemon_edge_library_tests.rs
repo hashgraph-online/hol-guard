@@ -2,6 +2,9 @@ use serde_json::json;
 
 use super::*;
 
+// Readiness probes decline a contended registry, so tests using it run separately.
+pub(super) static RESIDENT_REGISTRY_TEST_LOCK: Mutex<()> = Mutex::new(());
+
 #[test]
 fn answers_decode_to_values_and_raised_errors() {
     assert_eq!(decode(br#"{"ok":{"a":1}}"#), Ok(json!({"a": 1})));
@@ -70,6 +73,7 @@ fn a_host_that_says_anything_else_is_not_ready() {
 /// answer: the call starts the replacement and is served by it.
 #[test]
 fn a_call_that_finds_its_resident_gone_is_served_by_a_replacement() {
+    let _registry = RESIDENT_REGISTRY_TEST_LOCK.lock().unwrap();
     let home = tempfile::tempdir().unwrap();
     let marker = home.path().join("started");
     // The first launch exits at once; any later launch answers one call.
@@ -116,6 +120,7 @@ fn a_call_that_finds_its_resident_gone_is_served_by_a_replacement() {
 /// still gives up on time instead of waiting in a write that never ends.
 #[test]
 fn callers_keep_their_deadline_when_the_resident_stops_reading() {
+    let _registry = RESIDENT_REGISTRY_TEST_LOCK.lock().unwrap();
     let home = tempfile::tempdir().unwrap();
     let guard_home = home.path().join("guard-home").display().to_string();
     let handshake = json!({

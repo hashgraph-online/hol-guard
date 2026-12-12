@@ -15,6 +15,7 @@ re-parsed file equals the pruned payload.
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,16 +23,22 @@ from pathlib import Path
 from .harness_context import HarnessContext
 from .mdm.runtime_request import runtime_answer, runtime_offers
 
-_FEATURE = "native-hook-removal-sweep-v1"
 _DISCOVERY_FEATURE = "native-hook-removal-discovery-v1"
 _SCOPED_ACTIONS_FEATURE = "native-hook-removal-scoped-actions-v1"
 _PLAN_FEATURE = "native-hook-removal-plan-v1"
+_PREFLIGHT_FEATURE = "native-hook-removal-preflight-v1"
 _REPORT_FEATURE = "native-hook-removal-report-v1"
+_FULL_REPORT_FEATURE = "native-hook-removal-full-report-v1"
+_FINISH_REPORT_FEATURE = "native-hook-removal-finish-report-v1"
+_WORKFLOW_FEATURE = "native-hook-removal-workflow-v1"
+_ABANDONED_REPORT_FEATURE = "native-hook-removal-abandoned-report-v1"
+_PROGRESS_RECEIPT_FEATURE = "native-hook-removal-progress-receipt-v1"
 _BACKUP_FEATURE = "native-hook-removal-backup-v1"
 _COMMAND = "hook-removal-sweep"
 _SCHEMA = "hook-removal-sweep.v1"
 _OUTPUT_LIMIT = 4 * 1024 * 1024
 _TIMEOUT_SECONDS = 60.0
+_ABANDONED_REPORT_TIMEOUT_SECONDS = 5.0
 
 
 class BackupError(OSError):
@@ -52,7 +59,7 @@ class SweepFileResult:
 
 
 def _runtime(
-    request: Mapping[str, object], *, feature: str = _FEATURE, timeout_seconds: float = _TIMEOUT_SECONDS
+    request: Mapping[str, object], *, feature: str, timeout_seconds: float = _TIMEOUT_SECONDS
 ) -> dict[str, object]:
     answer = runtime_answer(
         feature,
@@ -66,7 +73,7 @@ def _runtime(
     return answer
 
 
-def _answer(request: Mapping[str, object], key: str, *, feature: str = _FEATURE) -> object:
+def _answer(request: Mapping[str, object], key: str, *, feature: str) -> object:
     answer = _runtime(request, feature=feature)
     if key not in answer:
         raise SweepUnavailableError("native hook sweep unavailable")
@@ -95,15 +102,6 @@ def _result(value: object) -> SweepFileResult:
     return SweepFileResult(path=Path(path), removed=removed, wrote=wrote, error=error, event_names=tuple(events))
 
 
-def sweep_config_file(path: Path, *, dry_run: bool) -> SweepFileResult:
-    """Remove Guard hook handlers from one file.
-
-    Raises ``SweepUnavailableError`` when the native runtime cannot answer.
-    """
-
-    return _result(_answer({"op": "sweep-file", "path": str(path.absolute()), "dry_run": dry_run}, "file"))
-
-
 def _roots(context: HarnessContext) -> dict[str, object]:
     workspace = context.workspace_dir
     return {
@@ -116,12 +114,29 @@ def _scope(harness: str, context: HarnessContext) -> dict[str, object]:
     return {"harness": harness, **_roots(context)}
 
 
+def removal_plan_request(context: HarnessContext, harnesses: tuple[str, ...], active: set[str]) -> dict[str, object]:
+    return {**_roots(context), "harnesses": list(harnesses), "active": sorted(active)}
+
+
 def removal_plans(context: HarnessContext, harnesses: tuple[str, ...], active: set[str]) -> list[object]:
-    plan = {**_roots(context), "harnesses": list(harnesses), "active": sorted(active)}
+    plan = removal_plan_request(context, harnesses, active)
     rows = _answer({"op": "plan", "plan": plan}, "plans", feature=_PLAN_FEATURE)
     if not isinstance(rows, list):
         raise SweepUnavailableError("native hook removal plan malformed")
     return rows
+
+
+def supports_removal_preflight() -> bool:
+    return runtime_offers(_PREFLIGHT_FEATURE)
+
+
+def removal_preflight(
+    context: HarnessContext, harnesses: tuple[str, ...], active: set[str], *, dry_run: bool
+) -> dict[str, object]:
+    return _runtime(
+        {"op": "preflight", "plan": removal_plan_request(context, harnesses, active), "dry_run": dry_run},
+        feature=_PREFLIGHT_FEATURE,
+    )
 
 
 def removal_report(context: HarnessContext, outcomes: list[dict[str, object]]) -> dict[str, object]:
@@ -141,6 +156,132 @@ def removal_report(context: HarnessContext, outcomes: list[dict[str, object]]) -
     ):
         raise SweepUnavailableError("native hook removal report malformed")
     return answer
+
+
+def full_removal_report(
+    context: HarnessContext, outcomes: list[dict[str, object]], full: Mapping[str, object]
+) -> dict[str, object]:
+    """Ask the read-only verifier to assemble the complete report."""
+    return _runtime(
+        {"op": "report", "report": {**_roots(context), "outcomes": outcomes, "full": full}},
+        feature=_FULL_REPORT_FEATURE,
+    )
+
+
+def finish_removal_report(
+    context: HarnessContext,
+    outcomes: list[dict[str, object]],
+    results: list[dict[str, object]],
+    *,
+    backup_dir: str,
+    entries: list[dict[str, str]],
+    stamp: str,
+    uncertain: bool,
+) -> dict[str, object] | None:
+    """Ask a current runtime to finish backups and verify the removal once."""
+    if not runtime_offers(_FINISH_REPORT_FEATURE):
+        return None
+    return _runtime(
+        {
+            "op": "finish-report",
+            "finish_report": {
+                "report": {**_roots(context), "outcomes": outcomes},
+                "harnesses": results,
+                "backup_dir": backup_dir,
+                "entries": entries,
+                "stamp": stamp,
+                "retain_existing": uncertain,
+            },
+        },
+        feature=_FINISH_REPORT_FEATURE,
+        timeout_seconds=2 * _TIMEOUT_SECONDS,
+    )
+
+
+def finish_removal_workflow(
+    context: HarnessContext, workflow: Mapping[str, object], *, transport_error: str | None
+) -> dict[str, object]:
+    return _runtime(
+        {
+            "op": "finish-report",
+            "finish_report": {
+                **_roots(context),
+                "guard_home": str(context.guard_home),
+                "workflow": workflow,
+                "transport_error": transport_error,
+            },
+        },
+        feature=_WORKFLOW_FEATURE,
+        timeout_seconds=2 * _TIMEOUT_SECONDS,
+    )
+
+
+def abandoned_removal_workflow(
+    context: HarnessContext,
+    workflow: Mapping[str, object],
+    *,
+    harness: str | None,
+    error: str | None,
+) -> dict[str, object] | None:
+    """Report acknowledged work using the launcher's read-only recovery mode."""
+    unanswered = {"harness": harness, "error": error} if harness is not None and error is not None else None
+    return runtime_answer(
+        _ABANDONED_REPORT_FEATURE,
+        _COMMAND,
+        {
+            "schema": _SCHEMA,
+            "op": "finish-report",
+            "finish_report": {
+                "guard_home": str(context.guard_home),
+                "abandoned_workflow": workflow,
+                "unanswered": unanswered,
+            },
+        },
+        output_limit=_OUTPUT_LIMIT,
+        deadline=time.monotonic() + _ABANDONED_REPORT_TIMEOUT_SECONDS,
+    )
+
+
+def recover_removal_workflow(
+    context: HarnessContext, workflow: Mapping[str, object], receipt_id: str
+) -> dict[str, object] | None:
+    """Look for a committed step after losing its reply."""
+    return runtime_answer(
+        _PROGRESS_RECEIPT_FEATURE,
+        _COMMAND,
+        {
+            "schema": _SCHEMA,
+            "op": "finish-report",
+            "finish_report": {
+                **_roots(context),
+                "guard_home": str(context.guard_home),
+                "receipt_workflow": workflow,
+                "receipt_id": receipt_id,
+            },
+        },
+        output_limit=_OUTPUT_LIMIT,
+        deadline=time.monotonic() + _ABANDONED_REPORT_TIMEOUT_SECONDS,
+    )
+
+
+def retire_removal_workflow(context: HarnessContext, workflow: Mapping[str, object], receipt_id: str) -> None:
+    """Retire completed receipt data after the finish report arrived."""
+    _ = runtime_answer(
+        _PROGRESS_RECEIPT_FEATURE,
+        _COMMAND,
+        {
+            "schema": _SCHEMA,
+            "op": "finish-report",
+            "finish_report": {
+                **_roots(context),
+                "guard_home": str(context.guard_home),
+                "retired_workflow": workflow,
+                "receipt_id": receipt_id,
+            },
+        },
+        output_limit=_OUTPUT_LIMIT,
+        deadline=time.monotonic() + _ABANDONED_REPORT_TIMEOUT_SECONDS,
+    )
 
 
 def sweep_harness(harness: str, context: HarnessContext, *, dry_run: bool) -> dict[str, object]:
@@ -188,6 +329,14 @@ def _entries(value: object, keys: frozenset[str]) -> list[dict[str, str]]:
 _BACKUP_KEYS = frozenset({"harness", "original_path", "backup_path"})
 
 
+def backup_entries(value: object) -> list[dict[str, str]]:
+    return _entries(value, _BACKUP_KEYS | {"sha256"})
+
+
+def retained_backups(entries: list[dict[str, str]]) -> list[dict[str, str]]:
+    return [{key: entry[key] for key in _BACKUP_KEYS} for entry in entries if os.path.lexists(entry["backup_path"])]
+
+
 def backup_harness_files(
     backup_dir: Path, harness: str, context: HarnessContext, *, skip: Collection[str]
 ) -> list[dict[str, str]]:
@@ -215,7 +364,7 @@ def backup_harness_files(
         raise BackupError(str(answer.get("error", "backup_failed")))
     if answer.get("outcome") != "ok":
         raise SweepUnavailableError("native hook sweep answer malformed")
-    return _entries(answer.get("entries"), _BACKUP_KEYS | {"sha256"})
+    return backup_entries(answer.get("entries"))
 
 
 def finalize_backups(
@@ -234,7 +383,7 @@ def finalize_backups(
         answer = _runtime(request, feature=_BACKUP_FEATURE)
         kept = _entries(answer.get("files"), _BACKUP_KEYS)
     except SweepUnavailableError:
-        kept = [{key: entry[key] for key in _BACKUP_KEYS} for entry in entries if os.path.lexists(entry["backup_path"])]
+        kept = retained_backups(entries)
         return (backup_dir if kept else None), kept
     directory = answer.get("backup_dir")
     return (Path(directory) if isinstance(directory, str) else None), kept
@@ -248,6 +397,5 @@ __all__ = [
     "finalize_backups",
     "removal_plans",
     "removal_report",
-    "sweep_config_file",
     "sweep_harness",
 ]

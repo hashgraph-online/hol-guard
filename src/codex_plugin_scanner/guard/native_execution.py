@@ -13,8 +13,9 @@ import json
 import math
 import os
 import threading
+import time
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast, get_args
@@ -93,6 +94,8 @@ def _resident_request(
     record_resilience: bool = True,
     status: NativeRuntimeStatus | None = None,
     diagnostic: bool = False,
+    deadline_monotonic: float | None = None,
+    on_send: Callable[[], None] | None = None,
 ) -> dict[str, object] | None:
     """Envelope + transport shared by all contained-execution ops.
 
@@ -120,6 +123,15 @@ def _resident_request(
         "request": request,
         "deadline_budget_ms": max(1, int(timeout_seconds * 1000)),
     }
+    restart_deadline = (
+        deadline_monotonic
+        if operation in {"hook_adapter", "codex_live_input"} and "hook-adapter-restart-wait-v1" in features
+        else None
+    )
+    if restart_deadline is not None:
+        now_micros = time.time_ns() // 1_000
+        remaining = max(0.0, restart_deadline - time.monotonic())
+        envelope["deadline_at_unix_micros"] = now_micros + int(remaining * 1_000_000)
     try:
         payload = json.dumps(envelope).encode("utf-8")
     except (TypeError, ValueError):
@@ -127,7 +139,12 @@ def _resident_request(
     if len(payload) > max_request_bytes:
         return None
     environment = _isolated_environment()
-    response = native_resident_client_request(
+    send = native_resident_client_request
+    if restart_deadline is not None:
+        send = partial(send, deadline_monotonic=restart_deadline, native_restart_wait=True)
+    if on_send is not None:
+        on_send()
+    response = send(
         executable=status.identity.path,
         guard_home=guard_home,
         environment=environment,
@@ -223,11 +240,14 @@ def _resident_request(
             "connector_setup_context",
             "guard_store",
             "hook_evidence_writer",
+            "hook_post_tool_single_evidence",
+            "hook_post_tool_evidence",
             "local_mcp_grant_decide",
             "contributed_mcp_decide",
             "approval_proof_decide",
             "hook_decide",
             "hook_adapter",
+            "codex_live_input",
             "request_context_build",
             "claim_approval_reuse_decisions",
             "approval_reuse_diagnostic",

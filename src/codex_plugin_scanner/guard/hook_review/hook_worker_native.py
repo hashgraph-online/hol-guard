@@ -14,6 +14,7 @@ from ..native_hook_render import (
     native_recording_only_for_binding,
 )
 from ..native_policy_fence_window import POLICY_SOURCE_FENCE_ERROR, PolicySourceFenceBusyError
+from ..native_post_tool_evidence import PostToolEvidenceAttempt
 from ..native_resident_client import (
     native_resident_client_failure_code,
     record_native_resident_client_failure_code,
@@ -22,6 +23,7 @@ from ..native_runtime import NativeRuntimeStatus
 from .hook_native_review_approval import pause_native_pre_tool_for_approval
 from .hook_worker_native_evidence import (
     ReviewDelivery,
+    StructuredOutage,
     _record_native_pre_activity,
     _record_unavailable_native,
     final_pre_tool_handoff_supported,
@@ -75,6 +77,7 @@ if TYPE_CHECKING:
 class _HookWorkerNativeHost(Protocol):
     store: GuardStore
     capture_writer: CodexBindingCaptureWriter | None
+    daemon_origin: bool
 
     @property
     def metrics(self) -> _HookWorkerMetrics: ...
@@ -170,6 +173,7 @@ class HookWorkerNativeMixin:
         claimed_saved_allow_hash: str | None = None,
         claimed_approval_request_id: str | None = None,
         policy_snapshot: Mapping[str, object] | None = None,
+        workspace_policy_observed: bool = False,
     ) -> dict[str, object]:
         return review_native_edge(
             self,
@@ -185,6 +189,7 @@ class HookWorkerNativeMixin:
             claimed_saved_allow_hash=claimed_saved_allow_hash,
             claimed_approval_request_id=claimed_approval_request_id,
             policy_snapshot=policy_snapshot,
+            workspace_policy_observed=workspace_policy_observed,
         )
 
     # Rust owns transition request identity validation before this edge runs.
@@ -211,6 +216,7 @@ class HookWorkerNativeMixin:
         # earlier request before this review can report its own.
         record_native_resident_client_failure_code(None)
         accepted_receipt: Mapping[str, object] | None = None
+        post_tool_evidence = PostToolEvidenceAttempt() if event_name == "PostToolUse" else None
         for retried in (False, True):
             edge, direct_answer = native_or_daemon_edge(
                 self,
@@ -226,7 +232,10 @@ class HookWorkerNativeMixin:
                 recording_only=recording_only,
                 defer_accepted_recording=defer_accepted_recording,
                 claim_saved_approval=claim_saved_approval,
+                **({"post_tool_evidence": post_tool_evidence} if post_tool_evidence is not None else {}),
             )
+            if delivery is not None and post_tool_evidence is not None:
+                delivery.post_tool_evidence_uncertain = post_tool_evidence.uncertain
             if edge is not None:
                 accepted_receipt = self._record_native_decision_receipt(edge.get("receipt"))
                 if delivery is not None:
@@ -242,7 +251,7 @@ class HookWorkerNativeMixin:
                 None
                 if edge is not None or retried
                 else superseded_post_tool_snapshot(
-                    self, policy_snapshot, event_name, workspace=workspace, deadline=deadline
+                    self, policy_snapshot, event_name, guard_home=guard_home, workspace=workspace, deadline=deadline
                 )
             )
             if refreshed is None:
@@ -270,7 +279,7 @@ class HookWorkerNativeMixin:
                 raise NativePolicyBindingRefreshError(
                     failure, policy_snapshot.get("generation"), recording_only=recording_only
                 )
-            if event_name == "PostToolUse":
+            if post_tool_evidence is not None and not post_tool_evidence.uncertain:
                 self._record_post_tool_activity(
                     harness=harness,
                     payload=payload,
@@ -281,20 +290,14 @@ class HookWorkerNativeMixin:
                 "PreToolUse": "native_pre_tool_unavailable",
             }.get(event_name, "native_hook_event_unavailable")
             return (
-                self._apply_structured_unavailable_overlay(
-                    _record_unavailable_native(
-                        self,
-                        payload,
-                        harness=harness,
-                        event_name=event_name,
-                        reason_code=reason_code,
-                        guard_home=guard_home,
-                    ),
+                _record_unavailable_native(
+                    self,
+                    payload,
                     harness=harness,
                     event_name=event_name,
+                    reason_code=reason_code,
                     guard_home=guard_home,
-                    workspace=workspace,
-                    deadline=deadline,
+                    structured_outage=StructuredOutage(workspace, deadline),
                 ),
                 False,
             )
@@ -305,14 +308,16 @@ class HookWorkerNativeMixin:
         receipt_recorded = edge.get("receipt_recorded") is True
 
         if native_event == "PostToolUse":
-            submit_post_tool_edge(
-                self,
-                harness=native_harness,
-                payload=payload,
-                receipt=accepted_receipt,
-                receipt_recorded=receipt_recorded or defer_accepted_recording,
-                activity_recorded=edge.get("activity_recorded") is True,
-            )
+            if post_tool_evidence is None or not post_tool_evidence.uncertain:
+                submit_post_tool_edge(
+                    self,
+                    harness=native_harness,
+                    payload=payload,
+                    receipt=accepted_receipt,
+                    receipt_recorded=receipt_recorded or defer_accepted_recording,
+                    activity_recorded=edge.get("activity_recorded") is True,
+                    discovery_recorded=edge.get("post_tool_discovery_recorded") is True,
+                )
             return (_edge_harness_response(edge), True)
 
         def submit_receipt() -> None:

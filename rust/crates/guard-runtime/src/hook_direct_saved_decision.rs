@@ -345,18 +345,22 @@ pub(crate) fn saved_verdict(
 /// Records the approval witness for a call this hook lets through on the
 /// user's answer, so its `PostToolUse` honors the same approval
 /// (`native_admitted_call`).
+/// An answer that rests on an Allow once records it only once that approval
+/// is spent ([`consume::after_spend`]).
 fn admit_if_accepted(context: &Context<'_>, response: &Value) {
     if crate::native_admitted_call::accepted(response.get("approval_reuse_status")) {
-        crate::native_admitted_call::record_for_hook(
-            context.guard_home,
-            context.harness,
-            context.payload,
-        );
+        let (guard_home, harness) = (context.guard_home.to_owned(), context.harness.to_owned());
+        let payload = context.payload.clone();
+        consume::after_spend(move || {
+            crate::native_admitted_call::record_for_hook(&guard_home, &harness, &payload);
+        });
     }
 }
 
 /// Hands a browser call the user's approval allowed to Guard's relay for the same call, when the
-/// harness runs the server inside it (`relay_approved_call.rs`).
+/// harness runs the server inside it (`relay_approved_call.rs`). Like the admission, a handoff
+/// resting on an Allow once waits for its spend, so a call the daemon answered first is never
+/// left claimable for the relay a second time.
 fn hand_approval_to_relay(context: &Context<'_>, response: &Value) {
     if !crate::native_admitted_call::accepted(response.get("approval_reuse_status")) {
         return;
@@ -371,7 +375,7 @@ fn hand_approval_to_relay(context: &Context<'_>, response: &Value) {
         context.guard_home,
         launch,
     ) {
-        approved.record();
+        consume::after_spend(move || approved.record());
     }
 }
 

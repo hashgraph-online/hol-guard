@@ -167,6 +167,36 @@ def test_does_not_match_other_servers_wrappers_or_transports(command, args, tran
     assert not matched(artifact(command, args, transport))
 
 
+_DAECORE_READ_TOOLS = ("recall", "browse", "inspect", "explore_link", "fetch_stats", "recent_context", "health")
+_DAECORE_WRITE_TOOLS = ("remember", "correct_memory", "annotate_memory", "update_citations", "revert_correction")
+
+
+def test_daecore_declares_every_tool_in_v0_3_1():
+    descriptor = _ROOT / "contributions/mcp-servers/mcp.daecore.json"
+    rows = json.loads(descriptor.read_text(encoding="utf-8"))["tools"]
+    expected = dict.fromkeys(_DAECORE_READ_TOOLS, "inherit")
+    expected.update(dict.fromkeys(_DAECORE_WRITE_TOOLS, "review"))
+    expected["other"] = "review"
+    assert sorted((row["name"], row["state"]) for row in rows) == sorted(expected.items())
+
+
+def test_daecore_reviews_memory_changes_only_on_a_matching_direct_launch():
+    catalog_id = "command.mcp-daecore"
+    enabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    decide = extension_driver.apply_contributed_mcp_decision
+    for name in (*_DAECORE_WRITE_TOOLS, "future_tool"):
+        call = artifact("daecore-mcp", tool=name)
+        assert decide(_AuthorityStore(), call, "allow") is None
+        assert decide(enabled, call, "allow")[:2] == ("review", "catalog-mcp-extension")
+
+    for name in _DAECORE_READ_TOOLS:
+        assert decide(enabled, artifact("daecore-mcp", tool=name), "allow") is None
+
+    for python in ("python3", "pythonw.exe"):
+        relay = artifact(python, ("mcp_relay.py",), tool="correct_memory")
+        assert decide(enabled, relay, "allow") is None
+
+
 @pytest.mark.parametrize("missing", ["mcp_server_identity", "mcp_tool_identity"])
 def test_requires_both_server_and_tool_identity(missing):
     original = artifact()

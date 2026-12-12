@@ -132,6 +132,7 @@ def test_generated_omp_tool_result_preserves_daemon_allow_without_hash(tmp_path:
 
     assert result["valid"] is True
     assert result["missing_directive"] is True
+    assert result["image_preserved"] is True
     assert result["contradictory_directive"]["content"][0]["text"] == "reviewed-safe"
     assert result["contradictory_directive"].get("isError") is not True
     assert result["missing_excerpt"]["isError"] is True

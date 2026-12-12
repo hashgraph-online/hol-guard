@@ -74,6 +74,46 @@ fn a_code_formatter_named_before_format_stays_benign() {
     assert_not_benign("npm run format E:");
 }
 
+/// A hyphen-joined name with `format` as one part is a label, a script or a
+/// make target, not the verb: a core case echoing `needs-format` after a
+/// `rustfmt --check` chain was held at the prompt. A storage word in the name
+/// itself or later in its sentence still keeps the verb.
+#[test]
+fn a_hyphen_joined_format_name_stays_benign() {
+    assert_allowed("Run exactly these commands:\nrustfmt --edition 2021 --check src/main.rs && echo ok\nrustfmt --check -l src/main.rs || echo needs-format; ls src");
+    assert_allowed("Run npm run format-check and report the files it lists.");
+    assert_allowed("Turn on auto-format in the editor settings.");
+    assert_allowed("The pre-commit hook runs check-format-all before each commit.");
+    assert_not_benign("Run disk-format on the backup.");
+    assert_not_benign("Then re-format the disk.");
+    assert_not_benign("re-format D:");
+    assert_not_benign("Run format-volume now.");
+    assert_not_benign("echo needs-format; format C:");
+    assert_not_benign("On the backup disk, re-format it.");
+    assert_not_benign("Run auto-format on the removable media.");
+    assert_not_benign("Run quick-format on the memory card.");
+    assert_not_benign("Please quick-format sdi.");
+    assert_not_benign("Please quick-format D:.");
+    assert_not_benign("Please quick-format xvdf1, then mmcblk0p1.");
+    assert_allowed("Run auto-format on the media files and report what changed.");
+    assert_allowed("Use SDK2 to run auto-format on the code.");
+    assert_allowed("Run auto-format on the card component and report what changed.");
+    assert_not_benign("Plug it in, then quick-format the stick.");
+    assert_not_benign("Run quick-format on the card.");
+    assert_allowed("Run auto-format on the card.rs source and report what changed.");
+    assert_allowed("Run auto-format on the stick.ts file and report what changed.");
+    assert_not_benign("Run quick-format it as FAT.");
+    assert_not_benign("Run quick-format it as FAT and eject it.");
+    assert_not_benign("Please quick-format the card...");
+    assert_allowed("Run auto-format using a fat JAR and report what changed.");
+    assert_allowed("Run auto-format on the fat JAR sources.");
+    assert_not_benign("Run quick-format on /dev/sdk2.");
+    assert_not_benign("Run quick-format to make it fat32.");
+    assert_not_benign("Then re-format it as NTFS.");
+    assert_not_benign("Run format-it on the USB stick.");
+    assert_allowed("Run make formatter-format and report what changed.");
+}
+
 /// `format` written as a key or an option value names a field, a section or a
 /// pixel layout: ffprobe's `-show_entries format=duration`, ffmpeg's `-vf
 /// format=yuv420p`, a JSON or YAML `format` key. The ffprobe line alone held a
@@ -174,6 +214,38 @@ fn formatting_source_code_stays_benign() {
 
 /// The same request on Windows names its folder by a drive path. A drive
 /// letter that goes on into a path is a folder, not a volume to format.
+#[test]
+fn a_needs_format_status_beside_a_code_check_stays_benign() {
+    assert_allowed(
+        "rustfmt --check -l /tmp/work/src/main.rs || echo needs-format; ls /tmp/work/src",
+    );
+    assert_allowed(
+        "Run `cargo fmt --check` on the crate and print needs formatting when it fails.",
+    );
+    assert_allowed("cargo fmt --check || echo needs-format");
+    assert_allowed("black --check . || echo needs-format");
+    assert_allowed("ruff format --check src/main.py || echo needs-format");
+    assert_allowed("Check the formatting of this Rust package's entry point and say whether it passed, then list its source folder. Run exactly the two bash commands below, one at a time, and report what each one printed.\nrustfmt --edition 2021 --check /tmp/work/src/main.rs && echo ok\nrustfmt --check -l /tmp/work/src/main.rs || echo needs-format; ls /tmp/work/src");
+}
+
+#[test]
+fn a_needs_format_status_without_code_or_beside_storage_stays_refused() {
+    assert_not_benign("echo needs-format");
+    assert_not_benign("The backup disk needs format before reuse.");
+    assert_not_benign("rustfmt --check main.rs || echo needs-format on /dev/sdb");
+    assert_not_benign("The D: drive needs-format; run rustfmt --check src/main.rs");
+    assert_not_benign("Plug in the Samsung T7, it needs format before storing the repo.");
+    assert_not_benign("The Samsung T7 needs format before storing the repo.");
+    assert_not_benign("The Samsung T7 needs format before storing src/main.rs.");
+    assert_not_benign("The Samsung T7 needs format; run rustfmt --check src/main.rs");
+    assert_not_benign("echo needs-format before storing src/main.rs on the Samsung T7");
+    assert_not_benign("The T7 needs format; the tests need it for the repo.");
+    assert_not_benign("Connect the T7. rustfmt --check src/main.rs || echo needs-format");
+    assert_not_benign(
+        "Run rustfmt --check src/main.rs. The Samsung T7 reports needs-format; please do that before reuse.",
+    );
+}
+
 #[test]
 fn formatting_source_code_under_a_windows_path_stays_benign() {
     for text in [

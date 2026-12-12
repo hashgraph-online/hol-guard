@@ -181,6 +181,8 @@ impl Engine {
         };
         let slot = cache.open_slot(&key, config.storage.retention_hours, now)?;
         let mut backend = Backend::open_saved(runtime, config, access, slot)?;
+        #[cfg(feature = "agent_network_mls")]
+        backend.bind_network_workspace(&namespace);
         if let Some((generation, producer)) = deferred {
             backend.defer_scope(generation, namespace, producer);
         }

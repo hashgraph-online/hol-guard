@@ -28,6 +28,12 @@ pub(crate) fn evaluate(
         budget.check()?;
         return Ok(result);
     }
+    #[cfg(unix)]
+    if operation == "contained_run_directory" {
+        let result = crate::contained_workspace_sink::directory_request(input);
+        budget.check()?;
+        return Ok(result);
+    }
     // The grant reading lives with the workspace sink, which is contained on
     // Unix only. Where there is no sink the operation falls through to the
     // platform's own answer below, which reports no enforceable backend

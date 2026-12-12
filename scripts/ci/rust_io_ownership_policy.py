@@ -1,5 +1,6 @@
 """Reviewed I/O categories and path classifications for the ownership gate."""
 
+import ast
 from typing import Final
 
 SCHEMA: Final = "hol-guard.decision-critical-io.v1"
@@ -36,6 +37,37 @@ _TRANSPORT_ENCODE_OPERATIONS: Final = frozenset(
     {("src/codex_plugin_scanner/guard/native_rich_command_model.py", ("gzip", "compress"))}
 )
 _EQUIVALENCE_FUNCTIONS: Final = frozenset({"output_equivalent", "parity_signature", "sha256_text"})
+
+
+def is_hook_cli_transport_capture(path: str, qualname: str, node: ast.Call, chain: tuple[str, ...]) -> bool:
+    if path != "src/codex_plugin_scanner/guard/cli/commands_support_hook_payload_loader.py":
+        return False
+    if qualname == "read_stdin_text":
+        return chain in {("sys", "stdin", "read"), ("stream", "read"), ("raw", "decode")}
+    if qualname == "load_hook_payload":
+        # Downlevel CLI peers still decode the captured hook frame for transport.
+        return (
+            chain == ("json", "loads")
+            and len(node.args) == 1
+            and isinstance(raw := node.args[0], ast.Name)
+            and raw.id == "raw"
+            and not node.keywords
+        )
+    if qualname != "read_hook_payload_text" or not isinstance(node.func, ast.Attribute):
+        return False
+    receiver = node.func.value
+    # Only the explicit CLI event file is transport input. Source reference
+    # and command content reads must still cross the Rust boundary.
+    return (
+        node.func.attr == "read_text"
+        and isinstance(receiver, ast.Call)
+        and isinstance(receiver.func, ast.Name)
+        and receiver.func.id == "Path"
+        and len(receiver.args) == 1
+        and isinstance(path_arg := receiver.args[0], ast.Name)
+        and path_arg.id == "event_file"
+    )
+
 
 _COMPATIBILITY_PATHS: Final = frozenset({"src/codex_plugin_scanner/guard/native_command_model.py"})
 _TRANSPORT_IDENTITY_PATHS: Final = frozenset(
@@ -147,6 +179,9 @@ _TRANSPORT_DECODE_PATHS: Final = frozenset(
         "src/codex_plugin_scanner/guard/native_hook_edge.py",
         "src/codex_plugin_scanner/guard/native_pretool.py",
         "src/codex_plugin_scanner/guard/native_resident_client.py",
+        # Decodes the bounded resident policy_effective / guard_config_load reply;
+        # it only checks the envelope shape and returns the command's own answer.
+        "src/codex_plugin_scanner/guard/native_resident_command.py",
         # Decodes the bounded resident windows_private_state envelope; the file
         # op and its owner/DACL checks run in Rust and the answer is returned as is.
         "src/codex_plugin_scanner/guard/native_policy_snapshot_windows_resident.py",

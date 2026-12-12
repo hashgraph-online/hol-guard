@@ -19,9 +19,11 @@ use guard_command::hook_adapter_prepare::{prepare_payload, AdapterError};
 use guard_command::hook_adapter_value::{OMap, OValue};
 use guard_command::package_intent_parser::parse_package_intent;
 use guard_contracts::{
-    ActionEnvelopeQueryV1, HookAdapterHostV1, HookAdapterQueryV1, HookAdapterRequestV1,
-    HookAdapterResultV1, HOOK_ADAPTER_REQUEST_SCHEMA, HOOK_ADAPTER_RESULT_SCHEMA,
+    ActionEnvelopeQueryV1, CodexLiveAllowPrecheckQueryV1, CodexLivePrecheckAdapterQueryV1,
+    HookAdapterHostV1, HookAdapterQueryV1, HookAdapterRequestV1, HookAdapterResultV1,
+    HOOK_ADAPTER_REQUEST_SCHEMA, HOOK_ADAPTER_RESULT_SCHEMA,
 };
+use serde::Serialize;
 use serde_json::{json, Value};
 
 /// A typed failure: `code` plus an optional detail the Python side maps back
@@ -59,17 +61,28 @@ impl From<AdapterError> for Failure {
 pub(crate) fn evaluate_hook_adapter_request(
     request: &HookAdapterRequestV1,
 ) -> Result<Vec<u8>, String> {
+    evaluate_response(request, &request.schema, &request.request_id, || {
+        answer(&request.query)
+    })
+}
+
+fn evaluate_response(
+    request: &impl Serialize,
+    schema: &str,
+    request_id: &str,
+    operation: impl FnOnce() -> Result<Value, Failure>,
+) -> Result<Vec<u8>, String> {
     let request_sha256 = request_digest(request)?;
-    if request.schema != HOOK_ADAPTER_REQUEST_SCHEMA {
+    if schema != HOOK_ADAPTER_REQUEST_SCHEMA {
         return Err("native_hook_adapter_schema_mismatch".to_owned());
     }
-    let (status, code, payload) = match answer(&request.query) {
+    let (status, code, payload) = match operation() {
         Ok(payload) => ("ok", "ok".to_owned(), Some(payload)),
         Err(failure) => ("error", failure.code, failure.payload),
     };
     let result = |status: &str, code: String, payload: Option<Value>| HookAdapterResultV1 {
         schema: HOOK_ADAPTER_RESULT_SCHEMA.to_owned(),
-        request_id: request.request_id.clone(),
+        request_id: request_id.to_owned(),
         request_sha256: request_sha256.clone(),
         status: status.to_owned(),
         code,
@@ -85,7 +98,7 @@ pub(crate) fn evaluate_hook_adapter_request(
     }
 }
 
-fn request_digest(request: &HookAdapterRequestV1) -> Result<String, String> {
+fn request_digest(request: &impl Serialize) -> Result<String, String> {
     let invalid = || "native_hook_adapter_request_invalid".to_owned();
     let material = serde_json::to_value(request).map_err(|_| invalid())?;
     let mut bytes = Vec::new();
@@ -139,6 +152,7 @@ fn answer(query: &HookAdapterQueryV1) -> Result<Value, Failure> {
             Ok(OValue::Map(prepared).to_wire_with_refs(&known))
         }
         HookAdapterQueryV1::ActionEnvelope(query) => action_envelope(query),
+        HookAdapterQueryV1::CodexLivePrecheck(query) => codex_live_precheck(query),
         HookAdapterQueryV1::CommandDetail {
             text,
             home_dir,
@@ -184,9 +198,35 @@ fn action_envelope(query: &ActionEnvelopeQueryV1) -> Result<Value, Failure> {
     Ok(OValue::Map(envelope).to_wire_with_refs(&ref_digests(&payload)))
 }
 
+fn codex_live_precheck(query: &CodexLivePrecheckAdapterQueryV1) -> Result<Value, Failure> {
+    let payload = ordered_map(&query.adapter.payload)?;
+    codex_live_precheck_for(&query.adapter, &query.facts, &payload)
+}
+
+fn codex_live_precheck_for(
+    adapter: &ActionEnvelopeQueryV1,
+    facts: &CodexLiveAllowPrecheckQueryV1,
+    payload: &OMap,
+) -> Result<Value, Failure> {
+    if adapter.harness != "codex" || adapter.event_name != "PreToolUse" {
+        return Err(Failure::code("native_hook_adapter_payload_invalid"));
+    }
+    let envelope = envelope_for(adapter, payload)?;
+    let mut facts = facts.clone();
+    facts.hook_event_name = json!(payload.get("hook_event_name").and_then(OValue::as_str));
+    facts.fresh_envelope = serde_json::from_str(&OValue::Map(envelope).compact_json())
+        .map_err(|_| Failure::code("native_hook_adapter_payload_invalid"))?;
+    Ok(crate::hook_artifact_compose_codex_live_allow::codex_live_allow_precheck(&facts))
+}
+
 /// The typed action envelope for `query`, with the decoded payload it read.
 fn envelope_map(query: &ActionEnvelopeQueryV1) -> Result<(OMap, OMap), Failure> {
     let payload = ordered_map(&query.payload)?;
+    let envelope = envelope_for(query, &payload)?;
+    Ok((envelope, payload))
+}
+
+fn envelope_for(query: &ActionEnvelopeQueryV1, payload: &OMap) -> Result<OMap, Failure> {
     let environment: Option<BTreeMap<String, String>> = query
         .path_env
         .as_ref()
@@ -207,15 +247,17 @@ fn envelope_map(query: &ActionEnvelopeQueryV1) -> Result<(OMap, OMap), Failure> 
     let request = EnvelopeRequest {
         harness: &query.harness,
         event_name: &query.event_name,
-        payload: &payload,
+        payload,
         workspace: query.workspace.as_deref(),
         home_dir: query.home_dir.as_deref(),
         devin_project_dir: query.devin_project_dir.as_deref(),
         env: path_env(&query.host),
     };
-    let envelope = normalize_harness_envelope(&request, &mut provider)?;
-    Ok((envelope, payload))
+    normalize_harness_envelope(&request, &mut provider).map_err(Failure::from)
 }
+
+#[path = "hook_adapter_codex_live_input.rs"]
+pub(crate) mod codex_live_input;
 
 #[path = "hook_adapter_review_request.rs"]
 pub(crate) mod review_request;

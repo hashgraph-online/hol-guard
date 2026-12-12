@@ -10,30 +10,38 @@ pub(crate) fn fresh() -> State {
     device_digest.update(secret.as_bytes());
     let device_digest = hex::encode(device_digest.finalize());
     State {
+        revision: std::cell::Cell::new(journal::Revision::Absent),
         schema_version: SCHEMA.into(),
         device_key_id: format!("device-{}", &device_digest[..16]),
         device_secret: secret,
         networks: Vec::new(),
         pending: Vec::new(),
         context_proposals: Vec::new(),
+        context_receipts: Vec::new(),
         replay: Vec::new(),
         epochs: Vec::new(),
         hook_effects: Vec::new(),
         work: Vec::new(),
         agents: Vec::new(),
+        #[cfg(feature = "agent_network_mls")]
+        enrollments: Vec::new(),
         audit: Vec::new(),
         recovery: RecoveryState::default(),
         #[cfg(feature = "agent_network_mls")]
         mls_member_snapshot: None,
         #[cfg(feature = "agent_network_mls")]
+        mls_send_windows: Default::default(),
+        #[cfg(feature = "agent_network_mls")]
         membership_outbox: Vec::new(),
         #[cfg(feature = "agent_network_mls")]
         membership_runtimes: Vec::new(),
         #[cfg(feature = "agent_network_mls")]
+        context_dispatches: Vec::new(),
+        #[cfg(feature = "agent_network_mls")]
         mls_invite_receipts: Vec::new(),
     }
 }
-fn recovery_state(reason: &str) -> State {
+pub(super) fn recovery_state(reason: &str) -> State {
     let mut state = fresh();
     state.recovery = RecoveryState {
         required: true,
@@ -43,29 +51,46 @@ fn recovery_state(reason: &str) -> State {
     state
 }
 pub(crate) fn load(home: &Path) -> State {
-    let mut store = crate::encrypted_secret_store::EncryptedFileSecretStore::new(home);
-    let state_file_exists = store.path_for(SECRET_ID).exists();
-    let Some(value) = store.get_secret(SECRET_ID) else {
-        return if state_file_exists {
-            recovery_state("local_state_unreadable")
-        } else {
-            fresh()
-        };
-    };
+    journal::load(home)
+}
+
+pub(super) fn decode(value: String) -> State {
     let value = Zeroizing::new(value);
     serde_json::from_str(value.as_str())
         .ok()
         .filter(|state: &State| {
+            #[cfg(feature = "agent_network_mls")]
+            if state.context_dispatches.len()
+                > super::broker::context_dispatch::MAX_CONTEXT_DISPATCHES
+            {
+                return false;
+            }
             state.schema_version == SCHEMA
                 && state.networks.len() <= MAX_NETWORKS
                 && state.pending.len() <= MAX_PENDING_ENVELOPES
                 && state.context_proposals.len() <= MAX_CONTEXT_PROPOSALS
+                && state.context_receipts.len() <= MAX_CONTEXT_RECEIPTS
                 && state.replay.len() <= MAX_REPLAY_RECORDS
                 && state.epochs.len() <= MAX_NETWORKS
                 && state.hook_effects.len() <= MAX_HOOK_EFFECTS
                 && state.work.len() <= 1000
                 && state.agents.len() <= 256
                 && state.audit.len() <= MAX_AUDIT_RECORDS
+        })
+        .map(|mut state| {
+            // Pre-upgrade approvals did not identify an effect. Require fresh
+            // review before starting them, preserving already consumed handoffs.
+            for item in &mut state.work {
+                if item.state == "approved"
+                    && item.approved_effect.is_none()
+                    && item.handoff_digest.is_none()
+                    && item.executor.is_none()
+                {
+                    item.state = "awaiting_approval".into();
+                    item.approval_digest = None;
+                }
+            }
+            state
         })
         .unwrap_or_else(|| recovery_state("local_state_invalid"))
 }
@@ -75,10 +100,7 @@ pub(crate) fn save(home: &Path, state: &State) -> Result<(), &'static str> {
     }
     let encoded =
         Zeroizing::new(serde_json::to_string(state).map_err(|_| "network_state_encode_failed")?);
-    let mut store = crate::encrypted_secret_store::EncryptedFileSecretStore::new(home);
-    store
-        .set_secret(SECRET_ID, &encoded)
-        .map_err(|_| "network_state_write_failed")
+    journal::commit(home, state, &encoded)
 }
 pub(crate) fn gate(home: &Path) -> Result<(), (u16, Value)> {
     if !crate::guard_config_load::network_alpha_eligible() {
@@ -90,68 +112,6 @@ pub(crate) fn gate(home: &Path) -> Result<(), (u16, Value)> {
     Ok(())
 }
 
-pub(crate) fn status(home: &Path) -> (u16, Value) {
-    if !crate::guard_config_load::network_alpha_eligible() {
-        return (404, json!({"error":"not_found"}));
-    }
-    let enabled = crate::guard_config_load::agent_networks_enabled(home);
-    if !enabled {
-        return (
-            200,
-            json!({"schema_version":AGENT_NETWORK_ENVELOPE_SCHEMA_V1,"alpha_eligible":true,"enabled":false,"device_key_id":null,"networks":0,"pending_envelopes":0,"agents":0,"work":0,"hook_effects":0,"audit":0,"recovery_required":false,"secure_storage":"encrypted_local_state","capability":"alpha","broker":"ciphertext-only"}),
-        );
-    }
-    let state = load(home);
-    let local_public_key = invite_public_key(&state.device_secret);
-    let local_networks: Vec<_> = state.networks.iter().map(|network| {
-        json!({
-            "network_id": network.network_id,
-            "display_name": network.display_name,
-            "can_invite": network.owner_public_key.is_some() && network.owner_public_key == local_public_key,
-        })
-    }).collect();
-    (
-        200,
-        json!({"schema_version":AGENT_NETWORK_ENVELOPE_SCHEMA_V1,"alpha_eligible":true,"enabled":true,"device_key_id":state.device_key_id,"networks":state.networks.len(),"local_networks":local_networks,"pending_envelopes":state.pending.len(),"agents":state.agents.len(),"work":state.work.len(),"hook_effects":state.hook_effects.len(),"audit":state.audit.len(),"recovery_required":state.recovery.required,"secure_storage":"encrypted_local_state","capability":"alpha","broker":"ciphertext-only"}),
-    )
-}
-
-/// Return the release-signed capability provisioned by the alpha artifact.
-/// The runtime never manufactures a release assertion or private signing key.
-pub(crate) fn capability(home: &Path) -> (u16, Value) {
-    if !crate::guard_config_load::network_alpha_eligible()
-        || !crate::guard_config_load::agent_networks_enabled(home)
-    {
-        // Capability discovery is intentionally indistinguishable from an
-        // unknown route until the alpha artifact and opt-in are both active.
-        return (404, json!({"error":"not_found"}));
-    }
-    let Some(encoded) = std::env::var("HOL_GUARD_AGENT_NETWORK_CAPABILITY").ok() else {
-        return (503, json!({"error":"alpha_capability_unavailable"}));
-    };
-    let capability: guard_contracts::AgentNetworkAlphaCapabilityV1 =
-        match serde_json::from_str(&encoded) {
-            Ok(value) => value,
-            Err(_) => return (503, json!({"error":"alpha_capability_invalid"})),
-        };
-    if capability.validate().is_err()
-        || option_env!("HOL_GUARD_PACKAGE_VERSION") != Some(capability.package_version.as_str())
-        || capability.build_identity != crate::BUILD_SHA
-        || chrono::DateTime::parse_from_rfc3339(&capability.issued_at)
-            .map(|issued| issued.with_timezone(&chrono::Utc) > chrono::Utc::now())
-            .unwrap_or(true)
-        || chrono::DateTime::parse_from_rfc3339(&capability.expires_at)
-            .map(|expires| expires.with_timezone(&chrono::Utc) <= chrono::Utc::now())
-            .unwrap_or(true)
-    {
-        return (503, json!({"error":"alpha_capability_invalid"}));
-    }
-    (
-        200,
-        serde_json::to_value(capability)
-            .unwrap_or_else(|_| json!({"error":"alpha_capability_invalid"})),
-    )
-}
 pub(crate) fn create(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
@@ -208,6 +168,10 @@ pub(crate) fn create_enabled(home: &Path, body: &Value) -> (u16, Value) {
     };
     #[cfg(not(feature = "agent_network_mls"))]
     let mls_epoch: Option<u64> = None;
+    #[cfg(feature = "agent_network_mls")]
+    if let Some(epoch) = mls_epoch {
+        super::mls_lifecycle::reset_send_window(&mut state, &id, epoch);
+    }
     state.networks.push(Network {
         network_id: id.clone(),
         display_name: name.into(),

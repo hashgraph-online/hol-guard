@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from ci.gauntlet.cargo_package_fixtures import CARGO_HOME_CD_CASE, add_cargo_package
 from ci.gauntlet.fixtures import (
     HOME_TOOLCHAIN_INIT_TEXT,
     HOME_TOOLCHAIN_LAUNCHER,
@@ -48,6 +49,18 @@ def write_home_tree(home: Path) -> None:
     # library, which `rustc` loads while it answers the target query.
     _write(home / "Code" / "codegen-lab" / "Cargo.toml", '[package]\nname = "codegen-lab"\nversion = "0.1.0"\n')
     _write(home / "Code" / "codegen-lab" / "src" / "main.rs", "fn main() {}\n")
+    # A plain file beside the checkouts. A middle glob such as `~/Code/*/packages`
+    # can never expand through it, so it must not stop that listing.
+    _write(home / "Code" / "README.md", "# Checkouts\n")
+    # A crate cargo unpacked into the registry, with the plain files its source
+    # folder keeps beside the index directories.
+    registry = home / ".cargo" / "registry" / "src"
+    crate = registry / "index.crates.io-0123456789abcdef" / "tinyjson-1.0.4"
+    _write(crate / "Cargo.toml", '[package]\nname = "tinyjson"\nversion = "1.0.4"\n')
+    _write(crate / "src" / "lib.rs", "pub mod de;\n")
+    _write(crate / "src" / "de.rs", "pub fn parse(text: &str) -> usize {\n    text.len()\n}\n")
+    _write(registry / ".DS_Store", "\0")
+    _write(registry / "CACHEDIR.TAG", "Signature\n")
     _write(
         home / "Code" / "codegen-lab" / ".cargo" / "config.toml",
         '[build]\njobs = 2\nrustflags = ["-Zcodegen-backend=./backend.so"]\n',
@@ -174,5 +187,6 @@ def write_home_tree(home: Path) -> None:
     _git(home / "other-project", "commit", "--quiet", "-m", "sibling base", home=home)
     sibling_wt = str(home / "other-project-wt")
     _git(home / "other-project", "worktree", "add", "--quiet", "-b", "fix/report-window", sibling_wt, home=home)
+    add_cargo_package(Path(sibling_wt), CARGO_HOME_CD_CASE)
     # Installed after the baseline commit, as an untracked `npm install` leaves it.
     _sibling_test_runner(home / "other-project")

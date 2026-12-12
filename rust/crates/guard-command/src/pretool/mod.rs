@@ -88,7 +88,9 @@ pub struct PathContext<'a> {
 mod brace_group;
 mod contained_wrapper;
 mod contained_wrapper_plan;
+mod dotted_env_member;
 mod git_format_value;
+mod glob_brace_alternatives;
 pub mod windows_workspace;
 pub use contained_wrapper_plan::{
     contained_wrapper_plan, ContainedOutput, ContainedWorktreeAdd, ContainedWrapperCore,
@@ -264,6 +266,7 @@ mod pytest_contained;
 mod shell_limits;
 mod sqlite_reads;
 mod status_facts;
+mod subshell_list;
 mod tool_bin_listing;
 mod trailing_group;
 mod trusted_location;
@@ -291,7 +294,7 @@ mod python_filter;
 mod read_paths;
 mod source_file_words;
 mod source_reads;
-use source_reads::{plain_source_code_path, sensitive_command_input, source_file_read_segment};
+use source_reads::{plain_source_code_path, sensitive_command_input};
 mod recursive_copy;
 mod ref_name_words;
 mod restricted_test_commands;
@@ -433,6 +436,7 @@ pub(crate) use git_step_preserves::{
     git_step_overwrites_what_runs_next, step_preserves_later_programs,
 };
 pub(crate) use mid_chain_cd::entered_mid_chain;
+pub use read_paths::allowances::agent_notes::proven_agent_notes_document;
 pub use read_paths::{proven_repository_hidden_document, repository_git_config_text_free};
 pub use safe_scalar::PsqlEnvironment;
 #[cfg_attr(not(unix), allow(unused_imports))]
@@ -1013,7 +1017,8 @@ fn holds_credential_keyword(lowered: &str) -> bool {
 
 /// Credential locations and environment reads: `.env`, `~/.ssh`,
 /// `process.env` and the like. A dotted read of a port variable such as
-/// `process.env.PORT` reads no secret.
+/// `process.env.PORT` reads no secret, and a called member such as
+/// `jinja2.Environment()` names no `.env` file.
 fn sensitive_location_text(value: &str) -> bool {
     let lowered = normalized_haystack(value);
     let lowered = crate::environment_secret_dump::without_node_port_reads(&lowered);
@@ -1042,9 +1047,9 @@ fn sensitive_location_text(value: &str) -> bool {
         "~/.env",
         "id_rsa",
         "id_ed25519",
-        ".env",
     ];
     needles.iter().any(|needle| lowered.contains(needle))
+        || dotted_env_member::env_file_mention(&lowered)
         || crate::environment_secret_dump::printenv_may_print_secret(&lowered)
         || lowered.contains("os.environ")
         || lowered.contains("process.env")
@@ -1377,6 +1382,19 @@ fn evaluate_rewritten(
     // there admits the construct, a block is never softened, and a review
     // carries the rewritten model so later layers judge modeled commands.
     if let Some(allowed) = piped_group::decision(
+        request,
+        home_dir,
+        cwd,
+        deadline,
+        execution_environment,
+        guard_home,
+        round,
+    ) {
+        return Ok(allowed);
+    }
+    // `(cd web && ls); (cd api && ls)`: no element of a list of subshells
+    // and tests changes where a later one runs, so each is read alone.
+    if let Some(allowed) = subshell_list::decision(
         request,
         home_dir,
         cwd,

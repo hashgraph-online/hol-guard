@@ -216,6 +216,39 @@ def test_the_daemon_records_a_post_tool_activity_only_when_the_edge_did_not_queu
     assert writer.receipts == []
 
 
+def test_the_worker_does_not_submit_post_tool_evidence_after_an_uncertain_edge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner.guard.hook_review import hook_worker_native as native_worker
+
+    def lost_reply(_host, *, post_tool_evidence, **_kwargs):
+        post_tool_evidence.mark_uncertain()
+        return None, False
+
+    def unexpected_evidence(**_kwargs):
+        pytest.fail("an uncertain edge must not resubmit post-tool evidence")
+
+    monkeypatch.setattr(native_worker, "native_or_daemon_edge", lost_reply)
+    monkeypatch.setattr(native_worker, "superseded_post_tool_snapshot", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(native_worker, "_record_unavailable_native", lambda *_args, **_kwargs: {"continue": True})
+    host = SimpleNamespace(_record_post_tool_activity=unexpected_evidence)
+    assert native_worker.HookWorkerNativeMixin._review_native_edge_with_snapshot(
+        host,
+        payload={"hook_event_name": "PostToolUse"},
+        harness="claude-code",
+        event_name="PostToolUse",
+        default_harness="claude-code",
+        home_dir=tmp_path,
+        guard_home=tmp_path,
+        workspace=None,
+        deadline=None,
+        policy_snapshot=None,
+        recording_only=False,
+    ) == ({"continue": True}, False)
+
+
 @pytest.mark.parametrize("recorded", [True, False, None])
 def test_the_daemon_records_a_pre_tool_activity_only_when_the_edge_did_not_queue_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recorded: bool | None

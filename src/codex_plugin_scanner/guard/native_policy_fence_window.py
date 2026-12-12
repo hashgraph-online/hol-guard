@@ -22,6 +22,7 @@ LEASE_WAIT_SECONDS = 0.25
 _WRITE_FEATURE = "hook-policy-fence-window-write-v1"
 _WAIT_FEATURE = "hook-policy-fence-window-wait-v1"
 _REVIEW_FEATURE = "hook-review-fence-v1"
+_POST_TOOL_REFRESH_FEATURE = "hook-post-tool-review-refresh-v1"
 _REQUEST_SCHEMA = "guard-hook-policy-fence-window-request.v1"
 _RESULT_SCHEMA = "guard-hook-policy-fence-window-result.v1"
 _TIMEOUT_SECONDS = 0.1
@@ -64,6 +65,8 @@ def _fence_request(
         required_feature = _WRITE_FEATURE
         if action == "wait":
             required_feature = _WAIT_FEATURE
+        elif action == "review_post_tool_decide":
+            required_feature = _POST_TOOL_REFRESH_FEATURE
         elif action.startswith("review_"):
             required_feature = _REVIEW_FEATURE
         reply = _resident_request(
@@ -74,6 +77,7 @@ def _fence_request(
             required_feature=required_feature,
             response_schema=_RESULT_SCHEMA,
             record_resilience=False,
+            diagnostic=action == "review_post_tool_decide",
         )
     except (OSError, RuntimeError, TypeError, ValueError):
         return None
@@ -108,7 +112,7 @@ def native_review_retry_decision(
 
     result = _fence_request(
         guard_home,
-        action="review_decide",
+        action="review_post_tool_decide" if event_name == "PostToolUse" else "review_decide",
         request_id=request_id,
         deadline=deadline,
         failure_code=failure_code,

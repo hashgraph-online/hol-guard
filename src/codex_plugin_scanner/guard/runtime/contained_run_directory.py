@@ -14,8 +14,11 @@ import shlex
 import sys
 from pathlib import Path
 
+from ..mdm.runtime_request import runtime_offers
+from ..native_restricted_pytest import restricted_native
 from .restricted_pytest import RestrictedPytestError
 
+_DIRECTORY_FEATURE = "native-contained-run-directory-v1"
 _OTHER_INPUT_KEYS = ("toolInput", "arguments")
 # A backslash separates the parts of a Windows path; elsewhere the host rewrites it.
 _WINDOWS = sys.platform == "win32"
@@ -38,6 +41,19 @@ def requested_directory(value: object, *, workspace: Path, home: Path | None) ->
     rejected, as native authority sends them to review.
     """
     if not isinstance(value, str):
+        raise _reject()
+    if not _WINDOWS and runtime_offers(_DIRECTORY_FEATURE):
+        answer: list[str] = restricted_native(
+            "contained_run_directory",
+            {"cwd": value, "workspace": str(workspace.absolute()), "home": str(home.absolute()) if home else None},
+            list,
+        )
+        if not answer:
+            return None
+        if len(answer) == 1:
+            resolved = Path(answer[0])
+            if resolved.is_absolute():
+                return resolved
         raise _reject()
     if not value or set(value) == {"/"}:
         return None

@@ -134,7 +134,6 @@ fn other_brace_words_keep_their_review() {
         "for n in {1..5..0}; do echo $n; done",
         "for n in {1..3}x; do echo $n; done",
         "for n in x{1..3}; do echo $n; done",
-        "for n in {1,2}; do echo $n; done",
         "for n in {1..3; do echo $n; done",
         "for n in {1234567..1234568}; do echo $n; done",
     ] {
@@ -191,4 +190,63 @@ fn a_seq_header_keeps_the_body_verdict() {
     ] {
         assert_ne!(decide(command).0, "allow", "{command}");
     }
+}
+
+/// A comma brace in a loop word is the words the shell makes of it, so a loop
+/// over `src/{one,two}.ts` reads each file as its spelled-out form would.
+#[test]
+fn a_comma_brace_header_unrolls_to_its_words() {
+    for (looped, unrolled) in [
+        (
+            "for f in src/{one,two}.ts; do wc -l \"$f\"; done",
+            "wc -l \"src/one.ts\"; wc -l \"src/two.ts\"",
+        ),
+        (
+            "for f in {README,AGENTS}.md docs; do cat $f; done",
+            "cat README.md; cat AGENTS.md; cat docs",
+        ),
+        ("for n in {1,2}; do echo $n; done", "echo 1; echo 2"),
+        (
+            "for f in {a,b}{c,d}; do cat $f; done",
+            "cat ac; cat ad; cat bc; cat bd",
+        ),
+        // Commas outside every brace are literal text.
+        (
+            "for f in src/{one,two},,old.ts; do cat $f; done",
+            "cat src/one,,old.ts; cat src/two,,old.ts",
+        ),
+    ] {
+        assert_eq!(
+            super::for_loop_unroll::unroll(looped).as_deref(),
+            Some(unrolled),
+            "{looped}"
+        );
+    }
+    for kept in [
+        "for f in src/{one,$x}.ts; do cat $f; done",
+        "for f in \"src/{one,two}.ts\"; do cat $f; done",
+        "for f in src/{one}.ts; do cat $f; done",
+        "for f in {a,{b,c}}; do cat $f; done",
+        "for f in src/{,one}.ts; do cat $f; done",
+        "for f in src/{one,}.ts; do cat $f; done",
+        "for f in src/{one,,two}.ts; do cat $f; done",
+    ] {
+        assert_ne!(
+            super::for_loop_unroll::unroll(kept).as_deref(),
+            Some("cat src/one.ts; cat src/two.ts"),
+            "{kept}"
+        );
+    }
+}
+
+#[test]
+fn a_read_loop_over_a_comma_brace_is_allowed_and_a_write_keeps_its_verdict() {
+    let command = "for f in src/{one,report-window}.ts; do echo \"--- $f\"; wc -l \"$f\"; rg -n '^(export |const )' \"$f\"; done";
+    let (action, reason) = decide(command);
+    assert_ne!(action, "review", "{command}: {reason}");
+    assert_ne!(action, "block", "{command}: {reason}");
+    assert_eq!(
+        decide("for f in {a,b}.env; do cat $f; done"),
+        decide("cat a.env; cat b.env")
+    );
 }

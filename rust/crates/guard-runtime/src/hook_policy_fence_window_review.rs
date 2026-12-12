@@ -48,7 +48,11 @@ pub(super) fn evaluate_binding(
 fn review_retry_decision(request: &HookPolicyFenceWindowRequestV1) -> Option<Value> {
     let failure = request.failure_code.as_deref()?;
     let event = request.event_name.as_deref();
-    let pre_admission = matches!(event, Some("PreToolUse" | "UserPromptSubmit"));
+    let pre_admission = request.action == "review_decide"
+        && matches!(event, Some("PreToolUse" | "UserPromptSubmit"));
+    let post_tool_snapshot = request.action == "review_post_tool_decide"
+        && event == Some("PostToolUse")
+        && failure == SNAPSHOT_NOT_CURRENT_ERROR;
     if failure == POLICY_SOURCE_FENCE_ERROR && pre_admission {
         let poll = plan_wait(
             request.elapsed_ms.unwrap_or(8_000),
@@ -68,7 +72,7 @@ fn review_retry_decision(request: &HookPolicyFenceWindowRequestV1) -> Option<Val
         && request.publisher_enabled
         && request.snapshot_present
         && request.remaining_ms.unwrap_or(0) > 0
-        && pre_admission
+        && (pre_admission || post_tool_snapshot)
         && (failure == SNAPSHOT_NOT_CURRENT_ERROR || request.snapshot_enforcing);
     if can_refresh {
         return Some(json!({

@@ -192,7 +192,7 @@ def test_doctor_ignores_disabled_or_missing_cursor_hook_script(
 
 
 def test_codex_doctor_result_drops_false_uninstalled_copy() -> None:
-    from codex_plugin_scanner.guard.codex_hook_registration import codex_doctor_result
+    from codex_plugin_scanner.guard.native_codex_ops import codex_doctor_result
 
     warnings, status = codex_doctor_result(
         [

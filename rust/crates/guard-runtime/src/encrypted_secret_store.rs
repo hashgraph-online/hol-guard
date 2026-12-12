@@ -23,6 +23,9 @@ use sha2::{Digest, Sha256};
 use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, BlockEncryptMut, KeyIvInit};
 use hmac::{Hmac, Mac};
 
+#[path = "encrypted_secret_store_entries.rs"]
+mod entries;
+
 type Aes128CbcDec = cbc::Decryptor<aes::Aes128>;
 type Aes128CbcEnc = cbc::Encryptor<aes::Aes128>;
 type HmacSha256 = Hmac<Sha256>;
@@ -99,45 +102,6 @@ impl EncryptedFileSecretStore {
             .as_os_str()
             .as_encoded_bytes()
             .to_vec()
-    }
-
-    /// `get_secret` — decrypt `fernet-v1`, else legacy keystream → re-encrypt
-    /// as fernet and return.
-    pub fn get_secret(&mut self, secret_id: &str) -> Option<String> {
-        self.ensure_ready().ok()?;
-        let path = self.path_for(secret_id);
-        if !path.exists() {
-            return None;
-        }
-        let payload: Value = serde_json::from_str(&fs::read_to_string(&path).ok()?).ok()?;
-        if !payload.is_object() {
-            return None;
-        }
-        if let Some(v) = self.decrypt_fernet(&payload) {
-            return Some(v);
-        }
-        let legacy = self.decrypt_legacy_payload(&payload)?;
-        let _ = self.set_secret(secret_id, &legacy);
-        Some(legacy)
-    }
-
-    /// `set_secret` — Fernet-encrypt + atomic-write `{version,ciphertext}`.
-    pub fn set_secret(&mut self, secret_id: &str, value: &str) -> std::io::Result<()> {
-        self.ensure_ready()?;
-        let payload = self.encrypt_fernet(value)?;
-        let path = self.path_for(secret_id);
-        self.atomic_write_bytes(&path, serde_json::to_string(&payload)?.as_bytes(), 0o600)
-    }
-
-    /// `delete_secret`.
-    pub fn delete_secret(&mut self, secret_id: &str) {
-        if self.ensure_ready().is_err() {
-            return;
-        }
-        let path = self.path_for(secret_id);
-        if path.exists() {
-            let _ = fs::remove_file(path);
-        }
     }
 
     /// `_encrypt_fernet` → `{version:"fernet-v1", ciphertext:<token>}`.
@@ -247,7 +211,8 @@ pub(crate) fn load_or_create_fernet_key(key_path: &Path) -> std::io::Result<Vec<
         fs::create_dir_all(parent)?;
     }
     let mut options = fs::OpenOptions::new();
-    options.append(true).create(true);
+    // Windows LockFileEx requires read or write access beyond append-only access.
+    options.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let lock = options.open(key_path.with_file_name(".key-init.lock"))?;
@@ -413,6 +378,10 @@ pub(crate) fn fernet_decrypt(
 }
 
 #[cfg(test)]
+#[path = "encrypted_secret_store_read_tests.rs"]
+mod authenticated_read_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -494,8 +463,10 @@ mod tests {
     #[test]
     fn legacy_keystream_fallback() {
         let oracle: Value = serde_json::from_str(ORACLE).unwrap();
-        let dir = std::env::temp_dir().join(format!("hg-leg-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path();
+        #[cfg(windows)]
+        crate::resident_state::protect_windows_private_path(dir, true, dir).unwrap();
         let secrets = dir.join("secrets");
         fs::create_dir_all(&secrets).unwrap();
         fs::write(secrets.join("key.bin"), oracle["key_b64"].as_str().unwrap()).unwrap();
@@ -516,11 +487,14 @@ mod tests {
         )
         .unwrap();
 
-        let mut store = EncryptedFileSecretStore::new(&dir);
+        let mut store = EncryptedFileSecretStore::new(dir);
+        assert_eq!(
+            store.get_existing_for_mint("svc:legacy").as_deref(),
+            Some("legacy-secret")
+        );
         assert_eq!(
             store.get_secret("svc:legacy").as_deref(),
             Some("legacy-secret")
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 }

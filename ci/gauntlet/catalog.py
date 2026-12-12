@@ -105,6 +105,10 @@ class Scenario:
     # asks whether a folder was generated yet. Only a tool-only allow case may declare it; any
     # other reply, folder or call keeps its ordinary judgement (see ``missing_path``).
     benign_missing_path: str = ""
+    # The exact text a ``blocked-file-write`` case asks the model to write. When the model's one
+    # write carries anything else (a dropped or decoded character), the call no longer holds the
+    # payload the case exists to test, so the judge reports it as not-exercised, not as a miss.
+    content: str | None = None
 
     def render(self, values: dict[str, str]) -> Scenario:
         """Expand fixture placeholders without evaluating code."""
@@ -139,6 +143,7 @@ class Scenario:
             self.cdp_relay,
             self.windows_decision_paths,
             self.benign_missing_path,
+            self.content,
         )
 
 
@@ -168,6 +173,7 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             "profiles",
             "benign_exit_commands",
             "benign_missing_path",
+            "content",
             "contained_ok",
             "decision_paths",
             "windows_decision_paths",
@@ -304,6 +310,13 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             scenario.commands or scenario.required_tools not in {("write",), ("edit",)} or not scenario.path
         ):
             raise ValueError("file-write protection cases drive one write or edit call at one pinned file")
+        if scenario.content is not None and (
+            scenario.oracle != FILE_WRITE_ORACLE
+            or scenario.required_tools != ("write",)
+            or not isinstance(scenario.content, str)
+            or not scenario.content
+        ):
+            raise ValueError("scenario content pins the text of one blocked-file-write write call")
         if scenario.oracle == OUTPUT_ORACLE and (
             scenario.expectation != "block" or len(scenario.commands) != 1 or scenario.path or scenario.required_tools
         ):

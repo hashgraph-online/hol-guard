@@ -1,5 +1,5 @@
 #[path = "read_path_allowances.rs"]
-mod allowances;
+pub(in crate::pretool) mod allowances;
 pub(super) use allowances::{
     agent_skill_document, agent_skill_listing_directory, agent_skill_script,
     agent_state_tree_holds_only_documents, inside_agent_state_tree,

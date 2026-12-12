@@ -1,5 +1,7 @@
 """Provisional repair is crash reversible and cannot claim native completion."""
 
+import hashlib
+import json
 import multiprocessing
 import os
 import time
@@ -11,13 +13,13 @@ from codex_plugin_scanner.guard import codex_hook_repair as repair
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
 from codex_plugin_scanner.guard.codex_hook_manifest import CODEX_AUTHORITY_REPAIR_ACTION
 from codex_plugin_scanner.guard.codex_hook_recovery import (
-    commit_hook_publication,
     hook_publication_pending,
     recover_hook_publication,
 )
 from codex_plugin_scanner.guard.native_owned import codex_install_transaction
 from codex_plugin_scanner.guard.runtime_transition import TransitionError
 from tests.codex_hook_paths_support import hook_authority_receipt_path, hook_secret_path
+from tests.codex_publication_steps import commit_hook_publication
 
 from .test_codex_hook_recovery import installed  # noqa: F401 -- shared isolated fixture
 from .test_codex_hook_repair_authorization import _grant, prepared_repair  # noqa: F401 -- shared isolated fixture
@@ -52,6 +54,18 @@ def test_provisional_manifest_only_and_ordinary_commit_refused(prepared_repair):
             replace(pending, publication_monotonic=0).compare("after")
         assert wrong_time.value.reason == "codex_hook_recovery_repair_owner_mismatch"
         assert manifest.read_bytes() == prepared.manifest_change.after
+        journal = context.guard_home / "managed/codex/authority-mutations.jsonl"
+        manifest_digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        manifest_records = [
+            event
+            for event in map(json.loads, journal.read_text(encoding="utf-8").splitlines())
+            if event["operation_id"] == owner.operation_id and event["after_digest"] == manifest_digest
+        ]
+        assert len(manifest_records) == 1
+        assert manifest_records[0]["operation"] == "publish"
+        assert manifest_records[0]["actor"] == CODEX_AUTHORITY_REPAIR_ACTION
+        assert manifest_records[0]["before_present"] is False
+        assert manifest_records[0]["after_present"] is True
         assert hook_publication_pending(context.guard_home)
         with pytest.raises(CodexHookIntegrityError) as refusal:
             commit_hook_publication(context.guard_home)

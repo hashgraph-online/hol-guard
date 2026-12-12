@@ -1,0 +1,115 @@
+//! No failure the sink returns after its arguments parse ends without a
+//! record request: `run_with` is the sink's only exit for a failure.
+
+use std::cell::RefCell;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+use super::run_with;
+use crate::hook_direct::contained::request::{
+    REQUEST_DIRECTORY_PREFIX, REQUEST_FILE_NAME, REQUEST_SCHEMA,
+};
+
+fn arguments(
+    guard_home: &Path,
+    workspace: &Path,
+    request_file: &Path,
+    digest: &str,
+) -> Vec<String> {
+    [
+        ("--harness", "omp".to_owned()),
+        ("--guard-home", guard_home.display().to_string()),
+        ("--workspace", workspace.display().to_string()),
+        ("--request-file", request_file.display().to_string()),
+        ("--request-sha256", digest.to_owned()),
+        ("--home", guard_home.display().to_string()),
+    ]
+    .into_iter()
+    .flat_map(|(name, value)| [name.to_owned(), value])
+    .collect()
+}
+
+/// Run the sink with `args`, returning its exit status and every record
+/// request it sent.
+fn run(args: &[String], taken: bool) -> (i32, Vec<(PathBuf, Value)>) {
+    let sent = RefCell::new(Vec::new());
+    let code = run_with(args, |state_base, request, _deadline| {
+        let request: Value = serde_json::from_slice(request).unwrap();
+        sent.borrow_mut().push((state_base.to_path_buf(), request));
+        taken
+    });
+    (code, sent.into_inner())
+}
+
+fn snapshot(temp: &Path, workspace: &Path) -> (PathBuf, String) {
+    let raw = serde_json::to_vec(&json!({
+        "schema": REQUEST_SCHEMA,
+        "workspace": workspace,
+        "payload": {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "bash",
+            "tool_use_id": "call-1",
+            "tool_input": { "command": "pytest" },
+            "cwd": workspace,
+        },
+    }))
+    .unwrap();
+    let directory = temp.join(format!("{REQUEST_DIRECTORY_PREFIX}record"));
+    std::fs::create_dir(&directory).unwrap();
+    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let file = directory.join(REQUEST_FILE_NAME);
+    std::fs::write(&file, &raw).unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    (file, hex::encode(Sha256::digest(&raw)))
+}
+
+#[test]
+fn arguments_that_do_not_parse_name_nowhere_to_record() {
+    let (code, sent) = run(&["--harness".to_owned()], true);
+    assert_eq!(code, 126);
+    assert!(sent.is_empty());
+}
+
+#[test]
+fn a_failure_before_the_request_is_read_is_still_recorded() {
+    let guard_home = tempfile::tempdir().unwrap();
+    let missing = guard_home.path().join("no-such-workspace");
+    let args = arguments(guard_home.path(), &missing, &missing, &"0".repeat(64));
+    let (code, sent) = run(&args, false);
+    assert_eq!(code, 126);
+    let [(state_base, request)] = sent.as_slice() else {
+        panic!("expected one record request, got {sent:?}");
+    };
+    assert_eq!(state_base, &guard_home.path().join("native-runtime"));
+    assert_eq!(request["operation"], "hook_evidence_writer");
+    let body = &request["request"];
+    assert_eq!(body["action"], "submit_contained_failure");
+    assert_eq!(body["harness"], "omp");
+    assert_eq!(body["kind"], "unauthorized");
+    assert_eq!(body["reason_code"], "contained_run_authorization_failed");
+    assert_eq!(body["exit_code"], 126);
+    assert!(body.get("payload").is_none());
+}
+
+#[test]
+fn a_failure_after_the_request_is_read_carries_the_call() {
+    let guard_home = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let workspace = std::fs::canonicalize(workspace.path()).unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let (file, digest) = snapshot(temp.path(), &workspace);
+    // No resident runs for this Guard home, so authorization fails.
+    let args = arguments(guard_home.path(), &workspace, &file, &digest);
+    let (code, sent) = run(&args, true);
+    assert_eq!(code, 126);
+    let [(_, request)] = sent.as_slice() else {
+        panic!("expected one record request, got {sent:?}");
+    };
+    let body = &request["request"];
+    assert_eq!(body["reason_code"], "contained_run_authorization_failed");
+    assert_eq!(body["payload"]["tool_use_id"], "call-1");
+    assert_eq!(body["payload"]["tool_input"]["command"], "pytest");
+}

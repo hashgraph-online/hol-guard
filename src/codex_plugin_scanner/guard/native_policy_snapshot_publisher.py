@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -134,6 +135,7 @@ class NativePolicySnapshotPublisher(
         self._wall_clock = wall_clock or time.time
         self._monotonic_clock = monotonic_clock or time.monotonic
         self._condition = threading.Condition()
+        self._direct_evidence_publish_lock = threading.Lock()
         self._publish_event = threading.Event()
         # Set once on close; also cancels the publisher thread's native helpers.
         self._close_event = threading.Event()
@@ -159,6 +161,7 @@ class NativePolicySnapshotPublisher(
         self._retry_not_before_monotonic: float | None = None
         self._failure_count = 0
         self._init_resident_recovery()
+        self._workspace_registration_owner = os.urandom(16).hex()
         self._workspace_paths: set[Path] = set()
         self._pending_workspace_paths: set[Path] = set()
         # Pending workspaces the current ACK already covers. They compile with
@@ -204,6 +207,22 @@ class NativePolicySnapshotPublisher(
 
     def close(self, *, timeout_seconds: float = 1.0, deadline_monotonic: float | None = None) -> bool:
         return self.close_contained(timeout_seconds=timeout_seconds, deadline_monotonic=deadline_monotonic)
+
+    def quiesce_direct_evidence(self, stop: Callable[..., bool], *, deadline_monotonic: float) -> bool:
+        """Withdraw the lane and let the last admitted publication finish before draining."""
+
+        windows = os.name == "nt"
+        if not windows:
+            self.enable_direct_evidence_drain(False)
+        remaining = max(0.0, deadline_monotonic - time.monotonic())
+        if not self._direct_evidence_publish_lock.acquire(timeout=remaining):
+            return False
+        try:
+            if windows and not self._quiesce_windows_evidence_ack(deadline_monotonic=deadline_monotonic):
+                return False
+            return stop(timeout_seconds=max(0.0, deadline_monotonic - time.monotonic()))
+        finally:
+            self._direct_evidence_publish_lock.release()
 
     def close_contained(self, *, timeout_seconds: float = 1.0, deadline_monotonic: float | None = None) -> bool:
         """Retain publication ownership until the publisher thread exits."""
@@ -415,7 +434,7 @@ class NativePolicySnapshotPublisher(
                 return None
             return cast(dict[str, object], json.loads(json.dumps(self._snapshot)))
 
-    def current_snapshot_binding(self) -> dict[str, object] | None:
+    def current_snapshot_binding(self, *, readiness_workspace: Path | None = None) -> dict[str, object] | None:
         """Return the small immutable request binding for the hot hook path.
 
         The resident owns the authenticated full snapshot after publication.
@@ -435,7 +454,26 @@ class NativePolicySnapshotPublisher(
             }
             if "command_extensions" in snapshot:
                 binding["command_extensions_bound"] = True
+            if readiness_workspace is not None:
+                candidate = self._resolved_workspace(readiness_workspace)
+                target = (snapshot.get("generation"), snapshot.get("policy_digest"))
+                proof = self._workspace_readiness_proof(candidate, target)
+                if proof is not None:
+                    binding["direct_lane_proof"] = proof
             return binding_with_harness_postures(binding, self._harness_postures)
+
+    def current_workspace_readiness_binding(self, workspace: Path | None) -> dict[str, object] | None:
+        return self.current_snapshot_binding(readiness_workspace=workspace)
+
+    def _workspace_readiness_proof(
+        self, candidate: Path | None, target: tuple[object, object]
+    ) -> dict[str, object] | None:
+        if candidate not in self._workspace_paths or candidate in self._pending_workspace_paths:
+            return None
+        publication = self._workspace_readiness_publication(target)
+        if publication is None:
+            return None
+        return {"generation": target[0], "policy_digest": target[1], "publication": publication}
 
     def current_runtime_status(self) -> Any | None:
         """Return the verified runtime status bound to the acknowledged snapshot."""

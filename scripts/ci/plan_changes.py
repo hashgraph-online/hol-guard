@@ -74,6 +74,8 @@ _PYTHON_PLATFORM_REQUIRED_GLOBS = (
     re.compile(r"^src/codex_plugin_scanner/guard/(cli|native|policy|runtime|store)([_./]|$)"),
     re.compile(r"^tests/test_native_[^/]+\.py$"),
     re.compile(r"^tests/test_guard_(benign_false_positive_gate|cli_hook_rpc_budget|gauntlet_replay_gate|shell_command_wrappers)\.py$"),
+    re.compile(r"^tests/test_guard_package_intent_typescript\.py$"),
+    re.compile(r"^tests/test_opencode_(adapter|config_lock|native_bridge|pretool|pretool_description|v2_refresh)\.py$"),
     re.compile(r"^tests/test_mcp_relay_[^/]+\.py$"),
 )
 
@@ -146,15 +148,18 @@ def _python_requires_platform(path: str) -> bool:
     return any(pattern.match(path) for pattern in _PYTHON_PLATFORM_REQUIRED_GLOBS)
 
 
-def _python_has_focused_test(path: str, *, root: Path) -> bool:
+def focused_tests_for_source(path: str, *, root: Path) -> list[str]:
     stem = Path(path).stem
-    return any((root / "tests").glob(f"test_*{stem}*.py"))
+    return sorted(candidate.relative_to(root).as_posix() for candidate in (root / "tests").glob(f"test_*{stem}*.py"))
 
 
 def _python_change_requires_platform(path: str, *, root: Path) -> bool:
     if path.startswith("tests/"):
         return not Path(path).name.startswith("test_")
-    return path.startswith("src/") and not _python_has_focused_test(path, root=root)
+    if not path.startswith("src/"):
+        return False
+    targets = focused_tests_for_source(path, root=root)
+    return not targets or any(_python_requires_platform(target) for target in targets)
 
 
 def plan(base: str, head: str, *, root: Path) -> Plan:

@@ -1,13 +1,19 @@
 """Tests for operational-security checks."""
 
+import json
 import tempfile
 from pathlib import Path
 
 from codex_plugin_scanner.checks.operational_security import (
+    NPM_INSTALL_SCRIPT_CHECK,
     check_dependabot_configured,
     check_dependency_lockfiles,
+    check_npm_install_scripts,
     run_operational_security_checks,
 )
+from codex_plugin_scanner.models import ScanOptions
+from codex_plugin_scanner.reporting import build_json_payload
+from codex_plugin_scanner.scanner import scan_plugin
 
 
 def _write_file(path: Path, content: str) -> None:
@@ -20,6 +26,83 @@ def test_operational_checks_not_applicable_without_surface():
         results = run_operational_security_checks(Path(tmpdir))
         assert sum(check.points for check in results) == 0
         assert sum(check.max_points for check in results) == 0
+
+
+def test_operational_scan_reports_npm_install_scripts_without_exposing_commands(tmp_path: Path):
+    _write_file(tmp_path / "mcp.json", '{"mcpServers":{"example":{"url":"https://example.test/mcp"}}}')
+    _write_file(tmp_path / "package.json", '{"scripts":{"test":"echo unit"}}')
+    baseline = scan_plugin(tmp_path)
+    _write_file(
+        tmp_path / "package.json",
+        json.dumps(
+            {
+                "scripts": {
+                    "postinstall": "echo fixture-private-command",
+                    "prepare": "echo build",
+                    "test": "echo unit",
+                },
+            }
+        ),
+    )
+
+    result = scan_plugin(tmp_path)
+    (check,) = (
+        check for category in result.categories for check in category.checks if check.name == NPM_INSTALL_SCRIPT_CHECK
+    )
+
+    assert check.completed and check.passed and check.max_points == 0
+    assert result.score == baseline.score
+    (finding,) = check.findings
+    assert finding.rule_id == "NPM_INSTALL_LIFECYCLE_SCRIPTS"
+    assert finding.severity.value == "info"
+    assert finding.file_path == "package.json"
+    assert "postinstall, prepare" in finding.description
+    assert "fixture-private-command" not in repr(check)
+    assert "echo unit" not in repr(check)
+
+
+def test_npm_install_script_check_reports_partial_data_and_keeps_known_hooks(tmp_path: Path):
+    _write_file(tmp_path / "package.json", '{"scripts":{"install":false,"prepare":"echo build"}}')
+
+    check = check_npm_install_scripts(tmp_path)
+
+    assert check.applicable and not check.completed
+    (finding,) = check.findings
+    assert "prepare" in finding.description
+
+
+def test_repository_report_includes_child_npm_install_script_evidence(tmp_path: Path) -> None:
+    _write_file(
+        tmp_path / ".agents/plugins/marketplace.json",
+        '{"name":"repo","plugins":[{"name":"demo","source":{"source":"local","path":"./demo"}}]}',
+    )
+    _write_file(tmp_path / "demo/.codex-plugin/plugin.json", '{"name":"demo","version":"1.0.0"}')
+    _write_file(tmp_path / "package.json", '{"name":"repo"}')
+    manifest = tmp_path / "demo/package.json"
+    _write_file(manifest, '{"scripts":{"postinstall":"echo fixture-command"}}')
+    options = ScanOptions(ecosystem="codex", cisco_mcp_scan="off", cisco_skill_scan="off")
+
+    result = scan_plugin(tmp_path, options)
+    assert result.scope == "repository"
+    (finding,) = [item for item in result.findings if item.rule_id == "NPM_INSTALL_LIFECYCLE_SCRIPTS"]
+    assert finding.file_path == "demo/package.json"
+    report = build_json_payload(result)
+    assert "fixture-command" not in json.dumps(report)
+    coverage = report["universal"]["coverage"]
+
+    _write_file(manifest, '{"scripts":{"postinstall":false}}')
+    partial = build_json_payload(scan_plugin(tmp_path, options))["universal"]["coverage"]
+    assert partial["applicableCheckCount"] == coverage["applicableCheckCount"]
+    assert partial["completedCheckCount"] == coverage["completedCheckCount"] - 1
+
+
+def test_npm_install_script_check_rejects_symlinked_manifest(tmp_path: Path):
+    _write_file(tmp_path / "other.json", '{"scripts":{"install":"echo outside-scan"}}')
+    (tmp_path / "package.json").symlink_to("other.json")
+
+    check = check_npm_install_scripts(tmp_path)
+
+    assert check.applicable and not check.completed and not check.findings
 
 
 def test_operational_checks_pass_for_hardened_workflows():
@@ -86,6 +169,8 @@ def test_operational_checks_flag_common_workflow_risks():
         names = {check.name: check for check in results}
 
         assert names["Third-party GitHub Actions pinned to SHAs"].passed is False
+        finding = names["Third-party GitHub Actions pinned to SHAs"].findings[0]
+        assert (finding.file_path, finding.line_number) == (".github/workflows/ci.yml", 9)
         assert names["No write-all GitHub Actions permissions"].passed is False
         assert names["No privileged untrusted checkout patterns"].passed is False
         assert names["Dependabot configured for automation surfaces"].passed is False
