@@ -177,6 +177,28 @@ fn a_counted_poll_flattens_to_one_pass() {
     }
 }
 
+/// A header of plain words always takes a pass, so the commands after the
+/// loop read the value the last pass bound, as they do after `while true`.
+#[test]
+fn a_counted_poll_that_takes_a_pass_may_be_read_after_it() {
+    for (command, flat) in [
+        (
+            r#"for i in $(seq 1 60); do s=$(gh run view 7 -R example-org/app --json status -q .status); case "$s" in completed*) break;; esac; sleep 60; done; echo "$s""#,
+            r#"s=$(gh run view 7 -R example-org/app --json status -q .status); sleep 60; echo "$s""#,
+        ),
+        (
+            r#"for i in {1..5}; do n=$(git status --porcelain | wc -l); [ "$n" -eq 0 ] && break; sleep 1; done; echo "left: $n""#,
+            r#"n=$(git status --porcelain | wc -l); [ "$n" -eq 0 ]; sleep 1; echo "left: $n""#,
+        ),
+        (
+            r#"for try in 1 2 3; do s=$(git branch --show-current); [ -n "$s" ] && break; done; echo "$s""#,
+            r#"s=$(git branch --show-current); [ -n "$s" ]; echo "$s""#,
+        ),
+    ] {
+        assert_eq!(flatten(command).as_deref(), Some(flat), "{command}");
+    }
+}
+
 /// A counted loop keeps its review when a pass differs from the next or does
 /// anything a poll's pass may not.
 #[test]
@@ -202,6 +224,8 @@ fn other_counted_loops_keep_their_review() {
         // commands after it may not read what the body binds.
         r#"for i in missing/*.txt; do f=README.md; done; cat "$f""#,
         r#"for i in $(seq 1 0); do f=README.md; done; cat "${f}""#,
+        r#"for i in $(seq 1 0) src/*.md; do f=README.md; done; cat "$f""#,
+        r#"for i in 1 docs/*.md; do s=$(date); done; echo "$s""#,
         r#"for i in 1 2; do if test -f ready; then t=README.md; break; fi; done; cat "$t""#,
         r#"for i in 1 2; do if test -f ready; then cd src; break; fi; sleep 1; done; cat notes.txt"#,
     ] {
