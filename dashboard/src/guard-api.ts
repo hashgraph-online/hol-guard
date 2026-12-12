@@ -2523,6 +2523,7 @@ export type AgentNetworkPendingContextSend = {
 };
 
 export type AgentNetworkLocalStatus = {
+  enrollment_auth?: "cloud_dpop_v1";
   schema_version: string;
   alpha_eligible: boolean;
   enabled: boolean;
@@ -2557,6 +2558,7 @@ export async function fetchAgentNetworkCapability(): Promise<Record<string, unkn
 }
 
 export type AgentNetworkEnrollmentQuote = {
+  intent_id: string;
   quote_id: string;
   expires_at: string;
   registration_fee_credits: number | null;
@@ -2570,6 +2572,7 @@ export type AgentNetworkEnrollment = {
 };
 
 export type AgentNetworkEnrollmentConfirmation = {
+  intent_id: string;
   display_name: string;
   declared_provider: string;
   quote_id: string;
@@ -2577,35 +2580,41 @@ export type AgentNetworkEnrollmentConfirmation = {
 };
 
 export class AgentNetworkEnrollmentConflictError extends Error {}
+export class NetworkConsentRequired extends Error {}
+export class NetworkSelectionChanged extends Error {}
 
-export function quoteAgentNetworkEnrollment(ownerKey: string): Promise<AgentNetworkEnrollmentQuote> {
-  return readJson("/v1/agent-network/broker/quote", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ owner_key: ownerKey }),
+async function enrollmentRequest<T>(action: "quote" | "register" | "registration" | "pair" | "intent", payload: object): Promise<T> {
+  const response = await fetchWithGuardAuth(`/v1/agent-network/broker/${action}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
   });
+  if (response.ok) return response.json();
+  const reason = (await response.json().catch(() => null))?.error;
+  if (reason === "network_consent_required") throw new NetworkConsentRequired();
+  if (reason === "network_selection_changed") throw new NetworkSelectionChanged();
+  if (reason === "broker_enrollment_conflict") throw new AgentNetworkEnrollmentConflictError();
+  throw new Error("Enrollment unavailable");
 }
 
-export async function confirmAgentNetworkEnrollment(
-  ownerKey: string, { display_name, declared_provider, quote_id, accepted_fee_credits }: AgentNetworkEnrollmentConfirmation,
+export function quoteAgentNetworkEnrollment(agent_ref: string, network_id: string): Promise<AgentNetworkEnrollmentQuote> {
+  return enrollmentRequest("quote", { agent_ref, network_id });
+}
+
+export function recoverNetworkIntent(intent_id: string, quote_id: string): Promise<{ runtime_id: string | null; confirmed: boolean }> {
+  return enrollmentRequest("intent", { intent_id, quote_id });
+}
+
+export function confirmAgentNetworkEnrollment(
+  { intent_id, display_name, declared_provider, quote_id, accepted_fee_credits }: AgentNetworkEnrollmentConfirmation,
 ): Promise<AgentNetworkEnrollment> {
-  const response = await fetchWithGuardAuth("/v1/agent-network/broker/register", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ display_name, declared_provider, quote_id, accepted_fee_credits, owner_key: ownerKey }),
-  });
-  if (response.status === 409) throw new AgentNetworkEnrollmentConflictError();
-  if (!response.ok) throw new Error("Guard could not confirm registration.");
-  return response.json();
+  return enrollmentRequest("register", { intent_id, display_name, declared_provider, quote_id, accepted_fee_credits });
 }
 
-export function checkAgentNetworkEnrollment(ownerKey: string, runtimeId: string): Promise<AgentNetworkEnrollment> {
-  return readJson("/v1/agent-network/broker/registration", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ owner_key: ownerKey, runtime_id: runtimeId }),
-  });
+export function checkAgentNetworkEnrollment(intent_id: string, runtime_id: string): Promise<AgentNetworkEnrollment> {
+  return enrollmentRequest("registration", { intent_id, runtime_id });
 }
 
-export function connectAgentNetworkEnrollment(ownerKey: string, runtimeId: string): Promise<{ relay_uaid: string }> {
-  return readJson("/v1/agent-network/broker/pair", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ owner_key: ownerKey, runtime_id: runtimeId }),
-  });
+export function connectAgentNetworkEnrollment(intent_id: string, runtime_id: string): Promise<{ relay_uaid: string }> {
+  return enrollmentRequest("pair", { intent_id, runtime_id });
 }
 
 export type AgentNetworkInvite = {

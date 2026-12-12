@@ -1,11 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { defaultSettingsPayload, emptyInventoryPayload, emptyPoliciesPayload, emptyReceiptsPayload, freeStateSnapshot } from "./fixture-states";
 
-const ownerKey = "fixture-owner-token";
+const intent_id = "f".repeat(64);
+const selection = { agent_ref: "sha256:" + "a".repeat(64), network_id: "alpha" };
 const runtimeId = "68294d43-217b-4e5b-8fac-1ef6759653a8";
 const uaid = "uaid:aid:fixture;uid=fixture;registry=hol;proto=a2a;nativeId=runtime%3Afixture";
-const storageKey = "guard-network-enrollment-confirmation-v1";
-const confirmation = {
+const storageKey = "guard-network-enrollment-confirmation-v2";
+const confirmation = { intent_id,
   display_name: "Research agent",
   declared_provider: "other",
   quote_id: "6a370b6e-842b-40fe-9b76-2f1fa66c4132",
@@ -18,6 +19,7 @@ async function openNetwork(page: Page, mode: EnrollmentMode = "recover") {
   const calls: Array<{ action: string; body: unknown }> = [];
   const expiresAt = new Date(Date.now() + 60_000).toISOString();
   let registrationRequests = 0;
+  let associated = false;
   let statusRequests = 0;
   let releaseFirst!: () => void;
   const delayFirst = new Promise<void>((resolve) => { releaseFirst = resolve; });
@@ -35,13 +37,26 @@ async function openNetwork(page: Page, mode: EnrollmentMode = "recover") {
       ...defaultSettingsPayload,
       settings: { ...defaultSettingsPayload.settings, network_alpha_eligible: true, experimental_agent_networks_enabled: true },
     };
-    else if (path === "/v1/agent-network/status") json = { enabled: true, networks: 0, local_networks: [] };
+    else if (path === "/v1/agent-network/status") json = { enabled: true, enrollment_auth: "cloud_dpop_v1",
+      networks: 1, local_networks: [{ network_id: "alpha", display_name: "Labs", can_invite: true }] };
+    else if (path === "/v1/swarm") json = {
+      schema: "guard-swarm-snapshot.v1", epoch: "one", observed_at_ms: 1, adapters: [],
+      discovery: { state: "ready", limited: false, detail: "" },
+      agents: ["managed", "observed"].map(origin => ({ origin, agent_ref: selection.agent_ref, id: origin, label: "Local", harness: "codex",
+        state: "running", workspace: null, task: "private", model: null, pid: null, activity: null, detail: "", started_at_ms: 1,
+        updated_at_ms: 1, revision: 1, queued: 0, context_calls: 0, input_tokens: 0, output_tokens: 0,
+        controls: { message: false, stop: false, steer: false, interrupt: false } })),
+    };
     else if (path === "/v1/agent-network/agents") json = { items: [], recovery_required: false };
     else if (path.startsWith("/v1/agent-network/broker/")) {
       const action = path.slice("/v1/agent-network/broker/".length);
+      if (action === "intent") {
+        expect(request.postDataJSON()).toEqual({ intent_id, quote_id: confirmation.quote_id });
+        return route.fulfill({ json: { runtime_id: associated || mode === "manual" ? runtimeId : null, confirmed: true } });
+      }
       calls.push({ action, body: request.postDataJSON() });
       if (action === "quote") {
-        json = { quote_id: confirmation.quote_id, expires_at: expiresAt, registration_fee_credits: 7 };
+        json = { intent_id, quote_id: confirmation.quote_id, expires_at: expiresAt, registration_fee_credits: 7 };
       } else if (action === "register") {
         registrationRequests += 1;
         if (registrationRequests === 1) {
@@ -53,6 +68,7 @@ async function openNetwork(page: Page, mode: EnrollmentMode = "recover") {
           return route.fulfill({ status: 503, json: { error: "unavailable" } });
         }
         if (mode === "refuse") return route.fulfill({ status: 409, json: { error: "broker_enrollment_conflict" } });
+        associated = true;
         return route.fulfill({ status: 202, json: { runtime_id: runtimeId, registration: "pending", uaid: null, awaiting_credits: false } });
       } else if (action === "registration") {
         statusRequests += 1;
@@ -167,8 +183,11 @@ async function enrollFixture(page: Page, mode: EnrollmentMode = "recover") {
     return saved === null ? null : JSON.parse(saved);
   }, storageKey);
   await openTab("Agents");
-  await expect(panel.getByLabel("Broker API key")).toHaveAttribute("type", "password");
-  await panel.getByLabel("Broker API key").fill(ownerKey);
+  await expect(panel.getByLabel("Broker API key")).toHaveCount(0);
+  const agent = panel.getByLabel("Managed agent");
+  await expect(agent.locator("option")).toHaveCount(2);
+  await agent.selectOption(selection.agent_ref);
+  await panel.getByLabel("Network for registration").selectOption("alpha");
   const name = panel.getByRole("textbox", { name: "Agent name" });
   const quote = panel.getByRole("button", { name: "Get registration quote" });
   await name.fill("Research\u0085agent");
@@ -181,10 +200,46 @@ async function enrollFixture(page: Page, mode: EnrollmentMode = "recover") {
   await quote.click();
   const accept = panel.getByRole("button", { name: "Register for 7 credits" });
   await expect(accept).toBeEnabled();
-  expect(calls).toEqual([{ action: "quote", body: { owner_key: ownerKey } }]);
+  expect(calls).toEqual([{ action: "quote", body: selection }]);
   await accept.click();
   return { calls, openTab, panel, readSaved, releaseFirst };
 }
+
+test("one Cloud consent request preserves the selection and never submits a purchase", async ({ page }) => {
+  const { calls, openTab } = await openNetwork(page);
+  let connects = 0;
+  await page.route("**/v1/cloud/connect", route => {
+    if (route.request().method() === "POST") {
+      expect(route.request().postDataJSON()).toEqual({ network_enrollment: true });
+      connects++;
+      return route.fulfill({ status: 202, json: { connect_required: true, connect_flow: {
+        state: "running", browser_opened: true, connect_url: "https://hol.org/guard/connect",
+        authorize_url: "https://hol.org/api/guard/oauth/authorize?network_enrollment=on", poll_after_ms: 250,
+      } } });
+    }
+    return route.fulfill({ json: { connect_required: false, connect_flow: null } });
+  });
+  await page.route("**/broker/quote", route => route.fulfill({
+    status: 401, json: { error: "network_consent_required" },
+  }), { times: 1 });
+  await openTab("Agents");
+  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const agent = panel.getByLabel("Managed agent");
+  await agent.selectOption(selection.agent_ref);
+  await panel.getByLabel("Network for registration").selectOption("alpha");
+  await panel.getByLabel("Agent name").fill("Research");
+  const quote = panel.getByRole("button", { name: "Get registration quote" });
+  await quote.click();
+  await panel.getByRole("button", { name: "Continue with Guard Cloud" }).click();
+  await expect(quote).toBeEnabled();
+  await expect(agent).toHaveValue(selection.agent_ref);
+  await expect(panel.getByLabel("Agent name")).toHaveValue("Research");
+  expect(connects).toBe(1);
+  expect(calls).toEqual([]);
+  await quote.click();
+  await expect(panel.getByRole("button", { name: "Register for 7 credits" })).toBeEnabled();
+  expect(calls).toEqual([{ action: "quote", body: selection }]);
+});
 
 test("paid registration requires a recoverable confirmation", async ({ page }) => {
   await page.addInitScript((key) => {
@@ -204,11 +259,10 @@ test("paid registration requires a recoverable confirmation", async ({ page }) =
 test("a saved in-memory runtime ID selects status before a quote retry", async ({ page }) => {
   const { calls, panel, readSaved } = await enrollFixture(page, "pending");
   await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
-  await panel.getByRole("button", { name: "Back to saved registration" }).click();
-  await panel.getByRole("button", { name: "Check saved registration" }).click();
+  await panel.getByRole("button", { name: "Check registration", exact: true }).click();
   await expect(panel.getByText("Add credits to your Broker account.", { exact: false })).toBeVisible();
   expect(calls.map(({ action }) => action)).toEqual(["quote", "register", "registration"]);
-  expect(calls.at(-1)?.body).toEqual({ owner_key: ownerKey, runtime_id: runtimeId });
+  expect(calls.at(-1)?.body).toEqual({ intent_id, runtime_id: runtimeId });
   expect(await readSaved()).toEqual({ ...confirmation, runtime_id: runtimeId });
 });
 
@@ -223,10 +277,9 @@ async function retryExpired(page: Page, { calls, openTab, panel, readSaved }: Aw
   await page.reload();
   await openTab("Agents");
   const retry = panel.getByRole("button", { name: "Retry saved registration" });
-  await expect(retry).toBeDisabled();
-  await expect(panel.getByLabel("Broker API key")).toHaveValue("");
+  await expect(retry).toBeEnabled();
+  await expect(panel.getByLabel("Broker API key")).toHaveCount(0);
   expect(calls).toHaveLength(2);
-  await panel.getByLabel("Broker API key").fill(ownerKey);
   await retry.click();
 }
 
@@ -240,24 +293,24 @@ test("paid agent enrollment resumes an expired confirmation and its pending iden
   await page.reload();
   await openTab("Agents");
   await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
-  await expect(panel.getByLabel("Broker API key")).toHaveValue("");
+  await expect(panel.getByLabel("Broker API key")).toHaveCount(0);
   const check = panel.getByRole("button", { name: "Check registration", exact: true });
-  await expect(check).toBeDisabled();
-  await panel.getByLabel("Broker API key").fill(ownerKey);
+  await expect(check).toBeEnabled();
   await check.click();
   await expect(panel.getByText("Add credits to your Broker account.", { exact: false })).toBeVisible();
   await check.click();
   await expect(panel.getByText(uaid, { exact: true })).toBeVisible();
-  expect(await readSaved()).toBeNull();
+  expect(await readSaved()).toEqual({ ...confirmation, runtime_id: runtimeId });
   await panel.getByRole("button", { name: "Connect agent" }).click();
+  await expect.poll(readSaved).toBeNull();
   await expect(panel.getByText("Agent connected.", { exact: false })).toBeVisible();
   await panel.getByRole("button", { name: "Register another agent" }).click();
   await expect(panel.getByRole("button", { name: "Get registration quote" })).toBeDisabled();
-  await expect(panel.getByLabel("Broker API key")).toHaveValue("");
-  const exactRequest = { ...confirmation, owner_key: ownerKey };
-  const runtimeRequest = { runtime_id: runtimeId, owner_key: ownerKey };
+  await expect(panel.getByLabel("Broker API key")).toHaveCount(0);
+  const exactRequest = confirmation;
+  const runtimeRequest = { runtime_id: runtimeId, intent_id };
   expect(calls).toEqual([
-    { action: "quote", body: { owner_key: ownerKey } },
+    { action: "quote", body: selection },
     { action: "register", body: exactRequest },
     { action: "register", body: exactRequest },
     { action: "registration", body: runtimeRequest },
@@ -266,19 +319,18 @@ test("paid agent enrollment resumes an expired confirmation and its pending iden
   ]);
 });
 
-test("a refused receipt keeps the exact confirmation until the user clears it", async ({ page }) => {
+test("a refused receipt cannot be discarded before reconciliation", async ({ page }) => {
   const fixture = await enrollFixture(page, "refuse");
   const { calls, panel, readSaved } = fixture;
   await retryExpired(page, fixture);
   await expect(panel.getByRole("alert")).toContainText("Broker rejected this confirmation");
   await expect(panel.getByRole("button", { name: "Get registration quote" })).toHaveCount(0);
   expect(await readSaved()).toEqual(confirmation);
-  await panel.getByRole("button", { name: "Clear rejected confirmation" }).click();
-  await expect(panel.getByRole("button", { name: "Get registration quote" })).toBeVisible();
-  expect(await readSaved()).toBeNull();
-  const exactRequest = { ...confirmation, owner_key: ownerKey };
+  await expect(panel.getByRole("button", { name: /Clear/ })).toHaveCount(0);
+  expect(await readSaved()).toEqual(confirmation);
+  const exactRequest = confirmation;
   expect(calls).toEqual([
-    { action: "quote", body: { owner_key: ownerKey } },
+    { action: "quote", body: selection },
     { action: "register", body: exactRequest },
     { action: "register", body: exactRequest },
   ]);
@@ -294,11 +346,10 @@ for (const { mode, title } of [
       await expect.poll(() => calls).toHaveLength(2);
       await openTab("Activity");
       await openTab("Agents");
-      await panel.getByLabel("Broker API key").fill(ownerKey);
       await panel.getByRole("button", { name: "Retry saved registration" }).click();
       if (mode === "stale") {
         await expect(panel.getByText(uaid, { exact: true })).toBeVisible();
-        expect(await readSaved()).toBeNull();
+        expect(await readSaved()).toEqual({ ...confirmation, runtime_id: runtimeId });
       } else {
         await expect(panel.getByRole("alert")).toContainText("Guard could not confirm the outcome");
         expect(await readSaved()).toEqual(confirmation);
@@ -308,17 +359,18 @@ for (const { mode, title } of [
       releaseFirst();
       await (await delayed).finished();
       if (mode === "stale-pending") {
+        await panel.getByRole("button", { name: "Check saved registration" }).click();
         await expect.poll(readSaved).toEqual({ ...confirmation, runtime_id: runtimeId });
-        await panel.getByRole("button", { name: "Retry saved registration" }).click();
+        await panel.getByRole("button", { name: "Check registration", exact: true }).click();
         await expect(panel.getByRole("alert")).toContainText("Guard could not complete this request");
-        expect(calls.at(-1)).toEqual({ action: "registration", body: { runtime_id: runtimeId, owner_key: ownerKey } });
+        expect(calls.at(-1)).toEqual({ action: "registration", body: { runtime_id: runtimeId, intent_id } });
         expect(await readSaved()).toEqual({ ...confirmation, runtime_id: runtimeId });
       }
       await openTab("Activity");
       await openTab("Agents");
       if (mode === "stale") {
-        await expect(panel.getByRole("button", { name: "Get registration quote" })).toBeVisible();
-        expect(await readSaved()).toBeNull();
+        await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
+        expect(await readSaved()).toEqual({ ...confirmation, runtime_id: runtimeId });
       } else {
         await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
         expect(await readSaved()).toEqual({ ...confirmation, runtime_id: runtimeId });
@@ -329,16 +381,75 @@ for (const { mode, title } of [
   });
 }
 
-test("a manually resolved registration requires explicit confirmation cleanup", async ({ page }) => {
-  const { calls, panel, readSaved } = await enrollFixture(page, "manual");
+test("a lost registration reply is reconciled by the native intent before another purchase", async ({ page }) => {
+  const { calls, panel } = await enrollFixture(page, "manual");
   await expect(panel.getByRole("alert")).toContainText("Guard could not confirm the outcome");
-  await panel.getByRole("button", { name: "Check an existing registration" }).click();
-  await panel.getByLabel("Registration ID").fill(runtimeId);
+  await panel.getByRole("button", { name: "Check saved registration" }).click();
+  await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
   await panel.getByRole("button", { name: "Check registration", exact: true }).click();
   await expect(panel.getByText(uaid, { exact: true })).toBeVisible();
-  expect(await readSaved()).toEqual(confirmation);
-  await panel.getByRole("button", { name: "Clear saved confirmation" }).click();
-  await expect(panel.getByRole("button", { name: "Register another agent" })).toBeVisible();
-  expect(await readSaved()).toBeNull();
-  expect(calls.map(({ action }) => action)).toEqual(["quote", "register", "registration"]);
+  expect(calls.map(c => c.action)).toEqual(["quote","register","registration"]);
+});
+
+test("a different Cloud owner never sees another account's saved confirmation", async ({ page }) => {
+  const { panel, openTab, calls } = await enrollFixture(page, "pending");
+  await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
+  await openTab("Activity");
+  await page.route("**/broker/intent", route => route.fulfill({status:409,json:{error:"network_selection_changed"}}));
+  await openTab("Agents");
+  await expect(panel.getByRole("alert")).toContainText("Cloud workspace");
+  await expect(panel).not.toContainText(confirmation.display_name);
+  await expect(panel.getByLabel("Registration ID")).toHaveCount(0);
+  expect(calls.map(c => c.action)).toEqual(["quote","register"]);
+});
+
+test("a change of account while the tab is in the background hides the pending receipt", async ({ page }) => {
+  const { panel, calls } = await enrollFixture(page, "pending");
+  await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
+  await page.route("**/broker/intent", route => route.fulfill({ status: 409, json: { error: "network_selection_changed" } }));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(panel.getByRole("alert")).toContainText("Cloud workspace");
+  await expect(panel).not.toContainText(confirmation.display_name);
+  await expect(panel.getByLabel("Registration ID")).toHaveCount(0);
+  expect(calls.map(c => c.action)).toEqual(["quote", "register"]);
+});
+
+test("double submission sends only the confirmed quote once", async ({ page }) => {
+  const { panel, calls, releaseFirst } = await enrollFixture(page, "stale");
+  try {
+    await expect.poll(() => calls.length).toBe(2);
+    await panel.locator("form").evaluate(form => {
+      (form as HTMLFormElement).requestSubmit();
+      (form as HTMLFormElement).requestSubmit();
+    });
+  } finally {
+    releaseFirst();
+  }
+  await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
+  expect(calls).toEqual([{ action: "quote", body: selection }, { action: "register", body: confirmation }]);
+});
+
+test("manual relay codes clear immediately and never go to enrollment", async ({ page }) => {
+  const { calls } = await openNetwork(page);
+  const code = "hol_pair_" + "X".repeat(32);
+  const logs: string[] = [];
+  page.on("console", message => logs.push(message.text()));
+  let submits = 0;
+  await page.route("**/agent-network/connect-relay", route => {
+    expect(route.request().postDataJSON()).toEqual({ pairing_code: code });
+    submits++;
+    return route.fulfill({ status: 403, json: { error: "broker_authorization_failed" } });
+  });
+  await page.getByRole("button", { name: "Join a Network", exact: true }).click();
+  await page.getByText("Connect a relay for automatic membership updates").click();
+  const input = page.getByLabel("One-time relay pairing code");
+  await expect(input).toHaveAttribute("type", "password");
+  await input.fill(code);
+  await page.getByRole("button", { name: "Connect relay", exact: true }).click();
+  await expect(input).toHaveValue("");
+  await expect(page.getByText(/get a fresh pairing code/)).toBeVisible();
+  expect(submits).toBe(1);
+  expect(calls).toEqual([]);
+  const exposed = await page.evaluate(() => JSON.stringify([document.body.innerHTML, location.href, history.state, sessionStorage, localStorage]));
+  expect(exposed + logs.join("")).not.toContain(code);
 });

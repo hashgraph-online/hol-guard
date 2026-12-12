@@ -6,6 +6,7 @@ import type { GuardCloudConnectStatusResponse } from "./guard-types";
 import {
   safeCloudConnectUrl,
   startOrRecoverCloudConnect,
+  startNetworkConsent,
   waitForAuthorizeUrl,
   waitForCloudConnection,
   type GuardCloudOpenStatus,
@@ -168,7 +169,10 @@ export function useGuardCloudConnect(
   return { state, startConnect };
 }
 
+const networkConsentFlow = { ...defaultGuardCloudConnectFlowDeps, start: startNetworkConsent };
+
 type ConnectGuardCloudButtonProps = {
+  networkEnrollment?: boolean;
   label?: string;
   variant?: "primary" | "secondary" | "outline" | "ghost" | "quiet";
   workingLabel?: string;
@@ -182,6 +186,7 @@ type ConnectGuardCloudButtonProps = {
  * flow instead of linking straight to the hol.org connect page.
  */
 export function ConnectGuardCloudButton({
+  networkEnrollment,
   label = "Connect Guard Cloud",
   variant = "secondary",
   workingLabel = "Starting sign-in…",
@@ -189,7 +194,7 @@ export function ConnectGuardCloudButton({
   className,
   onConnected,
 }: ConnectGuardCloudButtonProps) {
-  const { state, startConnect } = useGuardCloudConnect();
+  const { state, startConnect } = useGuardCloudConnect(networkEnrollment ? networkConsentFlow : undefined);
   const connected = state.status === "connected";
 
   const onConnectedRef = useRef(onConnected);

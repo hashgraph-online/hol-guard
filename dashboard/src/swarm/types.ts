@@ -1,6 +1,7 @@
 export const AGENT_STATES = ["starting", "running", "observed", "awaiting_input", "needs_attention", "completed", "failed", "stopping", "stopped", "interrupted"] as const;
 export type AgentState = typeof AGENT_STATES[number];
 export type Agent = {
+  agent_ref?: string;
   id: string; harness: string; label: string; origin: "managed" | "observed"; state: AgentState;
   workspace: string | null; task: string | null; model: string | null; pid: number | null;
   started_at_ms: number; updated_at_ms: number; detail: string;

@@ -84,7 +84,7 @@ const enrolledAddress = `${address};uid=member;registry=hol;proto=a2a;nativeId=r
 assert(readNetworkJoinRequest(JSON.stringify({ key_package: "abc123-_", relay_uaid: enrolledAddress }))?.relay_uaid === enrolledAddress,
   "join requests preserve the entire registered address");
 const enrollment = renderToStaticMarkup(<NetworkEnrollmentPanel />);
-assert(enrollment.includes('type="password"') && enrollment.includes("Get registration quote"), "enrollment starts with a masked key and a quote");
+assert(enrollment.includes("Update Guard") && !enrollment.includes('type="password"'), "a legacy daemon must be upgraded before enrollment");
 assert(!stable.includes("Get registration quote") && !disabled.includes("Get registration quote"), "enrollment is alpha opt-in only");
 assert(readNetworkJoinRequest(" abc123-_ ")?.key_package === "abc123-_",
   "existing plain join requests remain valid");

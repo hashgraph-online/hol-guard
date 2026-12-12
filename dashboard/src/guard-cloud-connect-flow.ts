@@ -84,6 +84,7 @@ export function parseGuardCloudConnectHttp(
 async function readCloudConnect(
   method: "GET" | "POST",
   signal: AbortSignal,
+  enrollment = false,
 ): Promise<GuardCloudOpenStatus> {
   const response = await fetchGuardApi("/v1/cloud/connect", {
     method,
@@ -91,7 +92,7 @@ async function readCloudConnect(
     ...(method === "POST"
       ? {
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({}),
+          body: JSON.stringify(enrollment ? { network_enrollment: true } : {}),
         }
       : {}),
   });
@@ -136,6 +137,10 @@ type ReadCloudConnect = (
   method: "GET" | "POST",
   signal: AbortSignal,
 ) => Promise<GuardCloudOpenStatus>;
+
+export function startNetworkConsent(signal: AbortSignal) {
+  return startOrRecoverCloudConnect(signal, (method, next) => readCloudConnect(method, next, true));
+}
 
 export async function startOrRecoverCloudConnect(
   signal: AbortSignal,
