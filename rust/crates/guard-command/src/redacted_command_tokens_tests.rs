@@ -198,6 +198,16 @@ fn standalone_network_credentials_stay_out_of_logs_and_exports() {
             expected
         );
         assert_eq!(crate::cloud_scrub::cloud_scrub_text(&assigned), expected);
+        let adjacent = format!(
+            "received {value}eyJheader.payload.{}; keep this",
+            "s".repeat(86)
+        );
+        for masked in [
+            redact_text(&adjacent).text,
+            crate::cloud_scrub::redact_sensitive_text(&adjacent),
+        ] {
+            assert_eq!(masked.replace("[redacted]", ""), "received ; keep this");
+        }
         assert!(!crate::cloud_scrub::cloud_scrub_text(&line).contains(&value));
     }
     assert_eq!(redact_text("hol_pair_status").count, 0);

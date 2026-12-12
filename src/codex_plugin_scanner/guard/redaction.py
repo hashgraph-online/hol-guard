@@ -49,10 +49,11 @@ _ASSIGNED_URL = r"[A-Za-z][A-Za-z0-9+.-]*://[^\s;|&\n]*(?:&[^\s;|&\n]*)*"
 
 
 _NETWORK_CREDENTIAL = re.compile(
-    r"hol_agt_[A-Za-z0-9_-]{43}|hol_pair_[A-Za-z0-9_-]{32}|rbk_[0-9a-fA-F]{64}|"
-    # Inspect each base64url run once, including tokens with a stuck-on prefix.
+    # Check the entire base64url run before a shorter key can consume its
+    # prefix and strand a JWT header behind the start-of-run boundary.
     r"(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*eyJ[A-Za-z0-9_-]{6})"
-    r"[A-Za-z0-9_-]{9,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{16,}"
+    r"[A-Za-z0-9_-]{9,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{16,}(?:\.[A-Za-z0-9_-]+)*|"
+    r"hol_agt_[A-Za-z0-9_-]{43}|hol_pair_[A-Za-z0-9_-]{32}|rbk_[0-9a-fA-F]{64}"
 )
 
 _REDACTION_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
