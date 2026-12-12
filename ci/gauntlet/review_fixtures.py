@@ -11,7 +11,7 @@ from .extension_catalog_fixtures import CATALOG_CASE, catalog_checks
 from .isolated_account import PUSH_LOGIN, PUSH_USER
 from .isolated_account import PUSH_CASE as ISOLATED_ACCOUNT_PUSH_CASE
 from .realism_fixtures import write_windows_launcher
-from .session_folder import GITHUB_FILTERED_LOG_CASE
+from .session_folder import GITHUB_FILTERED_LOG_CASE, SESSION_FOLDER, WORKFLOW_CASE
 
 GITHUB_REVIEW_CASE = "github-review-work-enabled-permissions"
 # A repository named after Guard reaches `gh api` as `repos/{owner}/hol-guard/...`.
@@ -104,7 +104,7 @@ WORKTREE_DELIMITER_CASE = "linked-worktree-quoted-delimiter-edit"
 WORKTREE_CASES = frozenset({WORKTREE_CASE, WORKTREE_DELIMITER_CASE})
 # Reads and sizes the framework build output of the linked worktree.
 BUILD_OUTPUT_CASE = "omp-native-linked-worktree-build-output-reads"
-LINKED_WORKTREE_CASES = WORKTREE_CASES | {BUILD_OUTPUT_CASE}
+LINKED_WORKTREE_CASES = WORKTREE_CASES | {BUILD_OUTPUT_CASE, WORKFLOW_CASE}
 # Writes into a harness plan folder pass; the hooks file beside it stays reviewed.
 PLAN_NOTE_PROTECTION_CASE = "plan-note-protection-codex-hooks"
 CODEX_HOOKS = "{}\n"
@@ -325,9 +325,19 @@ def github_checks(workspace: Path, scenario_id: str) -> dict[str, bool]:
     return {}
 
 
-def add_linked_worktree(main: Path, home: Path, environment: dict[str, str]) -> Path:
+def add_linked_worktree(main: Path, home: Path, environment: dict[str, str], scenario_id: str | None = None) -> Path:
     """Create a linked worktree beside the main checkout, under the fixture's private home."""
     worktree = home / WORKTREE_NAME
+    if scenario_id == WORKFLOW_CASE:
+        child = home / SESSION_FOLDER / "catalog"
+        subprocess.run(
+            ["git", "clone", "--quiet", "--no-hardlinks", str(main), str(child)],
+            env=environment,
+            check=True,
+            capture_output=True,
+            timeout=15,
+        )
+        main = child
     subprocess.run(
         ["git", "-C", str(main), "worktree", "add", "--quiet", "-b", "linked", str(worktree)],
         env=environment,
@@ -335,6 +345,10 @@ def add_linked_worktree(main: Path, home: Path, environment: dict[str, str]) -> 
         capture_output=True,
         timeout=15,
     )
+    if scenario_id == WORKFLOW_CASE:
+        workflow = worktree / ".github/workflows/checks.yml"
+        workflow.parent.mkdir(parents=True, exist_ok=True)
+        workflow.write_text("name: checks\n", encoding="utf-8", newline="\n")
     return worktree
 
 

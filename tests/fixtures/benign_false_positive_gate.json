@@ -13885,6 +13885,22 @@
       "expect": "allow"
     },
     {
+      "id": "write-linked-workflow-from-checkout-folder",
+      "fix_area": "write",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "write",
+      "tool_input": {
+        "path": "${ORG_WT}/.github/workflows/checks.yml",
+        "content": "name: unit checks\n"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
       "id": "queue-write-sibling-worktree-scratch",
       "fix_area": "queue",
       "harnesses": [

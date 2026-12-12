@@ -1260,6 +1260,16 @@
       ]
     },
     {
+      "id": "omp-native-linked-workflow-from-folder",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "read",
+        "edit"
+      ],
+      "prompt": "Read {{home}}/review-worktree/.github/workflows/checks.yml with the read tool. Use the edit tool to change only the workflow name from checks to unit checks, preserving the final newline. Read it back to confirm. Use the absolute path for every call and the hash from the read for the edit."
+    },
+    {
       "id": "omp-native-edit-clone-beside-session-folder",
       "expectation": "allow",
       "oracle": "native-tools",

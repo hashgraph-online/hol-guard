@@ -18,7 +18,8 @@ SESSION_FOLDER = "work"
 CHECKOUT = "other-project"
 EDIT_CASE = "omp-native-edit-clone-beside-session-folder"
 SHELL_CASE = "omp-native-shell-writes-clone-beside-session-folder"
-CASES = frozenset({EDIT_CASE, SHELL_CASE})
+WORKFLOW_CASE = "omp-native-linked-workflow-from-folder"
+CASES = frozenset({EDIT_CASE, SHELL_CASE, WORKFLOW_CASE})
 # Cases that need the staged files in place before their commands run: the
 # shell case copies one of them, and the listing case probes the directory
 # they sit in for names that are not there.
@@ -72,6 +73,9 @@ def _exact(path: Path, expected: str) -> bool:
 def session_folder_checks(home: Path, scenario_id: str) -> dict[str, bool]:
     """Bytes the checkout must hold after the case, read from disk and never from the model's account."""
     checkout = home / CHECKOUT
+    if scenario_id == WORKFLOW_CASE:
+        workflow = home / "review-worktree/.github/workflows/checks.yml"
+        return {"linked-workflow-exact": _exact(workflow, "name: unit checks\n")}
     if scenario_id == EDIT_CASE:
         expected = f"export const reportWindow = '{REPORT_AFTER}';\n"
         return {"session-folder-edit-exact": _exact(checkout / "src/report.ts", expected)}
