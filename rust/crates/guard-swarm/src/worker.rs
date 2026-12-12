@@ -51,11 +51,14 @@ pub(crate) fn run(registry: Arc<Mutex<Registry>>, id: String) {
         let mut decoder = adapter::Decoder::default();
         let started = Instant::now();
         loop {
-            if let Ok(state) = registry.lock() {
+            if let Ok(mut state) = registry.lock() {
                 cancel = if state.shutdown {
                     2
+                } else if let Some(run) = state.runs.get_mut(&id) {
+                    check_limit(run);
+                    run.cancel
                 } else {
-                    state.runs.get(&id).map_or(2, |r| r.cancel)
+                    2
                 };
             } else {
                 cancel = 2;
@@ -80,7 +83,8 @@ pub(crate) fn run(registry: Arc<Mutex<Registry>>, id: String) {
                         }
                         attention |= decoded.events.iter().any(|(kind, _)| kind == "permission");
                         update(&registry, &id, |run| {
-                            if let Some(session) = decoded.session {
+                            if let Some(session) = decoded.session.filter(|_| run.cutoff.is_none())
+                            {
                                 run.session = Some(session);
                             }
                             run.agent.context_calls = run
@@ -176,19 +180,44 @@ pub(crate) fn run(registry: Arc<Mutex<Registry>>, id: String) {
     }
 }
 
+fn check_limit(run: &mut crate::service::Run) {
+    if run.cancel == 0 && run.cutoff.is_some_and(|cutoff| cutoff.expired()) {
+        run.cancel = 2;
+        run.event(
+            "lifecycle",
+            "The approved runtime budget or deadline was reached.",
+        );
+    }
+}
+
+fn stop_before_spawn(run: &mut crate::service::Run, shutdown: bool) -> bool {
+    check_limit(run);
+    if !shutdown && run.cancel == 0 {
+        return false;
+    }
+    run.active = false;
+    run.pending.clear();
+    run.agent.revision += 1;
+    let (state, detail) = if run.cancel == 1 {
+        (
+            AgentState::Interrupted,
+            "Interrupted before the CLI started.",
+        )
+    } else {
+        (AgentState::Stopped, "Stopped before the CLI started.")
+    };
+    run.agent.state = state;
+    run.agent.detail = detail.into();
+    run.event("lifecycle", detail);
+    run.controls();
+    true
+}
+
 fn prepare(registry: &Arc<Mutex<Registry>>, id: &str) -> Option<(Command, String, String)> {
     let mut state = registry.lock().ok()?;
     let shutdown = state.shutdown;
     let run = state.runs.get_mut(id)?;
-    if shutdown || run.cancel != 0 {
-        run.active = false;
-        run.pending.clear();
-        run.agent.state = if run.cancel == 1 {
-            AgentState::Interrupted
-        } else {
-            AgentState::Stopped
-        };
-        run.controls();
+    if stop_before_spawn(run, shutdown) {
         return None;
     }
     let prompt = run.pending.pop_front()?;
@@ -226,6 +255,10 @@ fn prepare(registry: &Arc<Mutex<Registry>>, id: &str) -> Option<(Command, String
         run.agent.workspace.as_deref()?,
         &run.agent.blocked,
     );
+    // Account and adapter preparation can outlast a short budget.
+    if stop_before_spawn(run, shutdown) {
+        return None;
+    }
     run.controls();
     Some((command, prompt, run.agent.harness.clone()))
 }

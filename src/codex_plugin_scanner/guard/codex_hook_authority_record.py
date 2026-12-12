@@ -3,19 +3,21 @@
 The runtime owns what each record may contain and whether it opens: the
 pending publication inverse, the retained authority receipt and the repair
 and inverse review requests. The runtime also creates, reads and removes the
-Codex hook key itself: callers name its Guard home and read only the records'
-files, then raise the refused reason with their own error type. No answer is
-a refusal.
+Codex hook key itself. Callers name the Guard home and supply record bodies
+or exact private review paths, then raise refusals with their own error type.
+No answer is a refusal.
 """
 
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Literal
 
 _FEATURE = "native-codex-hook-authority-record-v1"
 _REVIEW_REQUEST_ASSEMBLY = "codex-hook-review-request-assembly-v1"
+_REVIEW_REQUEST_FILE = "codex-hook-review-request-file-v1"
+_REVIEW_REQUEST_CREATE = "codex-hook-review-request-create-v1"
 _SCHEMA = "codex-hook-authority-record.v1"
 _TIMEOUT_SECONDS = 10.0
 # Records stay under 24 MiB of ASCII; the answer carries one as a JSON string.
@@ -36,21 +38,6 @@ class AuthorityRecordRefusedError(Exception):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
-
-
-def seal_authority_record(
-    kind: RecordKind,
-    payload: Mapping[str, object],
-    hook_key: HookKey,
-    *,
-    signed_at: str | None = None,
-) -> bytes:
-    """Sign `payload` and return the record's exact bytes."""
-
-    request: dict[str, object] = {"payload": dict(payload)}
-    if signed_at is not None:
-        request["signed_at"] = signed_at
-    return _sealed_bytes(_ask("seal", kind, hook_key, request))
 
 
 def seal_review_request(
@@ -133,58 +120,6 @@ def open_authority_record(
     return payload, signed_at
 
 
-def check_receipt_manifest(
-    manifest: Mapping[str, object],
-    hook_key: HookKey,
-    *,
-    guard_home: str,
-    config_path: str,
-) -> None:
-    """Refuse an authenticated manifest that describes another config or home."""
-
-    answer = _ask(
-        "receipt_manifest",
-        "receipt",
-        hook_key,
-        {"manifest": dict(manifest), "guard_home": guard_home, "config_path": config_path},
-    )
-    if answer.get("ok") is not True:
-        raise AuthorityRecordRefusedError(RUNTIME_UNAVAILABLE)
-
-
-def repair_proof_matches(payload: Mapping[str, object], proof: Mapping[str, object]) -> bool:
-    """Whether a native admission proof saw exactly the published repair."""
-
-    answer = _call({"op": "repair_proof", "payload": dict(payload), "proof": dict(proof)})
-    matches = answer.get("matches")
-    if not isinstance(matches, bool):
-        raise AuthorityRecordRefusedError(RUNTIME_UNAVAILABLE)
-    return matches
-
-
-def authenticated_manifest(
-    guard_home: str,
-    *,
-    path: str | None = None,
-    text: str | None = None,
-    key_id: str | None = None,
-    installation_id: str | None = None,
-) -> dict[str, object]:
-    """The runtime authenticates the manifest at `path`, or captured `text`."""
-
-    request: dict[str, object] = {"guard_home": guard_home}
-    if path is not None:
-        request.update(op="manifest_load", path=path)
-    else:
-        request.update(op="manifest_authenticate", text=text)
-        if key_id is not None:
-            request.update(key_id=key_id, installation_id=installation_id)
-    manifest = _call(request).get("manifest")
-    if not isinstance(manifest, dict):
-        raise AuthorityRecordRefusedError(RUNTIME_UNAVAILABLE)
-    return manifest
-
-
 def _request_fields(op: str, kind: RecordKind, hook_key: HookKey) -> dict[str, object]:
     return {
         "schema": _SCHEMA,
@@ -208,11 +143,12 @@ def hook_key_answer(
     return _call({"op": op, "guard_home": guard_home})
 
 
-def _call(request: dict[str, object] | RequestWithFeatures) -> dict[str, object]:
+def _call(request: dict[str, object] | RequestWithFeatures, *, deadline: float | None = None) -> dict[str, object]:
     from .codex_hook_file_integrity import active_hook_validation_deadline
     from .mdm.runtime_request import runtime_answer
 
-    bounds = [time.monotonic() + _TIMEOUT_SECONDS, active_hook_validation_deadline()]
+    rpc_deadline = deadline if deadline is not None else time.monotonic() + _TIMEOUT_SECONDS
+    bounds = [rpc_deadline, active_hook_validation_deadline()]
     try:
         answer = runtime_answer(
             _FEATURE,
@@ -231,14 +167,90 @@ def _call(request: dict[str, object] | RequestWithFeatures) -> dict[str, object]
     return answer
 
 
+def _review_file_call(
+    feature: str, fields: Callable[[], dict[str, object]], deadline: float
+) -> dict[str, object] | None:
+    from .mdm.runtime_request import RequestWithFeatures
+
+    sent = False
+
+    def build(features: tuple[str, ...]) -> dict[str, object] | None:
+        nonlocal sent
+        if feature not in features:
+            return None
+        sent = True
+        return {"schema": _SCHEMA, **fields()}
+
+    try:
+        return _call(RequestWithFeatures(build), deadline=deadline)
+    except AuthorityRecordRefusedError:
+        if not sent:
+            return None
+        raise
+
+
+def read_review_request_file(
+    path: str,
+    expected_sha256: str,
+    *,
+    kind: Literal["repair_request", "inverse_request"] | None,
+    guard_home: str,
+    config_path: str,
+    deadline: float,
+) -> dict[str, object] | None:
+    """Open a captured request, or recheck its digest when kind is absent."""
+
+    def fields() -> dict[str, object]:
+        request: dict[str, object] = {
+            "op": "review_request_file",
+            "path": path,
+            "expected_sha256": expected_sha256,
+        }
+        if kind is None:
+            request["verify_only"] = True
+        else:
+            request.update(kind=kind, guard_home=guard_home, config_path=config_path, now_monotonic=time.monotonic())
+        return request
+
+    return _review_file_call(_REVIEW_REQUEST_FILE, fields, deadline)
+
+
+def create_review_request_file(
+    path: str,
+    *,
+    kind: Literal["repair_request", "inverse_request"],
+    guard_home: str,
+    config_path: str,
+    operation_id: str,
+    plan: Mapping[str, object],
+    subject: object,
+    deadline: float,
+) -> dict[str, object] | None:
+    """Sign, exclusively create, and read back a review artifact in the launcher."""
+
+    def fields() -> dict[str, object]:
+        now = time.monotonic()
+        return {
+            "op": "create_review_request_file",
+            "path": path,
+            "kind": kind,
+            "guard_home": guard_home,
+            "config_path": config_path,
+            "signed_at": operation_id,
+            "now_monotonic": now,
+            "budget_ms": max(0, int((deadline - now) * 1000)),
+            "payload": {"plan": dict(plan), "subject": subject},
+        }
+
+    return _review_file_call(_REVIEW_REQUEST_CREATE, fields, deadline)
+
+
 __all__ = [
     "RUNTIME_UNAVAILABLE",
     "AuthorityRecordRefusedError",
-    "authenticated_manifest",
-    "check_receipt_manifest",
+    "create_review_request_file",
     "hook_key_answer",
     "open_authority_record",
-    "repair_proof_matches",
-    "seal_authority_record",
+    "read_review_request_file",
     "seal_review_request",
 ]

@@ -7,7 +7,7 @@
 
 use std::fs;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use super::inspect::sha256_hex;
 use super::publication::Call;
 use super::publication_io::{private_metadata, read_private};
-use super::{Fault, Step};
+use super::{Budget, Fault, Step};
 
 const MAX_REQUEST: usize = 8 * 1024 * 1024;
 const CHUNK: usize = 64 * 1024;
@@ -23,8 +23,7 @@ const PATH_INVALID: Fault = Fault::Transition("authority_repair_request_path_inv
 const CHANGED: Fault = Fault::Transition("authority_repair_request_changed");
 
 /// The artifact path: absolute, under a parent that already resolves to itself.
-fn request_path(call: &Call<'_>) -> Step<PathBuf> {
-    let path = PathBuf::from(call.text("path")?);
+fn validate_path(path: &Path) -> Step<()> {
     let parent = path.parent().ok_or(PATH_INVALID)?;
     if !path.is_absolute()
         || path.file_name().is_none()
@@ -32,7 +31,7 @@ fn request_path(call: &Call<'_>) -> Step<PathBuf> {
     {
         return Err(PATH_INVALID);
     }
-    Ok(path)
+    Ok(())
 }
 
 /// `_stable_directory_metadata`: the same private directory, mode unchanged.
@@ -95,11 +94,23 @@ fn sync_directory(_path: &Path) -> std::io::Result<()> {
 /// answer the digest of the bytes read back.
 pub(super) fn create_op(call: &mut Call<'_>) -> Step<Value> {
     call.budget.inverse()?;
-    let path = request_path(call)?;
-    let parent = path.parent().ok_or(PATH_INVALID)?;
+    let path = Path::new(call.text("path")?);
+    validate_path(path)?;
     let encoded = STANDARD
         .decode(call.text("encoded")?)
         .map_err(|_| Fault::Transition("files_invalid"))?;
+    Ok(json!(write_checked(path, &encoded, call.budget)?))
+}
+
+/// Exclusively create the exact sealed bytes and verify their private readback.
+pub(crate) fn write_review_artifact(path: &Path, encoded: &[u8], budget: &Budget) -> Step<String> {
+    budget.inverse()?;
+    validate_path(path)?;
+    write_checked(path, encoded, budget)
+}
+
+fn write_checked(path: &Path, encoded: &[u8], budget: &Budget) -> Step<String> {
+    let parent = path.parent().ok_or(PATH_INVALID)?;
     if encoded.len() > MAX_REQUEST {
         return Err(Fault::Transition("authority_repair_request_too_large"));
     }
@@ -110,7 +121,7 @@ pub(super) fn create_op(call: &mut Call<'_>) -> Step<Value> {
     let name = path.file_name().ok_or(PATH_INVALID)?;
     let mut file = create(parent, &before, name)?;
     for chunk in encoded.chunks(CHUNK) {
-        call.budget.inverse()?;
+        budget.inverse()?;
         file.write_all(chunk)?;
     }
     file.sync_all()?;
@@ -119,17 +130,22 @@ pub(super) fn create_op(call: &mut Call<'_>) -> Step<Value> {
         return Err(PATH_INVALID);
     }
     sync_directory(parent)?;
-    if read_private(&path, MAX_REQUEST, true).as_deref() != Some(encoded.as_slice()) {
+    if read_private(path, MAX_REQUEST, true).as_deref() != Some(encoded) {
         return Err(CHANGED);
     }
-    Ok(json!(sha256_hex(&encoded)))
+    Ok(sha256_hex(encoded))
 }
 
 /// `publication_request_read`: the artifact's bytes, only when they still
 /// carry `expected_sha256`.
 pub(super) fn read_op(call: &mut Call<'_>) -> Step<Value> {
     call.budget.inverse()?;
-    let expected = call.text("expected_sha256")?;
+    let raw = read_review_artifact(Path::new(call.text("path")?), call.text("expected_sha256")?)?;
+    Ok(json!(STANDARD.encode(raw)))
+}
+
+/// The exact bytes, for either the legacy wire or the local authenticator.
+pub(crate) fn read_review_artifact(path: &Path, expected: &str) -> Step<Vec<u8>> {
     if expected.len() != 64
         || !expected
             .bytes()
@@ -137,17 +153,19 @@ pub(super) fn read_op(call: &mut Call<'_>) -> Step<Value> {
     {
         return Err(Fault::Transition("authority_repair_request_digest_invalid"));
     }
-    let path = request_path(call)?;
-    let raw = read_private(&path, MAX_REQUEST, true).ok_or(CHANGED)?;
+    validate_path(path)?;
+    let raw = read_private(path, MAX_REQUEST, true).ok_or(CHANGED)?;
     if sha256_hex(&raw) != expected {
         return Err(CHANGED);
     }
-    Ok(json!(STANDARD.encode(raw)))
+    Ok(raw)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
+
     use crate::transition_files::dispatch;
     use crate::transition_files::inspect::resolve_lenient;
 
@@ -172,6 +190,23 @@ mod tests {
             Some(error) => Err(error.to_string()),
             None => Ok(answer["value"].clone()),
         }
+    }
+
+    #[test]
+    fn an_expired_or_oversized_artifact_is_never_created() {
+        let root = private_directory();
+        let path = root.join("request.json");
+        let expired = Budget::parse(Some(&json!({"inverse_ms": 0}))).unwrap();
+        assert!(matches!(
+            write_review_artifact(&path, b"sealed", &expired),
+            Err(Fault::Transition("deadline_exceeded"))
+        ));
+        assert!(matches!(
+            write_review_artifact(&path, &vec![b'x'; MAX_REQUEST + 1], &Budget::none()),
+            Err(Fault::Transition("authority_repair_request_too_large"))
+        ));
+        assert!(!path.exists());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

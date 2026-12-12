@@ -10,8 +10,8 @@ import tomlkit
 from codex_plugin_scanner.guard import diagnostics_bridge
 from codex_plugin_scanner.guard import native_harness_ops as harness_ops
 from codex_plugin_scanner.guard.codex_harness_client import codex_native_hook_state
-from codex_plugin_scanner.guard.codex_hook_registration import codex_doctor_result
 from codex_plugin_scanner.guard.harness_context import HarnessContext
+from codex_plugin_scanner.guard.native_codex_ops import codex_doctor_result
 from tests.python_oracles.codex_hook_trust import codex_command_hook_hash
 
 GUARD_COMMAND = "/opt/guard/1.2.3/hol-guard-codex-hook --harness codex"

@@ -135,7 +135,16 @@ def test_review_fence_routes_enter_and_leave_through_the_resident_owner(monkeypa
     assert all(call["required_feature"] == "hook-review-fence-v1" for call in calls)
 
 
-def test_resident_review_retry_decision_adapts_the_protocol(monkeypatch, tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("event", "action", "feature", "diagnostic"),
+    [
+        ("UserPromptSubmit", "review_decide", "hook-review-fence-v1", False),
+        ("PostToolUse", "review_post_tool_decide", "hook-post-tool-review-refresh-v1", True),
+    ],
+)
+def test_resident_review_retry_decision_adapts_the_protocol(
+    monkeypatch, tmp_path: Path, event: str, action: str, feature: str, diagnostic: bool
+) -> None:
     calls = []
 
     def request(**kwargs):
@@ -153,7 +162,7 @@ def test_resident_review_retry_decision_adapts_the_protocol(monkeypatch, tmp_pat
         guard_home=tmp_path,
         request_id="review-retry",
         failure_code="native_policy_snapshot_not_current",
-        event_name="UserPromptSubmit",
+        event_name=event,
         elapsed_ms=0,
         remaining_ms=900,
         refreshed_once=False,
@@ -164,15 +173,16 @@ def test_resident_review_retry_decision_adapts_the_protocol(monkeypatch, tmp_pat
         deadline=None,
     )
     assert decision == {"decision": "refresh", "generation": 7}
-    assert calls[0]["required_feature"] == "hook-review-fence-v1"
+    assert calls[0]["required_feature"] == feature
+    assert calls[0]["diagnostic"] is diagnostic
     assert calls[0]["request"] == {
         "schema": "guard-hook-policy-fence-window-request.v1",
         "request_id": "review-retry",
         "guard_home": str(tmp_path.resolve()),
-        "action": "review_decide",
+        "action": action,
         "persist_events": True,
         "failure_code": "native_policy_snapshot_not_current",
-        "event_name": "UserPromptSubmit",
+        "event_name": event,
         "elapsed_ms": 0,
         "remaining_ms": 900,
         "refreshed_once": False,
