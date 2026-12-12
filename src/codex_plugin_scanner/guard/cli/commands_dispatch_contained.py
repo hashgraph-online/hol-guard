@@ -69,6 +69,7 @@ def _run_guard_execute_contained_test_command(
     from ..runtime.restricted_pytest import RestrictedPytestError
     from ..runtime.restricted_workspace_grant_lookup import grant_store
     from .commands_hook_native_authority import try_native_hook_authority
+    from .contained_failure_note import receipt_kind, record_contained_failure
 
     if guard_home is None or workspace is None or context is None or store is None:
         return 126
@@ -84,10 +85,12 @@ def _run_guard_execute_contained_test_command(
                 f"Execution directory is unavailable: {error}",
             ) from error
 
+    seen: dict[str, object] = {}
+
     def authorize(original: dict[str, object]) -> dict[str, object]:
         cwd = execution_workspace(original)
         deadline = time.monotonic() + CONTAINED_SINK_AUTHORITY_SECONDS
-        return try_native_hook_authority(
+        seen["receipt"] = answer = try_native_hook_authority(
             # Reuse the launch process's context for this exact sink attempt.
             payload={
                 **original,
@@ -101,8 +104,10 @@ def _run_guard_execute_contained_test_command(
             store=store,
             deadline=deadline,
         )
+        return answer
 
     request_validated = False
+    payload: dict[str, object] | None = None
     try:
         payload = read_contained_test_request(
             Path(args.request_file),
@@ -127,6 +132,14 @@ def _run_guard_execute_contained_test_command(
             )
     except RestrictedPytestError as error:
         print(f"{error.reason_code}: {error}", file=sys.stderr)
+        record_contained_failure(
+            store,
+            harness=str(getattr(args, "harness", "omp")),
+            kind=receipt_kind(seen.get("receipt")),
+            reason_code=error.reason_code,
+            exit_code=error.exit_code,
+            payload=payload,
+        )
         return error.exit_code
     finally:
         # A validated request is single-use. The sink removes it for every

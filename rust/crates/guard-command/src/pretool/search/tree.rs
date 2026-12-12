@@ -78,7 +78,7 @@ pub(in crate::pretool) fn safe_recursive_listing_target(
             ..WalkReach::default()
         },
         None,
-    ) || super::agent_root::agent_root_listing(value, context, true)
+    ) || super::hidden_root::names_only_root_listing(value, context, lists_hidden)
 }
 
 /// Names-only recursive listing that reaches every entry, as `du` does.
@@ -476,7 +476,7 @@ pub(super) fn walk(
 }
 
 /// [`walk`] for a lister that never descends into a hidden entry.
-fn walk_skipping_hidden(
+pub(super) fn walk_skipping_hidden(
     root: PathBuf,
     excluded_files: &[&str],
     excluded_directories: &[&str],
@@ -550,6 +550,14 @@ pub(super) fn walk_uncached(
         if depth > 0 {
             let basename = path.file_name().and_then(|name| name.to_str());
             if skip_hidden && basename.is_some_and(|name| name.starts_with('.')) {
+                // A `.git` pointer may name a visible folder of this tree as
+                // its administrative folder; its own folder stays hidden.
+                if basename == Some(".git")
+                    && !kind.is_dir()
+                    && super::git_admin::pointer_overlaps(&path, &root)
+                {
+                    return false;
+                }
                 continue;
             }
             if basename.is_some_and(|name| {

@@ -507,3 +507,63 @@ def test_an_unreachable_resident_reads_as_a_writer_that_stopped_running() -> Non
     assert stats["started"] is True
     assert stats["running"] is False
     assert stats["degraded"] is True
+
+
+def test_a_contained_failure_sends_the_native_sink_shape(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    respond = _answer({"queued": True})
+    _install(monkeypatch, respond)
+
+    queued = writer.submit_contained_failure(harness="omp", kind="pytest-v1", reason_code="synthetic", exit_code=126)
+
+    assert queued is True
+    request = respond.sent[0]
+    assert request["action"] == "submit_contained_failure"
+    # The resident refuses unknown fields, and an absent payload is left out.
+    assert {key: request[key] for key in ("harness", "kind", "reason_code", "exit_code")} == {
+        "harness": "omp",
+        "kind": "pytest-v1",
+        "reason_code": "synthetic",
+        "exit_code": 126,
+    }
+    assert "payload" not in request
+
+
+def test_a_contained_failure_record_waits_at_most_half_a_second(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    budgets: list[float] = []
+    respond = _answer({"queued": True})
+
+    def timed(**kwargs: Any) -> dict[str, Any]:
+        budgets.append(kwargs["timeout_seconds"])
+        return respond(**kwargs)
+
+    _install(monkeypatch, timed)
+
+    writer.submit_contained_failure(harness="omp", kind="pytest-v1", reason_code="synthetic", exit_code=126)
+    writer.submit_command_activity(harness="omp", event="PreToolUse", payload={}, succeeded=True)
+
+    # The run already failed; recording it must not hold that failure up,
+    # while every other submission keeps its ordinary budget.
+    assert budgets == [0.5, 5.0]
+
+
+def test_a_contained_failure_record_leaves_the_store_failure_to_the_long_lived_client(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    respond = _resident_holding_a_fatal_store({"queued": True})
+    _install(monkeypatch, respond)
+
+    assert writer.submit_contained_failure(harness="omp", kind="pytest-v1", reason_code="synthetic", exit_code=126)
+
+    # The recording client is one-shot: it could never send the acknowledgement
+    # a recovery owes, so it must not start one. The resident keeps reporting
+    # the failure for the daemon's own client to recover and acknowledge.
+    assert writer._store.recovered == []
+    assert writer._pending_fatal is None
+    writer.stats()
+    assert len(writer._store.recovered) == 1
+    writer.stats()
+    assert respond.sent[2]["store_fatal_ack"] == _FATAL["id"]
