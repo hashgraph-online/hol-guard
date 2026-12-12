@@ -1,6 +1,25 @@
 use super::*;
 use std::sync::atomic::AtomicUsize;
 
+#[test]
+fn independent_cache_rejects_pair_reply_after_off_on_cycle() {
+    use crate::guard_config_update::io::{LifecycleFile, WriteLock};
+    let home = tempfile::tempdir().unwrap();
+    let cache = Cache::new();
+    let before = cache.generation_for(home.path()).unwrap();
+    let writer = WriteLock::acquire(home.path()).unwrap();
+    let kind = LifecycleFile::NetworkEpoch;
+    writer.publish_lifecycle(kind, None, &[1; 32]).unwrap();
+    let active = cache.generation_for(home.path()).unwrap();
+    assert_ne!(active, before);
+    assert_eq!(cache.generation_for(home.path()).unwrap(), active);
+    writer
+        .publish_lifecycle(kind, Some(&[1; 32]), &[2; 32])
+        .unwrap();
+    assert_ne!(cache.generation_for(home.path()).unwrap(), active);
+    assert!(cache.check(active).is_err());
+}
+
 fn fixture(payload: &Value) -> String {
     format!(
         "{}.{}.{}",
