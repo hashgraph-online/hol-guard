@@ -26,6 +26,7 @@ from .native_context import (
 from .native_resident_decision import BoundCall, bound_resident_call
 
 _FEATURE = "runner-authority-v1"
+_HOOK_HOST_SYNTAX_FEATURE = "native-hook-host-syntax-v1"
 _REQUEST_SCHEMA = "guard-runner-authority-request.v1"
 _RESULT_SCHEMA = "guard-runner-authority-result.v1"
 _MAX_REQUEST_BYTES = 4 * 1024 * 1024
@@ -83,18 +84,28 @@ def native_runner_authority(
         "projection_artifact_surfaces",
     }:
         guard_home = _projection_carrier_home(guard_home)
+    status = _native_runtime_status_memo()
+    fields = dict(args)
+    if (
+        "windows" not in fields
+        and (kind == "codex_hook_owners" or (kind == "transition_files" and fields.get("op") == "publication_observe"))
+        and (status.capabilities is None or _HOOK_HOST_SYNTAX_FEATURE not in status.capabilities.features)
+    ):
+        # Earlier peers require this field. The resident chooses its own
+        # platform when both sides support omission.
+        fields["windows"] = os.name == "nt"
     request: dict[str, Any] = {
         "schema": _REQUEST_SCHEMA,
         "request_id": uuid.uuid4().hex,
         "guard_home": str(guard_home),
         "kind": kind,
-        "args": dict(args),
+        "args": fields,
     }
     reply = bound_resident_call(
         _CALL,
         request,
         guard_home=guard_home,
-        status=_native_runtime_status_memo(),
+        status=status,
         timeout_seconds=timeout_seconds,
         deadline_monotonic=deadline_monotonic,
         cold_start=True,

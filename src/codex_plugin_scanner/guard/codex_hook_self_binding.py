@@ -35,7 +35,6 @@ from pathlib import Path
 from typing import Any
 
 from .codex_config import _Wire
-from .codex_hook_command_line import hook_commands_use_windows_syntax
 from .native_runner_authority import native_runner_authority
 
 _KIND = "codex_hook_owners"
@@ -70,9 +69,11 @@ def ask_hook_owners(op: str, *, windows: bool | None = None, **fields: object) -
 
 
 def short_path_fields(windows: bool | None = None) -> dict[str, object]:
-    """The command syntax a native owner check splits with."""
+    """Carry an explicit command syntax override, when requested."""
 
-    return {"windows": hook_commands_use_windows_syntax(windows), "long_paths": {}}
+    if windows is None:
+        return {"long_paths": {}}
+    return {"windows": windows, "long_paths": {}}
 
 
 def answer_text(answer: Mapping[str, object], key: str) -> str:

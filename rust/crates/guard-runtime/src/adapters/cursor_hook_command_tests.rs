@@ -3,6 +3,8 @@
 
 use std::collections::BTreeMap;
 
+use serde_json::json;
+
 use super::Syntax;
 
 const SPACED: &str = r"C:\Program Files\HOL Guard's\.venv\Scripts\python.exe";
@@ -13,6 +15,25 @@ fn argv(first: &str) -> Vec<String> {
         .iter()
         .map(|part| (*part).to_owned())
         .collect()
+}
+
+#[test]
+fn the_resident_chooses_the_host_unless_the_caller_supplies_a_platform() {
+    assert_eq!(
+        Syntax::from_host_hint(None, BTreeMap::new())
+            .unwrap()
+            .windows(),
+        cfg!(windows)
+    );
+    for windows in [true, false] {
+        assert_eq!(
+            Syntax::from_host_hint(Some(&json!(windows)), BTreeMap::new())
+                .unwrap()
+                .windows(),
+            windows
+        );
+    }
+    assert!(Syntax::from_host_hint(Some(&json!("windows")), BTreeMap::new()).is_none());
 }
 
 #[test]
