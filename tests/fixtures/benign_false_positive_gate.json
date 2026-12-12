@@ -93518,6 +93518,42 @@
       "cwd": "worktree",
       "expect": "not_allow",
       "sandbox_does_not_protect": true
+    },
+    {
+      "id": "shell-capture-gauntlet-branch-check-quiet-errors",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "s=$(git branch --show-current 2>/dev/null); [ \"$s\" = main ] && echo on-main || echo \"branch: $s\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-capture-gauntlet-poll-counts-with-errors",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "until false; do n=$(git status --porcelain 2>&1 | wc -l); [ \"$n\" -ge 0 ] && break; sleep 1; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
     }
   ],
   "mcp_cases": [
