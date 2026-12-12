@@ -165,6 +165,19 @@ fn submit_fence_window(writer: &RuntimeHookEvidenceWriter, waited_ms: u64) -> bo
     writer.submit_guard_event(POLICY_SOURCE_FENCE_WINDOW_EVENT, payload, &ended_at)
 }
 
+/// Offer a record's command activity to the writer once. The drain is the
+/// activity's last stop, so a refusal settles it the same way an acceptance
+/// does: the writer refuses metadata its journal would reject on recovery and
+/// drops what it cannot queue, and neither changes on a retry. Keeping the
+/// record pending instead would stop every later page and, at shutdown, keep
+/// the resident from ever confirming it had drained.
+fn settle_activity(
+    writer: &guard_command::hook_evidence_writer::RuntimeHookEvidenceWriter,
+    record: &Value,
+) {
+    let _ = crate::edge_receipt::submit_activity(writer, record);
+}
+
 /// Record the receipts, the activity the bound daemon allowed, the fence
 /// waits and the Codex captures that the paged records still leave to the
 /// daemon, and mark them on the page and in the queue. Returns the store
@@ -222,11 +235,8 @@ pub(super) fn leftovers(
                     }
                 }
                 // The activity cites the receipt, so it follows one the writer took.
-                if receipt_taken
-                    && paged.activity
-                    && !activity_recorded
-                    && crate::edge_receipt::submit_activity(writer, &paged.record)
-                {
+                if receipt_taken && paged.activity && !activity_recorded {
+                    settle_activity(writer, &paged.record);
                     activity_recorded = true;
                     recorded.push(DIRECT_ACTIVITY_RECORDED);
                 }
@@ -240,8 +250,8 @@ pub(super) fn leftovers(
                 && (!flagged(&paged.record, RECEIPT_VALID)
                     || !paged.record.get("receipt").is_some_and(Value::is_object)
                     || flagged(&paged.record, DIRECT_RECEIPT_RECORDED))
-                && crate::edge_receipt::submit_activity(writer, &paged.record)
             {
+                settle_activity(writer, &paged.record);
                 recorded.push(DIRECT_ACTIVITY_RECORDED);
             }
             if capture_pending(paged, capturing)

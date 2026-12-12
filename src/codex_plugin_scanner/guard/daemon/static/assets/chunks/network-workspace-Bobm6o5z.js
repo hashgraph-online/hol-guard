@@ -11,20 +11,33 @@ const controls = {
   expired: []
 };
 const labels = { pause: "Pause", stop: "Stop", cancel: "Cancel", expire: "Mark expired" };
+const requested = { pause: "Pause", stop: "Stop", cancel: "Cancellation", expire: "Expiry" };
+const receiptWindow = 3e4;
+function remaining(work, now) {
+  if (!work.pending_control) return 0;
+  const elapsed = now - Date.parse(work.pending_control.requested_at);
+  return Number.isFinite(elapsed) && elapsed >= 0 ? Math.max(0, receiptWindow - elapsed) : 0;
+}
 function NetworkWorkRow({ work, busy, onAction, now = Date.now() }) {
   const deadline = Date.parse(work.deadline_at);
   const available = controls[work.state] ?? [];
   const overdue = available.length > 0 && deadline <= now;
-  const actions = overdue ? [...available, "expire"] : available;
+  const pending = work.pending_control;
+  const waiting = remaining(work, now) > 0;
+  let actions = overdue ? [...available, "expire"] : available;
+  if (pending) actions = pending.action === "pause" ? actions.filter((action) => action !== "pause") : [];
   let tone = "info";
+  let stateLabel = work.state === "awaiting_approval" ? "Awaiting approval" : work.state.charAt(0).toUpperCase() + work.state.slice(1);
+  if (pending) stateLabel = waiting ? requested[pending.action] + " requested" : "Status unknown";
   if (work.state === "completed") tone = "green";
-  else if (overdue || work.state === "awaiting_approval") tone = "amber";
+  else if (pending || overdue || work.state === "awaiting_approval") tone = "amber";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-col gap-3 py-4 sm:flex-row sm:items-start sm:justify-between", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "break-all text-brand-dark", children: work.work_id }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(Tag, { tone, children: work.state === "awaiting_approval" ? "Awaiting approval" : work.state.charAt(0).toUpperCase() + work.state.slice(1) })
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Tag, { tone, children: stateLabel })
       ] }),
+      pending && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "mt-1 text-sm text-slate-700", children: waiting ? "Waiting for the executor to confirm." : requested[pending.action] + " hasn’t been confirmed. Refresh work to check again." }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-slate-600", children: [
         work.mode === "run" ? "Run" : "Plan",
         " · ",
@@ -64,10 +77,22 @@ function NetworkWorkPanel({ active }) {
   const [revision, setRevision] = reactExports.useState(0);
   const [, tick] = reactExports.useState(0);
   const now = Date.now();
+  const receiptDue = items?.reduce((next, work) => {
+    const left = remaining(work, now);
+    return left > 0 ? Math.min(next, now + left) : next;
+  }, Infinity);
+  reactExports.useEffect(() => {
+    if (!active || pending || !receiptDue || !Number.isFinite(receiptDue)) return;
+    const timer = window.setTimeout(
+      () => setRevision((value) => value + 1),
+      Math.max(0, Math.min(3e3, receiptDue - Date.now()))
+    );
+    return () => window.clearTimeout(timer);
+  }, [active, pending, receiptDue]);
   const nextDeadline = active ? items?.reduce((next, work) => {
     const deadline = Date.parse(work.deadline_at);
     return controls[work.state]?.length && deadline > now ? Math.min(next, deadline) : next;
-  }, Infinity) : void 0;
+  }, receiptDue ?? Infinity) : void 0;
   reactExports.useEffect(() => {
     if (nextDeadline === void 0 || !Number.isFinite(nextDeadline)) return;
     const delay = Math.max(0, Math.min(nextDeadline - Date.now(), 2147483647));
@@ -85,7 +110,7 @@ function NetworkWorkPanel({ active }) {
       }
     }).catch(() => {
       if (current) {
-        setItems(null);
+        setItems((previous) => previous?.some((item) => item.pending_control) ? previous : null);
         setLoadFailed(true);
       }
     }).finally(() => {
@@ -96,6 +121,10 @@ function NetworkWorkPanel({ active }) {
     };
   }, [active, changing, revision]);
   async function change(id, action) {
+    const requested_at = (/* @__PURE__ */ new Date()).toISOString();
+    setItems((previous) => previous?.map(
+      (work) => work.work_id === id && (work.state === "running" || work.state === "paused") ? { ...work, pending_control: { action, requested_at } } : work
+    ) ?? null);
     setPending(true);
     setChanging(true);
     setChangeFailed(false);
@@ -121,7 +150,7 @@ function NetworkWorkPanel({ active }) {
       NetworkWorkRow,
       {
         work,
-        busy: pending,
+        busy: pending || loadFailed,
         now,
         onAction: (action) => void change(work.work_id, action)
       },
