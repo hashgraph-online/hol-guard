@@ -28,6 +28,10 @@ def test_gemini_inline_mcp_transport(tmp_path: Path, url_key: str, scheme: str) 
     report = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
 
     assert "gemini" in report.ecosystems
+    assert {item for item in report.declared_capabilities if item.startswith("network_destinations:")} == {
+        f"network_destinations:{scheme}://transport.example.test",
+        "network_destinations:http://localhost:8080",
+    }
     findings = [finding for finding in report.findings if finding.rule_id == "MCP_REMOTE_URL_INSECURE"]
     if scheme == "https":
         assert not findings

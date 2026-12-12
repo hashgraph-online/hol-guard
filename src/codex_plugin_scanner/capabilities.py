@@ -37,7 +37,7 @@ _CATEGORY_KEYS: dict[str, tuple[str, ...]] = {
     "subprocesses": ("subprocesses", "processes", "exec", "execution", "runtime"),
     "file_paths": ("files", "paths", "file_access", "filesystem", "mounts"),
     "environment_keys": ("env", "environment", "env_vars", "envVars", "environmentVariables"),
-    "network_destinations": ("url", "urls", "endpoint", "endpoints", "remotes", "servers"),
+    "network_destinations": ("url", "httpUrl", "urls", "endpoint", "endpoints", "remotes", "servers"),
     "account_scopes": ("scopes", "oauth_scopes", "oauthScopes", "account_scopes", "permissions"),
     "side_effects": ("sideEffects", "side_effects", "writes", "write", "reads", "read"),
 }
