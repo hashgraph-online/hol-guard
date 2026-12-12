@@ -138,6 +138,24 @@ pub(super) fn mask_code_format(value: &str) -> String {
         return value.to_owned();
     }
     let hardware = handled.is_match(&whole_text);
+    // A status word such as `needs-format`, printed by `rustfmt --check -l
+    // main.rs || echo needs-format`, reports a code check. It counts as code
+    // formatting only when its own sentence names code, so `echo needs-format`
+    // on its own keeps the verb.
+    static LABEL: OnceLock<Regex> = OnceLock::new();
+    let label = LABEL.get_or_init(|| {
+        Regex::new(r"(?i)\bneeds?[ \t-]+(?P<verb>format(?:ting)?)\b").expect("bounded label")
+    });
+    let labelled = label.replace_all(value, |captures: &Captures| {
+        let whole = captures.get(0).expect("whole match present");
+        let verb = captures.name("verb").expect("verb present");
+        let (begin, finish) = sentence_bounds(value, whole.start(), whole.end());
+        if !names_code.is_match(&value[begin..finish]) {
+            return whole.as_str().to_owned();
+        }
+        format!("{}code-layout", &value[whole.start()..verb.start()])
+    });
+    let value: &str = &labelled;
     code.replace_all(value, |captures: &Captures| {
         let whole = captures.get(0).expect("whole match present");
         let (begin, finish) = sentence_bounds(value, whole.start(), whole.end());

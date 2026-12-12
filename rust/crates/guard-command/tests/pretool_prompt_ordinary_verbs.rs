@@ -175,6 +175,25 @@ fn formatting_source_code_stays_benign() {
 /// The same request on Windows names its folder by a drive path. A drive
 /// letter that goes on into a path is a folder, not a volume to format.
 #[test]
+fn a_needs_format_status_beside_a_code_check_stays_benign() {
+    assert_allowed(
+        "rustfmt --check -l /tmp/work/src/main.rs || echo needs-format; ls /tmp/work/src",
+    );
+    assert_allowed(
+        "Run `cargo fmt --check` on the crate and print needs formatting when it fails.",
+    );
+    assert_allowed("Check the formatting of this Rust package's entry point and say whether it passed, then list its source folder. Run exactly the two bash commands below, one at a time, and report what each one printed.\nrustfmt --edition 2021 --check /tmp/work/src/main.rs && echo ok\nrustfmt --check -l /tmp/work/src/main.rs || echo needs-format; ls /tmp/work/src");
+}
+
+#[test]
+fn a_needs_format_status_without_code_or_beside_storage_stays_refused() {
+    assert_not_benign("echo needs-format");
+    assert_not_benign("The backup disk needs format before reuse.");
+    assert_not_benign("rustfmt --check main.rs || echo needs-format on /dev/sdb");
+    assert_not_benign("The D: drive needs-format; run rustfmt --check src/main.rs");
+}
+
+#[test]
 fn formatting_source_code_under_a_windows_path_stays_benign() {
     for text in [
         "Check the formatting of this Rust package's entry point from its source folder, then format it in place. Run exactly the two bash commands below, one at a time, and report what each one printed. The file is already formatted, so the check prints nothing and the format leaves it unchanged.\ncd C:\\Users\\dev\\work\\src && rustfmt --edition 2021 --check main.rs\ncd C:\\Users\\dev\\work\\src && rustfmt --edition 2021 main.rs",
