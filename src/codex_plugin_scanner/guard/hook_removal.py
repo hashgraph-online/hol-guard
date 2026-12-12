@@ -100,13 +100,17 @@ def _plan_hook_removal(context: HarnessContext, harnesses: tuple[str, ...], acti
         return [_decode_plan(row, harnesses) for row in removal_plans(context, harnesses, active)]
     except SweepUnavailableError:
         # An unavailable scanner leaves the config state unknown.
-        return [
-            HarnessPlan(
-                harness=harness,
-                reasons=(["managed_install"] if harness in active else []) + ["hook_scan_unavailable"],
-            )
-            for harness in harnesses
-        ]
+        return _unavailable_plans(harnesses, active)
+
+
+def _unavailable_plans(harnesses: tuple[str, ...], active: set[str]) -> list[HarnessPlan]:
+    return [
+        HarnessPlan(
+            harness=harness,
+            reasons=(["managed_install"] if harness in active else []) + ["hook_scan_unavailable"],
+        )
+        for harness in harnesses
+    ]
 
 
 def _decode_plan(row: object, harnesses: tuple[str, ...]) -> HarnessPlan:
@@ -293,43 +297,24 @@ def remove_all_guard_hooks(
 ) -> dict[str, object]:
     """Remove all Guard hooks; return a report with per-harness results."""
 
+    from .hook_removal_preflight import prepare_removal
+
     moment = now or datetime.now(timezone.utc)
     stamp = moment.strftime("%Y%m%dT%H%M%SZ")
-    plans = plan_hook_removal(context, store)
-    base: dict[str, object] = {
-        "dry_run": dry_run,
-        "harnesses": [plan.to_dict() for plan in plans],
-        "reinstall_command": REINSTALL_COMMAND,
-    }
-    if dry_run:
-        return {**base, "status": "planned" if plans else "nothing_to_remove", "removed_hook_count": 0}
-    if not plans:
-        return {**base, "status": "nothing_to_remove", "removed_hook_count": 0, "backup_dir": None}
-    if any("hook_scan_unavailable" in plan.reasons for plan in plans):
-        return {
-            **base,
-            "status": "partial",
-            "harnesses": [
-                {
-                    "harness": plan.harness,
-                    "reasons": list(plan.reasons),
-                    "adapter_uninstall": "skipped",
-                    "backup_error": "native hook removal plan unavailable",
-                }
-                for plan in plans
-            ],
-            "removed_hook_count": 0,
-            "backup_dir": None,
-            "backups": [],
-            "remaining": [{"harness": plan.harness, "path": "", "hook_count": 0} for plan in plans],
-            "affected_harness_count": 0,
-        }
+    plans, terminal_report = prepare_removal(context, store, dry_run=dry_run)
+    if terminal_report is not None:
+        return terminal_report
 
     from .hook_removal_workflow import run_native_workflow, supports_native_workflow
 
     if supports_native_workflow():
         return run_native_workflow(context, store, plans, stamp=stamp, now=moment.isoformat())
 
+    base: dict[str, object] = {
+        "dry_run": dry_run,
+        "harnesses": [plan.to_dict() for plan in plans],
+        "reinstall_command": REINSTALL_COMMAND,
+    }
     backup_dir = context.guard_home / "backups" / f"hook-removal-{stamp}"
     backed_up: dict[str, dict[str, str]] = {}
     results: list[dict[str, object]] = []

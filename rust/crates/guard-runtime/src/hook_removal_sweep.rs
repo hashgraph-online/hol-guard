@@ -168,7 +168,7 @@ fn absolute(value: &str) -> Result<PathBuf, String> {
 
 fn answer(request: &Request) -> Result<Value, String> {
     if request.schema != SCHEMA
-        || request.plan.is_some() != (request.op == "plan")
+        || request.plan.is_some() != matches!(request.op.as_str(), "plan" | "preflight")
         || request.report.is_some() != (request.op == "report")
         || request.finish_report.is_some() != (request.op == "finish-report")
         || (request.scope.is_some()
@@ -191,16 +191,16 @@ fn answer(request: &Request) -> Result<Value, String> {
             backup::finalize(request)
         }
         _ if request.has_backup_fields() => Err(invalid()),
-        "plan" | "report" | "finish-report"
+        "plan" | "preflight" | "report" | "finish-report"
             if request.path.is_none()
                 && request.candidates.is_empty()
                 && request.roots.is_empty()
-                && !request.dry_run =>
+                && (!request.dry_run || request.op == "preflight") =>
         {
             if let Some(finish) = &request.finish_report {
                 plan::finish(finish)
             } else if let Some(plan) = &request.plan {
-                plan::answer(plan)
+                plan::answer(plan, (request.op == "preflight").then_some(request.dry_run))
             } else {
                 plan::report(request.report.as_ref().ok_or_else(invalid)?)
             }
@@ -487,7 +487,7 @@ fn write_temporary(
 mod backup;
 #[path = "hook_removal_plan.rs"]
 mod plan;
-pub(crate) use plan::PlanRequest;
+pub(crate) use plan::{preflight::FEATURE as PREFLIGHT_FEATURE, PlanRequest};
 #[path = "hook_removal_progress.rs"]
 pub(crate) mod progress;
 #[path = "hook_removal_scoped.rs"]

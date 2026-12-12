@@ -16,6 +16,8 @@ const MAX_HARNESSES: usize = 64;
 #[path = "hook_removal_finish_report.rs"]
 mod finish_report;
 pub(super) use finish_report::{finish, FinishReport};
+#[path = "hook_removal_preflight.rs"]
+pub(crate) mod preflight;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -34,8 +36,11 @@ struct PlanRow<'a> {
     hook_count: usize,
 }
 
-pub(super) fn answer(request: &PlanRequest) -> Result<Value, String> {
-    Ok(json!({ "plans": plans(request)? }))
+pub(super) fn answer(request: &PlanRequest, preflight: Option<bool>) -> Result<Value, String> {
+    Ok(match preflight {
+        Some(dry_run) => preflight::answer(request, dry_run)?,
+        None => json!({ "plans": plans(request)? }),
+    })
 }
 
 impl PlanRequest {
@@ -215,7 +220,7 @@ fn render_full_report(request: &ReportRequest, full: &FullReport, initial_count:
         .filter(|backup| !full.retain_existing || backup.backup_path.symlink_metadata().is_ok())
         .collect();
     report["dry_run"] = json!(false);
-    report["reinstall_command"] = json!("hol-guard install --all");
+    report["reinstall_command"] = json!(preflight::REINSTALL_COMMAND);
     report["harnesses"] = json!(full.harnesses);
     report["backup_dir"] = json!(full.backup_dir);
     report["backups"] = json!(copies);
