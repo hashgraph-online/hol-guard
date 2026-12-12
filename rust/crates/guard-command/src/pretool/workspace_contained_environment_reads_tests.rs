@@ -1,4 +1,5 @@
-//! An inline program that passes its environment on runs inside the sandbox;
+//! A program that passes its environment on runs inside the sandbox, inline
+//! or fed on standard input;
 //! one that also names a credential keeps its review.
 use super::only_environment_reads;
 use crate::pretool::workspace_contained_tests::{controls, host, workspace, CONTAINED};
@@ -24,10 +25,8 @@ const PASSES_ENVIRONMENT: &[&str] = &[
     "node -e 'console.log(process.env.NODE_ENV)'",
 ];
 
-/// The same programs fed on standard input. The text screen still finds the
-/// environment read in them, so `only_environment_reads` sets it aside, but
-/// a program fed on stdin reaches the sandbox by another route, which keeps
-/// the review for now.
+/// The same programs fed on standard input, which reach the sandbox through
+/// the input-redirect route rather than the inline one.
 const FED_ON_STDIN: &[&str] = &[
     "python3 << 'EOF'\nimport os, subprocess, sys\nsubprocess.run([sys.executable, '-c', 'print(1)'], env={**os.environ, 'PYTHONHASHSEED': '0'})\nEOF",
     "python3 << 'EOF'\nimport os\nprint(os.environ.get('HOME'))\nEOF",
@@ -57,7 +56,7 @@ fn only_the_environment_words_are_set_aside() {
 #[test]
 fn a_program_passing_its_environment_on_runs_contained() {
     let ws = workspace("environment-reads", true);
-    for command in PASSES_ENVIRONMENT {
+    for command in PASSES_ENVIRONMENT.iter().chain(FED_ON_STDIN) {
         for harness in ["codex", "claude-code", "omp"] {
             let (reason, _) = outcome(harness, command, &ws);
             assert_eq!(reason == CONTAINED, host(), "{reason} {harness}: {command}");

@@ -19,7 +19,7 @@ static ENVIRONMENT_READ: LazyLock<Regex> =
 
 /// Whether `command_text` names an environment read, and nothing sensitive is
 /// left once those reads are taken out.
-pub(super) fn only_environment_reads(command_text: Option<&str>) -> bool {
+pub(crate) fn only_environment_reads(command_text: Option<&str>) -> bool {
     let Some(text) = command_text else {
         return false;
     };
