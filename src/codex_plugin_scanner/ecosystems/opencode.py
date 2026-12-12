@@ -17,7 +17,7 @@ def _strip_jsonc(text: str) -> str:
 def _parse_opencode_config_text(text: str) -> tuple[dict[str, object] | None, str | None]:
     try:
         payload = json.loads(text)
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, RecursionError):
         return None, "invalid-json"
     if isinstance(payload, dict):
         return payload, None
@@ -31,7 +31,7 @@ def _load_json_or_jsonc(path: Path) -> tuple[dict[str, object], bool, str | None
         return {}, True, "file-not-found"
     except PermissionError:
         return {}, True, "permission-denied"
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return {}, True, "read-error"
     return _load_json_or_jsonc_text(path, text)
 
@@ -54,6 +54,19 @@ def _load_json_or_jsonc_text(path: Path, text: str) -> tuple[dict[str, object], 
     return {}, True, parse_reason or "invalid-json"
 
 
+def _merge_config(base: dict[str, object], layer: dict[str, object]) -> dict[str, object]:
+    merged = dict(base)
+    for key, value in layer.items():
+        previous = merged.get(key)
+        if isinstance(previous, dict) and isinstance(value, dict):
+            merged[key] = _merge_config(previous, value)
+        elif key == "plugins" and isinstance(previous, list) and isinstance(value, list):
+            merged[key] = [*previous, *value]
+        else:
+            merged[key] = value
+    return merged
+
+
 class OpenCodeAdapter:
     """Adapter for OpenCode plugin repositories."""
 
@@ -61,28 +74,33 @@ class OpenCodeAdapter:
 
     def detect(self, root: Path) -> list[PackageCandidate]:
         candidates: list[PackageCandidate] = []
-        seen_roots: set[Path] = set()
+        configs: dict[Path, list[Path]] = {}
         for config_name in ("opencode.json", "opencode.jsonc"):
             for manifest_path in iter_safe_recursive_files(root, root, config_name):
-                package_root = manifest_path.parent
-                if package_root in seen_roots:
-                    continue
-                seen_roots.add(package_root)
-                candidates.append(
-                    PackageCandidate(
-                        ecosystem=Ecosystem.OPENCODE,
-                        package_kind="workspace-bundle",
-                        root_path=package_root,
-                        manifest_path=manifest_path,
-                        detection_reason=f"found {config_name}",
-                    )
+                package_root = (
+                    manifest_path.parent.parent
+                    if manifest_path.parent.name == ".opencode" and manifest_path.parent != root
+                    else manifest_path.parent
                 )
+                configs.setdefault(package_root, []).append(manifest_path)
+
+        for package_root, paths in configs.items():
+            layers = tuple(sorted(paths, key=lambda path: (path.parent != package_root, path.name)))
+            candidates.append(
+                PackageCandidate(
+                    ecosystem=Ecosystem.OPENCODE,
+                    package_kind="workspace-bundle",
+                    root_path=package_root,
+                    manifest_path=layers[-1],
+                    detection_reason=f"found {layers[-1].name}",
+                    config_layers=layers,
+                )
+            )
 
         for opencode_dir in iter_safe_recursive_dirs(root, root, ".opencode"):
             package_root = opencode_dir.parent
-            if package_root in seen_roots:
+            if package_root in configs:
                 continue
-            seen_roots.add(package_root)
             candidates.append(
                 PackageCandidate(
                     ecosystem=Ecosystem.OPENCODE,
@@ -95,10 +113,26 @@ class OpenCodeAdapter:
         return candidates
 
     def parse(self, candidate: PackageCandidate) -> NormalizedPackage:
-        manifest, parse_error, parse_error_reason = (
-            _load_json_or_jsonc(candidate.manifest_path) if candidate.manifest_path else ({}, False, None)
-        )
         root = candidate.root_path
+        manifest_path = candidate.manifest_path
+        layers = candidate.config_layers or ((manifest_path,) if manifest_path else ())
+        manifest: dict[str, object] = {}
+        parse_error_reason = None
+        for path in layers:
+            layer, failed, reason = _load_json_or_jsonc(path)
+            if failed:
+                manifest_path, parse_error_reason = path, reason
+                continue
+            if path.parent != root and isinstance(plugins := layer.get("plugins"), list):
+                prefix = path.parent.relative_to(root).as_posix()
+                layer["plugins"] = [
+                    f"./{prefix}/{plugin}" if isinstance(plugin, str) and plugin.startswith(".") else plugin
+                    for plugin in plugins
+                ]
+            try:
+                manifest = _merge_config(manifest, layer)
+            except RecursionError:
+                manifest_path, parse_error_reason = path, "invalid-json"
         components: dict[str, tuple[str, ...]] = {}
         commands_dir = root / ".opencode" / "commands"
         plugins_dir = root / ".opencode" / "plugins"
@@ -124,7 +158,7 @@ class OpenCodeAdapter:
             ecosystem=Ecosystem.OPENCODE,
             package_kind=candidate.package_kind,
             root_path=root,
-            manifest_path=candidate.manifest_path,
+            manifest_path=manifest_path,
             name=raw_name if isinstance(raw_name, str) else None,
             version=raw_version if isinstance(raw_version, str) else None,
             metadata={
@@ -132,6 +166,6 @@ class OpenCodeAdapter:
             },
             components=components,
             raw_manifest=manifest,
-            manifest_parse_error=parse_error,
+            manifest_parse_error=parse_error_reason is not None,
             manifest_parse_error_reason=parse_error_reason,
         )

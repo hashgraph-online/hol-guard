@@ -59,7 +59,9 @@ def check_opencode_config(package: NormalizedPackage) -> CheckResult:
                     "OpenCode config is invalid",
                     reason_messages.get(reason, f"{package.manifest_path.name} is not valid JSON/JSONC."),
                     "Fix opencode.json/opencode.jsonc syntax.",
-                    file_path=package.manifest_path.name,
+                    file_path=package.manifest_path.relative_to(package.root_path).as_posix()
+                    if package.manifest_path.is_relative_to(package.root_path)
+                    else package.manifest_path.name,
                 ),
             ),
         )
