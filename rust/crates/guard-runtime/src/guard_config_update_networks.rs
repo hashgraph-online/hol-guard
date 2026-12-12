@@ -22,7 +22,7 @@ pub(super) fn publish(
         return writer.publish_config(expected, text);
     }
     let enabling = enabled(text)?;
-    if enabled(old)? == enabling {
+    if enabled(old)? && enabling {
         return writer.publish_config(expected, text);
     }
 
@@ -35,6 +35,13 @@ pub(super) fn publish(
     // a failed removal or interrupted shutdown cannot resurrect an old pairing.
     if enabling {
         forget_grants(writer)?;
+        // A daemon in another process must notice even an off/on cycle that
+        // restores byte-identical settings while its pairing request waits.
+        let kind = lifecycle::LifecycleFile::NetworkEpoch;
+        let previous = writer.lifecycle_bytes(kind)?;
+        let mut epoch = [0; 32];
+        getrandom::fill(&mut epoch).map_err(|_| failure("network_epoch_unavailable"))?;
+        writer.publish_lifecycle(kind, previous.as_deref(), &epoch)?;
         writer.publish_config(expected, text)
     } else {
         if let Err(error) = writer.publish_config(expected, text) {
@@ -95,6 +102,8 @@ mod tests {
         let writer = WriteLock::acquire(home.path()).unwrap();
         let mut store = EncryptedFileSecretStore::new(home.path());
         publish(&writer, None, ON).unwrap();
+        let kind = lifecycle::LifecycleFile::NetworkEpoch;
+        let epoch = writer.lifecycle_bytes(kind).unwrap().unwrap();
         let kept = [
             "agent_network/local_state_v1",
             "cloud/access",
@@ -105,6 +114,7 @@ mod tests {
         }
         assert!(publish(&writer, Some(OFF), ON).is_err());
         publish(&writer, Some(ON), ON).unwrap();
+        assert_eq!(writer.lifecycle_bytes(kind).unwrap().unwrap(), epoch);
         assert!(store.get_secret(GRANT).is_some());
         publish(&writer, Some(ON), OFF).unwrap();
         assert!(!store.path_for(GRANT).exists());
@@ -113,6 +123,7 @@ mod tests {
         }
         store.set_secret(GRANT, "abandoned").unwrap();
         publish(&writer, Some(OFF), ON).unwrap();
+        assert_ne!(writer.lifecycle_bytes(kind).unwrap().unwrap(), epoch);
         assert!(!store.path_for(GRANT).exists());
     }
 
@@ -141,5 +152,9 @@ mod tests {
         assert!(publish(&writer, Some(ON), OFF).is_err());
         assert!(publish(&writer, Some(OFF), ON).is_err());
         assert_eq!(read_home_config(home.path()).unwrap().as_deref(), Some(OFF));
+        fs::remove_dir(store.path_for(GRANT)).unwrap();
+        store.set_secret(GRANT, "retry").unwrap();
+        publish(&writer, Some(OFF), OFF).unwrap();
+        assert!(!store.path_for(GRANT).exists());
     }
 }
