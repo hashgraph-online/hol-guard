@@ -101,9 +101,7 @@ fn names_a_password(key: &str) -> bool {
 /// capitalised, no digits, and only sentence punctuation between them.
 fn is_sentence_tail(rest: &str) -> bool {
     let mut words = 0usize;
-    for word in
-        rest.split(|c: char| matches!(c, ' ' | '\t' | ',' | ';' | '.' | '(' | ')' | '\'' | '-'))
-    {
+    for word in rest.split([' ', '\t', ',', ';', '.', '(', ')', '\'', '-']) {
         if word.is_empty() {
             continue;
         }
