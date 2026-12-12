@@ -89,7 +89,9 @@ const REDIRECT: &str = "<\0";
 /// anything but one pipeline of plain words: a list, a background job, a
 /// backslash, an expansion outside single quotes, an unclosed quote, or an
 /// unquoted glob, brace or a word-leading `~` or `=` the shell would expand
-/// into file names.
+/// into file names. A stage before the last may drop its errors with
+/// `2>/dev/null` or pass them on with `2>&1`: the last stage still prints
+/// the value, and only its own output.
 fn stages(body: &str) -> Option<Vec<Vec<String>>> {
     if body.contains('\0') {
         return None;
@@ -97,21 +99,29 @@ fn stages(body: &str) -> Option<Vec<Vec<String>>> {
     let mut stages = vec![Vec::new()];
     let mut word = String::new();
     let mut started = false;
-    let (mut single, mut double) = (false, false);
+    let (mut single, mut double, mut quoted) = (false, false, false);
+    // Whether the current stage redirects its errors.
+    let mut redirected = false;
     let mut chars = body.chars().peekable();
     while let Some(character) = chars.next() {
         match character {
             '\'' if !double => {
                 single = !single;
-                started = true;
+                (started, quoted) = (true, true);
             }
             '"' if !single => {
                 double = !double;
-                started = true;
+                (started, quoted) = (true, true);
             }
             _ if single => word.push(character),
             '$' | '`' | '\\' => return None,
             _ if double => word.push(character),
+            '>' if started && !quoted && word == "2" => {
+                error_sink(&mut chars)?;
+                redirected = true;
+                word.clear();
+                started = false;
+            }
             ';' | '&' | '(' | ')' | '\n' | '>' => return None,
             '|' => {
                 if chars.peek() == Some(&'|') || chars.peek() == Some(&'&') {
@@ -119,14 +129,15 @@ fn stages(body: &str) -> Option<Vec<Vec<String>>> {
                 }
                 if started {
                     stages.last_mut()?.push(std::mem::take(&mut word));
-                    started = false;
+                    (started, quoted) = (false, false);
                 }
                 stages.push(Vec::new());
+                redirected = false;
             }
             '<' => {
                 if started {
                     stages.last_mut()?.push(std::mem::take(&mut word));
-                    started = false;
+                    (started, quoted) = (false, false);
                 }
                 stages.last_mut()?.push(REDIRECT.to_owned());
             }
@@ -136,7 +147,7 @@ fn stages(body: &str) -> Option<Vec<Vec<String>>> {
             c if c.is_ascii_whitespace() => {
                 if started {
                     stages.last_mut()?.push(std::mem::take(&mut word));
-                    started = false;
+                    (started, quoted) = (false, false);
                 }
             }
             c => {
@@ -145,13 +156,29 @@ fn stages(body: &str) -> Option<Vec<Vec<String>>> {
             }
         }
     }
-    if single || double {
+    // The last stage writes the value: it keeps its errors where they are.
+    if single || double || redirected {
         return None;
     }
     if started {
         stages.last_mut()?.push(word);
     }
     (!stages.iter().any(Vec::is_empty)).then_some(stages)
+}
+
+/// Reads the `/dev/null` or `&1` target of a `2>` from `chars`, ending at a
+/// blank, a pipe or the end of the body; `None` for any other target.
+fn error_sink(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Option<()> {
+    let ahead: String = chars.clone().take(9).collect();
+    let length = ["/dev/null", "&1"]
+        .into_iter()
+        .find(|target| ahead.starts_with(target))?
+        .len();
+    chars.nth(length - 1);
+    chars
+        .peek()
+        .is_none_or(|c| c.is_ascii_whitespace() || *c == '|')
+        .then_some(())
 }
 
 #[cfg(test)]

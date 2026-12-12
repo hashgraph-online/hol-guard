@@ -25,7 +25,8 @@ use super::MARKER;
 /// - a pipe into a further command, which a list that binds no name may
 ///   also use: each stage still starts with a plain command word;
 /// - a `<` reading a file into the command;
-/// - `2>/dev/null` and `2>&1`, which open nothing a proof needs to read.
+/// - `2>/dev/null` and `2>&1`, which open nothing a proof needs to read, and
+///   which a list that binds no name may also use.
 ///
 /// Every pipeline stage starts with a plain command word that holds no
 /// reference, no quote and no `=`, so the loop variable never names the
@@ -33,8 +34,8 @@ use super::MARKER;
 /// `)` anywhere inside, even quoted, keeps the review: the readers after this
 /// one find the end of a substitution at its first `)`.
 ///
-/// A list that binds no name (an empty `name`) keeps plain words and quoted
-/// words that expand nothing, such as the `--jq '.status + " " + .conclusion'`
+/// A list that binds no name (an empty `name`) keeps plain words, quoted
+/// words that expand nothing and the error redirections above, such as the `--jq '.status + " " + .conclusion'`
 /// a poll hands `gh` or the `awk -F'\t' '$2=="pending"'` it pipes into. It is
 /// written back as it stood, so the flat list runs the same command the
 /// construct ran.
@@ -71,7 +72,7 @@ pub(super) fn plain_substitution(
                 }
                 inner.push('<');
             }
-            '>' if named && inner.ends_with(" 2") => {
+            '>' if inner.ends_with(" 2") => {
                 let target = error_target(chars, *i)?;
                 inner.push('>');
                 inner.push_str(target);

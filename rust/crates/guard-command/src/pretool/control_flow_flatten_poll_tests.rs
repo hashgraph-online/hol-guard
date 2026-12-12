@@ -255,3 +255,47 @@ fn other_pipeline_bindings_keep_their_review() {
         assert_eq!(flatten(command), None, "{command}");
     }
 }
+
+/// A capture that hides its lookup's errors or reads them into the value
+/// still reads the same commands, so the poll flattens with the capture whole.
+#[test]
+fn a_poll_may_capture_through_error_handling() {
+    for (command, flat) in [
+        (
+            r#"while true; do s=$(gh run view 4751 --repo example-org/widgets --json status,conclusion -q '.status+" "+.conclusion' 2>/dev/null); case "$s" in completed*) echo "run: $s"; break;; esac; sleep 60; done"#,
+            r#"s=$(gh run view 4751 --repo example-org/widgets --json status,conclusion -q '.status+" "+.conclusion' 2>/dev/null); echo "run: $s"; sleep 60"#,
+        ),
+        (
+            r#"while true; do s=$(gh pr view 12 --repo example-org/widgets --json state --jq .state 2>/dev/null); [ "$s" = MERGED ] && break; sleep 30; done"#,
+            r#"s=$(gh pr view 12 --repo example-org/widgets --json state --jq .state 2>/dev/null); [ "$s" = MERGED ]; sleep 30"#,
+        ),
+        (
+            r#"until false; do n=$(git status --porcelain 2>&1 | wc -l); [ "$n" -eq 0 ] && break; sleep 5; done"#,
+            r#"n=$(git status --porcelain 2>&1 | wc -l); [ "$n" -eq 0 ]; sleep 5"#,
+        ),
+        (
+            r#"for i in 1 2 3; do s=$(gh run list -R example-org/widgets --json status -q '.[0].status' 2>&1); echo "$s"; done"#,
+            r#"s=$(gh run list -R example-org/widgets --json status -q '.[0].status' 2>&1); echo "$s""#,
+        ),
+    ] {
+        assert_eq!(flatten(command).as_deref(), Some(flat), "{command}");
+    }
+}
+
+/// A redirection that writes a file, a fallback, a second command or an
+/// expansion keeps the loop's review.
+#[test]
+fn other_error_handling_keeps_its_review() {
+    for command in [
+        r#"while true; do s=$(gh pr view 12 2>err.txt); [ "$s" = x ] && break; sleep 1; done"#,
+        r#"while true; do s=$(gh pr view 12 > out.txt 2>/dev/null); [ "$s" = x ] && break; sleep 1; done"#,
+        r#"while true; do s=$(gh pr view 12 || rm -rf build); [ "$s" = x ] && break; sleep 1; done"#,
+        r#"while true; do s=$(gh pr view 12 || true); [ "$s" = x ] && break; sleep 1; done"#,
+        r#"while true; do s=$(gh pr view 12 2>/dev/null; rm a); [ "$s" = x ] && break; sleep 1; done"#,
+        r#"while true; do s=$(gh pr view 12 2>&2); [ "$s" = x ] && break; sleep 1; done"#,
+        r#"while true; do s=$(gh pr view $n 2>/dev/null); [ "$s" = x ] && break; sleep 1; done"#,
+        r#"while true; do s=$(gh pr view 12 || echo "$HOME"); [ "$s" = x ] && break; sleep 1; done"#,
+    ] {
+        assert_eq!(flatten(command), None, "{command}");
+    }
+}
