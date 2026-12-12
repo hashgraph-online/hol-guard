@@ -11,6 +11,14 @@ const controls: Record<AgentNetworkWorkItem["state"], Control[]> = {
   completed: [], canceled: [], stopped: [], expired: [],
 };
 const labels = { pause: "Pause", stop: "Stop", cancel: "Cancel", expire: "Mark expired" };
+const requested = { pause: "Pause", stop: "Stop", cancel: "Cancellation", expire: "Expiry" };
+const receiptWindow = 30_000;
+
+function remaining(work: AgentNetworkWorkItem, now: number) {
+  if (!work.pending_control) return 0;
+  const elapsed = now - Date.parse(work.pending_control.requested_at);
+  return Number.isFinite(elapsed) && elapsed >= 0 ? Math.max(0, receiptWindow - elapsed) : 0;
+}
 
 export function NetworkWorkRow({ work, busy, onAction, now = Date.now() }: {
   now?: number;
@@ -21,19 +29,25 @@ export function NetworkWorkRow({ work, busy, onAction, now = Date.now() }: {
   const deadline = Date.parse(work.deadline_at);
   const available = controls[work.state] ?? [];
   const overdue = available.length > 0 && deadline <= now;
-  const actions: Control[] = overdue ? [...available, "expire"] : available;
+  const pending = work.pending_control;
+  const waiting = remaining(work, now) > 0;
+  let actions: Control[] = overdue ? [...available, "expire"] : available;
+  if (pending) actions = pending.action === "pause" ? actions.filter(action => action !== "pause") : [];
   let tone: TagTone = "info";
+  let stateLabel = work.state === "awaiting_approval" ? "Awaiting approval" : work.state.charAt(0).toUpperCase() + work.state.slice(1);
+  if (pending) stateLabel = waiting ? requested[pending.action] + " requested" : "Status unknown";
   if (work.state === "completed") tone = "green";
-  else if (overdue || work.state === "awaiting_approval") tone = "amber";
+  else if (pending || overdue || work.state === "awaiting_approval") tone = "amber";
   return (
     <li className="flex flex-col gap-3 py-4 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <strong className="break-all text-brand-dark">{work.work_id}</strong>
-          <Tag tone={tone}>
-            {work.state === "awaiting_approval" ? "Awaiting approval" : work.state.charAt(0).toUpperCase() + work.state.slice(1)}
-          </Tag>
+          <Tag tone={tone}>{stateLabel}</Tag>
         </div>
+        {pending && <p role="status" className="mt-1 text-sm text-slate-700">
+          {waiting ? "Waiting for the executor to confirm." : requested[pending.action] + " hasn’t been confirmed. Refresh work to check again."}
+        </p>}
         <p className="mt-1 text-sm text-slate-600">
           {work.mode === "run" ? "Run" : "Plan"} · {work.budget_units.toLocaleString()} budget {work.budget_units === 1 ? "unit" : "units"}
         </p>
@@ -65,6 +79,16 @@ export function NetworkWorkPanel({ active }: { active: boolean }) {
   const [revision, setRevision] = useState(0);
   const [, tick] = useState(0);
   const now = Date.now();
+  const receiptDue = items?.reduce((next, work) => {
+    const left = remaining(work, now);
+    return left > 0 ? Math.min(next, now + left) : next;
+  }, Infinity);
+  useEffect(() => {
+    if (!active || pending || !receiptDue || !Number.isFinite(receiptDue)) return;
+    const timer = window.setTimeout(() => setRevision(value => value + 1),
+      Math.max(0, Math.min(3000, receiptDue - Date.now())));
+    return () => window.clearTimeout(timer);
+  }, [active, pending, receiptDue]);
   const nextDeadline = active ? items?.reduce((next, work) => {
     const deadline = Date.parse(work.deadline_at);
     return controls[work.state]?.length && deadline > now ? Math.min(next, deadline) : next;

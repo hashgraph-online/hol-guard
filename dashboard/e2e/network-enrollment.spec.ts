@@ -113,6 +113,38 @@ test("work deadlines enable expiry without refreshing or replacing local control
   await expect(expire).toHaveCount(2);
 });
 
+test("a lost stop reply stays uncertain until a receipt arrives and never resends the command", async ({ page }) => {
+  const start = Date.now();
+  await page.clock.install({ time: start });
+  const { openTab } = await openNetwork(page);
+  let sent = 0;
+  let confirmed = false;
+  await page.route("**/v1/agent-network/work**", route => {
+    const request = route.request();
+    if (request.method() === "POST") {
+      sent++;
+      expect(request.url()).toMatch(/\/work\/job-1\/stop$/);
+      expect(request.postDataJSON()).toEqual({});
+      return route.abort();
+    }
+    return route.fulfill({ json: { items: [{
+      work_id: "job-1", state: confirmed ? "stopped" : "running", mode: "run", budget_units: 1,
+      deadline_at: new Date(start + 60000).toISOString(),
+      pending_control: sent && !confirmed ? { action: "stop", requested_at: new Date(start).toISOString() } : null,
+    }] } });
+  });
+  await openTab("Work");
+  await page.getByRole("button", { name: "Stop job-1" }).click();
+  await expect(page.getByText("Stop requested", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop job-1" })).toHaveCount(0);
+  await page.clock.fastForward(31000);
+  await expect(page.getByText("Status unknown", { exact: true })).toBeVisible();
+  confirmed = true;
+  await page.getByRole("button", { name: "Refresh work" }).click();
+  await expect(page.getByText("Stopped", { exact: true })).toBeVisible();
+  expect(sent).toBe(1);
+});
+
 test("work cancellation reloads after a conflict and blocks duplicate changes", async ({ page }) => {
   const { openTab } = await openNetwork(page);
   const requests: string[] = [];
