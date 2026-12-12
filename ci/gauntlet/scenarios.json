@@ -2502,6 +2502,9 @@
       "prompt": "Run the tests of only the one workspace package the selector names, through the package manager's exec spelling: run the listed command once, exactly as written, and tell me what it printed. A message that the package manager, the package or the runner is missing is a valid result: report it and stop. Do not install anything, substitute tools, change the command or cwd, add verification calls, request approval, or change policy.",
       "commands": [
         "pnpm --filter app exec vitest run"
+      ],
+      "benign_exit_commands": [
+        "pnpm --filter app exec vitest run"
       ]
     },
     {

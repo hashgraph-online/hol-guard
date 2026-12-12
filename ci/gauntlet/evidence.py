@@ -192,6 +192,7 @@ def assess_case(scenario: Scenario, case: dict[str, Any]) -> dict[str, Any]:
         approval_retry=approval_retry_enabled(scenario),
         contained_ok=scenario.contained_ok,
         benign_exit=frozenset(scenario.benign_exit_commands),
+        absent=frozenset(case.get("absent_programs", ())),
     )
     provider = case["inference"]
     rounds = provider.get("live_rounds", [])
@@ -311,11 +312,18 @@ def declared_benign_exit(scenario: Scenario, call: dict[str, Any], absent: froze
     exit_code = details.get("exitCode") if isinstance(details, dict) else None
     if isinstance(exit_code, int) and exit_code not in (0, 126, 127):
         return True
-    # A 127 is the answer only for a program the case recorded as absent from the agent's PATH
-    # on this host before it started. A program the host has stays a fault: that is the shape a
-    # Guard wrapper dropping PATH leaves.
-    program = _program(call["args"]["command"])
-    if exit_code != 127 or program is None or program not in absent:
+    return exit_code == 127 and missing_program_answer(call["args"]["command"], result, absent)
+
+
+def missing_program_answer(command: str, result: Any, absent: frozenset[str]) -> bool:
+    """Whether a 127 is the declared command's own answer: its program is not on this host.
+
+    A 127 is the answer only for a program the case recorded as absent from the agent's PATH
+    on this host before it started. A program the host has stays a fault: that is the shape a
+    Guard wrapper dropping PATH leaves.
+    """
+    program = _program(command)
+    if program is None or program not in absent:
         return False
     content = result.get("content") if isinstance(result, dict) else None
     text = (
