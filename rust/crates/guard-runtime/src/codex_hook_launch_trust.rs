@@ -30,6 +30,7 @@ use crate::hook_process_spawn::{isolated_daemon_start_command, isolated_guard_cl
 pub(crate) const LAUNCH_INVALID: &str = "codex_hook_launch_invalid";
 const SCHEMA_VERSION: i64 = 2;
 const STATE_FILE: &str = "daemon-state.json";
+pub(crate) const LEGACY_PROBE_FILE: &str = "runtime_transition_hook_probe.py";
 const REQUIRED_ROLES: [&str; 7] = [
     "bridge",
     "daemon_entrypoint",
@@ -39,7 +40,6 @@ const REQUIRED_ROLES: [&str; 7] = [
     "runtime_trust",
     "windows_job",
 ];
-const OBSERVATION_ROLES: [&str; 2] = ["hook_probe", "native_receipt"];
 
 /// A refusal: `(reason, message)`. Launch refusals carry [`LAUNCH_INVALID`];
 /// file refusals carry their file reason, manifest refusals their manifest
@@ -302,13 +302,16 @@ fn packaged_files<'a>(manifest: &'a Object, roots: &[PathBuf]) -> Checked<Packag
     Ok(packaged)
 }
 
-/// Every launch role, plus either all observation roles or none of them.
+/// Every launch role, plus a receipt channel if supported. Older installs
+/// also recorded the Python probe marker alongside the receipt.
 fn complete(packaged: &Packaged<'_>) -> Checked<()> {
-    let has = |role: &&str| packaged.iter().any(|(name, _)| name == role);
-    let required = REQUIRED_ROLES.iter().all(has);
-    let observed = OBSERVATION_ROLES.iter().filter(|role| has(role)).count();
-    let complete = packaged.len() == REQUIRED_ROLES.len() + observed
-        && (observed == 0 || observed == OBSERVATION_ROLES.len());
+    let has = |role: &str| packaged.iter().any(|(name, _)| *name == role);
+    let required = REQUIRED_ROLES.into_iter().all(has);
+    let receipt = has("native_receipt");
+    let legacy_probe = has("hook_probe");
+    let complete = packaged.len()
+        == REQUIRED_ROLES.len() + usize::from(receipt) + usize::from(legacy_probe)
+        && (!legacy_probe || receipt);
     if !required || !complete {
         return Err(invalid("package identity is incomplete"));
     }
@@ -320,7 +323,7 @@ fn verify_observation_paths(packaged: &Packaged<'_>, runtime_path: &Path) -> Che
     let beside = |name: &str| Value::from(spelled(&canonical(&runtime_path.with_file_name(name))));
     let path_of = |role: &str| packaged_role(packaged, role).map(|identity| identity.get("path"));
     for (role, name) in [
-        ("hook_probe", "runtime_transition_hook_probe.py"),
+        ("hook_probe", LEGACY_PROBE_FILE),
         ("native_receipt", "native_decision_receipt.py"),
     ] {
         if packaged.iter().any(|(found, _)| *found == role) && path_of(role)? != Some(&beside(name))
