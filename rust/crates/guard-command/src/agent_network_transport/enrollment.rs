@@ -195,6 +195,7 @@ mod tests {
         assert_eq!(needs[0].class, "oauth");
         assert_eq!(needs[0].url, ENDPOINT);
         assert!(!needs[0].headers.contains_key("Authorization"));
+        check_nonce_replay(&needs[0], &key);
         for operation in operations {
             let scope = EgressScope::enter_in_process(&[], None).unwrap();
             let _ = request(operation, "capability", b"{}".to_vec());
@@ -237,6 +238,42 @@ mod tests {
                 URL_SAFE_NO_PAD.encode(Sha256::digest(credential))
             );
             assert!(seen.insert(claims["jti"].as_str().unwrap().to_owned()));
+        }
+    }
+
+    fn check_nonce_replay(initial: &guard_contracts::EgressNeedV1, key: &DeviceKey<'_>) {
+        use guard_contracts::{EgressOutcomeV1, EgressSuppliedV1};
+        let challenge = |occurrence: u32, nonce: &str| EgressSuppliedV1 {
+            class: initial.class.clone(),
+            method: initial.method.clone(),
+            url: initial.url.clone(),
+            body_sha256: initial.body_sha256.clone(),
+            occurrence,
+            outcome: EgressOutcomeV1::Response {
+                status: 401,
+                headers: BTreeMap::from([("DPoP-Nonce".into(), nonce.into())]),
+                body: Some(r#"{"error":"use_dpop_nonce"}"#.into()),
+                body_file: None,
+            },
+        };
+        let scope = EgressScope::enter_in_process(&[challenge(1, "first")], None).unwrap();
+        let _ = exchange("cloud-subject", key, 100);
+        let pending = scope.finish();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].occurrence, 2);
+        assert_eq!(pending[0].body_sha256, initial.body_sha256);
+        let payload = pending[0].headers["DPoP"].split('.').nth(1).unwrap();
+        let claims: Value =
+            serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).unwrap()).unwrap();
+        assert_eq!(claims["nonce"], "first");
+        for nonces in [&["same", "same"][..], &["one", "two", "three", "four"]] {
+            let responses: Vec<_> = (1..).zip(nonces).map(|(i, n)| challenge(i, n)).collect();
+            let scope = EgressScope::enter_in_process(&responses, None).unwrap();
+            assert!(matches!(
+                exchange("cloud-subject", key, 100),
+                BrokerResponse::Refused(401)
+            ));
+            assert!(scope.finish().is_empty());
         }
     }
 
