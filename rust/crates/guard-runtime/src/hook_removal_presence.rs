@@ -1,11 +1,17 @@
 //! One-shot terminal confirmation for the CLI's no-gate hook removal path.
 
 use std::io::{self, BufRead, IsTerminal, Write};
+use std::sync::mpsc;
+use std::time::Duration;
 
 use crate::guard_store_json::py_strip;
+use crate::hook_removal_sweep::PlanRequest;
 
 pub(crate) const COMMAND: &str = "hook-removal-presence";
 pub(crate) const FEATURE: &str = "native-hook-removal-presence-v1";
+pub(crate) const PLAN_FEATURE: &str = "native-hook-removal-presence-plan-v1";
+const MAX_PLAN_BYTES: usize = 8 * 1024;
+const PLAN_TIMEOUT: Duration = Duration::from_secs(60);
 
 const CONFIRMATION_PHRASE: &str = "remove guard hooks";
 const NO_GATE_NOTICE: &str = "No local approval gate is configured, so Guard cannot ask for a password or authenticator code. Enable one in `hol-guard dashboard` under Settings > Approval gate to protect this action.";
@@ -25,6 +31,46 @@ pub(crate) fn run(affected: &str) -> i32 {
         io::stdout().lock(),
         io::stderr().lock(),
     )
+}
+
+/// Scan before prompting on current launchers. The scan has the same time
+/// limit as the one-shot plan it replaces. An unavailable scan names the
+/// whole roster, since it cannot establish that any app is unaffected.
+pub(crate) fn run_planned(payload: &str) -> i32 {
+    if !io::stdin().is_terminal() {
+        return INTERACTIVE_REQUIRED;
+    }
+    if payload.len() > MAX_PLAN_BYTES {
+        return DECLINED;
+    }
+    let Ok(plan) = serde_json::from_str::<PlanRequest>(payload) else {
+        return DECLINED;
+    };
+    run(&planned_affected(plan))
+}
+
+fn planned_affected(plan: PlanRequest) -> String {
+    let roster = plan.harnesses.join(", ");
+    let (sender, receiver) = mpsc::sync_channel(1);
+    let scan = std::thread::Builder::new()
+        .name("hook-removal-presence-plan".to_owned())
+        .spawn(move || {
+            let _ = sender.send(plan.affected_harnesses());
+        });
+    let affected = if scan.is_ok() {
+        receiver
+            .recv_timeout(PLAN_TIMEOUT)
+            .ok()
+            .and_then(Result::ok)
+    } else {
+        None
+    }
+    .unwrap_or(roster);
+    if affected.is_empty() {
+        "no apps".to_owned()
+    } else {
+        affected
+    }
 }
 
 fn confirm(
@@ -56,6 +102,49 @@ fn confirm(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+
+    #[test]
+    fn the_native_presence_names_active_and_discovered_harnesses() {
+        let home = tempfile::tempdir().unwrap();
+        let settings = home.path().join(".claude/settings.json");
+        fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        let original = serde_json::json!({
+            "hooks": {"PreToolUse": [{"hooks": [{
+                "type": "command",
+                "command": "hol-guard hook --harness claude-code --event PreToolUse"
+            }]}]}
+        })
+        .to_string();
+        fs::write(&settings, &original).unwrap();
+        let request = serde_json::json!({
+            "home": home.path(),
+            "workspace": null,
+            "harnesses": ["cursor", "claude-code", "codex"],
+            "active": ["cursor"],
+        });
+        let plan = serde_json::from_value(request).unwrap();
+        assert_eq!(planned_affected(plan), "cursor, claude-code");
+        assert_eq!(fs::read_to_string(settings).unwrap(), original);
+    }
+
+    #[test]
+    fn the_native_presence_uses_the_roster_when_the_scan_is_unavailable() {
+        let home = tempfile::tempdir().unwrap();
+        for (path, label) in [
+            (home.path(), "no apps"),
+            (std::path::Path::new("relative"), "cursor, codex"),
+        ] {
+            let plan = serde_json::from_value(serde_json::json!({
+                "home": path,
+                "workspace": null,
+                "harnesses": ["cursor", "codex"],
+                "active": [],
+            }))
+            .unwrap();
+            assert_eq!(planned_affected(plan), label);
+        }
+    }
 
     #[test]
     fn a_non_terminal_cannot_confirm_and_receives_no_prompt() {

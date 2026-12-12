@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 from collections.abc import Callable
@@ -13,6 +14,8 @@ from .approval_gate import ApprovalGateError, public_config
 CONFIRMATION_PHRASE = "remove guard hooks"
 _NATIVE_COMMAND = "hook-removal-presence"
 _NATIVE_FEATURE = "native-hook-removal-presence-v1"
+_NATIVE_PLAN_FEATURE = "native-hook-removal-presence-plan-v1"
+_MAX_NATIVE_PLAN_BYTES = 8 * 1024
 # Exit codes from the one-shot Rust prompt. Only an explicit zero confirms.
 _INTERACTIVE_REQUIRED = 3
 _DECLINED = 4
@@ -29,7 +32,8 @@ def removal_gate_enabled(authority_home: Path) -> bool:
 
 def require_typed_presence(
     *,
-    affected: str,
+    affected: str | Callable[[], str],
+    plan: dict[str, object] | None = None,
     isatty: Callable[[], bool] | None = None,
     read_line: Callable[[str], str] | None = None,
     error_stream: TextIO | None = None,
@@ -39,12 +43,12 @@ def require_typed_presence(
     outcome = None
     if isatty is None and read_line is None and error_stream is None:
         try:
-            outcome = _native_presence(affected)
+            outcome = _native_presence(affected, plan)
         except KeyboardInterrupt:
             outcome = _DECLINED
     if outcome is None:
         outcome = _legacy_presence(
-            affected,
+            _affected_label(affected),
             isatty if isatty is not None else sys.stdin.isatty,
             read_line if read_line is not None else input,
             error_stream or sys.stderr,
@@ -61,7 +65,11 @@ def require_typed_presence(
     raise ApprovalGateError("approval_gate_confirmation_declined", detail)
 
 
-def _native_presence(affected: str) -> int | None:
+def _affected_label(affected: str | Callable[[], str]) -> str:
+    return affected() if callable(affected) else affected
+
+
+def _native_presence(affected: str | Callable[[], str], plan: dict[str, object] | None) -> int | None:
     from .native_runtime import _isolated_environment, native_runtime_status
 
     try:
@@ -79,12 +87,19 @@ def _native_presence(affected: str) -> int | None:
     ):
         return None
     executable = runtime.identity.path
+    args = None
+    if plan is not None and _NATIVE_PLAN_FEATURE in runtime.capabilities.features:
+        encoded = json.dumps(plan, separators=(",", ":"))
+        if len(encoded) <= _MAX_NATIVE_PLAN_BYTES:
+            args = ["--plan", encoded]
+    if args is None:
+        args = [_affected_label(affected)]
     try:
         sys.stdout.flush()
         sys.stderr.flush()
         # Keep all three terminal streams and the foreground process group.
         completed = subprocess.run(
-            [str(executable), _NATIVE_COMMAND, affected],
+            [str(executable), _NATIVE_COMMAND, *args],
             cwd=executable.parent,
             env=_isolated_environment(),
             check=False,

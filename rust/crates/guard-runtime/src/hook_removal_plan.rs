@@ -19,14 +19,37 @@ pub(super) use finish_report::{finish, FinishReport};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct PlanRequest {
+pub(crate) struct PlanRequest {
     home: String,
     workspace: Option<String>,
-    harnesses: Vec<String>,
+    pub(crate) harnesses: Vec<String>,
     active: Vec<String>,
 }
 
+#[derive(Serialize)]
+struct PlanRow<'a> {
+    harness: &'a str,
+    reasons: Vec<&'static str>,
+    files_with_hooks: Vec<String>,
+    hook_count: usize,
+}
+
 pub(super) fn answer(request: &PlanRequest) -> Result<Value, String> {
+    Ok(json!({ "plans": plans(request)? }))
+}
+
+impl PlanRequest {
+    pub(crate) fn affected_harnesses(&self) -> Result<String, String> {
+        let rows = plans(self)?;
+        Ok(rows
+            .iter()
+            .map(|row| row.harness)
+            .collect::<Vec<_>>()
+            .join(", "))
+    }
+}
+
+fn plans(request: &PlanRequest) -> Result<Vec<PlanRow<'_>>, String> {
     validate_roots(
         &request.home,
         request.workspace.as_deref(),
@@ -47,22 +70,22 @@ pub(super) fn answer(request: &PlanRequest) -> Result<Value, String> {
         let mut files_with_hooks = Vec::new();
         let mut hook_count = 0;
         for result in sweep_results(&files, &links, true).filter(|result| result.removed > 0) {
-            files_with_hooks.push(result.path);
+            files_with_hooks.push(result.path.to_owned());
             hook_count += result.removed;
         }
         if hook_count > 0 {
             reasons.push("hooks_in_config");
         }
         if !reasons.is_empty() {
-            plans.push(json!({
-                "harness": harness,
-                "reasons": reasons,
-                "files_with_hooks": files_with_hooks,
-                "hook_count": hook_count,
-            }));
+            plans.push(PlanRow {
+                harness,
+                reasons,
+                files_with_hooks,
+                hook_count,
+            });
         }
     }
-    Ok(json!({ "plans": plans }))
+    Ok(plans)
 }
 
 fn validate_roots(home: &str, workspace: Option<&str>, count: usize) -> Result<(), String> {
