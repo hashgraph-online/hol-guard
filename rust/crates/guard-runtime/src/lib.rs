@@ -895,6 +895,7 @@ mod hook_failure_op;
 mod hook_launch_scan;
 #[path = "adapters/hook_python_identity.rs"]
 mod hook_python_identity;
+mod hook_removal_presence;
 mod hook_removal_prune;
 mod hook_removal_sweep;
 mod hook_watch_posture;

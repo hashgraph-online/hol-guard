@@ -3,6 +3,8 @@ use super::owner_access::Owner;
 use super::*;
 use crate::package_authority_op::request_digest_with_limit;
 
+mod owned;
+
 type Failure = (u16, Value);
 const LIMIT: usize = 256;
 
@@ -15,6 +17,10 @@ pub(in crate::agent_network_local) struct Intent {
     agent_ref: String,
     agent: String,
     quote_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    link_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pending_link_uaid: Option<String>,
     fee: Option<u64>,
     expires: String,
     confirmation: Option<String>,
@@ -94,6 +100,13 @@ fn journal<T>(
 }
 
 impl Intent {
+    fn matches_reference(&self, quote: &Value) -> bool {
+        match &self.link_digest {
+            Some(_) => quote.is_null() && self.quote_id.is_empty() && self.fee.is_none(),
+            None => !self.quote_id.is_empty() && *quote == self.quote_id,
+        }
+    }
+
     pub(super) fn select(home: &Path, body: &Value, owner: &Owner) -> Result<Self, Failure> {
         let network_id = bounded_ascii(body.get("network_id"), 128).ok_or_else(stale)?;
         let agent_ref = bounded_ascii(body.get("agent_ref"), 71).ok_or_else(stale)?;
@@ -115,6 +128,8 @@ impl Intent {
             agent_ref,
             agent,
             quote_id: String::new(),
+            link_digest: None,
+            pending_link_uaid: None,
             fee: None,
             expires: String::new(),
             confirmation: None,
@@ -127,11 +142,6 @@ impl Intent {
         self.quote_id.clone_from(&q.quote_id);
         self.fee = q.registration_fee_credits;
         self.expires.clone_from(&q.expires_at);
-        self.persist(home)
-    }
-
-    pub(super) fn persist_link(&mut self, home: &Path, id: &str) -> Result<(), Failure> {
-        self.runtime_id = Some(id.to_owned());
         self.persist(home)
     }
 
@@ -350,23 +360,27 @@ impl Intent {
     }
 
     pub(super) fn retire_unspent(&self, home: &Path) -> Result<(), Failure> {
-        journal(home, None, |items, _| {
-            let item = items
-                .iter_mut()
-                .find(|i| {
-                    i.id == self.id
-                        && i.owner == self.owner
-                        && i.runtime_id.is_none()
-                        && i.confirmation == self.confirmation
-                        && i.confirmation.is_some()
-                        && i.quote_id == self.quote_id
-                })
-                .ok_or_else(stale)?;
-            item.finished = true;
-            item.expires = chrono::Utc::now().to_rfc3339();
-            item.confirmation = None;
-            Ok(())
-        })
+        journal(home, None, |items, _| self.retire_matching(items))
+    }
+
+    fn retire_matching(&self, items: &mut [Self]) -> Result<(), Failure> {
+        let item = items
+            .iter_mut()
+            .find(|i| {
+                i.id == self.id
+                    && i.owner == self.owner
+                    && i.runtime_id.is_none()
+                    && i.link_digest == self.link_digest
+                    && i.confirmation == self.confirmation
+                    && i.confirmation.is_some()
+                    && i.quote_id == self.quote_id
+            })
+            .ok_or_else(stale)?;
+        item.finished = true;
+        item.expires = chrono::Utc::now().to_rfc3339();
+        item.confirmation = None;
+        item.pending_link_uaid = None;
+        Ok(())
     }
 
     pub(super) fn repair_connection(&self, home: &Path) -> Result<bool, Failure> {
@@ -399,23 +413,36 @@ impl Intent {
             return item.check_runtime(id);
         }
         item.runtime_id = Some(id.to_owned());
+        item.pending_link_uaid = None;
         Ok(())
     }
 }
 
 // Reloading a tab can recover only a receipt belonging to the current
-// Cloud pairing. This read never starts an exchange or retries a purchase.
+// Cloud pairing. Only an explicit link check can query Broker. No purchase is retried.
 pub(crate) fn broker_intent(home: &Path, body: &Value) -> (u16, Value) {
     let read = || -> Reply {
         gate(home)?;
-        exact(body, &["intent_id", "quote_id"])?;
+        let check_link = body["check_link"] == true && body.get("quote_id") == Some(&Value::Null);
+        if check_link {
+            exact(body, &["intent_id", "quote_id", "check_link"])?;
+        } else {
+            exact(body, &["intent_id", "quote_id"])?;
+        }
         let access = Owner::resolve(home)?;
         // Sample before reading the journal. A concurrent confirmation that
         // wins before expiry must be observed before we permit a fresh quote.
-        let now = chrono::Utc::now();
-        let intent = Intent::load(home, body, &access)?;
-        if intent.quote_id.is_empty() || body["quote_id"] != intent.quote_id {
+        let mut now = chrono::Utc::now();
+        let mut intent = Intent::load(home, body, &access)?;
+        if !intent.matches_reference(&body["quote_id"]) {
             return Err(stale());
+        }
+        if check_link && intent.runtime_id.is_none() && intent.confirmation.is_some() {
+            intent.recover_link(home, &access)?;
+            // Recovery can retire a claim. Sample again before rereading so
+            // this response includes the retirement without racing a submit.
+            now = chrono::Utc::now();
+            intent = Intent::load(home, body, &access)?;
         }
         let expired = chrono::DateTime::parse_from_rfc3339(&intent.expires)
             .is_ok_and(|deadline| deadline <= now);

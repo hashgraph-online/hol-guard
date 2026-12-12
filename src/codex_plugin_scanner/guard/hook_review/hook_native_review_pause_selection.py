@@ -84,7 +84,7 @@ def select_review_pause(
         native_hook_review_pause_preview(
             store, **reuse_identity, inputs=continuation, terminal=terminal, deadline=deadline
         )
-        if claimed_saved_allow_hash is None and not expired
+        if claimed_saved_allow_hash is None
         else None
     )
     if isinstance(preview, PauseSelection):
@@ -107,6 +107,9 @@ def select_review_pause(
     else:
         reuse_hint, plan = preview.reuse, preview.plan
     if reuse_hint == "pending" and expired:
+        if plan is not None:
+            return PauseSelection(plan.action, reuse_hint if plan.action == "reuse" else None)
+        # Earlier peers can return the pending peek without a disposition.
         if saved:
             return PauseSelection("saved_decision")
         if custom:

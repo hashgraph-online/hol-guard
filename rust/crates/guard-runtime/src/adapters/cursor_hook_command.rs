@@ -10,6 +10,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde_json::Value;
+
 use crate::local_mcp_grant_identity::shlex_split;
 
 pub(crate) const HOOK_SCRIPT_NAME: &str = "hol-guard-cursor-hook.py";
@@ -205,6 +207,19 @@ pub(crate) struct Syntax {
 }
 
 impl Syntax {
+    /// A resident defaults to its own platform. An explicit test or legacy
+    /// caller can still supply the exact platform of the command it is reading.
+    pub(crate) fn from_host_hint(
+        windows: Option<&Value>,
+        long_paths: BTreeMap<String, String>,
+    ) -> Option<Self> {
+        let windows = match windows {
+            Some(value) => value.as_bool()?,
+            None => cfg!(windows),
+        };
+        Some(Self::new(windows, long_paths))
+    }
+
     pub(crate) fn new(windows: bool, long_paths: BTreeMap<String, String>) -> Self {
         Self {
             windows,
