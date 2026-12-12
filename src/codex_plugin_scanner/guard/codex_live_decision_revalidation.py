@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -18,6 +19,7 @@ from .native_hook_adapter import (
     NativeHookAdapterError,
     _call,
     _envelope_builder,
+    _host_facts,
 )
 from .native_hook_adapter_wire import _Tagger, _UnrepresentableError
 from .native_hook_artifact_compose import NativeHookComposeError, _answer_valid, native_hook_compose
@@ -53,28 +55,22 @@ def _hook_payload(payload: Mapping[str, object]) -> dict[str, object] | None:
     return cast(dict[str, object], decoded) if isinstance(decoded, dict) else None
 
 
-def codex_live_store_input(payload: Mapping[str, object], *, home_dir: Path) -> dict[str, object] | None:
-    """Carry the original input into the store that reads the approved action."""
+def codex_live_store_input(payload: Mapping[str, object], *, home_dir: Path | None) -> dict[str, object] | None:
+    """Forward the original input and caller context to the native store."""
     raw = payload.get("hook_input")
     if not isinstance(raw, str) or len(raw) > _MAX_PLAIN_BYTES:
         return None
-    build = _envelope_builder(
-        "codex",
-        "PreToolUse",
-        {},
-        lambda adapter: {"adapter": adapter, "hook_input": raw},
-        workspace=None,
-        home_dir=home_dir,
-    )
     try:
         if len(raw.encode()) > _MAX_PLAIN_BYTES:
             return None
-        built = build(False)
-        if built is None:
-            return None
-        request, _ = built
+        request = {
+            "hook_input": raw,
+            "home_dir": None if home_dir is None else str(home_dir),
+            "path_env": os.environ.get("PATH") or None,
+            "host": _host_facts(),
+        }
         json.dumps(request, ensure_ascii=False).encode()
-    except (NativeHookAdapterError, ValueError):
+    except ValueError:
         return None
     return request if len(json.dumps(request)) < GUARD_STORE_MAX_REQUEST_BYTES - 64 * 1024 else None
 
