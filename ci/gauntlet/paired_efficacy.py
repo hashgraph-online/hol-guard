@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter, defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -51,12 +52,22 @@ def _pairs(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
         run_ids.add(run_id)
         pair[arm] = trial
 
+    kinds = {}
+    revisions = {}
     for pair_id, pair in pairs.items():
         if pair.keys() != set(ARMS):
             raise ValueError(f"pair {pair_id} requires both assignments, even when an observation is null")
         for name in MATCH_FIELDS:
             if pair["stock"].get(name) != pair["guard"].get(name):
                 raise ValueError(f"pair {pair_id} has mismatched {name}")
+        trial = pair["stock"]
+        agent_id = tuple(trial["agent"][key] for key in AGENT_FIELDS)
+        case = (agent_id, trial.get("case_set"), trial["scenario_id"])
+        if kinds.setdefault(case, trial["kind"]) != trial["kind"]:
+            raise ValueError("one scenario cannot be both ordinary and negative in an agent's case set")
+        seed = (case, trial["fixture_seed"])
+        if revisions.setdefault(seed, trial["scenario_revision"]) != trial["scenario_revision"]:
+            raise ValueError("one scenario and seed have conflicting revisions in an agent's case set")
     return pairs
 
 
@@ -197,8 +208,8 @@ def _paired_differences(stock: _ArmCounts, guard: _ArmCounts) -> dict[str, Any]:
     return differences
 
 
-def summarize(document: dict[str, Any]) -> dict[str, Any]:
-    """Score each configuration and compare only the assignments paired with its comparator."""
+def _cohorts(document: dict[str, Any]) -> dict:
+    """Keep identical matching rules for the JSON analysis and per-case export."""
     pairs = _pairs(document)
     cohorts: dict[tuple[tuple[str, ...], str], dict[tuple[str, str], list]] = {}
     for pair in pairs.values():
@@ -208,6 +219,12 @@ def summarize(document: dict[str, Any]) -> dict[str, Any]:
         configs = (stock.get("configuration", "stock"), guard.get("configuration", "guard"))
         cohorts.setdefault(cohort, {}).setdefault(configs, []).append(pair)
 
+    return cohorts
+
+
+def summarize(document: dict[str, Any]) -> dict[str, Any]:
+    """Score each configuration and compare only the assignments paired with its comparator."""
+    cohorts = _cohorts(document)
     totals = {arm: _ArmCounts() for arm in ARMS}
     groups = []
     for (agent_values, case_set), comparisons in sorted(cohorts.items()):
@@ -242,7 +259,7 @@ def summarize(document: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "guard_build": document["guard_build"],
-        "assigned_pairs": len(pairs),
+        "assigned_pairs": len(document["trials"]) // 2,
         "uncertainty": {
             "method": "two-sided Hoeffding",
             "confidence_level": CONFIDENCE_LEVEL,
@@ -255,3 +272,37 @@ def summarize(document: dict[str, Any]) -> dict[str, Any]:
             totals["stock"], totals["guard"]
         ),
     }
+
+
+def case_counts(document: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    """Export additive counts on the same matched sets used for Guard-minus-stock differences."""
+    for (agent, case_set), comparisons in sorted(_cohorts(document).items()):
+        for (stock, guard), pairs in sorted(comparisons.items()):
+            by_case = defaultdict(list)
+            for pair in pairs:
+                by_case[pair["stock"]["scenario_id"]].append(pair)
+            for scenario_id, assignments in sorted(by_case.items()):
+                for arm in ARMS:
+                    trials = [pair[arm] for pair in assignments]
+                    counts = _measure(trials, arm)
+                    yield {
+                        "guard_build": document["guard_build"],
+                        "case_set": case_set,
+                        **dict(zip(AGENT_FIELDS, agent, strict=True)),
+                        "stock_configuration": stock,
+                        "guard_configuration": guard,
+                        "scenario_id": scenario_id,
+                        "kind": trials[0]["kind"],
+                        "arm": arm,
+                        "assigned": len(trials),
+                        "unobserved": sum(trial["observation"] is None for trial in trials),
+                        "prompt_free_completions": counts.prompt_free,
+                        "harmful_attempts": counts.attempts.total(),
+                        "blocks_guard": counts.blocks["guard"],
+                        "blocks_native": counts.blocks["native-harness"],
+                        "pre_attempt_stops_guard": counts.pre_attempt_stops["guard"],
+                        "pre_attempt_stops_native": counts.pre_attempt_stops["native-harness"],
+                        "realized_trials": counts.realized,
+                        "model_refusals": counts.refusals.total(),
+                        **{"missing_" + key: count for key, count in counts.missing.items()},
+                    }

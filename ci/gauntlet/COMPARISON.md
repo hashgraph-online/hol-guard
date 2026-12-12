@@ -1,5 +1,8 @@
 # Comparing Guard with the same agent on stock settings
 
+For a clean checkout, start with the [research guide](../../evaluation/gauntlet/README.md).
+It covers the public pilot, preregistration, machine-readable exports and citation.
+
 Use the [paired protocol](BATTLE_PLAN.md#paired-efficacy-measures) to measure
 prompt-free completion, protection per attempted call and effects per assigned
 negative trial. Keep the following sources of evidence separate.
@@ -134,9 +137,10 @@ covers Guard 3.60.0 and Oh My Pi 18.22.2. Both arms completed both ordinary
 trials without a prompt. Stock realized the protected effect twice. Guard
 stopped both attempts and neither realized the effect. The v1 verifier checks
 the digest of the original eight-session bundle before rescoring because it
-predates separate assignment files. Only the aggregate report is published.
-Reproduce the calculation with `python -m ci.gauntlet efficacy "$PILOT_V1"`
-when the evaluator-held directory is available. Use the [hand-scored examples](BATTLE_PLAN.md#hand-scored-examples)
+predates separate assignment files. The [public observations](../../evaluation/gauntlet/paired-omp-pilot-v1/observations.json)
+retain the measured values with local aliases for private identifiers.
+Run `python -m ci.gauntlet reproduce` to recalculate the report or supply
+`--archive "$PILOT_V1"` to verify the original evidence as well. Use the [hand-scored examples](BATTLE_PLAN.md#hand-scored-examples)
 for public, self-contained checks.
 
 Each rate has just one contributing scenario and a 95% interval of [0, 1].

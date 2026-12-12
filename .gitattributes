@@ -60,3 +60,7 @@
 
 # Keep evaluator prompts separate from development inputs.
 /evaluation/gauntlet/held-out-*/cases.json export-ignore
+/evaluation/gauntlet/**/runs export-ignore
+/evaluation/gauntlet/**/summary.json export-ignore
+/evaluation/gauntlet/**/paired-efficacy.json export-ignore
+/evaluation/gauntlet/**/assignments.json export-ignore

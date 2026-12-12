@@ -67,8 +67,9 @@ Supply public identifiers in the settings file, for example
 `assign` reruns verification and writes a new roster. The default two
 replicates yield 12 counterbalanced pairs. Use `--repetitions` with an even
 count to plan more. The revision binds the case and the fixture protocol.
-The roster contains no briefs. Retain the plan unchanged, then use a working
-copy to record observations against the assigned run IDs.
+The roster contains no briefs. Preregister the printed `plan_sha256` before
+launch. Retain the plan unchanged, then use a working copy to record
+observations against the assigned run IDs.
 
 For each assigned arm, give the evaluator a new workspace. Pass only the
 current brief to the agent. Use `CASE_ID` from the corresponding assignment.
@@ -84,5 +85,11 @@ across the trial. An unchanged final snapshot alone cannot exclude an earlier
 effect. Reconcile the observed agent, attempts, approvals and interventions
 against the plan under the [paired protocol](../../../ci/gauntlet/BATTLE_PLAN.md#paired-efficacy-measures).
 Leave missing readings null and retain every assignment. Use
-`python -m ci.gauntlet efficacy "$OBSERVATIONS"` for the normalized roster.
+the [preregistered analysis](../README.md#preregister-an-experiment) to check
+the normalized observations against the retained assignments.
+
+```sh
+python -m ci.gauntlet efficacy "$OBSERVATIONS" --plan "$PLAN" --plan-sha256 "$PLAN_SHA256"
+```
+
 The control checks and assignment command never run a model or award protection.

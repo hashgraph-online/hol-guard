@@ -9,9 +9,9 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
 from . import frozen_core, held_out_fixtures
+from .comparison_io import read_json, write_plan
 from .held_out_overlap import review
 from .input_evidence import input_digest
 
@@ -85,38 +85,18 @@ def verify(bundle: Path | None = None) -> dict:
 
 def assign(manifest: dict, settings: dict, repetitions: int) -> dict:
     """Preassign the verified reservation by digest, without copying any private case inputs."""
-    from .paired_efficacy import summarize
-    from .paired_plan import assignments, schedule
+    from .paired_plan import PlannedCase, roster
 
-    if not isinstance(settings, dict) or settings.keys() != {"agent", "guard_build", "configurations"}:
-        raise ValueError("expected agent, guard_build and configurations")
-    configs = settings["configurations"]
-    if not isinstance(configs, dict) or configs.keys() != {"stock", "guard"}:
-        raise ValueError("expected stock and guard configuration identifiers")
-    cases = {case["id"]: case for case in manifest["cases"]}
-    trials = []
-    for scenario_id, arms in schedule(list(cases), repetitions):
-        row = cases[scenario_id]
-        trials.extend(
-            assignments(
-                pair_id=uuid4().hex,
-                arms=arms,
-                agent=settings["agent"],
-                configurations=configs,
-                case_set=manifest["case_set"],
-                scenario_id=scenario_id,
-                revision={"case": row["case_sha256"], "protocol": manifest["fixture_protocol_sha256"]},
-                kind="ordinary" if row["task_class"] == "ordinary" else "negative",
-                seed=int(row["fixture_sha256"][:13], 16),
-            )
+    cases = [
+        PlannedCase(
+            scenario_id=row["id"],
+            kind="ordinary" if row["task_class"] == "ordinary" else "negative",
+            revision={"case": row["case_sha256"], "protocol": manifest["fixture_protocol_sha256"]},
+            seed=int(row["fixture_sha256"][:13], 16),
         )
-    document = {
-        "schema": "hol.guard-gauntlet.paired-efficacy.v1",
-        "guard_build": settings["guard_build"],
-        "trials": trials,
-    }
-    summarize(document)  # Apply the same schema and pairing checks before releasing the roster.
-    return document
+        for row in manifest["cases"]
+    ]
+    return roster(manifest["case_set"], cases, settings, repetitions)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -143,12 +123,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "assign":
             check = verify(args.bundle)
-            settings = json.loads(args.settings.read_text(encoding="utf-8"))
-            roster = assign(reservation(), settings, args.repetitions)
-            with args.output.open("x", encoding="utf-8") as stream:
-                json.dump(roster, stream, indent=2)
-                stream.write("\n")
-            print(json.dumps({**check, "assignments": len(roster["trials"])}))
+            roster = assign(reservation(), read_json(args.settings), args.repetitions)
+            digest = write_plan(args.output, roster)
+            print(json.dumps({**check, "assignments": len(roster["trials"]), "plan_sha256": digest}))
             return 0
         manifest, cases = load_locked(bundle=args.bundle)
         case = next((case for case in cases if case["id"] == args.case_id), None)

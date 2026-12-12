@@ -11,6 +11,7 @@ from pathlib import Path
 from .agent_configuration import base_configuration, model_configuration
 from .case_helpers import _scenario_prompt
 from .catalog import load_catalog
+from .comparison_io import read_json
 from .fixtures import digest_file
 from .frozen_core import archive, snapshot
 from .input_evidence import input_digest
@@ -32,9 +33,7 @@ def _require(condition: bool, message: str) -> None:
 
 def _read(path: Path) -> dict:
     _require(path.is_file() and not path.is_symlink(), "missing or linked evidence file")
-    data = json.loads(path.read_text(encoding="utf-8"))
-    _require(isinstance(data, dict), "expected an object")
-    return data
+    return read_json(path)
 
 
 def _sha(value: str) -> bool:
@@ -104,10 +103,11 @@ def _verify_arguments(launch: dict, case: dict, settings: dict) -> None:
     _require(launch["argv_sha256"] == argument_digest(args), "launch arguments differ from the assigned invocation")
 
 
-def _verify(directory: Path) -> dict:
+def _verify(directory: Path, *, historical_only: bool) -> dict:
     report = _read(directory / "summary.json")
     roster = _read(directory / "paired-efficacy.json")
     legacy = report["schema"] == "hol.guard-gauntlet.paired-omp.v1"
+    _require(legacy or not historical_only, "expected the archived v1 pilot")
     _require(legacy or report["schema"] == SCHEMA, "unrecognized pilot version")
     _require(report["profile"] == PROFILE and report["merge_qualified"] is False, "unexpected profile")
     build, settings = report["guard_build"], report["settings"]
@@ -226,9 +226,9 @@ def _verify(directory: Path) -> dict:
     return roster
 
 
-def verify(directory: Path) -> dict:
+def verify(directory: Path, *, historical_only: bool = False) -> dict:
     """Check the evidence before handing normalized readings to the shared scorer."""
     try:
-        return _verify(directory)
+        return _verify(directory, historical_only=historical_only)
     except (AttributeError, IndexError, KeyError, TypeError, OverflowError) as exc:
         raise ValueError("malformed paired evidence") from exc

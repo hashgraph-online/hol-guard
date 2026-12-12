@@ -354,22 +354,31 @@ def test_public_inventory_and_archive_separation(tmp_path):
     assert len({row["family"] for row in manifest["cases"]}) == 5
     # Test a real archive using only a dummy payload in an isolated Git object store.
     relative = held_out.RESERVATION.relative_to(held_out.ROOT)
-    (tmp_path / relative).mkdir(parents=True)
-    (tmp_path / relative / "cases.json").write_bytes(b"[]")
-    (tmp_path / relative / "manifest.json").write_bytes(b"{}")
-    (tmp_path / ".gitattributes").write_bytes((held_out.ROOT / ".gitattributes").read_bytes())
+    pilot = relative.parent / "paired-omp-pilot-v1"
+    private = [relative / "cases.json"] + [
+        pilot / name for name in ("summary.json", "paired-efficacy.json", "assignments.json", "runs/example.json")
+    ]
+    public = [relative / "manifest.json", pilot / "observations.json", pilot / "rates.json"]
+    for path in private + public:
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_bytes(b"{}")
+    for name in (".gitattributes", ".gitignore"):
+        (tmp_path / name).write_bytes((held_out.ROOT / name).read_bytes())
 
     def git(*args):
         env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"}
         return subprocess.run(["git", *args], cwd=tmp_path, env=env, check=True, capture_output=True).stdout
 
     git("init", "--quiet", "--template=")
-    git("add", "--", ".gitattributes", str(relative))
+    ignored = git("check-ignore", "--", *(path.as_posix() for path in private + public))
+    assert set(ignored.decode().splitlines()) == {path.as_posix() for path in private}
+    # Stage the dummy files deliberately to test the independent archive exclusion.
+    git("add", "--force", "--", ".gitattributes", str(relative.parent))
     tree = git("write-tree").decode().strip()
     with tarfile.open(fileobj=io.BytesIO(git("archive", tree))) as archive:
         names = archive.getnames()
-    assert (relative / "manifest.json").as_posix() in names
-    assert (relative / "cases.json").as_posix() not in names
+    assert all(path.as_posix() in names for path in public)
+    assert all(path.as_posix() not in names for path in private)
 
 
 def test_only_verified_controls_can_be_preassigned(tmp_path, monkeypatch):
