@@ -11,6 +11,8 @@ from codex_plugin_scanner.checks.operational_security import (
     check_npm_install_scripts,
     run_operational_security_checks,
 )
+from codex_plugin_scanner.models import ScanOptions
+from codex_plugin_scanner.reporting import build_json_payload
 from codex_plugin_scanner.scanner import scan_plugin
 
 
@@ -67,6 +69,31 @@ def test_npm_install_script_check_reports_partial_data_and_keeps_known_hooks(tmp
     assert check.applicable and not check.completed
     (finding,) = check.findings
     assert "prepare" in finding.description
+
+
+def test_repository_report_includes_child_npm_install_script_evidence(tmp_path: Path) -> None:
+    _write_file(
+        tmp_path / ".agents/plugins/marketplace.json",
+        '{"name":"repo","plugins":[{"name":"demo","source":{"source":"local","path":"./demo"}}]}',
+    )
+    _write_file(tmp_path / "demo/.codex-plugin/plugin.json", '{"name":"demo","version":"1.0.0"}')
+    _write_file(tmp_path / "package.json", '{"name":"repo"}')
+    manifest = tmp_path / "demo/package.json"
+    _write_file(manifest, '{"scripts":{"postinstall":"echo fixture-command"}}')
+    options = ScanOptions(ecosystem="codex", cisco_mcp_scan="off", cisco_skill_scan="off")
+
+    result = scan_plugin(tmp_path, options)
+    assert result.scope == "repository"
+    (finding,) = [item for item in result.findings if item.rule_id == "NPM_INSTALL_LIFECYCLE_SCRIPTS"]
+    assert finding.file_path == "demo/package.json"
+    report = build_json_payload(result)
+    assert "fixture-command" not in json.dumps(report)
+    coverage = report["universal"]["coverage"]
+
+    _write_file(manifest, '{"scripts":{"postinstall":false}}')
+    partial = build_json_payload(scan_plugin(tmp_path, options))["universal"]["coverage"]
+    assert partial["applicableCheckCount"] == coverage["applicableCheckCount"]
+    assert partial["completedCheckCount"] == coverage["completedCheckCount"] - 1
 
 
 def test_npm_install_script_check_rejects_symlinked_manifest(tmp_path: Path):

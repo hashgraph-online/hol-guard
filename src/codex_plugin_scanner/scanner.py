@@ -20,7 +20,7 @@ from .checks.manifest import run_manifest_checks
 from .checks.marketplace import run_marketplace_checks
 from .checks.mcp_security import resolve_mcp_security_context, run_mcp_security_checks
 from .checks.opencode import run_opencode_checks
-from .checks.operational_security import run_operational_security_checks
+from .checks.operational_security import NPM_INSTALL_SCRIPT_CHECK, run_operational_security_checks
 from .checks.security import run_mcp_static_checks, run_security_checks
 from .checks.skill_file_references import check_skill_file_references
 from .checks.skill_security import resolve_skill_security_context, run_skill_security_checks
@@ -282,11 +282,19 @@ def _build_repository_categories(
         CategoryResult(name="Repository Operational Security", checks=run_operational_security_checks(repo_root)),
     ]
     for plugin_result in plugin_results:
+        plugin_dir = Path(plugin_result.plugin_dir)
+        plugin_name = plugin_result.plugin_name or plugin_dir.name
         for category in plugin_result.categories:
-            if category.name in {"Marketplace", "Operational Security"}:
+            if category.name == "Marketplace":
                 continue
-            plugin_name = plugin_result.plugin_name or Path(plugin_result.plugin_dir).name
-            categories.append(CategoryResult(name=f"{plugin_name} · {category.name}", checks=category.checks))
+            checks = category.checks
+            if category.name == "Operational Security":
+                if plugin_dir == repo_root:
+                    continue
+                checks = tuple(check for check in checks if check.name == NPM_INSTALL_SCRIPT_CHECK and check.applicable)
+                if not checks:
+                    continue
+            categories.append(CategoryResult(name=f"{plugin_name} · {category.name}", checks=checks))
     return tuple(categories)
 
 
