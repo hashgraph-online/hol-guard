@@ -384,6 +384,10 @@ fn numbered_event_labels_require_both_the_field_and_the_complete_shape() {
         "apiKey: 'batch-42-v2'",
         r#"printf '%s\n' "eventKey: 'batch-42-v2'"suffix"#,
         "authEventKey: 'batch-42-v2'",
+        "eventKey='batch-42-v2'suffix command",
+        "eventKey='batch-42-v2'\"suffix\"",
+        r#"{"eventKey":"batch-42-v2"suffix}"#,
+        "'eventKey: batch-42-v2'suffix",
         "eventKey: 'batch-421799-v2'",
         "eventKey: 'batch-42-v2-Z7q6Mm9x'",
         &format!(

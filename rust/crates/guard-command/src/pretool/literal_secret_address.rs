@@ -33,20 +33,35 @@ pub(super) fn identifier(
     // the start of a field or a quoted label, never after a path separator.
     let start = span.start;
     let prefix = &text[..start];
-    let argument = prefix.ends_with(['\'', '"'])
-        && prefix[..prefix.len() - 1].ends_with([' ', '\t'])
-        && text[span.end..]
-            .strip_prefix(&prefix[prefix.len() - 1..])
-            .is_some_and(|tail| tail.is_empty() || tail.starts_with(char::is_whitespace));
-    let before = if let Some(unquoted) = prefix.strip_suffix(['\'', '"']) {
-        unquoted.trim_end_matches([' ', '\t'])
-    } else {
-        if text[start + name.len()..].starts_with(['\'', '"']) {
-            return false;
+    let mut tail = &text[span.end..];
+    let key_tail = &text[start + name.len()..];
+    let mut before = prefix;
+    if let Some(unquoted) = prefix.strip_suffix(['\'', '"']) {
+        let quote = &prefix[unquoted.len()..];
+        before = unquoted;
+        if !key_tail.starts_with(quote) {
+            // The quote encloses the entire assignment, not just the key.
+            let Some(rest) = tail.strip_prefix(quote) else {
+                return false;
+            };
+            tail = rest;
+            if before.ends_with([' ', '\t'])
+                && (tail.is_empty() || tail.starts_with(char::is_whitespace))
+            {
+                before = "";
+            }
         }
-        prefix.trim_end_matches([' ', '\t'])
-    };
-    (argument || before.is_empty() || before.ends_with(['{', '[', ',', '\n', '=', '(', ':']))
+    } else if key_tail.starts_with(['\'', '"']) {
+        return false;
+    }
+    if !tail.is_empty()
+        && !tail.starts_with(char::is_whitespace)
+        && !tail.starts_with([',', '}', ']', ')', ';'])
+    {
+        return false;
+    }
+    let before = before.trim_end_matches([' ', '\t']);
+    (before.is_empty() || before.ends_with(['{', '[', ',', '\n', '=', '(', ':']))
         && (author_uuid(name, value) || EVENT_FIELD.is_match(name) && EVENT_LABEL.is_match(value))
 }
 
