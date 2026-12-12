@@ -92,12 +92,6 @@ pub(super) fn handle(
             if body["control_id"] != control.id || body["action"] != control.action {
                 return Some(conflict());
             }
-            if control.confirmed {
-                return Some(view(work));
-            }
-            if !running {
-                return Some(conflict());
-            }
             let expected = match control.action.as_str() {
                 "pause" => "paused",
                 "stop" => "stopped",
@@ -106,6 +100,12 @@ pub(super) fn handle(
                 _ => return Some(conflict()),
             };
             if body["state"] != expected {
+                return Some(conflict());
+            }
+            if control.confirmed {
+                return Some(view(work));
+            }
+            if !running {
                 return Some(conflict());
             }
             work.state = expected.into();

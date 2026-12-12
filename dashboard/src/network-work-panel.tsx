@@ -92,7 +92,7 @@ export function NetworkWorkPanel({ active }: { active: boolean }) {
   const nextDeadline = active ? items?.reduce((next, work) => {
     const deadline = Date.parse(work.deadline_at);
     return controls[work.state]?.length && deadline > now ? Math.min(next, deadline) : next;
-  }, Infinity) : undefined;
+  }, receiptDue ?? Infinity) : undefined;
   useEffect(() => {
     if (nextDeadline === undefined || !Number.isFinite(nextDeadline)) return;
     const delay = Math.max(0, Math.min(nextDeadline - Date.now(), 2_147_483_647));
@@ -110,7 +110,7 @@ export function NetworkWorkPanel({ active }: { active: boolean }) {
       }
     }).catch(() => {
       if (current) {
-        setItems(null);
+        setItems(previous => previous?.some(item => item.pending_control) ? previous : null);
         setLoadFailed(true);
       }
     }).finally(() => { if (current) setPending(false); });
@@ -143,7 +143,7 @@ export function NetworkWorkPanel({ active }: { active: boolean }) {
       {items?.length === 0 && "No delegated work has been requested."}
     </div>
     <ul className="divide-y divide-slate-200">
-      {items?.map(work => <NetworkWorkRow key={work.work_id} work={work} busy={pending} now={now}
+      {items?.map(work => <NetworkWorkRow key={work.work_id} work={work} busy={pending || loadFailed} now={now}
         onAction={action => void change(work.work_id, action)} />)}
     </ul>
   </div>;

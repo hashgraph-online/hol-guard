@@ -336,6 +336,11 @@ mod tests {
         let receipt = call("control-receipt", &binding);
         assert_eq!(receipt.1["state"], "paused");
         assert_eq!(receipt, call("control-receipt", &binding));
+        let mut changed = binding.clone();
+        changed["state"] = json!("stopped");
+        assert_eq!(call("control-receipt", &changed).0, 409);
+        changed.as_object_mut().unwrap().remove("state");
+        assert_eq!(call("control-receipt", &changed).0, 409);
         assert_eq!(call("stop", &json!({})).0, 202);
         assert_eq!(call("control-receipt", &binding).0, 409);
         binding["control_id"] = call("control", &binding).1["control"]["id"].clone();

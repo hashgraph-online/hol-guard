@@ -119,7 +119,10 @@ test("a lost stop reply stays uncertain until a receipt arrives and never resend
   const { openTab } = await openNetwork(page);
   let sent = 0;
   let confirmed = false;
-  await page.route("**/v1/agent-network/work**", route => {
+  let readsAfterStop = 0;
+  let releasePoll!: () => void;
+  const slowPoll = new Promise<void>(resolve => { releasePoll = resolve; });
+  await page.route("**/v1/agent-network/work**", async route => {
     const request = route.request();
     if (request.method() === "POST") {
       sent++;
@@ -127,6 +130,8 @@ test("a lost stop reply stays uncertain until a receipt arrives and never resend
       expect(request.postDataJSON()).toEqual({});
       return route.abort();
     }
+    if (sent && ++readsAfterStop === 2) return route.abort();
+    if (readsAfterStop === 4) await slowPoll;
     return route.fulfill({ json: { items: [{
       work_id: "job-1", state: confirmed ? "stopped" : "running", mode: "run", budget_units: 1,
       deadline_at: new Date(start + 60000).toISOString(),
@@ -137,8 +142,18 @@ test("a lost stop reply stays uncertain until a receipt arrives and never resend
   await page.getByRole("button", { name: "Stop job-1" }).click();
   await expect(page.getByText("Stop requested", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop job-1" })).toHaveCount(0);
-  await page.clock.fastForward(31000);
+  await page.clock.fastForward(3100);
+  await expect(page.getByText(/Guard could not load work/)).toBeVisible();
+  await expect(page.getByText("Stop requested", { exact: true })).toBeVisible();
+  await page.clock.fastForward(3100);
+  await expect(page.getByText(/Guard could not load work/)).toHaveCount(0);
+  expect(readsAfterStop).toBeGreaterThanOrEqual(3);
+  await page.clock.fastForward(22500);
+  await expect.poll(() => readsAfterStop).toBe(4);
+  await page.clock.fastForward(2000);
   await expect(page.getByText("Status unknown", { exact: true })).toBeVisible();
+  releasePoll();
+  await expect(page.getByRole("button", { name: "Refresh work" })).toBeEnabled();
   confirmed = true;
   await page.getByRole("button", { name: "Refresh work" }).click();
   await expect(page.getByText("Stopped", { exact: true })).toBeVisible();

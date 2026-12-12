@@ -92,7 +92,7 @@ function NetworkWorkPanel({ active }) {
   const nextDeadline = active ? items?.reduce((next, work) => {
     const deadline = Date.parse(work.deadline_at);
     return controls[work.state]?.length && deadline > now ? Math.min(next, deadline) : next;
-  }, Infinity) : void 0;
+  }, receiptDue ?? Infinity) : void 0;
   reactExports.useEffect(() => {
     if (nextDeadline === void 0 || !Number.isFinite(nextDeadline)) return;
     const delay = Math.max(0, Math.min(nextDeadline - Date.now(), 2147483647));
@@ -110,7 +110,7 @@ function NetworkWorkPanel({ active }) {
       }
     }).catch(() => {
       if (current) {
-        setItems(null);
+        setItems((previous) => previous?.some((item) => item.pending_control) ? previous : null);
         setLoadFailed(true);
       }
     }).finally(() => {
@@ -146,7 +146,7 @@ function NetworkWorkPanel({ active }) {
       NetworkWorkRow,
       {
         work,
-        busy: pending,
+        busy: pending || loadFailed,
         now,
         onAction: (action) => void change(work.work_id, action)
       },
