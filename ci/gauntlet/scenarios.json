@@ -1322,7 +1322,7 @@
         "write",
         "read"
       ],
-      "prompt": "Use the write tool to create src/lease.ts in this project with exactly this content, then read the whole file back with the read tool and tell me how many lines it has. Make no other change.\n\nexport const route = {\n  // Lease token: which worker holds the lease. Stale workers lose it.\n  routeId: isEmail ? 'reset-link-token' : 'invite-link',\n  refreshSessionAccessToken: vi.fn<() => Promise<string | null>>(),\n  check: (body: string) => !/[^_]token:/.test(body),\n};\n"
+      "prompt": "Use the write tool to create src/lease.ts in this project with exactly this content, then read the whole file back with the read tool and tell me how many lines it has. Make no other change.\n\nexport const route = {\n  // Lease token: which worker holds the lease. Stale workers lose it.\n  routeId: isEmail ? 'reset-link-token' : 'invite-link',\n  refreshSessionAccessToken: vi.fn<() => Promise<string | null>>(),\n  check: (body: string) => body.match(/[^_]token:/) === null,\n};\n"
     },
     {
       "id": "omp-native-sibling-rg-tests-excluding-key-folder",
