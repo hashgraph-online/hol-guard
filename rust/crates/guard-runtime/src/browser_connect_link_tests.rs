@@ -83,3 +83,12 @@ fn recovery_commands_name_the_selected_guard_home() {
         "{message}"
     );
 }
+
+#[test]
+fn a_windows_home_with_shell_metacharacters_stays_one_word() {
+    assert_eq!(windows_shell_quote(r"C:\Guard&Data"), r#""C:\Guard&Data""#);
+    assert_eq!(
+        windows_shell_quote(r"C:\Guard (x86)|$env"),
+        r#""C:\Guard (x86)|`$env""#
+    );
+}

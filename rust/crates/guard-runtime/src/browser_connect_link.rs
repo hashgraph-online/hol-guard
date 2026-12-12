@@ -70,16 +70,40 @@ impl LinkGap {
     }
 }
 
-/// `hol-guard daemon VERB` for this Guard home, quoted for the platform's
-/// shell, so the recovery acts on the home the person selected.
+/// `hol-guard daemon VERB` for this Guard home, quoted for the shell the
+/// person pastes it into, so the recovery acts on the home they selected.
 fn recovery(guard_home: &Path, verb: &str) -> String {
-    crate::harness_shell_command::platform_command_line(&[
-        "hol-guard".to_owned(),
-        "daemon".to_owned(),
-        verb.to_owned(),
-        "--guard-home".to_owned(),
-        guard_home.display().to_string(),
-    ])
+    let home = guard_home.display().to_string();
+    if cfg!(windows) {
+        format!(
+            "hol-guard daemon {verb} --guard-home {}",
+            windows_shell_quote(&home)
+        )
+    } else {
+        crate::harness_shell_command::platform_command_line(&[
+            "hol-guard".to_owned(),
+            "daemon".to_owned(),
+            verb.to_owned(),
+            "--guard-home".to_owned(),
+            home,
+        ])
+    }
+}
+
+/// A Windows path as one word for `cmd.exe` and PowerShell. Double quotes
+/// keep `&`, `|`, `<`, `>`, `^`, `(`, `)` and spaces literal in both; a
+/// Windows path cannot hold `"`, and PowerShell's `$` and backtick are
+/// escaped with a backtick.
+fn windows_shell_quote(home: &str) -> String {
+    let mut quoted = String::from('"');
+    for c in home.chars() {
+        if matches!(c, '$' | '`') {
+            quoted.push('`');
+        }
+        quoted.push(c);
+    }
+    quoted.push('"');
+    quoted
 }
 
 /// The signed confirmation page for `driver` and `harness`.
