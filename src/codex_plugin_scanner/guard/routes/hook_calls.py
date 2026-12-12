@@ -333,9 +333,9 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         "workspace": None if reviewed_workspace is None else str(reviewed_workspace),
         "home_dir": None if server.home_dir is None else str(server.home_dir),
     }
-    review_admission = (
-        {**relay_launch, "payload": reviewed_payload}
-        if reviewed_payload is not None and reviewed_response is not None
+    original_review_input = (
+        {"original": original, "workspace": relay_launch["workspace"]}
+        if original is not None and reviewed_payload is not None and reviewed_response is not None
         else None
     )
     result = complete_codex_live_decision(
@@ -343,7 +343,7 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         request_id=request_id,
         now=datetime.now(timezone.utc).isoformat(),
         fresh_review=reviewed_response,
-        review_admission=review_admission,
+        original_review_input=original_review_input,
     )
     admission_handled = result.pop("review_admission_handled", False)
     if (
