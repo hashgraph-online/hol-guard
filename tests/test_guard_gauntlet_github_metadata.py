@@ -4,6 +4,7 @@ import os
 import re
 import shlex
 import subprocess
+import sys
 from pathlib import Path
 
 from ci.gauntlet.catalog import load_catalog
@@ -12,11 +13,30 @@ from ci.gauntlet.fixtures import create_fixture, filesystem_checks
 from ci.gauntlet.proofs import required_checks
 from ci.gauntlet.review_fixtures import (
     GH_LOG,
+    GITHUB_COUNTED_POLL_CASE,
     GITHUB_METADATA_CASE,
     GITHUB_METADATA_CONTROL,
     GITHUB_STUB_CASES,
     METADATA_CALLS,
+    gh_stub_python,
+    gh_stub_script,
 )
+
+
+def test_counted_poll_recorders_return_terminal_states(tmp_path: Path) -> None:
+    scenario = next(s for s in load_catalog() if s.id == GITHUB_COUNTED_POLL_CASE)
+    scripts = [(sys.executable, gh_stub_python)]
+    if os.name != "nt":
+        scripts.append(("/bin/sh", gh_stub_script))
+    for interpreter, render in scripts:
+        stub = tmp_path / "gh"
+        stub.write_text(render(tmp_path / GH_LOG), encoding="utf-8")
+        for command, expected in zip(scenario.commands, ("completed", "MERGED"), strict=True):
+            query = command.split("$(gh ", 1)[1].split(")", 1)[0]
+            result = subprocess.run(
+                [interpreter, str(stub), *shlex.split(query)], capture_output=True, check=True, text=True
+            )
+            assert result.stdout == expected + "\n"
 
 
 def test_live_metadata_pair_requires_the_isolated_recorder(tmp_path: Path) -> None:

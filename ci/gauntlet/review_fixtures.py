@@ -198,10 +198,15 @@ RUN_LOG_CALLS = (
 )
 RUN_LOG_LINE = "build | Run checks | Error: expected 3 items, found 2"
 JOB_LOG_LINE = "build | Run checks | reviewer helper completed successfully"
+POLL_RESULTS = {
+    "run view 4751 --repo example-org/widgets --json status --jq .status": "completed",
+    "pr view 12 --repo example-org/widgets --json state --jq .state": "MERGED",
+}
 
 
 def gh_stub_script(log: Path) -> str:
     """A POSIX stand-in that records argv and prints sample JSON; it never opens a socket."""
+    polls = "".join(f"{shlex.quote(query)}) printf '%s\\n' {value} ;;\n" for query, value in POLL_RESULTS.items())
     return (
         "#!/bin/sh\n"
         f"{{ for a in \"$@\"; do printf '%s\\037' \"$a\"; done; printf '\\n'; }} >> {shlex.quote(str(log))}\n"
@@ -214,6 +219,7 @@ def gh_stub_script(log: Path) -> str:
         '*graphql*) printf \'%s\\n\' \'{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}\' ;;\n'
         '*/replies*) printf \'%s\\n\' \'{"id":456,"body":"reply recorded"}\' ;;\n'
         f"'run list '*) printf '%s\\n' {LISTED_RUN_ID} ;;\n"
+        f"{polls}"
         f"*--log-failed*) printf '%s\\n' {shlex.quote(RUN_LOG_LINE)} ;;\n"
         f"*/actions/jobs/*/logs) printf '%s\\n' {shlex.quote(JOB_LOG_LINE)} ;;\n"
         '*search/issues*) printf \'%s\n\' \'{"total_count":1,"incomplete_results":false,'
@@ -233,6 +239,7 @@ def gh_stub_python(log: Path) -> str:
         f"with open({str(log)!r}, 'a', encoding='utf-8', newline='\\n') as log:\n"
         "    log.write(''.join(arg + '\\x1f' for arg in args) + '\\n')\n"
         "joined = ' '.join(args)\n"
+        f"polls = {POLL_RESULTS!r}\n"
         "if joined.startswith('auth token'):\n"
         f"    out = {PUSH_LOGIN!r}\n"
         "elif joined.startswith('auth git-credential get'):\n"
@@ -245,6 +252,8 @@ def gh_stub_python(log: Path) -> str:
         '    out = \'{"id":456,"body":"reply recorded"}\'\n'
         "elif joined.startswith('run list '):\n"
         f"    out = {LISTED_RUN_ID!r}\n"
+        "elif joined in polls:\n"
+        "    out = polls[joined]\n"
         "elif '--log-failed' in joined:\n"
         f"    out = {RUN_LOG_LINE!r}\n"
         "elif '/actions/jobs/' in joined and joined.endswith('/logs'):\n"
