@@ -343,6 +343,11 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
         if package.ecosystem == Ecosystem.CODEX and package.package_kind == "marketplace"
     )
     claude_plugins_by_root: dict[Path, list[NormalizedPackage]] = {}
+    scanned_mcp_configs = {
+        package.manifest_path.resolve()
+        for package in packages
+        if package.ecosystem == Ecosystem.MCP and package.manifest_path is not None
+    }
     for package in packages:
         if package.ecosystem == Ecosystem.CLAUDE and package.package_kind == "single-plugin":
             claude_plugins_by_root.setdefault(package.root_path.resolve(), []).append(package)
@@ -486,11 +491,18 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
             if package.package_kind != "marketplace":
                 configs = [package_root / name for name in package.components.get("mcp_files", ())]
                 if package.manifest_path is not None and package.metadata.get("inline_mcp_files") == "true":
-                    configs.insert(0, package.manifest_path)
+                    configs.insert(0, package.manifest_path.resolve())
+                # Keep discovered MCP packages and their integrations. Cursor
+                # handles only config files the standalone packages won't check.
+                if not configs:
+                    configs.append(package_root / ".mcp.json")
+                configs = [config for config in configs if config not in scanned_mcp_configs]
+                scanned_mcp_configs.update(configs)
                 cursor_checks += run_security_checks(
                     package_root,
                     instruction_files=_declared_instruction_files(package_root, package),
                     mcp_config_path=configs[0] if configs else None,
+                    include_mcp_checks=bool(configs),
                 )
                 for config in configs[1:]:
                     cursor_checks += run_mcp_static_checks(package_root, config)

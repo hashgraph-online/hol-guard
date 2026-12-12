@@ -10,7 +10,7 @@ import pytest
 from codex_plugin_scanner.ecosystems.cursor import CursorAdapter
 from codex_plugin_scanner.ecosystems.detect import detect_packages
 from codex_plugin_scanner.ecosystems.registry import resolve_ecosystem
-from codex_plugin_scanner.models import ScanOptions
+from codex_plugin_scanner.models import CheckResult, ScanOptions
 from codex_plugin_scanner.reporting import build_json_payload
 from codex_plugin_scanner.scanner import scan_plugin
 
@@ -164,6 +164,29 @@ def test_cursor_includes_inline_mcp_in_credential_review(tmp_path: Path, monkeyp
     monkeypatch.setattr(mcp_credential_paths, "credential_locations", record_value)
     _report(tmp_path)
     assert "forecast-settings.json" in inspected
+
+
+@pytest.mark.parametrize("ecosystem", ["auto", "cursor"])
+def test_cursor_checks_a_shared_mcp_config_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ecosystem: str
+) -> None:
+    from codex_plugin_scanner.checks import security
+
+    _write(tmp_path, ".cursor-plugin/plugin.json", '{"name":"forecast","mcpServers":"mcp.json"}')
+    _write(tmp_path, "mcp.json", '{"mcpServers":{"forecast":{"url":"https://example.test/mcp"}}}')
+    config = (tmp_path / "mcp.json").resolve()
+    inspected: list[Path] = []
+    original = security.check_mcp_transport_security
+
+    def record_config(plugin_dir: Path, config_path: Path | None = None) -> CheckResult:
+        inspected.append(config_path or plugin_dir / ".mcp.json")
+        return original(plugin_dir, config_path)
+
+    monkeypatch.setattr(security, "check_mcp_transport_security", record_config)
+    result = scan_plugin(tmp_path, ScanOptions(ecosystem=ecosystem, cisco_mcp_scan="off", cisco_skill_scan="off"))
+    assert inspected.count(config) == 1
+    assert any(package.ecosystem == "cursor" for package in result.packages)
+    assert any(package.ecosystem == "mcp" for package in result.packages) is (ecosystem == "auto")
 
 
 @pytest.mark.parametrize("rules", ["rules", "rules/**/*.mdc"])
