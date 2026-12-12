@@ -79,7 +79,25 @@ def _finding_sort_key(key: tuple[str, str | None, int | None]) -> tuple[str, boo
 
 def _capabilities(payload: Mapping[str, object]) -> set[str] | None:
     universal = _universal(payload)
-    snapshot = _mapping(universal.get("capabilitySnapshot")) if universal else None
+    if not universal:
+        return None
+    evidence = universal.get("evidence")
+    if isinstance(evidence, list):
+        for entry in evidence:
+            if not isinstance(entry, Mapping) or entry.get("type") != "behavior":
+                continue
+            receipts = entry.get("receipts")
+            if entry.get("verificationPass") is False or (
+                isinstance(receipts, list)
+                and any(
+                    isinstance(receipt, Mapping)
+                    and receipt.get("transport") == "stdio"
+                    and receipt.get("discoveryComplete") is not True
+                    for receipt in receipts
+                )
+            ):
+                return None
+    snapshot = _mapping(universal.get("capabilitySnapshot"))
     if not snapshot:
         return None
     declared = snapshot.get("declared")

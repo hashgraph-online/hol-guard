@@ -159,6 +159,69 @@ fn repeated_one_shot_pushes_keep_the_attested_binding() {
 }
 
 #[test]
+fn a_one_shot_publisher_that_writes_its_own_ack_twice_returns_the_lane_to_the_daemon() {
+    let fixture = managed_fixture("attested-one-shot-ack-twice");
+    let _daemon = bind(&fixture, DAEMON);
+    write_ack(&fixture, DAEMON);
+    let ack = fixture
+        .root
+        .join(DIRECT_LANE_ACK_DIRECTORY)
+        .join(DIRECT_LANE_ACK_FILE_NAME);
+    // A contained run's CLI publishes, writes its own ACK, then withdraws:
+    // it removes that ACK and releases its lease.
+    let one_shot = bind(&fixture, ONE_SHOT);
+    write_ack(&fixture, ONE_SHOT);
+    assert_eq!(admitted_consumer(&fixture), Ok(Some(ONE_SHOT.into())));
+    fs::remove_file(&ack).unwrap();
+    drop(one_shot);
+    // It publishes again before the daemon renews its ACK. No ACK names
+    // anyone, but only the daemon still holds its lease.
+    let second_shot = bind(&fixture, SECOND_SHOT);
+    write_ack(&fixture, SECOND_SHOT);
+    fs::remove_file(&ack).unwrap();
+    drop(second_shot);
+    // The daemon's renewal names its own consumer again.
+    write_ack(&fixture, DAEMON);
+    assert_eq!(admitted_consumer(&fixture), Ok(Some(DAEMON.into())));
+    assert_eq!(
+        structured_view(&fixture),
+        Some(Some(json!({"publication": DAEMON})))
+    );
+}
+
+#[test]
+fn a_one_shot_that_takes_the_ack_after_a_restore_returns_the_lane_to_the_daemon() {
+    let fixture = managed_fixture("attested-settle-keeps-daemon");
+    let _daemon = bind(&fixture, DAEMON);
+    write_ack(&fixture, DAEMON);
+    let ack = fixture
+        .root
+        .join(DIRECT_LANE_ACK_DIRECTORY)
+        .join(DIRECT_LANE_ACK_FILE_NAME);
+    // A contained run's CLI publishes; a read restores the daemon's binding.
+    let one_shot = bind(&fixture, ONE_SHOT);
+    assert_eq!(admitted_consumer(&fixture), Ok(Some(DAEMON.into())));
+    // The CLI then writes its own ACK, so the lane settles on it.
+    write_ack(&fixture, ONE_SHOT);
+    assert_eq!(admitted_consumer(&fixture), Ok(Some(ONE_SHOT.into())));
+    // It withdraws: it removes that ACK and releases its lease.
+    fs::remove_file(&ack).unwrap();
+    drop(one_shot);
+    // A second contained run publishes and withdraws the same way.
+    let second_shot = bind(&fixture, SECOND_SHOT);
+    write_ack(&fixture, SECOND_SHOT);
+    fs::remove_file(&ack).unwrap();
+    drop(second_shot);
+    // The daemon still holds its lease, and its renewal names it again.
+    write_ack(&fixture, DAEMON);
+    assert_eq!(admitted_consumer(&fixture), Ok(Some(DAEMON.into())));
+    assert_eq!(
+        structured_view(&fixture),
+        Some(Some(json!({"publication": DAEMON})))
+    );
+}
+
+#[test]
 fn a_one_shot_refresh_keeps_the_attested_binding() {
     let fixture = managed_fixture("attested-refresh");
     let _daemon = bind(&fixture, DAEMON);
@@ -239,4 +302,113 @@ fn a_withdrawn_consumer_drains_after_the_bound_publisher_refreshes() {
         .store
         .evidence_consumer_binding(DAEMON, true)
         .is_some());
+}
+
+#[test]
+fn a_displaced_consumer_released_before_any_restore_can_still_drain() {
+    let fixture = managed_fixture("attested-displaced-withdrawn");
+    let daemon = bind(&fixture, DAEMON);
+    write_ack(&fixture, DAEMON);
+    let _one_shot = bind(&fixture, ONE_SHOT);
+
+    // No read restored the daemon before it withdrew.
+    drop(daemon);
+    fs::remove_file(
+        fixture
+            .root
+            .join(DIRECT_LANE_ACK_DIRECTORY)
+            .join(DIRECT_LANE_ACK_FILE_NAME),
+    )
+    .unwrap();
+    assert!(admitted_consumer(&fixture).is_err());
+    assert!(fixture
+        .store
+        .evidence_consumer_binding(DAEMON, false)
+        .is_none());
+    assert!(fixture
+        .store
+        .evidence_consumer_binding(DAEMON, true)
+        .is_some());
+}
+
+#[cfg(unix)]
+#[test]
+fn every_displaced_consumer_keeps_its_shutdown_drain_after_later_pushes() {
+    let fixture = managed_fixture("attested-displaced-chain");
+    let first = bind(&fixture, DAEMON);
+    write_ack(&fixture, DAEMON);
+    let second = bind(&fixture, ONE_SHOT);
+    // A third push replaces the record of the first displaced publisher.
+    let _third = bind(&fixture, SECOND_SHOT);
+    drop(first);
+    drop(second);
+    fs::remove_file(
+        fixture
+            .root
+            .join(DIRECT_LANE_ACK_DIRECTORY)
+            .join(DIRECT_LANE_ACK_FILE_NAME),
+    )
+    .unwrap();
+    let _ = admitted_consumer(&fixture);
+    for publication in [DAEMON, ONE_SHOT] {
+        assert!(
+            fixture
+                .store
+                .evidence_consumer_binding(publication, true)
+                .is_some(),
+            "{publication} lost its shutdown drain"
+        );
+    }
+    assert!(fixture
+        .store
+        .evidence_consumer_binding("never-bound", true)
+        .is_none());
+}
+
+#[test]
+fn the_ack_owner_retakes_the_lane_after_a_one_shot_leaves_it_bound() {
+    let fixture = managed_fixture("attested-owner-retake");
+    let daemon = bind(&fixture, DAEMON);
+    write_ack(&fixture, DAEMON);
+    let one_shot = bind(&fixture, ONE_SHOT);
+    assert_eq!(admitted_consumer(&fixture), Ok(Some(DAEMON.into())));
+
+    // One read finds the daemon's lease unheld, so the restored binding
+    // leaves and the one-shot binding is bound again.
+    fs2::FileExt::unlock(&daemon).unwrap();
+    assert_eq!(
+        admitted_consumer(&fixture),
+        Err(DirectLaneDefer::AckMismatch)
+    );
+    fs2::FileExt::lock_exclusive(&daemon).unwrap();
+
+    // The one-shot publisher exits. The ACK still names the daemon, whose
+    // lease is held, so the daemon's binding serves the lane again.
+    drop(one_shot);
+    assert_eq!(admitted_consumer(&fixture), Ok(Some(DAEMON.into())));
+    assert_eq!(
+        structured_view(&fixture),
+        Some(Some(json!({"publication": DAEMON})))
+    );
+    assert!(fixture
+        .store
+        .evidence_consumer_binding(DAEMON, false)
+        .is_some());
+}
+
+#[test]
+fn a_released_owner_is_not_retaken() {
+    let fixture = managed_fixture("attested-owner-released");
+    let daemon = bind(&fixture, DAEMON);
+    write_ack(&fixture, DAEMON);
+    let one_shot = bind(&fixture, ONE_SHOT);
+    assert_eq!(admitted_consumer(&fixture), Ok(Some(DAEMON.into())));
+    drop(daemon);
+    assert!(admitted_consumer(&fixture).is_err());
+    drop(one_shot);
+    assert_eq!(
+        admitted_consumer(&fixture),
+        Err(DirectLaneDefer::AckMismatch)
+    );
+    assert_eq!(structured_view(&fixture), None);
 }

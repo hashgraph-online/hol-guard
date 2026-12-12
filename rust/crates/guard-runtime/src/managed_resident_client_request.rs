@@ -6,6 +6,8 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[path = "managed_resident_evidence_route.rs"]
+mod evidence_route;
 #[path = "managed_resident_store_fallback.rs"]
 mod fallback;
 #[path = "managed_resident_client_restart_wait.rs"]
@@ -60,13 +62,25 @@ fn opportunistic_config_command(envelope: &serde_json::Value) -> bool {
     )
 }
 
+fn needs_same_live_runtime(envelope: &serde_json::Value) -> bool {
+    live_evidence_command(envelope) || opportunistic_config_command(envelope)
+}
+
+fn swarm_lookup(envelope: &serde_json::Value) -> bool {
+    envelope["operation"] == "swarm"
+        && matches!(
+            envelope["request"]["query"]["input"]["action"].as_str(),
+            Some("launch_receipt" | "enrollment_target" | "sync_network_work")
+        )
+}
+
 /// Diagnostics and publication handoffs need the existing resident. Config
 /// and policy commands can fall back to their one-shot equivalents.
 fn requires_live_resident(payload: &[u8]) -> bool {
     crate::strict_json_value(payload).is_ok_and(|envelope| {
         envelope["operation"] == "resident_health"
-            || live_evidence_command(&envelope)
-            || opportunistic_config_command(&envelope)
+            || needs_same_live_runtime(&envelope)
+            || swarm_lookup(&envelope)
     })
 }
 
@@ -188,15 +202,26 @@ fn try_state(
     let mut foreign_request = (!same_runtime)
         .then(|| crate::strict_json_value(payload).ok())
         .flatten();
-    if foreign_request.as_ref().is_some_and(|envelope| {
-        live_evidence_command(envelope) || opportunistic_config_command(envelope)
-    }) {
+    if foreign_request
+        .as_ref()
+        .is_some_and(needs_same_live_runtime)
+    {
         // These operations require this runtime and must leave other peers running.
         return Ok(StateOutcome::Next);
     }
+    // An authenticated older resident may own the snapshot or launch.
+    // Query it without retiring it, even if it rejects the lookup.
+    let foreign_lookup = foreign_request.as_ref().is_some_and(swarm_lookup);
     // Hand the home over from an older resident nothing of its runtime
     // still uses; this client then starts its own resident.
-    if handoff::retire_orphaned_foreign_resident(state_base, scope, state, runtime_digest, deadline)
+    if !foreign_lookup
+        && handoff::retire_orphaned_foreign_resident(
+            state_base,
+            scope,
+            state,
+            runtime_digest,
+            deadline,
+        )
     {
         note("client_state_foreign_retired", 1);
         handoff_record::record(
@@ -274,18 +299,43 @@ fn try_state(
     };
     #[cfg(unix)]
     let payload = compatible_payload.as_ref();
+    let submission = evidence_route::Submission::prepare(payload)?;
+    let payload = submission
+        .as_ref()
+        .map_or(payload, |submission| submission.payload.as_slice());
     let timeout = deadline.saturating_duration_since(Instant::now());
     if timeout.is_zero() {
         return Ok(StateOutcome::Expired);
     }
-    match crate::resident_client::send_request_for_digest_detailed(
+    let reply = crate::resident_client::send_request_for_digest_detailed(
         &state.transport,
         &state.endpoint,
         &token,
         payload,
         timeout,
         &identity,
-    ) {
+    );
+    if let Some(submission) = &submission {
+        match reply {
+            Ok(reply) => return submission.bind_reply(&reply).map(StateOutcome::Answered),
+            Err(ref error) if !containment::is_retryable_live_request_error(error) => {
+                // A missing reply cannot prove that the evidence or ACK was
+                // not applied. Stop before rediscovery or restart.
+                return Err("native_evidence_submission_uncertain".to_owned());
+            }
+            Err(_) => {}
+        }
+    }
+    if reply
+        .as_ref()
+        .err()
+        .is_some_and(|error| !containment::is_retryable_live_request_error(error))
+        && evidence_route::may_record_post_tool(payload)
+    {
+        return Err("native_evidence_submission_uncertain".to_owned());
+    }
+    match reply {
+        Ok(reply) if foreign_lookup => return Ok(StateOutcome::Answered(reply)),
         // A foreign resident that rejects this runtime's policy snapshot or
         // a request it predates never will admit it; replace it with a
         // resident of our runtime.
@@ -687,7 +737,21 @@ mod startup_limit_tests {
         let drain = br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"shutdown":true,"consumer":{"resident_generation":7}}}}"#.as_slice();
         let config = br#"{"operation":"guard_config_load"}"#.as_slice();
         let policy = br#"{"operation":"policy_effective"}"#.as_slice();
-        for payload in [health, drain, config, policy] {
+        let receipt =
+            br#"{"operation":"swarm","request":{"query":{"input":{"action":"launch_receipt"}}}}"#
+                .as_slice();
+        let enrollment = br#"{"operation":"swarm","request":{"query":{"input":{"action":"enrollment_target"}}}}"#.as_slice();
+        let sync = br#"{"operation":"swarm","request":{"query":{"input":{"action":"sync_network_work"}}}}"#.as_slice();
+        assert!(!requires_live_resident(
+            br#"{"operation":"swarm","request":{"query":{"input":{"action":"launch"}}}}"#
+        ));
+        for payload in [receipt, enrollment, sync] {
+            let envelope = crate::strict_json_value(payload).unwrap();
+            assert!(super::swarm_lookup(&envelope));
+            assert!(!super::needs_same_live_runtime(&envelope));
+            assert!(!super::handoff::requires_own_runtime(payload));
+        }
+        for payload in [health, drain, config, policy, receipt, enrollment, sync] {
             let result = client_request_with_deadline(
                 &root,
                 payload,

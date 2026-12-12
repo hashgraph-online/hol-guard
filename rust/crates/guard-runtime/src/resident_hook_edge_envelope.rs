@@ -73,6 +73,19 @@ pub(crate) fn for_foreign_peer(value: &mut Value) -> Result<Option<Vec<u8>>, Str
     if !materialize(value)? {
         return Ok(None);
     }
+    if let Some(wire) = value.as_object_mut() {
+        if wire.remove("post_tool_evidence_ack") == Some(Value::Bool(true)) {
+            // An older resident cannot acknowledge discovery independently.
+            // Keep this review read-only so its caller can hand off all evidence once.
+            for field in [
+                "record_receipt",
+                "record_activity",
+                "record_pre_tool_activity",
+            ] {
+                wire.remove(field);
+            }
+        }
+    }
     let bytes = serde_json::to_vec(value).map_err(|_| "native_request_schema_unsupported")?;
     if bytes.len() > MAX_NATIVE_REQUEST_BYTES {
         return Err("native_client_stream_request_too_large".to_owned());

@@ -86,6 +86,8 @@ def test_operational_checks_flag_common_workflow_risks():
         names = {check.name: check for check in results}
 
         assert names["Third-party GitHub Actions pinned to SHAs"].passed is False
+        finding = names["Third-party GitHub Actions pinned to SHAs"].findings[0]
+        assert (finding.file_path, finding.line_number) == (".github/workflows/ci.yml", 9)
         assert names["No write-all GitHub Actions permissions"].passed is False
         assert names["No privileged untrusted checkout patterns"].passed is False
         assert names["Dependabot configured for automation surfaces"].passed is False

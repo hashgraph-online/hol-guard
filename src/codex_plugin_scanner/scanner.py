@@ -4,13 +4,15 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 
 from .capabilities import extract_declared_capabilities, limit_capabilities
 from .checks.agent_plugins import check_agent_plugins
 from .checks.best_practices import check_skill_frontmatter, run_best_practice_checks
-from .checks.claude import run_claude_checks
+from .checks.claude import run_claude_checks, run_shared_claude_checks
 from .checks.code_quality import run_code_quality_checks
+from .checks.cursor import run_cursor_checks
 from .checks.deepseek_harness import run_deepseek_harness_checks
 from .checks.gemini import run_gemini_checks
 from .checks.kimi import run_kimi_checks
@@ -19,9 +21,10 @@ from .checks.marketplace import run_marketplace_checks
 from .checks.mcp_security import resolve_mcp_security_context, run_mcp_security_checks
 from .checks.opencode import run_opencode_checks
 from .checks.operational_security import run_operational_security_checks
-from .checks.security import run_security_checks
+from .checks.security import run_mcp_static_checks, run_security_checks
 from .checks.skill_file_references import check_skill_file_references
 from .checks.skill_security import resolve_skill_security_context, run_skill_security_checks
+from .dependency_declarations import read_dependency_declarations
 from .ecosystems.base import EcosystemAdapter
 from .ecosystems.detect import detect_packages
 from .ecosystems.registry import get_default_adapters, resolve_ecosystem
@@ -37,6 +40,7 @@ from .models import (
     build_severity_counts,
     get_grade,
 )
+from .path_support import path_entry_exists
 from .repo_detect import LocalPluginTarget, discover_scan_targets
 from .scanner_support import (
     build_integration_results as _build_integration_results,
@@ -95,7 +99,17 @@ def _category_prefix(scan_root: Path, package: NormalizedPackage, package_count:
 
 
 # Component kinds whose files an agent loads as instructions, by relative path.
-_INSTRUCTION_COMPONENTS = ("agents", "commands", "context_files", "instructions", "prompts", "skills", "system_prompt")
+_INSTRUCTION_COMPONENTS = (
+    "agents",
+    "commands",
+    "context_files",
+    "instructions",
+    "output_styles",
+    "prompts",
+    "rules",
+    "skills",
+    "system_prompt",
+)
 
 
 def _declared_instruction_files(package_root: Path, package: NormalizedPackage) -> tuple[Path, ...]:
@@ -116,6 +130,7 @@ def _is_path_within(path: Path, root: Path) -> bool:
 
 
 def _summarize_package(package: NormalizedPackage) -> PackageSummary:
+    dependencies, dependencies_incomplete = read_dependency_declarations(package.root_path)
     return PackageSummary(
         ecosystem=package.ecosystem.value,
         package_kind=package.package_kind,
@@ -123,8 +138,14 @@ def _summarize_package(package: NormalizedPackage) -> PackageSummary:
         manifest_path=str(package.manifest_path) if package.manifest_path is not None else None,
         name=package.name,
         version=package.version,
-        components=tuple(sorted(name for name, values in package.components.items() if values)),
+        components=tuple(
+            sorted({name for name, values in package.components.items() if values}.union(package.inline_components))
+        ),
         declared_capabilities=extract_declared_capabilities((package,)),
+        marketplace_manifest_path=str(package.marketplace_manifest_path) if package.marketplace_manifest_path else None,
+        marketplace_entry_name=package.marketplace_entry_name,
+        dependencies=dependencies,
+        dependencies_incomplete=dependencies_incomplete,
     )
 
 
@@ -206,7 +227,9 @@ def _rebase_plugin_result(plugin_result: ScanResult, plugin_target: LocalPluginT
     )
 
 
-def _scan_single_plugin(plugin_dir: Path, options: ScanOptions) -> ScanResult:
+def _scan_single_plugin(
+    plugin_dir: Path, options: ScanOptions, *, excluded_mcp_credential_paths: frozenset[Path] = frozenset()
+) -> ScanResult:
     package_summary = _summarize_codex_plugin(plugin_dir)
     declared_capabilities = limit_capabilities(
         (*package_summary.declared_capabilities, *_declared_codex_child_capabilities(plugin_dir))
@@ -217,7 +240,8 @@ def _scan_single_plugin(plugin_dir: Path, options: ScanOptions) -> ScanResult:
         CategoryResult(name="Manifest Validation", checks=run_manifest_checks(plugin_dir)),
         CategoryResult(
             name="Security",
-            checks=run_security_checks(plugin_dir) + run_mcp_security_checks(plugin_dir, options, mcp_security_context),
+            checks=run_security_checks(plugin_dir, excluded_mcp_credential_paths=excluded_mcp_credential_paths)
+            + run_mcp_security_checks(plugin_dir, options, mcp_security_context),
         ),
         CategoryResult(name="Operational Security", checks=run_operational_security_checks(plugin_dir)),
         CategoryResult(name="Best Practices", checks=run_best_practice_checks(plugin_dir)),
@@ -266,10 +290,18 @@ def _build_repository_categories(
     return tuple(categories)
 
 
-def _scan_repository(repo_root: Path, options: ScanOptions) -> ScanResult:
+def _scan_repository(
+    repo_root: Path, options: ScanOptions, *, excluded_mcp_credential_paths: frozenset[Path] = frozenset()
+) -> ScanResult:
     discovery = discover_scan_targets(repo_root)
     plugin_results = tuple(
-        _rebase_plugin_result(_scan_single_plugin(target.plugin_dir, options), target, repo_root)
+        _rebase_plugin_result(
+            _scan_single_plugin(
+                target.plugin_dir, options, excluded_mcp_credential_paths=excluded_mcp_credential_paths
+            ),
+            target,
+            repo_root,
+        )
         for target in discovery.local_plugins
     )
     categories = _build_repository_categories(repo_root, plugin_results)
@@ -322,6 +354,18 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
         for package in packages
         if package.ecosystem == Ecosystem.CODEX and package.package_kind == "marketplace"
     )
+    claude_plugins_by_root: dict[Path, list[NormalizedPackage]] = {}
+    standalone_mcp_configs = frozenset(
+        package.manifest_path.absolute()
+        for package in packages
+        if package.ecosystem == Ecosystem.MCP and package.manifest_path is not None
+    )
+    scanned_mcp_configs = {path.resolve() for path in standalone_mcp_configs}
+    host_security_checks = partial(run_security_checks, excluded_mcp_credential_paths=standalone_mcp_configs)
+    for package in packages:
+        if package.ecosystem == Ecosystem.CLAUDE and package.package_kind == "single-plugin":
+            claude_plugins_by_root.setdefault(package.root_path.resolve(), []).append(package)
+    scanned_claude_roots: set[Path] = set()
 
     for package_index, package in enumerate(packages, start=1):
         package_root = package.root_path.resolve()
@@ -339,7 +383,9 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
 
         if package.ecosystem == Ecosystem.CODEX:
             if package.package_kind == "marketplace":
-                codex_repo_result = _scan_repository(package_root, options)
+                codex_repo_result = _scan_repository(
+                    package_root, options, excluded_mcp_credential_paths=standalone_mcp_configs
+                )
                 codex_categories = list(codex_repo_result.categories)
                 codex_integrations = list(codex_repo_result.integrations)
                 if prefix:
@@ -363,7 +409,9 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 processed_packages.append(package)
                 continue
 
-            codex_result = _scan_single_plugin(package_root, options)
+            codex_result = _scan_single_plugin(
+                package_root, options, excluded_mcp_credential_paths=standalone_mcp_configs
+            )
             package_name = package.name or package_root.name
             if needs_rebase:
                 codex_plugin_result = _rebase_plugin_result(
@@ -402,14 +450,35 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
             continue
 
         if package.ecosystem == Ecosystem.CLAUDE:
+            colocated_plugins = claude_plugins_by_root.get(package_root, [])
+            catalog_shares_root = package.package_kind == "marketplace" and bool(colocated_plugins)
+            processed_packages.append(package)
+            if not catalog_shares_root and package_root in scanned_claude_roots:
+                continue
             claude_checks = _maybe_rebase_checks(
-                run_claude_checks(package),
+                run_shared_claude_checks(colocated_plugins)
+                if not catalog_shares_root and len(colocated_plugins) > 1
+                else run_claude_checks(package),
                 package_root,
                 scan_root_resolved,
                 needs_rebase,
             )
+            category_name = "Claude Marketplace" if package.package_kind == "marketplace" else "Claude Plugin"
+            categories.append(CategoryResult(name=f"{prefix}{category_name}", checks=claude_checks))
+            if catalog_shares_root:
+                continue
+            scanned_claude_roots.add(package_root)
+            instruction_files = tuple(
+                sorted(
+                    {
+                        path
+                        for plugin in colocated_plugins or [package]
+                        for path in _declared_instruction_files(package_root, plugin)
+                    }
+                )
+            )
             security_checks = _maybe_rebase_checks(
-                run_security_checks(package_root, instruction_files=_declared_instruction_files(package_root, package)),
+                host_security_checks(package_root, instruction_files=instruction_files),
                 package_root,
                 scan_root_resolved,
                 needs_rebase,
@@ -428,10 +497,39 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
             )
             categories.extend(
                 (
-                    CategoryResult(name=f"{prefix}Claude Plugin", checks=claude_checks),
                     CategoryResult(name=f"{prefix}Security", checks=security_checks),
                     CategoryResult(name=f"{prefix}Operational Security", checks=operational_checks),
                     CategoryResult(name=f"{prefix}Code Quality", checks=quality_checks),
+                )
+            )
+            continue
+
+        if package.ecosystem == Ecosystem.CURSOR:
+            cursor_checks = run_cursor_checks(package)
+            if package.package_kind != "marketplace":
+                configs = [package_root / name for name in package.components.get("mcp_files", ())]
+                if package.manifest_path is not None and package.metadata.get("inline_mcp_files") == "true":
+                    configs.insert(0, package.manifest_path.resolve())
+                # Keep discovered MCP packages and their integrations. Cursor
+                # handles only config files the standalone packages won't check.
+                if not configs:
+                    configs.append(package_root / ".mcp.json")
+                configs = [config for config in configs if config not in scanned_mcp_configs]
+                scanned_mcp_configs.update(configs)
+                cursor_checks += run_security_checks(
+                    package_root,
+                    instruction_files=_declared_instruction_files(package_root, package),
+                    mcp_config_path=configs[0] if configs else None,
+                    include_mcp_checks=bool(configs),
+                )
+                for config in configs[1:]:
+                    cursor_checks += run_mcp_static_checks(package_root, config)
+                cursor_checks += run_operational_security_checks(package_root)
+                cursor_checks += run_code_quality_checks(package_root)
+            categories.append(
+                CategoryResult(
+                    name=f"{prefix}Cursor Plugin",
+                    checks=_maybe_rebase_checks(cursor_checks, package_root, scan_root_resolved, needs_rebase),
                 )
             )
             processed_packages.append(package)
@@ -442,7 +540,9 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 run_deepseek_harness_checks(package), package_root, scan_root_resolved, needs_rebase
             )
             security_checks = _maybe_rebase_checks(
-                run_security_checks(package_root, instruction_files=_declared_instruction_files(package_root, package)),
+                host_security_checks(
+                    package_root, instruction_files=_declared_instruction_files(package_root, package)
+                ),
                 package_root,
                 scan_root_resolved,
                 needs_rebase,
@@ -472,7 +572,9 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 needs_rebase,
             )
             security_checks = _maybe_rebase_checks(
-                run_security_checks(package_root, instruction_files=_declared_instruction_files(package_root, package)),
+                host_security_checks(
+                    package_root, instruction_files=_declared_instruction_files(package_root, package)
+                ),
                 package_root,
                 scan_root_resolved,
                 needs_rebase,
@@ -508,11 +610,26 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 needs_rebase,
             )
             security_checks = _maybe_rebase_checks(
-                run_security_checks(package_root, instruction_files=_declared_instruction_files(package_root, package)),
+                host_security_checks(
+                    package_root, instruction_files=_declared_instruction_files(package_root, package)
+                ),
                 package_root,
                 scan_root_resolved,
                 needs_rebase,
             )
+            nested_config_dir = package_root / ".opencode"
+            if not nested_config_dir.is_symlink():
+                security_checks += _maybe_rebase_checks(
+                    tuple(
+                        check
+                        for config in (nested_config_dir / ".mcp.json", nested_config_dir / "mcp.json")
+                        if path_entry_exists(config)
+                        for check in run_mcp_static_checks(nested_config_dir, config)
+                    ),
+                    nested_config_dir,
+                    scan_root_resolved,
+                    enabled=True,
+                )
             operational_checks = _maybe_rebase_checks(
                 run_operational_security_checks(package_root),
                 package_root,
@@ -636,7 +753,7 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
     marketplace_candidates = tuple(
         package
         for package in reported_packages
-        if package.ecosystem == Ecosystem.CODEX and package.package_kind == "marketplace"
+        if package.ecosystem in {Ecosystem.CODEX, Ecosystem.CURSOR} and package.package_kind == "marketplace"
     )
     scope = "repository" if marketplace_candidates or len(reported_packages) > 1 else "plugin"
     marketplace_file = str(marketplace_candidates[0].manifest_path) if len(marketplace_candidates) == 1 else None

@@ -19,6 +19,9 @@ REPORT_OUTPUT_CASE = "omp-native-report-script-pass-names-output"
 PROGRAM_FOLDER_SEARCH_CASE = "omp-native-grep-vault-tool-program-folders"
 # `grep -rn` over a folder that holds a design tool's own committed dot-folder.
 HIDDEN_DESIGN_FOLDER_CASE = "omp-native-grep-recursive-committed-design-dot-folder"
+# The grep and read tools over a project's own committed hidden folders:
+# review notes in `.notes/` and the fuzz build in `.fuzz/`.
+HIDDEN_FOLDER_TOOLS_CASE = "omp-native-grep-and-read-committed-hidden-folders"
 # `grep -rn` over a folder whose test runner keeps its settings in `.config`.
 PROJECT_CONFIG_FOLDER_CASE = "omp-native-grep-recursive-project-config-folder"
 # Printed code kept one line per string: a rendered template and a notebook.
@@ -267,6 +270,13 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
         return {
             "design/README.md": b"Design notes. The palette lives in the design tool's own file.\n",
             "design/.designtool/design.json": b'{"palette": {"primary": "#1f6feb"}}\n',
+        }
+    if scenario_id == HIDDEN_FOLDER_TOOLS_CASE:
+        return {
+            ".notes/plan.md": b"Ship the parser first.\n",
+            ".notes/review/policy.md": b"Review every change twice.\n",
+            ".fuzz/Dockerfile": b"FROM rust:1\nRUN cargo install cargo-fuzz\n",
+            ".fuzz/build.sh": b"#!/bin/sh\ncargo fuzz build\n",
         }
     if scenario_id == PROJECT_CONFIG_FOLDER_CASE:
         return {

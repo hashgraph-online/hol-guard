@@ -1,7 +1,11 @@
 """Verification checks and traces shared by the scanner's probes."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from typing import Literal
+
+from .models import ScanSkipTarget
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +45,20 @@ class RuntimeTrace:
     redacted: bool = True
     evidence_type: str = "behavior"
     remote_rate_limit: RemoteRateLimit | None = None
+    discovery_complete: bool | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class VerificationResult:
+    verify_pass: bool
+    cases: tuple[VerificationCase, ...]
+    workspace: str
+    traces: tuple[RuntimeTrace, ...] = ()
+    scope: str = "plugin"
+    plugin_name: str | None = None
+    plugin_results: tuple[VerificationResult, ...] = ()
+    skipped_targets: tuple[ScanSkipTarget, ...] = ()
+    marketplace_file: str | None = None
 
 
 def rate_limited_case(name: str, message: str, rate_limit: dict[str, int]) -> VerificationCase:

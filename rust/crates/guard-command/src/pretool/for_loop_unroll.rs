@@ -13,10 +13,12 @@ pub(super) mod body;
 mod brace;
 #[path = "for_loop_unroll_conditional.rs"]
 mod conditional;
+#[path = "for_loop_unroll_counted.rs"]
+pub(super) mod counted;
 #[path = "for_loop_unroll_home.rs"]
 mod home;
 #[path = "for_loop_unroll_seq.rs"]
-pub(super) mod seq;
+mod seq;
 
 use body::{
     body_items, rebinds, redirect_tail, references_are_quoted, references_stand_alone,
@@ -569,13 +571,11 @@ fn header_words<'a>(text: &'a str, home: Option<&str>) -> Option<(Vec<String>, b
             // writes out as its numbers before the loop runs, and an unquoted
             // comma brace such as `src/{a,b}.ts` is the words it makes.
             '{' if !quoted && !bare_pattern => {
-                let (expanded, length) = match (!in_word)
-                    .then(|| sequence(&text[index..], MAX_WORDS))
-                    .flatten()
-                {
-                    Some(numbers) => numbers,
-                    None => brace::list_words(&current, &text[index..])?,
-                };
+                let (expanded, length) =
+                    match (!in_word).then(|| sequence(&text[index..])).flatten() {
+                        Some(numbers) => numbers,
+                        None => brace::list_words(&current, &text[index..])?,
+                    };
                 words.extend(expanded.into_iter().map(|word| (word, false, false)));
                 current.clear();
                 in_word = false;
@@ -611,13 +611,13 @@ const MAX_SEQUENCE_DIGITS: usize = 6;
 /// A brace sequence `{FIRST..LAST}` or `{FIRST..LAST..STEP}` of plain numbers
 /// standing as a whole word, as bash and zsh both expand it: every number from
 /// FIRST to LAST, counting down when LAST is smaller. It returns the numbers,
-/// up to one more than the caller's limit so a longer sequence still reads as too
+/// up to one more than [`MAX_WORDS`] so a longer sequence still reads as too
 /// long to write out per word, and the length of the text it consumed.
 ///
 /// A bound with a leading zero pads every number to its width and a signed
 /// bound counts through zero; neither is read here, so both keep the review,
 /// as does any other text in braces.
-pub(super) fn sequence(text: &str, limit: usize) -> Option<(Vec<String>, usize)> {
+fn sequence(text: &str) -> Option<(Vec<String>, usize)> {
     let close = text.find('}')?;
     let after = text[close + 1..].chars().next();
     if !matches!(after, None | Some(' ' | '\t' | '\n' | ';')) {
@@ -641,7 +641,7 @@ pub(super) fn sequence(text: &str, limit: usize) -> Option<(Vec<String>, usize)>
         return None;
     }
     let count = first.abs_diff(last) / step + 1;
-    let numbers = (0..count.min(limit as u64 + 1))
+    let numbers = (0..count.min(MAX_WORDS as u64 + 1))
         .map(|pass| {
             if first <= last {
                 first + pass * step

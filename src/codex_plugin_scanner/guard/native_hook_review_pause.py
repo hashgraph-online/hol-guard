@@ -98,7 +98,7 @@ def native_hook_review_pause_preview(
     terminal: Mapping[str, object] | None = None,
     deadline: float | None = None,
 ) -> PausePreview | PauseSelection | None:
-    """Settle a selected ordinary retry, retaining the peek on earlier peers."""
+    """Project the disposition, settling only when the host sends terminal intent."""
     effect = getattr(store, "native_review_pause_effect", None)
     if not callable(effect) or identity is None or not launch_target:
         return None
@@ -158,6 +158,7 @@ def native_hook_review_pause_preview(
         or reuse not in (None, "blocked", "allowed", "pending")
         or not isinstance(action, str)
         or action not in ("reuse", "saved_decision", "custom_response", *continuation)
+        or (reuse == "pending" and action in continuation)
         or (action == "reuse" and (reuse is None or fallback not in continuation))
         or (action != "reuse" and fallback is not None)
     ):

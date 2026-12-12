@@ -30,6 +30,8 @@ pub(crate) static NETWORK_STATE_LOCK: Mutex<()> = Mutex::new(());
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct State {
+    #[serde(skip)]
+    revision: std::cell::Cell<journal::Revision>,
     schema_version: String,
     device_key_id: String,
     device_secret: String,
@@ -265,11 +267,15 @@ struct HookEffectReceipt {
 #[serde(deny_unknown_fields)]
 struct WorkRecord {
     request: guard_contracts::AgentNetworkWorkRequestV1,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    origin: Option<work::Origin>,
     state: String,
     approval_digest: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     approved_effect: Option<String>,
     handoff_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    dispatch_key: Option<guard_swarm::LaunchKey>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     executor: Option<work::Executor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -323,10 +329,13 @@ mod context_documents;
 mod context_workspace;
 mod core;
 mod delivery;
+mod journal;
 #[cfg(feature = "agent_network_mls")]
 mod mls_lifecycle;
 mod network_status;
 mod release_capability;
+#[cfg(feature = "agent_network_mls")]
+mod resident_read;
 mod work;
 
 pub(crate) use agents::{
@@ -343,6 +352,8 @@ pub(crate) use broker::{
 pub(crate) use context::{list_context, propose_context};
 #[cfg(feature = "agent_network_mls")]
 pub(crate) use context_workspace::{admit_verified_context, reviewed_workspace_sources};
+#[cfg(feature = "agent_network_mls")]
+pub(crate) use core::gate as require_networks;
 pub(crate) use core::{create, join};
 pub(crate) use delivery::{admit, effect_digest, hook_effect, hook_effect_action, list};
 #[cfg(feature = "agent_network_mls")]
@@ -352,6 +363,8 @@ pub(crate) use mls_lifecycle::{
 };
 pub(crate) use network_status::status;
 pub(crate) use release_capability::capability;
+#[cfg(feature = "agent_network_mls")]
+pub(crate) use work::{host as network_host, sync_work};
 pub(crate) use work::{list_work, work_action, work_request};
 
 #[cfg(not(feature = "agent_network_mls"))]

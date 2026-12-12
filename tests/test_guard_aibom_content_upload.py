@@ -137,11 +137,15 @@ def test_gemini_directory_identity_still_has_uploadable_primary_content(
 
     runner = SimpleNamespace(
         _guard_sync_request=lambda *_args, **kwargs: SimpleNamespace(data=kwargs["data"]),
-        _urlopen_json_with_timeout_retry=lambda **_kwargs: {
-            "storedCount": 1,
-            "hashOnlyCount": 0,
-            "failedCount": 0,
-        },
+        _urlopen_json_with_timeout_retry=lambda **kwargs: (
+            {"enabled": True, "revision": "a" * 64}
+            if kwargs["request"].data is None
+            else {
+                "storedCount": 1,
+                "hashOnlyCount": 0,
+                "failedCount": 0,
+            }
+        ),
     )
     use_runner_transport(monkeypatch, runner)
     summary, _auth_context = upload_primary_content_sources(

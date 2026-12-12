@@ -437,6 +437,7 @@ mod cursor_hook_config;
 #[cfg(test)]
 #[path = "adapters/cursor_hook_config_tests.rs"]
 mod cursor_hook_config_tests;
+mod cursor_hook_descriptor;
 #[path = "adapters/cursor_hook_rebind.rs"]
 mod cursor_hook_rebind;
 #[cfg(test)]
@@ -895,6 +896,7 @@ mod hook_failure_op;
 mod hook_launch_scan;
 #[path = "adapters/hook_python_identity.rs"]
 mod hook_python_identity;
+mod hook_removal_presence;
 mod hook_removal_prune;
 mod hook_removal_sweep;
 mod hook_watch_posture;

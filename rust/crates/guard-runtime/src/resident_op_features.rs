@@ -3,11 +3,18 @@
 //! approval features. Kept here so the approval-active protocol file stays
 //! small as operations are added.
 
-pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 8] = [
+pub(crate) const CURSOR_BRIDGE_FEATURES: [&str; 3] = [
+    crate::cursor_hook_bridge::BRIDGE_FEATURE,
+    crate::cursor_hook_bridge::FROZEN_BRIDGE_FEATURE,
+    crate::cursor_hook_descriptor::FEATURE,
+];
+
+pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 9] = [
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_WRITER_FEATURE,
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_POST_TOOL_FEATURE,
     crate::hook_evidence_writer_op::HOOK_POST_TOOL_EDGE_EVIDENCE_FEATURE,
     crate::hook_evidence_writer_op::HOOK_POST_TOOL_EDGE_EVIDENCE_V2_FEATURE,
+    crate::hook_evidence_writer_op::HOOK_POST_TOOL_SINGLE_EVIDENCE_ROUTE_FEATURE,
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_PRE_TOOL_FEATURE,
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_FINAL_PRE_TOOL_FEATURE,
     crate::hook_evidence_writer_op::HOOK_EDGE_EVIDENCE_FEATURE,
@@ -17,6 +24,8 @@ pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 8] = [
 pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::resident_hook_edge_envelope::FEATURE,
     crate::hook_worker_route::FEATURE,
+    crate::hook_policy_fence_window_op::POST_TOOL_REVIEW_REFRESH_FEATURE,
+    crate::hook_direct_counters::VIA_DAEMON_FEATURE,
     #[cfg(any(unix, windows))]
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE,
     #[cfg(windows)]
@@ -52,6 +61,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::local_cli_observer::EDGE_LOCAL_CLI_OBSERVATION_FEATURE,
     crate::edge_receipt::EDGE_RECEIPT_RECORD_FEATURE,
     crate::edge_receipt::EDGE_ACTIVITY_RECORD_FEATURE,
+    crate::edge_receipt::POST_TOOL_EVIDENCE_ACK_FEATURE,
     crate::edge_receipt::EDGE_PRE_TOOL_ACTIVITY_RECORD_FEATURE,
     guard_contracts::APPROVAL_EXTENSION_RECOMMENDATION_FEATURE,
     guard_contracts::GITHUB_CLI_CLASSIFY_FEATURE,
@@ -338,19 +348,26 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-policy-effective-publish-v1",
     "native-policy-file-io-v1",
     "native-hook-removal-sweep-v1",
+    crate::hook_removal_presence::FEATURE,
+    crate::hook_removal_presence::PLAN_FEATURE,
     crate::hook_payload_facts_op::CLI_ADMISSION_FEATURE,
     crate::hook_payload_facts_op::CLI_ENVIRONMENT_FEATURE,
     crate::hook_cli_input::FEATURE,
     crate::hook_cli_input::EVENT_FILE_FEATURE,
     crate::hook_cli_input::STDIN_FEATURE,
+    crate::hook_cli_input::STDIN_ADMISSION_FEATURE,
     crate::hook_payload_facts_op::CLI_AVAILABILITY_FEATURE,
+    crate::hook_evidence_writer_op::contained_failure::RECORD_FEATURE,
     crate::hook_render_op::unavailable_event::CLI_FEATURE,
     crate::hook_removal_sweep::DISCOVERY_FEATURE,
     crate::hook_removal_sweep::PLAN_FEATURE,
+    crate::hook_removal_sweep::PREFLIGHT_FEATURE,
     crate::hook_removal_sweep::REPORT_FEATURE,
     crate::hook_removal_sweep::FULL_REPORT_FEATURE,
     crate::hook_removal_sweep::FINISH_REPORT_FEATURE,
     crate::hook_removal_sweep::progress::FEATURE,
+    crate::hook_removal_sweep::progress::ABANDONED_REPORT_FEATURE,
+    crate::hook_removal_sweep::progress::receipt::FEATURE,
     crate::hook_removal_sweep::SCOPED_ACTIONS_FEATURE,
     "native-harness-version-compatibility-v1",
     "native-hook-removal-backup-v1",
@@ -373,6 +390,10 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-local-authority-integrity-v1",
     "native-codex-hook-authority-record-v1",
     crate::codex_hook_authority_record::REVIEW_REQUEST_ASSEMBLY_FEATURE,
+    "codex-hook-review-request-file-v1",
+    "codex-hook-review-request-create-v1",
+    "codex-hook-inverse-request-rebuild-v1",
+    "codex-hook-repair-verification-bind-v1",
     "native-runtime-transition-record-v1",
     "native-storage-retention-v1",
     "native-resident-state-prune-v1",
@@ -382,6 +403,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-grok-executable-v1",
     "native-process-identity-v1",
     "daemon-manage-v1",
+    crate::daemon_manage::claude_session_start::FEATURE,
     crate::daemon_manage::stop::FEATURE,
     crate::daemon_manage::LIVE_RECOVERY_FEATURE,
     "daemon-manage-launcher-env-facts-v1",

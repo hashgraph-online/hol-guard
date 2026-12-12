@@ -17,7 +17,7 @@ from .score_registry import (
     SOURCE_REVISION_ASSERTED,
     collect_provenance_signals,
 )
-from .verification_evidence import redacted_verification_traces, successful_stdio_trace
+from .verification_evidence import failed_stdio_case, redacted_verification_traces, successful_stdio_trace
 from .version import __version__
 
 UNIVERSAL_RESULT_SCHEMA_VERSION = "universal-scan-result.v1"
@@ -78,7 +78,15 @@ def _analyzer_gaps(result: ScanResult) -> list[dict[str, object]]:
             item.strip() for item in integration.metadata.get("analyzer_gaps", "").split(",") if item.strip()
         )
         not_applicable = integration.metadata.get("applicability") == "not_applicable"
-        if (status in complete_statuses and not failed_analyzers) or not_applicable:
+        if not_applicable:
+            continue
+        input_coverage = integration.metadata.get("input_coverage")
+        if status in complete_statuses and input_coverage in {"skipped", "incomplete"}:
+            kind = "analyzer_skipped" if input_coverage == "skipped" else "analyzer_incomplete"
+            gaps.append(
+                {"id": f"{kind}:{integration.name}", "kind": kind, "name": integration.name, "status": "partial"}
+            )
+        if status in complete_statuses and not failed_analyzers:
             continue
         kind = {
             "unavailable": "analyzer_unavailable",
@@ -196,6 +204,8 @@ def _score_dimensions(
 def _capability_snapshot(
     traces: list[Mapping[str, object]],
     declared_capabilities: tuple[str, ...] = (),
+    *,
+    stdio_discovery_verified: bool = False,
 ) -> dict[str, object] | None:
     """Normalize declared and observed capability labels before hashing them."""
     observed: set[str] = set()
@@ -211,7 +221,11 @@ def _capability_snapshot(
     if not observed and not declared:
         return None
     body = {"declared": declared, "observed": sorted(observed)}
-    return {**body, "digest": _json_hash(body)}
+    return {
+        **body,
+        "digest": _json_hash(body),
+        **({"stdioDiscoveryVerified": True} if stdio_discovery_verified else {}),
+    }
 
 
 def _capability_drift(
@@ -235,6 +249,8 @@ def _capability_drift(
     previous_observed = previous.get("observed")
     if not isinstance(previous_observed, list) or not all(isinstance(item, str) for item in previous_observed):
         return result
+    if "transport:stdio" in previous_observed and previous.get("stdioDiscoveryVerified") is not True:
+        return {"status": "unknown", "changedCapabilities": []}
     current_set = set(observed_capabilities)
     previous_set = set(previous_observed)
     added = sorted(current_set - previous_set)
@@ -274,13 +290,22 @@ def build_universal_result(
     has_digest = PACKAGE_DIGEST_ASSERTED in provenance_signals
     has_identity = has_revision or has_digest
     traces = redacted_verification_traces(verification)
-    capability_snapshot = _capability_snapshot(traces, result.declared_capabilities)
     has_behavior_receipts = any(trace.get("transport") == "stdio" for trace in traces)
     runtime_verified = (
         verify_pass
         and verification is not None
         and verification.get("verify_pass") is True
         and any(successful_stdio_trace(trace) for trace in traces)
+    )
+    behavior_incomplete = (has_behavior_receipts and not runtime_verified) or failed_stdio_case(verification)
+    capability_snapshot = (
+        None
+        if behavior_incomplete
+        else _capability_snapshot(
+            traces,
+            result.declared_capabilities,
+            stdio_discovery_verified=runtime_verified,
+        )
     )
     now = now or datetime.now(timezone.utc)
     collected_at = _parse_timestamp(result.timestamp)
@@ -316,7 +341,7 @@ def build_universal_result(
     if critical_findings > 0 or not policy_pass:
         safety_gate = "blocked"
         tier = "blocked"
-    elif freshness == "stale" or high_findings > 0 or incomplete_integrations or not verify_pass:
+    elif freshness == "stale" or high_findings > 0 or incomplete_integrations or not checks_complete or not verify_pass:
         safety_gate = "review"
         tier = "reviewed"
     elif confidence == "high" and min(effective_score, coverage["coveragePercent"]) >= 90:
@@ -390,6 +415,8 @@ def build_universal_result(
         remote_receipts: list[dict[str, object]] = []
         for trace in traces:
             capabilities = trace.get("capabilities")
+            if trace.get("transport") == "stdio" and not successful_stdio_trace(trace):
+                capabilities = []
             receipt = {
                 "name": None,
                 "transport": trace.get("transport"),
@@ -420,6 +447,9 @@ def build_universal_result(
                     }
                 remote_receipts.append(receipt)
             else:
+                discovery_complete = trace.get("discoveryComplete")
+                if type(discovery_complete) is bool:
+                    receipt["discoveryComplete"] = discovery_complete
                 behavior_receipts.append(receipt)
         if behavior_receipts:
             behavior_core = {

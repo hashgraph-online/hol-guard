@@ -7,6 +7,18 @@
 //! other name under `other`; the request's own strings, paths, commands and
 //! payloads are never kept.
 //!
+//! A request the daemon sends while it reviews a hook itself is counted in a
+//! separate table, projected as `via_daemon`. The daemon already records that
+//! hook as its own native route, so counting it under the harness as well
+//! would report one hook twice to a reader that adds the two lanes together.
+//! The daemon marks those requests `via_daemon`; a CLI bridge asking the
+//! resident before any daemon review leaves it unset and is counted under
+//! the harness as before.
+//!
+//! A receipt-only question from Guard's contained sink is counted in a third
+//! table, projected as `receipt_only`. The sink asks it while running a call
+//! the harness hook already settled, so it is not another hook answer.
+//!
 //! The counts are diagnostics only. Nothing in the resident or the daemon
 //! reads them to decide a hook. The daemon receives them on each evidence
 //! drain page and logs when they change. They run from the start of the
@@ -19,6 +31,10 @@ use crate::policy_store::PolicySnapshotStore;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Advertised so the daemon sends `via_daemon` only to a resident that
+/// accepts it; an older resident rejects unknown request fields.
+pub(crate) const VIA_DAEMON_FEATURE: &str = "hook-direct-via-daemon-v1";
 
 /// The direct harnesses, then `other` for every name outside them.
 const HARNESS_NAMES: [&str; HARNESS_SLOTS] = [
@@ -89,6 +105,8 @@ const OUTCOMES: [Option<HookDirectDefer>; OUTCOME_SLOTS] = [
 ];
 const OUTCOME_SLOTS: usize = 43;
 const ANSWER: &str = "answer";
+/// The field the contained sink stamps on its receipt-only question.
+const RECEIPT_ONLY_FIELD: &str = "guard_containment_receipt_only";
 const BATCH_COUNTER_SCHEMA: &str = "guard-hook-direct-route-counters.v1";
 
 /// The counting slot of a harness name.
@@ -179,36 +197,62 @@ fn outcome_code(outcome: Option<HookDirectDefer>) -> &'static str {
 /// One counter per harness slot and outcome slot.
 pub(crate) struct DirectHookCounters {
     cells: [AtomicU64; HARNESS_SLOTS * OUTCOME_SLOTS],
+    via_daemon: [AtomicU64; HARNESS_SLOTS * OUTCOME_SLOTS],
+    receipt_only: [AtomicU64; HARNESS_SLOTS * OUTCOME_SLOTS],
 }
 
 impl Default for DirectHookCounters {
     fn default() -> Self {
         Self {
             cells: std::array::from_fn(|_| AtomicU64::new(0)),
+            via_daemon: std::array::from_fn(|_| AtomicU64::new(0)),
+            receipt_only: std::array::from_fn(|_| AtomicU64::new(0)),
         }
     }
 }
 
 impl DirectHookCounters {
     pub(crate) fn record(&self, harness: HarnessSlot, outcome: Option<HookDirectDefer>) {
+        Self::add(&self.cells, harness, outcome);
+    }
+
+    /// Count a request the daemon sent while reviewing the hook itself.
+    pub(crate) fn record_via_daemon(&self, harness: HarnessSlot, outcome: Option<HookDirectDefer>) {
+        Self::add(&self.via_daemon, harness, outcome);
+    }
+
+    /// Count a receipt-only question from the contained sink.
+    pub(crate) fn record_receipt_only(
+        &self,
+        harness: HarnessSlot,
+        outcome: Option<HookDirectDefer>,
+    ) {
+        Self::add(&self.receipt_only, harness, outcome);
+    }
+
+    fn add(cells: &[AtomicU64], harness: HarnessSlot, outcome: Option<HookDirectDefer>) {
         let cell = harness.0 * OUTCOME_SLOTS + outcome_slot(outcome);
-        if let Some(cell) = self.cells.get(cell) {
+        if let Some(cell) = cells.get(cell) {
             cell.fetch_add(1, Ordering::Relaxed);
         }
     }
 
-    fn count(&self, harness: usize, outcome: usize) -> u64 {
-        self.cells
+    fn count(cells: &[AtomicU64], harness: usize, outcome: usize) -> u64 {
+        cells
             .get(harness * OUTCOME_SLOTS + outcome)
             .map_or(0, |cell| cell.load(Ordering::Relaxed))
     }
 
     fn by_harness(&self) -> BTreeMap<&'static str, BTreeMap<&'static str, u64>> {
+        Self::table(&self.cells)
+    }
+
+    fn table(cells: &[AtomicU64]) -> BTreeMap<&'static str, BTreeMap<&'static str, u64>> {
         let mut by_harness = BTreeMap::new();
         for (harness, name) in HARNESS_NAMES.iter().enumerate() {
             let mut outcomes = BTreeMap::new();
             for (slot, outcome) in OUTCOMES.iter().enumerate() {
-                let count = self.count(harness, slot);
+                let count = Self::count(cells, harness, slot);
                 if count > 0 {
                     outcomes.insert(outcome_code(*outcome), count);
                 }
@@ -222,12 +266,30 @@ impl DirectHookCounters {
 
     /// The nonzero counts, by harness name and then by outcome code.
     pub(crate) fn snapshot(&self) -> Value {
-        json!({ "by_harness": self.by_harness() })
+        self.projection(json!({ "by_harness": self.by_harness() }))
     }
 
     /// The bounded native projection carried by the evidence batch reply.
     pub(crate) fn batch_snapshot(&self) -> Value {
-        json!({ "schema": BATCH_COUNTER_SCHEMA, "by_harness": self.by_harness() })
+        self.projection(json!({ "schema": BATCH_COUNTER_SCHEMA, "by_harness": self.by_harness() }))
+    }
+
+    /// Add the daemon's own requests and the sink's receipt-only questions
+    /// beside `by_harness` when there are any, so a projection without them
+    /// keeps its earlier shape.
+    fn projection(&self, mut value: Value) -> Value {
+        for (key, cells) in [
+            ("via_daemon", &self.via_daemon),
+            ("receipt_only", &self.receipt_only),
+        ] {
+            let table = Self::table(cells);
+            if !table.is_empty() {
+                if let Some(object) = value.as_object_mut() {
+                    object.insert(key.to_owned(), json!(table));
+                }
+            }
+        }
+        value
     }
 }
 
@@ -238,11 +300,18 @@ pub(crate) fn counted(
     answer: fn(HookDirectRequestV1, &PolicySnapshotStore) -> Result<Value, HookDirectDefer>,
 ) -> Result<Value, HookDirectDefer> {
     let harness = HarnessSlot::of(&request.harness);
+    let via_daemon = request.via_daemon;
+    let receipt_only = request.payload.get(RECEIPT_ONLY_FIELD) == Some(&Value::Bool(true));
     let outcome = answer(request, policy_store);
-    policy_store
-        .direct_evidence()
-        .counters()
-        .record(harness, outcome.as_ref().err().copied());
+    let counters = policy_store.direct_evidence().counters();
+    let settled = outcome.as_ref().err().copied();
+    if via_daemon {
+        counters.record_via_daemon(harness, settled);
+    } else if receipt_only {
+        counters.record_receipt_only(harness, settled);
+    } else {
+        counters.record(harness, settled);
+    }
     outcome
 }
 

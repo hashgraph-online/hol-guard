@@ -203,3 +203,14 @@ fn merge_at(characters: &[char], index: usize) -> bool {
             None | Some(' ' | '\t' | '|' | ';')
         ) || characters.get(index + 4..index + 6) == Some(&['&', '&'][..]))
 }
+
+/// Whether `text` is a single Python heredoc with no `cd` in front: nothing
+/// is wrapped, so the sink runs it as it stands. Only the first line is
+/// shell; the body is the program's source, which the shell never lexes. A
+/// comment such as `# it's` is an unbalanced quote to a shell lexer, and
+/// lexing the body refused the call, sending a plain inline run to Guard's
+/// Python sink instead of the native one.
+pub(super) fn unwrapped_python_heredoc(text: &str) -> bool {
+    crate::python_heredoc_eval::python_heredoc_argv(text)
+        .is_some_and(|argv| argv.first().map(String::as_str) != Some("cd"))
+}

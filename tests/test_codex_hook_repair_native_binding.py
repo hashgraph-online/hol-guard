@@ -10,10 +10,11 @@ import pytest
 from codex_plugin_scanner.guard import codex_hook_repair as repair
 from codex_plugin_scanner.guard.approval_gate import ApprovalGateError
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
-from codex_plugin_scanner.guard.codex_hook_manifest import CODEX_AUTHORITY_REPAIR_ACTION
+from codex_plugin_scanner.guard.codex_hook_manifest import CODEX_AUTHORITY_REPAIR_ACTION, PreparedCodexHookRepair
+from codex_plugin_scanner.guard.mdm import runtime_request
 from codex_plugin_scanner.guard.native_owned import codex_install_transaction
 from codex_plugin_scanner.guard.native_runtime import NativeRuntimeIdentity
-from codex_plugin_scanner.guard.runtime_transition import TransitionError
+from codex_plugin_scanner.guard.runtime_transition import TransitionError, TransitionFile
 
 from .test_codex_hook_recovery import installed  # noqa: F401 -- shared isolated fixture
 from .test_codex_hook_repair_authorization import PASSWORD, _grant, prepared_repair  # noqa: F401 -- shared fixture
@@ -45,6 +46,51 @@ def _prepare(plan, identity, workspace):
         workspace=workspace.resolve(),
         deadline_monotonic=time.monotonic() + 5,
     )
+
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_repair_binding_negotiates_the_launcher_without_falling_back(tmp_path, monkeypatch, refused):
+    tmp_path = tmp_path.resolve()
+    change = TransitionFile(tmp_path / "manifest.json", None, b"{}")
+    dependency = TransitionFile(tmp_path / "comparison-native", None, None, expected_digest="a" * 64)
+    plan = PreparedCodexHookRepair(
+        change, (change,), tmp_path, tmp_path / "config.toml", "1b4e28ba-2fa1-41d2-883f-0016d3cca427"
+    )
+    identity = NativeRuntimeIdentity(dependency.path, 1, 2, "a" * 64)
+
+    def answer(feature, command, request, **kwargs):
+        assert feature == "native-codex-hook-authority-record-v1"
+        assert command == "codex-hook-authority-record"
+        assert request.build(()) is None
+        sent = request.build(("codex-hook-repair-verification-bind-v1",))
+        assert sent["op"] == "bind_repair_verification"
+        assert sent["payload"]["plan"] == {
+            "home": str(tmp_path),
+            "config": str(plan.config_path),
+            "change": change.payload(),
+            "files": [change.payload()],
+            "operation_id": plan.operation_id,
+            "native_runtime": None,
+            "verification_workspace": None,
+        }
+        assert sent["payload"]["native_runtime"]["sha256"] == identity.sha256
+        assert sent["payload"]["now"] < sent["payload"]["deadline"] <= kwargs["deadline"]
+        if refused:
+            return {"artifact_error": {"transition": "native_runtime_generation_changed"}}
+        return {"payload": {"files": [change.payload(), dependency.payload()]}}
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", answer)
+    monkeypatch.setattr(repair, "require_deadline", lambda _deadline: None)
+    monkeypatch.setattr(
+        repair, "_legacy_repair_verification", lambda *_args: pytest.fail("used legacy verification binding")
+    )
+    if refused:
+        with pytest.raises(TransitionError, match="native_runtime_generation_changed"):
+            _prepare(plan, identity, tmp_path)
+    else:
+        bound = _prepare(plan, identity, tmp_path)
+        assert bound.files == (change, dependency)
+        assert bound.native_runtime == identity
 
 
 def test_native_binding_is_read_only_and_changes_approved_subject(native_binding, tmp_path):

@@ -8,12 +8,32 @@ use serde_json::{json, Map, Value};
 use crate::guard_store_args::Args;
 use crate::native_admitted_call::{self, REVIEW_METHOD};
 
-pub(super) fn record(
+pub(super) fn record_completed_review(
     connection: &Connection,
     guard_home: &str,
-    now: &str,
-    admission_json: &str,
-) -> bool {
+    args: &Args<'_>,
+    verdict: Option<super::review::Verdict>,
+    answer: &mut Value,
+) {
+    let fields = super::review::admission_fields(verdict);
+    if fields.is_empty() {
+        // The native verdict excludes admission, so the route need not try
+        // its compatibility witness call.
+        answer["review_admission_handled"] = Value::Bool(true);
+        return;
+    }
+    let review = fields
+        .iter()
+        .find_map(|field| args.raw(field).and_then(Value::as_str));
+    let now = args.raw("now").and_then(Value::as_str);
+    if let Some((review, now)) = review.zip(now) {
+        if record(connection, guard_home, now, review) {
+            answer["review_admission_handled"] = Value::Bool(true);
+        }
+    }
+}
+
+fn record(connection: &Connection, guard_home: &str, now: &str, admission_json: &str) -> bool {
     let Ok(Value::Object(admission)) = crate::strict_json::parse(admission_json.as_bytes()) else {
         return true;
     };
@@ -103,8 +123,33 @@ mod tests {
                     event_name TEXT NOT NULL, created_at TEXT NOT NULL);",
             )
             .unwrap();
-        assert!(record(&connection, "", now, admission));
-        assert!(record(&connection, "", now, admission));
+        let fields = Map::from_iter([
+            ("now".to_owned(), json!(now)),
+            ("fresh_review_admission_json".to_owned(), json!(admission)),
+        ]);
+        let mut answer = json!({"completed": true, "action": "allow"});
+        let review = super::super::review::verdict(Some(
+            r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}"#,
+        ));
+        record_completed_review(&connection, "", &Args(&fields), Some(review), &mut answer);
+        assert_eq!(answer["review_admission_handled"], true);
+        let count: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM guard_continuation_effects",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 0);
+
+        let accepted = super::super::review::verdict(Some(
+            r#"{"approval_reuse_status":"accepted","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}"#,
+        ));
+        let mut answer = json!({"completed": true, "action": "allow"});
+        for _ in 0..2 {
+            record_completed_review(&connection, "", &Args(&fields), Some(accepted), &mut answer);
+            assert_eq!(answer["review_admission_handled"], true);
+        }
         let count: i64 = connection
             .query_row(
                 "SELECT count(*) FROM guard_continuation_effects",

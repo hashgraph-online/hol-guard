@@ -1,27 +1,32 @@
-"""Build and verify authenticated identities for Guard-managed Codex hooks.
-
-This module owns the manifest trust model without importing the Codex adapter.
-The adapter supplies one complete expected specification, which keeps command
-construction at the harness boundary and prevents a circular dependency.
-"""
+"""Send Codex hook installation facts to the native manifest repair operation."""
 
 from __future__ import annotations
 
 import os
+import time
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, TypedDict, cast
 
-from .codex_hook_events import MANAGED_CODEX_HOOK_EVENTS
-from .codex_hook_file_integrity import CodexHookIntegrityError, check_hook_validation_deadline
+from typing_extensions import NotRequired
 
 if TYPE_CHECKING:
     from .native_runtime import NativeRuntimeIdentity
     from .runtime_transition import TransitionFile
 
 CODEX_AUTHORITY_REPAIR_ACTION = "apps.repair.codex-authority"
+
+
+class _RepairPlanFields(TypedDict):
+    config: str
+    operation_id: str
+    change: dict[str, object]
+    files: list[dict[str, object]]
+    native_runtime: dict[str, object] | None
+    verification_workspace: str | None
+    verify_before: NotRequired[bool]
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,45 +64,6 @@ class CodexHookManifestSpec:
         }
 
 
-@dataclass(frozen=True, slots=True)
-class PreparedCodexHookPublication:
-    """Captured authority pair; this is not a complete Codex adapter install."""
-
-    manifest: dict[str, object]
-    rendered_config: str
-    config_change: TransitionFile
-    manifest_change: TransitionFile
-    authority_dependency: TransitionFile
-    receipt_change: TransitionFile
-
-    @property
-    def files(self) -> tuple[TransitionFile, ...]:
-        return (self.authority_dependency, self.manifest_change, self.receipt_change, self.config_change)
-
-
-def load_hook_manifest_baseline(spec: CodexHookManifestSpec) -> dict[str, object] | None:
-    """The runtime loads a prior authenticated baseline or proves a clean install."""
-    from .native_transition_files import publication
-
-    answer = publication("baseline", spec.guard_home, spec=spec.payload())
-    malformed = CodexHookIntegrityError("native_transition_invalid", "Guard could not read the managed-hook baseline.")
-    if not isinstance(answer, dict) or set(answer) not in ({"manifest"}, {"untrusted"}):
-        raise malformed
-    untrusted = answer.get("untrusted")
-    if "untrusted" in answer:
-        if not isinstance(untrusted, dict):
-            raise malformed
-        error = CodexHookIntegrityError(str(untrusted["reason"]), str(untrusted["message"]))
-        cause = untrusted.get("cause")
-        if isinstance(cause, str):
-            raise error from CodexHookIntegrityError(cause, cause)
-        raise error
-    manifest = answer["manifest"]
-    if manifest is not None and not isinstance(manifest, dict):
-        raise malformed
-    return manifest
-
-
 @dataclass(frozen=True, slots=True, repr=False)
 class PreparedCodexHookRepair:
     """Exact captured repair files, without publication or lifecycle authority."""
@@ -110,23 +76,30 @@ class PreparedCodexHookRepair:
     native_runtime: NativeRuntimeIdentity | None = None
     verification_workspace: Path | None = None
 
+    def _fields(self) -> _RepairPlanFields:
+        native = self.native_runtime
+        return {
+            "config": os.path.abspath(self.config_path),
+            "operation_id": self.operation_id,
+            "change": self.manifest_change.payload(),
+            "files": [item.payload() for item in self.files],
+            "native_runtime": None
+            if native is None
+            else {"path": str(native.path), "size": native.size, "mtime_ns": native.mtime_ns, "sha256": native.sha256},
+            "verification_workspace": None if self.verification_workspace is None else str(self.verification_workspace),
+        }
+
     def _checked(self, *, verify_before: bool = False) -> dict[str, object]:
         """The runtime checks the plan and answers its payload and subject."""
         from .native_transition_files import publication
 
-        native = self.native_runtime
+        fields = self._fields()
+        if verify_before:
+            fields["verify_before"] = True
         answer = publication(
             "repair_plan",
             self.guard_home,
-            config=os.path.abspath(self.config_path),
-            operation_id=self.operation_id,
-            change=self.manifest_change.payload(),
-            files=[item.payload() for item in self.files],
-            native_runtime=None
-            if native is None
-            else {"path": str(native.path), "size": native.size, "mtime_ns": native.mtime_ns, "sha256": native.sha256},
-            verification_workspace=None if self.verification_workspace is None else str(self.verification_workspace),
-            **({"verify_before": True} if verify_before else {}),
+            **fields,
         )
         if not isinstance(answer, dict) or not isinstance(answer.get("payload"), dict):
             from .runtime_transition import TransitionError
@@ -144,6 +117,39 @@ class PreparedCodexHookRepair:
         """Return the plan and whether Rust verified its live dependencies."""
         answer = self._checked(verify_before=True)
         return cast(dict[str, object], answer["payload"]), answer.get("before_verified") is True
+
+    def bound_verification_files(
+        self, native: dict[str, object], workspace: Path, deadline: float
+    ) -> tuple[TransitionFile, ...] | None:
+        """Have the launcher pin the verifier and compare the complete plan."""
+        from .codex_hook_authority_record import AuthorityRecordRefusedError, bind_repair_verification
+        from .native_transition_files import _exception, transition_context
+        from .runtime_transition import TransitionError
+
+        def arguments() -> dict[str, object]:
+            return {
+                **transition_context(),
+                "plan": {"home": os.path.abspath(self.guard_home), **self._fields()},
+                "native_runtime": native,
+                "verification_workspace": str(workspace),
+                "deadline": deadline,
+                "now": time.monotonic(),
+            }
+
+        try:
+            answer = bind_repair_verification(arguments, deadline)
+        except AuthorityRecordRefusedError as exc:
+            reason = "deadline_exceeded" if time.monotonic() >= deadline else "native_transition_invalid"
+            raise TransitionError(reason) from exc
+        if answer is None:
+            return None
+        if "artifact_error" in answer:
+            raise _exception(answer["artifact_error"])
+        payload = answer.get("payload")
+        files = payload.get("files") if isinstance(payload, dict) else None
+        if not isinstance(files, list) or not all(isinstance(item, dict) for item in files):
+            raise TransitionError("native_transition_invalid")
+        return tuple(transition_file(item) for item in files)
 
 
 def transition_file(item: Mapping[str, object]) -> TransitionFile:
@@ -204,43 +210,4 @@ def prepare_authenticated_hook_manifest_repair(spec: CodexHookManifestSpec) -> P
     return PreparedCodexHookRepair(transition_file(change), files, Path(guard_home), Path(config), operation_id)
 
 
-def manifest_bindings(manifest: object) -> list[dict[str, object]]:
-    if not isinstance(manifest, dict):
-        return []
-    events = manifest.get("events")
-    if not isinstance(events, list):
-        return []
-    return [dict(binding) for binding in events if isinstance(binding, dict)]
-
-
-def verify_live_hook_manifest(
-    spec: CodexHookManifestSpec,
-    *,
-    hooks: object,
-) -> dict[str, object]:
-    return _verify_hook_manifest(spec, hooks=hooks)
-
-
-def _verify_hook_manifest(
-    spec: CodexHookManifestSpec,
-    *,
-    hooks: object,
-    captured_text: str | None = None,
-) -> dict[str, object]:
-    """The runtime authenticates the manifest with its own key and decides the state."""
-    from .codex_harness_client import verify_manifest_state
-
-    check_hook_validation_deadline()
-    state = verify_manifest_state(spec, hooks=hooks, captured_text=captured_text)
-    check_hook_validation_deadline()
-    return state
-
-
-__all__ = [
-    "MANAGED_CODEX_HOOK_EVENTS",
-    "CodexHookManifestSpec",
-    "PreparedCodexHookPublication",
-    "load_hook_manifest_baseline",
-    "manifest_bindings",
-    "verify_live_hook_manifest",
-]
+__all__ = ["CodexHookManifestSpec"]

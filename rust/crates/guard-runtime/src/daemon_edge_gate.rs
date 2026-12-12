@@ -487,4 +487,6 @@ mod tests;
 
 #[path = "daemon_edge_gate_pulse.rs"]
 mod pulse;
+#[cfg(feature = "agent_network_mls")]
+pub(super) use pulse::require_bound_risk;
 pub(super) use pulse::require_high_risk_for;

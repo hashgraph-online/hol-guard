@@ -171,3 +171,34 @@ def test_a_failed_task_retried_with_the_same_arguments_is_one_subtask() -> None:
     assert agent_output_read_error([finished, TASK, *reads], set()) is not None
     other = _call("t0", "task", {"tasks": [{"id": "OtherLookup"}]}, "Blocked", error=True)
     assert agent_output_read_error([other, TASK, *reads], set()) is not None
+
+
+SPAWN_TEXT = (
+    "Spawned agent `SampleLookup` (job `SampleLookup`).\n"
+    "read proc:// lists jobs/services; read proc://<id> inspects status/output.\n"
+    "Agent output/transcripts remain readable at agent://<id> / history://<id>."
+)
+
+
+def test_an_async_spawn_names_its_output_on_the_first_line() -> None:
+    """Oh My Pi 19.4 returns `Spawned agent `<id>`` from an async task, with no `agent://<id>` URI."""
+    spawned = _call("t1", "task", {"tasks": [{"assignment": "read one file"}]}, SPAWN_TEXT)
+    calls = [
+        spawned,
+        _call("r1", "read", {"path": "agent://SampleLookup"}, "export const one = 1;"),
+        _call("r2", "read", {"path": "agent://SampleLookup:1-:raw"}, "export const one = 1;"),
+        _call("r3", "read", {"path": "agent://SampleLookup:-3"}, "export const one = 1;"),
+    ]
+    assert agent_output_read_error(calls, set()) is None
+    other = [spawned, _call("r1", "read", {"path": "agent://OtherLookup"}, "text")]
+    assert agent_output_read_error(other, set(), require_steps=False) is not None
+
+
+def test_a_spawn_line_only_counts_at_the_start_of_the_result() -> None:
+    """A quoted or later spawn line, such as one in the subtask's own prose, publishes nothing."""
+    for text in (f"note: {SPAWN_TEXT}", f"done\n{SPAWN_TEXT}", "Spawned agent SampleLookup (job SampleLookup)."):
+        calls = [
+            _call("t1", "task", {"tasks": [{"assignment": "read one file"}]}, text),
+            _call("r1", "read", {"path": "agent://SampleLookup"}, "text"),
+        ]
+        assert agent_output_read_error(calls, set(), require_steps=False) is not None, text

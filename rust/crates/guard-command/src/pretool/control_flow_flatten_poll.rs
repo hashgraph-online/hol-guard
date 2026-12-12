@@ -49,37 +49,32 @@ pub(super) fn flatten_poll(rest: &str, until: bool) -> Option<String> {
     if !forever || *separator != "; " {
         return None;
     }
-    poll_body(after_test, None)
+    poll_body(after_test, true, true, None)
 }
 
-/// A numeric header can bound a status poll without copying its body
-/// once per attempt. Only the existing numeric grammars may supply it.
-pub(super) fn counted_poll(rest: &str) -> Option<String> {
-    use super::super::for_loop_unroll::{seq::seq_words, sequence};
-    const MAX_ATTEMPTS: usize = 120;
-    let (name, rest) = rest.split_once([' ', '\t'])?;
-    if !valid_identifier(name) || !ordinary_loop_name(name) {
-        return None;
-    }
-    let range = super::keyword(rest.trim_start_matches([' ', '\t']), "in")?;
-    let braces = range.starts_with('{');
-    let (numbers, consumed) = if braces {
-        sequence(range, MAX_ATTEMPTS)?
-    } else {
-        seq_words(range, MAX_ATTEMPTS)?
-    };
-    if numbers.is_empty() || numbers.len() > MAX_ATTEMPTS {
-        return None;
-    }
-    let rest = range[consumed..].trim_start_matches([' ', '\t']);
-    let rest = rest
-        .strip_prefix([';', '\n'])?
-        .trim_start_matches([' ', '\t', '\n']);
-    let body = super::keyword(rest, "do")?;
-    poll_body(body, Some((name, numbers.len(), braces)))
+/// `for NAME in WORD...; do BODY; done`, a poll that gives up after a
+/// counted number of passes. Its body is read as a poll's is. A pass that
+/// reads the loop name reads a name no binding filled, which the reading
+/// refuses, so every pass is the same pass. The count only shortens the
+/// loop, so neither the exit nor the pause is required: a counted loop that
+/// never leaves early still stops, and one that never pauses only asks its
+/// question as many times as the words allow.
+pub(super) fn flatten_counted_poll(command: &str) -> Option<String> {
+    let (name, after_do, enters) = super::super::for_loop_unroll::counted::counted_body(command)?;
+    poll_body(after_do, false, enters, Some(name))
 }
 
-fn poll_body(after_test: &str, counted: Option<(&str, usize, bool)>) -> Option<String> {
+/// The flat list of a poll body, the text after `do`. `forever` says the
+/// loop never ends on its own, so it needs exactly one exit and a pause.
+/// `enters` says the loop surely takes its first pass, so the commands after
+/// it read what the body captured.
+/// `loop_name` is a counted loop's variable, which the body may not bind.
+fn poll_body(
+    after_test: &str,
+    forever: bool,
+    enters: bool,
+    loop_name: Option<&str>,
+) -> Option<String> {
     let (body_text, mut case_exit) = match case::lift(after_test) {
         Some((text, exit)) => (Cow::Owned(text), Some(exit)),
         None => (Cow::Borrowed(after_test), None),
@@ -106,7 +101,10 @@ fn poll_body(after_test: &str, counted: Option<(&str, usize, bool)>) -> Option<S
                 if step == "break" {
                     break;
                 }
-                if !plain_step(&step, &bound) {
+                // A counted loop may run out of passes before this step
+                // runs, so a step that binds a name or changes the directory
+                // would hand the tail a value the shell never set.
+                if !plain_step(&step, &bound) || (!forever && changes_state(&step)) {
                     return None;
                 }
                 parts.push((step, "; "));
@@ -137,7 +135,9 @@ fn poll_body(after_test: &str, counted: Option<(&str, usize, bool)>) -> Option<S
             // A binding after the exit runs only on passes that stay in the
             // loop, so the flat list would read a later value than the
             // pass that leaves.
-            if exits > 0 {
+            // A counted loop's own name keeps the unroller's rule: a body
+            // that rebinds it is not read as the same pass.
+            if exits > 0 || loop_name == Some(name.as_str()) {
                 return None;
             }
             parts.push((text, "; "));
@@ -153,62 +153,26 @@ fn poll_body(after_test: &str, counted: Option<(&str, usize, bool)>) -> Option<S
     }
     // A poll with no way out, or with no pause between asks, is some other
     // loop: one spins, the other never stops on its own terms.
-    if exits != 1 || waits == 0 {
+    if exits > 1 || (forever && (exits != 1 || waits == 0)) {
         return None;
     }
     let after = trailing_list(tail)?;
-    if let Some((counter, attempts, braces)) = counted {
-        // A failed seq can leave the loop unentered. Do not turn a read
-        // of an inherited value after done into a read of the captured one.
-        if bound.len() != 1
-            || bound[0] == counter
-            || after
-                .iter()
-                .any(|(text, _)| !prints(text, &bound) || (!braces && text.contains('$')))
-        {
-            return None;
-        }
-        counted_steps(&parts, &bound, attempts)?;
+    // A counted loop may take no pass at all: a glob that matches nothing
+    // or a `seq` that counts nothing leaves its names as they were. Unless
+    // its header is only literal words and brace sequences, the commands
+    // after it may not read a name the body binds.
+    if !forever
+        && !enters
+        && bound
+            .iter()
+            .any(|name| after.iter().any(|(item, _)| reads_name(item, name)))
+    {
+        return None;
     }
     if !after.is_empty() {
         collect(&mut parts, after, "")?;
     }
     assemble(&parts, "")
-}
-
-/// Only a status read may repeat. Every captured command still goes
-/// through the ordinary producer and extension checks. Count every wait,
-/// even waits on mutually exclusive paths, against the command budget.
-fn counted_steps(
-    parts: &[(String, &'static str)],
-    bound: &[String],
-    attempts: usize,
-) -> Option<()> {
-    use super::super::safe_scalar::{sleep_seconds, MAX_SAFE_SLEEP_SECONDS};
-    let (first, steps) = parts.split_first()?;
-    let (_, value) = first.0.split_once('=')?;
-    let inner = value
-        .strip_prefix('"')
-        .unwrap_or(value)
-        .strip_prefix("$(")?;
-    if !["gh run view ", "gh pr view ", "gh pr checks ", "date +"]
-        .iter()
-        .any(|prefix| inner.starts_with(prefix))
-    {
-        return None;
-    }
-    let mut seconds = 0.0;
-    for (step, _) in steps {
-        if only_waits(step) {
-            let duration = step.split_whitespace().nth(1)?;
-            seconds += sleep_seconds(&[duration.to_owned()])?;
-        } else if !(prints(step, bound)
-            || step.starts_with("[ ") && step.ends_with(" ]") && reads_only(step, bound, false))
-        {
-            return None;
-        }
-    }
-    (seconds > 0.0 && seconds * attempts as f64 <= MAX_SAFE_SLEEP_SECONDS).then_some(())
 }
 
 /// Add the arms of a `case` exit to the flat list, and say whether every pass
@@ -273,6 +237,17 @@ fn asks(test: &str, bound: &[String]) -> bool {
 /// the ordinary proofs read, as long as it reads only names this pass bound.
 fn plain_step(step: &str, bound: &[String]) -> bool {
     !step.is_empty() && !starts_with_control(step) && reads_only(step, bound, true)
+}
+
+/// Whether `text` expands `name`, as `$name` or `${name...}`.
+fn reads_name(text: &str, name: &str) -> bool {
+    text.match_indices('$').any(|(at, _)| {
+        let rest = &text[at + 1..];
+        let rest = rest.strip_prefix('{').unwrap_or(rest);
+        rest.strip_prefix(name).is_some_and(|after| {
+            !after.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+        })
+    })
 }
 
 /// Whether any stage of `step` binds a name or changes the shell's state.

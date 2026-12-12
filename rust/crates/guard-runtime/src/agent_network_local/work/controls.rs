@@ -7,15 +7,27 @@ use super::*;
 pub(in crate::agent_network_local) struct Executor {
     run_digest: String,
     effect_digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) launch_key: Option<guard_swarm::LaunchKey>,
 }
 
 impl Executor {
+    pub(super) fn same_run(&self, body: &Value) -> bool {
+        body["run_digest"] == self.run_digest
+    }
+
     pub(super) fn from_start(body: &Value) -> Option<Self> {
         let run = body["run_digest"].as_str()?;
         let effect = body["effect_digest"].as_str()?;
+        let launch_key = body
+            .get("launch_key")
+            .map(|value| serde_json::from_value(value.clone()))
+            .transpose()
+            .ok()?;
         (is_digest(run) && is_digest(effect)).then(|| Self {
             run_digest: run.into(),
             effect_digest: effect.into(),
+            launch_key,
         })
     }
 }
@@ -34,10 +46,33 @@ pub(super) fn pending(work: &WorkRecord) -> Option<Value> {
     Some(json!({"action":control.action,"requested_at":control.requested_at}))
 }
 
+#[cfg(feature = "agent_network_mls")]
+pub(super) fn stopped(work: &mut WorkRecord) -> &'static str {
+    let Some(control) = work.control.as_mut() else {
+        return "stopped";
+    };
+    control.confirmed = true;
+    match control.action.as_str() {
+        "cancel" => "canceled",
+        "expire" => "expired",
+        _ => "stopped",
+    }
+}
+
+#[cfg(feature = "agent_network_mls")]
+pub(super) fn interrupted(work: &mut WorkRecord) {
+    if let Some(control) = &mut work.control {
+        if control.action == "pause" {
+            control.confirmed = true;
+        }
+    }
+    work.state = "paused".into();
+}
+
 pub(super) fn matches_executor(work: &WorkRecord, body: &Value) -> bool {
-    work.executor.is_some()
-        && work.executor == Executor::from_start(body)
-        && work.handoff_digest.is_some()
+    work.executor.as_ref().is_some_and(|executor| {
+        executor.same_run(body) && body["effect_digest"] == executor.effect_digest
+    }) && work.handoff_digest.is_some()
         && work.handoff_digest.as_deref() == body["handoff_digest"].as_str()
 }
 
@@ -58,7 +93,7 @@ fn conflict() -> Answer {
     (409, json!({"error":"work_control_conflict"}))
 }
 
-fn view(work: &WorkRecord) -> Answer {
+pub(super) fn view(work: &WorkRecord) -> Answer {
     let request = pending(work);
     (
         if request.is_some() { 202 } else { 200 },
@@ -77,7 +112,7 @@ pub(super) fn handle(
     body: &Value,
 ) -> Option<Answer> {
     let work = &mut state.work[index];
-    let running = matches!(work.state.as_str(), "running" | "paused");
+    let running = matches!(work.state.as_str(), "running" | "paused" | "dispatching");
     if matches_executor(work, body) {
         let same_start = action == "start"
             && work.approval_digest.as_deref() == body["approval_digest"].as_str();

@@ -106,17 +106,24 @@ pub(super) fn publish(
     removals: bool,
     fields: &Map<String, Value>,
 ) -> Step<Value> {
+    publish_with_boundary(files, removals, fields).map(|publication| publication.answer)
+}
+
+pub(super) fn publish_with_boundary(
+    files: Vec<Value>,
+    removals: bool,
+    fields: &Map<String, Value>,
+) -> Step<crate::transition_files::AdapterPublication> {
     let mut request = match fields.get("transition") {
         Some(Value::Object(transition)) => transition.clone(),
         _ => return Err(Failure::Invalid),
     };
-    request.insert("op".into(), json!("publish"));
     request.insert("files".into(), Value::Array(files));
     request.insert("removals".into(), json!(removals));
     request.insert("rollback".into(), json!(true));
     let mut published =
-        crate::transition_files::dispatch(&Value::Object(request)).map_err(|_| Failure::Invalid)?;
-    if let Some(Value::Array(events)) = published.get_mut("events") {
+        crate::transition_files::publish_request(&request).map_err(|_| Failure::Invalid)?;
+    if let Some(Value::Array(events)) = published.answer.get_mut("events") {
         events.retain(|event| event.get("written").is_none());
     }
     Ok(published)

@@ -36,6 +36,11 @@ pub(crate) struct ResidentSwarm {
 }
 
 impl ResidentSwarm {
+    #[cfg(feature = "agent_network_mls")]
+    pub(crate) fn network_executor(&self) -> &guard_swarm::Service {
+        &self.service
+    }
+
     pub(crate) fn shutdown(&self) {
         self.service.shutdown();
     }
@@ -72,6 +77,12 @@ pub(crate) struct Query {
 pub(crate) enum Input {
     Snapshot {},
     #[cfg(feature = "agent_network_mls")]
+    SyncNetworkWork {},
+    #[cfg(feature = "agent_network_mls")]
+    LaunchReceipt {
+        key: guard_swarm::LaunchKey,
+    },
+    #[cfg(feature = "agent_network_mls")]
     EnrollmentTarget {
         agent_ref: String,
     },
@@ -96,6 +107,24 @@ pub(crate) fn evaluate(request: &Request, store: &PolicySnapshotStore) -> Result
         }
         store.require_guard_home(&request.query.guard_home)?;
         let swarm = store.swarm();
+        #[cfg(feature = "agent_network_mls")]
+        if matches!(request.query.input, Input::SyncNetworkWork {}) {
+            let home = std::path::Path::new(&request.query.guard_home);
+            crate::agent_network_local::sync_work(home, &swarm.service).map_err(str::to_owned)?;
+            return Ok(json!({"synchronized":true}));
+        }
+        #[cfg(feature = "agent_network_mls")]
+        if let Input::LaunchReceipt { key } = &request.query.input {
+            // Recovery reads only the live resident. It cannot reconfigure
+            // the CLI search path, restore history, or start another worker.
+            crate::agent_network_local::require_networks(std::path::Path::new(
+                &request.query.guard_home,
+            ))
+            .map_err(|_| "swarm_network_disabled")?;
+            return Ok(
+                json!({"receipt":swarm.service.launch_receipt(key).map_err(str::to_owned)?}),
+            );
+        }
         if !request.query.cli_path.is_empty() {
             let _ = swarm.service.configure_cli_path(&request.query.cli_path);
         }
@@ -120,6 +149,10 @@ pub(crate) fn evaluate(request: &Request, store: &PolicySnapshotStore) -> Result
             }
         }
         let payload = match &request.query.input {
+            #[cfg(feature = "agent_network_mls")]
+            Input::LaunchReceipt { .. } | Input::SyncNetworkWork {} => {
+                return Err("native_swarm_request_invalid".into())
+            }
             Input::Snapshot {} => {
                 let snapshot = swarm.service.snapshot().map_err(str::to_owned)?;
                 let payload = json!({"snapshot": snapshot});

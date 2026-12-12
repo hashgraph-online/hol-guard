@@ -1,56 +1,5 @@
 use super::super::flatten;
 
-#[test]
-fn counted_polls_limit_attempts_independently_of_the_sleep_budget() {
-    let body =
-        r#"do s=$(gh pr view 12 --json state); case "$s" in OPEN) sleep 1;; *) break;; esac; done"#;
-    for range in ["$(seq 120)", "{1..120}"] {
-        assert!(flatten(&format!("for i in {range}; {body}")).is_some());
-    }
-    for range in ["$(seq 121)", "{1..121}"] {
-        assert!(flatten(&format!("for i in {range}; {body}")).is_none());
-    }
-}
-
-#[test]
-fn waits_in_separate_arms_share_the_budget() {
-    let command = r#"for i in {1..60}; do s=$(gh run view 7 --json status); case "$s" in queued) sleep 20;; pending) sleep 40;; *) break;; esac; done"#;
-    assert!(flatten(command).is_some());
-    assert!(flatten(&command.replace("sleep 40", "sleep 41")).is_none());
-}
-
-#[test]
-fn counted_polls_preserve_the_read_and_bound_all_waits() {
-    let body = r#"do s=$(gh run view 7 --json status,conclusion -q '.status'); case "$s" in completed*) break;; esac; sleep 60; done"#;
-    for range in ["$(seq 60)", "$(seq 1 60)", "$(seq 1 2 119)", "{1..60}"] {
-        assert_eq!(
-            flatten(&format!("for i in {range}; {body}")).as_deref(),
-            Some(r#"s=$(gh run view 7 --json status,conclusion -q '.status'); sleep 60"#),
-        );
-    }
-    for command in [
-        format!("for i in $(seq 61); {body}"),
-        format!("for i in {{1..61}}; {body}"),
-        format!("for i in $(seq 2) extra; {body}"),
-        format!("for path in $(seq 2); {body}"),
-        format!("for s in $(seq 2); {body}"),
-        format!("for i in $(seq 2); {body}; echo \"$s\""),
-        format!("for i in $(seq 2); {body}; cat input.txt"),
-        format!("for i in {{1..2}}; {body}; echo \"$i\""),
-        format!("for i in {{1..2}}; {}", body.replace("sleep 60", "sleep 0")),
-        format!(
-            "for i in {{1..2}}; {}",
-            body.replace("break", "touch x; break")
-        ),
-        format!(
-            "for i in {{1..2}}; {}",
-            body.replace("gh run view", "gh run rerun")
-        ),
-    ] {
-        assert_eq!(flatten(&command), None, "{command}");
-    }
-}
-
 /// A poll that reads the clock, asks one question, takes its step once and
 /// sleeps flattens to the pass that holds all of it.
 #[test]
@@ -199,5 +148,77 @@ case x in *) rm -rf ~/notes;; esac"#,
                 .is_none_or(|flat| flat.contains("rm -rf ~/notes") && !flat.contains('\u{2}')),
             "{command}: {flat:?}"
         );
+    }
+}
+
+/// A `for` loop over a count that polls reads as the same pass: the words
+/// only bound how many passes it may take.
+#[test]
+fn a_counted_poll_flattens_to_one_pass() {
+    for (command, flat) in [
+        (
+            r#"for i in $(seq 1 60); do s=$(gh run view 7 -R example-org/app --json status -q .status); [ "$s" = completed ] && break; sleep 60; done"#,
+            r#"s=$(gh run view 7 -R example-org/app --json status -q .status); [ "$s" = completed ]; sleep 60"#,
+        ),
+        (
+            r#"for i in {1..5}; do s=$(git status --porcelain); echo "$s"; done"#,
+            r#"s=$(git status --porcelain); echo "$s""#,
+        ),
+        (
+            "for attempt in 1 2 3; do if curl -sf http://127.0.0.1:3000/health; then echo up; break; fi; sleep 1; done; echo after",
+            "curl -sf http://127.0.0.1:3000/health; echo up; sleep 1; echo after",
+        ),
+        (
+            r#"for i in $(seq 1 40); do s=$(gh pr view 12 --json state -q .state); [ "$s" = MERGED ] && break; done"#,
+            r#"s=$(gh pr view 12 --json state -q .state); [ "$s" = MERGED ]"#,
+        ),
+        // A header of literal words or a brace sequence surely takes its
+        // first pass, which binds before it can leave, so the commands after
+        // it read what that pass captured.
+        (
+            r#"for i in {1..3}; do s=$(gh pr view 12 --json state -q .state); [ "$s" = MERGED ] && break; sleep 1; done; echo "$s""#,
+            r#"s=$(gh pr view 12 --json state -q .state); [ "$s" = MERGED ]; sleep 1; echo "$s""#,
+        ),
+        (
+            r#"for i in 1 2 3; do s=$(git status --porcelain); [ -z "$s" ] && break; sleep 1; done; echo "$s""#,
+            r#"s=$(git status --porcelain); [ -z "$s" ]; sleep 1; echo "$s""#,
+        ),
+    ] {
+        assert_eq!(flatten(command).as_deref(), Some(flat), "{command}");
+    }
+}
+
+/// A counted loop keeps its review when a pass differs from the next or does
+/// anything a poll's pass may not.
+#[test]
+fn other_counted_loops_keep_their_review() {
+    for command in [
+        // The body reads the loop name, so passes differ.
+        r#"for i in 1 2; do s=$(date); echo "$i $s"; done"#,
+        r#"for f in a b; do s=$(cat "$f"); echo "$s"; done"#,
+        // The body rebinds the loop name.
+        r#"for f in a b; do f=x; echo "$f"; done"#,
+        // Two exits, or a binding after the exit.
+        "for i in 1 2; do test -f a && break; test -f b && break; sleep 1; done",
+        r#"for i in 1 2; do test -f ready && break; t=README.md; sleep 1; done"#,
+        // A header word the unroller does not read.
+        r#"for i in $(ls); do s=$(date); echo "$s"; done"#,
+        r#"for i in "$@"; do s=$(date); echo "$s"; done"#,
+        // The body writes or runs work of its own each pass.
+        r#"for i in 1 2; do s=$(date); echo "$s" > out.txt; done"#,
+        "for i in 1 2; do npm test; s=$(date); done",
+        // An uppercase loop name rebinds the environment.
+        r#"for PATH in 1 2; do s=$(date); echo "$s"; done"#,
+        // The loop may take no pass, or leave before a step binds, so the
+        // commands after it may not read what the body binds.
+        r#"for i in missing/*.txt; do f=README.md; done; cat "$f""#,
+        r#"for i in $(seq 1 0); do f=README.md; done; cat "${f}""#,
+        r#"for i in $(seq 1 3); do s=$(gh pr view 12 --json state); [ -n "$s" ] && break; done; echo "$s""#,
+        r#"for i in "1" 2; do s=$(gh pr view 12 --json state); [ -n "$s" ] && break; done; echo "$s""#,
+        r#"for i in $n 2; do s=$(gh pr view 12 --json state); [ -n "$s" ] && break; done; echo "$s""#,
+        r#"for i in 1 2; do if test -f ready; then t=README.md; break; fi; done; cat "$t""#,
+        r#"for i in 1 2; do if test -f ready; then cd src; break; fi; sleep 1; done; cat notes.txt"#,
+    ] {
+        assert_eq!(flatten(command), None, "{command}");
     }
 }

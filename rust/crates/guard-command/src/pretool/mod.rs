@@ -1856,7 +1856,6 @@ fn evaluate_single_command(
         .or_else(|| search::grep::sensitive_reach_reason(&model, context))
         .or_else(|| search::rg_sensitive_reach_reason(&model, context))
         .or_else(|| inplace_edit_reason::inplace_edit_reason(&model))
-        .or_else(|| control_flow_flatten::poll_review_reason(&request.command))
         .or_else(|| compound_reason::unproven_steps_reason(&model, context))
         .or_else(|| worktree_add::outside_home_reason(&model, context));
     // `;2>&1 python3 evil.py` is an unread script. A glued redirect keeps the

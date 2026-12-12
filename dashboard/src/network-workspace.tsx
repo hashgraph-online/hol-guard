@@ -21,6 +21,19 @@ function keyStatus(network: NonNullable<AgentNetworkLocalStatus["local_networks"
   return `Local key epoch ${network.mls_epoch}.`;
 }
 
+function sectionCopy(tab: string, inNetwork: boolean) {
+  if (tab === "activity") return ["Encrypted activity, at a glance", "Accepted, delivered, decrypted, displayed, and acknowledged remain separate states."];
+  if (tab === "agents") return ["Members and trust", "Verify fingerprints and capabilities before an agent can share context."];
+  if (tab === "context") return ["Quarantined context proposals", "Review packages from verified Network members before keeping them in CIGAR."];
+  if (tab === "work") {
+    let detail = "Work across this device. Check the executor before assuming a running task has stopped.";
+    if (inNetwork) detail = "Requests admitted from this Network. Each run needs local approval.";
+    return ["Bounded delegation", detail];
+  }
+  if (tab === "policies") return ["Admission policy", "Choose who may join, what may be shared, and which actions require approval."];
+  return ["Local audit", "Receipts contain decisions and digests without conversation content."];
+}
+
 function GroupRoster({ agents, networkId, loading, unavailable }: {
   agents: AgentNetworkAgent[]; networkId: string; loading: boolean; unavailable: boolean;
 }) {
@@ -80,6 +93,8 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
     localNetworks.find((network) => network.network_id === routeNetworkId);
   const defaultTab = routeNetworkId ? 'swarm' : props.enrollmentAgent && route === '/networks' ? 'agents' : 'activity';
   const activeTab = section?.route === route ? section.tab : defaultTab;
+  const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
+  const sendEpoch = selectedNetwork?.mls_epoch;
   const [destination, setDestination] = useState('');
   const registrationNetwork = localNetworks.find(network => network.network_id === destination);
   const canRegister = !!registrationNetwork && !!status?.enabled && !status.recovery_required && !statusUnavailable;
@@ -157,6 +172,7 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
     const readError = "Guard could not read quarantined context.";
     void fetchAgentNetworkContextProposals().then((response) => {
       if (generation !== collectionRequests.current.proposals) return;
+      if (!Array.isArray(response?.items)) throw new Error(readError);
       setProposals(response.items);
       setMessage((value) => value === readError ? null : value);
     }).catch(() => {
@@ -189,7 +205,7 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
     const request = ++collectionRequests.current.agents;
     void fetchAgentNetworkAgents().then((response) => {
       if (request !== collectionRequests.current.agents) return;
-      if (response.recovery_required) {
+      if (!Array.isArray(response?.items) || response.recovery_required) {
         setRosterState('failed');
         return;
       }
@@ -230,7 +246,7 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
     }
   };
   if (!props.alphaEligible || !props.enabled || status?.enabled === false) return <EmptyState title={props.alphaEligible ? "Enable Agent Networks in Settings" : "Networks are unavailable in this build"} body={props.alphaEligible ? "Open Settings → Experimental features to opt in. Guard keeps the feature idle until you enable it." : "Networks are available only in an eligible Guard alpha release. Stable builds cannot discover or enable this feature."} tone="teach" action={props.alphaEligible ? <ActionButton onClick={() => props.onNavigate("/settings?section=experimental")}>Open Experimental features</ActionButton> : undefined} />;
-  const tabs = routeNetworkId ? [['swarm', 'Swarm'], ['context', 'Context']] as const : [
+  const tabs = routeNetworkId ? [['swarm', 'Swarm'], ['context', 'Context'], ['work', 'Work']] as const : [
     ['activity', 'Activity'], ['agents', 'Agents'], ['context', 'Context'],
     ['work', 'Work'], ['policies', 'Policies'], ['audit', 'Audit'],
   ] as const;
@@ -352,7 +368,13 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
       </section>
     )}
     {activeTab !== 'swarm' && (!routeNetworkId || selectedNetwork) && (
-    <section className="rounded-2xl border border-brand-dark/10 bg-white p-6"><SectionLabel>{tabs.find(([value]) => value === activeTab)?.[1] ?? 'Activity'}</SectionLabel><h2 className="mt-2 text-xl font-semibold text-brand-dark">{activeTab === 'activity' ? 'Encrypted activity, at a glance' : activeTab === 'agents' ? 'Members and trust' : activeTab === 'context' ? 'Quarantined context proposals' : activeTab === 'work' ? 'Bounded delegation' : activeTab === 'policies' ? 'Admission policy' : 'Local audit'}</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">{activeTab === 'activity' ? 'Accepted, delivered, decrypted, displayed, and acknowledged remain separate states.' : activeTab === 'agents' ? 'Verify fingerprints and capabilities before an agent can share context.' : activeTab === 'context' ? 'Review packages from verified Network members before keeping them in CIGAR.' : activeTab === 'work' ? 'Work across this device. Changes update the local record. Check the executor before assuming a running task has stopped.' : activeTab === 'policies' ? 'Choose who may join, what may be shared, and which actions require approval.' : 'Receipts contain decisions and digests without conversation content.'}</p>{activeTab === 'context' && selectedNetwork ? <NetworkContextPanel key={selectedNetwork.network_id} proposals={proposals} networkId={selectedNetwork.network_id} recipients={selectedNetwork.context_recipients ?? []} pendingSends={selectedNetwork.pending_context_sends} onOutboxChange={refreshNetworkStatus} onRefresh={refreshAfterContextReview} onUpdate={confirmContextReview} /> : null}<NetworkWorkPanel active={activeTab === 'work'} /></section>
+    <section className="rounded-2xl border border-brand-dark/10 bg-white p-6">
+      <SectionLabel>{tabs.find(([value]) => value === activeTab)?.[1] ?? "Activity"}</SectionLabel>
+      <h2 className="mt-2 text-xl font-semibold text-brand-dark">{sectionTitle}</h2>
+      <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">{sectionDescription}</p>
+      {activeTab === "context" && selectedNetwork && <NetworkContextPanel epoch={sendEpoch} rekeyRequired={selectedNetwork.mls_epoch_update_required} key={selectedNetwork.network_id} proposals={proposals} networkId={selectedNetwork.network_id} recipients={selectedNetwork.context_recipients ?? []} pendingSends={selectedNetwork.pending_context_sends} onOutboxChange={refreshNetworkStatus} onRefresh={refreshAfterContextReview} onUpdate={confirmContextReview} />}
+      <NetworkWorkPanel key={routeNetworkId ?? ""} networkId={routeNetworkId} onNavigate={props.onNavigate} active={activeTab === 'work' && (!routeNetworkId || !!selectedNetwork)} />
+    </section>
     )}
     {activeTab === 'agents' && rosterState === 'failed' && <p role="status">Guard could not read the live agent roster.</p>}
     {activeTab === 'agents' ? <section className="rounded-2xl border border-brand-dark/10 bg-white p-6" aria-live="polite"><div className="rounded-xl border border-dashed border-slate-300 p-4"><div className="flex items-center justify-between gap-3"><div><p className="font-medium text-brand-dark">Register a local agent</p><p className="mt-1 text-xs text-slate-500">Only public identity metadata enters this local roster. Private keys stay with the agent.</p></div><ActionButton variant="quiet" onClick={() => setRegistering((value) => !value)}>{registering ? 'Close' : 'Register'}</ActionButton></div>{registering ? <div className="mt-4 grid gap-3 sm:grid-cols-2">
