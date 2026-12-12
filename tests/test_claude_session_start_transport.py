@@ -126,8 +126,9 @@ def test_frozen_session_start_never_replays_an_ambiguous_reply(
         )
 
 
-def test_frozen_session_start_prints_only_native_output(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("include_workspace", [False, True])
+def test_frozen_session_start_preserves_paths_and_prints_only_native_output(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], include_workspace: bool
 ) -> None:
     from codex_plugin_scanner.guard import native_harness_client
 
@@ -140,20 +141,21 @@ def test_frozen_session_start_prints_only_native_output(
     monkeypatch.setattr(
         native_daemon_manage, "_ensure_request_extra", lambda *_args, **_kwargs: {"background_maintenance": True}
     )
+    guard_home = tmp_path / "guard 'home' $value 雪 "
+    argv = [str(guard_home), str(tmp_path / 'home "quoted"')]
+    if include_workspace:
+        argv.append(str(tmp_path / "-workspace `name` "))
 
     def dispatch(
         *_args: object, args: Callable[[], dict[str, object]], extra: Callable[[], dict[str, object]], **_kwargs: object
     ) -> dict[str, str]:
-        assert args()["argv"] == [str(tmp_path), str(Path.home())]
+        assert args()["argv"] == argv
         assert extra()["background_maintenance"] is True
         return {"status": "completed", "output": "native context"}
 
     monkeypatch.setattr(native_daemon_manage, "_daemon_manage", dispatch)
     assert (
-        claude_hook_entry.run_frozen_claude_hook(
-            [claude_hook_entry.CLAUDE_GUARD_SESSION_START_HOOK_MARKER, str(tmp_path), str(Path.home())]
-        )
-        == 0
+        claude_hook_entry.run_frozen_claude_hook([claude_hook_entry.CLAUDE_GUARD_SESSION_START_HOOK_MARKER, *argv]) == 0
     )
     assert capsys.readouterr().out == "native context\n"
-    assert maintenance == [tmp_path]
+    assert maintenance == [guard_home]
