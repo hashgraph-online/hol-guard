@@ -29,7 +29,7 @@ fn read(home: &Path, path: &Path) -> Result<Option<Vec<u8>>, &'static str> {
     #[cfg(windows)]
     if result.is_err() {
         // Previous atomic replacements inherited the parent ACL. Only
-        // tighten a single-link, current-user-owned file on a held handle.
+        // seal a single-link file with verified private grants on a held handle.
         let invalid = "network_state_read_failed";
         let parent = crate::resident_state::bind_windows_existing_directory(
             path.parent().ok_or(invalid)?,
@@ -38,7 +38,11 @@ fn read(home: &Path, path: &Path) -> Result<Option<Vec<u8>>, &'static str> {
         .map_err(|_| invalid)?;
         // A competing reader may already have protected this file. Only
         // the new strict read can establish success, never the repair call.
-        let _ = parent.protect_inherited_file(path.file_name().ok_or(invalid)?);
+        let _repair = parent.protect_inherited_file(path.file_name().ok_or(invalid)?);
+        #[cfg(test)]
+        if let Err(error) = _repair {
+            eprintln!("journal protection attempt: {error}");
+        }
         drop(parent);
         return strict()?.map(Some).ok_or(invalid);
     }
@@ -133,6 +137,7 @@ mod tests {
             || crate::policy_store::read_private_file(&path, MAX_BYTES, "network_state", home);
         assert!(strict().is_err());
         let restored = load(home);
+        assert_eq!(strict().unwrap().unwrap(), bytes);
         assert!(!restored.recovery.required);
         // Model a second reader holding the pre-repair observation. A
         // protected file cannot be repaired twice but must remain readable.
@@ -148,7 +153,6 @@ mod tests {
             Some(bytes.as_slice())
         );
         assert_eq!(restored.device_key_id, original.device_key_id);
-        assert_eq!(strict().unwrap().unwrap(), bytes);
         save(home, &restored).unwrap();
         assert_eq!(load(home).device_key_id, original.device_key_id);
     }
