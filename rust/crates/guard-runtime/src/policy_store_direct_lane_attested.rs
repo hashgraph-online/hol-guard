@@ -21,9 +21,6 @@ pub(in crate::policy_store) struct ReplacedDirectLane {
     /// True once a read restored the attested binding over this one. The
     /// restored binding stays bound only while its readiness lease is held.
     restored: bool,
-    /// True for a restored binding that left once its lease was released.
-    /// Only its publisher's shutdown drain can still reach it.
-    withdrawn: bool,
 }
 
 /// What a swap leaves in the replaced-binding record.
@@ -48,6 +45,16 @@ impl PolicySnapshotStore {
         current: Option<&Arc<DirectLaneBinding>>,
         next: Option<&Arc<DirectLaneBinding>>,
     ) {
+        let same_policy = matches!((current, next), (Some(current), Some(next))
+            if current.generation == next.generation
+                && current.policy_digest == next.policy_digest);
+        if !same_policy {
+            // Drain authorization lasts until the policy changes or the lane closes.
+            match self.direct_lane_withdrawn.lock() {
+                Ok(mut withdrawn) => *withdrawn = None,
+                Err(poisoned) => *poisoned.into_inner() = None,
+            }
+        }
         let mut slot = match self.direct_lane_replaced.lock() {
             Ok(slot) => slot,
             Err(poisoned) => {
@@ -63,16 +70,12 @@ impl PolicySnapshotStore {
             *slot = None;
             return;
         }
-        let previous = slot
-            .take()
-            .filter(|kept| !kept.withdrawn)
-            .map(|kept| kept.binding)
-            .filter(|kept| {
-                kept.generation == next.generation
-                    && kept.policy_digest == next.policy_digest
-                    && kept.evidence_consumer.is_some()
-                    && kept.evidence_consumer != next.evidence_consumer
-            });
+        let previous = slot.take().map(|kept| kept.binding).filter(|kept| {
+            kept.generation == next.generation
+                && kept.policy_digest == next.policy_digest
+                && kept.evidence_consumer.is_some()
+                && kept.evidence_consumer != next.evidence_consumer
+        });
         if current.evidence_consumer.is_none()
             || current.evidence_consumer == next.evidence_consumer
         {
@@ -80,7 +83,6 @@ impl PolicySnapshotStore {
             *slot = previous.map(|binding| ReplacedDirectLane {
                 binding,
                 restored: false,
-                withdrawn: false,
             });
             return;
         }
@@ -100,7 +102,6 @@ impl PolicySnapshotStore {
         *slot = Some(ReplacedDirectLane {
             binding,
             restored: false,
-            withdrawn: false,
         });
     }
 
@@ -121,7 +122,7 @@ impl PolicySnapshotStore {
     ) -> Option<Arc<DirectLaneBinding>> {
         let (replaced, restored) = {
             let kept = self.direct_lane_replaced.lock().ok()?;
-            let kept = kept.as_ref().filter(|kept| !kept.withdrawn)?;
+            let kept = kept.as_ref()?;
             (Arc::clone(&kept.binding), kept.restored)
         };
         if replaced.generation != current.generation
@@ -203,16 +204,15 @@ impl PolicySnapshotStore {
             Swap::Restore => Some(ReplacedDirectLane {
                 binding: Arc::clone(current),
                 restored: true,
-                withdrawn: false,
             }),
-            // A release keeps it only for its publisher's shutdown drain.
-            Swap::Withdraw => Some(ReplacedDirectLane {
-                binding: Arc::clone(current),
-                restored: false,
-                withdrawn: true,
-            }),
-            Swap::Settle => None,
+            Swap::Withdraw | Swap::Settle => None,
         };
+        if matches!(swap, Swap::Withdraw) {
+            // A release keeps it only for its publisher's shutdown drain,
+            // apart from the active selection above.
+            let mut withdrawn = self.direct_lane_withdrawn.lock().ok()?;
+            *withdrawn = Some(Arc::clone(current));
+        }
         Some(Arc::clone(replaced))
     }
 
@@ -223,19 +223,20 @@ impl PolicySnapshotStore {
         &self,
         publication: &str,
     ) -> Option<Arc<DirectLaneBinding>> {
-        let kept = self.direct_lane_replaced.lock().ok()?;
-        kept.as_ref()
-            .filter(|kept| kept.withdrawn)
-            .map(|kept| Arc::clone(&kept.binding))
+        self.direct_lane_withdrawn
+            .lock()
+            .ok()?
+            .clone()
             .filter(|binding| binding.evidence_consumer.as_deref() == Some(publication))
     }
 
-    /// Whether the withdrawn record still holds `binding`.
+    /// Whether the drain slot still holds `binding`.
     #[cfg(unix)]
     pub(super) fn holds_withdrawn_binding(&self, binding: &Arc<DirectLaneBinding>) -> bool {
-        self.direct_lane_replaced.lock().is_ok_and(|kept| {
-            kept.as_ref()
-                .is_some_and(|kept| kept.withdrawn && Arc::ptr_eq(&kept.binding, binding))
+        self.direct_lane_withdrawn.lock().is_ok_and(|withdrawn| {
+            withdrawn
+                .as_ref()
+                .is_some_and(|held| Arc::ptr_eq(held, binding))
         })
     }
 

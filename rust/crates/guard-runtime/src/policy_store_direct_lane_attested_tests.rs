@@ -214,3 +214,29 @@ fn a_withdrawn_restored_consumer_can_still_drain() {
         .evidence_consumer_binding(DAEMON, true)
         .is_some());
 }
+
+#[test]
+fn a_withdrawn_consumer_drains_after_the_bound_publisher_refreshes() {
+    let fixture = managed_fixture("attested-withdrawn-refresh");
+    let daemon = bind(&fixture, DAEMON);
+    write_ack(&fixture, DAEMON);
+    let one_shot = bind(&fixture, ONE_SHOT);
+    assert_eq!(admitted_consumer(&fixture), Ok(Some(DAEMON.into())));
+    drop(daemon);
+    fs::remove_file(
+        fixture
+            .root
+            .join(DIRECT_LANE_ACK_DIRECTORY)
+            .join(DIRECT_LANE_ACK_FILE_NAME),
+    )
+    .unwrap();
+    assert!(admitted_consumer(&fixture).is_err());
+
+    // The bound one-shot publisher refreshes the same policy and consumer.
+    push_lane(&fixture, ONE_SHOT, &one_shot);
+    assert!(admitted_consumer(&fixture).is_err());
+    assert!(fixture
+        .store
+        .evidence_consumer_binding(DAEMON, true)
+        .is_some());
+}
