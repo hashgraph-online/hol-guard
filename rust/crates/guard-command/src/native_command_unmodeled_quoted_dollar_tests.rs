@@ -66,6 +66,8 @@ fn a_parameter_operand_with_quotes_of_its_own_reads_as_the_raw_text() {
     for text in [
         r#"echo "${x:-"it's"}"; $'\x69d'; echo "${x:-"it's"}""#,
         r#"echo "${x:-'a'}" $'\x69d'"#,
+        r#"echo "${x:-${y}"it's"}"; $'\x69d'; echo "${x:-${y}"it's"}""#,
+        r#"echo "${x:-${y:-z}'}" $'\x69d'"#,
     ] {
         assert!(
             crate::shell_plain_ansi_c::opens_dollar_quote(text),
@@ -74,5 +76,8 @@ fn a_parameter_operand_with_quotes_of_its_own_reads_as_the_raw_text() {
     }
     assert!(!crate::shell_plain_ansi_c::opens_dollar_quote(
         "echo \"${HOME}: $(grep -c '^M$' README.md)\""
+    ));
+    assert!(!crate::shell_plain_ansi_c::opens_dollar_quote(
+        "echo \"${x:-${HOME}}: $(grep -c '^M$' README.md)\""
     ));
 }

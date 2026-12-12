@@ -62,6 +62,33 @@ pub(crate) fn with_plain_ansi_c(text: &str) -> String {
     out
 }
 
+/// Whether any `${…}` operand, read to the `}` that closes it past nested
+/// `${…}`, holds a quote or a backslash.
+fn brace_operand_quotes(characters: &[char]) -> bool {
+    (0..characters.len()).any(|start| {
+        if characters[start] != '$' || characters.get(start + 1) != Some(&'{') {
+            return false;
+        }
+        let mut depth = 0usize;
+        let mut index = start + 1;
+        while let Some(&character) = characters.get(index) {
+            match character {
+                '\'' | '"' | '\\' => return true,
+                '{' if characters[index - 1] == '$' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return false;
+                    }
+                }
+                _ => {}
+            }
+            index += 1;
+        }
+        false
+    })
+}
+
 /// Whether `text` holds a `$'` or `$"` the shell could read as an ANSI-C or
 /// locale quote.
 ///
@@ -77,9 +104,9 @@ pub(crate) fn with_plain_ansi_c(text: &str) -> String {
 /// double quotes and after a backslash as well, so the refusals that read it
 /// only lose the single-quoted ones. Text this scan cannot follow, a comment,
 /// a heredoc, a `case` (whose `)` ends no substitution), a backtick, a `${…}`
-/// whose operand quotes or escapes (it starts quoting of its own, as in
-/// `"${x:-"it's"}"`) or quoting that never balances, is read as the raw text
-/// was.
+/// whose operand quotes or escapes anywhere before its closing brace (it
+/// starts quoting of its own, as in `"${x:-"it's"}"`, even after a nested
+/// `${y}`) or quoting that never balances, is read as the raw text was.
 pub(crate) fn opens_dollar_quote(text: &str) -> bool {
     let raw = text.contains("$'") || text.contains("$\"");
     if !raw {
@@ -88,12 +115,7 @@ pub(crate) fn opens_dollar_quote(text: &str) -> bool {
     let characters: Vec<char> = text.chars().collect();
     let unreadable = text.contains(['#', '`'])
         || text.contains("<<")
-        || text.split("${").skip(1).any(|operand| {
-            operand
-                .split('}')
-                .next()
-                .is_some_and(|operand| operand.contains(['\'', '"', '\\']))
-        })
+        || brace_operand_quotes(&characters)
         || text
             .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
             .any(|word| word == "case");
