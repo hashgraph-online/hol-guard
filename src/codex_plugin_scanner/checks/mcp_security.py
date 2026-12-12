@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..integrations.cisco_mcp_scanner import CiscoMcpScanSummary, run_cisco_mcp_scan
+from ..integrations.cisco_mcp_scanner import CISCO_MCP_SETUP_GUIDANCE, CiscoMcpScanSummary, run_cisco_mcp_scan
 from ..integrations.cisco_skill_scanner import CiscoIntegrationStatus
 from ..models import SEVERITY_ORDER, CheckResult, Finding, ScanOptions, Severity, max_severity
 
@@ -86,8 +86,7 @@ def _availability_check(summary: CiscoMcpScanSummary, mode: str) -> CheckResult:
                 category="security",
                 title="Cisco MCP scanner unavailable",
                 description=summary.message,
-                remediation="Use the repository's scanner Docker image or install the cisco-mcp dependency group "
-                "in a source checkout, then rerun the scan.",
+                remediation=CISCO_MCP_SETUP_GUIDANCE,
                 source="cisco-mcp-scanner",
             ),
         )

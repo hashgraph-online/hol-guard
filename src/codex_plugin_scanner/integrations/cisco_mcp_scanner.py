@@ -42,6 +42,10 @@ _SOURCE_SUFFIXES = {".cjs", ".js", ".json", ".jsx", ".mjs", ".py", ".ts", ".tsx"
 _MAX_TARGET_SIZE_BYTES = 1_000_000
 _MAX_STATIC_TARGETS = 512
 DEFAULT_CISCO_MCP_TIMEOUT_SECONDS = 30.0
+CISCO_MCP_SETUP_GUIDANCE = (
+    "Use the repository's scanner Docker image or install the cisco-mcp dependency group in a source checkout, "
+    "then rerun the scan."
+)
 _CISCO_MCP_SECRET_ENV_NAMES = frozenset({"MCP_SCANNER_API_KEY", "MCP_SCANNER_LLM_API_KEY"})
 T = TypeVar("T")
 
@@ -683,7 +687,7 @@ def _not_installed_summary(mode: str) -> CiscoMcpScanSummary:
     if mode == "on":
         return _build_summary(
             status=CiscoIntegrationStatus.UNAVAILABLE,
-            message="Cisco MCP scanning was requested but the analyzer is unavailable.",
+            message=f"Cisco MCP scanning was requested but the analyzer is unavailable. {CISCO_MCP_SETUP_GUIDANCE}",
         )
     return _build_summary(
         status=CiscoIntegrationStatus.UNAVAILABLE,

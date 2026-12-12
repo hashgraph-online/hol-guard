@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from codex_plugin_scanner.checks.mcp_security import resolve_mcp_security_context, run_mcp_security_checks
+from codex_plugin_scanner.cli_ui import build_plain_text
 from codex_plugin_scanner.integrations import cisco_mcp_scanner as cisco_mcp_module
 from codex_plugin_scanner.integrations.cisco_mcp_scanner import CiscoMcpScanSummary
 from codex_plugin_scanner.integrations.cisco_skill_scanner import CiscoIntegrationStatus
@@ -363,6 +364,8 @@ def test_mcp_security_on_mode_requires_dependency(monkeypatch, tmp_path: Path) -
     assert availability.max_points > 0
     assert availability.findings[0].rule_id == "CISCO-MCP-SCANNER-UNAVAILABLE"
     assert "cisco-mcp dependency group" in availability.findings[0].remediation
+    text_report = build_plain_text(scan_plugin(plugin_dir, ScanOptions(cisco_mcp_scan="on")))
+    assert "cisco-mcp dependency group" in text_report
 
 
 def test_mcp_security_loads_mcpscanner_from_installed_distribution(monkeypatch, tmp_path: Path) -> None:
