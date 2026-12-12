@@ -150,3 +150,55 @@ case x in *) rm -rf ~/notes;; esac"#,
         );
     }
 }
+
+/// A `for` loop over a count that polls reads as the same pass: the words
+/// only bound how many passes it may take.
+#[test]
+fn a_counted_poll_flattens_to_one_pass() {
+    for (command, flat) in [
+        (
+            r#"for i in $(seq 1 60); do s=$(gh run view 7 -R example-org/app --json status -q .status); [ "$s" = completed ] && break; sleep 60; done"#,
+            r#"s=$(gh run view 7 -R example-org/app --json status -q .status); [ "$s" = completed ]; sleep 60"#,
+        ),
+        (
+            r#"for i in {1..5}; do s=$(git status --porcelain); echo "$s"; done"#,
+            r#"s=$(git status --porcelain); echo "$s""#,
+        ),
+        (
+            "for attempt in 1 2 3; do if curl -sf http://127.0.0.1:3000/health; then echo up; break; fi; sleep 1; done; echo after",
+            "curl -sf http://127.0.0.1:3000/health; echo up; sleep 1; echo after",
+        ),
+        (
+            r#"for i in $(seq 1 40); do s=$(gh pr view 12 --json state -q .state); [ "$s" = MERGED ] && break; done"#,
+            r#"s=$(gh pr view 12 --json state -q .state); [ "$s" = MERGED ]"#,
+        ),
+    ] {
+        assert_eq!(flatten(command).as_deref(), Some(flat), "{command}");
+    }
+}
+
+/// A counted loop keeps its review when a pass differs from the next or does
+/// anything a poll's pass may not.
+#[test]
+fn other_counted_loops_keep_their_review() {
+    for command in [
+        // The body reads the loop name, so passes differ.
+        r#"for i in 1 2; do s=$(date); echo "$i $s"; done"#,
+        r#"for f in a b; do s=$(cat "$f"); echo "$s"; done"#,
+        // The body rebinds the loop name.
+        r#"for f in a b; do f=x; echo "$f"; done"#,
+        // Two exits, or a binding after the exit.
+        "for i in 1 2; do test -f a && break; test -f b && break; sleep 1; done",
+        r#"for i in 1 2; do test -f ready && break; t=README.md; sleep 1; done"#,
+        // A header word the unroller does not read.
+        r#"for i in $(ls); do s=$(date); echo "$s"; done"#,
+        r#"for i in "$@"; do s=$(date); echo "$s"; done"#,
+        // The body writes or runs work of its own each pass.
+        r#"for i in 1 2; do s=$(date); echo "$s" > out.txt; done"#,
+        "for i in 1 2; do npm test; s=$(date); done",
+        // An uppercase loop name rebinds the environment.
+        r#"for PATH in 1 2; do s=$(date); echo "$s"; done"#,
+    ] {
+        assert_eq!(flatten(command), None, "{command}");
+    }
+}

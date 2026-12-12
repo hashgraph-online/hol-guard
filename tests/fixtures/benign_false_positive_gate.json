@@ -4,6 +4,125 @@
   "pending_fix": {},
   "cases": [
     {
+      "id": "counted-poll-ci-status-binding",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for i in $(seq 1 60); do s=$(gh run view 7 -R example-org/app --json status -q .status); [ \"$s\" = completed ] && break; sleep 60; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "counted-poll-pr-state-without-pause",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for i in $(seq 1 40); do s=$(gh pr view 12 --json state -q .state); [ \"$s\" = MERGED ] && break; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "counted-poll-prints-binding",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for i in {1..5}; do s=$(git status --porcelain); echo \"$s\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "counted-poll-clock-case-exit",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for attempt in 1 2 3; do t=$(date +%Y); case $t in 20*) echo \"year $t\"; break;; esac; sleep 1; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "counted-poll-short-head-then-log",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for attempt in 1 2 3; do s=$(git rev-parse HEAD); echo \"$s\"; sleep 1; done; git log -1 --oneline"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "counted-poll-writes-each-pass-then-deletes",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for i in 1 2; do s=$(git status --porcelain); echo \"$s\" > status.txt; done; rm -rf src"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "counted-poll-cleans-each-pass",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for i in $(seq 1 3); do s=$(git status --porcelain); [ -z \"$s\" ] && break; git clean -fdx; sleep 1; done"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
       "id": "chained-cds-git-reads-sibling-then-workspace",
       "fix_area": "shell",
       "harnesses": [

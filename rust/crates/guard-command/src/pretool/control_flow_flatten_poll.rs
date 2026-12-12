@@ -49,6 +49,25 @@ pub(super) fn flatten_poll(rest: &str, until: bool) -> Option<String> {
     if !forever || *separator != "; " {
         return None;
     }
+    poll_body(after_test, true, None)
+}
+
+/// `for NAME in WORD...; do BODY; done`, a poll that gives up after a
+/// counted number of passes. Its body is read as a poll's is. A pass that
+/// reads the loop name reads a name no binding filled, which the reading
+/// refuses, so every pass is the same pass. The count only shortens the
+/// loop, so neither the exit nor the pause is required: a counted loop that
+/// never leaves early still stops, and one that never pauses only asks its
+/// question as many times as the words allow.
+pub(super) fn flatten_counted_poll(command: &str) -> Option<String> {
+    let (name, after_do) = super::super::for_loop_unroll::counted::counted_body(command)?;
+    poll_body(after_do, false, Some(name))
+}
+
+/// The flat list of a poll body, the text after `do`. `forever` says the
+/// loop never ends on its own, so it needs exactly one exit and a pause.
+/// `loop_name` is a counted loop's variable, which the body may not bind.
+fn poll_body(after_test: &str, forever: bool, loop_name: Option<&str>) -> Option<String> {
     let (body_text, mut case_exit) = match case::lift(after_test) {
         Some((text, exit)) => (Cow::Owned(text), Some(exit)),
         None => (Cow::Borrowed(after_test), None),
@@ -106,7 +125,9 @@ pub(super) fn flatten_poll(rest: &str, until: bool) -> Option<String> {
             // A binding after the exit runs only on passes that stay in the
             // loop, so the flat list would read a later value than the
             // pass that leaves.
-            if exits > 0 {
+            // A counted loop's own name keeps the unroller's rule: a body
+            // that rebinds it is not read as the same pass.
+            if exits > 0 || loop_name == Some(name.as_str()) {
                 return None;
             }
             parts.push((text, "; "));
@@ -122,7 +143,7 @@ pub(super) fn flatten_poll(rest: &str, until: bool) -> Option<String> {
     }
     // A poll with no way out, or with no pause between asks, is some other
     // loop: one spins, the other never stops on its own terms.
-    if exits != 1 || waits == 0 {
+    if exits > 1 || (forever && (exits != 1 || waits == 0)) {
         return None;
     }
     let after = trailing_list(tail)?;
