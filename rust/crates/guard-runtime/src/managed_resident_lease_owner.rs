@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -125,7 +125,7 @@ impl ClientLease {
             true
         };
         let heartbeat = Heartbeat::start(super::LEASE_HEARTBEAT, renew, move |deadline| {
-            if let Some(_lock) = cleanup.lock(deadline) {
+            if let Some(_lock) = cleanup_lock(&cleanup.directory, &cleanup.private_root, deadline) {
                 let _ = cleanup.identity.remove_if_same(&cleanup.path);
             }
         });
@@ -160,31 +160,31 @@ impl ClientLease {
     }
 }
 
-impl LeaseCleanup {
-    fn lock(&self, deadline: Option<Instant>) -> Option<super::LeaseDirectoryLock> {
-        let now = Instant::now();
-        match deadline {
-            // An expired one-shot can still remove its own lease if the lock
-            // is immediately available. Busy leases remain fail-closed until
-            // the existing identity/liveness reclamation path handles them.
-            Some(deadline) if deadline <= now => {
-                super::acquire_directory_lock(&self.directory, &self.private_root)
-                    .ok()
-                    .flatten()
-            }
-            Some(deadline) => super::acquire_directory_lock_until(
-                &self.directory,
-                &self.private_root,
-                deadline.min(now + super::LEASE_CLEANUP_RETRY_BUDGET),
-            )
-            .ok(),
-            None => super::acquire_directory_lock_with_retry(
-                &self.directory,
-                &self.private_root,
-                super::LEASE_CLEANUP_RETRY_BUDGET,
-            )
-            .ok(),
-        }
+pub(super) fn cleanup_lock(
+    directory: &Path,
+    private_root: &Path,
+    deadline: Option<Instant>,
+) -> Option<super::LeaseDirectoryLock> {
+    let now = Instant::now();
+    match deadline {
+        // An expired one-shot can still remove its own lease if the lock
+        // is immediately available. Busy leases remain fail-closed until
+        // the existing identity/liveness reclamation path handles them.
+        Some(deadline) if deadline <= now => super::acquire_directory_lock(directory, private_root)
+            .ok()
+            .flatten(),
+        Some(deadline) => super::acquire_directory_lock_until(
+            directory,
+            private_root,
+            deadline.min(now + super::LEASE_CLEANUP_RETRY_BUDGET),
+        )
+        .ok(),
+        None => super::acquire_directory_lock_with_retry(
+            directory,
+            private_root,
+            super::LEASE_CLEANUP_RETRY_BUDGET,
+        )
+        .ok(),
     }
 }
 
