@@ -280,8 +280,12 @@ pub(super) fn request_reads(harness: &str, signals: &GenericSignals) -> (bool, b
     )
 }
 
+#[path = "generic_web_read_selectors.rs"]
+mod read_selectors;
+
 /// The web URLs a `read` call names as its path. Oh My Pi's `read` fetches
-/// them, so workspace blocked-host and known-bad-URL checks must see them.
+/// them, so workspace blocked-host and known-bad-URL checks must see them,
+/// with any trailing line selector peeled the way the host peels it.
 pub(super) fn read_tool_urls(signals: &GenericSignals) -> Vec<String> {
     if signals.tool_name.as_deref() != Some("read") {
         return Vec::new();
@@ -293,7 +297,7 @@ pub(super) fn read_tool_urls(signals: &GenericSignals) -> Vec<String> {
             let lower = path.get(..8).unwrap_or(path).to_ascii_lowercase();
             lower.starts_with("https://") || lower.starts_with("http://")
         })
-        .cloned()
+        .flat_map(|path| read_selectors::fetched_url_candidates(path))
         .collect()
 }
 
