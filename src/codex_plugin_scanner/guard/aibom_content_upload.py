@@ -278,6 +278,56 @@ def upload_primary_content_sources(
     from .runtime import cloud_bundle_sync
 
     resolved_auth_context = auth_context
+    revision: str | None = None
+
+    def check_permission(*, refresh: bool = False) -> bool:
+        nonlocal resolved_auth_context, revision
+        try:
+            reply = cloud_bundle_sync.cloud_json_request(
+                resolved_auth_context,
+                url=_content_upload_url(str(resolved_auth_context["sync_url"]), workspace_id),
+                body=None,
+                timeout_seconds=15,
+                retry_timeout_seconds=20,
+            )
+        except urllib.error.HTTPError as error:
+            if error.code == 401 and refresh:
+                try:
+                    resolved_auth_context = runner._resolve_guard_sync_auth_context(store, force_refresh=True)
+                except (OSError, RuntimeError):
+                    summary["reason"] = "authorization_failed"
+                    return False
+                return check_permission()
+            summary["reason"] = "endpoint_unavailable" if error.code in (404, 405) else "http_error"
+            return False
+        except (OSError, RuntimeError):
+            summary["reason"] = "network_error"
+            return False
+        if not isinstance(reply, dict) or not isinstance(reply.get("enabled"), bool):
+            summary["reason"] = "invalid_response"
+            return False
+        if not reply["enabled"]:
+            summary["reason"] = "capture_disabled"
+            return False
+        current = reply.get("revision")
+        if not isinstance(current, str) or not re.fullmatch(r"[0-9a-f]{64}", current):
+            summary["reason"] = "invalid_response"
+            return False
+        if revision is not None and current != revision:
+            summary["reason"] = "capture_changed"
+            return False
+        revision = current
+        return True
+
+    # Resolve permission before asking the native reader for any document.
+    if not check_permission(refresh=True):
+        if summary.get("reason") == "capture_disabled":
+            summary["eligible"] = 0
+            summary["skipped"] = len(sources)
+        else:
+            summary["failed"] = len(sources)
+        return summary, resolved_auth_context
+
     batch_items: list[dict[str, object]] = []
     batch_raw_bytes = 0
 
@@ -285,6 +335,9 @@ def upload_primary_content_sources(
         nonlocal batch_items, batch_raw_bytes, resolved_auth_context
         if not batch_items:
             return True
+        if not check_permission(refresh=True):
+            summary["failed"] += len(batch_items)
+            return False
         body = _encoded_batch(items=batch_items)
         content_url = _content_upload_url(str(resolved_auth_context["sync_url"]), workspace_id)
         summary["attempted"] += len(batch_items)
@@ -294,6 +347,7 @@ def upload_primary_content_sources(
                 resolved_auth_context,
                 url=content_url,
                 body=body,
+                capture_revision=revision,
                 timeout_seconds=60,
                 retry_timeout_seconds=90,
             )
@@ -301,11 +355,15 @@ def upload_primary_content_sources(
             if error.code == 401:
                 try:
                     resolved_auth_context = runner._resolve_guard_sync_auth_context(store, force_refresh=True)
+                    if not check_permission():
+                        summary["failed"] += len(batch_items)
+                        return False
                     content_url = _content_upload_url(str(resolved_auth_context["sync_url"]), workspace_id)
                     payload = cloud_bundle_sync.cloud_json_request(
                         resolved_auth_context,
                         url=content_url,
                         body=body,
+                        capture_revision=revision,
                         timeout_seconds=60,
                         retry_timeout_seconds=90,
                     )

@@ -58,7 +58,7 @@ def _seed_inventory(store: GuardStore, artifact: GuardArtifact, *, now: str) -> 
     )
 
 
-@pytest.mark.parametrize("content_status", ["accepted", "missing_endpoint"])
+@pytest.mark.parametrize("content_status", ["accepted", "missing_endpoint", "disabled"])
 def test_sync_uploads_exact_primary_hermes_content_after_legacy_ack(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -91,7 +91,10 @@ def test_sync_uploads_exact_primary_hermes_content_after_legacy_ack(
     def guard_sync_request(_auth_context, *, request_url, method, data, extra_headers):
         request = SimpleNamespace(data=data, full_url=request_url, method=method)
         requests.append(request)
-        assert extra_headers is None
+        if method == "POST" and request_url.endswith("/content-upload"):
+            assert extra_headers == {"X-Guard-Capture-Revision": "a" * 64}
+        else:
+            assert extra_headers is None
         return request
 
     def respond(*, request, **_kwargs):
@@ -106,6 +109,8 @@ def test_sync_uploads_exact_primary_hermes_content_after_legacy_ack(
                 hdrs=Message(),
                 fp=None,
             )
+        if request.method == "GET":
+            return {"enabled": content_status == "accepted", "revision": "a" * 64}
         payload = json.loads(request.data)
         return {
             "storedCount": len(payload["items"]),
@@ -124,12 +129,20 @@ def test_sync_uploads_exact_primary_hermes_content_after_legacy_ack(
         auth_context={"sync_url": "https://hol.test/api/v1/guard/events"},
     )
 
-    assert summary["synced"] is (content_status == "accepted")
+    assert summary["synced"] is (content_status != "missing_endpoint")
     upload_summary = summary["content_upload"]
     assert isinstance(upload_summary, dict)
+    content_requests = [
+        request for request in requests if request.method == "POST" and request.full_url.endswith("/content-upload")
+    ]
+    if content_status == "disabled":
+        assert not content_requests
+        assert upload_summary["skipped"] == 2
+        assert upload_summary["stored"] == 0
+        assert upload_summary["reason"] == "capture_disabled"
+        return
     assert upload_summary["eligible"] == 2
-    content_requests = [request for request in requests if request.full_url.endswith("/content-upload")]
-    assert len(content_requests) == 1
+    assert len(content_requests) == (1 if content_status == "accepted" else 0)
     if content_status == "missing_endpoint":
         assert summary["synced"] is False
         assert summary["partial"] is True

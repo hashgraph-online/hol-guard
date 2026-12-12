@@ -28,7 +28,16 @@ _BODY_BYTES = 320 * 1024
 class _UploadHandler(BaseHTTPRequestHandler):
     seen: ClassVar[list[tuple[str, str, bytes]]] = []
 
+    def do_GET(self) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps({"enabled": True, "revision": "a" * 64}).encode())
+
     def do_POST(self) -> None:
+        if self.headers.get("X-Guard-Capture-Revision") != "a" * 64:
+            self.send_error(409)
+            return
         length = int(self.headers.get("Content-Length", "0"))
         body = self.rfile.read(length) if length else b""
         type(self).seen.append((self.path, self.headers.get("Authorization", ""), body))

@@ -48,10 +48,15 @@ def test_primary_content_upload_batches_exact_bodies_and_item_count(
     def guard_sync_request(_auth_context, *, request_url, method, data, extra_headers):
         request = SimpleNamespace(data=data, full_url=request_url, method=method)
         requests.append(request)
-        assert extra_headers is None
+        if method == "POST" and request_url.endswith("/content-upload"):
+            assert extra_headers == {"X-Guard-Capture-Revision": "a" * 64}
+        else:
+            assert extra_headers is None
         return request
 
     def respond(*, request, **_kwargs):
+        if request.method == "GET":
+            return {"enabled": True, "revision": "a" * 64}
         payload = json.loads(request.data)
         return {
             "storedCount": len(payload["items"]),
@@ -83,6 +88,8 @@ def test_primary_content_upload_batches_exact_bodies_and_item_count(
         "skipped": 0,
         "batches": 2,
     }
+    assert [request.method for request in requests] == ["GET", "GET", "POST", "GET", "POST"]
+    requests = [request for request in requests if request.method == "POST"]
     assert [len(json.loads(request.data)["items"]) for request in requests] == [100, 1]
     assert all(
         request.full_url.endswith("/api/guard/aibom/workspaces/workspace-1/content-upload") for request in requests
@@ -121,7 +128,7 @@ def test_primary_content_upload_failure_is_nonfatal(tmp_path: Path, monkeypatch:
         workspace_id="workspace-1",
     )
 
-    assert summary["attempted"] == 1
+    assert summary["attempted"] == 0
     assert summary["uploaded"] == 0
     assert summary["failed"] == 1
     assert summary["reason"] == "endpoint_unavailable"
@@ -133,11 +140,15 @@ def test_primary_content_upload_accounts_for_partial_batch_failure(
     sources = tuple(_source(tmp_path / "skills", index) for index in range(2))
     runner = SimpleNamespace(
         _guard_sync_request=lambda *_args, **kwargs: SimpleNamespace(data=kwargs["data"]),
-        _urlopen_json_with_timeout_retry=lambda **_kwargs: {
-            "storedCount": 1,
-            "hashOnlyCount": 0,
-            "failedCount": 1,
-        },
+        _urlopen_json_with_timeout_retry=lambda **kwargs: (
+            {"enabled": True, "revision": "a" * 64}
+            if kwargs["request"].data is None
+            else {
+                "storedCount": 1,
+                "hashOnlyCount": 0,
+                "failedCount": 1,
+            }
+        ),
     )
 
     use_runner_transport(monkeypatch, runner)
@@ -161,7 +172,7 @@ def test_primary_content_upload_skips_changed_body(tmp_path: Path, monkeypatch: 
     source.path.write_text("changed after snapshot\n", encoding="utf-8")
     runner = SimpleNamespace(
         _guard_sync_request=lambda *_args, **_kwargs: None,
-        _urlopen_json_with_timeout_retry=lambda **_kwargs: {},
+        _urlopen_json_with_timeout_retry=lambda **_kwargs: {"enabled": True, "revision": "a" * 64},
     )
 
     use_runner_transport(monkeypatch, runner)
@@ -187,11 +198,15 @@ def test_primary_content_upload_accepts_an_empty_primary_file(tmp_path: Path, mo
     )
     runner = SimpleNamespace(
         _guard_sync_request=lambda *_args, **kwargs: SimpleNamespace(data=kwargs["data"]),
-        _urlopen_json_with_timeout_retry=lambda **_kwargs: {
-            "storedCount": 1,
-            "hashOnlyCount": 0,
-            "failedCount": 0,
-        },
+        _urlopen_json_with_timeout_retry=lambda **kwargs: (
+            {"enabled": True, "revision": "a" * 64}
+            if kwargs["request"].data is None
+            else {
+                "storedCount": 1,
+                "hashOnlyCount": 0,
+                "failedCount": 0,
+            }
+        ),
     )
 
     use_runner_transport(monkeypatch, runner)
@@ -206,3 +221,58 @@ def test_primary_content_upload_accepts_an_empty_primary_file(tmp_path: Path, mo
     assert summary["attempted"] == 1
     assert summary["stored"] == 1
     assert summary["failed"] == 0
+
+
+@pytest.mark.parametrize("answer", [{"enabled": False}, {}, {"enabled": "true"}, {"enabled": True}])
+def test_permission_required_before_reading_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: dict[str, object]
+) -> None:
+    from codex_plugin_scanner.guard import aibom_content_upload
+    from codex_plugin_scanner.guard.runtime import cloud_bundle_sync
+
+    def check(_context, *, body, **_kwargs):
+        assert body is None
+        return answer
+
+    monkeypatch.setattr(cloud_bundle_sync, "cloud_json_request", check)
+    monkeypatch.setattr(aibom_content_upload, "_prepared_upload_item", lambda *_: pytest.fail("unexpected read"))
+    summary, _ = upload_primary_content_sources(
+        object(),
+        object(),
+        {"sync_url": "https://fixture.invalid/sync"},
+        sources=(_source(tmp_path, 1),),
+        workspace_id="workspace-1",
+    )
+    assert summary["attempted"] == summary["stored"] == 0
+    assert summary["reason"] == ("capture_disabled" if answer.get("enabled") is False else "invalid_response")
+
+
+def test_permission_withdrawn_during_refresh_does_not_resend(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard import aibom_content_upload
+    from codex_plugin_scanner.guard.runtime import cloud_bundle_sync
+
+    requests = []
+    identity = {"sync_url": "https://fixture.invalid/sync"}
+
+    def send(context, *, url, body, **_kwargs):
+        requests.append(body is not None)
+        if body is None:
+            return {"enabled": context is identity, "revision": "a" * 64}
+        if context is not identity:
+            pytest.fail("resent after withdrawal")
+        raise urllib.error.HTTPError(url, 401, "expired", Message(), None)
+
+    monkeypatch.setattr(cloud_bundle_sync, "cloud_json_request", send)
+    monkeypatch.setattr(aibom_content_upload, "_prepared_upload_item", lambda _: ({"itemId": "one"}, 1))
+    runner = SimpleNamespace(_resolve_guard_sync_auth_context=lambda *_args, **_kwargs: identity.copy())
+    summary, _ = upload_primary_content_sources(
+        object(),
+        runner,
+        identity,
+        sources=(_source(tmp_path, 1),),
+        workspace_id="workspace-1",
+    )
+    assert requests == [False, False, True, False]
+    assert summary["reason"] == "capture_disabled"
+    assert summary["stored"] == 0
+    assert summary["failed"] == 1
