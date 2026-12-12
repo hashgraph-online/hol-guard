@@ -10,7 +10,13 @@ from unittest.mock import Mock
 import pytest
 
 from codex_plugin_scanner.cli import main
-from codex_plugin_scanner.guard import hook_removal, hook_removal_presence, hook_removal_sweep, native_runtime
+from codex_plugin_scanner.guard import (
+    hook_removal,
+    hook_removal_preflight,
+    hook_removal_presence,
+    hook_removal_sweep,
+    native_runtime,
+)
 from codex_plugin_scanner.guard.approval_gate import ApprovalGateError
 from codex_plugin_scanner.guard.cli.commands_lifecycle_gate import lifecycle_gate_requirement
 from codex_plugin_scanner.guard.harness_context import HarnessContext
@@ -239,6 +245,7 @@ def test_remove_all_without_a_native_plan_edits_nothing(tmp_path: Path, monkeypa
         return None
 
     monkeypatch.setattr(hook_removal_sweep, "runtime_answer", no_plan)
+    monkeypatch.setattr(hook_removal_preflight, "supports_removal_preflight", lambda: False)
     store = GuardStore(context.guard_home)
 
     planned = remove_all_guard_hooks(context=context, store=store, dry_run=True)
@@ -430,6 +437,7 @@ def test_cli_hooks_remove_preserves_user_hooks_after_confirmation(
     home, guard_home, settings = _write_settings(tmp_path)
     scan = Mock(wraps=hook_removal._plan_hook_removal)
     monkeypatch.setattr(hook_removal, "_plan_hook_removal", scan)
+    monkeypatch.setattr(hook_removal_preflight, "supports_removal_preflight", lambda: False)
     monkeypatch.setattr(hook_removal_presence, "_native_presence", lambda _affected, _plan: native_outcome)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
     monkeypatch.setattr("builtins.input", lambda _prompt="": CONFIRMATION_PHRASE)
