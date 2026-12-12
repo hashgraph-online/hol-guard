@@ -101,11 +101,13 @@ def _scan_directory_payload(skills_dir: Path, policy_name: str) -> dict[str, obj
     # The vendor's directory scan starts at child directories and skips a root skill.
     manifest = skills_dir / "SKILL.md"
     if not manifest.is_symlink() and manifest.is_file():
-        loader_module = importlib.import_module("skill_scanner.core.loader")
         try:
-            report.add_scan_result(scanner.scan_skill(skills_dir))
-        except loader_module.SkillLoadError:
+            root_result = scanner.scan_skill(skills_dir)
+        except Exception:
+            # Preserve child results when the vendor cannot load or analyze the root.
             report.skills_skipped.append({"skill_path": str(manifest)})
+        else:
+            report.add_scan_result(root_result)
     payload = report.to_dict()
     return payload if isinstance(payload, dict) else {}
 

@@ -362,7 +362,7 @@ def test_cisco_finding_paths_use_the_plugin_root(tmp_path, monkeypatch, standalo
 @pytest.mark.parametrize("output_format", ["json", "markdown", "sarif"])
 def test_cisco_skill_action_reports_use_known_metadata(tmp_path, monkeypatch, output_format):
     marker = "SYNTHETICMETADATAMARKER"
-    known_rules = ["MANIFEST_INVALID_NAME", "MANIFEST_MISSING_LICENSE"]
+    known_rules = ["MANIFEST_INVALID_NAME", "MANIFEST_MISSING_LICENSE", "ARCHIVE_EXTRACTION_FAILED"]
     (tmp_path / "SKILL.md").write_text(
         "---\nname: demo\ndescription: Test skill\n---\nRead the guide.\n", encoding="utf-8"
     )
@@ -402,21 +402,32 @@ def test_cisco_skill_action_reports_use_known_metadata(tmp_path, monkeypatch, ou
 
 
 @pytest.mark.parametrize(
-    "valid_root, valid_child, expected_skipped",
-    [(True, True, ()), (False, True, ("SKILL.md",)), (True, False, ("child",))],
+    "root_state, valid_child, expected_skipped",
+    [
+        ("valid", True, ()),
+        ("invalid-yaml", True, ("SKILL.md",)),
+        ("invalid-tools", True, ("SKILL.md",)),
+        ("valid", False, ("child",)),
+    ],
 )
-def test_cisco_scans_root_and_child_skill_manifests(tmp_path, valid_root, valid_child, expected_skipped):
+def test_cisco_scans_root_and_child_skill_manifests(tmp_path, root_state, valid_child, expected_skipped):
     pytest.importorskip("skill_scanner")
     child = tmp_path / "child"
     child.mkdir()
     manifest = "---\nname: sample\ndescription: Read a local project guide.\n---\nRead the guide.\n"
     malformed = "---\nname: [\n---\n"
     (child / "SKILL.md").write_text(manifest if valid_child else malformed, encoding="utf-8")
-    (tmp_path / "SKILL.md").write_text(manifest if valid_root else malformed, encoding="utf-8")
+    root_manifests = {
+        "valid": manifest,
+        "invalid-yaml": malformed,
+        "invalid-tools": manifest.replace("\n---\n", "\nallowed-tools: 42\n---\n"),
+    }
+    (tmp_path / "SKILL.md").write_text(root_manifests[root_state], encoding="utf-8")
 
     summary = run_cisco_skill_scan(tmp_path, mode="on", policy_name="strict", report_root=tmp_path)
 
     assert summary.status is CiscoIntegrationStatus.ENABLED
+    valid_root = root_state == "valid"
     assert summary.skills_scanned == valid_root + valid_child
     assert summary.skills_skipped == expected_skipped
     manifests = {"SKILL.md": valid_root, "child/SKILL.md": valid_child}
