@@ -436,9 +436,8 @@ pub(crate) use git_step_preserves::{
     git_step_overwrites_what_runs_next, step_preserves_later_programs,
 };
 pub(crate) use mid_chain_cd::entered_mid_chain;
-pub use read_paths::{
-    proven_agent_notes_document, proven_repository_hidden_document, repository_git_config_text_free,
-};
+pub use read_paths::allowances::agent_notes::proven_agent_notes_document;
+pub use read_paths::{proven_repository_hidden_document, repository_git_config_text_free};
 pub use safe_scalar::PsqlEnvironment;
 #[cfg_attr(not(unix), allow(unused_imports))]
 pub(crate) use script_content::launch_loopback_ports;

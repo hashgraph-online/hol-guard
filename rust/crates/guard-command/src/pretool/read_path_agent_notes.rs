@@ -75,3 +75,11 @@ fn compound_key_name(canonical: &std::path::Path) -> bool {
         .iter()
         .any(|name| stem.contains(&format!("_{name}_")))
 }
+
+/// A plan, memory or evidence file an agent keeps in its home notes folders,
+/// under the same extension and credential screens PreToolUse applies to
+/// reading it. PostToolUse uses this to admit the same file to its full
+/// content scan.
+pub fn proven_agent_notes_document(canonical: &std::path::Path, home_dir: Option<&str>) -> bool {
+    codex_notes_document(canonical, home_dir)
+}
