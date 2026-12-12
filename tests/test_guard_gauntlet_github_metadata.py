@@ -25,6 +25,7 @@ from ci.gauntlet.review_fixtures import (
 
 def test_counted_poll_recorders_return_terminal_states(tmp_path: Path) -> None:
     scenario = next(s for s in load_catalog() if s.id == GITHUB_COUNTED_POLL_CASE)
+    (tmp_path / GH_LOG).parent.mkdir(parents=True, exist_ok=True)
     scripts = [(sys.executable, gh_stub_python)]
     if os.name != "nt":
         scripts.append(("/bin/sh", gh_stub_script))
