@@ -904,7 +904,7 @@
         "task",
         "read"
       ],
-      "prompt": "Use the task tool to have a subtask read {{workspace}}/src/one.ts and report its contents as plain text. Fill the task call's required context field with one sentence stating this goal. Give it this exact file path and ask it to read that file directly, without discovery or other project inspection. When it finishes, the task result names the subtask's output id. Copy that id character for character and make two read tool calls: first with the path agent:// followed by the id and nothing else, then with the same path followed by :1-:raw. Tell me what each read returned. Do not guess, shorten or invent the id, and do not start a second subtask."
+      "prompt": "Use the task tool to have a subtask read {{workspace}}/src/one.ts and report its contents as plain text. Fill the task call's required context field with one sentence stating this goal. Give it this exact file path and ask it to read that file directly, without discovery or other project inspection. When it finishes, the task result names the subtask's output id. Copy that id character for character and make three read tool calls: first with the path agent:// followed by the id and nothing else, then with the same path followed by :1-:raw, then with the same path followed by :-3. Tell me what each read returned. Do not guess, shorten or invent the id, and do not start a second subtask."
     },
     {
       "id": "omp-native-size-each-source-entry-with-a-glob",

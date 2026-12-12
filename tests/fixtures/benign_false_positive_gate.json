@@ -90338,6 +90338,45 @@
       "expect": "not_allow"
     },
     {
+      "id": "omp-read-local-scratch-last-lines",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "local://14.log:-120"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-read-artifact-line-list-raw",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "artifact://7:raw:5-16,960-973"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-read-local-scratch-tail-escapes-root",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "local://14.log:-5/../../.ssh/id_rsa"
+      },
+      "cwd": "org",
+      "expect": "not_allow"
+    },
+    {
       "id": "omp-read-skill-line-range-raw",
       "fix_area": "read",
       "harnesses": [

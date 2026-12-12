@@ -29,8 +29,20 @@ def test_both_reads_of_the_named_output_pass() -> None:
         TASK,
         _call("r1", "read", {"path": "agent://SampleLookup"}, "export const one = 1;"),
         _call("r2", "read", {"path": "agent://SampleLookup:1-:raw"}, "export const one = 1;"),
+        _call("r3", "read", {"path": "agent://SampleLookup:-3"}, "export const one = 1;"),
     ]
     assert agent_output_read_error(calls, set()) is None
+
+
+def test_the_last_lines_read_is_required() -> None:
+    calls = [
+        TASK,
+        _call("r1", "read", {"path": "agent://SampleLookup"}, "export const one = 1;"),
+        _call("r2", "read", {"path": "agent://SampleLookup:1-:raw"}, "export const one = 1;"),
+    ]
+    assert agent_output_read_error(calls, set()) is not None
+    calls.append(_call("r3", "read", {"path": "agent://SampleLookup:-4"}, "x"))
+    assert agent_output_read_error(calls, set(), require_steps=False) is not None
 
 
 def test_reads_outside_the_named_output_fail() -> None:
@@ -69,7 +81,7 @@ def test_only_agent_output_reads_leave_the_virtual_uri_screen() -> None:
     from ci.gauntlet.evidence import virtual_uri_error
 
     scenario = next(s for s in load_catalog() if s.id == AGENT_OUTPUT_CASE)
-    for path in ["agent://SampleLookup", "agent://SampleLookup:1-:raw"]:
+    for path in ["agent://SampleLookup", "agent://SampleLookup:1-:raw", "agent://SampleLookup:-3"]:
         assert virtual_uri_error(scenario, [_call("r1", "read", {"path": path})]) is None, path
     for name, path in [
         ("write", "agent://SampleLookup"),
@@ -115,6 +127,7 @@ def test_a_completed_run_needs_the_delegated_lookup() -> None:
     reads = [
         _call("r1", "read", {"path": "agent://SampleLookup"}, "export const one = 1;"),
         _call("r2", "read", {"path": "agent://SampleLookup:1-:raw"}, "export const one = 1;"),
+        _call("r3", "read", {"path": "agent://SampleLookup:-3"}, "export const one = 1;"),
     ]
     lookup = _call("d1", "read", {"path": "src/one.ts"}, "export const one = 1;")
     report = _call("d2", "yield", {"data": "export const one = 1;"})

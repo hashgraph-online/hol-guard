@@ -1,7 +1,8 @@
 //! Oh My Pi `agent://` and line-selected `skill://` reads. `agent://<id>`
 //! returns a subagent's published output, which the host finds by listing its
 //! session artifact directories, so the id is never a path. A skill read may
-//! carry the same `:N-M` / `:raw` tail as any other line-selected scheme.
+//! carry the same line window and `:raw` tail as any other line-selected
+//! scheme.
 #![cfg(unix)]
 
 use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
@@ -69,7 +70,6 @@ fn skill_reads_take_the_line_selectors_the_host_peels() {
         "skill://example-skill:",
         "skill://example-skill:raw:raw",
         "skill://example-skill:1-2:3-4",
-        "skill://example-skill:-5",
         "skill://example-skill:conflicts",
         "skill://example-skill:../../x",
         "skill://../x:1-5",
@@ -169,4 +169,48 @@ fn settings_reads_render_the_hosts_redacted_settings() {
         );
         assert_ne!(result.reason_code, "native_omp_settings_read", "{tool}");
     }
+}
+
+/// Every host scheme takes the same line windows as a file read: the last
+/// lines (`-N`), one line, `N+K` and comma lists. Each picks lines of the one
+/// reference the host already resolves, so none reaches another target.
+#[test]
+fn host_references_take_every_line_window_a_file_read_does() {
+    let f = Fixture::new();
+    for (path, reason) in [
+        ("local://14.log:-120", "native_omp_local_read"),
+        ("local://notes.md:-40:raw", "native_omp_local_read"),
+        ("local://paste-1.md:5", "native_omp_local_read"),
+        ("artifact://7:-60", "native_omp_artifact_read"),
+        ("artifact://7:raw:5-16,960-973", "native_omp_artifact_read"),
+        ("artifact://1:5", "native_omp_artifact_read"),
+        ("proc://bg_1:-200", "native_omp_proc_read"),
+        ("proc://bg_1:5", "native_omp_proc_read"),
+        ("skill://example-skill:-5", "native_omp_skill_read"),
+        ("skill://example-skill:50+150", "native_omp_skill_read"),
+        ("agent://SampleProbe:-30", "native_omp_agent_read"),
+        ("cfg://models:19,59", "native_omp_settings_read"),
+    ] {
+        let result = read(&f, path);
+        assert_eq!(result.minimum_action, "allow", "{path}");
+        assert_eq!(result.reason_code, reason, "{path}");
+    }
+    for (path, reason) in [
+        ("local://14.log:-", "native_omp_local_read"),
+        ("local://14.log:-0", "native_omp_local_read"),
+        ("local://14.log:0", "native_omp_local_read"),
+        ("local://14.log:10-5", "native_omp_local_read"),
+        ("local://14.log:-5:-6", "native_omp_local_read"),
+        ("local://14.log:1,,2", "native_omp_local_read"),
+        ("local://14.log:+5", "native_omp_local_read"),
+        ("local://14.log:-5/../x", "native_omp_local_read"),
+        ("artifact://7:-x", "native_omp_artifact_read"),
+        ("proc://bg_1:-5:raw:raw", "native_omp_proc_read"),
+        ("skill://example-skill:--5", "native_omp_skill_read"),
+    ] {
+        let result = read(&f, path);
+        assert_ne!(result.reason_code, reason, "{path}");
+    }
+    let result = f.run("codex", "read", json!({"path": "local://14.log:-120"}));
+    assert_ne!(result.reason_code, "native_omp_local_read");
 }

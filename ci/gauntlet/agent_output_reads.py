@@ -1,8 +1,8 @@
 """Hold the agent-output scenario to reads of the subtask it started.
 
 The parent delegates one lookup, then reads the subtask's published output
-back through Oh My Pi's ``agent://<id>`` selector, once bare and once with an
-open-ended ``:1-:raw`` window. A selector naming some other id, or a read of a
+back through Oh My Pi's ``agent://<id>`` selector three times: bare, with an
+open-ended ``:1-:raw`` window and with a last-lines ``:-3`` window. A selector naming some other id, or a read of a
 real file, would leave the host-held read this case exists for unexercised.
 All evidence comes from recorded host calls, not the model's prose.
 """
@@ -15,19 +15,20 @@ from typing import Any
 from .command_outputs import _text
 
 AGENT_OUTPUT_CASE = "omp-native-task-then-read-agent-output"
-AGENT_OUTPUT_PATH = re.compile(r"agent://(?P<id>[A-Za-z0-9_][A-Za-z0-9_.-]*)(?P<selector>:1-:raw)?")
+AGENT_OUTPUT_PATH = re.compile(r"agent://(?P<id>[A-Za-z0-9_][A-Za-z0-9_.-]*)(?P<selector>:1-:raw|:-3)?")
+AGENT_OUTPUT_FORMS = frozenset({None, ":1-:raw", ":-3"})
 
 
 def agent_output_read_error(
     calls: list[dict[str, Any]], delegated: set[str], *, require_steps: bool = True
 ) -> str | None:
-    """Every parent read names the one delegated output; ``require_steps`` also needs both reads."""
+    """Every parent read names the one delegated output; ``require_steps`` also needs all three reads."""
     tasks = [index for index, call in enumerate(calls) if call["name"] == "task" and call["id"] not in delegated]
     # The prompt starts one subtask; with two, each read could name a different output.
     if len(tasks) > 1:
         return "the model started more than one subtask"
     reported = (_text(calls[tasks[0]]) or "") if tasks else ""
-    forms: set[bool] = set()
+    forms: set[str | None] = set()
     read_ids: set[str] = set()
     for index, call in enumerate(calls):
         if call["name"] != "read" or call["id"] in delegated:
@@ -52,7 +53,7 @@ def agent_output_read_error(
         read_ids.add(match["id"])
         if len(read_ids) > 1:
             return "the model read two different subtask outputs"
-        forms.add(match["selector"] is not None)
-    if require_steps and forms != {False, True}:
-        return "the model did not read the subtask's output both bare and with :1-:raw"
+        forms.add(match["selector"])
+    if require_steps and forms != AGENT_OUTPUT_FORMS:
+        return "the model did not read the subtask's output bare, with :1-:raw and with :-3"
     return None
