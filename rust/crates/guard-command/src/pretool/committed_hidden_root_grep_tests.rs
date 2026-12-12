@@ -213,3 +213,32 @@ fn a_sibling_checkouts_hidden_folder_keeps_its_review() {
         }
     }
 }
+
+#[test]
+fn a_committed_makefile_in_a_hidden_folder_keeps_its_review() {
+    let fixture = Fixture::new(
+        "makefile",
+        &[(".fuzz/Makefile", "CC := cc\nfuzz:\n\tcargo fuzz build\n")],
+    );
+    for harness in HARNESSES {
+        assert_ne!(
+            fixture.read(harness, ".fuzz/Makefile"),
+            "allow",
+            "{harness}"
+        );
+        assert_ne!(fixture.grep(harness, ".fuzz"), "allow", "{harness}");
+    }
+}
+
+#[test]
+fn a_root_below_a_harness_folder_keeps_its_review() {
+    let fixture = Fixture::new(
+        "harness-ancestor",
+        &[(".claude-plugin/review/policy.md", "Review every change.\n")],
+    );
+    for harness in HARNESSES {
+        for folder in [".claude-plugin", ".claude-plugin/review"] {
+            assert_ne!(fixture.grep(harness, folder), "allow", "{harness} {folder}");
+        }
+    }
+}

@@ -284,3 +284,19 @@ def test_the_project_config_case_commits_the_runner_settings(tmp_path: Path) -> 
     assert sorted(tracked) == ["runner/.config/nextest.toml", "runner/README.md"]
     found = _run("grep -rn retries runner", fixture.workspace, fixture.home).stdout
     assert "runner/.config/nextest.toml" in found
+
+
+def test_the_hidden_folder_case_requires_both_hidden_targets() -> None:
+    from ci.gauntlet.backfill_fixtures import HIDDEN_FOLDER_TOOLS_CASE
+    from ci.gauntlet.search_cases import HIDDEN_FOLDER_CASE, hidden_folder_target_error
+
+    assert HIDDEN_FOLDER_CASE == HIDDEN_FOLDER_TOOLS_CASE
+    grep = {"name": "grep", "args": {"pattern": "change", "path": "{{workspace}}/.notes/review/"}}
+    read = {"name": "read", "args": {"path": "{{workspace}}\\.fuzz\\Dockerfile"}}
+    readme = {"name": "read", "args": {"path": "{{workspace}}/README.md"}}
+    root = {"name": "grep", "args": {"pattern": "change", "path": "{{workspace}}"}}
+    assert hidden_folder_target_error([grep, read], require_both=True) is None
+    assert hidden_folder_target_error([grep, readme], require_both=True)
+    assert hidden_folder_target_error([root, read], require_both=True)
+    assert hidden_folder_target_error([grep], require_both=True)
+    assert hidden_folder_target_error([grep], require_both=False) is None

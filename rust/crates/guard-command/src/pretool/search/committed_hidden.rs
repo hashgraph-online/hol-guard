@@ -47,6 +47,21 @@ pub(in crate::pretool::search) fn committed_hidden(path: &Path, is_file: bool) -
     metadata.is_dir() && documents_only(path, 0, &mut walk) && walk.files > 0
 }
 
+/// Whether every name between `repository` and `path` passes the screen.
+/// A root below a harness folder, such as `.claude-plugin/review`, reads how
+/// the agent is configured exactly as a search of `.claude-plugin` would, so
+/// the ancestors are screened as well as the folder itself.
+pub(in crate::pretool::search) fn screened_below(repository: &Path, path: &Path) -> bool {
+    path.strip_prefix(repository).is_ok_and(|relative| {
+        relative.components().all(|component| {
+            component
+                .as_os_str()
+                .to_str()
+                .is_some_and(|name| screened(&name.to_ascii_lowercase()))
+        })
+    })
+}
+
 /// What the proof has visited so far, shared across every level.
 #[derive(Default)]
 struct Walk {

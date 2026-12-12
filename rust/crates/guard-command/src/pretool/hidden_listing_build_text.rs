@@ -14,7 +14,10 @@ use std::path::Path;
 /// Extensions of the scripts and lists a build folder keeps.
 const BUILD_TEXT_EXTENSIONS: [&str; 2] = ["sh", "txt"];
 /// Build files named without an extension.
-const BUILD_TEXT_NAMES: [&str; 3] = ["containerfile", "dockerfile", "makefile"];
+///
+/// A Makefile is left out: its `:=` and `?=` assignments are forms the
+/// secret scan does not read as assignments, so a token set there would pass.
+const BUILD_TEXT_NAMES: [&str; 2] = ["containerfile", "dockerfile"];
 
 /// Whether `path` is such a committed, secret-free build file.
 pub(in crate::pretool) fn committed_build_text(path: &Path) -> bool {
