@@ -397,6 +397,7 @@
       "src/pretool/chain_literals_pwd.rs",
       "src/pretool/chain_literals_pwd_bodies.rs",
       "src/pretool/chain_literals_pwd_loop.rs",
+      "src/pretool/chain_literals_quoted.rs",
       "src/pretool/chain_literals_shell_variable.rs",
       "src/pretool/chain_literals_start.rs",
       "src/pretool/chain_literals_temp_cd.rs",

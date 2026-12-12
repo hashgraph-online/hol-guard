@@ -15207,6 +15207,22 @@
       "expect": "allow"
     },
     {
+      "id": "gh-pr-view-state-after-report",
+      "fix_area": "gh",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr view 12 --json state"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
       "id": "gh-pr-edit-repo-body-file",
       "fix_area": "gh",
       "harnesses": [
@@ -47525,6 +47541,24 @@
         "command": "cd ~/.codex/plans && wc -l acme-plan-findings.md && ls"
       },
       "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "gh-pr-create-quoted-layout-report",
+      "fix_area": "gh",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "qoder",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr create --draft --head fix/layout --title \"Layout checks\" --body \"$(cat <<'EOF'\n## Layout checks\n\n| Component | Width | Result |\n| --- | --- | --- |\n| Header | 320px | Tab order preserved and labels visible |\n| Header | 768px | Tab order preserved and labels visible |\n| Header | 1024px | Tab order preserved and labels visible |\n| Header | 1280px | Tab order preserved and labels visible |\n| Toolbar | 320px | Tab order preserved and labels visible |\n| Toolbar | 768px | Tab order preserved and labels visible |\n| Toolbar | 1024px | Tab order preserved and labels visible |\n| Toolbar | 1280px | Tab order preserved and labels visible |\n| Sidebar | 320px | Tab order preserved and labels visible |\n| Sidebar | 768px | Tab order preserved and labels visible |\n| Sidebar | 1024px | Tab order preserved and labels visible |\n| Sidebar | 1280px | Tab order preserved and labels visible |\n| Footer | 320px | Tab order preserved and labels visible |\n| Footer | 768px | Tab order preserved and labels visible |\n| Footer | 1024px | Tab order preserved and labels visible |\n| Footer | 1280px | Tab order preserved and labels visible |\n| Menu | 320px | Tab order preserved and labels visible |\n| Menu | 768px | Tab order preserved and labels visible |\n| Menu | 1024px | Tab order preserved and labels visible |\n| Menu | 1280px | Tab order preserved and labels visible |\n| Dialog | 320px | Tab order preserved and labels visible |\n| Dialog | 768px | Tab order preserved and labels visible |\n| Dialog | 1024px | Tab order preserved and labels visible |\n| Dialog | 1280px | Tab order preserved and labels visible |\n| Calendar | 320px | Tab order preserved and labels visible |\n| Calendar | 768px | Tab order preserved and labels visible |\n| Calendar | 1024px | Tab order preserved and labels visible |\n| Calendar | 1280px | Tab order preserved and labels visible |\n| Banner | 320px | Tab order preserved and labels visible |\n| Banner | 768px | Tab order preserved and labels visible |\n| Banner | 1024px | Tab order preserved and labels visible |\n| Banner | 1280px | Tab order preserved and labels visible |\n| Gallery | 320px | Tab order preserved and labels visible |\n| Gallery | 768px | Tab order preserved and labels visible |\n| Gallery | 1024px | Tab order preserved and labels visible |\n| Gallery | 1280px | Tab order preserved and labels visible |\n| Search | 320px | Tab order preserved and labels visible |\n| Search | 768px | Tab order preserved and labels visible |\n| Search | 1024px | Tab order preserved and labels visible |\n| Search | 1280px | Tab order preserved and labels visible |\n| Breadcrumbs | 320px | Tab order preserved and labels visible |\n| Breadcrumbs | 768px | Tab order preserved and labels visible |\n| Breadcrumbs | 1024px | Tab order preserved and labels visible |\n| Breadcrumbs | 1280px | Tab order preserved and labels visible |\n| Filters | 320px | Tab order preserved and labels visible |\n| Filters | 768px | Tab order preserved and labels visible |\n| Filters | 1024px | Tab order preserved and labels visible |\n| Filters | 1280px | Tab order preserved and labels visible |\n| Tabs | 320px | Tab order preserved and labels visible |\n| Tabs | 768px | Tab order preserved and labels visible |\n| Tabs | 1024px | Tab order preserved and labels visible |\n| Tabs | 1280px | Tab order preserved and labels visible |\n| Cart | 320px | Tab order preserved and labels visible |\n| Cart | 768px | Tab order preserved and labels visible |\n| Cart | 1024px | Tab order preserved and labels visible |\n| Cart | 1280px | Tab order preserved and labels visible |\n| Pager | 320px | Tab order preserved and labels visible |\n| Pager | 768px | Tab order preserved and labels visible |\n| Pager | 1024px | Tab order preserved and labels visible |\n| Pager | 1280px | Tab order preserved and labels visible |\n| Card | 320px | Tab order preserved and labels visible |\n| Card | 768px | Tab order preserved and labels visible |\n| Card | 1024px | Tab order preserved and labels visible |\n| Card | 1280px | Tab order preserved and labels visible |\n| Table | 320px | Tab order preserved and labels visible |\n| Table | 768px | Tab order preserved and labels visible |\n| Table | 1024px | Tab order preserved and labels visible |\nEOF\n)\""
+      },
+      "cwd": "worktree",
       "expect": "allow"
     },
     {
