@@ -200,7 +200,7 @@ def _mcp_responses_by_id(messages: list[dict[str, object]]) -> dict[int, dict[st
     responses: dict[int, dict[str, object]] = {}
     for message in messages:
         request_id = message.get("id")
-        if isinstance(request_id, int) and not isinstance(request_id, bool):
+        if "method" not in message and type(request_id) is int:
             # Duplicate replies cannot establish a result for this request.
             responses[request_id] = {} if request_id in responses else message
     return responses

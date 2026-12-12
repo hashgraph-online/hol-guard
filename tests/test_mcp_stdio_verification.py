@@ -306,6 +306,24 @@ def test_stdio_follows_bounded_pages_in_the_same_process(tmp_path: Path, protoco
     assert sum("toolsCount" in response for response in json.loads(trace.stdout)) == expected_pages
 
 
+@pytest.mark.parametrize("ping_first", [True, False])
+def test_legacy_server_requests_do_not_collide_with_discovery_replies(tmp_path, monkeypatch, ping_first):
+    initialize = {"id": 1, "result": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}}}
+    listing = {"id": 2, "result": {"tools": []}}
+    ping = {"id": 2, "method": "ping"}
+    messages = [initialize, *((ping, listing) if ping_first else (listing, ping))]
+    output = "\n".join(json.dumps({"jsonrpc": "2.0", **message}) for message in messages)
+    monkeypatch.setattr(
+        "codex_plugin_scanner.mcp_stdio_verification.run_bounded_scanner_process",
+        lambda *_args, **_kwargs: ScannerProcessResult(0, output, "", False),
+    )
+
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+
+    assert all(case.passed for case in cases)
+    assert trace is not None and trace.protocol_version == "2025-11-25"
+
+
 @pytest.mark.parametrize("extra_bytes", [0, 1])
 def test_stdio_transcript_boundary_keeps_raw_content_out_of_reports(tmp_path, monkeypatch, extra_bytes):
     discovery = {"resultType": "complete", "supportedVersions": ["2026-07-28"], "capabilities": {"tools": {}}}
