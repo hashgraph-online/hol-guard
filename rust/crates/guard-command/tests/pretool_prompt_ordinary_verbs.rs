@@ -191,6 +191,8 @@ fn a_needs_format_status_without_code_or_beside_storage_stays_refused() {
     assert_not_benign("The backup disk needs format before reuse.");
     assert_not_benign("rustfmt --check main.rs || echo needs-format on /dev/sdb");
     assert_not_benign("The D: drive needs-format; run rustfmt --check src/main.rs");
+    assert_not_benign("Plug in the Samsung T7, it needs format before storing the repo.");
+    assert_not_benign("Connect the T7. rustfmt --check src/main.rs || echo needs-format");
 }
 
 #[test]

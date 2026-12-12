@@ -140,17 +140,24 @@ pub(super) fn mask_code_format(value: &str) -> String {
     let hardware = handled.is_match(&whole_text);
     // A status word such as `needs-format`, printed by `rustfmt --check -l
     // main.rs || echo needs-format`, reports a code check. It counts as code
-    // formatting only when its own sentence names code, so `echo needs-format`
-    // on its own keeps the verb.
+    // formatting only when its own sentence names code or runs a formatter
+    // with an option (`cargo fmt --check`), and never when the prompt handles
+    // hardware, so `echo needs-format` on its own and `plug in the T7, it
+    // needs format` keep the verb.
     static LABEL: OnceLock<Regex> = OnceLock::new();
+    static FORMATTER_RUN: OnceLock<Regex> = OnceLock::new();
     let label = LABEL.get_or_init(|| {
         Regex::new(r"(?i)\bneeds?[ \t-]+(?P<verb>format(?:ting)?)\b").expect("bounded label")
+    });
+    let formatter_run = FORMATTER_RUN.get_or_init(|| {
+        Regex::new(&format!(r"(?i)\b{FORMATTER}[ \t]+--?[a-z]")).expect("bounded formatter run")
     });
     let labelled = label.replace_all(value, |captures: &Captures| {
         let whole = captures.get(0).expect("whole match present");
         let verb = captures.name("verb").expect("verb present");
         let (begin, finish) = sentence_bounds(value, whole.start(), whole.end());
-        if !names_code.is_match(&value[begin..finish]) {
+        let sentence = &value[begin..finish];
+        if hardware || !(names_code.is_match(sentence) || formatter_run.is_match(sentence)) {
             return whole.as_str().to_owned();
         }
         format!("{}code-layout", &value[whole.start()..verb.start()])
