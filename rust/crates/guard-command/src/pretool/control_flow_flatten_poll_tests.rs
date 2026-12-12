@@ -177,6 +177,28 @@ fn a_counted_poll_flattens_to_one_pass() {
     }
 }
 
+/// A header of plain words always takes a pass, so the commands after the
+/// loop read the value the last pass bound, as they do after `while true`.
+#[test]
+fn a_counted_poll_that_takes_a_pass_may_be_read_after_it() {
+    for (command, flat) in [
+        (
+            r#"for i in $(seq 1 60); do s=$(gh run view 7 -R example-org/app --json status -q .status); case "$s" in completed*) break;; esac; sleep 60; done; echo "$s""#,
+            r#"s=$(gh run view 7 -R example-org/app --json status -q .status); sleep 60; echo "$s""#,
+        ),
+        (
+            r#"for i in {1..5}; do n=$(git status --porcelain | wc -l); [ "$n" -eq 0 ] && break; sleep 1; done; echo "left: $n""#,
+            r#"n=$(git status --porcelain | wc -l); [ "$n" -eq 0 ]; sleep 1; echo "left: $n""#,
+        ),
+        (
+            r#"for try in 1 2 3; do s=$(git branch --show-current); [ -n "$s" ] && break; done; echo "$s""#,
+            r#"s=$(git branch --show-current); [ -n "$s" ]; echo "$s""#,
+        ),
+    ] {
+        assert_eq!(flatten(command).as_deref(), Some(flat), "{command}");
+    }
+}
+
 /// A counted loop keeps its review when a pass differs from the next or does
 /// anything a poll's pass may not.
 #[test]
@@ -202,6 +224,8 @@ fn other_counted_loops_keep_their_review() {
         // commands after it may not read what the body binds.
         r#"for i in missing/*.txt; do f=README.md; done; cat "$f""#,
         r#"for i in $(seq 1 0); do f=README.md; done; cat "${f}""#,
+        r#"for i in $(seq 1 0) src/*.md; do f=README.md; done; cat "$f""#,
+        r#"for i in 1 docs/*.md; do s=$(date); done; echo "$s""#,
         r#"for i in 1 2; do if test -f ready; then t=README.md; break; fi; done; cat "$t""#,
         r#"for i in 1 2; do if test -f ready; then cd src; break; fi; sleep 1; done; cat notes.txt"#,
     ] {
@@ -251,6 +275,50 @@ fn other_pipeline_bindings_keep_their_review() {
         r#"for i in 1 2; do r=$(gh run list -q '.[0] | "\(.id)"'); echo "$r"; done"#,
         r#"for i in 1 2; do n=$(date | awk -F'\'' x); echo "$n"; done"#,
         r#"for i in 1 2; do n=$(date | awk -F'\\' x); echo "$n"; done"#,
+    ] {
+        assert_eq!(flatten(command), None, "{command}");
+    }
+}
+
+/// A capture that hides its lookup's errors or reads them into the value
+/// still reads the same commands, so the poll flattens with the capture whole.
+#[test]
+fn a_poll_may_capture_through_error_handling() {
+    for (command, flat) in [
+        (
+            r#"while true; do s=$(gh run view 4751 --repo example-org/widgets --json status,conclusion -q '.status+" "+.conclusion' 2>/dev/null); case "$s" in completed*) echo "run: $s"; break;; esac; sleep 60; done"#,
+            r#"s=$(gh run view 4751 --repo example-org/widgets --json status,conclusion -q '.status+" "+.conclusion' 2>/dev/null); echo "run: $s"; sleep 60"#,
+        ),
+        (
+            r#"while true; do s=$(gh pr view 12 --repo example-org/widgets --json state --jq .state 2>/dev/null); [ "$s" = MERGED ] && break; sleep 30; done"#,
+            r#"s=$(gh pr view 12 --repo example-org/widgets --json state --jq .state 2>/dev/null); [ "$s" = MERGED ]; sleep 30"#,
+        ),
+        (
+            r#"until false; do n=$(git status --porcelain 2>&1 | wc -l); [ "$n" -eq 0 ] && break; sleep 5; done"#,
+            r#"n=$(git status --porcelain 2>&1 | wc -l); [ "$n" -eq 0 ]; sleep 5"#,
+        ),
+        (
+            r#"for i in 1 2 3; do s=$(gh run list -R example-org/widgets --json status -q '.[0].status' 2>&1); echo "$s"; done"#,
+            r#"s=$(gh run list -R example-org/widgets --json status -q '.[0].status' 2>&1); echo "$s""#,
+        ),
+    ] {
+        assert_eq!(flatten(command).as_deref(), Some(flat), "{command}");
+    }
+}
+
+/// A redirection that writes a file, a fallback, a second command or an
+/// expansion keeps the loop's review.
+#[test]
+fn other_error_handling_keeps_its_review() {
+    for command in [
+        r#"while true; do s=$(gh pr view 12 2>err.txt); [ "$s" = x ] && break; sleep 1; done"#,
+        r#"while true; do s=$(gh pr view 12 > out.txt 2>/dev/null); [ "$s" = x ] && break; sleep 1; done"#,
+        r#"while true; do s=$(gh pr view 12 || rm -rf build); [ "$s" = x ] && break; sleep 1; done"#,
+        r#"while true; do s=$(gh pr view 12 || true); [ "$s" = x ] && break; sleep 1; done"#,
+        r#"while true; do s=$(gh pr view 12 2>/dev/null; rm a); [ "$s" = x ] && break; sleep 1; done"#,
+        r#"while true; do s=$(gh pr view 12 2>&2); [ "$s" = x ] && break; sleep 1; done"#,
+        r#"while true; do s=$(gh pr view $n 2>/dev/null); [ "$s" = x ] && break; sleep 1; done"#,
+        r#"while true; do s=$(gh pr view 12 || echo "$HOME"); [ "$s" = x ] && break; sleep 1; done"#,
     ] {
         assert_eq!(flatten(command), None, "{command}");
     }

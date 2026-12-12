@@ -34,6 +34,27 @@ test("Swarm offers enrollment only for managed runs and keeps the selection on d
   }
 });
 
+test("missing or expired alpha access preserves the draft without another sign-in or purchase", async ({ page }) => {
+  const { calls, openTab } = await openNetwork(page);
+  await openTab("Agents");
+  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
+  await panel.getByLabel("Network for registration").selectOption("alpha");
+  await panel.getByLabel("Agent name").fill("Research");
+  const quote = panel.getByRole("button", { name: "Get registration quote" });
+  for (const error of ["alpha_capability_unavailable", "alpha_capability_invalid"]) {
+    await page.route("**/broker/quote", route => route.fulfill({ status: 503, json: { error } }), { times: 1 });
+    await quote.click();
+    await expect(panel.getByRole("alert")).toContainText("renew access for this build");
+    await expect(panel.getByRole("button", { name: "Continue with Guard Cloud" })).toHaveCount(0);
+    await expect(panel.getByLabel("Agent name")).toHaveValue("Research");
+    expect(calls).toEqual([]);
+  }
+  await quote.click();
+  await expect(panel.getByRole("button", { name: "Register for 7 credits" })).toBeEnabled();
+  expect(calls).toEqual([{ action: "quote", body: selection }]);
+});
+
 test("one Cloud consent request preserves the selection and never submits a purchase", async ({ page }) => {
   const { calls, openTab } = await openNetwork(page);
   let connects = 0;
