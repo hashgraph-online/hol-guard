@@ -13,6 +13,14 @@ from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapsh
 
 from .test_native_policy_workspace_pending_readiness import _overlay, _published, _subdirectory_worker
 
+_COVERAGE_BASES = frozenset({"settled_ancestor", "acknowledged_snapshot"})
+
+
+def _coverage_hint(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
+    now = 1_000_000_000
+    monkeypatch.setattr(readiness.time, "time_ns", lambda: now)
+    return {"workspace": str(workspace), "observed_at_unix_ns": now, "reuse_with": sorted(_COVERAGE_BASES)}
+
 
 @pytest.mark.parametrize("kind", ["covered", "unproven", "stale", "future", "different_workspace", "malformed"])
 def test_native_registration_probe_is_bounded_and_separate_from_admission(
@@ -63,31 +71,54 @@ def test_registration_hints_require_an_admission_probe_before_timeout_reuse(
     publisher, _resident, existing = _published(tmp_path, monkeypatch)
     workspace = existing / "candidate"
     workspace.mkdir()
-    now = 1_000_000_000
-    monkeypatch.setattr(readiness.time, "time_ns", lambda: now)
-    bases = frozenset({"settled_ancestor", "acknowledged_snapshot"})
-    registration_probe = {
-        "workspace": str(workspace),
-        "observed_at_unix_ns": now,
-        "reuse_with": sorted(bases),
-    }
+    registration_probe = _coverage_hint(workspace, monkeypatch)
     if not admission_covered:
         _overlay(workspace)
-    answers = iter([bases if admission_covered else None, None])
+    answers = iter([_COVERAGE_BASES if admission_covered else None, None])
     monkeypatch.setattr(readiness, "_workspace_overlay_readiness", lambda *_args: next(answers))
     try:
         assert publisher.register_workspace(workspace, registration_probe=registration_probe)
         assert workspace in publisher._deferred_workspace_paths
         assert publisher.current_covered_workspace_binding(workspace) is None
+        if admission_covered:
+            publisher._input_fingerprint = publisher._current_input_fingerprint()
         assert publisher.workspace_admissible_without_overlay(workspace) is admission_covered
 
         if admission_covered:
             assert publisher.current_covered_workspace_binding(workspace) is not None
+            publisher._input_fingerprint = publisher._current_input_fingerprint()
             assert publisher.workspace_admissible_without_overlay(workspace)
         else:
             assert workspace not in publisher._deferred_workspace_paths
             assert publisher.workspace_policy_pending(workspace)
             assert publisher._publish_event.is_set()
+    finally:
+        publisher.close()
+
+
+@pytest.mark.parametrize("monitored_before_admission", [False, True])
+def test_overlay_baseline_changes_invalidate_the_hint_timeout_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, monitored_before_admission: bool
+) -> None:
+    publisher, _resident, existing = _published(tmp_path, monkeypatch)
+    workspace = existing / "candidate"
+    workspace.mkdir()
+    registration_probe = _coverage_hint(workspace, monkeypatch)
+    answers = iter([_COVERAGE_BASES, None])
+    monkeypatch.setattr(readiness, "_workspace_overlay_readiness", lambda *_args: next(answers))
+    try:
+        assert publisher.register_workspace(workspace, registration_probe=registration_probe)
+        if monitored_before_admission:
+            publisher._input_fingerprint = publisher._current_input_fingerprint()
+
+        assert publisher.workspace_admissible_without_overlay(workspace)
+        assert (publisher.current_covered_workspace_binding(workspace) is not None) is monitored_before_admission
+
+        _overlay(workspace)
+        publisher._input_fingerprint = publisher._current_input_fingerprint()
+        assert publisher.current_covered_workspace_binding(workspace) is None
+        assert not publisher.workspace_admissible_without_overlay(workspace)
+        assert publisher._publish_event.is_set()
     finally:
         publisher.close()
 

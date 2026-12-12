@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import time
 import uuid
+from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -23,6 +25,18 @@ _LEGACY_REUSE_BASES = {
     "directory_and_ancestors": frozenset({_SETTLED_ANCESTOR, _ACKNOWLEDGED_SNAPSHOT}),
 }
 _REUSE_BASES = _LEGACY_REUSE_BASES["directory_and_ancestors"]
+
+
+@dataclass(frozen=True, slots=True)
+class _MonitoredReadiness:
+    bases: object
+
+
+def _input_stats_show_no_overlay(
+    publisher: NativePolicySnapshotPublisher, workspace: Path, stats: Iterable[tuple[str, object]]
+) -> bool:
+    paths = {str(path) for path in publisher._overlay_paths((workspace,))}
+    return paths <= {path for path, metadata in stats if path in paths and metadata is None}
 
 
 def _decode_reuse_bases(value: object) -> frozenset[str] | None:
@@ -100,7 +114,14 @@ def _readiness_or_last_proven(publisher: NativePolicySnapshotPublisher, candidat
 
     if readiness is not None or candidate not in publisher._deferred_workspace_paths:
         return readiness
-    return publisher._deferred_workspace_readiness.get(candidate)
+    cached = publisher._deferred_workspace_readiness.get(candidate)
+    if isinstance(cached, _MonitoredReadiness):
+        fingerprint = publisher._input_fingerprint
+        if fingerprint is not None and _input_stats_show_no_overlay(publisher, candidate, fingerprint[0]):
+            return cached.bases
+        publisher._deferred_workspace_readiness.pop(candidate, None)
+        return None
+    return cached
 
 
 def _drop_deferred_locked(publisher: NativePolicySnapshotPublisher, candidate: Path) -> None:
@@ -233,13 +254,24 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
         with publisher._condition:
             if candidate not in publisher._deferred_workspace_paths:
                 return False
-        readiness = _workspace_overlay_readiness(publisher, candidate, deadline)
+            fingerprint = publisher._input_fingerprint
+        observed = _workspace_overlay_readiness(publisher, candidate, deadline)
         with publisher._condition:
-            readiness = _readiness_or_last_proven(publisher, candidate, readiness)
+            readiness = _readiness_or_last_proven(publisher, candidate, observed)
             if candidate in publisher._deferred_workspace_paths and publisher._covered_by_ack_locked(
                 candidate, readiness
             ):
-                publisher._deferred_workspace_readiness[candidate] = readiness
+                cached = publisher._deferred_workspace_readiness.get(candidate)
+                # A hinted registration can establish no timeout fallback until
+                # the watcher has sampled both absent overlay paths.
+                if (
+                    observed is not None
+                    and (cached is None or isinstance(cached, _MonitoredReadiness))
+                    and fingerprint is not None
+                    and fingerprint is publisher._input_fingerprint
+                    and _input_stats_show_no_overlay(publisher, candidate, fingerprint[0])
+                ):
+                    publisher._deferred_workspace_readiness[candidate] = _MonitoredReadiness(readiness)
                 return True
         # The hook now waits for an ACK that compiles this workspace. A
         # deferred workspace queues no publish of its own, so without this the
