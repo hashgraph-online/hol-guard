@@ -290,9 +290,6 @@ fn decode_ack(value: &Value) -> Option<Ack> {
     ];
     let publication = object.get("workspace_readiness_publication");
     let windows_evidence = object.get("windows_evidence_publication");
-    if publication.is_some() && windows_evidence.is_some() {
-        return None;
-    }
     if object.len()
         != KEYS.len() + usize::from(publication.is_some()) + usize::from(windows_evidence.is_some())
         || !KEYS.iter().all(|key| object.contains_key(*key))

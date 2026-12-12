@@ -293,6 +293,51 @@ fn the_windows_evidence_receipt_must_echo_the_submitted_publication() {
 }
 
 #[test]
+fn windows_readiness_and_evidence_receipts_are_checked_independently() {
+    let readiness = "a".repeat(32);
+    let consumer = "b".repeat(32);
+    let submitted = settings(Some(json!({
+        "windows_workspace_readiness_lease": {
+            "publication": readiness,
+            "file_id": "0000000000000001-00000000000000000000000000000002",
+        },
+        "evidence_consumer": consumer,
+        "evidence_drain": true,
+        "inputs": [],
+        "workspaces": [],
+    })));
+    for (workspace, evidence, error) in [
+        (readiness.as_str(), consumer.as_str(), None),
+        (consumer.as_str(), consumer.as_str(), Some(ACK_MISMATCH)),
+        (readiness.as_str(), readiness.as_str(), Some(ACK_MISMATCH)),
+        ("invalid", consumer.as_str(), Some(ACK_INVALID)),
+        (readiness.as_str(), "invalid", Some(ACK_INVALID)),
+    ] {
+        let root = home("windows-dual-publication");
+        let (answer, _) = run_with(&submitted, &request(&root), |envelope| {
+            let mut reply = ack(envelope, "accepted", None);
+            let mut value: Value = serde_json::from_str(reply["output"].as_str().unwrap()).unwrap();
+            value["workspace_readiness_publication"] = json!(workspace);
+            value["windows_evidence_publication"] = json!(evidence);
+            reply["output"] = json!(value.to_string());
+            reply
+        });
+        if let Some(error) = error {
+            assert_eq!(answer, json!({"error": error}));
+        } else {
+            assert_eq!(
+                answer["published"]["workspace_readiness_publication"],
+                readiness
+            );
+            assert_eq!(
+                answer["published"]["windows_evidence_publication"],
+                consumer
+            );
+        }
+    }
+}
+
+#[test]
 fn a_resident_error_frame_is_the_answer() {
     let root = home("error-frame");
     let (answer, _) = run_with(
