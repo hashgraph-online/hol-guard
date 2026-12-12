@@ -59,6 +59,11 @@ def build_skill_integration_results(
         )
 
     metadata = {"policy": summary.policy_name}
+    if summary.status == CiscoIntegrationStatus.ENABLED:
+        if summary.skills_skipped:
+            metadata["input_coverage"] = "skipped"
+        elif summary.skills_scanned <= 0:
+            metadata["input_coverage"] = "incomplete"
     if summary.analyzers_used:
         metadata["analyzers"] = ",".join(summary.analyzers_used)
     if summary.analyzer_gaps:
