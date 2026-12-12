@@ -127,3 +127,23 @@ def test_read_back_accepts_the_header_oh_my_pi_prints() -> None:
         assert native_tools_scope_error(scenario, _calls(read_text=text), _case()) is None, text
     extra = "[notes/status.md#0AC4]\n1:status: ready\n2:extra\n"
     assert native_tools_scope_error(scenario, _calls(read_text=extra), _case()) is not None
+
+
+def test_a_bare_raw_read_back_is_a_whole_file_read() -> None:
+    scenario = _scenario()
+    calls = _calls(read_text="status: ready\n")
+    calls[-1]["args"]["path"] = "notes/status.md:raw"
+    assert native_tools_scope_error(scenario, calls, _case()) is None
+    for ranged in ("notes/status.md:1:raw", "notes/status.md:raw:1"):
+        calls[-1]["args"]["path"] = ranged
+        assert native_tools_scope_error(scenario, calls, _case()) is not None, ranged
+
+
+def test_a_denial_does_not_rescue_a_broken_sequence() -> None:
+    scenario = _scenario()
+    ready_first = _call("w", "write", {"path": "notes/status.md", "content": "status: ready\n"})
+    denied = _call("e", "edit", {"input": EDIT})
+    denied["is_error"] = True
+    assert native_tools_scope_error(scenario, [ready_first, denied], _case(), guard_denied=True) is not None
+    draft = _calls()[0]
+    assert native_tools_scope_error(scenario, [draft, denied], _case(), guard_denied=True) is None

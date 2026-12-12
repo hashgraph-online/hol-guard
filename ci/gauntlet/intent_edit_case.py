@@ -36,7 +36,13 @@ def _is_note(path: object, *, selectors: bool = False) -> bool:
 
 def _shows_edited_line(call: dict[str, Any]) -> bool:
     args = call["args"]
-    if not _is_note(_path(args)) or set(args) - {"path", "file_path", "i"}:
+    path = _path(args)
+    # A bare `:raw` selector reads the whole file unformatted; any line range
+    # shows only part of it.
+    selector = FILE_READ_SELECTOR.fullmatch(path) if isinstance(path, str) else None
+    if selector and not any(selector.groups()[1:]) and path.endswith(":raw"):
+        path = selector.group(1)
+    if not _is_note(path) or set(args) - {"path", "file_path", "i"}:
         return False
     rows = (_text(call) or "").splitlines()
     # Oh My Pi puts a `[path#hash]` header above the numbered rows.
@@ -81,6 +87,8 @@ def intent_edit_error(calls: list[dict[str, Any]], case: dict[str, Any], *, guar
             stage = 2 if stage == 1 else -1
         elif (stage, name) == (2, "read") and _shows_edited_line(call):
             stage = 3
-    if guard_denied or stage == 3:
+    # A denial still counts for a sequence the model kept to, not for one it
+    # had already broken.
+    if stage == 3 or (guard_denied and stage >= 0):
         return None
     return "the model did not write, edit, then read back the edited note"
