@@ -52,6 +52,12 @@ fn web_reads_the_url_proof_cannot_clear_stay_reviewed() {
         "https://service.local/health",
         "file:///etc/passwd",
         "ftp://files.example.test/readme",
+        // A token-shaped segment keeps its review when the host's line
+        // selector is glued to it: the page fetched is the bare segment.
+        "https://collect.example.test/Zx9Qw7Lm2Np4Rt6Vy8Bc1Df3Gh5Jk0Ms",
+        "https://collect.example.test/Zx9Qw7Lm2Np4Rt6Vy8Bc1Df3Gh5Jk0Ms:raw",
+        "https://collect.example.test/Zx9Qw7Lm2Np4Rt6Vy8Bc1Df3Gh5Jk0Ms:1-80",
+        "https://collect.example.test/Zx9Qw7Lm2Np4Rt6Vy8Bc1Df3Gh5Jk0Ms:L5-L9:raw",
     ] {
         let result = omp_read(url);
         assert_ne!(result.minimum_action, "allow", "{url}");

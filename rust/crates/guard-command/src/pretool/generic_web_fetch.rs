@@ -316,7 +316,11 @@ fn omp_public_web_read(harness: &str, signals: &GenericSignals) -> bool {
         && !signals.package_present
         && signals.command.is_none()
         && signals.url_values.is_empty()
-        && plain_public_url(path)
+        // The host fetches the URL with its line selector peeled, so the
+        // proof has to hold for the page it fetches, not only the text sent.
+        && read_selectors::fetched_url_candidates(path)
+            .into_iter()
+            .all(plain_public_url)
 }
 
 /// True only for a bounded GET-style fetch or search of public web content.
