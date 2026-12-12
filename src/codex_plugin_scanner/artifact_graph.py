@@ -62,7 +62,11 @@ def _package_id(package: PackageSummary, scan_root: Path) -> str | None:
         return None
     if ".." in relative.parts:
         return None
-    return "package-" + _hash([package.ecosystem, package.package_kind, relative.as_posix()])
+    identity = [package.ecosystem, package.package_kind, relative.as_posix()]
+    if package.ecosystem == "claude" and package.package_kind == "single-plugin" and path.name == "marketplace.json":
+        # Several local packages can take their manifest from the same marketplace file.
+        identity.append(package.name or "")
+    return "package-" + _hash(identity)
 
 
 def build_artifact_graph(result: ScanResult) -> dict[str, object]:
