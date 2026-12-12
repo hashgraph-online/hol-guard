@@ -15,6 +15,7 @@ from ..ecosystems.types import NormalizedPackage
 from ..models import CheckResult, Finding, Severity
 from ..path_support import is_safe_relative_path
 from .ecosystem_common import SEMVER_RE
+from .security import check_mcp_transport_urls
 
 
 def _finding(
@@ -205,8 +206,19 @@ def check_context_and_mcp(package: NormalizedPackage) -> CheckResult:
 def run_gemini_checks(package: NormalizedPackage) -> tuple[CheckResult, ...]:
     """Run Gemini ecosystem checks."""
 
-    return (
+    checks = (
         check_manifest_required_fields(package),
         check_commands_toml(package),
         check_context_and_mcp(package),
     )
+    servers = package.raw_manifest.get("mcpServers")
+    if not isinstance(servers, dict):
+        return checks
+    urls = [
+        url
+        for server in servers.values()
+        if isinstance(server, dict)
+        for key in ("url", "httpUrl")
+        if isinstance(url := server.get(key), str)
+    ]
+    return (*checks, check_mcp_transport_urls(urls, "gemini-extension.json"))
