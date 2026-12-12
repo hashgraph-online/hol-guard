@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.integrations.scanner_subprocess import ScannerProcessResult
+from codex_plugin_scanner.mcp_stdio_protocol import _parse_mcp_messages
 from codex_plugin_scanner.mcp_stdio_verification import (
-    _parse_mcp_messages,
     _resolve_mcp_stdio_command,
     probe_mcp_stdio_server,
 )
@@ -243,7 +243,9 @@ def test_duplicate_stdio_lifecycle_replies_do_not_verify_discovery(tmp_path, mon
 
 @pytest.mark.skipif(os.name == "nt", reason="network-denied containment is unavailable on Windows")
 @pytest.mark.parametrize("protocol", ["2026-07-28", "2025-11-25"])
-@pytest.mark.parametrize(("mode", "expected_pages"), [("complete", 2), ("repeat", 2), ("overflow", 4)])
+@pytest.mark.parametrize(("mode", "expected_pages"), [
+    ("complete", 2), ("repeat", 2), ("overflow", 4), ("1024", 2), ("1025", 1),
+])
 def test_stdio_follows_bounded_pages_in_the_same_process(tmp_path: Path, protocol: str, mode: str, expected_pages: int):
     server_script = textwrap.dedent("""
         import json
@@ -272,7 +274,10 @@ def test_stdio_follows_bounded_pages_in_the_same_process(tmp_path: Path, protoco
                 assert ("_meta" in request["params"]) == (protocol == "2026-07-28")
                 page += 1
                 result["tools"] = [{"name": "fixture-reader"}]
-                if mode != "complete" or page == 1:
+                if mode.isdigit() and page == 1:
+                    previous_cursor = "x" * int(mode)
+                    result["nextCursor"] = previous_cursor
+                elif mode in ("repeat", "overflow") or (mode == "complete" and page == 1):
                     previous_cursor = f"private-fixture-{page}" if mode == "overflow" else ""
                     result["nextCursor"] = previous_cursor
             elif method in ("resources/list", "prompts/list"):
@@ -287,10 +292,40 @@ def test_stdio_follows_bounded_pages_in_the_same_process(tmp_path: Path, protoco
     )
 
     discovery = next(case for case in cases if case.name == "stdio discovery:sample")
-    assert discovery.passed is (mode == "complete")
+    assert discovery.passed is (mode in ("complete", "1024"))
     assert trace is not None and trace.protocol_version == protocol and not trace.timed_out
     assert "private-fixture-" not in trace.stdout
+    assert "x" * 1024 not in trace.stdout
     assert sum("toolsCount" in response for response in json.loads(trace.stdout)) == expected_pages
+
+
+@pytest.mark.parametrize("extra_bytes", [0, 1])
+def test_stdio_transcript_boundary_keeps_raw_content_out_of_reports(tmp_path, monkeypatch, extra_bytes):
+    discovery = {"resultType": "complete", "supportedVersions": ["2026-07-28"], "capabilities": {"tools": {}}}
+    marker = "private-fixture-output"
+    listing = {"resultType": "complete", "tools": [], "note": marker}
+
+    def transcript() -> bytes:
+        return b"".join(json.dumps({
+            "jsonrpc": "2.0", "id": request_id, "result": result,
+        }).encode() + b"\n" for request_id, result in enumerate((discovery, listing), start=1))
+
+    listing["note"] += " " * (256 * 1024 + extra_bytes - len(transcript()))
+    output = transcript()
+    monkeypatch.setattr(
+        "codex_plugin_scanner.mcp_stdio_verification.run_bounded_scanner_process",
+        lambda *_args, **_kwargs: ScannerProcessResult(0, "", "", stdout_bytes=output),
+    )
+
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+
+    assert all(marker not in case.message for case in cases)
+    if extra_bytes:
+        assert trace is None
+        assert any(not case.passed and "output exceeded" in case.message for case in cases)
+    else:
+        assert all(case.passed for case in cases)
+        assert trace is not None and marker not in trace.stdout
 
 
 @pytest.mark.skipif(os.name == "nt", reason="network-denied containment is unavailable on Windows")
