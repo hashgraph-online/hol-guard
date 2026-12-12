@@ -109,8 +109,7 @@ impl NativeEvidenceConsumer {
                 Handoff::RetiredPeer => match drained_writer_health(store.guard_home()) {
                     DrainedWriterHealth::Observed(fatal) => {
                         outcome.store_fatal = fatal.filter(|fatal| !fatal.is_null());
-                        // A relay commit can queue evidence without the gate.
-                        outcome.store_fatal.is_none() && !queue.has_unsettled_work()
+                        outcome.store_fatal.is_none() && settled(store, queue)
                     }
                     DrainedWriterHealth::Busy => false,
                 },
@@ -151,7 +150,7 @@ impl NativeEvidenceConsumer {
         let quiesced = observed
             && outcome.failure.is_none()
             && outcome.store_fatal.is_none()
-            && !queue.has_unsettled_work()
+            && settled(store, queue)
             && store.evidence_consumer_binding(publication, true).is_some();
         note_counters(store.guard_home(), queue);
         outcome.into_wire_with_consumer(queue, acknowledged, Some(self.status(quiesced)))
@@ -240,6 +239,16 @@ impl NativeEvidenceConsumer {
             batch.record_count > 0 && batch.failure.is_none() && batch.store_fatal.is_none()
         })
     }
+}
+
+/// A relay commit queues evidence without the consumer gate, and a ticket it
+/// still holds can commit after this drain answered. Read the held tickets
+/// first: a commit in flight has left them but still counts as a producer.
+fn settled(
+    store: &PolicySnapshotStore,
+    queue: &crate::hook_direct_evidence::DirectEvidenceQueue,
+) -> bool {
+    !store.mcp_relay_pending().has_unsettled(Instant::now()) && !queue.has_unsettled_work()
 }
 
 fn pending_fatal(store: &PolicySnapshotStore) -> Option<Value> {

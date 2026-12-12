@@ -115,6 +115,15 @@ impl PendingRelayEvidence {
         Some(state.push(&self.epoch, record, now))
     }
 
+    /// Whether a forward's record can still reach the drain: one held under
+    /// its ticket, or a slot promised to a decision that will hold one.
+    pub(crate) fn has_unsettled(&self, now: Instant) -> bool {
+        self.state.lock().map_or(true, |mut state| {
+            state.expire(now);
+            !state.records.is_empty() || state.reserved > 0
+        })
+    }
+
     /// Promise one held slot to a decision that writes rows its forward's
     /// record names, so a hold refused after those rows exist cannot happen;
     /// `None` when no slot is free.

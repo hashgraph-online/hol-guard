@@ -492,3 +492,6 @@ fn final_flush_waits_for_an_admitted_decision_that_has_not_offered_its_record() 
     assert_eq!(complete["consumer"]["quiesced"], true);
     assert_eq!(complete["record_count"], 1);
 }
+
+#[path = "hook_direct_evidence_consumer_relay_tests.rs"]
+mod relay;
