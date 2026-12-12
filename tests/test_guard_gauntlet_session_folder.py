@@ -78,6 +78,12 @@ def test_workflow_needs_the_linked_fixture_and_exact_readback(tmp_path: Path) ->
     calls = [_read(target), _edit(target), _read(target, "r2")]
     assert native_tools_scope_error(scenario, calls, {}) is None
     assert native_tools_scope_error(scenario, calls[:-1], {})
+    corrected = [*calls, _edit(target, "e2")]
+    assert native_tools_scope_error(scenario, corrected, {})
+    for suffix in (":raw", ":1-:raw", ":raw:-1", ":1-2"):
+        assert native_tools_scope_error(scenario, [*corrected, _read(target + suffix, "r3")], {}) is None
+    for suffix in (".bak:raw", ":raw:raw", ":0"):
+        assert native_tools_scope_error(scenario, [*corrected, _read(target + suffix, "r3")], {})
     assert native_tools_scope_error(scenario, [*calls[:-1], _read(REPORT, "r2")], {})
     assert session_cwd(tmp_path, tmp_path / "project", WORKFLOW_CASE) == tmp_path / SESSION_FOLDER
     path = tmp_path / "review-worktree/.github/workflows/checks.yml"

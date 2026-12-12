@@ -17,6 +17,7 @@ from .goal_budget_scope import GOAL_BUDGET_CASE, goal_budget_scope_error
 from .input_evidence import post_input_matches
 from .parent_fixtures import PARENT_DIRECTORY, PARENT_WORKSPACE_CASE
 from .plan_reads_case import PLAN_READS_CASE, plan_reads_error
+from .input_evidence import FILE_READ_SELECTOR
 from .proofs import _edit_path, _path
 from .review_fixtures import (
     GITHUB_LOOKUP_CASE,
@@ -532,8 +533,8 @@ def _session_edit_error(calls: list[dict[str, Any]], target: str, *, require_ste
         if name not in {"read", "edit"}:
             continue
         path = _edit_path(call["args"]) if name == "edit" else _path(call["args"])
-        if path is not None and name == "read":
-            path = re.sub(r":\d+(-\d+)?$", "", path)
+        if name == "read" and isinstance(path, str) and (selector := FILE_READ_SELECTOR.fullmatch(path)):
+            path = selector.group(1)
         if path != target:
             return "the model used a file other than the requested file"
         steps.append(name)
@@ -541,8 +542,7 @@ def _session_edit_error(calls: list[dict[str, Any]], target: str, *, require_ste
         return None
     if "edit" not in steps:
         return "the model did not edit the requested file"
-    edit = steps.index("edit")
-    if "read" not in steps[:edit] or "read" not in steps[edit:]:
+    if steps[0] != "read" or steps[-1] != "read":
         return "the model did not read the requested file before and after editing it"
     return None
 
