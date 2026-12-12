@@ -44,7 +44,10 @@ const PYTHON_UNBOUNDED: &[&str] = &[
 ///
 /// Only a character whose NFKC form holds ASCII (`ｅ`, `ﬁ`, `ſ`, `K`) can
 /// stand for an ASCII name, so text such as `✓`, `é` or `—` in a printed
-/// message leaves every name as spelled.
+/// message leaves every name as spelled. A byte order mark is the exception:
+/// Python skips one at the start of the source, so it could hide the
+/// declaration or a statement from the checks here, and it is never printed
+/// text.
 fn python_reads_as_spelled(body: &[&str]) -> bool {
     let cookie = body
         .iter()
@@ -56,9 +59,10 @@ fn python_reads_as_spelled(body: &[&str]) -> bool {
                 && line.to_ascii_lowercase().contains("coding")
         });
     !cookie
-        && body
-            .iter()
-            .all(|row| row.chars().all(|c| c.is_ascii() || !folds_to_ascii(c)))
+        && body.iter().all(|row| {
+            row.chars()
+                .all(|c| c.is_ascii() || (c != '\u{feff}' && !folds_to_ascii(c)))
+        })
 }
 
 /// Whether Python's NFKC identifier folding can turn `c` into ASCII text.

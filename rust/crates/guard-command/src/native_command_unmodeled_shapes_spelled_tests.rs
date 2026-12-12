@@ -39,3 +39,15 @@ fn a_coding_declaration_still_keeps_the_hold() {
     let command = "python3 << 'VALIDATE'\n# -*- coding: utf-8 -*-\nprint('\u{2713}')\nVALIDATE";
     assert_eq!(data_heredocs(command), None);
 }
+
+#[test]
+fn a_byte_order_mark_keeps_the_hold() {
+    for body in [
+        "\u{feff}# coding: utf-8\nprint('\u{2713}')",
+        "\u{feff}import os\nprint('caf\u{e9}')",
+        "print('\u{feff}')",
+    ] {
+        let command = format!("python3 << 'VALIDATE'\n{body}\nVALIDATE");
+        assert_eq!(data_heredocs(&command), None, "{body}");
+    }
+}
