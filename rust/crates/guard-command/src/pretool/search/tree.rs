@@ -33,6 +33,7 @@ mod literal_bracket;
 #[path = "operand.rs"]
 mod operand;
 
+pub(super) use committed_hidden::committed_hidden;
 pub(super) use descendant::{descendant_allowed, hidden_allowed};
 pub(in crate::pretool) use descendant::{key_file_name, SECRET_EXTENSIONS};
 pub(in crate::pretool) use glob_search_cleared::{

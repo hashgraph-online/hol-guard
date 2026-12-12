@@ -637,6 +637,7 @@
       "src/pretool/help_probes.rs",
       "src/pretool/heredoc_inline_route.rs",
       "src/pretool/hidden_listing.rs",
+      "src/pretool/hidden_listing_build_text.rs",
       "src/pretool/hidden_listing_marker.rs",
       "src/pretool/hook_neutering.rs",
       "src/pretool/hidden_listing_secret_leaf.rs",

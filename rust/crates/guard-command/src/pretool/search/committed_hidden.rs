@@ -8,7 +8,8 @@
 //! holds them to review.
 //!
 //! Such an entry is walked when the repository tracks every file it holds,
-//! each file is a small document the tracked-file proof finds free of secrets,
+//! each file is a small document or build file (`hidden_listing_build_text`)
+//! the tracked-file proof finds free of secrets,
 //! and no name on the way is a harness directory, a credential store, an
 //! environment file or `.git`. Links, sockets and untracked files keep the
 //! review, and so does a folder too large or too deep to prove.
@@ -25,7 +26,7 @@ const MAX_DEPTH: usize = 3;
 
 /// Whether `path`, a hidden file or folder a recursive walk reached, holds
 /// only documents the repository commits.
-pub(super) fn committed_hidden(path: &Path, is_file: bool) -> bool {
+pub(in crate::pretool::search) fn committed_hidden(path: &Path, is_file: bool) -> bool {
     if !path.is_absolute()
         || !lowered_names(path)
             .last()
@@ -74,6 +75,7 @@ fn harness_owned(name: &str) -> bool {
 
 fn committed(path: &Path) -> bool {
     crate::pretool::search_scope_tracked::names::committed_document(path)
+        || crate::pretool::read_paths::hidden_listing::build_text::committed_build_text(path)
 }
 
 fn documents_only(directory: &Path, depth: usize, walk: &mut Walk) -> bool {

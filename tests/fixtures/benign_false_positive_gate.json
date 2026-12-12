@@ -92746,6 +92746,84 @@
       },
       "cwd": "worktree",
       "expect": "not_allow"
+    },
+    {
+      "id": "grep-committed-hidden-notes-folder",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "change|cargo",
+        "path": "${HIDDEN_FOLDERS}/.notes"
+      },
+      "cwd": "hidden_folders",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-committed-hidden-review-subfolder",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "change|cargo",
+        "path": "${HIDDEN_FOLDERS}/.notes/review"
+      },
+      "cwd": "hidden_folders",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-committed-hidden-fuzz-build-folder",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "change|cargo",
+        "path": "${HIDDEN_FOLDERS}/.fuzz"
+      },
+      "cwd": "hidden_folders",
+      "expect": "allow"
+    },
+    {
+      "id": "read-committed-hidden-folder-dockerfile",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "${HIDDEN_FOLDERS}/.fuzz/Dockerfile"
+      },
+      "cwd": "hidden_folders",
+      "expect": "allow"
+    },
+    {
+      "id": "read-committed-hidden-folder-requirements-list",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "${HIDDEN_FOLDERS}/.fuzz/requirements-extra.txt"
+      },
+      "cwd": "hidden_folders",
+      "expect": "allow"
     }
   ],
   "mcp_cases": [

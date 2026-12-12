@@ -78,3 +78,38 @@ pub(super) fn repository_hidden_listing_walk(
         walk_skipping_hidden(canonical, &[], &[], false, true)
     }
 }
+
+/// The canonical folder `value` names when a structured content search may
+/// start there: a folder below a repository's own hidden directory, such as
+/// `.notes/review` or `.fuzz`, whose whole tree the committed-hidden proof
+/// covers. Every file in it is tracked, small and secret-free, so a search
+/// rooted there reads only what a search of the repository root would read
+/// through the same proof. The walk below the root still screens each entry.
+pub(super) fn committed_hidden_search_root(
+    value: &str,
+    context: ReadContext<'_>,
+) -> Option<std::path::PathBuf> {
+    if value.is_empty()
+        || value.starts_with(['-', '~'])
+        || value.contains(HAZARDS)
+        || value != value.trim()
+        || value.split(['/', '\\']).any(|part| part == "..")
+        || !crate::pretool::read_paths::repository_hidden_directory(
+            value,
+            context.home_dir,
+            context.cwd,
+        )
+    {
+        return None;
+    }
+    let root = expanded_operand(value, context)?;
+    if !std::fs::symlink_metadata(&root).is_ok_and(|metadata| metadata.is_dir())
+        || guard_secure_fs::contains_symlink_component(&root)
+    {
+        return None;
+    }
+    let canonical = std::fs::canonicalize(&root).ok()?;
+    (!super::git_admin::administrative_overlap(&canonical)
+        && super::tree::committed_hidden(&canonical, false))
+    .then_some(canonical)
+}

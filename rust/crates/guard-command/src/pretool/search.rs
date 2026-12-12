@@ -447,6 +447,24 @@ mod tests;
 /// refuses it as a search root, though a recursive shell search of it is
 /// admitted. A structured search rooted there still walks and screens every
 /// entry below it the same way it does under the repository root.
+/// A structured content search root below a repository's own hidden
+/// directory whose whole tree is committed documents; see
+/// `hidden_root::committed_hidden_search_root`.
+pub(super) fn committed_hidden_search_root(
+    target: &str,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+) -> Option<std::path::PathBuf> {
+    hidden_root::committed_hidden_search_root(
+        target,
+        super::PathContext {
+            home_dir,
+            cwd,
+            ..Default::default()
+        },
+    )
+}
+
 pub(super) fn metadata_directory_target(
     target: &str,
     home_dir: Option<&str>,

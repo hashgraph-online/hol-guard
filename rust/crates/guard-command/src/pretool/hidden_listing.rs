@@ -210,10 +210,13 @@ pub(in crate::pretool) fn repository_hidden_source_document(
     cwd: Option<&str>,
 ) -> bool {
     canonical.is_file()
-        && guard_secure_fs::source_document_extension(canonical)
+        && (guard_secure_fs::source_document_extension(canonical)
+            || build_text::committed_build_text(canonical))
         && repository_hidden_below(canonical, home_dir, cwd, true)
 }
 
+#[path = "hidden_listing_build_text.rs"]
+pub(in crate::pretool) mod build_text;
 #[path = "hidden_listing_marker.rs"]
 mod marker;
 

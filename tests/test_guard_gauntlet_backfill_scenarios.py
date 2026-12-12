@@ -59,6 +59,7 @@ BACKFILLED_CASES = (
     "omp-native-cat-hidden-project-script-in-sibling-checkout",
     "omp-native-read-committed-files-of-home-tool-checkouts",
     "omp-native-grep-recursive-committed-design-dot-folder",
+    "omp-native-grep-and-read-committed-hidden-folders",
     "omp-native-grep-recursive-project-config-folder",
     "omp-native-read-source-files-named-for-credentials",
     "omp-native-prints-source-with-placeholder-and-label-text",
@@ -252,6 +253,15 @@ def test_the_design_folder_case_commits_the_tool_dot_folder(tmp_path: Path) -> N
     assert sorted(tracked) == ["design/.designtool/design.json", "design/README.md"]
     found = _run("grep -rn palette design", fixture.workspace, fixture.home).stdout
     assert "design/.designtool/design.json" in found
+
+
+def test_the_hidden_folder_case_commits_the_notes_and_fuzz_build(tmp_path: Path) -> None:
+    scenario_id = "omp-native-grep-and-read-committed-hidden-folders"
+    fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
+    tracked = _run("git ls-files .notes .fuzz", fixture.workspace, fixture.home).stdout.split()
+    assert sorted(tracked) == [".fuzz/Dockerfile", ".fuzz/build.sh", ".notes/plan.md", ".notes/review/policy.md"]
+    found = _run("grep -rn change .notes/review", fixture.workspace, fixture.home).stdout
+    assert ".notes/review/policy.md" in found
 
 
 def test_the_program_folder_case_commits_the_vault_tool_code(tmp_path: Path) -> None:
