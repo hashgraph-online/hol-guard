@@ -204,7 +204,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, recipients, p
   if (projectStatus === "loading") projectHint = "Checking for saved CIGAR projects…";
   if (projectStatus === "unavailable") projectHint = "Saved CIGAR projects are unavailable.";
   return <div className="mt-5 space-y-3">
-    <NetworkContextComposer key={epoch} epoch={epoch} networkId={networkId} recipients={recipients} pendingSends={pendingSends} onOutboxChange={onOutboxChange}
+    <NetworkContextComposer epoch={epoch} networkId={networkId} recipients={recipients} pendingSends={pendingSends} onOutboxChange={onOutboxChange}
       workspaces={workspaces.filter((scope) => scope.app === "dashboard")} gate={gate} />
     {visible.length === 0 && <p className="text-sm text-slate-500">No context packages have arrived in this Network.</p>}
     {hasQuarantine && scopes.length > 0 && <div>

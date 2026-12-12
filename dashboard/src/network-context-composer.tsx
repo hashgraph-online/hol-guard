@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ActionButton, Badge } from "./approval-center-primitives";
 import { requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { AgentNetworkContextApprovalStaleError, prepareAgentNetworkContext, submitAgentNetworkHookEffect, type AgentNetworkContextApproval, type AgentNetworkContextRecipient, type AgentNetworkPendingContextSend } from "./guard-api";
@@ -51,6 +51,15 @@ export function NetworkContextComposer({ networkId, epoch, recipients, pendingSe
   const size = encoder.encode(text).length;
   const fits = size <= noteByteLimit && noteFitsRelay(text);
   const canPrepare = chosen && workspace && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
+  const currentEpoch = useRef(epoch);
+  useEffect(() => {
+    currentEpoch.current = epoch;
+    if (binding || busy || !envelope || envelope.epoch === epoch) return;
+    setEnvelope(null);
+    setExpiresAt("");
+    setConfirm(false);
+    setError("Network keys changed. Your draft is saved here. Review it again before sending.");
+  }, [epoch, binding, busy, envelope]);
 
   function finish(approved: AgentNetworkContextApproval) {
     setFinished((previous) => new Set([...previous, approved.effect_digest]));
@@ -107,7 +116,7 @@ export function NetworkContextComposer({ networkId, epoch, recipients, pendingSe
         };
         const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, ...content });
         packet = draft.envelope;
-        if (work && (packet.epoch !== epoch || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId)) {
+        if (currentEpoch.current !== epoch || (work && (packet.epoch !== epoch || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId))) {
           throw new Error("Network keys changed. Refresh the Network before sending.");
         }
         setEnvelope(packet);
@@ -182,7 +191,7 @@ export function NetworkContextComposer({ networkId, epoch, recipients, pendingSe
           {workspaces.map((scope) => <option key={scope.scope_id} value={scope.scope_id}>{scope.workspace}</option>)}
         </select>
       </label>
-      {epoch != null && <label className="grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2">Send
+      {(epoch != null || work) && <label className="grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2">Send
         <select className="min-h-11 rounded-lg border border-slate-300 bg-white px-3" value={work?.mode ?? "note"}
           onChange={e => {
             setError(null);

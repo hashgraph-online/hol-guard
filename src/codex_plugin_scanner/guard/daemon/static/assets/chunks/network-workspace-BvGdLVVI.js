@@ -296,6 +296,15 @@ function NetworkContextComposer({ networkId, epoch, recipients, pendingSends = [
   const size = encoder.encode(text).length;
   const fits = size <= noteByteLimit && noteFitsRelay(text);
   const canPrepare = chosen && workspace && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
+  const currentEpoch = reactExports.useRef(epoch);
+  reactExports.useEffect(() => {
+    currentEpoch.current = epoch;
+    if (binding || busy || !envelope || envelope.epoch === epoch) return;
+    setEnvelope(null);
+    setExpiresAt("");
+    setConfirm(false);
+    setError("Network keys changed. Your draft is saved here. Review it again before sending.");
+  }, [epoch, binding, busy, envelope]);
   function finish(approved) {
     setFinished((previous) => /* @__PURE__ */ new Set([...previous, approved.effect_digest]));
   }
@@ -348,7 +357,7 @@ function NetworkContextComposer({ networkId, epoch, recipients, pendingSends = [
         };
         const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, ...content });
         packet = draft.envelope;
-        if (work && (packet.epoch !== epoch || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId)) {
+        if (currentEpoch.current !== epoch || work && (packet.epoch !== epoch || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId)) {
           throw new Error("Network keys changed. Refresh the Network before sending.");
         }
         setEnvelope(packet);
@@ -437,7 +446,7 @@ function NetworkContextComposer({ networkId, epoch, recipients, pendingSends = [
           }
         )
       ] }),
-      epoch != null && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2", children: [
+      (epoch != null || work) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2", children: [
         "Send",
         /* @__PURE__ */ jsxRuntimeExports.jsxs(
           "select",
@@ -687,8 +696,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, recipients, pendingS
         onOutboxChange,
         workspaces: workspaces.filter((scope) => scope.app === "dashboard"),
         gate
-      },
-      epoch
+      }
     ),
     visible.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: "No context packages have arrived in this Network." }),
     hasQuarantine && scopes.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
@@ -1718,6 +1726,18 @@ function keyStatus(network) {
   if (network.mls_epoch == null) return "Key status unavailable.";
   return `Local key epoch ${network.mls_epoch}.`;
 }
+function sectionCopy(tab, inNetwork) {
+  if (tab === "activity") return ["Encrypted activity, at a glance", "Accepted, delivered, decrypted, displayed, and acknowledged remain separate states."];
+  if (tab === "agents") return ["Members and trust", "Verify fingerprints and capabilities before an agent can share context."];
+  if (tab === "context") return ["Quarantined context proposals", "Review packages from verified Network members before keeping them in CIGAR."];
+  if (tab === "work") {
+    let detail = "Work across this device. Check the executor before assuming a running task has stopped.";
+    if (inNetwork) detail = "Requests admitted from this Network. Each run needs local approval.";
+    return ["Bounded delegation", detail];
+  }
+  if (tab === "policies") return ["Admission policy", "Choose who may join, what may be shared, and which actions require approval."];
+  return ["Local audit", "Receipts contain decisions and digests without conversation content."];
+}
 function GroupRoster({ agents, networkId, loading, unavailable }) {
   if (unavailable) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Agent records unavailable. Check recovery and reconnect." });
   if (loading) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking agents…" });
@@ -1770,6 +1790,8 @@ function NetworkWorkspace(props) {
   const selectedNetwork = statusUnavailable || !status?.enabled || status.recovery_required ? void 0 : localNetworks.find((network) => network.network_id === routeNetworkId);
   const defaultTab = routeNetworkId ? "swarm" : props.enrollmentAgent && route === "/networks" ? "agents" : "activity";
   const activeTab = section?.route === route ? section.tab : defaultTab;
+  const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
+  const sendEpoch = selectedNetwork?.mls_epoch_update_required ? null : selectedNetwork?.mls_epoch;
   const [destination, setDestination] = reactExports.useState("");
   const registrationNetwork = localNetworks.find((network) => network.network_id === destination);
   const canRegister = !!registrationNetwork && !!status?.enabled && !status.recovery_required && !statusUnavailable;
@@ -2071,9 +2093,9 @@ function NetworkWorkspace(props) {
     ] }),
     activeTab !== "swarm" && (!routeNetworkId || selectedNetwork) && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-brand-dark/10 bg-white p-6", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: tabs.find(([value]) => value === activeTab)?.[1] ?? "Activity" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "mt-2 text-xl font-semibold text-brand-dark", children: activeTab === "activity" ? "Encrypted activity, at a glance" : activeTab === "agents" ? "Members and trust" : activeTab === "context" ? "Quarantined context proposals" : activeTab === "work" ? "Bounded delegation" : activeTab === "policies" ? "Admission policy" : "Local audit" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-2xl text-sm leading-6 text-slate-500", children: activeTab === "activity" ? "Accepted, delivered, decrypted, displayed, and acknowledged remain separate states." : activeTab === "agents" ? "Verify fingerprints and capabilities before an agent can share context." : activeTab === "context" ? "Review packages from verified Network members before keeping them in CIGAR." : activeTab === "work" ? routeNetworkId ? "Requests admitted from this Network. Each run needs local approval." : "Work across this device. Check the executor before assuming a running task has stopped." : activeTab === "policies" ? "Choose who may join, what may be shared, and which actions require approval." : "Receipts contain decisions and digests without conversation content." }),
-      activeTab === "context" && selectedNetwork ? /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkContextPanel, { epoch: selectedNetwork.mls_epoch_update_required ? null : selectedNetwork.mls_epoch, proposals, networkId: selectedNetwork.network_id, recipients: selectedNetwork.context_recipients ?? [], pendingSends: selectedNetwork.pending_context_sends, onOutboxChange: refreshNetworkStatus, onRefresh: refreshAfterContextReview, onUpdate: confirmContextReview }, selectedNetwork.network_id) : null,
+      /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "mt-2 text-xl font-semibold text-brand-dark", children: sectionTitle }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-2xl text-sm leading-6 text-slate-500", children: sectionDescription }),
+      activeTab === "context" && selectedNetwork && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkContextPanel, { epoch: sendEpoch, proposals, networkId: selectedNetwork.network_id, recipients: selectedNetwork.context_recipients ?? [], pendingSends: selectedNetwork.pending_context_sends, onOutboxChange: refreshNetworkStatus, onRefresh: refreshAfterContextReview, onUpdate: confirmContextReview }, selectedNetwork.network_id),
       /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkWorkPanel, { networkId: routeNetworkId, active: activeTab === "work" && (!routeNetworkId || !!selectedNetwork) }, routeNetworkId ?? "")
     ] }),
     activeTab === "agents" && rosterState === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Guard could not read the live agent roster." }),

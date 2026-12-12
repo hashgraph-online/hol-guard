@@ -21,6 +21,19 @@ function keyStatus(network: NonNullable<AgentNetworkLocalStatus["local_networks"
   return `Local key epoch ${network.mls_epoch}.`;
 }
 
+function sectionCopy(tab: string, inNetwork: boolean) {
+  if (tab === "activity") return ["Encrypted activity, at a glance", "Accepted, delivered, decrypted, displayed, and acknowledged remain separate states."];
+  if (tab === "agents") return ["Members and trust", "Verify fingerprints and capabilities before an agent can share context."];
+  if (tab === "context") return ["Quarantined context proposals", "Review packages from verified Network members before keeping them in CIGAR."];
+  if (tab === "work") {
+    let detail = "Work across this device. Check the executor before assuming a running task has stopped.";
+    if (inNetwork) detail = "Requests admitted from this Network. Each run needs local approval.";
+    return ["Bounded delegation", detail];
+  }
+  if (tab === "policies") return ["Admission policy", "Choose who may join, what may be shared, and which actions require approval."];
+  return ["Local audit", "Receipts contain decisions and digests without conversation content."];
+}
+
 function GroupRoster({ agents, networkId, loading, unavailable }: {
   agents: AgentNetworkAgent[]; networkId: string; loading: boolean; unavailable: boolean;
 }) {
@@ -80,6 +93,8 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
     localNetworks.find((network) => network.network_id === routeNetworkId);
   const defaultTab = routeNetworkId ? 'swarm' : props.enrollmentAgent && route === '/networks' ? 'agents' : 'activity';
   const activeTab = section?.route === route ? section.tab : defaultTab;
+  const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
+  const sendEpoch = selectedNetwork?.mls_epoch_update_required ? null : selectedNetwork?.mls_epoch;
   const [destination, setDestination] = useState('');
   const registrationNetwork = localNetworks.find(network => network.network_id === destination);
   const canRegister = !!registrationNetwork && !!status?.enabled && !status.recovery_required && !statusUnavailable;
@@ -353,7 +368,11 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
       </section>
     )}
     {activeTab !== 'swarm' && (!routeNetworkId || selectedNetwork) && (
-    <section className="rounded-2xl border border-brand-dark/10 bg-white p-6"><SectionLabel>{tabs.find(([value]) => value === activeTab)?.[1] ?? 'Activity'}</SectionLabel><h2 className="mt-2 text-xl font-semibold text-brand-dark">{activeTab === 'activity' ? 'Encrypted activity, at a glance' : activeTab === 'agents' ? 'Members and trust' : activeTab === 'context' ? 'Quarantined context proposals' : activeTab === 'work' ? 'Bounded delegation' : activeTab === 'policies' ? 'Admission policy' : 'Local audit'}</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">{activeTab === 'activity' ? 'Accepted, delivered, decrypted, displayed, and acknowledged remain separate states.' : activeTab === 'agents' ? 'Verify fingerprints and capabilities before an agent can share context.' : activeTab === 'context' ? 'Review packages from verified Network members before keeping them in CIGAR.' : activeTab === 'work' ? routeNetworkId ? 'Requests admitted from this Network. Each run needs local approval.' : 'Work across this device. Check the executor before assuming a running task has stopped.' : activeTab === 'policies' ? 'Choose who may join, what may be shared, and which actions require approval.' : 'Receipts contain decisions and digests without conversation content.'}</p>{activeTab === 'context' && selectedNetwork ? <NetworkContextPanel epoch={selectedNetwork.mls_epoch_update_required ? null : selectedNetwork.mls_epoch} key={selectedNetwork.network_id} proposals={proposals} networkId={selectedNetwork.network_id} recipients={selectedNetwork.context_recipients ?? []} pendingSends={selectedNetwork.pending_context_sends} onOutboxChange={refreshNetworkStatus} onRefresh={refreshAfterContextReview} onUpdate={confirmContextReview} /> : null}
+    <section className="rounded-2xl border border-brand-dark/10 bg-white p-6">
+      <SectionLabel>{tabs.find(([value]) => value === activeTab)?.[1] ?? "Activity"}</SectionLabel>
+      <h2 className="mt-2 text-xl font-semibold text-brand-dark">{sectionTitle}</h2>
+      <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">{sectionDescription}</p>
+      {activeTab === "context" && selectedNetwork && <NetworkContextPanel epoch={sendEpoch} key={selectedNetwork.network_id} proposals={proposals} networkId={selectedNetwork.network_id} recipients={selectedNetwork.context_recipients ?? []} pendingSends={selectedNetwork.pending_context_sends} onOutboxChange={refreshNetworkStatus} onRefresh={refreshAfterContextReview} onUpdate={confirmContextReview} />}
       <NetworkWorkPanel key={routeNetworkId ?? ""} networkId={routeNetworkId} active={activeTab === 'work' && (!routeNetworkId || !!selectedNetwork)} />
     </section>
     )}

@@ -194,9 +194,11 @@ test("work requests send only bounded terms through the approved context hook", 
   const envelope = { network_id: "alpha", epoch: 3, recipient_key_id: "peer-a", ciphertext: "sealed" };
   const actions: string[] = [];
   let stale = true;
+  let epoch = 1;
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
-    enabled: true, networks: 1, local_networks: [{ network_id: "alpha", display_name: "Design", mls_epoch: 3,
-      context_recipients: [{ key_id: "peer-a", uaid: "uaid:aid:design" }] }],
+    enabled: true, networks: 1, local_networks: [{ network_id: "alpha", display_name: "Design", mls_epoch: epoch,
+      context_recipients: [{ key_id: "peer-a", uaid: "uaid:aid:design" },
+        { key_id: "peer-" + epoch, uaid: "uaid:aid:new-" + epoch }] }],
   } }));
   await page.route("**/v1/agent-network/context/proposals", route => route.fulfill({ json: { items: [] } }));
   await page.route("**/v1/context-assistance/workspace*", route => {
@@ -233,6 +235,15 @@ test("work requests send only bounded terms through the approved context hook", 
   await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Context" }).click();
   await page.getByRole("combobox", { name: "Recipient" }).selectOption("peer-a");
   await page.getByRole("combobox", { name: "CIGAR project" }).selectOption("scope");
+  const refresh = async (next: number) => {
+    epoch = next;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.getByRole("option", { name: "uaid:aid:new-" + next })).toBeAttached();
+  };
+  const note = page.getByRole("textbox", { name: /^Context/ });
+  await note.fill("Keep this private draft");
+  await refresh(2);
+  await expect(note).toHaveValue("Keep this private draft");
   await page.getByRole("combobox", { name: "Send" }).selectOption("plan");
   await page.getByLabel("Capability pack", { exact: true }).setInputFiles({
     name: "private-pack", mimeType: "application/octet-stream", buffer: Buffer.from("abc"),
@@ -241,6 +252,9 @@ test("work requests send only bounded terms through the approved context hook", 
   await page.getByLabel("Budget units").fill("9007199254740992");
   await expect(send).toBeDisabled();
   await page.getByLabel("Budget units").fill("25");
+  await expect(send).toBeEnabled();
+  await refresh(3);
+  await expect(page.getByLabel("Budget units")).toHaveValue("25");
   await expect(send).toBeEnabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await send.press("Enter");
