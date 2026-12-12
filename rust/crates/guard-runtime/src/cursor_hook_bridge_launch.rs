@@ -15,6 +15,7 @@ use crate::hook_env_stamp::{current_environment, environment_from, DecodedEnviro
 
 const ENV_PREFIX: &str = "HOL_GUARD_CURSOR_CAPTURED_";
 const CWD_ENV: &str = "HOL_GUARD_CURSOR_FROZEN_CWD";
+const BUDGET_ENV: &str = "HOL_GUARD_CURSOR_FROZEN_BUDGET_MS";
 
 pub(super) struct RuntimeInputs {
     pub(super) cwd: Option<PathBuf>,
@@ -122,9 +123,21 @@ fn run_bridge(python_argv: &[String], frozen: bool) -> i32 {
     } else {
         RuntimeInputs::current()
     };
-    let Some(client) = client(python_argv, started, inputs.cwd.as_deref()) else {
+    let Some(mut client) = client(python_argv, started, inputs.cwd.as_deref()) else {
         return unavailable(event);
     };
+    if frozen {
+        let budget_ms = std::env::var(BUDGET_ENV)
+            .ok()
+            .and_then(|raw| raw.parse::<u64>().ok());
+        let Some(deadline) = budget_ms
+            .filter(|budget| *budget > 0)
+            .and_then(|budget| started.checked_add(Duration::from_millis(budget)))
+        else {
+            return unavailable(event);
+        };
+        client.deadline = client.deadline.min(deadline);
+    }
     let raw = match read_hook_input(client.deadline) {
         Input::Read(raw) => raw,
         Input::Failed if Instant::now() >= client.deadline => return unavailable(event),
@@ -195,9 +208,14 @@ mod tests {
         let (payload, mapped) = hook_object(raw).ok().unwrap();
         let request = request_for(&client, &payload, mapped, &inputs).unwrap();
         let equivalent = request_for(&client, &payload, mapped, &expected).unwrap();
+        let expected_workspace = cwd.join("project");
         assert_eq!(
             request.query,
-            "guard-home=%2Fg&workspace=project&home=%2Fhome%2Fu"
+            crate::cursor_hook_bridge::hook_query(
+                &client.guard_home,
+                expected_workspace.to_str(),
+                client.home.as_deref()
+            )
         );
         assert_eq!(request.data, equivalent.data);
         let payload: Value = serde_json::from_str(&request.data).unwrap();

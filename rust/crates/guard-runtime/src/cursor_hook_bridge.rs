@@ -140,11 +140,13 @@ fn directory_candidate(value: &str, mapped: bool, cwd: Option<&Path>) -> Option<
     if candidate.is_empty() || unencodable {
         return None;
     }
-    let directory = cwd.map_or_else(
-        || Path::new(candidate).is_dir(),
-        |root| root.join(candidate).is_dir(),
-    );
-    directory.then(|| candidate.to_owned())
+    if let Some(cwd) = cwd {
+        let path = cwd.join(candidate);
+        return (path.is_absolute() && path.is_dir())
+            .then(|| path.into_os_string().into_string().ok())
+            .flatten();
+    }
+    Path::new(candidate).is_dir().then(|| candidate.to_owned())
 }
 
 /// `_workspace_from_cursor_input` for a payload read with lone surrogates
