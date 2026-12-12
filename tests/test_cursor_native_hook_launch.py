@@ -100,12 +100,23 @@ def test_frozen_cursor_timeout_returns_one_complete_event_response(
         assert answer == {}
 
 
-@pytest.mark.parametrize(("accepted", "lookup_time", "exit_code"), [(True, 45.0, 2), (True, 44.0, 3), (False, 45.0, 3)])
-def test_frozen_cursor_discovery_timeout_requires_an_accepted_script(
+@pytest.mark.parametrize(
+    ("accepted", "lookup_time", "event", "error", "exit_code"),
+    [
+        (True, 45.0, "beforeReadFile", False, 2),
+        (True, 44.0, "beforeReadFile", False, 2),
+        (True, 44.0, "afterMCPExecution", False, 0),
+        (True, 44.0, "beforeReadFile", True, 2),
+        (False, 45.0, "beforeReadFile", False, 3),
+    ],
+)
+def test_frozen_cursor_discovery_failure_requires_an_accepted_script(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     accepted: bool,
     lookup_time: float,
+    event: str,
+    error: bool,
     exit_code: int,
 ) -> None:
     from codex_plugin_scanner.guard import native_hook_bridge
@@ -118,12 +129,19 @@ def test_frozen_cursor_discovery_timeout_requires_an_accepted_script(
         nonlocal now
         assert accepted
         now = lookup_time
+        if error:
+            raise OSError("runtime copy could not be published")
         return None
 
     monkeypatch.setattr(native_hook_bridge, "native_hook_bridge_executable", discover)
-    assert cursor_client.run_frozen_cursor_hook(["hook.py", "--cursor-hook-event", "beforeReadFile"]) == exit_code
+    assert cursor_client.run_frozen_cursor_hook(["hook.py", "--cursor-hook-event", event]) == exit_code
     output = capsys.readouterr().out
-    assert (json.loads(output)["permission"] if output else None) == ("deny" if exit_code == 2 else None)
+    if exit_code == 2:
+        assert json.loads(output)["permission"] == "deny"
+    elif exit_code == 0:
+        assert json.loads(output) == {}
+    else:
+        assert output == ""
 
 
 def test_frozen_cursor_launch_reads_the_managed_client_without_running_it(
