@@ -31,6 +31,7 @@ pub(crate) const LAUNCH_INVALID: &str = "codex_hook_launch_invalid";
 const SCHEMA_VERSION: i64 = 2;
 const STATE_FILE: &str = "daemon-state.json";
 pub(crate) const LEGACY_PROBE_FILE: &str = "runtime_transition_hook_probe.py";
+const LEGACY_RECEIPT_FILE: &str = "native_decision_receipt.py";
 const REQUIRED_ROLES: [&str; 7] = [
     "bridge",
     "daemon_entrypoint",
@@ -287,6 +288,10 @@ fn packaged_files<'a>(manifest: &'a Object, roots: &[PathBuf]) -> Checked<Packag
         .get("packaged_files")
         .and_then(Value::as_array)
         .ok_or_else(|| invalid("packaged-file identity is invalid"))?;
+    let bridge = files
+        .iter()
+        .filter_map(Value::as_object)
+        .find(|identity| identity.get("role").and_then(Value::as_str) == Some("bridge"));
     let mut packaged: Packaged<'a> = Vec::new();
     for value in files {
         let identity = mapping(Some(value), "packaged file")?;
@@ -295,11 +300,24 @@ fn packaged_files<'a>(manifest: &'a Object, roots: &[PathBuf]) -> Checked<Packag
             .and_then(Value::as_str)
             .filter(|role| packaged.iter().all(|(name, _)| name != role))
             .ok_or_else(|| invalid("packaged-file roles are invalid"))?;
-        verify_regular_in(value, Some(roots)).map_err(file)?;
+        if role != "native_receipt"
+            || !bridge.is_some_and(|bridge| receipt_reuses_bridge(identity, bridge))
+        {
+            verify_regular_in(value, Some(roots)).map_err(file)?;
+        }
         packaged.push((role, identity));
     }
     complete(&packaged)?;
     Ok(packaged)
+}
+
+/// A receipt that records exactly the bridge's identity needs no second file
+/// check. Every field other than the role must match before reusing that check.
+pub(crate) fn receipt_reuses_bridge(receipt: &Object, bridge: &Object) -> bool {
+    receipt.len() == bridge.len()
+        && receipt
+            .iter()
+            .all(|(field, value)| field == "role" || bridge.get(field) == Some(value))
 }
 
 /// Every launch role, plus a receipt channel if supported. Older installs
@@ -318,23 +336,51 @@ fn complete(packaged: &Packaged<'_>) -> Checked<()> {
     Ok(())
 }
 
-/// The observation modules, when recorded, sit beside `runtime_path`.
-fn verify_observation_paths(packaged: &Packaged<'_>, runtime_path: &Path) -> Checked<()> {
-    let beside = |name: &str| Value::from(spelled(&canonical(&runtime_path.with_file_name(name))));
-    let path_of = |role: &str| packaged_role(packaged, role).map(|identity| identity.get("path"));
-    for (role, name) in [
-        ("hook_probe", LEGACY_PROBE_FILE),
-        ("native_receipt", "native_decision_receipt.py"),
-    ] {
-        if packaged.iter().any(|(found, _)| *found == role) && path_of(role)? != Some(&beside(name))
-        {
-            return Err((
-                LAUNCH_INVALID.to_owned(),
-                "managed Codex observation package path is invalid".to_owned(),
-            ));
-        }
+/// New manifests bind the receipt to the bridge. Older source manifests
+/// named sidecar files, and older frozen manifests bound both roles to the
+/// executable. The legacy probe must still satisfy its original path checks.
+pub(crate) fn observation_paths_match(
+    bridge: &Path,
+    runtime_path: &Path,
+    receipt: Option<&Path>,
+    probe: Option<&Path>,
+) -> bool {
+    let Some(receipt) = receipt else {
+        return probe.is_none();
+    };
+    if receipt == bridge {
+        return probe.is_none() || (runtime_path == bridge && probe == Some(bridge));
     }
-    Ok(())
+    runtime_path != bridge
+        && receipt == canonical(&runtime_path.with_file_name(LEGACY_RECEIPT_FILE))
+        && probe.is_none_or(|path| {
+            path == receipt.with_file_name(LEGACY_PROBE_FILE)
+                && path == canonical(&runtime_path.with_file_name(LEGACY_PROBE_FILE))
+        })
+}
+
+fn verify_observation_paths(packaged: &Packaged<'_>, runtime_path: &Path) -> Checked<()> {
+    let path_of = |role| {
+        packaged_role(packaged, role)
+            .ok()?
+            .get("path")?
+            .as_str()
+            .map(Path::new)
+    };
+    if path_of("bridge").is_some_and(|bridge| {
+        observation_paths_match(
+            bridge,
+            runtime_path,
+            path_of("native_receipt"),
+            path_of("hook_probe"),
+        )
+    }) {
+        return Ok(());
+    }
+    Err((
+        LAUNCH_INVALID.to_owned(),
+        "managed Codex observation package path is invalid".to_owned(),
+    ))
 }
 
 /// `_verify_transport`: the packaged modules sit beside `runtime_path`, and

@@ -60,6 +60,7 @@ fn a_source_caller_names_its_package_files_under_its_root() {
         ]
     );
     assert_eq!(files[0][1], "/g/hol-guard-runtime");
+    assert_eq!(files[1][1], files[0][1]);
     let root = "/opt/guard/site/codex_plugin_scanner";
     let path = |role: &str| {
         files
