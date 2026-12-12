@@ -22,11 +22,34 @@ fn enrollment_ref(epoch: &str, agent: &guard_swarm::Agent) -> Option<String> {
     {
         return None;
     }
+    run_ref(epoch, agent).ok()
+}
+
+#[cfg(feature = "agent_network_mls")]
+fn run_ref(epoch: &str, agent: &guard_swarm::Agent) -> Result<String, &'static str> {
     request_digest_with_limit(
         &(epoch, &agent.id, &agent.harness, agent.started_at_ms),
         1024,
     )
-    .ok()
+    .map_err(|_| "swarm_unavailable")
+}
+
+#[cfg(feature = "agent_network_mls")]
+fn run_present(
+    epoch: &str,
+    agents: &[guard_swarm::Agent],
+    reference: &str,
+) -> Result<bool, &'static str> {
+    if epoch.is_empty() {
+        return Err("swarm_unavailable");
+    }
+    for agent in agents {
+        if agent.origin == guard_swarm::AgentOrigin::Managed && run_ref(epoch, agent)? == reference
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 #[derive(Default)]
@@ -36,6 +59,11 @@ pub(crate) struct ResidentSwarm {
 }
 
 impl ResidentSwarm {
+    #[cfg(feature = "agent_network_mls")]
+    pub(crate) fn network_executor(&self) -> &guard_swarm::Service {
+        &self.service
+    }
+
     pub(crate) fn shutdown(&self) {
         self.service.shutdown();
     }
@@ -72,11 +100,17 @@ pub(crate) struct Query {
 pub(crate) enum Input {
     Snapshot {},
     #[cfg(feature = "agent_network_mls")]
+    SyncNetworkWork {},
+    #[cfg(feature = "agent_network_mls")]
     LaunchReceipt {
         key: guard_swarm::LaunchKey,
     },
     #[cfg(feature = "agent_network_mls")]
     EnrollmentTarget {
+        agent_ref: String,
+    },
+    #[cfg(feature = "agent_network_mls")]
+    RunPresence {
         agent_ref: String,
     },
     Launch {
@@ -100,6 +134,12 @@ pub(crate) fn evaluate(request: &Request, store: &PolicySnapshotStore) -> Result
         }
         store.require_guard_home(&request.query.guard_home)?;
         let swarm = store.swarm();
+        #[cfg(feature = "agent_network_mls")]
+        if matches!(request.query.input, Input::SyncNetworkWork {}) {
+            let home = std::path::Path::new(&request.query.guard_home);
+            crate::agent_network_local::sync_work(home, &swarm.service).map_err(str::to_owned)?;
+            return Ok(json!({"synchronized":true}));
+        }
         #[cfg(feature = "agent_network_mls")]
         if let Input::LaunchReceipt { key } = &request.query.input {
             // Recovery reads only the live resident. It cannot reconfigure
@@ -137,7 +177,9 @@ pub(crate) fn evaluate(request: &Request, store: &PolicySnapshotStore) -> Result
         }
         let payload = match &request.query.input {
             #[cfg(feature = "agent_network_mls")]
-            Input::LaunchReceipt { .. } => return Err("native_swarm_request_invalid".into()),
+            Input::LaunchReceipt { .. } | Input::SyncNetworkWork {} => {
+                return Err("native_swarm_request_invalid".into())
+            }
             Input::Snapshot {} => {
                 let snapshot = swarm.service.snapshot().map_err(str::to_owned)?;
                 let payload = json!({"snapshot": snapshot});
@@ -154,6 +196,13 @@ pub(crate) fn evaluate(request: &Request, store: &PolicySnapshotStore) -> Result
                     }
                 }
                 payload
+            }
+            #[cfg(feature = "agent_network_mls")]
+            Input::RunPresence { agent_ref } => {
+                crate::agent_network_local::require_networks(home)
+                    .map_err(|_| "swarm_network_disabled")?;
+                let snapshot = swarm.service.snapshot().map_err(str::to_owned)?;
+                json!({"present":run_present(&snapshot.epoch, &snapshot.agents, agent_ref)?})
             }
             #[cfg(feature = "agent_network_mls")]
             Input::EnrollmentTarget { agent_ref } => {

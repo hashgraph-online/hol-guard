@@ -89,6 +89,30 @@
       }
     },
     {
+      "id": "plugin-pinned-action-unbound",
+      "label": "benign",
+      "surface": "codex",
+      "rule": "GITHUB_ACTION_UNPINNED",
+      "check": "Third-party GitHub Actions pinned to SHAs",
+      "bindSourceRevision": false,
+      "files": {
+        ".codex-plugin/plugin.json": "{\"name\":\"fixture-plugin\",\"description\":\"A workflow fixture.\",\"version\":\"1.0.0\"}\n",
+        ".github/workflows/check.yml": "name: Fixture check\non: workflow_dispatch\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: fixture-org/fixture-action@0123456789abcdef0123456789abcdef01234567\n"
+      }
+    },
+    {
+      "id": "plugin-mutable-action-unbound",
+      "label": "vulnerable",
+      "surface": "codex",
+      "rule": "GITHUB_ACTION_UNPINNED",
+      "check": "Third-party GitHub Actions pinned to SHAs",
+      "bindSourceRevision": false,
+      "files": {
+        ".codex-plugin/plugin.json": "{\"name\":\"fixture-plugin\",\"description\":\"A workflow fixture.\",\"version\":\"1.0.0\"}\n",
+        ".github/workflows/check.yml": "name: Fixture check\non: workflow_dispatch\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: fixture-org/fixture-action@v1\n"
+      }
+    },
+    {
       "id": "skill-with-description",
       "label": "benign",
       "surface": "skill",

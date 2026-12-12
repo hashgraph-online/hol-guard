@@ -27,6 +27,7 @@ use crate::hook_removal_prune::{
 use crate::pyjson::{parse, parse_mapping_lone_surrogates, PyVal};
 
 const SCHEMA: &str = "hook-removal-sweep.v1";
+const REINSTALL_COMMAND: &str = "hol-guard install --all";
 pub(crate) const DISCOVERY_FEATURE: &str = "native-hook-removal-discovery-v1";
 pub(crate) const PLAN_FEATURE: &str = "native-hook-removal-plan-v1";
 pub(crate) const REPORT_FEATURE: &str = "native-hook-removal-report-v1";
@@ -168,7 +169,7 @@ fn absolute(value: &str) -> Result<PathBuf, String> {
 
 fn answer(request: &Request) -> Result<Value, String> {
     if request.schema != SCHEMA
-        || request.plan.is_some() != (request.op == "plan")
+        || request.plan.is_some() != matches!(request.op.as_str(), "plan" | "preflight")
         || request.report.is_some() != (request.op == "report")
         || request.finish_report.is_some() != (request.op == "finish-report")
         || (request.scope.is_some()
@@ -191,16 +192,16 @@ fn answer(request: &Request) -> Result<Value, String> {
             backup::finalize(request)
         }
         _ if request.has_backup_fields() => Err(invalid()),
-        "plan" | "report" | "finish-report"
+        "plan" | "preflight" | "report" | "finish-report"
             if request.path.is_none()
                 && request.candidates.is_empty()
                 && request.roots.is_empty()
-                && !request.dry_run =>
+                && (!request.dry_run || request.op == "preflight") =>
         {
             if let Some(finish) = &request.finish_report {
                 plan::finish(finish)
             } else if let Some(plan) = &request.plan {
-                plan::answer(plan)
+                plan::answer(plan, (request.op == "preflight").then_some(request.dry_run))
             } else {
                 plan::report(request.report.as_ref().ok_or_else(invalid)?)
             }
@@ -234,7 +235,7 @@ fn answer(request: &Request) -> Result<Value, String> {
             if candidates.len() > MAX_CANDIDATES {
                 return Err(invalid());
             }
-            let (files, links) = split_candidates(candidates, &roots);
+            let (files, links, _) = split_candidates(candidates, &roots);
             if request.op == "files" {
                 let names: Vec<&str> = files.iter().map(|(text, _)| text.as_str()).collect();
                 return Ok(json!({ "files": names }));
@@ -265,11 +266,19 @@ fn sweep_results<'a>(
 }
 
 /// Existing candidates with a sweepable suffix, split into regular files
-/// inside a root and symlinks, each kept once in request order.
-fn split_candidates(candidates: Candidates, roots: &[PathBuf]) -> (Candidates, Candidates) {
+/// inside a root and symlinks, each kept once in request order. The last
+/// result records a filesystem error that prevented checking the scope.
+fn split_candidates(candidates: Candidates, roots: &[PathBuf]) -> (Candidates, Candidates, bool) {
+    let mut incomplete = false;
     let roots: Vec<PathBuf> = roots
         .iter()
-        .filter_map(|root| fs::canonicalize(root).ok())
+        .filter_map(|root| match fs::canonicalize(root) {
+            Ok(resolved) => Some(resolved),
+            Err(error) => {
+                incomplete |= error.kind() != std::io::ErrorKind::NotFound;
+                None
+            }
+        })
         .collect();
     let mut files: Candidates = Vec::new();
     let mut links: Candidates = Vec::new();
@@ -282,19 +291,20 @@ fn split_candidates(candidates: Candidates, roots: &[PathBuf]) -> (Candidates, C
         if !sweepable || seen {
             continue;
         }
-        if fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
-            links.push((text, path));
-        } else if fs::metadata(&path).is_ok_and(|metadata| metadata.is_file())
-            && inside(&path, &roots)
-        {
-            files.push((text, path));
+        match fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.file_type().is_symlink() => links.push((text, path)),
+            Ok(metadata) if metadata.is_file() => match fs::canonicalize(&path) {
+                Ok(resolved) if roots.iter().any(|root| resolved.starts_with(root)) => {
+                    files.push((text, path));
+                }
+                Err(_) => incomplete = true,
+                Ok(_) => {}
+            },
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => incomplete = true,
+            _ => {}
         }
     }
-    (files, links)
-}
-
-fn inside(path: &Path, roots: &[PathBuf]) -> bool {
-    fs::canonicalize(path).is_ok_and(|resolved| roots.iter().any(|root| resolved.starts_with(root)))
+    (files, links, incomplete)
 }
 
 struct SweepResult<'a> {
@@ -487,7 +497,7 @@ fn write_temporary(
 mod backup;
 #[path = "hook_removal_plan.rs"]
 mod plan;
-pub(crate) use plan::PlanRequest;
+pub(crate) use plan::{preflight::FEATURE as PREFLIGHT_FEATURE, PlanRequest};
 #[path = "hook_removal_progress.rs"]
 pub(crate) mod progress;
 #[path = "hook_removal_scoped.rs"]

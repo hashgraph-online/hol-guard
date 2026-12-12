@@ -906,6 +906,7 @@
       "src/pretool/shell_syntax_check.rs",
       "src/pretool/sink_peel.rs",
       "src/pretool/sink_peel_globs.rs",
+      "src/pretool/sink_peel_heredoc_tests.rs",
       "src/pretool/sink_peel_lex.rs",
       "src/pretool/sink_peel_log.rs",
       "src/pretool/sink_peel_report.rs",

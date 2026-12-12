@@ -25,6 +25,7 @@ from ci.gauntlet.backfill_fixtures import (
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.fixtures import create_fixture
 from ci.gauntlet.nested_package_fixtures import NESTED_PACKAGE_CASES
+from ci.gauntlet.review_fixtures import recorded_gh_calls
 
 SCENARIOS = {scenario.id: scenario for scenario in load_catalog()}
 BACKFILLED_CASES = (
@@ -46,6 +47,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-clock-poll-loops",
     "omp-native-shell-counted-poll-loops",
     "omp-native-shell-quoted-dollar-in-printed-reads",
+    "omp-native-shell-poll-reads-through-a-pipeline",
     "omp-native-shell-clock-compares-and-branches",
     "omp-native-shell-interpreter-version-substitutions",
     "omp-native-cd-folder-grep-unmatched-glob",
@@ -73,11 +75,12 @@ BACKFILLED_CASES = (
 )
 
 
-def _run(command: str, workspace: Path, home: Path) -> subprocess.CompletedProcess[str]:
+def _run(command: str, workspace: Path, home: Path, stub_dir: Path | None = None) -> subprocess.CompletedProcess[str]:
+    path = os.environ.get("PATH", "")
     environment = {
         "HOME": str(home),
         "GIT_CONFIG_NOSYSTEM": "1",
-        "PATH": os.environ.get("PATH", ""),
+        "PATH": f"{stub_dir}{os.pathsep}{path}" if stub_dir else path,
     }
     return subprocess.run(
         ["bash", "-c", command], cwd=workspace, env=environment, capture_output=True, text=True, timeout=60
@@ -95,9 +98,15 @@ def test_every_listed_command_exits_cleanly(tmp_path: Path, scenario_id: str) ->
     scenario = SCENARIOS[scenario_id].render(
         {"home": str(fixture.home), "workspace": str(fixture.workspace), "root": str(fixture.root)}
     )
+    # A case that polls GitHub reads the fixture's recording `gh` stand-in, as
+    # the live runner's PATH does, and must reach it.
+    calls_gh = any("gh " in command for command in scenario.commands)
+    stub_dir = fixture.root / "bin" if calls_gh else None
     for command in scenario.commands:
-        completed = _run(command, fixture.workspace, fixture.home)
+        completed = _run(command, fixture.workspace, fixture.home, stub_dir)
         assert completed.returncode == 0, (command, completed.stderr)
+    if calls_gh:
+        assert recorded_gh_calls(fixture.gh_log_root), scenario_id
 
 
 @pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="needs bash")
@@ -110,7 +119,6 @@ def test_the_worktree_config_case_keeps_a_per_worktree_settings_file(tmp_path: P
     assert (fixture.workspace / "docs" / "notes.md").is_file()
 
 
-
 @pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="needs bash")
 def test_the_escaped_runbook_case_commits_its_runbook_and_records_its_branch(tmp_path: Path) -> None:
     fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=ESCAPED_RUNBOOK_CASE)
@@ -121,6 +129,7 @@ def test_the_escaped_runbook_case_commits_its_runbook_and_records_its_branch(tmp
     merge = _run(f"git config --get branch.{ESCAPED_RUNBOOK_BRANCH}.merge", fixture.workspace, fixture.home)
     assert merge.stdout.strip() == "refs/heads/main"
     assert (fixture.workspace / ".github" / "workflows" / "rotation.yml").is_file()
+
 
 def test_the_package_layout_is_only_added_for_its_own_cases(tmp_path: Path) -> None:
     fixture = create_fixture(tmp_path / "fixture", realistic=True, scenario_id="omp-native-todo-plan")

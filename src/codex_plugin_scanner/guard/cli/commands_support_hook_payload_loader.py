@@ -49,6 +49,3 @@ def load_hook_payload(
     if not isinstance(payload, dict):
         return {}
     return payload
-
-
-_load_hook_payload = load_hook_payload

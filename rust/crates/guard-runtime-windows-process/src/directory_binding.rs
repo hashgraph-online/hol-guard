@@ -6,14 +6,15 @@ use std::path::{Component, Path, PathBuf, Prefix, PrefixComponent};
 use winapi::shared::minwindef::{DWORD, FALSE};
 use winapi::um::fileapi::{CreateDirectoryW, GetLongPathNameW};
 use winapi::um::minwinbase::SECURITY_ATTRIBUTES;
-use winapi::um::winnt::{FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE};
+use winapi::um::winnt::{FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, GENERIC_READ};
 use windows_permissions::SecurityDescriptor;
 
 use super::file_identity::file_information;
 use super::private_files::{
     create_private_file as create_path_private_file, delete_if_content, mark_handle_for_delete,
     open_directory_bound, open_inspect_private_file, open_raw, open_raw_directory_bound,
-    open_rename_directory, rename_into_directory, validate_handle, verify_private_file,
+    open_raw_with_access, open_rename_directory, rename_into_directory, validate_handle,
+    verify_private_access, verify_private_file,
 };
 use super::MAX_PATH;
 
@@ -78,6 +79,31 @@ impl PrivateDirectoryBinding {
         )?;
         validate_handle(&file, false)?;
         verify_private_file(&file)?;
+        Ok(file)
+    }
+
+    /// Extend a read-only binding from a protected directory into a private child.
+    pub fn into_readonly_private_child(mut self, name: &OsStr) -> io::Result<Self> {
+        verify_private_access(self.handle(), Some(true))?;
+        let path = self.child_path(name)?;
+        let child = open_directory_bound(&path, false, false)?;
+        verify_private_access(&child, None)?;
+        self.path = path;
+        self.handles.push(child);
+        self.created_final = false;
+        Ok(self)
+    }
+
+    /// Open a private child for reading while excluding writes and name replacements.
+    pub fn open_readonly_private_file(&self, name: &OsStr) -> io::Result<std::fs::File> {
+        let file = open_raw_with_access(
+            &self.child_path(name)?,
+            false,
+            FILE_SHARE_READ,
+            GENERIC_READ,
+        )?;
+        validate_handle(&file, false)?;
+        verify_private_access(&file, None)?;
         Ok(file)
     }
 

@@ -46,6 +46,29 @@ pub(super) fn pending(work: &WorkRecord) -> Option<Value> {
     Some(json!({"action":control.action,"requested_at":control.requested_at}))
 }
 
+#[cfg(feature = "agent_network_mls")]
+pub(super) fn stopped(work: &mut WorkRecord) -> &'static str {
+    let Some(control) = work.control.as_mut() else {
+        return "stopped";
+    };
+    control.confirmed = true;
+    match control.action.as_str() {
+        "cancel" => "canceled",
+        "expire" => "expired",
+        _ => "stopped",
+    }
+}
+
+#[cfg(feature = "agent_network_mls")]
+pub(super) fn interrupted(work: &mut WorkRecord) {
+    if let Some(control) = &mut work.control {
+        if control.action == "pause" {
+            control.confirmed = true;
+        }
+    }
+    work.state = "paused".into();
+}
+
 pub(super) fn matches_executor(work: &WorkRecord, body: &Value) -> bool {
     work.executor.as_ref().is_some_and(|executor| {
         executor.same_run(body) && body["effect_digest"] == executor.effect_digest
@@ -89,7 +112,7 @@ pub(super) fn handle(
     body: &Value,
 ) -> Option<Answer> {
     let work = &mut state.work[index];
-    let running = matches!(work.state.as_str(), "running" | "paused");
+    let running = matches!(work.state.as_str(), "running" | "paused" | "dispatching");
     if matches_executor(work, body) {
         let same_start = action == "start"
             && work.approval_digest.as_deref() == body["approval_digest"].as_str();

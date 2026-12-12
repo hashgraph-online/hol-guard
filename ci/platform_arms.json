@@ -2158,9 +2158,9 @@
    "verdict": "windows-unsupported",
    "note": "Off Unix a shutdown drain for a publication the live ACK does not attest keeps the earlier stale reply. The peer-ACK hand-off is read from the Unix ACK file and readiness leases; the Windows binding check (policy_store_direct_lane_windows_evidence.rs) has its own ACK records and no peer-ACK reader yet, so this is a known gap, not a proven equivalent.",
    "file": "rust/crates/guard-runtime/src/hook_direct_evidence_consumer.rs",
-   "item": "fn superseded(_store: &PolicySnapshotStore, _publication: &str) -> bool",
+   "item": "fn handed_off( _store: &PolicySnapshotStore, _queue: &crate::hook_direct_evidence::DirectEvidenceQueue, _publication: &str, ) -> Option<Handoff>",
    "cfg": "not(unix)",
-   "body": "8ca48bc64ec3"
+   "body": "05cba9485180"
   },
   {
    "verdict": "windows-unsupported",

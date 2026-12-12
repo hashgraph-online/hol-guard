@@ -115,6 +115,18 @@ impl PendingRelayEvidence {
         Some(state.push(&self.epoch, record, now))
     }
 
+    /// Whether nothing can still reach `queue`: no held ticket, no promised
+    /// slot, and no queued record or registered producer. Both reads happen
+    /// under this store's lock, which `hold`, `reserve` and `commit_into`
+    /// also take, so a forward cannot create or commit a ticket between them;
+    /// a forward still running at that moment counts as the queue's producer.
+    pub(crate) fn settled_with(&self, queue: &DirectEvidenceQueue, now: Instant) -> bool {
+        self.state.lock().is_ok_and(|mut state| {
+            state.expire(now);
+            state.records.is_empty() && state.reserved == 0 && !queue.has_unsettled_work()
+        })
+    }
+
     /// Promise one held slot to a decision that writes rows its forward's
     /// record names, so a hold refused after those rows exist cannot happen;
     /// `None` when no slot is free.

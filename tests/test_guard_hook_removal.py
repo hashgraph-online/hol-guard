@@ -10,7 +10,13 @@ from unittest.mock import Mock
 import pytest
 
 from codex_plugin_scanner.cli import main
-from codex_plugin_scanner.guard import hook_removal, hook_removal_presence, hook_removal_sweep, native_runtime
+from codex_plugin_scanner.guard import (
+    hook_removal,
+    hook_removal_preflight,
+    hook_removal_presence,
+    hook_removal_sweep,
+    native_runtime,
+)
 from codex_plugin_scanner.guard.approval_gate import ApprovalGateError
 from codex_plugin_scanner.guard.cli.commands_lifecycle_gate import lifecycle_gate_requirement
 from codex_plugin_scanner.guard.harness_context import HarnessContext
@@ -93,11 +99,19 @@ def test_remove_all_sweeps_unrecorded_hooks_with_backup(
         native_answer = hook_removal_sweep.runtime_answer
 
         def without_report(
-            feature: str, command: str, request: Mapping[str, object], *, output_limit: int, timeout_seconds: float
+            feature: str,
+            command: str,
+            request: Mapping[str, object],
+            *,
+            output_limit: int,
+            timeout_seconds: float | None = None,
+            deadline: float | None = None,
         ) -> dict[str, object] | None:
             if request["op"] in ("report", "finish-report"):
                 return None
-            return native_answer(feature, command, request, output_limit=output_limit, timeout_seconds=timeout_seconds)
+            return native_answer(
+                feature, command, request, output_limit=output_limit, timeout_seconds=timeout_seconds, deadline=deadline
+            )
 
         monkeypatch.setattr(hook_removal_sweep, "runtime_answer", without_report)
 
@@ -211,11 +225,13 @@ def test_remove_all_skips_harness_when_backup_fails(tmp_path: Path) -> None:
 
     store = GuardStore(context.guard_home)
     # A file where the backups folder belongs: no copy can be written.
-    (context.guard_home / "backups").write_text("")
+    backup_root = context.guard_home / "backups"
+    backup_root.write_bytes(b"occupied")
     report = remove_all_guard_hooks(context=context, store=store)
 
     assert report["status"] == "partial"
     assert settings.read_bytes() == original
+    assert backup_root.read_bytes() == b"occupied"
     harnesses = report["harnesses"]
     assert isinstance(harnesses, list)
     claude_entry = next(item for item in harnesses if item["harness"] == "claude-code")
@@ -239,6 +255,7 @@ def test_remove_all_without_a_native_plan_edits_nothing(tmp_path: Path, monkeypa
         return None
 
     monkeypatch.setattr(hook_removal_sweep, "runtime_answer", no_plan)
+    monkeypatch.setattr(hook_removal_preflight, "supports_removal_preflight", lambda: False)
     store = GuardStore(context.guard_home)
 
     planned = remove_all_guard_hooks(context=context, store=store, dry_run=True)
@@ -430,6 +447,7 @@ def test_cli_hooks_remove_preserves_user_hooks_after_confirmation(
     home, guard_home, settings = _write_settings(tmp_path)
     scan = Mock(wraps=hook_removal._plan_hook_removal)
     monkeypatch.setattr(hook_removal, "_plan_hook_removal", scan)
+    monkeypatch.setattr(hook_removal_preflight, "supports_removal_preflight", lambda: False)
     monkeypatch.setattr(hook_removal_presence, "_native_presence", lambda _affected, _plan: native_outcome)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
     monkeypatch.setattr("builtins.input", lambda _prompt="": CONFIRMATION_PHRASE)

@@ -308,7 +308,7 @@ impl DirectEvidenceQueue {
             .unwrap_or(0)
     }
 
-    fn has_unsettled_work(&self) -> bool {
+    pub(crate) fn has_unsettled_work(&self) -> bool {
         self.producers.load(Ordering::SeqCst) != 0
             || self.state.lock().map_or(true, |state| {
                 !state.records.is_empty() || state.reserved > 0

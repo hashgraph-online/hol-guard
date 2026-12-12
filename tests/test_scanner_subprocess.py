@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import sys
 import time
 
@@ -121,6 +122,48 @@ def test_scanner_process_timeout_terminates_and_bounds_output() -> None:
 
     assert result.timed_out is True
     assert len(result.stdout.encode()) <= MAX_SCANNER_OUTPUT_BYTES
+
+
+@pytest.mark.skipif(os.name != "posix", reason="interactive scanner transport is POSIX-only")
+def test_scanner_exchange_reaps_child_when_callback_raises(monkeypatch) -> None:
+    spawn = scanner_subprocess_module._spawn_scanner_process
+    children: list[subprocess.Popen[bytes]] = []
+
+    def capture_child(*args, **kwargs) -> subprocess.Popen[bytes]:
+        child = spawn(*args, **kwargs)
+        children.append(child)
+        return child
+
+    def fail_exchange(captured: bytes) -> tuple[bytes, bool]:
+        assert captured == b"ready\n"
+        raise RuntimeError("exchange callback failed")
+
+    monkeypatch.setattr(scanner_subprocess_module, "_spawn_scanner_process", capture_child)
+
+    with pytest.raises(RuntimeError, match="exchange callback failed"):
+        run_bounded_scanner_process(
+            [sys.executable, "-c", "import sys,time; sys.stdin.readline(); print('ready', flush=True); time.sleep(10)"],
+            env=scrubbed_scanner_env(),
+            timeout_seconds=5,
+            input_text="start\n",
+            stdin_exchange=fail_exchange,
+        )
+
+    assert children[0].returncode is not None
+
+
+@pytest.mark.skipif(os.name != "posix", reason="interactive scanner transport is POSIX-only")
+def test_scanner_exchange_times_out_waiting_for_reply() -> None:
+    result = run_bounded_scanner_process(
+        [sys.executable, "-c", "import sys; sys.stdin.read()"],
+        env=scrubbed_scanner_env(),
+        timeout_seconds=0.5,
+        input_text="start\n",
+        stdin_exchange=lambda _captured: (b"", False),
+    )
+
+    assert result.timed_out
+    assert result.stdout == ""
 
 
 def test_scanner_process_discards_output_beyond_the_capture_budget() -> None:

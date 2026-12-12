@@ -210,7 +210,7 @@ def test_cli_routes_native_stdin_without_rereading_it(
     monkeypatch.setattr(commands_hook, "route_native_hook", review)
     assert (
         commands_hook._run_guard_hook_command(
-            Namespace(runtime_harness="copilot", event_file=None),
+            Namespace(harness="copilot", event_file=None),
             guard_home=context.guard_home,
             context=context,
             store=GuardStore(context.guard_home),
@@ -269,13 +269,14 @@ def test_cli_routes_combined_native_stdin_without_reopening_or_readmitting(
         return 0
 
     monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(commands_hook, "resolve_runtime_hook_harness", lambda harness: harness)
     monkeypatch.setattr(commands_hook, "native_cli_hook_input", reject_again)
     monkeypatch.setattr(commands_hook, "read_hook_payload_text", reject_again)
     monkeypatch.setattr(commands_hook, "route_native_hook", review)
     context = HarnessContext(home_dir=tmp_path, workspace_dir=None, guard_home=tmp_path / "guard")
     assert (
         commands_hook._run_guard_hook_command(
-            Namespace(runtime_harness="copilot", event_file=None),
+            Namespace(harness="copilot", event_file=None),
             guard_home=context.guard_home,
             context=context,
             store=GuardStore(context.guard_home),
@@ -334,7 +335,7 @@ def test_event_file_fallback_keeps_the_original_admission_deadline(
     context = HarnessContext(home_dir=tmp_path, workspace_dir=None, guard_home=tmp_path / "guard")
     assert (
         commands_hook._run_guard_hook_command(
-            Namespace(runtime_harness="copilot", event_file=str(path)),
+            Namespace(harness="copilot", event_file=str(path)),
             guard_home=context.guard_home,
             context=context,
             store=GuardStore(context.guard_home),
@@ -371,7 +372,7 @@ def test_native_event_file_refusal_does_not_open_the_file_in_python(
     context = HarnessContext(home_dir=tmp_path, workspace_dir=None, guard_home=tmp_path / "guard")
     assert (
         commands_hook._run_guard_hook_command(
-            Namespace(runtime_harness="copilot", event_file=str(path)),
+            Namespace(harness="copilot", event_file=str(path)),
             guard_home=context.guard_home,
             context=context,
             store=GuardStore(context.guard_home),

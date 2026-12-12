@@ -14,6 +14,38 @@ pub(in crate::agent_network_local) struct Origin {
     source_digest: String,
 }
 
+#[cfg(feature = "agent_network_mls")]
+impl Origin {
+    pub(super) fn network_id(&self) -> &str {
+        &self.network_id
+    }
+
+    pub(in crate::agent_network_local) fn current(&self, state: &State, scope: &str) -> bool {
+        use crate::agent_network_local::{
+            context::context_is_current, mls_lifecycle::restore_group,
+        };
+        !state.recovery.required
+            && scope == self.scope_id
+            && state.context_proposals.iter().any(|proposal| {
+                proposal.state == "admitted"
+                    && proposal.cigar_source_installed
+                    && proposal.cigar_scope_id.as_deref() == Some(scope)
+                    && proposal.package.package_id == self.package_id
+                    && proposal.package.source_digest == self.source_digest
+                    && context_is_current(&proposal.package, chrono::Utc::now())
+                    && proposal.verified_source.as_ref().is_some_and(|source| {
+                        source.network_id == self.network_id
+                            && source.sender_key_id == self.sender_key_id
+                    })
+            })
+            && restore_group(state, &self.network_id).is_ok_and(|group| {
+                group.require_active().is_ok()
+                    && group.current_epoch() == self.epoch
+                    && group.contains_peer(self.sender_key_id.as_bytes())
+            })
+    }
+}
+
 pub(super) fn pending(request: AgentNetworkWorkRequestV1, origin: Option<Origin>) -> WorkRecord {
     let timestamp = now();
     WorkRecord {
@@ -23,6 +55,7 @@ pub(super) fn pending(request: AgentNetworkWorkRequestV1, origin: Option<Origin>
         approval_digest: None,
         approved_effect: None,
         handoff_digest: None,
+        dispatch_key: None,
         executor: None,
         control: None,
         result_digest: None,

@@ -278,7 +278,7 @@ class TestPiInstall:
         )
         assert '    if (response.decision === "allow") return undefined;\n' in text
         assert "const GUARD_CLI_WRAPPER_COMMAND =" in text
-        assert "const GUARD_CLI_WRAPPER_ARGS =" in text
+        assert "const GUARD_CLI_WRAPPER_ARGS =" not in text
         assert "const GUARD_HOME =" in text
         assert "daemon-state.json" in text
         assert "daemon-auth-token" in text

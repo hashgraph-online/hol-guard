@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .agent_plugins import portable_skill_files
+from .mcp import is_registry_mcp_manifest, read_mcp_manifest
 from .registry import get_default_adapters
 from .types import Ecosystem, PackageCandidate
 
@@ -21,6 +22,17 @@ def _covered_by_portable_package(
     if candidate.ecosystem is Ecosystem.SKILL:
         return candidate.manifest_path is not None and candidate.manifest_path.resolve() in covered_skills
     return False
+
+
+def _covered_by_host_package(candidate: PackageCandidate, host_roots: tuple[Path, ...]) -> bool:
+    root = candidate.root_path.resolve()
+    if not any(root == host_root or host_root in root.parents for host_root in host_roots):
+        return False
+    manifest_path = candidate.manifest_path
+    if candidate.ecosystem is Ecosystem.MCP and manifest_path is not None and manifest_path.name == "server.json":
+        manifest, _ = read_mcp_manifest(candidate.root_path, manifest_path)
+        return not is_registry_mcp_manifest(manifest)
+    return True
 
 
 def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandidate]:
@@ -91,10 +103,7 @@ def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandid
         if candidate.ecosystem not in {Ecosystem.MCP, Ecosystem.SKILL}
         or (
             not _covered_by_portable_package(candidate, portable_roots, covered_portable_skills)
-            and not any(
-                candidate.root_path.resolve() == host_root or host_root in candidate.root_path.resolve().parents
-                for host_root in host_roots
-            )
+            and not _covered_by_host_package(candidate, host_roots)
         )
     ]
     return sorted(

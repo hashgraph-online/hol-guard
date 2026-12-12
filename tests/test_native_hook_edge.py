@@ -776,6 +776,50 @@ def test_current_resident_derives_policy_generation_and_receipt_activity(
     assert not {"policy_generation", "record_activity", "record_pre_tool_activity"} & sent.keys()
 
 
+@pytest.mark.parametrize("modern", [False, True])
+def test_lost_post_tool_edge_reply_only_marks_a_capable_attempt_uncertain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, modern: bool
+) -> None:
+    from codex_plugin_scanner.guard.native_post_tool_evidence import (
+        POST_TOOL_EVIDENCE_ACK_FEATURE,
+        PostToolEvidenceAttempt,
+    )
+
+    features = ["native-hook-edge-envelope-v1", "edge-activity-record-v1"]
+    if modern:
+        features.append(POST_TOOL_EVIDENCE_ACK_FEATURE)
+    _advertise(tmp_path, monkeypatch, *features)
+    seen: list[dict[str, object]] = []
+
+    def lose_reply(**kwargs: object) -> None:
+        payload = kwargs["payload"]
+        assert isinstance(payload, bytes)
+        seen.append(json.loads(payload))
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_edge.native_resident_client_request", lose_reply)
+    evidence = PostToolEvidenceAttempt()
+    assert (
+        review_raw_hook_native(
+            payload={"hook_event_name": "PostToolUse"},
+            harness="claude",
+            event="PostToolUse",
+            guard_home=tmp_path,
+            home_dir=tmp_path,
+            cwd=tmp_path,
+            source_ref_external_allowed=False,
+            observe_mode=False,
+            deadline=None,
+            policy_snapshot={"generation": 1},
+            record_activity=True,
+            post_tool_evidence=evidence,
+        )
+        is None
+    )
+    (request,) = seen
+    assert request.get("post_tool_evidence_ack") is (True if modern else None)
+    assert evidence.uncertain is modern
+
+
 @pytest.mark.parametrize(
     ("features", "resident_called"),
     (

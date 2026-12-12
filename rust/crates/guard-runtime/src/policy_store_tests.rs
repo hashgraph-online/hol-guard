@@ -169,6 +169,7 @@ fn pre_tool_envelope(
         observe_local_cli: false,
         record_receipt: false,
         record_activity: false,
+        post_tool_evidence_ack: false,
         record_pre_tool_activity: false,
         structured_output_config: None,
         containment_sink: None,
@@ -186,7 +187,6 @@ fn windows_scope_aliases_share_one_digest_identity() {
         normalize_scope_text(r"\\server\share\state")
     );
 }
-
 fn legacy_floor_value(generation: u64, policy_digest: &str, key: &[u8]) -> Value {
     serde_json::to_value(GenerationFloorV1 {
         schema: GENERATION_FLOOR_SCHEMA.to_owned(),

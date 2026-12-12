@@ -1,4 +1,4 @@
-//! The launcher lowers a single post-tool evidence item to the established wire.
+//! The launcher translates post-tool evidence to the writer wire and binds its reply.
 
 use serde_json::{json, Value};
 
@@ -9,6 +9,29 @@ use crate::hook_evidence_writer_op::{
 use crate::package_authority_op::request_digest_with_limit;
 
 const INVALID: &str = "native_hook_evidence_writer_invalid";
+
+/// An edge or direct review may have submitted post-tool evidence before replying.
+pub(super) fn may_record_post_tool(payload: &[u8]) -> bool {
+    let direct = payload.starts_with(br#"{"operation": "hook_direct", "#)
+        || payload.starts_with(br#"{"operation":"hook_direct","#);
+    let edge = payload.starts_with(br#"{"schema": "guard-hook-edge-client.v1", "#)
+        || payload.starts_with(br#"{"schema":"guard-hook-edge-client.v1","#);
+    if !direct && !edge {
+        return false;
+    }
+    let Ok(value) = crate::strict_json_value(payload) else {
+        return false;
+    };
+    if edge {
+        return value["post_tool_evidence_ack"] == true;
+    }
+    value["request"]["payload"]
+        .as_object()
+        .is_some_and(|payload| {
+            crate::hook_payload_facts_op::availability_response(payload)["event_name"]
+                == "PostToolUse"
+        })
+}
 
 pub(super) struct Submission {
     pub(super) payload: Vec<u8>,
@@ -21,9 +44,11 @@ impl Submission {
     pub(super) fn prepare(payload: &[u8]) -> Result<Option<Self>, String> {
         // The client-only envelope emitted by native_execution puts the
         // operation first. Keep the ordinary request path off this JSON parse.
-        if !payload.starts_with(br#"{"operation": "hook_post_tool_single_evidence", "#)
-            && !payload.starts_with(br#"{"operation":"hook_post_tool_single_evidence","#)
-        {
+        let single = payload.starts_with(br#"{"operation": "hook_post_tool_single_evidence", "#)
+            || payload.starts_with(br#"{"operation":"hook_post_tool_single_evidence","#);
+        let grouped = payload.starts_with(br#"{"operation": "hook_post_tool_evidence", "#)
+            || payload.starts_with(br#"{"operation":"hook_post_tool_evidence","#);
+        if !single && !grouped {
             return Ok(None);
         }
         if payload.len() > MAX_REQUEST_BYTES {
@@ -43,12 +68,15 @@ impl Submission {
         }
         let logical_digest = request_digest_with_limit(&request, MAX_REQUEST_BYTES)
             .map_err(|_| INVALID.to_owned())?;
-        let HookEvidenceWriterActionV1::SubmitPostToolActivity(activity) = request.action else {
-            return Err(INVALID.to_owned());
+        request.action = match request.action {
+            HookEvidenceWriterActionV1::SubmitPostToolActivity(activity) => activity
+                .into_submission(grouped)
+                .ok_or_else(|| INVALID.to_owned())?,
+            action @ HookEvidenceWriterActionV1::SubmitRemainingPostToolActivity(_) if grouped => {
+                action
+            }
+            _ => return Err(INVALID.to_owned()),
         };
-        request.action = activity
-            .into_single_submission()
-            .ok_or_else(|| INVALID.to_owned())?;
         let resident_digest = request_digest_with_limit(&request, MAX_REQUEST_BYTES)
             .map_err(|_| INVALID.to_owned())?;
         let request_id = request.request_id.clone();

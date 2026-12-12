@@ -2781,10 +2781,11 @@ export async function submitAgentNetworkHookEffect(effect: Record<string, unknow
 
 export type AgentNetworkWorkItem = {
   work_id: string;
-  origin?: { network_id: string; sender_key_id: string; epoch: number; package_id: string } | null;
+  origin?: { network_id: string; sender_key_id: string; epoch: number; package_id: string; scope_id?: string } | null;
+  capability_pack_digest?: string;
   pending_control?: { action: "pause" | "stop" | "cancel" | "expire"; requested_at: string } | null;
   mode: "plan" | "run";
-  state: "awaiting_approval" | "approved" | "running" | "paused" | "stopped" | "canceled" | "expired" | "completed";
+  state: "awaiting_approval" | "approved" | "dispatching" | "running" | "paused" | "stopped" | "canceled" | "expired" | "completed" | "failed";
   budget_units: number;
   deadline_at: string;
   result_digest: string | null;

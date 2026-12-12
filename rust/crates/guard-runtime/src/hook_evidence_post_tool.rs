@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::{queued_payload, signals, with_writer, HookEvidenceWriterActionV1, WriterError};
-use crate::edge_receipt::queue_post_tool_activity;
+use crate::edge_receipt::queue_post_tool_evidence;
 
 #[derive(Debug, Deserialize, Serialize)]
 pub(crate) struct PostToolActivity {
@@ -22,7 +22,10 @@ pub(crate) struct PostToolActivity {
 
 impl PostToolActivity {
     /// A single item has an equivalent operation on the older writer wire.
-    pub(crate) fn into_single_submission(self) -> Option<HookEvidenceWriterActionV1> {
+    pub(crate) fn into_submission(
+        self,
+        allow_combined: bool,
+    ) -> Option<HookEvidenceWriterActionV1> {
         match (&self.harness, &self.event, &self.payload, &self.receipt) {
             (None, None, None, Some(_)) => self
                 .receipt
@@ -30,11 +33,19 @@ impl PostToolActivity {
             (Some(_), Some(_), Some(_), None) => {
                 Some(HookEvidenceWriterActionV1::SubmitPostToolActivity(self))
             }
+            (Some(_), Some(_), Some(_), Some(_)) if allow_combined => {
+                Some(HookEvidenceWriterActionV1::SubmitPostToolActivity(self))
+            }
             _ => None,
         }
     }
 
-    pub(super) fn submit(&self, home: &Path, source: &str) -> Result<Value, WriterError> {
+    pub(super) fn submit(
+        &self,
+        home: &Path,
+        source: &str,
+        record_discovery: bool,
+    ) -> Result<Value, WriterError> {
         let activity = match (&self.harness, &self.event, &self.payload) {
             (Some(harness), Some(event), Some(payload)) => Some((harness, event, payload)),
             (None, None, None) if self.receipt.is_some() => None,
@@ -52,7 +63,14 @@ impl PostToolActivity {
                 .is_some_and(|receipt| resident.writer.submit_native_decision_receipt(receipt));
             // A completed execution is still recorded if its receipt is refused.
             let queued = activity.map_or(receipt_queued, |(harness, event, payload)| {
-                queue_post_tool_activity(&resident.writer, harness, event, payload)
+                queue_post_tool_evidence(
+                    &resident.writer,
+                    harness,
+                    event,
+                    payload,
+                    record_discovery,
+                )
+                .1
             });
             (queued, signals(resident))
         })

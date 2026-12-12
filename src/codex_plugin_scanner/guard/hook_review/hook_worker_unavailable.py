@@ -19,6 +19,8 @@ from ..native_hook_render import (
     native_render_cli,
     native_unavailable_event_response,
 )
+from ..native_post_tool_evidence import POST_TOOL_EVIDENCE_ACK_FEATURE
+from ..native_runtime import native_runtime_status
 
 if TYPE_CHECKING:
     from .hook_worker import HookWorker
@@ -141,13 +143,17 @@ def unavailable_event_response(
 ) -> dict[str, object]:
     """Return a fail-safe response after the resident misses event identity."""
 
+    capabilities = native_runtime_status(deadline_monotonic=deadline).capabilities
+    # Capable writers get one ordered submission after event identification.
+    # Keep the renderer read-only so a lost rendering reply cannot replay discovery.
+    render_records_activity = capabilities is None or POST_TOOL_EVIDENCE_ACK_FEATURE not in capabilities.features
     try:
         native = native_unavailable_event_response(
             payload,
             harness,
             guard_home=guard_home,
             deadline=deadline,
-            record_post_tool_activity=True,
+            record_post_tool_activity=render_records_activity,
             include_structured_outage=True,
         )
     except (OSError, RuntimeError, TypeError, ValueError):

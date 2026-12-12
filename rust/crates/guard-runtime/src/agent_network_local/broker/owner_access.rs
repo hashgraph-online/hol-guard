@@ -205,6 +205,7 @@ struct Grant {
 // I/O. Invalidating a session must not wait behind an outbound exchange.
 struct Cache {
     generation: AtomicU64,
+    epoch: Mutex<Option<[u8; 32]>>,
     exchange_lock: Mutex<()>,
     grant: Mutex<Option<Grant>>,
 }
@@ -213,9 +214,31 @@ impl Cache {
     const fn new() -> Self {
         Self {
             generation: AtomicU64::new(0),
+            epoch: Mutex::new(None),
             exchange_lock: Mutex::new(()),
             grant: Mutex::new(None),
         }
+    }
+
+    fn generation_for(&self, home: &Path) -> Result<u64, Failure> {
+        let mut last = self.epoch.lock().map_err(|_| unavailable())?;
+        let path = home.join(crate::guard_config_update::io::LifecycleFile::NetworkEpoch.name());
+        let current = match std::fs::symlink_metadata(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(_) => return Err(unavailable()),
+            Ok(_) => Some(
+                guard_secure_fs::read_stable(&path, 32, false)
+                    .map_err(|_| unavailable())?
+                    .bytes
+                    .try_into()
+                    .map_err(|_| unavailable())?,
+            ),
+        };
+        if *last != current {
+            self.clear();
+            *last = current;
+        }
+        Ok(self.generation.load(Ordering::SeqCst))
     }
 
     fn clear(&self) {
@@ -263,6 +286,15 @@ impl Cache {
 
 static CACHE: Cache = Cache::new();
 
+pub(super) fn generation(home: &Path) -> Result<u64, Failure> {
+    CACHE.generation_for(home)
+}
+
+pub(super) fn check_generation(home: &Path, start: u64) -> Result<(), Failure> {
+    generation(home)?;
+    CACHE.check(start)
+}
+
 pub(crate) fn clear_owner_access() {
     CACHE.clear();
 }
@@ -291,8 +323,8 @@ impl Owner {
     }
 
     pub(super) fn resolve(home: &Path) -> Result<Self, Failure> {
-        let generation = CACHE.generation.load(Ordering::SeqCst);
         gate(home)?;
+        let generation = generation(home)?;
         let (code, value) = capability(home);
         if code != 200 {
             return Err((code, value));
@@ -310,7 +342,7 @@ impl Owner {
     }
 
     pub(super) fn verify(&self, home: &Path) -> Result<(), Failure> {
-        CACHE.check(self.generation)?;
+        check_generation(home, self.generation)?;
         gate(home)?;
         let current = Pairing::read(home).inspect_err(|_| CACHE.clear())?;
         if current.binding != self.binding() {
