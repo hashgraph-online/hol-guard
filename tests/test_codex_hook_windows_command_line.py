@@ -10,17 +10,17 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard import codex_harness_client as codex_adapter
-from codex_plugin_scanner.guard.codex_hook_manifest import MANAGED_CODEX_HOOK_EVENTS
-from codex_plugin_scanner.guard.codex_hook_registration import (
+from codex_plugin_scanner.guard.frozen_runtime_commands import FROZEN_CODEX_BRIDGE_ARG
+from codex_plugin_scanner.guard.harness_context import HarnessContext
+from tests.codex_hook_registration_support import (
     exact_legacy_hook_bindings,
     is_live_guard_codex_hook_command,
     live_guard_codex_hooks_intercept,
     live_owned_codex_event_matches,
     require_codex_hook_owner,
 )
-from codex_plugin_scanner.guard.frozen_runtime_commands import FROZEN_CODEX_BRIDGE_ARG
-from codex_plugin_scanner.guard.harness_context import HarnessContext
 
+MANAGED_CODEX_HOOK_EVENTS = ("PreToolUse", "PermissionRequest", "UserPromptSubmit", "PostToolUse")
 _PYTHON = r"C:\Users\tester\.venv\Scripts\python.exe"
 _SPACED_PYTHON = r"C:\Program Files\HOL Guard's\.venv\Scripts\python.exe"
 _BRIDGE = r"C:\Users\tester\site-packages\codex_plugin_scanner\guard\adapters\codex_daemon_hook_bridge.py"

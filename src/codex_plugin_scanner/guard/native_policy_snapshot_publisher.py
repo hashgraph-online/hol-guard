@@ -161,6 +161,7 @@ class NativePolicySnapshotPublisher(
         self._retry_not_before_monotonic: float | None = None
         self._failure_count = 0
         self._init_resident_recovery()
+        self._workspace_registration_owner = os.urandom(16).hex()
         self._workspace_paths: set[Path] = set()
         self._pending_workspace_paths: set[Path] = set()
         # Pending workspaces the current ACK already covers. They compile with

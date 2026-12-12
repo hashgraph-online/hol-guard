@@ -326,6 +326,51 @@ fn same_snapshot_replacement_drains_under_the_acked_owner_until_the_ack_moves() 
 }
 
 #[test]
+fn withdrawn_publisher_quiesces_while_a_peer_ack_owns_the_queue() {
+    let fixture = managed_fixture("native-evidence-peer-ack");
+    let first = bind(&fixture, FIRST);
+    write_ack(&fixture, FIRST);
+    let second = bind(&fixture, SECOND);
+    let queue = fixture.store.direct_evidence();
+    assert!(queue.offer(json!({"kind": "settled-evidence"})));
+    // SECOND still holds its lease, so it may yet own pages.
+    assert_eq!(
+        request(&fixture, GENERATION, SECOND, true).unwrap_err(),
+        STALE
+    );
+
+    // Withdrawal releases SECOND's lease but leaves FIRST's ACK in place.
+    drop(second);
+    let reply = request(&fixture, GENERATION, SECOND, true).unwrap();
+    assert_eq!(reply["consumer"]["quiesced"], true);
+    assert_eq!(reply["record_count"], 0);
+    assert_eq!(queue.pending_len(), 1);
+    assert_eq!(
+        request(&fixture, GENERATION, SECOND, false).unwrap_err(),
+        STALE
+    );
+    assert_eq!(
+        request(&fixture, GENERATION + 1, SECOND, true).unwrap_err(),
+        STALE
+    );
+    // The attested owner never hands off while its own ACK stands.
+    assert_eq!(
+        request(&fixture, GENERATION, FIRST, true).unwrap_err(),
+        STALE
+    );
+    assert!(queue.consumer.tick(&fixture.store));
+    assert_eq!(queue.pending_len(), 0);
+
+    // With no live peer behind the ACK, nobody owns the queue, so the
+    // withdrawn publication must not report itself quiesced.
+    drop(first);
+    assert_eq!(
+        request(&fixture, GENERATION, SECOND, true).unwrap_err(),
+        STALE
+    );
+}
+
+#[test]
 fn relay_settles_its_queued_receipt_after_the_publication_is_withdrawn() {
     use crate::guard_store_tool_call_evidence_tests::{build_database, count, vectors};
 
@@ -408,94 +453,4 @@ fn final_flush_waits_for_an_admitted_decision_that_has_not_offered_its_record() 
     let complete = request(&fixture, GENERATION, FIRST, true).unwrap();
     assert_eq!(complete["consumer"]["quiesced"], true);
     assert_eq!(complete["record_count"], 1);
-}
-
-/// A one-shot publisher binds the same policy for its own consumer, so the
-/// daemon's binding is displaced. `restore_first` reads the lane once before
-/// the daemon withdraws, which swaps the daemon's binding back in.
-fn displaced_daemon_withdraws(label: &str, restore_first: bool) -> (Fixture, File) {
-    let fixture = managed_fixture(label);
-    let daemon = bind(&fixture, FIRST);
-    write_ack(&fixture, FIRST);
-    let one_shot = bind(&fixture, SECOND);
-    if restore_first {
-        assert_eq!(
-            fixture.store.evidence_consumer_publication().as_deref(),
-            Some(FIRST)
-        );
-    }
-    fs::remove_file(ack_path(&fixture)).unwrap();
-    fs2::FileExt::unlock(&daemon).unwrap();
-    (fixture, one_shot)
-}
-
-#[test]
-fn a_displaced_publisher_drains_at_shutdown_after_it_withdraws() {
-    for restore_first in [false, true] {
-        let (fixture, _one_shot) =
-            displaced_daemon_withdraws("native-evidence-displaced-drain", restore_first);
-        assert_eq!(
-            fixture.store.evidence_consumer_publication().as_deref(),
-            Some(SECOND),
-            "restore_first={restore_first}"
-        );
-        let queue = fixture.store.direct_evidence();
-        assert!(queue.offer(json!({"kind": "settled-evidence"})));
-        assert_eq!(
-            request(&fixture, GENERATION, FIRST, false).unwrap_err(),
-            STALE,
-            "only the shutdown flush may name a withdrawn consumer"
-        );
-        assert_eq!(queue.pending_len(), 1, "restore_first={restore_first}");
-        let flush = request(&fixture, GENERATION, FIRST, true).unwrap();
-        assert_eq!(
-            flush["consumer"]["quiesced"], true,
-            "restore_first={restore_first}: {flush}"
-        );
-        assert_eq!(
-            flush["record_count"], 1,
-            "restore_first={restore_first}: {flush}"
-        );
-        assert_eq!(queue.pending_len(), 0, "restore_first={restore_first}");
-        assert_eq!(
-            request(
-                &fixture,
-                GENERATION,
-                "44444444444444444444444444444444",
-                true
-            )
-            .unwrap_err(),
-            STALE
-        );
-    }
-}
-
-#[test]
-fn a_released_publisher_drains_while_a_sibling_publisher_owns_the_ack() {
-    // One daemon runs two publishers on the same home. The one that keeps
-    // the lane writes the shared ACK; the other must still drain its queue
-    // when it shuts down first.
-    let fixture = managed_fixture("native-evidence-sibling-ack-drain");
-    let first = bind(&fixture, FIRST);
-    write_ack(&fixture, FIRST);
-    let _second = bind(&fixture, SECOND);
-    write_ack(&fixture, SECOND);
-    let queue = fixture.store.direct_evidence();
-    assert!(queue.offer(json!({"kind": "settled-evidence"})));
-    assert_eq!(
-        request(&fixture, GENERATION, FIRST, true).unwrap_err(),
-        STALE,
-        "a publisher still holding its lease has not withdrawn"
-    );
-    fs2::FileExt::unlock(&first).unwrap();
-    assert_eq!(
-        request(&fixture, GENERATION, FIRST, false).unwrap_err(),
-        STALE,
-        "only the shutdown flush may name a withdrawn consumer"
-    );
-    assert_eq!(queue.pending_len(), 1);
-    let flush = request(&fixture, GENERATION, FIRST, true).unwrap();
-    assert_eq!(flush["consumer"]["quiesced"], true, "{flush}");
-    assert_eq!(flush["record_count"], 1, "{flush}");
-    assert_eq!(queue.pending_len(), 0);
 }

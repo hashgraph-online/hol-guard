@@ -3,6 +3,8 @@ use super::delivery::is_digest;
 use super::*;
 
 mod controls;
+#[cfg(feature = "agent_network_mls")]
+mod launch;
 pub(super) use controls::{Control, Executor};
 
 pub(crate) fn work_request(home: &Path, body: &Value) -> (u16, Value) {
@@ -116,6 +118,16 @@ pub(crate) fn work_action(home: &Path, work_id: &str, action: &str, body: &Value
     {
         return (400, json!({"error":"validation_failed"}));
     }
+    if action == "start" {
+        #[cfg(feature = "agent_network_mls")]
+        return launch::reconcile(home, work_id, body);
+        #[cfg(not(feature = "agent_network_mls"))]
+        return (404, json!({"error":"not_found"}));
+    }
+    #[cfg(feature = "agent_network_mls")]
+    if matches!(action, "control-receipt" | "result") {
+        return launch::confirm_outcome(home, work_id, action, body);
+    }
     update_work(home, work_id, action, body)
 }
 
@@ -134,9 +146,13 @@ fn update_work(home: &Path, work_id: &str, action: &str, body: &Value) -> (u16, 
     if action == "start"
         && state.work.iter().enumerate().any(|(other, w)| {
             other != index
-                && w.handoff_digest
-                    .as_deref()
-                    .is_some_and(|d| body["handoff_digest"] == d)
+                && (w
+                    .executor
+                    .as_ref()
+                    .is_some_and(|executor| executor.same_run(body))
+                    || w.handoff_digest
+                        .as_deref()
+                        .is_some_and(|d| body["handoff_digest"] == d))
         })
     {
         return (409, json!({"error":"work_handoff_conflict"}));

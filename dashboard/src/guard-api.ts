@@ -1195,6 +1195,10 @@ async function fetchWithGuardAuthOnce(input: RequestInfo, init?: RequestInit): P
   if (response.status !== 401 || !guardToken || input instanceof Request) {
     return response;
   }
+  if (typeof input === "string" && input.startsWith("/v1/agent-network/broker/")
+    && (await response.clone().json().catch(() => null))?.error === "network_consent_required") {
+    return response;
+  }
   const refreshedGuardToken = await refreshGuardDashboardSession(guardToken, init?.signal);
   if (!refreshedGuardToken || refreshedGuardToken === guardToken) {
     return response;
@@ -2523,6 +2527,7 @@ export type AgentNetworkPendingContextSend = {
 };
 
 export type AgentNetworkLocalStatus = {
+  enrollment_auth?: "cloud_dpop_v1";
   schema_version: string;
   alpha_eligible: boolean;
   enabled: boolean;
@@ -2554,58 +2559,6 @@ export async function fetchAgentNetworkStatus(): Promise<AgentNetworkLocalStatus
 
 export async function fetchAgentNetworkCapability(): Promise<Record<string, unknown>> {
   return readJson<Record<string, unknown>>("/v1/agent-network/capability");
-}
-
-export type AgentNetworkEnrollmentQuote = {
-  quote_id: string;
-  expires_at: string;
-  registration_fee_credits: number | null;
-};
-
-export type AgentNetworkEnrollment = {
-  runtime_id: string;
-  uaid: string | null;
-  registration: "pending" | "registered" | "failed";
-  awaiting_credits: boolean;
-};
-
-export type AgentNetworkEnrollmentConfirmation = {
-  display_name: string;
-  declared_provider: string;
-  quote_id: string;
-  accepted_fee_credits: number;
-};
-
-export class AgentNetworkEnrollmentConflictError extends Error {}
-
-export function quoteAgentNetworkEnrollment(ownerKey: string): Promise<AgentNetworkEnrollmentQuote> {
-  return readJson("/v1/agent-network/broker/quote", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ owner_key: ownerKey }),
-  });
-}
-
-export async function confirmAgentNetworkEnrollment(
-  ownerKey: string, { display_name, declared_provider, quote_id, accepted_fee_credits }: AgentNetworkEnrollmentConfirmation,
-): Promise<AgentNetworkEnrollment> {
-  const response = await fetchWithGuardAuth("/v1/agent-network/broker/register", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ display_name, declared_provider, quote_id, accepted_fee_credits, owner_key: ownerKey }),
-  });
-  if (response.status === 409) throw new AgentNetworkEnrollmentConflictError();
-  if (!response.ok) throw new Error("Guard could not confirm registration.");
-  return response.json();
-}
-
-export function checkAgentNetworkEnrollment(ownerKey: string, runtimeId: string): Promise<AgentNetworkEnrollment> {
-  return readJson("/v1/agent-network/broker/registration", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ owner_key: ownerKey, runtime_id: runtimeId }),
-  });
-}
-
-export function connectAgentNetworkEnrollment(ownerKey: string, runtimeId: string): Promise<{ relay_uaid: string }> {
-  return readJson("/v1/agent-network/broker/pair", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ owner_key: ownerKey, runtime_id: runtimeId }),
-  });
 }
 
 export type AgentNetworkInvite = {
@@ -2914,7 +2867,11 @@ export type AgentNetworkAuditRecord = {
 };
 
 export async function fetchAgentNetworkAudit(): Promise<{ items: AgentNetworkAuditRecord[]; recovery_required: boolean }> {
-  return readJson<{ items: AgentNetworkAuditRecord[]; recovery_required: boolean }>("/v1/agent-network/audit");
+  const audit = await readJson<{ items: AgentNetworkAuditRecord[]; recovery_required: boolean }>("/v1/agent-network/audit");
+  if (!Array.isArray(audit?.items) || !audit.items.every(event =>
+    event && [event.event_id, event.action, event.target_digest, event.outcome, event.at].every(field => typeof field === "string")
+  )) throw new Error("Invalid Network audit response");
+  return audit;
 }
 
 export type AgentNetworkRecovery = {

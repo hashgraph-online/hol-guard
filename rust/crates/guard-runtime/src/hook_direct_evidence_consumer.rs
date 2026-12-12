@@ -88,14 +88,24 @@ impl NativeEvidenceConsumer {
         if requested.resident_generation != store.evidence_consumer_generation() {
             return Err(STALE.to_owned());
         }
-        if store.evidence_consumer_publication().as_deref() != Some(publication)
-            // A publisher another publisher displaced still drains its own
-            // queue at shutdown, from the binding withdrawn with its lease.
-            && !(batch.shutdown && store.evidence_consumer_binding(publication, true).is_some())
-        {
-            return Err(STALE.to_owned());
-        }
         let queue = store.direct_evidence();
+        if store.evidence_consumer_publication().as_deref() != Some(publication) {
+            if !batch.shutdown || !superseded(store, publication) {
+                return Err(STALE.to_owned());
+            }
+            // The attested peer owns the queue. Wait out any page this
+            // publication committed before it lost the ACK, then hand off.
+            let _state = self.exclusive_until(deadline)?;
+            if !superseded(store, publication) {
+                return Err(STALE.to_owned());
+            }
+            let acknowledged = acknowledge(store, batch);
+            return CommittedBatch::default().into_wire_with_consumer(
+                queue,
+                acknowledged,
+                Some(self.status(true)),
+            );
+        }
         // Observers neither acquire the consumer gate nor start a writer.
         if !batch.shutdown {
             let acknowledged = acknowledge(store, batch);
@@ -278,6 +288,19 @@ impl Drop for EvidenceWorker {
             let _ = worker.join();
         }
     }
+}
+
+/// A withdrawn publication whose lane a peer's live ACK now attests.
+#[cfg(unix)]
+fn superseded(store: &PolicySnapshotStore, publication: &str) -> bool {
+    store.evidence_consumer_superseded(publication)
+}
+
+/// Windows authorizes shutdown drains through its own ACK records
+/// (`policy_store_direct_lane_windows_evidence.rs`).
+#[cfg(not(unix))]
+fn superseded(_store: &PolicySnapshotStore, _publication: &str) -> bool {
+    false
 }
 
 #[cfg(all(test, unix))]

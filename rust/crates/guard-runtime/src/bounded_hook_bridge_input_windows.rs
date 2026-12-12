@@ -11,12 +11,12 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Instant;
 
-use super::{Input, MAX_HOOK_INPUT_BYTES, READ_CHUNK};
+use super::{Input, READ_CHUNK};
 use crate::claude_hook_bridge_http::remaining;
 
 /// `_read_hook_input`: at most one byte past the limit, the whole read
 /// inside the hook deadline.
-pub(crate) fn read_hook_input(deadline: Instant) -> Input {
+pub(crate) fn read_hook_input(deadline: Instant, limit: usize) -> Input {
     // A duplicate of the stdin handle, read without std's stdin buffer, so
     // nothing past the limit is taken from the pipe.
     let Ok(handle) = io::stdin().as_handle().try_clone_to_owned() else {
@@ -27,7 +27,7 @@ pub(crate) fn read_hook_input(deadline: Instant) -> Input {
     let spawned = thread::Builder::new()
         .name("hook-input".to_owned())
         .spawn(move || {
-            let _ = sender.send(read_capped(&mut stdin));
+            let _ = sender.send(read_capped(&mut stdin, limit));
         });
     if spawned.is_err() {
         return Input::Failed;
@@ -43,11 +43,11 @@ pub(crate) fn read_hook_input(deadline: Instant) -> Input {
 }
 
 /// Read to end of input or one byte past the limit; `None` on a read error.
-fn read_capped(stdin: &mut impl Read) -> Option<Vec<u8>> {
+fn read_capped(stdin: &mut impl Read, limit: usize) -> Option<Vec<u8>> {
     let mut raw = Vec::new();
     let mut chunk = vec![0_u8; READ_CHUNK];
-    while raw.len() <= MAX_HOOK_INPUT_BYTES {
-        let want = READ_CHUNK.min(MAX_HOOK_INPUT_BYTES + 1 - raw.len());
+    while raw.len() <= limit {
+        let want = READ_CHUNK.min(limit + 1 - raw.len());
         match stdin.read(&mut chunk[..want]) {
             Ok(0) => break,
             Ok(count) => raw.extend_from_slice(&chunk[..count]),

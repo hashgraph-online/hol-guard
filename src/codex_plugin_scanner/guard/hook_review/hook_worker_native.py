@@ -76,6 +76,7 @@ if TYPE_CHECKING:
 class _HookWorkerNativeHost(Protocol):
     store: GuardStore
     capture_writer: CodexBindingCaptureWriter | None
+    daemon_origin: bool
 
     @property
     def metrics(self) -> _HookWorkerMetrics: ...
@@ -240,14 +241,12 @@ class HookWorkerNativeMixin:
             if direct_answer:
                 if edge is None:
                     break
-                if delivery is not None:
-                    delivery.resident_answered = True
                 return _edge_harness_response(edge), True
             refreshed = (
                 None
                 if edge is not None or retried
                 else superseded_post_tool_snapshot(
-                    self, policy_snapshot, event_name, workspace=workspace, deadline=deadline
+                    self, policy_snapshot, event_name, guard_home=guard_home, workspace=workspace, deadline=deadline
                 )
             )
             if refreshed is None:

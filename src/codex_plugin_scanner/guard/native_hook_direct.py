@@ -15,6 +15,7 @@ from .native_runtime_resilience import native_record_resident_failure, native_re
 HOOK_DIRECT_FEATURE = "hook-direct-v1"
 HOOK_DIRECT_DEADLINE_AT_FEATURE = "hook-direct-deadline-at-v1"
 _HOOK_WORKER_ROUTE_FEATURE = "hook-worker-route-v1"
+_VIA_DAEMON_FEATURE = "hook-direct-via-daemon-v1"
 
 
 def native_hook_direct(
@@ -27,6 +28,7 @@ def native_hook_direct(
     deadline: float | None,
     emergency_safe_only: bool = False,
     lifecycle_only: bool = False,
+    via_daemon: bool = False,
 ) -> dict[str, object] | None:
     """Ask Rust to answer or defer one direct hook request."""
 
@@ -54,6 +56,8 @@ def native_hook_direct(
         request["include_worker_route"] = True
     if lifecycle_only:
         request["lifecycle_only"] = True
+    if via_daemon and _VIA_DAEMON_FEATURE in features:
+        request["via_daemon"] = True
     try:
         response = _resident_request(
             operation="hook_direct",

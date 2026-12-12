@@ -1325,6 +1325,14 @@ def check_no_approval_bypass_defaults(
     )
 
 
+def run_mcp_static_checks(plugin_dir: Path, config_path: Path | None = None) -> tuple[CheckResult, ...]:
+    return (
+        check_no_dangerous_mcp(plugin_dir, config_path),
+        check_mcp_credential_paths(plugin_dir, config_path),
+        check_mcp_transport_security(plugin_dir, config_path),
+    )
+
+
 def run_security_checks(
     plugin_dir: Path,
     *,
@@ -1338,9 +1346,7 @@ def run_security_checks(
         check_security_md(plugin_dir),
         check_license(plugin_dir),
         *credential_checks,
-        check_no_dangerous_mcp(plugin_dir, mcp_config_path),
-        check_mcp_credential_paths(plugin_dir, mcp_config_path),
-        check_mcp_transport_security(plugin_dir, mcp_config_path),
+        *run_mcp_static_checks(plugin_dir, mcp_config_path),
         check_no_approval_bypass_defaults(plugin_dir, instruction_files=instruction_files),
         *((uninspected_binary_check(plugin_dir.resolve(), uninspected),) if uninspected else ()),
     )

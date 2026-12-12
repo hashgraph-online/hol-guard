@@ -105,6 +105,7 @@ pub(super) fn respond(
                 | "/v1/agent-network/broker/pair"
                 | "/v1/agent-network/connect-relay"
                 | "/v1/agent-network/broker/quote"
+                | "/v1/agent-network/broker/intent"
                 | "/v1/agent-network/broker/register"
                 | "/v1/agent-network/broker/registration"
                 | "/v1/agent-network/broker/membership/poll"
@@ -164,6 +165,8 @@ pub(super) fn respond(
             crate::agent_network_local::broker_pair(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/broker/quote" {
             crate::agent_network_local::broker_quote(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/broker/intent" {
+            crate::agent_network_local::broker_intent(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/broker/register" {
             crate::agent_network_local::broker_register(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/broker/registration" {
@@ -533,16 +536,46 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
         })
     };
     match path {
-        "/v1/agent-network/broker/quote" => exact_fields(&["owner_key"]),
+        "/v1/agent-network/broker/quote" if body.get("link_existing_uaid").is_some() => {
+            exact_fields(&[
+                "agent_ref",
+                "network_id",
+                "display_name",
+                "declared_provider",
+                "link_existing_uaid",
+            ])
+        }
+        "/v1/agent-network/broker/quote" => exact_fields(&["agent_ref", "network_id"]),
+        "/v1/agent-network/broker/intent"
+            if body["check_link"] == true && body["quote_id"].is_null() =>
+        {
+            exact_fields(&["intent_id", "quote_id", "check_link"])
+        }
+        "/v1/agent-network/broker/intent" => exact_fields(&["intent_id", "quote_id"]),
+        "/v1/agent-network/connect-relay" => exact_fields(&["pairing_code"]),
+        "/v1/agent-network/broker/register" if body.get("link_existing_uaid").is_some() => {
+            exact_fields(&[
+                "intent_id",
+                "display_name",
+                "declared_provider",
+                "link_existing_uaid",
+            ])
+        }
         "/v1/agent-network/broker/register" => exact_fields(&[
-            "owner_key",
+            "intent_id",
             "display_name",
             "declared_provider",
             "quote_id",
             "accepted_fee_credits",
         ]),
+        "/v1/agent-network/broker/registration" if body.get("legacy_runtime_id").is_some() => {
+            exact_fields(&["legacy_runtime_id"])
+        }
+        "/v1/agent-network/broker/pair" if body.get("agent_ref").is_some() => {
+            exact_fields(&["intent_id", "runtime_id", "agent_ref"])
+        }
         "/v1/agent-network/broker/registration" | "/v1/agent-network/broker/pair" => {
-            exact_fields(&["owner_key", "runtime_id"])
+            exact_fields(&["intent_id", "runtime_id"])
         }
         "/v1/agent-network/encrypt" => body.get("context_documents").is_some(),
         "/v1/agent-network/hooks/effect" => {
@@ -564,29 +597,49 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
 
 #[cfg(test)]
 #[test]
-fn dashboard_broker_requests_are_limited_to_paid_enrollment_payloads() {
+fn dashboard_broker_requests_keep_paid_and_link_payloads_separate() {
     for (path, allowed, refused) in [
         (
+            "/v1/agent-network/broker/register",
+            json!({"intent_id":"intent","display_name":"agent","declared_provider":"other","link_existing_uaid":"fixture"}),
+            json!({"intent_id":"intent","display_name":"agent","declared_provider":"other","link_existing_uaid":"fixture","quote_id":"id","accepted_fee_credits":7}),
+        ),
+        (
             "/v1/agent-network/broker/quote",
-            json!({"owner_key":"key"}),
+            json!({"agent_ref":"agent","network_id":"network"}),
             json!({"owner_key":"key","runtime_id":"id"}),
         ),
         (
             "/v1/agent-network/broker/register",
-            json!({"owner_key":"key","display_name":"agent","declared_provider":"other",
+            json!({"intent_id":"intent","display_name":"agent","declared_provider":"other",
                 "quote_id":"id","accepted_fee_credits":7}),
             json!({"owner_key":"key","display_name":"agent","declared_provider":"other",
                 "link_existing_uaid":"fixture"}),
         ),
         (
             "/v1/agent-network/broker/registration",
-            json!({"owner_key":"key","runtime_id":"id"}),
+            json!({"intent_id":"intent","runtime_id":"id"}),
             json!({"runtime_id":"id"}),
         ),
         (
+            "/v1/agent-network/broker/registration",
+            json!({"legacy_runtime_id":"id"}),
+            json!({"legacy_runtime_id":"id","owner_key":"key"}),
+        ),
+        (
             "/v1/agent-network/broker/pair",
-            json!({"owner_key":"key","runtime_id":"id"}),
+            json!({"intent_id":"intent","runtime_id":"id"}),
+            json!({"legacy_runtime_id":"id"}),
+        ),
+        (
+            "/v1/agent-network/broker/pair",
+            json!({"intent_id":"intent","runtime_id":"id"}),
             json!({"pairing_code":"fixture"}),
+        ),
+        (
+            "/v1/agent-network/broker/pair",
+            json!({"intent_id":"intent","runtime_id":"id","agent_ref":"managed"}),
+            json!({"intent_id":"intent","runtime_id":"id","agent_ref":"managed","network_id":"other"}),
         ),
     ] {
         assert!(dashboard_network_payload_allowed(path, &allowed), "{path}");
@@ -599,6 +652,19 @@ fn dashboard_broker_requests_are_limited_to_paid_enrollment_payloads() {
 fn agent_network_dashboard_cannot_use_general_encryption_or_hook_effects() {
     let encrypt = "/v1/agent-network/encrypt";
     let hook = "/v1/agent-network/hooks/effect";
+    let intent = "/v1/agent-network/broker/intent";
+    assert!(dashboard_network_payload_allowed(
+        intent,
+        &json!({"intent_id":"i","quote_id":null,"check_link":true})
+    ));
+    assert!(!dashboard_network_payload_allowed(
+        intent,
+        &json!({"intent_id":"i","quote_id":"paid","check_link":true})
+    ));
+    assert!(!dashboard_network_payload_allowed(
+        intent,
+        &json!({"intent_id":"i","quote_id":null,"check_link":true,"uaid":"other"})
+    ));
     assert!(dashboard_network_payload_allowed(
         encrypt,
         &json!({"context_documents":{}})
@@ -695,6 +761,23 @@ fn control_post(
     if let Some(answer) = update::post(request.path, &payload, config, args.clone()) {
         let (status, body) = answer?;
         return Some((status, body, caller.cors_origin, false));
+    }
+    if request.path == "/v1/cloud/connect" && payload.contains_key("network_enrollment") {
+        if !cfg!(feature = "agent_network_mls")
+            || !crate::guard_config_load::network_alpha_eligible()
+            || !crate::guard_config_load::agent_networks_enabled(config.guard_home())
+        {
+            return Some((404, json!({"error":"not_found"}), caller.cors_origin, true));
+        }
+        if payload.len() != 1 || payload.get("network_enrollment") != Some(&Value::Bool(true)) {
+            return Some((
+                400,
+                json!({"error":"invalid_request"}),
+                caller.cors_origin,
+                true,
+            ));
+        }
+        args.insert("network_enrollment".to_owned(), Value::Bool(true));
     }
     if let Some(answer) = cloud_connect::post(request.path, config, args.clone()) {
         let (status, body) = answer?;

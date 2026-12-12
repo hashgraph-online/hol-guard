@@ -29,8 +29,6 @@ class ReviewDelivery:
     capture: bool = False
     receipt_recorded: bool = False
     activity_recorded: bool = False
-    # The resident's direct lane answered and counted this hook itself.
-    resident_answered: bool = False
 
 
 @dataclass(frozen=True)

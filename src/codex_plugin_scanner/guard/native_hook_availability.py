@@ -11,6 +11,9 @@ _CLI_AVAILABILITY_COMMAND = "hook-availability"
 _CLI_UNAVAILABLE_EVENT_FEATURE = "native-hook-unavailable-event-v1"
 _CLI_UNAVAILABLE_EVENT_COMMAND = "hook-unavailable-event"
 _EVENT_FIELDS = ("event", "eventName", "hook_event_name", "hookEventName", "hook_name", "hookName")
+_WORKER_ROUTE_REQUEST = "worker_route_request"
+_WORKER_ROUTES = ("claude_question", "permission_passthrough", "cursor_pretool", "hook_review")
+_WORKER_TOOL_NAME_MAX_CHARS = 4 * 1024
 _PASSIVE_EVENT_COMPACT = frozenset(
     {
         "sessionstart",
@@ -51,11 +54,16 @@ def _runtime_availability(payload: Mapping[str, object], *, deadline: float | No
     from .mdm.runtime_request import runtime_answer
 
     request = {key: payload[key] for key in _EVENT_FIELDS if key in payload}
-    cache_key = tuple((key, value) for key, value in request.items() if isinstance(value, str))
-    with _RUNTIME_AVAILABILITY_LOCK:
-        cached = _RUNTIME_AVAILABILITY_CACHE.get(cache_key)
-    if cached is not None:
-        return dict(cached)
+    worker_route = payload.get(_WORKER_ROUTE_REQUEST)
+    cache_key = None
+    if isinstance(worker_route, dict):
+        request[_WORKER_ROUTE_REQUEST] = worker_route
+    else:
+        cache_key = tuple((key, value) for key, value in request.items() if isinstance(value, str))
+        with _RUNTIME_AVAILABILITY_LOCK:
+            cached = _RUNTIME_AVAILABILITY_CACHE.get(cache_key)
+        if cached is not None:
+            return dict(cached)
     answer = runtime_answer(
         _CLI_AVAILABILITY_FEATURE,
         _CLI_AVAILABILITY_COMMAND,
@@ -67,8 +75,9 @@ def _runtime_availability(payload: Mapping[str, object], *, deadline: float | No
     if not isinstance(answer, Mapping):
         return None
     result = dict(answer)
-    with _RUNTIME_AVAILABILITY_LOCK:
-        _RUNTIME_AVAILABILITY_CACHE[cache_key] = result
+    if cache_key is not None:
+        with _RUNTIME_AVAILABILITY_LOCK:
+            _RUNTIME_AVAILABILITY_CACHE[cache_key] = result
     return result
 
 
@@ -136,6 +145,41 @@ def canonical_hook_event_name(
 
     fields = {key: payload[key] for key in _EVENT_FIELDS if key in payload}
     native = _native_availability(fields, guard_home=guard_home, deadline=deadline)
+    return _availability_event_name(fields, native, for_worker=for_worker)
+
+
+def native_worker_event_route(
+    payload: Mapping[str, object],
+    *,
+    harness: str,
+    event_name: str | None,
+    guard_home: Path,
+    deadline: float | None,
+) -> tuple[str, str | None]:
+    """Read the event and worker route together, without tool arguments or results."""
+
+    fields = {key: payload[key] for key in _EVENT_FIELDS if key in payload}
+    route_request: dict[str, str] = {"harness": harness}
+    if event_name:
+        route_request["event_name"] = event_name
+    if isinstance(tool_name := payload.get("tool_name"), str):
+        tool_name = tool_name.strip()
+        if len(tool_name) > _WORKER_TOOL_NAME_MAX_CHARS:
+            event = event_name or canonical_hook_event_name(
+                fields, guard_home=guard_home, deadline=deadline, for_worker=True
+            )
+            return event, None
+        route_request["tool_name"] = tool_name
+    request = {**fields, _WORKER_ROUTE_REQUEST: route_request}
+    native = _native_availability(request, guard_home=guard_home, deadline=deadline)
+    event = event_name or _availability_event_name(fields, native, for_worker=True)
+    route = native.get("worker_route") if native is not None else None
+    return event, route if isinstance(route, str) and route in _WORKER_ROUTES else None
+
+
+def _availability_event_name(
+    fields: Mapping[str, object], native: Mapping[str, object] | None, *, for_worker: bool
+) -> str:
     if for_worker and native is not None:
         worker_event = native.get("worker_event_name")
         if isinstance(worker_event, str) and worker_event:
@@ -183,6 +227,7 @@ def availability_harness_response(
     reason_code: str,
     reason: str,
     prompt_reason: str | None = None,
+    missing_worker: bool = False,
     guard_home: Path | None = None,
     deadline: float | None = None,
 ) -> dict[str, object]:
@@ -190,30 +235,42 @@ def availability_harness_response(
 
     from .native_hook_render import native_render_cli
 
-    rendered = native_render_cli(
-        "availability_response",
-        harness,
-        {
-            "event_name": event_name,
-            "reason": reason,
-            "reason_code": reason_code,
-            "prompt_reason": prompt_reason,
-        },
-        guard_home=guard_home,
-        deadline=deadline,
-    )
+    params: dict[str, object] = {
+        "event_name": event_name,
+        "reason": reason,
+        "reason_code": reason_code,
+        "prompt_reason": prompt_reason,
+    }
+    if missing_worker:
+        params["missing_worker"] = True
+    rendered = native_render_cli("availability_response", harness, params, guard_home=guard_home, deadline=deadline)
     if rendered is not None and rendered[0] == "document" and rendered[1] is not None:
-        return rendered[1]
+        response = rendered[1]
+        if not missing_worker:
+            return response
+        outage = response.pop("structured_outage", None)
+        if isinstance(outage, dict):
+            return {**response, **outage}
+    else:
+        from .hook_review.hook_fail_closed import fail_closed_response
 
-    from .hook_review.hook_fail_closed import fail_closed_response
+        response = fail_closed_response(
+            harness,
+            event_name,
+            reason=reason,
+            reason_code=reason_code,
+            prompt_reason=prompt_reason,
+        )
+    if missing_worker:
+        # Earlier residents and transport failures use the fixed outage envelope.
+        from .hook_review.hook_worker_unavailable import (
+            withhold_structured_destination,
+            withholds_structured_destination,
+        )
 
-    return fail_closed_response(
-        harness,
-        event_name,
-        reason=reason,
-        reason_code=reason_code,
-        prompt_reason=prompt_reason,
-    )
+        if withholds_structured_destination(harness=harness, event_name=event_name):
+            return withhold_structured_destination(response)
+    return response
 
 
 __all__ = [
@@ -221,4 +278,5 @@ __all__ = [
     "canonical_hook_event_name",
     "hook_event_is_permission_request",
     "hook_event_pauses_when_unavailable",
+    "native_worker_event_route",
 ]

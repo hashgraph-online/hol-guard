@@ -78,7 +78,15 @@ def _analyzer_gaps(result: ScanResult) -> list[dict[str, object]]:
             item.strip() for item in integration.metadata.get("analyzer_gaps", "").split(",") if item.strip()
         )
         not_applicable = integration.metadata.get("applicability") == "not_applicable"
-        if (status in complete_statuses and not failed_analyzers) or not_applicable:
+        if not_applicable:
+            continue
+        input_coverage = integration.metadata.get("input_coverage")
+        if status in complete_statuses and input_coverage in {"skipped", "incomplete"}:
+            kind = "analyzer_skipped" if input_coverage == "skipped" else "analyzer_incomplete"
+            gaps.append(
+                {"id": f"{kind}:{integration.name}", "kind": kind, "name": integration.name, "status": "partial"}
+            )
+        if status in complete_statuses and not failed_analyzers:
             continue
         kind = {
             "unavailable": "analyzer_unavailable",
@@ -316,7 +324,7 @@ def build_universal_result(
     if critical_findings > 0 or not policy_pass:
         safety_gate = "blocked"
         tier = "blocked"
-    elif freshness == "stale" or high_findings > 0 or incomplete_integrations or not verify_pass:
+    elif freshness == "stale" or high_findings > 0 or incomplete_integrations or not checks_complete or not verify_pass:
         safety_gate = "review"
         tier = "reviewed"
     elif confidence == "high" and min(effective_score, coverage["coveragePercent"]) >= 90:

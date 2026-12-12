@@ -8,6 +8,13 @@ const count = (v: unknown) => Number.isSafeInteger(v) && (v as number) >= 0;
 const timestamp = (v: unknown) => count(v) && (v as number) <= 8_640_000_000_000_000;
 const failure = () => new Error("Guard returned agent information this version of Swarm cannot read. Update Guard and try again.");
 
+// The native service issues references for active managed runs in one Swarm epoch.
+export function enrollmentRef(agent: Agent): string | undefined {
+  return agent.origin === "managed" && ["running", "awaiting_input", "needs_attention"].includes(agent.state)
+    && typeof agent.agent_ref === "string" && /^sha256:[a-f0-9]{64}$/.test(agent.agent_ref)
+    ? agent.agent_ref : undefined;
+}
+
 export function parseAgent(value: unknown): Agent {
   if (!object(value) || !text(value.id, 128) || !value.id || !text(value.harness, 128) || !text(value.label, 160)
     || !["managed", "observed"].includes(String(value.origin)) || !AGENT_STATES.includes(value.state as Agent["state"])
