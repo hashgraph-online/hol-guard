@@ -3,9 +3,9 @@
 The runtime owns what each record may contain and whether it opens: the
 pending publication inverse, the retained authority receipt and the repair
 and inverse review requests. The runtime also creates, reads and removes the
-Codex hook key itself: callers name its Guard home and read only the records'
-files, then raise the refused reason with their own error type. No answer is
-a refusal.
+Codex hook key itself. Callers name the Guard home and supply record bodies
+or exact private review paths, then raise refusals with their own error type.
+No answer is a refusal.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Literal
 
 _FEATURE = "native-codex-hook-authority-record-v1"
 _REVIEW_REQUEST_ASSEMBLY = "codex-hook-review-request-assembly-v1"
+_REVIEW_REQUEST_FILE = "codex-hook-review-request-file-v1"
 _SCHEMA = "codex-hook-authority-record.v1"
 _TIMEOUT_SECONDS = 10.0
 # Records stay under 24 MiB of ASCII; the answer carries one as a JSON string.
@@ -141,11 +142,12 @@ def hook_key_answer(
     return _call({"op": op, "guard_home": guard_home})
 
 
-def _call(request: dict[str, object] | RequestWithFeatures) -> dict[str, object]:
+def _call(request: dict[str, object] | RequestWithFeatures, *, deadline: float | None = None) -> dict[str, object]:
     from .codex_hook_file_integrity import active_hook_validation_deadline
     from .mdm.runtime_request import runtime_answer
 
-    bounds = [time.monotonic() + _TIMEOUT_SECONDS, active_hook_validation_deadline()]
+    rpc_deadline = deadline if deadline is not None else time.monotonic() + _TIMEOUT_SECONDS
+    bounds = [rpc_deadline, active_hook_validation_deadline()]
     try:
         answer = runtime_answer(
             _FEATURE,
@@ -164,10 +166,50 @@ def _call(request: dict[str, object] | RequestWithFeatures) -> dict[str, object]
     return answer
 
 
+def read_review_request_file(
+    path: str,
+    expected_sha256: str,
+    *,
+    kind: Literal["repair_request", "inverse_request"] | None,
+    guard_home: str,
+    config_path: str,
+    deadline: float,
+) -> dict[str, object] | None:
+    """Open a captured request, or recheck its digest when kind is absent."""
+    from .mdm.runtime_request import RequestWithFeatures
+
+    sent = False
+
+    def build(features: tuple[str, ...]) -> dict[str, object] | None:
+        nonlocal sent
+        if _REVIEW_REQUEST_FILE not in features:
+            return None
+        sent = True
+        request: dict[str, object] = {
+            "schema": _SCHEMA,
+            "op": "review_request_file",
+            "path": path,
+            "expected_sha256": expected_sha256,
+        }
+        if kind is None:
+            request["verify_only"] = True
+        else:
+            request.update(kind=kind, guard_home=guard_home, config_path=config_path, now_monotonic=time.monotonic())
+        return request
+
+    try:
+        return _call(RequestWithFeatures(build), deadline=deadline)
+    except AuthorityRecordRefusedError:
+        if not sent:
+            return None
+        raise
+
+
 __all__ = [
     "RUNTIME_UNAVAILABLE",
     "AuthorityRecordRefusedError",
     "hook_key_answer",
     "open_authority_record",
+    "read_review_request_file",
     "seal_review_request",
 ]

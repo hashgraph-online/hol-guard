@@ -10,12 +10,12 @@
 //! - `repair_request` and `inverse_request`: the private review artifacts
 //!   a repair or publication inverse is captured in.
 //!
-//! The caller reads the key and the files; the runtime decides what a record
-//! may contain and whether it opens. Ops:
+//! The runtime decides what a record may contain and whether it opens. Ops:
 //!
 //! - `seal` signs `payload` and answers `{text}`, the record's exact bytes;
 //! - `open` authenticates `text` against the expected context and answers
 //!   `{payload}` without its authentication (plus `signed_at`);
+//! - `review_request_file` authenticates or rechecks an exact private review file;
 //! - `receipt_manifest` checks an authenticated manifest against the
 //!   receipt's context;
 //! - `repair_proof` answers `{matches}` for a native verification proof
@@ -35,6 +35,8 @@ use serde_json::{json, Map, Value};
 mod opening;
 #[path = "codex_hook_authority_json.rs"]
 pub(crate) mod python_json;
+#[path = "codex_hook_authority_review_file.rs"]
+mod review_file;
 #[path = "codex_hook_authority_review_request.rs"]
 mod review_request;
 
@@ -153,6 +155,9 @@ struct Request {
     signed_at: Option<String>,
     text: Option<String>,
     path: Option<String>,
+    expected_sha256: Option<String>,
+    #[serde(default)]
+    verify_only: bool,
     guard_home: Option<String>,
     config_path: Option<String>,
     #[serde(default)]
@@ -199,6 +204,7 @@ fn answer(request: &Request) -> Result<Value, String> {
     Ok(match request.op.as_str() {
         "seal" | "seal_review_request" => seal(request)?,
         "open" => open(request)?,
+        "review_request_file" => review_file::answer(request)?,
         "receipt_manifest" => receipt_manifest(request)?,
         "manifest_build" => match secret(request)? {
             Ok(held) => crate::codex_hook_manifest_build::answer(
