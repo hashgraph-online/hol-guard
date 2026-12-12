@@ -117,7 +117,6 @@ class HookWorker(HookWorkerNativeMixin):
         # hook, exactly as it was before the dispatch existed.
         self.evidence_dispatch = evidence_dispatch
         self._publish_native_policy = publish_native_policy
-        self._last_native_decision_receipt: dict[str, object] | None = None
         from ..route_metrics import RouteMetricsRecorder
 
         self.metrics = RouteMetricsRecorder()
@@ -356,7 +355,6 @@ class HookWorker(HookWorkerNativeMixin):
         # caller context and must not be replaced with the daemon environment.
         payload = dict(payload)
         payload.setdefault(HOOK_EXECUTION_ENVIRONMENT_KEY, None)
-        self._last_native_decision_receipt = None
         if runtime_harness is None and params:
             runtime_harness = self._runtime_harness(params)
         harness = runtime_harness or default_harness

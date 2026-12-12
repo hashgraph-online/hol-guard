@@ -89,7 +89,6 @@ class _HookWorkerNativeHost(Protocol):
     @property
     def policy_snapshot_publisher(self) -> object: ...
 
-    _last_native_decision_receipt: dict[str, object] | None
     _native_policy_snapshot: Callable[..., dict[str, object] | None]
     _native_runtime_status: Callable[[], NativeRuntimeStatus]
     _hook_event_name: Callable[..., str | None]
@@ -125,8 +124,6 @@ def _containment_outage(
 
 class HookWorkerNativeMixin:
     """Native edge paths kept out of the worker facade."""
-
-    _last_native_decision_receipt: dict[str, object] | None = None
 
     def _apply_structured_unavailable_overlay(
         self: _HookWorkerNativeHost,
@@ -469,11 +466,6 @@ class HookWorkerNativeMixin:
         return (_edge_harness_response(edge), True)
 
     def _record_native_decision_receipt(self: _HookWorkerNativeHost, receipt: object) -> Mapping[str, object] | None:
-        """Hold the edge's receipt for this hook; the edge checked it before answering."""
+        """Pass through the receipt the native edge already checked."""
 
-        self._last_native_decision_receipt = None
-        if not isinstance(receipt, dict):
-            return None
-        accepted: dict[str, object] = receipt
-        self._last_native_decision_receipt = accepted
-        return accepted
+        return receipt if isinstance(receipt, dict) else None

@@ -55,14 +55,12 @@ def _valid_native_receipt() -> dict[str, object]:
 def test_native_receipt_link_records_the_edge_receipt() -> None:
     from codex_plugin_scanner.guard.hook_review.hook_worker_native import HookWorkerNativeMixin
 
-    host = SimpleNamespace(_last_native_decision_receipt=None)
+    host = SimpleNamespace()
     # The edge checked the receipt before it answered; only a non-mapping is refused here.
     assert HookWorkerNativeMixin._record_native_decision_receipt(host, ["not", "a", "receipt"]) is None
-    assert host._last_native_decision_receipt is None
     receipt = _valid_native_receipt()
     result = HookWorkerNativeMixin._record_native_decision_receipt(host, receipt)
-    assert result == receipt
-    assert host._last_native_decision_receipt == receipt
+    assert result is receipt
     assert HookWorkerNativeMixin._record_native_decision_receipt(host, None) is None
 
 

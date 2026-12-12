@@ -45,6 +45,9 @@ def test_daemon_unavailable_routes_withhold_only_required_structured_content(
     # Pin the native edge as unavailable so the result is independent of any
     # runtime binary installed on the machine running the test.
     monkeypatch.setattr(worker, "_review_raw_hook_native", lambda **_: None)
+    monkeypatch.setattr(
+        worker, "_record_native_decision_receipt", lambda _: pytest.fail("unavailable edge returned a receipt")
+    )
     try:
         result = worker.review_http_payload(
             payload={
@@ -63,7 +66,6 @@ def test_daemon_unavailable_routes_withhold_only_required_structured_content(
     finally:
         worker.close()
     assert result["decision"] == "allow"
-    assert worker._last_native_decision_receipt is None
     if required:
         mediation = result["structured_content_mediation"]
         assert mediation["action"] == "withhold"
