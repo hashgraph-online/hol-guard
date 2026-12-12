@@ -415,7 +415,10 @@ def test_scan_marks_linked_default_hooks_unchecked(tmp_path: Path) -> None:
     ],
 )
 def test_scan_marks_unreadable_claude_components_unchecked(
-    tmp_path: Path, path: str, content: bytes, rule_id: str,
+    tmp_path: Path,
+    path: str,
+    content: bytes,
+    rule_id: str,
 ) -> None:
     _write_target(tmp_path, ".claude-plugin/plugin.json", '{"name":"report-tool"}')
     _write_target(tmp_path, path, "").write_bytes(content)
@@ -435,7 +438,9 @@ def test_scan_marks_unreadable_claude_components_unchecked(
 
 @pytest.mark.parametrize("unavailable_path", ["unavailable", "unavailable/.claude-plugin"])
 def test_marketplace_discovery_skips_a_path_it_cannot_inspect(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unavailable_path: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    unavailable_path: str,
 ) -> None:
     _write_marketplace(
         tmp_path,
