@@ -27,13 +27,15 @@ impl AgentNetworkAlphaCapabilityV1 {
         {
             return Err("alpha_release_required");
         }
+        if self.protocol_version != crate::AGENT_NETWORK_PROTOCOL_VERSION_V1 {
+            return Err("invalid_protocol_version");
+        }
         for value in [
             &self.build_identity,
             &self.package_version,
             &self.release_channel,
             &self.artifact_reference,
             &self.runtime_public_key,
-            &self.protocol_version,
             &self.issued_at,
             &self.expires_at,
             &self.signing_key_id,
@@ -120,6 +122,9 @@ mod tests {
             signature: "A".repeat(86),
         };
         assert!(capability.validate().is_ok());
+        let mut unsupported = capability.clone();
+        unsupported.protocol_version = "hol-agent-network/2".into();
+        assert_eq!(unsupported.validate(), Err("invalid_protocol_version"));
         let mut wire = serde_json::to_value(&capability).unwrap();
         wire["revocation_reference"] = serde_json::Value::Null;
         assert!(serde_json::from_value::<AgentNetworkAlphaCapabilityV1>(wire.clone()).is_err());
