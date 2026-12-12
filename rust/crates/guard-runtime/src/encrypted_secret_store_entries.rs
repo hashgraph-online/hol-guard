@@ -4,6 +4,10 @@ use serde_json::Value;
 
 use super::{b64url_decode, EncryptedFileSecretStore, FERNET_KEY_LEN};
 
+// The read-only policy resolver loads only signing keys and preference markers.
+const MAX_AUTHENTICATED_ENTRY_BYTES: usize = 4 * 1024;
+const MAX_VAULT_KEY_FILE_BYTES: usize = 1024;
+
 #[allow(dead_code)]
 impl EncryptedFileSecretStore {
     /// `get_secret` — decrypt `fernet-v1`, else legacy keystream → re-encrypt
@@ -28,10 +32,18 @@ impl EncryptedFileSecretStore {
 
     /// Read an authenticated vault value without creating or upgrading files.
     pub(crate) fn get_existing_authenticated(&mut self, secret_id: &str) -> Option<String> {
-        let payload = serde_json::from_slice(&fs::read(self.path_for(secret_id)).ok()?).ok()?;
+        let entry = guard_secure_fs::read_stable(
+            &self.path_for(secret_id),
+            MAX_AUTHENTICATED_ENTRY_BYTES,
+            false,
+        )
+        .ok()?;
+        let payload = serde_json::from_slice(&entry.bytes).ok()?;
         if self.fernet_key.is_none() {
-            let encoded = fs::read(&self.key_path).ok()?;
-            let key = b64url_decode(encoded.trim_ascii()).ok()?;
+            let encoded =
+                guard_secure_fs::read_stable(&self.key_path, MAX_VAULT_KEY_FILE_BYTES, false)
+                    .ok()?;
+            let key = b64url_decode(encoded.bytes.trim_ascii()).ok()?;
             if key.len() != FERNET_KEY_LEN {
                 return None;
             }
