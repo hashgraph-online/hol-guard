@@ -66,11 +66,93 @@ impl Intent {
         let past_window = !not_expired(&self.expires);
         let raw = access.request(home, Action::Register, &query)?;
         match super::super::link::recovered_runtime(&raw, uaid)? {
-            Some(id) => self.attach(home, &id),
+            Some(id) => self.attach_owned(home, &id),
             // Absence during an in-flight request is inconclusive. Only a
             // fresh negative lookup after the transport window can retire it.
             None if past_window => self.retire_unspent(home),
             None => Ok(()),
         }
+    }
+
+    // Only a verified free link can replace a completed binding after local
+    // disconnect. Paid enrollment and outstanding receipts keep their fences.
+    pub(in super::super) fn attach_owned(&self, home: &Path, id: &str) -> Result<(), Failure> {
+        let previous = {
+            let _lock = NETWORK_STATE_LOCK.lock().map_err(|_| stale())?;
+            gate(home)?;
+            core::load(home)
+                .enrollments
+                .iter()
+                .find(|item| item.runtime_id.as_deref() == Some(id) && item.agent != self.agent)
+                .cloned()
+        };
+        let Some(previous) = previous else {
+            return self.attach(home, id);
+        };
+        if !previous.finished
+            || previous.owner != self.owner
+            || previous.network_id != self.network_id
+        {
+            return Err(stale());
+        }
+        // Query the resident outside the journal lock. An unavailable resident
+        // is never evidence that the old run ended.
+        if target(home, &previous.agent_ref)?.is_some() {
+            return Err(stale());
+        }
+        self.live(home)?;
+        journal(home, Some(&self.network_id), |items, _| {
+            self.replace_disconnected(home, items, id, &previous)
+        })
+    }
+
+    pub(super) fn replace_disconnected(
+        &self,
+        home: &Path,
+        items: &mut Vec<Self>,
+        id: &str,
+        previous: &Self,
+    ) -> Result<(), Failure> {
+        let reserved = items.iter().any(|item| {
+            item.id == self.id
+                && item.owner == self.owner
+                && item.agent == self.agent
+                && item.network_id == self.network_id
+                && item.matches_reference(&Value::Null)
+                && item.pending_link_uaid.is_some()
+                && item.runtime_id.is_none()
+                && item.confirmation == item.link_digest
+                && item.link_digest == self.link_digest
+                && !item.finished
+        });
+        if !reserved
+            || !is_uuid(id)
+            || !matches!(
+                std::fs::symlink_metadata(EncryptedFileSecretStore::new(home).path_for(&grant_key(id))),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound
+            )
+        {
+            return Err(stale());
+        }
+        let mut found = false;
+        for old in items
+            .iter()
+            .filter(|item| item.runtime_id.as_deref() == Some(id))
+        {
+            if !old.finished
+                || old.owner != self.owner
+                || old.network_id != self.network_id
+                || old.agent != previous.agent
+                || old.agent_ref != previous.agent_ref
+            {
+                return Err(stale());
+            }
+            found |= old.id == previous.id;
+        }
+        if !found {
+            return Err(stale());
+        }
+        items.retain(|item| item.runtime_id.as_deref() != Some(id));
+        self.attach_to(items, id)
     }
 }
