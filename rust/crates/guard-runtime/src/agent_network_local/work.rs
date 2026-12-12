@@ -334,6 +334,10 @@ mod tests {
         result["handoff_digest"] = json!("b".repeat(64));
         assert_eq!(call("result", &result).1["state"], "completed");
 
+        assert_eq!(save(home, &state), Err("network_state_changed"));
+        let mut state = load(home);
+        assert_eq!(state.work[0].state, "completed");
+        state.work[0].result_digest = None;
         state.work[0].state = "paused".into();
         save(home, &state).unwrap();
         assert_eq!(call("stop", &json!({})).0, 202);
