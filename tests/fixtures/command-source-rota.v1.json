@@ -1093,395 +1093,11 @@
                           ]
                         },
                         "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "rota"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [],
-                          "required_flags": [],
-                          "required_flags_in_all_arguments": false,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "resource",
-                            "rm",
-                            "--help"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "rota"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [],
-                          "required_flags": [],
-                          "required_flags_in_all_arguments": false,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "resource",
-                            "rm",
-                            "-h"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "rota"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [],
-                          "required_flags": [],
-                          "required_flags_in_all_arguments": false,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "resource",
-                            "remove",
-                            "--help"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "rota"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [],
-                          "required_flags": [],
-                          "required_flags_in_all_arguments": false,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "resource",
-                            "remove",
-                            "-h"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "rota"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [],
-                          "required_flags": [],
-                          "required_flags_in_all_arguments": false,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "resources",
-                            "rm",
-                            "--help"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "rota"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [],
-                          "required_flags": [],
-                          "required_flags_in_all_arguments": false,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "resources",
-                            "rm",
-                            "-h"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "rota"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [],
-                          "required_flags": [],
-                          "required_flags_in_all_arguments": false,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "resources",
-                            "remove",
-                            "--help"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "rota"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [],
-                          "required_flags": [],
-                          "required_flags_in_all_arguments": false,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "resources",
-                            "remove",
-                            "-h"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "rota"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [],
-                          "required_flags": [],
-                          "required_flags_in_all_arguments": false,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "project",
-                            "rm",
-                            "--help"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "rota"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [],
-                          "required_flags": [],
-                          "required_flags_in_all_arguments": false,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "project",
-                            "rm",
-                            "-h"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "rota"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [],
-                          "required_flags": [],
-                          "required_flags_in_all_arguments": false,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "project",
-                            "remove",
-                            "--help"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "rota"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [],
-                          "required_flags": [],
-                          "required_flags_in_all_arguments": false,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "project",
-                            "remove",
-                            "-h"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "rota"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [],
-                          "required_flags": [],
-                          "required_flags_in_all_arguments": false,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "projects",
-                            "rm",
-                            "--help"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "rota"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [],
-                          "required_flags": [],
-                          "required_flags_in_all_arguments": false,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "projects",
-                            "rm",
-                            "-h"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "rota"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [],
-                          "required_flags": [],
-                          "required_flags_in_all_arguments": false,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "projects",
-                            "remove",
-                            "--help"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "rota"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [],
-                          "required_flags": [],
-                          "required_flags_in_all_arguments": false,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "projects",
-                            "remove",
-                            "-h"
-                          ]
-                        },
-                        "op": "executable.v1"
                       }
                     ],
                     "op": "any.v1"
                   },
-                  "title": "Rota queue command help",
+                  "title": "Rota priority help",
                   "variant_id": "help"
                 },
                 {
@@ -3280,7 +2896,9 @@
         "command.rota"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0
+      ],
       "id": "resource-rm-help",
       "rule_id": "command.rota.queue"
     },
@@ -3291,7 +2909,9 @@
         "command.rota"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0
+      ],
       "id": "resource-rm-h",
       "rule_id": "command.rota.queue"
     },
@@ -3302,7 +2922,9 @@
         "command.rota"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0
+      ],
       "id": "resource-remove-help",
       "rule_id": "command.rota.queue"
     },
@@ -3313,7 +2935,9 @@
         "command.rota"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0
+      ],
       "id": "resource-remove-h",
       "rule_id": "command.rota.queue"
     },
@@ -3324,7 +2948,9 @@
         "command.rota"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0
+      ],
       "id": "resources-rm-help",
       "rule_id": "command.rota.queue"
     },
@@ -3335,7 +2961,9 @@
         "command.rota"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0
+      ],
       "id": "resources-rm-h",
       "rule_id": "command.rota.queue"
     },
@@ -3346,7 +2974,9 @@
         "command.rota"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0
+      ],
       "id": "resources-remove-help",
       "rule_id": "command.rota.queue"
     },
@@ -3357,7 +2987,9 @@
         "command.rota"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0
+      ],
       "id": "resources-remove-h",
       "rule_id": "command.rota.queue"
     },
@@ -3368,7 +3000,9 @@
         "command.rota"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0
+      ],
       "id": "project-rm-help",
       "rule_id": "command.rota.queue"
     },
@@ -3379,7 +3013,9 @@
         "command.rota"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0
+      ],
       "id": "project-rm-h",
       "rule_id": "command.rota.queue"
     },
@@ -3390,7 +3026,9 @@
         "command.rota"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0
+      ],
       "id": "project-remove-help",
       "rule_id": "command.rota.queue"
     },
@@ -3401,7 +3039,9 @@
         "command.rota"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0
+      ],
       "id": "project-remove-h",
       "rule_id": "command.rota.queue"
     },
@@ -3412,7 +3052,9 @@
         "command.rota"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0
+      ],
       "id": "projects-rm-help",
       "rule_id": "command.rota.queue"
     },
@@ -3423,7 +3065,9 @@
         "command.rota"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0
+      ],
       "id": "projects-rm-h",
       "rule_id": "command.rota.queue"
     },
@@ -3434,7 +3078,9 @@
         "command.rota"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0
+      ],
       "id": "projects-remove-help",
       "rule_id": "command.rota.queue"
     },
@@ -3445,7 +3091,9 @@
         "command.rota"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0
+      ],
       "id": "projects-remove-h",
       "rule_id": "command.rota.queue"
     },
