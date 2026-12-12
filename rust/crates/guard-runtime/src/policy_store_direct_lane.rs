@@ -717,6 +717,7 @@ mod reopen;
 
 #[path = "policy_store_direct_lane_attested.rs"]
 mod attested;
+pub(super) use attested::ReplacedDirectLane;
 
 #[cfg(unix)]
 #[path = "policy_store_direct_lane_readiness_lease.rs"]

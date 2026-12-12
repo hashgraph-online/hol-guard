@@ -33,6 +33,12 @@ fn bind(fixture: &Fixture, publication: &str) -> File {
         .open(directory.join(format!(".workspace-readiness-{publication}.live")))
         .unwrap();
     fs2::FileExt::lock_exclusive(&lease).unwrap();
+    push_lane(fixture, publication, &lease);
+    lease
+}
+
+/// Push `publication`'s binding again under the lease it already holds.
+fn push_lane(fixture: &Fixture, publication: &str, lease: &File) {
     let identity = lease.metadata().unwrap();
     let mut lane = binding(fixture, workspace(fixture));
     lane["evidence_drain"] = json!(true);
@@ -42,7 +48,6 @@ fn bind(fixture: &Fixture, publication: &str) -> File {
         "publication": publication, "device": identity.dev(), "inode": identity.ino(),
     });
     push(fixture, Some(lane)).unwrap();
-    lease
 }
 
 fn write_ack(fixture: &Fixture, publication: &str) {
@@ -151,4 +156,33 @@ fn repeated_one_shot_pushes_keep_the_attested_binding() {
         structured_view(&fixture),
         Some(Some(json!({"publication": DAEMON})))
     );
+}
+
+#[test]
+fn a_one_shot_refresh_keeps_the_attested_binding() {
+    let fixture = managed_fixture("attested-refresh");
+    let _daemon = bind(&fixture, DAEMON);
+    write_ack(&fixture, DAEMON);
+    let one_shot = bind(&fixture, ONE_SHOT);
+    push_lane(&fixture, ONE_SHOT, &one_shot);
+    assert_eq!(admitted_consumer(&fixture), Ok(Some(DAEMON.into())));
+    assert_eq!(
+        structured_view(&fixture),
+        Some(Some(json!({"publication": DAEMON})))
+    );
+}
+
+#[test]
+fn a_restored_binding_leaves_once_its_lease_is_released() {
+    let fixture = managed_fixture("attested-restored-release");
+    let daemon = bind(&fixture, DAEMON);
+    write_ack(&fixture, DAEMON);
+    let _one_shot = bind(&fixture, ONE_SHOT);
+    assert_eq!(admitted_consumer(&fixture), Ok(Some(DAEMON.into())));
+    drop(daemon);
+    assert_eq!(
+        admitted_consumer(&fixture),
+        Err(DirectLaneDefer::AckMismatch)
+    );
+    assert_eq!(structured_view(&fixture), None);
 }

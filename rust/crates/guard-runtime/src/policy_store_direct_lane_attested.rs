@@ -15,12 +15,20 @@
 
 use super::*;
 
+/// The other binding of a same-policy rebind.
+pub(in crate::policy_store) struct ReplacedDirectLane {
+    binding: Arc<DirectLaneBinding>,
+    /// True once a read restored the attested binding over this one. The
+    /// restored binding stays bound only while its readiness lease is held.
+    restored: bool,
+}
+
 impl PolicySnapshotStore {
     /// Record what a rebind replaces. Called with the binding lock held.
     ///
     /// Several publishers can push before the next direct read. The record
-    /// keeps the binding the live ACK attests, so a third push cannot evict
-    /// the owner's binding in favor of another one-shot publisher's.
+    /// keeps the binding the live ACK attests, so a further push, or a
+    /// one-shot publisher refreshing its own binding, cannot evict the owner.
     pub(super) fn keep_replaced_consumer(
         &self,
         current: Option<&Arc<DirectLaneBinding>>,
@@ -37,12 +45,24 @@ impl PolicySnapshotStore {
             *slot = None;
             return;
         };
-        if current.generation != next.generation
-            || current.policy_digest != next.policy_digest
-            || current.evidence_consumer.is_none()
+        if current.generation != next.generation || current.policy_digest != next.policy_digest {
+            *slot = None;
+            return;
+        }
+        let previous = slot.take().map(|kept| kept.binding).filter(|kept| {
+            kept.generation == next.generation
+                && kept.policy_digest == next.policy_digest
+                && kept.evidence_consumer.is_some()
+                && kept.evidence_consumer != next.evidence_consumer
+        });
+        if current.evidence_consumer.is_none()
             || current.evidence_consumer == next.evidence_consumer
         {
-            *slot = None;
+            // An idempotent refresh keeps the binding it did not touch.
+            *slot = previous.map(|binding| ReplacedDirectLane {
+                binding,
+                restored: false,
+            });
             return;
         }
         let ack = self.read_direct_lane_ack().ok();
@@ -54,36 +74,56 @@ impl PolicySnapshotStore {
                     && ack.evidence_consumer == binding.evidence_consumer
             })
         };
-        let previous_attested = slot.as_ref().is_some_and(|previous| {
-            previous.generation == current.generation
-                && previous.policy_digest == current.policy_digest
-                && previous.evidence_consumer != next.evidence_consumer
-                && attests(previous)
+        let binding = match previous {
+            Some(previous) if attests(&previous) && !attests(current) => previous,
+            _ => Arc::clone(current),
+        };
+        *slot = Some(ReplacedDirectLane {
+            binding,
+            restored: false,
         });
-        if attests(current) || !previous_attested {
-            *slot = Some(Arc::clone(current));
-        }
     }
 
     /// The bound binding, or the replaced one when the live ACK attests it.
     pub(super) fn attested_direct_binding(&self) -> Option<Arc<DirectLaneBinding>> {
         let current = self.direct_lane.lock().ok()?.clone()?;
         #[cfg(unix)]
-        if let Some(attested) = self.restore_attested_binding(&current) {
+        if let Some(attested) = self.settle_replaced_binding(&current) {
             return Some(attested);
         }
         Some(current)
     }
 
     #[cfg(unix)]
-    fn restore_attested_binding(
+    fn settle_replaced_binding(
         &self,
         current: &Arc<DirectLaneBinding>,
     ) -> Option<Arc<DirectLaneBinding>> {
-        let replaced = self.direct_lane_replaced.lock().ok()?.clone()?;
+        let (replaced, restored) = {
+            let kept = self.direct_lane_replaced.lock().ok()?;
+            let kept = kept.as_ref()?;
+            (Arc::clone(&kept.binding), kept.restored)
+        };
         if replaced.generation != current.generation
             || replaced.policy_digest != current.policy_digest
         {
+            return None;
+        }
+        if restored {
+            // The bound binding was restored; it stays only while its
+            // publisher holds the readiness lease.
+            let lease = current.workspace_readiness_lease.as_ref()?;
+            if !readiness_lease::held(&self.state_base, lease) {
+                return self.swap_replaced(current, &replaced, false);
+            }
+            let displaced_live = replaced
+                .workspace_readiness_lease
+                .as_ref()
+                .is_some_and(|lease| readiness_lease::held(&self.state_base, lease));
+            if !displaced_live {
+                // The displaced publisher exited; nothing remains to swap back to.
+                self.forget_replaced(&replaced);
+            }
             return None;
         }
         let lease = replaced.workspace_readiness_lease.as_ref()?;
@@ -101,6 +141,18 @@ impl PolicySnapshotStore {
         {
             return None;
         }
+        self.swap_replaced(current, &replaced, true)
+    }
+
+    /// Bind `replaced` in place of `current`. With `keep_current`, `current`
+    /// becomes the replaced binding of a restore; otherwise the record ends.
+    #[cfg(unix)]
+    fn swap_replaced(
+        &self,
+        current: &Arc<DirectLaneBinding>,
+        replaced: &Arc<DirectLaneBinding>,
+        keep_current: bool,
+    ) -> Option<Arc<DirectLaneBinding>> {
         let mut slot = self.direct_lane.lock().ok()?;
         let mut kept = self.direct_lane_replaced.lock().ok()?;
         if !slot
@@ -108,14 +160,17 @@ impl PolicySnapshotStore {
             .is_some_and(|bound| Arc::ptr_eq(bound, current))
             || !kept
                 .as_ref()
-                .is_some_and(|held| Arc::ptr_eq(held, &replaced))
+                .is_some_and(|held| Arc::ptr_eq(&held.binding, replaced))
         {
-            // A concurrent push or restore won; use what it bound.
+            // A concurrent push or read won; use what it bound.
             return slot.clone();
         }
-        *slot = Some(Arc::clone(&replaced));
-        *kept = Some(Arc::clone(current));
-        Some(replaced)
+        *slot = Some(Arc::clone(replaced));
+        *kept = keep_current.then(|| ReplacedDirectLane {
+            binding: Arc::clone(current),
+            restored: true,
+        });
+        Some(Arc::clone(replaced))
     }
 
     #[cfg(unix)]
@@ -123,7 +178,7 @@ impl PolicySnapshotStore {
         if let Ok(mut kept) = self.direct_lane_replaced.lock() {
             if kept
                 .as_ref()
-                .is_some_and(|held| Arc::ptr_eq(held, replaced))
+                .is_some_and(|held| Arc::ptr_eq(&held.binding, replaced))
             {
                 *kept = None;
             }
