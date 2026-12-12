@@ -410,3 +410,7 @@ mod startup_limit_tests;
 #[cfg(test)]
 #[path = "managed_resident_live_failure_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "managed_resident_codex_prepare_tests.rs"]
+mod codex_prepare_tests;

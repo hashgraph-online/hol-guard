@@ -206,19 +206,31 @@ def _mcp_responses_by_id(messages: list[dict[str, object]]) -> dict[int, dict[st
     return responses
 
 
+def _has_tool_schema(tool: object, protocol: str) -> bool:
+    if not isinstance(tool, dict) or not isinstance(tool.get("name"), str) or not tool["name"].strip():
+        return False
+    input_schema = tool.get("inputSchema")
+    if not isinstance(input_schema, dict) or input_schema.get("type") != "object":
+        return False
+    if "outputSchema" not in tool:
+        return True
+    output_schema = tool["outputSchema"]
+    return isinstance(output_schema, dict) and (
+        protocol == MCP_PROTOCOL_VERSIONS[0] or output_schema.get("type") == "object"
+    )
+
+
 def _complete_list_result(response: dict[str, object], field: str, protocol: str) -> dict[str, object] | None:
     result = response.get("result")
     default_type = "complete" if protocol == MCP_PROTOCOL_VERSIONS[1] else None
-    return (
-        result
-        if (
-            isinstance(result, dict)
-            and "error" not in response
-            and isinstance(result.get(field), list)
-            and result.get("resultType", default_type) == "complete"
-        )
-        else None
-    )
+    if not isinstance(result, dict) or "error" in response or result.get("resultType", default_type) != "complete":
+        return None
+    items = result.get(field)
+    if not isinstance(items, list):
+        return None
+    if field == "tools" and not all(_has_tool_schema(tool, protocol) for tool in items):
+        return None
+    return result
 
 
 def _lifecycle_result(replies: dict[int, dict[str, object]]) -> dict[str, object] | None:
