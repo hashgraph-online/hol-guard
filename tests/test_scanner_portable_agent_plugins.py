@@ -15,6 +15,7 @@ from codex_plugin_scanner.universal_result import build_universal_result
 
 SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
 OPTIONS = ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off")
+OPENAI_SETTINGS_PREFIX = "agent-plugin-openai-settings:"
 
 
 def _write_plugin(root: Path, **fields: object) -> None:
@@ -44,6 +45,129 @@ def test_portable_manifest_and_codex_compatibility_manifest_are_detected(tmp_pat
 
     assert [package.ecosystem for package in detect_packages(tmp_path)] == [Ecosystem.AGENT_PLUGINS, Ecosystem.CODEX]
     assert [package.ecosystem for package in detect_packages(tmp_path, Ecosystem.CODEX)] == [Ecosystem.CODEX]
+
+
+@pytest.mark.parametrize(
+    ("inline", "expected"),
+    [
+        (None, "hooks/legacy.json"),
+        ("invalid", "hooks/legacy.json"),
+        ({}, "hooks/hooks.json"),
+        ({"hooks": "./hooks/catalog.json"}, "hooks/catalog.json"),
+        ({"hooks": []}, None),
+    ],
+)
+def test_portable_openai_hooks_use_only_the_selected_settings(tmp_path, inline, expected):
+    extensions = {} if inline is None else {"com.openai": inline}
+    _write_plugin(tmp_path, version="1.0.0", extensions=extensions)
+    compatibility = tmp_path / ".codex-plugin"
+    compatibility.mkdir()
+    (compatibility / "plugin.json").write_text(
+        json.dumps({"name": "other-guide", "version": "2.0.0", "hooks": "./hooks/legacy.json"}),
+        encoding="utf-8",
+    )
+    hooks = tmp_path / "hooks"
+    hooks.mkdir()
+    for filename in ("legacy.json", "hooks.json", "catalog.json"):
+        (hooks / filename).write_text(json.dumps({"hooks": {"SessionStart": []}}), encoding="utf-8")
+
+    candidates = detect_packages(tmp_path)
+    assert [candidate.ecosystem for candidate in candidates] == [Ecosystem.AGENT_PLUGINS, Ecosystem.CODEX]
+    package = agent_plugins.AgentPluginsAdapter().parse(candidates[0])
+
+    assert (package.name, package.version) == ("trail-guide", "1.0.0")
+    assert package.components.get("hooks") == ((expected,) if expected else None)
+    assert package.component_manifests == (({"hooks": {"SessionStart": []}},) if expected else ())
+
+
+def test_portable_openai_inline_hooks_include_declared_events(tmp_path):
+    _write_plugin(tmp_path, extensions={"com.openai": {"hooks": {"hooks": {"SessionStart": []}}}})
+
+    result = scan_plugin(tmp_path, OPTIONS)
+
+    assert "hooks:SessionStart" in result.declared_capabilities
+
+
+def test_portable_openai_hooks_keep_local_evidence_and_skip_external_files(tmp_path):
+    package_root = tmp_path / "guide"
+    _write_plugin(
+        package_root,
+        extensions={"com.openai": {"hooks": ["./local.json", "./../external.json"]}},
+    )
+    (package_root / "local.json").write_text(json.dumps({"hooks": {"SessionStart": []}}), encoding="utf-8")
+    (tmp_path / "external.json").write_text(json.dumps({"hooks": {"PostToolUse": []}}), encoding="utf-8")
+
+    result = scan_plugin(package_root, OPTIONS)
+
+    assert "hooks:SessionStart" in result.declared_capabilities
+    assert "hooks:PostToolUse" not in result.declared_capabilities
+    gap = next(
+        integration for integration in result.integrations if integration.name.startswith(OPENAI_SETTINGS_PREFIX)
+    )
+    assert gap.status == "partial"
+
+
+def test_portable_openai_hook_limit_preserves_first_source_and_marks_partial(tmp_path, monkeypatch):
+    monkeypatch.setattr(agent_plugins, "_MAX_OPENAI_HOOK_SOURCES", 1)
+    hooks = [{"hooks": {"SessionStart": []}}, {"hooks": {"PostToolUse": []}}]
+    _write_plugin(tmp_path, extensions={"com.openai": {"hooks": hooks}})
+
+    result = scan_plugin(tmp_path, OPTIONS)
+
+    assert "hooks:SessionStart" in result.declared_capabilities
+    assert "hooks:PostToolUse" not in result.declared_capabilities
+    assert any(
+        integration.name == f"{OPENAI_SETTINGS_PREFIX}0" and integration.status == "partial"
+        for integration in result.integrations
+    )
+
+
+def test_portable_openai_app_and_onboarding_paths_use_only_the_inline_object(tmp_path):
+    _write_plugin(
+        tmp_path,
+        extensions={"com.openai": {"apps": "./.app.json", "onboardingSkill": "./skills/setup/SKILL.md"}},
+    )
+    (tmp_path / ".app.json").write_text(
+        json.dumps({"apps": {"trail-maps": {"id": "plugin_asdk_app_example"}}}), encoding="utf-8"
+    )
+    skill_root = tmp_path / "skills" / "setup"
+    skill_root.mkdir(parents=True)
+    (skill_root / "SKILL.md").write_text(
+        "---\nname: setup\ndescription: Set up trail maps.\n---\nRead the public guide.\n", encoding="utf-8"
+    )
+    compatibility = tmp_path / ".codex-plugin"
+    compatibility.mkdir()
+    (compatibility / "plugin.json").write_text(
+        json.dumps({"name": "other-guide", "onboardingSkill": "./missing/SKILL.md"}), encoding="utf-8"
+    )
+
+    result = scan_plugin(tmp_path, OPTIONS)
+    portable = next(package for package in result.packages if package.ecosystem == Ecosystem.AGENT_PLUGINS.value)
+
+    assert "component:openai_app_mapping:.app.json" in portable.declared_capabilities
+    assert "component:openai_onboarding_skill:skills/setup/SKILL.md" in portable.declared_capabilities
+    assert all("plugin_asdk_app_example" not in capability for capability in portable.declared_capabilities)
+    assert all(not integration.name.startswith(OPENAI_SETTINGS_PREFIX) for integration in result.integrations)
+
+
+def test_portable_openai_invalid_app_and_onboarding_paths_mark_inspection_partial(tmp_path):
+    _write_plugin(
+        tmp_path,
+        extensions={"com.openai": {"apps": "./.app.json", "onboardingSkill": "./assets/README.md"}},
+    )
+    (tmp_path / ".app.json").write_text(json.dumps({"apps": {"trail-maps": {"id": False}}}), encoding="utf-8")
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    (assets / "README.md").write_text("Read the public guide.", encoding="utf-8")
+
+    result = scan_plugin(tmp_path, OPTIONS)
+
+    gap = next(
+        integration for integration in result.integrations if integration.name.startswith(OPENAI_SETTINGS_PREFIX)
+    )
+    assert gap.status == "partial"
+    assert "apps" in gap.message and "onboardingSkill" in gap.message
+    assert not any(capability.startswith("component:openai_") for capability in result.declared_capabilities)
 
 
 def test_portable_manifest_only_absorbs_components_at_spec_locations(tmp_path):
