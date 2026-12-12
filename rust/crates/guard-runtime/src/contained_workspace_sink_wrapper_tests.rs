@@ -117,8 +117,13 @@ fn a_run_stopped_at_its_deadline_still_reaches_the_report() {
         deadline_reported(deadline(), Some(&status), &signals),
         Ok(124)
     );
+    // Through the run itself: the report's arm prints and the echo's status
+    // is the call's, as under the shell.
+    assert_eq!(bounded(Some(&fallback), &signals, deadline), Ok(0));
+    assert_eq!(bounded(Some(&status), &signals, deadline), Ok(0));
     // With no report the shell would print nothing, so the run fails as before.
     let bare = output(None, None);
+    assert!(bounded(Some(&bare), &signals, deadline).is_err());
     assert!(deadline_reported(deadline(), Some(&bare), &signals).is_err());
     assert!(deadline_reported(deadline(), None, &signals).is_err());
     // A refusal is never turned into a status the report can swallow.
