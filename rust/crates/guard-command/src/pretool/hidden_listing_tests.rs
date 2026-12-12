@@ -256,21 +256,38 @@ fn codex_plan_evidence_reads_but_auth_and_config_do_not() {
     let home = root.join("home");
     let plans = home.join(".codex/plans");
     std::fs::create_dir_all(&plans).unwrap();
-    for name in ["todo.md", "evidence.json", "notes.txt", "run.sh"] {
+    for name in [
+        "todo.md",
+        "evidence.json",
+        "notes.txt",
+        "run.sh",
+        "matched-cohort.sql",
+        "reach.mjs",
+        "run.log",
+        "rollout.jsonl",
+    ] {
         std::fs::write(plans.join(name), "x").unwrap();
     }
     std::fs::write(home.join(".codex/auth.json"), "{}").unwrap();
     std::fs::write(home.join(".codex/config.toml"), "").unwrap();
     // Callers pass the resolved path (`\\?\` verbatim on Windows).
     let resolved = |path: PathBuf| std::fs::canonicalize(path).unwrap();
-    for allowed in ["todo.md", "evidence.json", "notes.txt"] {
+    for allowed in [
+        "todo.md",
+        "evidence.json",
+        "notes.txt",
+        "run.sh",
+        "matched-cohort.sql",
+        "reach.mjs",
+    ] {
         assert!(
             codex_notes_document(&resolved(plans.join(allowed)), home.to_str()),
             "{allowed}"
         );
     }
     for denied in [
-        plans.join("run.sh"),
+        plans.join("run.log"),
+        plans.join("rollout.jsonl"),
         home.join(".codex/auth.json"),
         home.join(".codex/config.toml"),
     ] {

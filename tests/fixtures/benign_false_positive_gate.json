@@ -19176,6 +19176,51 @@
       "expect": "allow"
     },
     {
+      "id": "queue-read-home-plan-query",
+      "fix_area": "queue",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "${HOME}/.codex/plans/evidence/run-1/cohort.sql"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "queue-read-home-plan-script",
+      "fix_area": "queue",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "${HOME}/.codex/plans/evidence/run-1/reach.mjs"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-queue-read-home-plan-run-log",
+      "fix_area": "queue",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "${HOME}/.codex/plans/evidence/run-1/run.log"
+      },
+      "cwd": "org",
+      "expect": "not_allow"
+    },
+    {
       "id": "queue-read-home-plan-notes",
       "fix_area": "queue",
       "harnesses": [

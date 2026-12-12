@@ -1,0 +1,51 @@
+//! Agent planning and memory notes in the verified user home:
+//! `~/.codex/plans/**`, `~/.codex/memories/**`, `~/.claude/plans/**` and
+//! `~/.grok/memory-v2/**`. Agents keep Markdown, plain text and JSON evidence
+//! there, and the queries, scripts and data files a plan works through, such
+//! as `matched-cohort.sql` or `github-reach.mjs`. Reading one prints text the
+//! agent wrote. Auth material, config and sessions live elsewhere under
+//! `.codex`, `.claude` and `.grok` and stay guarded, logs and transcripts can
+//! echo tool output and are not on the list, and the caller has already
+//! refused credential names and sensitive families.
+
+use super::{canonical_root, plain, under, visible_components};
+
+/// The home-relative directories that hold agent planning and memory notes.
+pub(in crate::pretool) const AGENT_NOTE_ROOTS: [&str; 4] = [
+    ".codex/plans",
+    ".codex/memories",
+    ".claude/plans",
+    ".grok/memory-v2",
+];
+
+/// The text a plan keeps: notes, evidence and data, and the source files it
+/// works through. Logs, transcripts and line-delimited session records are
+/// not on the list, since they can carry tool output verbatim.
+const NOTE_EXTENSIONS: [&str; 18] = [
+    "md", "txt", "json", "csv", "tsv", "sql", "js", "mjs", "cjs", "ts", "mts", "cts", "tsx", "jsx",
+    "py", "sh", "yaml", "yml",
+];
+
+pub(in crate::pretool) fn codex_notes_document(
+    canonical: &std::path::Path,
+    home_dir: Option<&str>,
+) -> bool {
+    let canonical: &std::path::Path = &plain(canonical);
+    let Some(home) = home_dir.and_then(canonical_root) else {
+        return false;
+    };
+    if canonical
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_none_or(|extension| !NOTE_EXTENSIONS.contains(&extension))
+    {
+        return false;
+    }
+    AGENT_NOTE_ROOTS.iter().any(|name| {
+        let root = under(&home, name);
+        crate::runtime_read_paths::canonicalize_text(&root).is_ok_and(|resolved| resolved == root)
+            && canonical.strip_prefix(&root).is_ok_and(|relative| {
+                visible_components(relative).is_some_and(|parts| !parts.is_empty())
+            })
+    })
+}
