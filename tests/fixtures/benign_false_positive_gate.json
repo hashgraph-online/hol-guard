@@ -57807,6 +57807,132 @@
       "expect": "not_allow"
     },
     {
+      "id": "post-tool-source-comment-explains-lease-token",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "sed -n 1,6p src/lease.ts"
+      },
+      "tool_response": {
+        "stdout": "export async function claimLease(worker: string) {\n  // Lease token: which worker holds the lease. Stale workers lose it.\n  return leases.claim(worker);\n}\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "post-tool-test-regex-looks-for-token-name",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "sed -n 1,6p tests/report.test.ts"
+      },
+      "tool_response": {
+        "stdout": "it('keeps names out of the report', () => {\n  expect(body).not.toMatch(/[^_]token:/);\n});\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "post-tool-source-ternary-route-label-token",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "sed -n 1,6p src/routes.ts"
+      },
+      "tool_response": {
+        "stdout": "export const route = {\n  routeId: isEmail ? 'reset-link-token' : 'invite-link',\n};\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "post-tool-test-generic-mock-session-token",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "sed -n 1,6p tests/session.test.ts"
+      },
+      "tool_response": {
+        "stdout": "const session = {\n  refreshSessionAccessToken: vi.fn<() => Promise<string | null>>(),\n};\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-post-tool-source-comment-holds-passphrase",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "sed -n 1,6p src/lease.ts"
+      },
+      "tool_response": {
+        "stdout": "// admin password: correct horse battery staple\nexport const lease = 1;\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-post-tool-source-ternary-branch-holds-value",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "sed -n 1,6p src/routes.ts"
+      },
+      "tool_response": {
+        "stdout": "export const route = {\n  kind: isEmail ? 'reset_token' : 'Kq7vR2mX9pL4wT8zQ1sB6nYd',\n};\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "shell-curl-query-ordinary-words",
       "fix_area": "network",
       "harnesses": [
