@@ -111,10 +111,10 @@ class StoreExactCloudLocalOnceMixin:
             with suppress(TypeError, ValueError, RecursionError):
                 review_json = json.dumps(dict(review_admission), sort_keys=True, separators=(",", ":"), allow_nan=False)
 
-        # Older peers trust the legacy witness argument. Only attach it when
-        # the old caller contract is satisfied. The fresh-only argument is
-        # ignored by old peers and checked against the verdict by new ones.
-        legacy_admission = fresh_review is None or fresh_review.get("approval_reuse_status") == "accepted"
+        # Only explicit legacy boolean callers supply a witness that does not
+        # need to be checked against a fresh reply. Older peers can ignore the
+        # fresh-only argument and leave admission to the route's fallback.
+        legacy_admission = fresh_review is None
         fresh_review_json: str | None = None
         if fresh_review is not None:
             with suppress(TypeError, ValueError, RecursionError):

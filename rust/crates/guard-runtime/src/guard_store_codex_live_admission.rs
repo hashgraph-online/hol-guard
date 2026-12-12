@@ -15,7 +15,14 @@ pub(super) fn record_completed_review(
     verdict: Option<super::review::Verdict>,
     answer: &mut Value,
 ) {
-    let review = super::review::admission_fields(verdict)
+    let fields = super::review::admission_fields(verdict);
+    if fields.is_empty() {
+        // The native verdict excludes admission, so the route need not try
+        // its compatibility witness call.
+        answer["review_admission_handled"] = Value::Bool(true);
+        return;
+    }
+    let review = fields
         .iter()
         .find_map(|field| args.raw(field).and_then(Value::as_str));
     let now = args.raw("now").and_then(Value::as_str);
@@ -121,9 +128,11 @@ mod tests {
             ("fresh_review_admission_json".to_owned(), json!(admission)),
         ]);
         let mut answer = json!({"completed": true, "action": "allow"});
-        let review = super::super::review::verdict(Some("{}"));
+        let review = super::super::review::verdict(Some(
+            r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}"#,
+        ));
         record_completed_review(&connection, "", &Args(&fields), Some(review), &mut answer);
-        assert!(answer.get("review_admission_handled").is_none());
+        assert_eq!(answer["review_admission_handled"], true);
         let count: i64 = connection
             .query_row(
                 "SELECT count(*) FROM guard_continuation_effects",
@@ -136,6 +145,7 @@ mod tests {
         let accepted = super::super::review::verdict(Some(
             r#"{"approval_reuse_status":"accepted","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}"#,
         ));
+        let mut answer = json!({"completed": true, "action": "allow"});
         for _ in 0..2 {
             record_completed_review(&connection, "", &Args(&fields), Some(accepted), &mut answer);
             assert_eq!(answer["review_admission_handled"], true);

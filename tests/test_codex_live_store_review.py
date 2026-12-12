@@ -32,19 +32,14 @@ def test_live_completion_settles_the_worker_reply_in_the_store(
             calls.append(method)
             if method == "complete_codex_live_decision":
                 assert args["fresh_allow_authorized"] is True
-                if accepted:
-                    assert json.loads(str(args["review_admission_json"])) == admission
-                else:
-                    assert "review_admission_json" not in args
+                assert "review_admission_json" not in args
                 assert "fresh_review_admission_json" not in args
                 return result
             assert method == "complete_codex_live_review"
             assert json.loads(str(args["fresh_review_json"])) == response
             assert "fresh_allow_authorized" not in args
-            field = "review_admission_json" if accepted else "fresh_review_admission_json"
-            assert json.loads(str(args[field])) == admission
-            if not accepted:
-                assert "review_admission_json" not in args
+            assert json.loads(str(args["fresh_review_admission_json"])) == admission
+            assert "review_admission_json" not in args
             if peer == "older":
                 raise _unavailable("native_guard_store_method_unknown")
             if peer == "lost_reply":
