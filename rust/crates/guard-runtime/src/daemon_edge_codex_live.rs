@@ -317,6 +317,7 @@ fn review_only_request(continuation: &Value, projected_payload: Option<Value>) -
                 "worker_route": crate::hook_worker_route::DEFAULT,
                 "review_budget_ms": FRESH_REVIEW_BUDGET_MS,
                 "workspace_policy_observed": false,
+                "store_permissions_repaired": false,
             }),
         );
         // Decide before sending either request. The ordered wire can be larger
@@ -329,6 +330,32 @@ fn review_only_request(continuation: &Value, projected_payload: Option<Value>) -
         }
     }
     request
+}
+
+#[cfg(unix)]
+fn repair_prepared_store_permissions(guard_home: &Path) -> bool {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+    let repair_directory = || -> std::io::Result<()> {
+        let directory = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(guard_home)?;
+        if directory.metadata()?.permissions().mode() & 0o7777 != 0o700 {
+            directory.set_permissions(std::fs::Permissions::from_mode(0o700))?;
+        }
+        Ok(())
+    };
+    if repair_directory().is_err() {
+        return false;
+    }
+    crate::hook_direct::saved_decision::consume::repair_store_permissions(guard_home);
+    true
+}
+
+#[cfg(windows)]
+fn repair_prepared_store_permissions(guard_home: &Path) -> bool {
+    crate::resident_state::protect_windows_private_path(guard_home, true, guard_home).is_ok()
 }
 
 fn complete_prepared(
@@ -534,6 +561,10 @@ fn codex_live_with_native_preparation(
                 .and_then(|mut original| original.as_object_mut()?.remove("hook_payload"));
             let mut request = review_only_request(&continuation, projected_payload);
             let projected = request["payload"]["projected_hook_payload"].is_array();
+            #[cfg(any(unix, windows))]
+            if projected && repair_prepared_store_permissions(Path::new(&config.guard_home)) {
+                request["payload"]["store_permissions_repaired"] = Value::Bool(true);
+            }
             #[cfg(any(unix, windows))]
             if projected
                 && request["projected_review"]["workspace"]

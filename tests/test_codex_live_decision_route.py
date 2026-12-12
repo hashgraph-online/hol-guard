@@ -89,6 +89,12 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
     review_calls = 0
     review_deadline = None
     fresh_review = {"decision": "block"}
+    permission_repairs: list[bool] = []
+    store_effects = hook_calls._codex_live_store_effects
+
+    def record_store_effects(*args, permissions_repaired=False):
+        permission_repairs.append(permissions_repaired)
+        return store_effects(*args, permissions_repaired=permissions_repaired)
 
     def review_once(*_args: object, **kwargs: object) -> dict[str, object]:
         nonlocal review_calls, review_deadline
@@ -103,6 +109,7 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
 
     monkeypatch.setattr(GuardStore, "prepare_codex_live_decision", unexpected_prepare)
     monkeypatch.setattr(HookWorker, "review_http_payload", review_once)
+    monkeypatch.setattr(hook_calls, "_codex_live_store_effects", record_store_effects)
     hook_payload = {"hook_event_name": "PreToolUse"}
     raw = {"hook_input": json.dumps(hook_payload)}
     args = {
@@ -134,6 +141,7 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
             "worker_route": "hook_review",
             "review_budget_ms": 750,
             "workspace_policy_observed": True,
+            "store_permissions_repaired": True,
         }
         if projected_worker
         else raw
@@ -146,6 +154,7 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
     assert isinstance(review_deadline, float)
     assert started + budget <= review_deadline <= time.monotonic() + budget
     assert reviewed == {"fresh_review": fresh_review}
+    assert permission_repairs == [projected_worker]
     resume = store.get_request_resume(request_id)
     assert resume is not None
     assert resume["status"] == "pending"

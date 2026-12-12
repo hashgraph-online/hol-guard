@@ -304,7 +304,9 @@ def codex_live_prepared(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
     return _codex_live_decision(store, decoded, prepared_by_edge=True)
 
 
-def _codex_live_store_effects(store: GuardStore, generation: object, failure: object) -> None:
+def _codex_live_store_effects(
+    store: GuardStore, generation: object, failure: object, *, permissions_repaired: bool = False
+) -> None:
     import sqlite3
 
     from ..library_calls import LibraryCallError
@@ -313,7 +315,8 @@ def _codex_live_store_effects(store: GuardStore, generation: object, failure: ob
 
     if generation is not None and (type(generation) is not int or generation < 0):
         raise LibraryCallError("invalid_arguments")
-    store._repair_store_permissions()
+    if not permissions_repaired:
+        store._repair_store_permissions()
     if failure is not None:
         if failure not in ("native_guard_store_sqlite_corrupt", "native_guard_store_sqlite_io"):
             raise LibraryCallError("invalid_arguments")
@@ -372,7 +375,12 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
             raise LibraryCallError("invalid_arguments")
         if not projected_hook_payload:
             original = {**original, "hook_input": payload["hook_input"]}
-        _codex_live_store_effects(store, args.get("outbox_generation"), args.get("failure"))
+        _codex_live_store_effects(
+            store,
+            args.get("outbox_generation"),
+            args.get("failure"),
+            permissions_repaired=projected_hook_payload and payload.get("store_permissions_repaired") is True,
+        )
     else:
         now = datetime.now(timezone.utc).isoformat()
         original = codex_live_store_input(payload, home_dir=home_dir, native_context=args.get("live_input_context"))

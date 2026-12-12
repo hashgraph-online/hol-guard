@@ -12,6 +12,7 @@ fn review_only_replaces_raw_input_with_a_bounded_projection_before_dispatch() {
             "worker_route": "hook_review",
             "review_budget_ms": 1450,
             "workspace_policy_observed": false,
+            "store_permissions_repaired": false,
         }, "review_only": true})
     );
     assert_eq!(
@@ -21,6 +22,27 @@ fn review_only_replaces_raw_input_with_a_bounded_projection_before_dispatch() {
         ),
         json!({"payload": {"hook_input": "{}"}, "review_only": true})
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn projected_review_repairs_the_guard_home_and_sqlite_files() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("guard");
+    std::fs::create_dir(&home).unwrap();
+    let journal = home.join("guard.db-journal");
+    std::fs::write(&journal, b"").unwrap();
+    std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(&journal, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(repair_prepared_store_permissions(&home));
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o7777;
+    assert_eq!(mode(&home), 0o700);
+    assert_eq!(mode(&journal), 0o600);
+    let alias = root.path().join("alias");
+    symlink(&home, &alias).unwrap();
+    assert!(!repair_prepared_store_permissions(&alias));
 }
 
 #[test]
