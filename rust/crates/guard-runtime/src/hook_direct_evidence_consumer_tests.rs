@@ -328,7 +328,7 @@ fn same_snapshot_replacement_drains_under_the_acked_owner_until_the_ack_moves() 
 #[test]
 fn withdrawn_publisher_quiesces_while_a_peer_ack_owns_the_queue() {
     let fixture = managed_fixture("native-evidence-peer-ack");
-    let _first = bind(&fixture, FIRST);
+    let first = bind(&fixture, FIRST);
     write_ack(&fixture, FIRST);
     let second = bind(&fixture, SECOND);
     let queue = fixture.store.direct_evidence();
@@ -360,6 +360,14 @@ fn withdrawn_publisher_quiesces_while_a_peer_ack_owns_the_queue() {
     );
     assert!(queue.consumer.tick(&fixture.store));
     assert_eq!(queue.pending_len(), 0);
+
+    // With no live peer behind the ACK, nobody owns the queue, so the
+    // withdrawn publication must not report itself quiesced.
+    drop(first);
+    assert_eq!(
+        request(&fixture, GENERATION, SECOND, true).unwrap_err(),
+        STALE
+    );
 }
 
 #[test]
