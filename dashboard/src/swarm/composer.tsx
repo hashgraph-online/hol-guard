@@ -100,12 +100,14 @@ export function AgentComposer({ snapshot, stale, initialProject, onClose, onLaun
       </fieldset>
       <fieldset className="swarm-composer-section" disabled={busy || uncertain}>
         <legend>What it can open</legend>
-        {plan ? <p className="swarm-field-help">Claude Code drafts a written plan from your instructions with built-in tools, skills and MCP tools disabled. Project instructions and local hooks still apply.</p> : harness === "claude-code" ? <>
+        {plan && <p className="swarm-field-help">Claude Code drafts a written plan from your instructions with built-in tools, skills and MCP tools disabled. Project instructions and local hooks still apply.</p>}
+        {!plan && harness === "claude-code" && <>
           <label htmlFor="swarm-blocked">Folders or files it can’t open <span className="swarm-optional">Optional</span></label>
           <textarea id="swarm-blocked" rows={2} value={blockedText} onChange={(e) => setBlockedText(e.target.value)} placeholder={"customer-data/\nnotes/private.md"} spellCheck={false} />
           <label className="swarm-check"><input type="checkbox" checked={secrets} onChange={(e) => setSecrets(e.target.checked)} />Keep secret files closed (.env, .pem, .key)</label>
           {limitError ? <p className="swarm-error">{limitError}</p> : <p className="swarm-field-help">Claude Code’s file tools won’t read or change these. Shell commands are still checked by Guard’s usual rules.</p>}
-        </> : <p className="swarm-field-help"><HiMiniLockClosed aria-hidden="true" /> Codex can’t be kept out of folders yet. It can open what your Codex settings allow, and Guard’s usual checks still apply. Use claude to set limits, or a worktree without those files.</p>}
+        </>}
+        {!plan && harness !== "claude-code" && <p className="swarm-field-help"><HiMiniLockClosed aria-hidden="true" /> Codex can’t be kept out of folders yet. It can open what your Codex settings allow, and Guard’s usual checks still apply. Use claude to set limits, or a worktree without those files.</p>}
       </fieldset>
       <div className="swarm-launch-summary"><HiMiniCommandLine aria-hidden="true" /><p>Runs locally with your existing CLI account, hooks, and permissions. Provider usage may apply. CIGAR still requires its own context access and connection pairing.</p></div>
       {error ? <p className="swarm-error" role="alert">{error}</p> : null}

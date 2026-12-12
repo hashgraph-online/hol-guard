@@ -157,7 +157,8 @@ function AgentComposer({ snapshot, stale, initialProject, onClose, onLaunched, o
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { className: "swarm-composer-section", disabled: busy || uncertain, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { children: "What it can open" }),
-        plan ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "swarm-field-help", children: "Claude Code drafts a written plan from your instructions with built-in tools, skills and MCP tools disabled. Project instructions and local hooks still apply." }) : harness === "claude-code" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        plan && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "swarm-field-help", children: "Claude Code drafts a written plan from your instructions with built-in tools, skills and MCP tools disabled. Project instructions and local hooks still apply." }),
+        !plan && harness === "claude-code" && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { htmlFor: "swarm-blocked", children: [
             "Folders or files it can’t open ",
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "swarm-optional", children: "Optional" })
@@ -168,7 +169,8 @@ function AgentComposer({ snapshot, stale, initialProject, onClose, onLaunched, o
             "Keep secret files closed (.env, .pem, .key)"
           ] }),
           limitError ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "swarm-error", children: limitError }) : /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "swarm-field-help", children: "Claude Code’s file tools won’t read or change these. Shell commands are still checked by Guard’s usual rules." })
-        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "swarm-field-help", children: [
+        ] }),
+        !plan && harness !== "claude-code" && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "swarm-field-help", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniLockClosed, { "aria-hidden": "true" }),
           " Codex can’t be kept out of folders yet. It can open what your Codex settings allow, and Guard’s usual checks still apply. Use claude to set limits, or a worktree without those files."
         ] })

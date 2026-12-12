@@ -1,6 +1,11 @@
 //! Authenticated operator context requests and generation/privacy fences.
 use super::*;
 
+#[cfg(feature = "agent_network_mls")]
+pub(crate) fn network_workspace_result(result: Value) -> Value {
+    json!({"schema":"guard-cigar-workspace-result.v1","data_role":true,"result":result})
+}
+
 impl Service {
     pub(crate) fn workspace(
         &self,
@@ -108,7 +113,7 @@ impl Service {
                 home, store, &actor, &id, launch, local, *approval,
             );
             return match outcome {
-                Ok((200..=299, value)) => Ok(value),
+                Ok((200..=299, value)) => Ok(network_workspace_result(value)),
                 Ok((503, _)) | Err((503, _)) => {
                     Err("native_context_assistance_work_launch_unconfirmed".into())
                 }
@@ -146,13 +151,15 @@ impl Service {
                 scope_id,
                 work_id,
                 launch,
-            } => engine.prepare_network_work(
-                runtime,
-                scope_id,
-                work_id,
-                *launch,
-                network_policy.ok_or(guard_context_assistance::RuntimeError::ScopeDenied)?,
-            ),
+            } => engine
+                .prepare_network_work(
+                    runtime,
+                    scope_id,
+                    work_id,
+                    *launch,
+                    network_policy.ok_or(guard_context_assistance::RuntimeError::ScopeDenied)?,
+                )
+                .map(network_workspace_result),
             #[cfg(feature = "agent_network_mls")]
             WorkspaceRequest::ApproveNetworkContextSend { scope_id, envelope } => engine
                 .approve_network_context_send(
@@ -160,7 +167,8 @@ impl Service {
                     &scope_id,
                     network_policy.ok_or(guard_context_assistance::RuntimeError::ScopeDenied)?,
                     *envelope,
-                ),
+                )
+                .map(network_workspace_result),
             other => engine.workspace(runtime, other, policy),
         });
         // Reload local/managed consent after work, outside every state lock.

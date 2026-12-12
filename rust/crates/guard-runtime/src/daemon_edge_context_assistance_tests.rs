@@ -215,6 +215,32 @@ fn workspace_routes_need_an_input_object() {
     }
 }
 
+#[cfg(feature = "agent_network_mls")]
+#[test]
+fn network_workspace_results_pass_strict_dashboard_validation() {
+    for (kind, result) in [
+        ("workspace_access", json!({"review_id":"draft"})),
+        (
+            "workspace_grant",
+            json!({"work_id":"job","state":"running"}),
+        ),
+        (
+            "workspace_grant",
+            json!({"binding":{"effect_digest":"digest"}}),
+        ),
+    ] {
+        let data = crate::context_assistance_service::network_workspace_result(result.clone());
+        let resident = Resident::new();
+        let answer = workspace(
+            kind,
+            Map::new(),
+            resident.answer(Ok(payload(kind, json!({"data":data})))),
+        )
+        .unwrap();
+        assert_eq!(answer["result"], result);
+    }
+}
+
 #[test]
 fn workspace_answers_the_engine_data() {
     let data = json!({"schema": WORKSPACE_SCHEMA, "data_role": true, "result": {"items": []}});
