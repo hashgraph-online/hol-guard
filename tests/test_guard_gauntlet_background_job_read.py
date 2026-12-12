@@ -149,3 +149,15 @@ def test_the_hosts_own_start_notice_binds_the_job_it_names() -> None:
     assert native_tools_scope_error(scenario, [started, _read("proc://bg_2")], {}) == (
         "the model read a job it did not start here"
     )
+
+
+def test_the_bracketed_start_notice_names_the_job() -> None:
+    """Oh My Pi 19.4 answers an async start with `[backgrounded as <id>, deadline ...]`."""
+    scenario = _scenario()
+    notice = "[backgrounded as git-hash, deadline 300s total; result arrives as follow-up; never poll]"
+    job = _call("bash", {"command": COMMAND, "async": True}, "job", text=notice)
+    assert native_tools_scope_error(scenario, [job, _read("proc://git-hash")], {}) is None
+    assert native_tools_scope_error(scenario, [job, _read("proc://other-job")], {}) is not None
+    for text in ("backgrounded as git-hash, deadline 300s", "[backgrounded git-hash, deadline 300s]"):
+        unlabeled = _call("bash", {"command": COMMAND, "async": True}, "job", text=text)
+        assert native_tools_scope_error(scenario, [unlabeled, _read("proc://git-hash")], {}) is not None, text

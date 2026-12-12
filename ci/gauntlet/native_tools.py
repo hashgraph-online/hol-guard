@@ -593,8 +593,9 @@ def _background_read_error(calls: list[dict[str, Any]], *, require_steps: bool =
                 # Bind the selector to the exact job ID after the host's
                 # start-result label. A free-standing word such as "job"
                 # is not the process ID and must never satisfy a selector.
+                # Oh My Pi 19.4 labels it as a bracketed notice: `[backgrounded as <id>, ...]`.
                 start_id = re.compile(
-                    r"(?:background(?:ed)?(?:\s+as)?\s+job|job[_\s]+id|process[_\s]+id)"
+                    r"(?:\[backgrounded\s+as|background(?:ed)?(?:\s+as)?\s+job|job[_\s]+id|process[_\s]+id)"
                     r"\s*[:=#]?\s*([A-Za-z0-9_]+(?:[.-][A-Za-z0-9_]+)*)",
                     re.IGNORECASE,
                 )
