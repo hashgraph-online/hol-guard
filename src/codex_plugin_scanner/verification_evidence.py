@@ -42,6 +42,7 @@ def successful_stdio_trace(trace: Mapping[str, object]) -> bool:
     exit_code = trace.get("returncode")
     return (
         trace.get("transport") == "stdio"
+        and trace.get("discoveryComplete") is True
         and trace.get("timed_out") is False
         and type(exit_code) is int
         and exit_code == 0

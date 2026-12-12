@@ -290,6 +290,7 @@ def build_universal_result(
         and verification.get("verify_pass") is True
         and any(successful_stdio_trace(trace) for trace in traces)
     )
+    behavior_incomplete = has_behavior_receipts and not runtime_verified
     now = now or datetime.now(timezone.utc)
     collected_at = _parse_timestamp(result.timestamp)
     if collected_at is not None and collected_at > now:
@@ -398,6 +399,8 @@ def build_universal_result(
         remote_receipts: list[dict[str, object]] = []
         for trace in traces:
             capabilities = trace.get("capabilities")
+            if trace.get("transport") == "stdio" and not successful_stdio_trace(trace):
+                capabilities = []
             receipt = {
                 "name": None,
                 "transport": trace.get("transport"),
@@ -428,6 +431,9 @@ def build_universal_result(
                     }
                 remote_receipts.append(receipt)
             else:
+                discovery_complete = trace.get("discoveryComplete")
+                if type(discovery_complete) is bool:
+                    receipt["discoveryComplete"] = discovery_complete
                 behavior_receipts.append(receipt)
         if behavior_receipts:
             behavior_core = {
@@ -481,7 +487,10 @@ def build_universal_result(
             "reasonCodes": reason_codes,
             "profile": profile,
         },
-        "drift": _capability_drift(capability_snapshot, previous_capability_snapshot),
+        "drift": _capability_drift(
+            None if behavior_incomplete else capability_snapshot,
+            previous_capability_snapshot,
+        ),
         "coverage": coverage,
         "artifactGraph": build_artifact_graph(result),
     }

@@ -291,6 +291,7 @@ def test_universal_behavior_receipts_omit_trace_names() -> None:
                 stderr="[stderr redacted; 0 bytes; sha256=" + "0" * 64 + "]",
                 transport="stdio",
                 protocol_version="2025-11-25",
+                discovery_complete=True,
                 capabilities=("tools",),
                 evidence_hash="1" * 64,
             ),
@@ -450,6 +451,7 @@ def test_capability_snapshot_and_drift_are_source_bound() -> None:
                 stderr="",
                 transport="stdio",
                 capabilities=("tools", "prompts"),
+                discovery_complete=True,
                 evidence_hash="a" * 64,
             ),
             RuntimeTrace(

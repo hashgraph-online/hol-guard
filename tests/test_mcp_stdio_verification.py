@@ -204,6 +204,8 @@ def test_stdio_paginated_discovery_reports_incomplete_evidence(tmp_path, monkeyp
     assert not discovery.passed
     assert "additional pages" in discovery.message
     assert trace is not None and trace.protocol_version == protocol_version
+    assert trace.discovery_complete is False
+    assert trace.capabilities == ()
     assert json.loads(trace.stdout)[1]["hasNextPage"] is True
     if cursor:
         assert cursor not in trace.stdout

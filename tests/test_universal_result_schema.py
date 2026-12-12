@@ -123,7 +123,9 @@ def test_quality_artifact_preserves_redacted_behavior_and_remote_receipts(valida
         cases=(),
         workspace="sample",
         traces=(
-            RuntimeTrace("mcp", "stdio", (), 0, "{}", "", transport="stdio", evidence_hash="a" * 64),
+            RuntimeTrace(
+                "mcp", "stdio", (), 0, "{}", "", transport="stdio", evidence_hash="a" * 64, discovery_complete=True
+            ),
             RuntimeTrace(
                 "mcp",
                 "remote",
