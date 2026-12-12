@@ -201,6 +201,9 @@ fn a_needs_format_status_without_code_or_beside_storage_stays_refused() {
     assert_not_benign("echo needs-format before storing src/main.rs on the Samsung T7");
     assert_not_benign("The T7 needs format; the tests need it for the repo.");
     assert_not_benign("Connect the T7. rustfmt --check src/main.rs || echo needs-format");
+    assert_not_benign(
+        "Run rustfmt --check src/main.rs. The Samsung T7 reports needs-format; please do that before reuse.",
+    );
 }
 
 #[test]
