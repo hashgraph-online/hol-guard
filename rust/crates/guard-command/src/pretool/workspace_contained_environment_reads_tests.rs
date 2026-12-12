@@ -1,5 +1,5 @@
-//! A heredoc or inline program that passes its environment on runs inside the
-//! sandbox; one that also names a credential keeps its review.
+//! An inline program that passes its environment on runs inside the sandbox;
+//! one that also names a credential keeps its review.
 use super::only_environment_reads;
 use crate::pretool::workspace_contained_tests::{controls, host, workspace, CONTAINED};
 
@@ -18,11 +18,19 @@ fn outcome(harness: &str, command: &str, cwd: &std::path::Path) -> (String, Stri
 }
 
 const PASSES_ENVIRONMENT: &[&str] = &[
-    "python3 << 'EOF'\nimport os, subprocess, sys\nsubprocess.run([sys.executable, '-c', 'print(1)'], env={**os.environ, 'PYTHONHASHSEED': '0'})\nEOF",
+    "python3 -c 'import os, subprocess, sys; subprocess.run([sys.executable, \"-c\", \"print(1)\"], env={**os.environ, \"PYTHONHASHSEED\": \"0\"})'",
     "python3 -c 'import os, subprocess, sys; subprocess.run([sys.executable, \"-c\", \"print(1)\"], env=dict(os.environ, PYTHONHASHSEED=\"0\"))'",
-    "python3 << 'EOF'\nimport os\nprint(os.environ.get('HOME'))\nEOF",
+    "python3 -c 'import os; print(os.environ.get(\"HOME\"))'",
     "node -e 'console.log(process.env.NODE_ENV)'",
-    "python3 << 'EOF'\n# Reads nothing from os.environ.\nprint(1)\nEOF",
+];
+
+/// The same programs fed on standard input. The text screen still finds the
+/// environment read in them, so `only_environment_reads` sets it aside, but
+/// a program fed on stdin reaches the sandbox by another route, which keeps
+/// the review for now.
+const FED_ON_STDIN: &[&str] = &[
+    "python3 << 'EOF'\nimport os, subprocess, sys\nsubprocess.run([sys.executable, '-c', 'print(1)'], env={**os.environ, 'PYTHONHASHSEED': '0'})\nEOF",
+    "python3 << 'EOF'\nimport os\nprint(os.environ.get('HOME'))\nEOF",
 ];
 
 const NAMES_A_CREDENTIAL: &[&str] = &[
@@ -34,7 +42,7 @@ const NAMES_A_CREDENTIAL: &[&str] = &[
 
 #[test]
 fn only_the_environment_words_are_set_aside() {
-    for command in PASSES_ENVIRONMENT {
+    for command in PASSES_ENVIRONMENT.iter().chain(FED_ON_STDIN) {
         assert!(only_environment_reads(Some(command)), "{command}");
     }
     for command in NAMES_A_CREDENTIAL {

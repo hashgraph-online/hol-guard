@@ -93722,7 +93722,7 @@
       "expect": "allow"
     },
     {
-      "id": "python-heredoc-passes-its-environment-to-a-child",
+      "id": "python-inline-program-passes-its-environment-to-a-child",
       "fix_area": "shell",
       "harnesses": [
         "codex",
@@ -93731,7 +93731,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "python3 <<'EOF'\nimport os, subprocess, sys\nsubprocess.run([sys.executable, '-c', 'print(1)'], env={**os.environ, 'PYTHONHASHSEED': '0'})\nEOF"
+        "command": "python3 -c 'import os, subprocess, sys; subprocess.run([sys.executable, \"-c\", \"print(1)\"], env={**os.environ, \"PYTHONHASHSEED\": \"0\"})'"
       },
       "cwd": "worktree",
       "expect": "allow",

@@ -618,7 +618,14 @@ pub(super) fn convert(
     // matched rule to carry only risks the sandbox bounds.
     let reviewable =
         |reason: &str| reason == floor_reason || (!package && reason == EXTENSION_REVIEW);
-    let generic = reviewable(result.reason_code.as_str()) && result.minimum_action == "review";
+    // A program whose only sensitive word is its own environment is reviewed
+    // as a sensitive read on the host; the sandbox's environment holds no
+    // secret, so that review is one the sandbox can stand in for.
+    let environment_only = result.reason_code == "native_sensitive_access_review"
+        && result.action.sensitive_target
+        && environment_reads::only_environment_reads(command_text);
+    let generic = (reviewable(result.reason_code.as_str()) || environment_only)
+        && result.minimum_action == "review";
     // The Git floor existed because unsandboxed helpers could run; inside the
     // sandbox the configuration is write-denied and helpers stay contained.
     let git_floor = result.reason_code == "native_git_execution_context_review"
