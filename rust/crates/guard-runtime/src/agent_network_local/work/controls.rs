@@ -10,6 +10,10 @@ pub(in crate::agent_network_local) struct Executor {
 }
 
 impl Executor {
+    pub(super) fn same_run(&self, body: &Value) -> bool {
+        body["run_digest"] == self.run_digest
+    }
+
     pub(super) fn from_start(body: &Value) -> Option<Self> {
         let run = body["run_digest"].as_str()?;
         let effect = body["effect_digest"].as_str()?;
@@ -58,7 +62,7 @@ fn conflict() -> Answer {
     (409, json!({"error":"work_control_conflict"}))
 }
 
-fn view(work: &WorkRecord) -> Answer {
+pub(super) fn view(work: &WorkRecord) -> Answer {
     let request = pending(work);
     (
         if request.is_some() { 202 } else { 200 },
