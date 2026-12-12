@@ -93,6 +93,7 @@ class StoreExactCloudLocalOnceMixin:
         fresh_allow_authorized: bool,
         fresh_review: Mapping[str, object] | None = None,
         review_admission: Mapping[str, object] | None = None,
+        original_review_input: Mapping[str, object] | None = None,
     ) -> dict[str, object]:
         # The resident checks the decision, replays a recorded resume, reads
         # an allow's exact authority on the evidence the daemon published,
@@ -124,12 +125,17 @@ class StoreExactCloudLocalOnceMixin:
 
         def call(method: str, verdict: dict[str, object]) -> object:
             call_args = {**args, **verdict}
+            if method == "complete_codex_live_review" and original_review_input is not None:
+                candidate = {**call_args, "original_review_input": dict(original_review_input)}
+                with suppress(TypeError, ValueError, RecursionError):
+                    if len(json.dumps(candidate, allow_nan=False)) < GUARD_STORE_MAX_REQUEST_BYTES - 64 * 1024:
+                        call_args = candidate
             admission_field = None
             if legacy_admission:
                 admission_field = "review_admission_json"
             elif method == "complete_codex_live_review":
                 admission_field = "fresh_review_admission_json"
-            if review_json is not None and admission_field is not None:
+            if review_json is not None and admission_field is not None and "original_review_input" not in call_args:
                 candidate = {**call_args, admission_field: review_json}
                 # Leave room for the store envelope. Older residents and large
                 # witnesses can still take the independent admission call.
