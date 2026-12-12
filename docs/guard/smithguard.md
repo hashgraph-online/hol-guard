@@ -101,9 +101,12 @@ for the exact canonical bytes, key status and freshness rules. For
 inside the MCP result.
 Leave the surrounding `source_url` out. Supply the complete `data` object
 as UTF-8 JSON bytes, including the signature and every signed member.
-If the client has already parsed the JSON, preserve all fields and values
-when serializing it again. Pass those bytes as `raw` to `verify_assessment`
-in the
+If you parse and reserialize the JSON, preserve every field and value,
+including the distinction between integers and floating-point numbers.
+For example, changing `"revision": 1` to `"revision": 1.0` changes the
+canonical bytes and invalidates the signature. If your parser loses that
+distinction, use the original JSON bytes of `data` instead of guessing.
+Pass the bytes as `raw` to `verify_assessment` in the
 [0.1.4 verifier](https://github.com/SmithLabsLLC/smithguard-core/blob/9efae5a88362f97d3c906f8ffb052c2eb9c61398/clients/python/src/smithguard_client/verification.py),
 checking it against the exact coordinate you requested before summarizing.
 
