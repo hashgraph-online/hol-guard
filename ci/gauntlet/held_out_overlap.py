@@ -82,8 +82,44 @@ def _lexer(command: str) -> shlex.shlex:
     return lexer
 
 
-def _skip_documents(stream: StringIO, header: str, offsets: list[int]) -> None:
-    """Read heredoc data in declaration order. Only an unquoted << registers an offset."""
+_INTERPRETERS = {"sh", "ash", "bash", "dash", "ksh", "zsh", "fish", "ssh", "node", "perl", "ruby", "pwsh"}
+_BOUNDARIES = {";", ";;", "&&", "||", "&"}
+
+
+def _interpreter(stage: list[str]) -> bool:
+    """Conservatively recognize direct interpreter commands and common launcher prefixes."""
+    for word in stage:
+        name = posixpath.basename(word)
+        if name in {"env", "command", "exec", "sudo"} or word.startswith("-") or "=" in word:
+            continue
+        return name in _INTERPRETERS or re.fullmatch(r"python(?:\d+(?:\.\d+)?)?", name) is not None
+    return False
+
+
+def _script_input(header: str, offset: int) -> bool:
+    """Does this redirect feed an interpreter directly or through a pipeline?"""
+    stage: list[str] = []
+    for token in _lexer(header[: offset - 2]):
+        if token in _BOUNDARIES or token == "|":
+            stage.clear()
+        else:
+            stage.append(token)
+    tail = _lexer(header[offset:].removeprefix("-"))
+    next(tail, None)  # delimiter
+    for token in tail:
+        if token in _BOUNDARIES:
+            break
+        if token == "|":
+            if _interpreter(stage):
+                return True
+            stage.clear()
+        else:
+            stage.append(token)
+    return _interpreter(stage)
+
+
+def _read_documents(stream: StringIO, header: str, offsets: list[int], scripts: list[str]) -> None:
+    """Queue executable input in declaration order and leave data-only bodies out of the index."""
     for offset in offsets:
         tail = header[offset:]
         if tail.startswith("<"):  # A here-string has no body.
@@ -91,22 +127,30 @@ def _skip_documents(stream: StringIO, header: str, offsets: list[int]) -> None:
         strip_tabs = tail.startswith("-")
         try:
             delimiter = next(_lexer(tail.removeprefix("-")), None)
+            executable = _script_input(header, offset)
         except ValueError:
             continue
         if delimiter is None:
             continue
         start = stream.tell()
+        body: list[str] = []
         for raw in stream:
             value = raw.removesuffix("\n")
-            if (value.lstrip("\t") if strip_tabs else value) == delimiter:
+            if strip_tabs:
+                value = value.lstrip("\t")
+            if value == delimiter:
+                if body:
+                    scripts.append("\n".join(body))
                 break
+            if executable:
+                body.append(value)
         else:
             # An unmatched shift, e.g. arithmetic, cannot hide later statements.
             stream.seek(start)
             return
 
 
-def _shell_lines(command: str) -> Iterator[str]:
+def _shell_lines(command: str, scripts: list[str]) -> Iterator[str]:
     """Keep multiline arguments together and splice backslash continuations before shlex."""
     if "\n" not in command and "#" not in command:
         yield command
@@ -131,7 +175,7 @@ def _shell_lines(command: str) -> Iterator[str]:
         elif char == "\n" and quote is None:
             header = "".join(line)
             yield header
-            _skip_documents(stream, header, documents)
+            _read_documents(stream, header, documents, scripts)
             documents.clear()
             line.clear()
             comment = False
@@ -153,18 +197,20 @@ def _shell_lines(command: str) -> Iterator[str]:
 
 def command_shapes(command: str) -> Iterator[tuple[str, ...]]:
     """Retain the utility, subcommand and flags while abstracting fixture operands."""
-    for line in _shell_lines(command):
-        try:
-            tokens = list(_lexer(line))
-        except ValueError:  # Some development fixtures intentionally contain malformed shell.
-            continue
-        yield from _stage_shapes(tokens)
+    scripts = [command]
+    while scripts:
+        for line in _shell_lines(scripts.pop(), scripts):
+            try:
+                tokens = list(_lexer(line))
+            except ValueError:  # Some development fixtures intentionally contain malformed shell.
+                continue
+            yield from _stage_shapes(tokens)
 
 
 def _stage_shapes(tokens: list[str]) -> Iterator[tuple[str, ...]]:
     stage: list[str] = []
     for token in [*tokens, ";"]:
-        if token not in (";", ";;", "&&", "|", "||", "&"):
+        if token not in _BOUNDARIES and token != "|":
             stage.append(token)
             continue
         if stage:

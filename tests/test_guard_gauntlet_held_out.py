@@ -223,6 +223,30 @@ def test_quoted_examples_comments_and_here_strings_do_not_hide_commands(example)
     assert ("wc", "-w", "*") in set(command_shapes(example + "\nwc -w notes.txt\nEND"))
 
 
+@pytest.mark.parametrize(
+    "header",
+    [
+        "bash <<'END'",
+        "sh -s <<END",
+        "ssh example <<END",
+        "python3 - <<END",
+        "cat <<'END' | /bin/sh",
+        "echo ready && env LANG=C bash <<-END",
+        "<<END sh",
+    ],
+)
+def test_interpreter_input_is_indexed_without_running_it(header):
+    shape = ("wc", "-w", "*")
+    index = Index({shape})
+    index.record_command(header + "\nwc -w readings.txt\nEND\n", "script")
+    assert index.shapes == {shape: "script"}
+
+
+@pytest.mark.parametrize("header", ["cat <<END | grep bash", "cat <<END; bash other", "bash other && cat <<END"])
+def test_unrelated_interpreter_does_not_make_a_data_document_executable(header):
+    assert ("wc", "-w", "*") not in set(command_shapes(header + "\nwc -w readings.txt\nEND\n"))
+
+
 def test_shell_line_continuations_remain_one_command():
     assert list(command_shapes('echo "first\nwc -w readings.txt"')) == [("echo", "*")]
     assert list(command_shapes("echo ready \\\n wc -w readings.txt")) == [("echo", "*", "*", "-w", "*")]

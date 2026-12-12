@@ -25,8 +25,12 @@ development catalogs, workflow matrix, JSON, YAML and TOML fixtures and all 15 p
 comparisons. It exercises each control in a fresh temporary directory. Review
 changed source hashes and semantic neighbors before using a result. The
 automated checks for similar wording, command structure and file targets
-cannot establish semantic independence alone. Reserve a new version for a
-collision or a changed oracle. Preserve earlier manifests and observations.
+cannot establish semantic independence alone. The command check includes
+heredocs fed to common interpreters and excludes data printed by commands
+such as `cat`. It compares command shapes without interpreting program code,
+expanding variables or following dynamic dispatch. Review those cases manually.
+Reserve a new version for a collision or a changed oracle. Preserve earlier
+manifests and observations.
 
 Supply public identifiers in the settings file, for example
 
