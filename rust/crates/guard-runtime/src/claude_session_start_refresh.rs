@@ -3,13 +3,15 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::mpsc;
+use std::thread;
 use std::time::Instant;
 
 use serde::Deserialize;
 
 use super::{context_output, home_matches, parse_config, runtime_build, SessionEnvironment};
 use crate::claude_session_start_contract::{bridge_config_text, contract};
-use crate::claude_session_start_live::verified_installed_daemon;
+use crate::claude_session_start_live::{verified_installed_daemon, InstalledDaemon};
 use crate::harness_adapter::{LiveRefresh, RefreshResult};
 
 #[cfg(all(test, unix))]
@@ -21,12 +23,43 @@ struct RefreshEnvelope {
     refresh_identity: RefreshIdentity,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RefreshIdentity {
     executable: String,
     package_root: String,
     version: String,
+}
+
+fn bounded_daemon(
+    state_path: &Path,
+    identity: &RefreshIdentity,
+    deadline: Instant,
+) -> Option<InstalledDaemon> {
+    if Instant::now() >= deadline {
+        return None;
+    }
+    let state_path = state_path.to_path_buf();
+    let identity = identity.clone();
+    let (send, receive) = mpsc::sync_channel(1);
+    // Installed-tree verification is read-only but can be slow on a cold
+    // filesystem. Leave the fallback's share of the hook timeout intact.
+    thread::Builder::new()
+        .name("claude-refresh-daemon".to_owned())
+        .spawn(move || {
+            let _ = send.send(verified_installed_daemon(
+                &state_path,
+                &identity.executable,
+                &identity.package_root,
+                &identity.version,
+                deadline,
+            ));
+        })
+        .ok()?;
+    receive
+        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        .ok()
+        .flatten()
 }
 
 pub(super) fn run(
@@ -65,13 +98,7 @@ pub(super) fn run(
     if !state_path.is_absolute() || state_path.file_name()?.to_str()? != "daemon-state.json" {
         return None;
     }
-    let daemon = verified_installed_daemon(
-        state_path,
-        &refresh_identity.executable,
-        &refresh_identity.package_root,
-        &refresh_identity.version,
-        deadline,
-    )?;
+    let daemon = bounded_daemon(state_path, &refresh_identity, deadline)?;
     let session_argv = [
         runtime.clone(),
         command.clone(),
