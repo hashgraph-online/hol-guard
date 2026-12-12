@@ -181,7 +181,7 @@ def check_bundled_skill_references(
     checks: list[CheckResult] = []
     gaps: list[IntegrationResult] = []
     for index, manifest in enumerate(manifests, start=1):
-        if manifest.parent in standalone_skill_roots:
+        if standalone_skill_roots and manifest.parent.resolve() in standalone_skill_roots:
             continue
         check, gap = check_skill_file_references(
             manifest.parent,
