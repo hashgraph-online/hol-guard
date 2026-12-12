@@ -17433,7 +17433,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "for f in src/{one,two}.ts; do echo \"--- $f\"; wc -l \"$f\"; rg -n '^(export |const )' \"$f\"; done"
+        "command": "for f in src/{one,two}.ts; do echo \"--- $f\"; wc -l \"$f\"; rg -n '^(export |const )|ordinary' \"$f\"; done"
       },
       "cwd": "worktree",
       "expect": "allow"
