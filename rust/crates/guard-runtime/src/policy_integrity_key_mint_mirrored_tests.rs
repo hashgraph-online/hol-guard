@@ -133,10 +133,12 @@ fn an_unreadable_keyring_mints_nothing() {
     assert_eq!(vault(&home.0).get_secret(&key_ref(&home.0)), None);
 }
 
-/// A vault whose `secrets` path is a regular file: every write fails, even
-/// for root, and every read finds nothing.
+/// The entry paths are provably absent, but writes fail because the vault's
+/// wrapping key is invalid.
 fn broken_vault(home: &Path) -> EncryptedFileSecretStore {
-    fs::write(home.join("secrets"), b"").expect("secrets file");
+    let secrets = home.join("secrets");
+    fs::create_dir(&secrets).expect("vault directory");
+    fs::write(secrets.join("key.bin"), b"invalid wrapping key").expect("invalid key");
     EncryptedFileSecretStore::new(home)
 }
 
