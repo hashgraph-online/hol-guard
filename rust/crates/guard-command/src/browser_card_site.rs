@@ -61,10 +61,8 @@ fn ipv6_is_local_network(address: Ipv6Addr) -> bool {
 /// (`。`, `．`, `｡`) maps to `.`, so `bank.example。other.test` reads like `bank.example` while it
 /// opens `other.test`.
 pub(crate) fn origin_address_flags(origin: &str) -> Vec<BrowserSiteAddressFlagV1> {
-    let Some(host) = origin_host(origin) else {
-        return Vec::new();
-    };
-    let mut flags = address_flags(&host);
+    // A host IDNA rejects (such as one holding U+FFFD) is still shown, so it is still flagged.
+    let mut flags = origin_host(origin).map_or_else(Vec::new, |host| address_flags(&host));
     let rest = origin.split_once("://").map_or(origin, |(_, rest)| rest);
     let shown = rest.split(['/', '?', '#']).next().unwrap_or_default();
     if !shown.is_ascii() && !flags.contains(&BrowserSiteAddressFlagV1::International) {
@@ -147,6 +145,11 @@ mod tests {
         );
         assert!(origin_address_flags("https://shop.example.test/caf\u{e9}").is_empty());
         assert!(origin_address_flags("https://").is_empty());
+        assert_eq!(origin_host("https://bank.example\u{FFFD}.test"), None);
+        assert_eq!(
+            origin_address_flags("https://bank.example\u{FFFD}.test"),
+            vec![International]
+        );
     }
 
     #[test]
