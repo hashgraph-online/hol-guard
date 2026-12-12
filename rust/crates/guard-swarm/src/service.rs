@@ -142,6 +142,25 @@ impl Service {
         Ok(snapshot)
     }
 
+    /// Reconcile an uncertain launch without admitting another run. A missing
+    /// receipt can still mean the first request is in flight.
+    pub fn launch_receipt(
+        &self,
+        request: &Launch,
+    ) -> Result<Option<crate::LaunchReceipt>, &'static str> {
+        request.validate()?;
+        self.check_epoch(&request.epoch)?;
+        let fingerprint = digest(request)?;
+        let registry = self.registry.lock().map_err(|_| "swarm_unavailable")?;
+        let Some(agent) = replay(&registry, &request.request_id, &fingerprint, true)? else {
+            return Ok(None);
+        };
+        Ok(Some(crate::LaunchReceipt {
+            run_digest: digest(&("guard-swarm-run/v1", &self.epoch, &agent.id))?,
+            state: agent.state,
+        }))
+    }
+
     pub fn launch(&self, request: Launch) -> Result<Agent, &'static str> {
         request.validate()?;
         self.check_epoch(&request.epoch)?;
