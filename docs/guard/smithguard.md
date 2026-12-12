@@ -18,11 +18,12 @@ daemon and catalog status before continuing. An unavailable catalog does
 not tell you whether the entry is present. If the entry is absent, keep
 the normal policy for unlisted servers.
 
-A successful lookup can still show `"enabled": false`. That is the expected
-initial state. Enabling the entry may need an additional protection data
-download. If Guard reports `pack_preparation_unavailable`, check the daemon
-diagnostics and network access, then verify the current state. Do not assume
-the change took effect.
+The top-level `enabled` field in `controls show` reports the packaged
+default. It can still read `false` after local activation. Open the SmithGuard
+entry in Protection Center and check the effective state on this device.
+Enabling the entry may require additional protection data. If Guard reports
+`pack_preparation_unavailable`, check the daemon diagnostics and network
+access, then confirm the effective state in Protection Center.
 
 ## Connect deliberately
 
@@ -98,8 +99,11 @@ top-level `signature` member. The remaining document is serialized using
 for the exact canonical bytes, key status and freshness rules. For
 `assess_public_artifact`, the signed assessment is the complete `data` object
 inside the MCP result.
-The surrounding `source_url` belongs to the wrapper. Pass the unchanged
-assessment to the
+Leave the surrounding `source_url` out. Supply the complete `data` object
+as UTF-8 JSON bytes, including the signature and every signed member.
+If the client has already parsed the JSON, preserve all fields and values
+when serializing it again. Pass those bytes as `raw` to `verify_assessment`
+in the
 [0.1.4 verifier](https://github.com/SmithLabsLLC/smithguard-core/blob/9efae5a88362f97d3c906f8ffb052c2eb9c61398/clients/python/src/smithguard_client/verification.py),
 checking it against the exact coordinate you requested before summarizing.
 
