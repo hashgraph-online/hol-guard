@@ -39,6 +39,16 @@ impl EncryptedFileSecretStore {
 
     /// Read an authenticated vault value without creating or upgrading files.
     pub(crate) fn get_existing_authenticated(&mut self, secret_id: &str) -> Option<String> {
+        self.read_existing_bounded(secret_id, false)
+    }
+
+    /// Detect an existing modern or legacy key before minting a replacement.
+    /// Ordinary reads can still upgrade legacy entries when they use the key.
+    pub(crate) fn get_existing_for_mint(&mut self, secret_id: &str) -> Option<String> {
+        self.read_existing_bounded(secret_id, true)
+    }
+
+    fn read_existing_bounded(&mut self, secret_id: &str, allow_legacy: bool) -> Option<String> {
         #[cfg(windows)]
         let base_dir = self.base_dir.clone();
         #[cfg(windows)]
@@ -62,22 +72,30 @@ impl EncryptedFileSecretStore {
 
         let entry = read(&self.path_for(secret_id), MAX_AUTHENTICATED_ENTRY_BYTES)?;
         // The Windows vault key must still pass the current handle and ACL checks.
-        self.open_authenticated_snapshot(&entry, cfg!(windows), |path| {
+        let payload = self.open_snapshot(&entry, cfg!(windows), |path| {
             read(path, MAX_VAULT_KEY_FILE_BYTES)
+        })?;
+        self.decrypt_fernet(&payload).or_else(|| {
+            if allow_legacy {
+                self.decrypt_legacy_payload(&payload)
+            } else {
+                None
+            }
         })
     }
 
     /// Authenticate exactly the snapshot the caller read, without reopening the path.
     pub(crate) fn open_authenticated_bytes(&mut self, bytes: &[u8]) -> Option<String> {
-        self.open_authenticated_snapshot(bytes, false, |path| fs::read(path).ok())
+        let payload = self.open_snapshot(bytes, false, |path| fs::read(path).ok())?;
+        self.decrypt_fernet(&payload)
     }
 
-    fn open_authenticated_snapshot(
+    fn open_snapshot(
         &mut self,
         bytes: &[u8],
         recheck_key: bool,
         read_key: impl FnOnce(&std::path::Path) -> Option<Vec<u8>>,
-    ) -> Option<String> {
+    ) -> Option<Value> {
         let payload = serde_json::from_slice(bytes).ok()?;
         if recheck_key || self.fernet_key.is_none() {
             let encoded = read_key(&self.key_path)?;
@@ -87,7 +105,7 @@ impl EncryptedFileSecretStore {
             }
             self.fernet_key = Some(key);
         }
-        self.decrypt_fernet(&payload)
+        Some(payload)
     }
 
     /// `set_secret` — Fernet-encrypt + atomic-write `{version,ciphertext}`.

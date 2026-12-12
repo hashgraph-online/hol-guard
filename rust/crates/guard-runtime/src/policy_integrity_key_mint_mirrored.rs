@@ -48,16 +48,16 @@ pub(super) fn mint(
     primary: &dyn Primary,
 ) -> Minted {
     let marker = format!("{FALLBACK_PREFERENCE_PREFIX}{key_ref}");
-    let preference = vault.get_secret(&marker);
+    let preference = vault.get_existing_for_mint(&marker);
     // A reader can repair the vault while the primary lookup is in flight.
     // Use only the vault state observed after that lookup to decide to mint.
     let (primary_key, preference) = if preference.as_deref() == Some("1") {
         (Ok(None), preference)
     } else {
         let primary_key = primary.get(key_ref);
-        (primary_key, vault.get_secret(&marker))
+        (primary_key, vault.get_existing_for_mint(&marker))
     };
-    let fallback_key = vault.get_secret(key_ref);
+    let fallback_key = vault.get_existing_for_mint(key_ref);
     if preference.as_deref() == Some("1") {
         return if fallback_key.is_some() {
             Minted::Present
@@ -99,7 +99,8 @@ pub(super) fn mint(
     } else if vault.set_secret(key_ref, &key).is_err() || vault.set_secret(&marker, "1").is_err() {
         return unconfirmed;
     }
-    if matches!(primary.get(key_ref), Ok(Some(_))) || vault.get_secret(key_ref).is_some() {
+    if matches!(primary.get(key_ref), Ok(Some(_))) || vault.get_existing_for_mint(key_ref).is_some()
+    {
         Minted::Present
     } else {
         unconfirmed

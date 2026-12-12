@@ -109,6 +109,48 @@ fn an_unreadable_vault_entry_or_marker_prevents_minting_in_both_backends() {
     }
 }
 
+#[test]
+fn preserves_a_nonregular_vault_entry_arriving_during_primary_io() {
+    for (name, primary_fails, expected) in [
+        ("unreadable-primary", true, Minted::Busy),
+        ("present-primary", false, Minted::Present),
+    ] {
+        let home = home(name);
+        let key_ref = key_ref(&home.0);
+        let entry = vault(&home.0).path_for(&key_ref);
+        let create_nonregular = |_secret_id: &str| fs::create_dir(&entry).unwrap();
+        let keyring = FakeKeyring {
+            unreadable: primary_fails,
+            on_get: Some(&create_nonregular),
+            ..FakeKeyring::default()
+        };
+        if !primary_fails {
+            keyring
+                .items
+                .borrow_mut()
+                .insert(key_ref, "fixture key".to_owned());
+        }
+        assert_eq!(mint_with(&home.0, &keyring), expected);
+        assert_eq!(*keyring.calls.borrow(), 1);
+        assert!(entry.is_dir());
+    }
+}
+
+#[test]
+fn preserves_an_oversized_vault_key_without_minting_a_replacement() {
+    let home = home("oversized-entry");
+    let mut store = vault(&home.0);
+    let key_ref = key_ref(&home.0);
+    store.set_secret(&key_ref, &"fixture".repeat(1024)).unwrap();
+    let path = store.path_for(&key_ref);
+    let original = fs::read(&path).unwrap();
+    let keyring = FakeKeyring::default();
+    assert_eq!(mint_with(&home.0, &keyring), Minted::Busy);
+    assert_eq!(*keyring.calls.borrow(), 1);
+    assert!(keyring.items.borrow().is_empty());
+    assert_eq!(fs::read(path).unwrap(), original);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_refused_keyring_write_leaves_the_vault_authoritative() {

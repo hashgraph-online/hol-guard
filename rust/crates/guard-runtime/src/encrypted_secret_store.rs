@@ -487,6 +487,10 @@ mod tests {
 
         let mut store = EncryptedFileSecretStore::new(&dir);
         assert_eq!(
+            store.get_existing_for_mint("svc:legacy").as_deref(),
+            Some("legacy-secret")
+        );
+        assert_eq!(
             store.get_secret("svc:legacy").as_deref(),
             Some("legacy-secret")
         );
