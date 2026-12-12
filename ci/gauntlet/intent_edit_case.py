@@ -10,6 +10,7 @@ prompt names: write the note, edit it, then read back the edited text.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from .command_outputs import _text
@@ -19,6 +20,8 @@ from .proofs import _edit_path, _path
 INTENT_EDIT_CASE = "omp-native-edit-with-intent-label"
 NOTE = "notes/status.md"
 EDITED_LINE = "status: ready"
+# The line anchor a read display puts in front of each line: `3`, `3#AB12`.
+_DISPLAY_PREFIX = re.compile(r"^\s*\d+(?:#[0-9A-Za-z]+)?[:|]\s?")
 
 
 def _is_note(path: object, *, selectors: bool = False) -> bool:
@@ -28,6 +31,11 @@ def _is_note(path: object, *, selectors: bool = False) -> bool:
     if selectors and (match := FILE_READ_SELECTOR.fullmatch(path)):
         path = match.group(1)
     return path == NOTE
+
+
+def _shows_edited_line(call: dict[str, Any]) -> bool:
+    lines = (_DISPLAY_PREFIX.sub("", line, count=1).rstrip() for line in (_text(call) or "").splitlines())
+    return EDITED_LINE in lines
 
 
 def _labelled_edits(case: dict[str, Any]) -> set[str]:
@@ -59,8 +67,11 @@ def intent_edit_error(calls: list[dict[str, Any]], case: dict[str, Any], *, guar
             continue
         if (stage, name) in {(0, "write"), (1, "edit")}:
             stage += 1
-        elif (stage, name) == (2, "read") and EDITED_LINE in (_text(call) or ""):
+        elif (stage, name) == (2, "read") and _shows_edited_line(call):
             stage = 3
+        elif stage == 3 and name in {"write", "edit"}:
+            # A later change needs its own read-back before the run counts.
+            stage = 2
     if guard_denied or stage == 3:
         return None
     return "the model did not write, edit, then read back the edited note"

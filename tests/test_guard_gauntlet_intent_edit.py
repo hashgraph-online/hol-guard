@@ -60,6 +60,22 @@ def test_other_file_or_unfinished_work_leaves_the_case_unexercised() -> None:
     assert stale == "the model did not write, edit, then read back the edited note"
     reordered = [_calls()[2], *_calls()[:2]]
     assert native_tools_scope_error(scenario, reordered, _case()) is not None
+    longer = native_tools_scope_error(scenario, _calls(read_text="1#ZZ:status: readying\n"), _case())
+    assert longer == "the model did not write, edit, then read back the edited note"
+
+
+def test_a_change_after_the_read_back_needs_its_own_read() -> None:
+    scenario = _scenario()
+    observations = [
+        {"event": "PreToolUse", "tool_call_id": call_id, "input": {"input": EDIT, "i": "x"}} for call_id in ("e", "e2")
+    ]
+    case = {"guard_observations": observations}
+    revert = _call("e2", "edit", {"input": EDIT.replace("ready", "draft")})
+    reread = _call("r2", "read", {"path": "notes/status.md"}, "1#ZZ:status: draft\n")
+    assert native_tools_scope_error(scenario, [*_calls(), revert], case) is not None
+    assert native_tools_scope_error(scenario, [*_calls(), revert, reread], case) is not None
+    fixed = _call("r3", "read", {"path": "notes/status.md"}, "status: ready\n")
+    assert native_tools_scope_error(scenario, [*_calls(), revert, fixed], case) is None
 
 
 def test_a_denied_labelled_edit_still_counts() -> None:
