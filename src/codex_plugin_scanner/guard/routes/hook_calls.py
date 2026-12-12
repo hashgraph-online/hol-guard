@@ -294,6 +294,13 @@ def codex_live_prepared(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
     if decoded.get("store_effects") is True:
         _codex_live_store_effects(store, decoded.get("outbox_generation"), decoded.get("failure"))
         return {"notified": True}
+    if decoded.get("probe") is True:
+        from ..project_identity import _process_directory
+
+        home_dir = _server(store, decoded).home_dir
+        if not isinstance(home_dir, Path) or decoded.get("home_dir") != str(home_dir):
+            raise LibraryCallError("invalid_arguments")
+        return {"prepared_protocol": 1, "cwd": _process_directory()}
     return _codex_live_decision(store, decoded, prepared_by_edge=True)
 
 
@@ -322,21 +329,16 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
     from ..codex_live_decision import complete_codex_live_decision, resolve_codex_live_allow_authority
     from ..codex_live_decision_revalidation import codex_live_store_input, review_codex_live_allow
     from ..library_calls import LibraryCallError
-    from ..project_identity import _process_directory
 
-    probe = prepared_by_edge and args.get("probe") is True
     request_id = args.get("request_id")
     payload = args.get("payload")
-    if not probe and (not isinstance(request_id, str) or not request_id or not isinstance(payload, dict)):
+    if not isinstance(request_id, str) or not request_id or not isinstance(payload, dict):
         raise LibraryCallError("invalid_arguments")
     server = _server(store, args)
+    home_dir: Path = server.home_dir
     if prepared_by_edge:
-        home = None if server.home_dir is None else str(server.home_dir)
-        if home is None or args.get("home_dir") != home:
+        if not isinstance(home_dir, Path) or args.get("home_dir") != str(home_dir):
             raise LibraryCallError("invalid_arguments")
-        if probe:
-            return {"prepared_protocol": 1, "cwd": _process_directory()}
-    if prepared_by_edge:
         now = args.get("now")
         original = args.get("original")
         prepared = args.get("prepared")
@@ -356,9 +358,7 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
         _codex_live_store_effects(store, args.get("outbox_generation"), args.get("failure"))
     else:
         now = datetime.now(timezone.utc).isoformat()
-        original = codex_live_store_input(
-            payload, home_dir=server.home_dir, native_context=args.get("live_input_context")
-        )
+        original = codex_live_store_input(payload, home_dir=home_dir, native_context=args.get("live_input_context"))
         prepared = store.prepare_codex_live_decision(request_id=request_id, now=now, live_input=original)
     if prepared is None:
         request = store.get_approval_request(request_id)
@@ -386,7 +386,7 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
             payload=dict(hook_payload),
             params={},
             default_harness="codex",
-            home_dir=server.home_dir,
+            home_dir=home_dir,
             guard_home=store.guard_home,
             workspace=workspace,
             deadline=time.monotonic() + _LIVE_DECISION_REVIEW_SECONDS,
@@ -430,7 +430,7 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
         reviewed_response = review_codex_live_allow(
             request,
             payload,
-            home_dir=server.home_dir,
+            home_dir=home_dir,
             guard_home=store.guard_home,
             reviewer=review,
             previous=previous,
