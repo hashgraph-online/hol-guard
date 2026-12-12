@@ -1034,6 +1034,10 @@ def check_mcp_transport_security(plugin_dir: Path, mcp_config_path: Path | None 
         )
 
     urls = _extract_mcp_urls(payload, registry=config_name == "server.json")
+    return check_mcp_transport_urls(urls, _mcp_config_display_path(plugin_dir, mcp_path))
+
+
+def check_mcp_transport_urls(urls: list[str], file_path: str) -> CheckResult:
     if not urls:
         return CheckResult(
             name="MCP remote transports are hardened",
@@ -1083,7 +1087,7 @@ def check_mcp_transport_security(plugin_dir: Path, mcp_config_path: Path | None 
                 title="MCP remote transport uses an insecure URL",
                 description=f"Remote endpoint declaration {index} requires a valid HTTPS or loopback HTTP URL.",
                 remediation="Use HTTPS and keep credentials out of URLs. Reserve HTTP for localhost.",
-                file_path=_mcp_config_display_path(plugin_dir, mcp_path),
+                file_path=file_path,
             )
             for index in issues
         ),
