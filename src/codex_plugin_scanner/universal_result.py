@@ -4,22 +4,24 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .artifact_graph import build_artifact_graph
-from .checks.operational_security import DEPENDENCY_LOCKFILE_CHECK
 from .models import IntegrationResult, ScanResult, Severity
-from .score_registry import SCORE_DIMENSION_WEIGHTS, SECURITY_SCORE_VERSION
+from .score_registry import (
+    PACKAGE_DIGEST_ASSERTED,
+    SCORE_DIMENSION_WEIGHTS,
+    SECURITY_SCORE_VERSION,
+    SOURCE_REVISION_ASSERTED,
+    collect_provenance_signals,
+)
 from .verification_evidence import redacted_verification_traces, successful_stdio_trace
 from .version import __version__
 
 UNIVERSAL_RESULT_SCHEMA_VERSION = "universal-scan-result.v1"
 EVIDENCE_TTL_DAYS = {"static": 30, "behavior": 7, "remote": 1}
-_SOURCE_REVISION = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", re.IGNORECASE)
-_PACKAGE_DIGEST = re.compile(r"(?:sha256:)?[a-f0-9]{64}", re.IGNORECASE)
 
 
 def _json_hash(value: object) -> str:
@@ -148,16 +150,6 @@ def _coverage(result: ScanResult, incomplete_integrations: list[str], profile: s
     }
 
 
-def _has_lockfile_evidence(result: ScanResult) -> bool:
-    checks = [
-        check
-        for category in result.categories
-        for check in category.checks
-        if check.name == DEPENDENCY_LOCKFILE_CHECK and check.applicable
-    ]
-    return bool(checks) and all(check.passed and check.completed for check in checks)
-
-
 def _score_dimensions(
     *,
     effective_score: int,
@@ -277,18 +269,10 @@ def build_universal_result(
     critical_findings = sum(1 for finding in decision_result.findings if finding.severity is Severity.CRITICAL)
     high_findings = sum(1 for finding in decision_result.findings if finding.severity is Severity.HIGH)
     coverage = _coverage(decision_result, incomplete_integrations, profile)
-    has_revision = bool(source_revision and _SOURCE_REVISION.fullmatch(source_revision))
-    has_digest = bool(package_digest and _PACKAGE_DIGEST.fullmatch(package_digest))
+    provenance_signals = collect_provenance_signals(decision_result, source_revision, package_digest)
+    has_revision = SOURCE_REVISION_ASSERTED in provenance_signals
+    has_digest = PACKAGE_DIGEST_ASSERTED in provenance_signals
     has_identity = has_revision or has_digest
-    provenance_signals = tuple(
-        label
-        for label, observed in (
-            ("source-revision-asserted", has_revision),
-            ("package-digest-asserted", has_digest),
-            ("lockfiles", _has_lockfile_evidence(decision_result)),
-        )
-        if observed
-    )
     traces = redacted_verification_traces(verification)
     capability_snapshot = _capability_snapshot(traces, result.declared_capabilities)
     has_behavior_receipts = any(trace.get("transport") == "stdio" for trace in traces)
