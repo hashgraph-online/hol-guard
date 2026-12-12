@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -55,6 +56,7 @@ def test_removal_workflow_reports_a_lost_reply_without_repeating_the_target(
     monkeypatch.setattr(hook_removal_workflow, "_native_target_facts", lambda *_a: {})
     monkeypatch.setattr(hook_removal_workflow, "ask", step)
     monkeypatch.setattr(hook_removal_workflow, "finish_removal_workflow", finish)
+    monkeypatch.setattr(hook_removal_workflow, "abandoned_removal_workflow", lambda *_a, **_k: None)
 
     store = cast("GuardStore", SimpleNamespace(guard_source="default"))
     report = remove_all_guard_hooks(context=context, store=store)
@@ -64,6 +66,72 @@ def test_removal_workflow_reports_a_lost_reply_without_repeating_the_target(
         expected = ["error", "skipped", "skipped"] if lost_on == "claude-code" else ["ok", "error", "skipped"]
         assert [row["adapter_uninstall"] for row in report["harnesses"]] == expected
         assert report["affected_harness_count"] == expected.count("ok")
+
+
+@pytest.mark.parametrize("target_reply_lost", [False, True])
+def test_native_abandoned_report_uses_only_the_acknowledged_prefix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target_reply_lost: bool
+) -> None:
+    from codex_plugin_scanner.guard import hook_removal, hook_removal_sweep, hook_removal_workflow
+
+    context = _context(tmp_path)
+    plans = [hook_removal.HarnessPlan(harness, hook_count=1) for harness in ("claude-code", "codex", "cursor")]
+    acknowledged = {"results": [], "entries": []}
+    dispatches: list[str] = []
+    finishes: list[str | None] = []
+    recoveries: list[dict[str, object]] = []
+    expected: dict[str, object] = {"status": "partial", "harnesses": [], "removed_hook_count": 0}
+
+    def step(op: str, _context: HarnessContext, **fields: object) -> dict[str, object]:
+        assert op == "hook_removal_workflow"
+        harness = fields["harness"]
+        assert isinstance(harness, str)
+        dispatches.append(harness)
+        if target_reply_lost and harness == "codex":
+            raise TimeoutError("target reply lost")
+        acknowledged["results"].append({"harness": harness, "adapter_uninstall": "ok"})
+        following = plans[len(dispatches)].harness if len(dispatches) < len(plans) else None
+        return {"workflow": acknowledged, "next_harness": following}
+
+    def finish(_context: HarnessContext, workflow: dict[str, object], *, transport_error: str | None) -> dict:
+        assert workflow is acknowledged
+        finishes.append(transport_error)
+        raise TimeoutError("finish reply lost")
+
+    def recover(feature: str, command: str, request: dict[str, object], **kwargs: object) -> dict[str, object]:
+        assert feature == "native-hook-removal-abandoned-report-v1"
+        assert command == "hook-removal-sweep"
+        deadline = kwargs["deadline"]
+        assert isinstance(deadline, float) and 0 < deadline - time.monotonic() <= 5
+        assert request["schema"] == "hook-removal-sweep.v1" and request["op"] == "finish-report"
+        recoveries.append(request)
+        assert request["finish_report"] == {
+            "guard_home": str(context.guard_home),
+            "abandoned_workflow": acknowledged,
+            "unanswered": {"harness": "codex", "error": "TimeoutError: target reply lost"}
+            if target_reply_lost
+            else None,
+        }
+        return expected
+
+    monkeypatch.setattr(hook_removal, "plan_hook_removal", lambda *_args: plans)
+    monkeypatch.setattr(hook_removal, "_native_target", lambda *_a, **_k: pytest.fail("mutation replayed"))
+    monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", lambda: True)
+    monkeypatch.setattr(hook_removal_workflow, "_native_target_facts", lambda *_a: {})
+    monkeypatch.setattr(hook_removal_workflow, "ask", step)
+    monkeypatch.setattr(hook_removal_workflow, "finish_removal_workflow", finish)
+    monkeypatch.setattr(hook_removal_sweep, "runtime_answer", recover)
+    monkeypatch.setattr(hook_removal_workflow, "retained_backups", lambda *_args: pytest.fail("Python reconciled"))
+
+    store = cast("GuardStore", SimpleNamespace(guard_source="default"))
+    assert remove_all_guard_hooks(context=context, store=store) is expected
+    assert len(recoveries) == 1
+    if target_reply_lost:
+        assert dispatches == ["claude-code", "codex"]
+        assert finishes == ["TimeoutError: target reply lost"]
+    else:
+        assert dispatches == ["claude-code", "codex", "cursor"]
+        assert finishes == [None, "TimeoutError: finish reply lost"]
 
 
 @pytest.mark.parametrize("report_mode", ["older-peer", "full-report", "malformed-report", "finish-report"])

@@ -26,6 +26,7 @@ impl From<&backup::BackupEntry> for ReportedBackup {
 pub(in super::super) enum FinishReport {
     Prepared(PreparedReport),
     Workflow(progress::FinishWorkflow),
+    Abandoned(progress::AbandonedWorkflow),
 }
 
 #[derive(Deserialize)]
@@ -43,6 +44,7 @@ pub(in super::super) fn finish(request: &FinishReport) -> Result<Value, String> 
     match request {
         FinishReport::Prepared(report) => finish_prepared(report),
         FinishReport::Workflow(workflow) => progress::finish(workflow),
+        FinishReport::Abandoned(workflow) => progress::abandoned(workflow),
     }
 }
 

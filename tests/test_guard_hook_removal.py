@@ -99,11 +99,19 @@ def test_remove_all_sweeps_unrecorded_hooks_with_backup(
         native_answer = hook_removal_sweep.runtime_answer
 
         def without_report(
-            feature: str, command: str, request: Mapping[str, object], *, output_limit: int, timeout_seconds: float
+            feature: str,
+            command: str,
+            request: Mapping[str, object],
+            *,
+            output_limit: int,
+            timeout_seconds: float | None = None,
+            deadline: float | None = None,
         ) -> dict[str, object] | None:
             if request["op"] in ("report", "finish-report"):
                 return None
-            return native_answer(feature, command, request, output_limit=output_limit, timeout_seconds=timeout_seconds)
+            return native_answer(
+                feature, command, request, output_limit=output_limit, timeout_seconds=timeout_seconds, deadline=deadline
+            )
 
         monkeypatch.setattr(hook_removal_sweep, "runtime_answer", without_report)
 
