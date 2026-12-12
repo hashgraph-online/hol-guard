@@ -25,16 +25,12 @@ impl Hook<'_> {
         }) {
             return Some(workspace_preparation::HookPreparation::observed());
         }
-        let reply_deadline = deadline + LATE_ANSWER_GRACE;
         workspace_preparation::prepare_hook(deadline, |step, wait, registration_receipt| {
             let registration_probe = self.registration_probe(workspace, &step, deadline);
-            let now = Instant::now();
-            if now >= deadline && step["action"] == "begin" {
-                return None;
-            }
+            let (remaining, reply_wait) = preparation_budgets(Instant::now(), deadline, wait)?;
             let args = json!({
                 "workspace": workspace,
-                "remaining_seconds": deadline.saturating_duration_since(now).as_secs_f64(),
+                "remaining_seconds": remaining.as_secs_f64(),
                 "workspace_preparation_version": workspace_preparation::VERSION,
                 "workspace_convergence": step,
                 "workspace_registration_probe": registration_probe,
@@ -42,11 +38,7 @@ impl Hook<'_> {
             });
             #[cfg(unix)]
             let args = request_readiness_proof(args);
-            self.call_within(
-                "hook.prepare",
-                args,
-                (wait + LATE_ANSWER_GRACE).min(reply_deadline.saturating_duration_since(now)),
-            )
+            self.call_within("hook.prepare", args, reply_wait)
         })
     }
 
@@ -168,8 +160,40 @@ impl Hook<'_> {
     }
 }
 
+/// During reply grace the worker can observe an ACK, with zero time to
+/// register a workspace or wait for publication.
+fn preparation_budgets(
+    now: Instant,
+    deadline: Instant,
+    wait: Duration,
+) -> Option<(Duration, Duration)> {
+    let remaining = deadline.saturating_duration_since(now);
+    let reply_remaining = (deadline + LATE_ANSWER_GRACE).saturating_duration_since(now);
+    let reply_wait = (wait + LATE_ANSWER_GRACE).min(reply_remaining);
+    (!reply_wait.is_zero()).then_some((remaining, reply_wait))
+}
+
 #[cfg(unix)]
 fn request_readiness_proof(mut args: Value) -> Value {
     args["readiness_proof_version"] = super::library::readiness::PROOF_VERSION.into();
     args
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_expired_preparation_can_observe_an_ack_only_during_reply_grace() {
+        let deadline = Instant::now();
+        let now = deadline + Duration::from_millis(1);
+        assert_eq!(
+            preparation_budgets(now, deadline, Duration::ZERO),
+            Some((Duration::ZERO, LATE_ANSWER_GRACE - Duration::from_millis(1)))
+        );
+        assert_eq!(
+            preparation_budgets(deadline + LATE_ANSWER_GRACE, deadline, Duration::ZERO),
+            None
+        );
+    }
 }

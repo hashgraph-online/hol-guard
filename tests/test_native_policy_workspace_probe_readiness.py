@@ -56,6 +56,42 @@ def test_native_registration_probe_is_bounded_and_separate_from_admission(
         publisher.close()
 
 
+@pytest.mark.parametrize("admission_covered", [False, True])
+def test_registration_hints_require_an_admission_probe_before_timeout_reuse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, admission_covered: bool
+) -> None:
+    publisher, _resident, existing = _published(tmp_path, monkeypatch)
+    workspace = existing / "candidate"
+    workspace.mkdir()
+    now = 1_000_000_000
+    monkeypatch.setattr(readiness.time, "time_ns", lambda: now)
+    bases = frozenset({"settled_ancestor", "acknowledged_snapshot"})
+    registration_probe = {
+        "workspace": str(workspace),
+        "observed_at_unix_ns": now,
+        "reuse_with": sorted(bases),
+    }
+    if not admission_covered:
+        _overlay(workspace)
+    answers = iter([bases if admission_covered else None, None])
+    monkeypatch.setattr(readiness, "_workspace_overlay_readiness", lambda *_args: next(answers))
+    try:
+        assert publisher.register_workspace(workspace, registration_probe=registration_probe)
+        assert workspace in publisher._deferred_workspace_paths
+        assert publisher.current_covered_workspace_binding(workspace) is None
+        assert publisher.workspace_admissible_without_overlay(workspace) is admission_covered
+
+        if admission_covered:
+            assert publisher.current_covered_workspace_binding(workspace) is not None
+            assert publisher.workspace_admissible_without_overlay(workspace)
+        else:
+            assert workspace not in publisher._deferred_workspace_paths
+            assert publisher.workspace_policy_pending(workspace)
+            assert publisher._publish_event.is_set()
+    finally:
+        publisher.close()
+
+
 def test_expired_hook_deadline_skips_overlay_probes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     publisher, worker, existing = _subdirectory_worker(tmp_path, monkeypatch)
     nested = existing / "src"

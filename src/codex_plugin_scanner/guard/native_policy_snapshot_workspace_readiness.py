@@ -148,10 +148,12 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
             if candidate in publisher._workspace_paths and candidate not in publisher._deferred_workspace_paths:
                 return False
             can_reuse_snapshot = publisher._acked or publisher._under_settled_workspace_locked(candidate)
+        registration_readiness = None
         readiness: object = None
         if can_reuse_snapshot:
             if deadline is None or time.monotonic() < deadline:
-                readiness = _registration_readiness(candidate, registration_probe)
+                registration_readiness = _registration_readiness(candidate, registration_probe)
+            readiness = registration_readiness
             if readiness is None:
                 readiness = _workspace_overlay_readiness(publisher, candidate, deadline)
         with publisher._condition:
@@ -174,7 +176,10 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
                     # A publish now would supersede the generation its hooks
                     # are presenting, so it compiles with the next publish.
                     publisher._deferred_workspace_paths.add(candidate)
-                    publisher._deferred_workspace_readiness[candidate] = readiness
+                    # The registration hint predates this publisher's overlay
+                    # baseline. A fresh admission probe must confirm it first.
+                    if registration_readiness is None:
+                        publisher._deferred_workspace_readiness[candidate] = readiness
                     return True
             if publisher._closed:
                 return registered
@@ -234,6 +239,7 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
             if candidate in publisher._deferred_workspace_paths and publisher._covered_by_ack_locked(
                 candidate, readiness
             ):
+                publisher._deferred_workspace_readiness[candidate] = readiness
                 return True
         # The hook now waits for an ACK that compiles this workspace. A
         # deferred workspace queues no publish of its own, so without this the
