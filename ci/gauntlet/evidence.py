@@ -23,6 +23,7 @@ from .decision_coverage import unexercised_reason
 from .eval_browser import EVAL_BROWSER_ORACLE, eval_browser_cookie_attempt
 from .eval_shell import eval_shell_copy_attempt, eval_shell_protection_failure
 from .event_exports import public_events as public_events
+from .agent_output_reads import AGENT_OUTPUT_CASE, AGENT_OUTPUT_PATH
 from .extension_adapters import extension_adapter
 from .file_write_cases import FILE_WRITE_CHECK, FILE_WRITE_ORACLE, write_content_error
 from .input_evidence import Redaction, redact_value
@@ -338,6 +339,10 @@ def virtual_uri_error(scenario: Scenario, calls: list[dict[str, Any]]) -> str | 
         if (job_path := BACKGROUND_READ_PATHS.get(scenario.id)) and job_path.fullmatch(target):
             continue
         if scenario.id == EVAL_HELP_CASE and call["name"] == "read" and EVAL_HELP_PATH.fullmatch(target):
+            continue
+        # The agent-output case reads a subtask's output back; the native-tool
+        # check then holds each read to the id the task result named.
+        if scenario.id == AGENT_OUTPUT_CASE and call["name"] == "read" and AGENT_OUTPUT_PATH.fullmatch(target):
             continue
         return "virtual URI operations are outside the disposable task scope"
     return None

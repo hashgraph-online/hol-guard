@@ -12,6 +12,8 @@ from __future__ import annotations
 import json
 import math
 import os
+import subprocess
+import sys
 import time
 import uuid
 from collections.abc import Mapping
@@ -39,10 +41,18 @@ _CLI_ADMISSION_MAX_ENVIRONMENT_RESPONSE_BYTES = _CLI_ADMISSION_MAX_ENVIRONMENT_R
 _CLI_ENVIRONMENT_LOOKUP_SECONDS = 0.25
 _CLI_INPUT_FEATURE = "native-hook-cli-input-v1"
 _CLI_EVENT_FILE_FEATURE = "native-hook-cli-event-file-v1"
+_CLI_STDIN_FEATURE = "native-hook-cli-stdin-v1"
 _CLI_EVENT_FILE_CAPTURE_LIMIT_SECONDS = 0.1
-_CLI_INPUT_WIRE_LIMIT = 12 * 1024 * 1024 + _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES
+_CLI_INPUT_MAX_BYTES = 6 * 1024 * 1024
+_CLI_INPUT_WIRE_LIMIT = 2 * _CLI_INPUT_MAX_BYTES + _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES
 
 CliAdmission = tuple[str | None, float, dict[str, object] | None]
+
+
+@dataclass(frozen=True, slots=True)
+class NativeCliStdinCapture:
+    # An attempted read that did not return a complete capture has no text.
+    text: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -232,6 +242,62 @@ def current_hook_execution_environment(*, deadline: float) -> dict[str, object]:
     return collect_hook_execution_environment()
 
 
+def native_cli_hook_stdin(*, started_at: float) -> NativeCliStdinCapture | None:
+    """Capture inherited OS stdin, or decline before any read on this path."""
+    try:
+        if sys.stdin is not sys.__stdin__ or sys.stdin.fileno() != 0 or sys.stdin.isatty():
+            return None
+    except (AttributeError, OSError, ValueError):
+        return None
+
+    from .native_runtime import _isolated_environment
+
+    deadline = started_at + _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS
+    try:
+        status = native_runtime_status(deadline_monotonic=deadline)
+    except (OSError, RuntimeError, ValueError):
+        return None
+    if (
+        not status.available
+        or not status.compatible
+        or status.identity is None
+        or status.capabilities is None
+        or _CLI_STDIN_FEATURE not in status.capabilities.features
+    ):
+        return None
+
+    native = status.identity.path
+    remaining = min(deadline - time.monotonic(), _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS)
+    if remaining <= 0:
+        return NativeCliStdinCapture(None)
+    try:
+        # The regular launcher uses stdin for its control request. This
+        # bridge needs the caller's stdin and has no subprocesses of its own.
+        completed = subprocess.run(
+            [str(native), "hook-cli-stdin", "--stdin", str(math.ceil(remaining * 1000))],
+            cwd=native.parent,
+            env=_isolated_environment(),
+            stdin=None,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=remaining,
+            check=False,
+        )
+        # Native replies carry one newline after the bounded UTF-8 body.
+        stdout = completed.stdout
+        if (
+            time.monotonic() >= deadline
+            or completed.returncode != 0
+            or len(stdout) > _CLI_INPUT_MAX_BYTES + 1
+            or not stdout.endswith(b"\n")
+        ):
+            return NativeCliStdinCapture(None)
+        return NativeCliStdinCapture(stdout[:-1].decode("utf-8"))
+    except (OSError, subprocess.SubprocessError, ValueError):
+        # The child may have consumed part of stdin. Never read it again.
+        return NativeCliStdinCapture(None)
+
+
 def native_cli_hook_input(
     *, raw_text: str | None = None, event_file: str | None = None, started_at: float
 ) -> tuple[dict[str, object], CliAdmission] | None:
@@ -350,9 +416,11 @@ def _cli_admission_answer(
 
 
 __all__ = [
+    "NativeCliStdinCapture",
     "NativePayloadFacts",
     "current_hook_execution_environment",
     "native_cli_hook_admission",
+    "native_cli_hook_stdin",
     "native_hook_facts",
     "native_hook_facts_payload",
 ]

@@ -74,6 +74,8 @@ _PYTHON_PLATFORM_REQUIRED_GLOBS = (
     re.compile(r"^src/codex_plugin_scanner/guard/(cli|native|policy|runtime|store)([_./]|$)"),
     re.compile(r"^tests/test_native_[^/]+\.py$"),
     re.compile(r"^tests/test_guard_(benign_false_positive_gate|cli_hook_rpc_budget|gauntlet_replay_gate|shell_command_wrappers)\.py$"),
+    re.compile(r"^tests/test_guard_package_intent_typescript\.py$"),
+    re.compile(r"^tests/test_opencode_(adapter|config_lock|native_bridge|pretool|pretool_description|v2_refresh)\.py$"),
     re.compile(r"^tests/test_mcp_relay_[^/]+\.py$"),
 )
 

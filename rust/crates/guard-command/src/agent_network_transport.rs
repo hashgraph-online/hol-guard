@@ -1,5 +1,8 @@
 //! Single, managed-policy exchanges for the Registry Agent Network.
 
+pub mod enrollment;
+use enrollment::OwnerAuthorization;
+
 use std::collections::BTreeMap;
 
 use crate::egress_broker::{self, EgressClass};
@@ -9,17 +12,17 @@ use crate::supply_chain_package_eval::GuardSyncRequest;
 #[derive(Clone, Copy)]
 pub enum BrokerOperation<'a> {
     Quote {
-        owner_key: &'a str,
+        owner: OwnerAuthorization<'a>,
     },
     Register {
-        owner_key: &'a str,
+        owner: OwnerAuthorization<'a>,
     },
     RegistrationStatus {
-        owner_key: &'a str,
+        owner: OwnerAuthorization<'a>,
         runtime_id: &'a str,
     },
     StartPairing {
-        owner_key: &'a str,
+        owner: OwnerAuthorization<'a>,
     },
     Pair,
     MembershipInbox {
@@ -74,33 +77,28 @@ pub fn request(operation: BrokerOperation<'_>, capability: &str, body: Vec<u8>) 
         ("X-HOL-Network-Capability".to_owned(), capability.to_owned()),
     ]);
     let endpoint = match operation {
-        BrokerOperation::Quote { owner_key } => {
-            headers.insert("X-API-Key".to_owned(), owner_key.to_owned());
-            "https://hol.org/registry/api/v1/agent-network/runtimes/quote"
-        }
-        BrokerOperation::Register { owner_key } => {
-            headers.insert("X-API-Key".to_owned(), owner_key.to_owned());
-            "https://hol.org/registry/api/v1/agent-network/runtimes/register"
-        }
-        BrokerOperation::RegistrationStatus {
-            owner_key,
-            runtime_id,
-        } => {
-            if !is_uuid(runtime_id) {
+        BrokerOperation::Quote { owner }
+        | BrokerOperation::Register { owner }
+        | BrokerOperation::StartPairing { owner }
+        | BrokerOperation::RegistrationStatus { owner, .. } => {
+            let (path, method, payload) = match operation {
+                BrokerOperation::Quote { .. } => ("runtimes/quote".to_owned(), "POST", Some(body)),
+                BrokerOperation::Register { .. } => {
+                    ("runtimes/register".to_owned(), "POST", Some(body))
+                }
+                BrokerOperation::StartPairing { .. } => {
+                    ("connections".to_owned(), "POST", Some(body))
+                }
+                BrokerOperation::RegistrationStatus { runtime_id, .. } if is_uuid(runtime_id) => {
+                    (format!("runtimes/{runtime_id}/registration"), "GET", None)
+                }
+                _ => return BrokerResponse::Unavailable,
+            };
+            let url = format!("{}/{path}", enrollment::RESOURCE);
+            if owner.headers(method, &url, &mut headers).is_none() {
                 return BrokerResponse::Unavailable;
             }
-            headers.insert("X-API-Key".to_owned(), owner_key.to_owned());
-            return exchange(
-                format!("https://hol.org/registry/api/v1/agent-network/runtimes/{runtime_id}/registration"),
-                "GET",
-                headers,
-                None,
-                16 * 1024,
-            );
-        }
-        BrokerOperation::StartPairing { owner_key } => {
-            headers.insert("X-API-Key".to_owned(), owner_key.to_owned());
-            "https://hol.org/registry/api/v1/agent-network/connections"
+            return exchange(url, method, headers, payload, 16 * 1024);
         }
         BrokerOperation::Pair => {
             headers.insert("X-HOL-Network-Relay-Address".to_owned(), "1".to_owned());
@@ -222,32 +220,19 @@ mod tests {
     }
 
     #[test]
-    fn broker_registration_status_and_display_use_separate_credentials() {
+    fn broker_display_only_uses_the_relay_bearer() {
         let id = "68294d43-217b-4e5b-8fac-1ef6759653a8";
-        let cases = [
-            (
-                BrokerOperation::RegistrationStatus {
-                    owner_key: "fixture-owner-key",
-                    runtime_id: id,
-                },
-                format!("https://hol.org/registry/api/v1/agent-network/runtimes/{id}/registration"),
-                "GET",
-                "X-API-Key",
-                "fixture-owner-key",
-                "Authorization",
-            ),
-            (
-                BrokerOperation::ContextDisplayed {
-                    token: "fixture-relay-grant",
-                    message_id: id,
-                },
-                format!("https://hol.org/registry/api/v1/agent-network/envelopes/{id}/displayed"),
-                "POST",
-                "Authorization",
-                "Bearer fixture-relay-grant",
-                "X-API-Key",
-            ),
-        ];
+        let cases = [(
+            BrokerOperation::ContextDisplayed {
+                token: "fixture-relay-grant",
+                message_id: id,
+            },
+            format!("https://hol.org/registry/api/v1/agent-network/envelopes/{id}/displayed"),
+            "POST",
+            "Authorization",
+            "Bearer fixture-relay-grant",
+            "X-API-Key",
+        )];
         for (operation, url, method, credential, value, excluded_credential) in cases {
             let scope = EgressScope::enter_in_process(&[], None).unwrap();
             assert!(matches!(
