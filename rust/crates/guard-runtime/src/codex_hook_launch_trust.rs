@@ -24,14 +24,13 @@ use serde_json::{json, Map, Value};
 use crate::codex_hook_bridge::{decode_config_argument, BRIDGE_COMMAND};
 use crate::codex_hook_bridge_trust_files::{canonical, verify_executable_in, verify_regular_in};
 use crate::codex_hook_manifest_auth as manifest_auth;
+use crate::codex_hook_observation_identity::{observation_paths_match, receipt_reuses_bridge};
 use crate::hook_process_spawn::{isolated_daemon_start_command, isolated_guard_cli_command};
 
 /// The reason every launch refusal carries; the message says which check.
 pub(crate) const LAUNCH_INVALID: &str = "codex_hook_launch_invalid";
 const SCHEMA_VERSION: i64 = 2;
 const STATE_FILE: &str = "daemon-state.json";
-pub(crate) const LEGACY_PROBE_FILE: &str = "runtime_transition_hook_probe.py";
-const LEGACY_RECEIPT_FILE: &str = "native_decision_receipt.py";
 const REQUIRED_ROLES: [&str; 7] = [
     "bridge",
     "daemon_entrypoint",
@@ -311,15 +310,6 @@ fn packaged_files<'a>(manifest: &'a Object, roots: &[PathBuf]) -> Checked<Packag
     Ok(packaged)
 }
 
-/// A receipt that records exactly the bridge's identity needs no second file
-/// check. Every field other than the role must match before reusing that check.
-pub(crate) fn receipt_reuses_bridge(receipt: &Object, bridge: &Object) -> bool {
-    receipt.len() == bridge.len()
-        && receipt
-            .iter()
-            .all(|(field, value)| field == "role" || bridge.get(field) == Some(value))
-}
-
 /// Every launch role, plus a receipt channel if supported. Older installs
 /// also recorded the Python probe marker alongside the receipt.
 fn complete(packaged: &Packaged<'_>) -> Checked<()> {
@@ -334,29 +324,6 @@ fn complete(packaged: &Packaged<'_>) -> Checked<()> {
         return Err(invalid("package identity is incomplete"));
     }
     Ok(())
-}
-
-/// New manifests bind the receipt to the bridge. Older source manifests
-/// named sidecar files, and older frozen manifests bound both roles to the
-/// executable. The legacy probe must still satisfy its original path checks.
-pub(crate) fn observation_paths_match(
-    bridge: &Path,
-    runtime_path: &Path,
-    receipt: Option<&Path>,
-    probe: Option<&Path>,
-) -> bool {
-    let Some(receipt) = receipt else {
-        return probe.is_none();
-    };
-    if receipt == bridge {
-        return probe.is_none() || (runtime_path == bridge && probe == Some(bridge));
-    }
-    runtime_path != bridge
-        && receipt == canonical(&runtime_path.with_file_name(LEGACY_RECEIPT_FILE))
-        && probe.is_none_or(|path| {
-            path == receipt.with_file_name(LEGACY_PROBE_FILE)
-                && path == canonical(&runtime_path.with_file_name(LEGACY_PROBE_FILE))
-        })
 }
 
 fn verify_observation_paths(packaged: &Packaged<'_>, runtime_path: &Path) -> Checked<()> {

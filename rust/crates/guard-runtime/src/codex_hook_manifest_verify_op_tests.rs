@@ -6,7 +6,7 @@
 
 use super::fixture::*;
 use super::*;
-use crate::codex_hook_launch_trust::LEGACY_PROBE_FILE;
+use crate::codex_hook_observation_identity::LEGACY_PROBE_FILE;
 
 #[test]
 fn an_unchanged_installation_is_valid() {

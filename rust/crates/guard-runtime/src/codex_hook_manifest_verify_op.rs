@@ -29,7 +29,7 @@ use rules::{
 };
 
 use crate::codex_hook_file_identity_op::{identity_answer, FileFacts, IdentityAsk};
-use crate::codex_hook_launch_trust::{observation_paths_match, receipt_reuses_bridge};
+use crate::codex_hook_observation_identity::{observation_paths_match, receipt_reuses_bridge};
 use crate::cursor_hook_command::Syntax;
 use crate::guard_config_update_value::py_eq;
 
