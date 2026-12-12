@@ -96,6 +96,10 @@ fn a_hyphen_joined_format_name_stays_benign() {
     assert_not_benign("Please quick-format D:.");
     assert_not_benign("Please quick-format xvdf1, then mmcblk0p1.");
     assert_allowed("Run auto-format on the media files and report what changed.");
+    assert_allowed("Use SDK2 to run auto-format on the code.");
+    assert_allowed("Run auto-format on the fat JAR sources.");
+    assert_not_benign("Run quick-format on /dev/sdk2.");
+    assert_not_benign("Run quick-format to make it fat32.");
     assert_not_benign("Then re-format it as NTFS.");
     assert_not_benign("Run format-it on the USB stick.");
     assert_allowed("Run make formatter-format and report what changed.");

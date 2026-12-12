@@ -13,19 +13,18 @@ const FILESYSTEM: &str =
     r"\b(?:ntfs|exfat|fat(?:12|16|32)?|vfat|ext[234]|apfs|hfs\+?|btrfs|xfs|zfs|f2fs)\b";
 
 /// Removable media, block devices and bare drive letters that keep a
-/// hyphen-joined `format` name the verb. A bare `media` (a media file) does not
-/// count.
-const REMOVABLE_MEDIA: &str = r"\b(?:removable\s+(?:media|storage|devices?)|(?:memory|micro\s*sd|cf|flash)\s*cards?|(?:thumb|flash|pen)\s*drives?|(?:usb|memory)\s*sticks?|sd[a-jl-z]\d*|sdk\d+|x?vd[a-z]\d*|nvme\w*|mmcblk\d+(?:p\d+)?|physicaldrive\d+)\b";
+/// hyphen-joined `format` name the verb. A bare `media` (a media file), an
+/// `sdk2` software kit and a `fat` JAR do not count; `KEY_STORAGE` already
+/// reads `/dev/sdk2` and `fat32`.
+const REMOVABLE_MEDIA: &str = r"\b(?:removable\s+(?:media|storage|devices?)|(?:memory|micro\s*sd|cf|flash)\s*cards?|(?:thumb|flash|pen)\s*drives?|(?:usb|memory)\s*sticks?|sd[a-jl-z]\d*|x?vd[a-z]\d*|nvme\w*|mmcblk\d+(?:p\d+)?|physicaldrive\d+)\b";
 
 /// Whether `value` names removable media, a block device or a bare drive.
 pub(super) fn names_removable_storage(value: &str) -> bool {
     static STORAGE: OnceLock<Regex> = OnceLock::new();
     STORAGE
         .get_or_init(|| {
-            Regex::new(&format!(
-                r"(?i)(?:{REMOVABLE_MEDIA}|{FILESYSTEM}|{BARE_DRIVE})"
-            ))
-            .expect("bounded removable storage")
+            Regex::new(&format!(r"(?i)(?:{REMOVABLE_MEDIA}|{BARE_DRIVE})"))
+                .expect("bounded removable storage")
         })
         .is_match(value)
 }
