@@ -319,13 +319,16 @@ def upload_primary_content_sources(
         revision = current
         return True
 
+    def account_unsent(count: int) -> None:
+        if summary.get("reason") == "capture_disabled":
+            summary["eligible"] -= count
+            summary["skipped"] += count
+        else:
+            summary["failed"] += count
+
     # Resolve permission before asking the native reader for any document.
     if not check_permission(refresh=True):
-        if summary.get("reason") == "capture_disabled":
-            summary["eligible"] = 0
-            summary["skipped"] = len(sources)
-        else:
-            summary["failed"] = len(sources)
+        account_unsent(len(sources))
         return summary, resolved_auth_context
 
     batch_items: list[dict[str, object]] = []
@@ -336,7 +339,7 @@ def upload_primary_content_sources(
         if not batch_items:
             return True
         if not check_permission(refresh=True):
-            summary["failed"] += len(batch_items)
+            account_unsent(len(batch_items))
             return False
         body = _encoded_batch(items=batch_items)
         content_url = _content_upload_url(str(resolved_auth_context["sync_url"]), workspace_id)
@@ -356,7 +359,7 @@ def upload_primary_content_sources(
                 try:
                     resolved_auth_context = runner._resolve_guard_sync_auth_context(store, force_refresh=True)
                     if not check_permission():
-                        summary["failed"] += len(batch_items)
+                        account_unsent(len(batch_items))
                         return False
                     content_url = _content_upload_url(str(resolved_auth_context["sync_url"]), workspace_id)
                     payload = cloud_bundle_sync.cloud_json_request(
@@ -418,7 +421,7 @@ def upload_primary_content_sources(
             or len(candidate_body) > _MAX_CONTENT_REQUEST_BYTES
         ):
             if not send_batch():
-                summary["failed"] += len(sources) - index
+                account_unsent(len(sources) - index)
                 return summary, resolved_auth_context
             candidate_items = [item]
             candidate_body = _encoded_batch(items=candidate_items)

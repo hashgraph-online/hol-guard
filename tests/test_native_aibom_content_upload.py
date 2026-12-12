@@ -26,6 +26,7 @@ _BODY_BYTES = 320 * 1024
 
 
 class _UploadHandler(BaseHTTPRequestHandler):
+    first_status = 401
     seen: ClassVar[list[tuple[str, str, bytes]]] = []
 
     def do_GET(self) -> None:
@@ -42,7 +43,7 @@ class _UploadHandler(BaseHTTPRequestHandler):
         body = self.rfile.read(length) if length else b""
         type(self).seen.append((self.path, self.headers.get("Authorization", ""), body))
         if len(type(self).seen) == 1:
-            status, answer = 401, {"error": "expired"}
+            status, answer = type(self).first_status, {"error": "refused"}
         else:
             items = json.loads(body)["items"]
             status, answer = 200, {"storedCount": len(items), "hashOnlyCount": 0, "failedCount": 0}
@@ -120,3 +121,22 @@ def test_a_large_upload_is_resent_with_the_refreshed_sign_in(cloud_origin: str, 
     assert first[2] == second[2]
     assert len(second[2]) > 256 * 1024
     assert base64.b64decode(json.loads(second[2])["items"][0]["bodyBase64"]) == body
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_a_transient_failure_does_not_replay_content_without_permission(
+    cloud_origin: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    monkeypatch.setattr(_UploadHandler, "first_status", status)
+    source, _ = _source(tmp_path / "skills")
+    summary, _ = upload_primary_content_sources(
+        object(),
+        SimpleNamespace(),
+        _auth(cloud_origin, "current"),
+        sources=(source,),
+        workspace_id="workspace-1",
+    )
+
+    assert len(_UploadHandler.seen) == 1
+    assert summary["failed"] == 1
+    assert summary["stored"] == 0

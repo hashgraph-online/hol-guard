@@ -275,4 +275,5 @@ def test_permission_withdrawn_during_refresh_does_not_resend(tmp_path: Path, mon
     assert requests == [False, False, True, False]
     assert summary["reason"] == "capture_disabled"
     assert summary["stored"] == 0
-    assert summary["failed"] == 1
+    assert summary["failed"] == summary["eligible"] == 0
+    assert summary["skipped"] == 1
