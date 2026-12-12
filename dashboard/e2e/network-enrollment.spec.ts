@@ -58,7 +58,8 @@ async function openNetwork(page: Page, mode: EnrollmentMode = "recover") {
       }
       calls.push({ action, body: request.postDataJSON() });
       if (action === "quote") {
-        json = { intent_id, quote_id: confirmation.quote_id, expires_at: expiresAt, registration_fee_credits: 7 };
+        json = { intent_id, quote_id: confirmation.quote_id, expires_at: expiresAt, registration_fee_credits: 7,
+          billing: { account_suffix: "aa11bb22", workspace_suffix: "cc33dd44" } };
       } else if (action === "register") {
         registrationRequests += 1;
         if (registrationRequests === 1) {
@@ -91,6 +92,44 @@ async function openNetwork(page: Page, mode: EnrollmentMode = "recover") {
     .getByRole("button", { name, exact: true }).click();
   return { calls, openTab, releaseFirst, restart: () => { epoch = "two"; } };
 }
+
+test("an owned identity survives a tab reload without sending a purchase or saving the UAID", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  const { calls, openTab } = await openNetwork(page, "manual");
+  const link = { display_name: "Research", declared_provider: "other", link_existing_uaid: uaid };
+  await page.route("**/broker/quote", route => {
+    expect(route.request().postDataJSON()).toEqual({ ...selection, ...link });
+    return route.fulfill({ json: { intent_id, quote_id: null, registration_fee_credits: 0,
+      expires_at: new Date(Date.now() + 60000).toISOString(),
+      billing: { account_suffix: "aa11bb22", workspace_suffix: "cc33dd44" } } });
+  });
+  await page.route("**/broker/register", route => {
+    expect(route.request().postDataJSON()).toEqual({ intent_id, ...link });
+    return route.fulfill({ json: { intent_id, runtime_id: runtimeId, uaid, registration: "linked" } });
+  }, { times: 1 });
+  await page.route("**/broker/intent", route => {
+    expect(route.request().postDataJSON()).toEqual({ intent_id, quote_id: null });
+    return route.fulfill({ json: { runtime_id: runtimeId, confirmed: true, expired: true } });
+  });
+  await openTab("Agents");
+  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
+  await panel.getByLabel("Network for registration").selectOption("alpha");
+  await panel.getByLabel("Agent name").fill(link.display_name);
+  await panel.getByLabel(/Link an existing agent/).check();
+  await panel.getByLabel("Existing UAID").fill(uaid);
+  await panel.getByRole("button", { name: "Review existing identity" }).click();
+  await expect(panel.getByText(/verify ownership/)).toBeVisible();
+  await panel.getByRole("button", { name: "Link agent for free" }).click();
+  await expect(panel.getByRole("button", { name: "Connect agent" })).toBeVisible();
+  expect(await page.evaluate(key => sessionStorage.getItem(key), storageKey)).not.toContain(uaid);
+  await page.reload();
+  await openTab("Agents");
+  await panel.getByRole("button", { name: "Check registration", exact: true }).click();
+  await panel.getByRole("button", { name: "Connect agent" }).click();
+  await expect(panel.getByText(/Agent connected/)).toBeVisible();
+  expect(calls.map(c => c.action)).toEqual(["registration", "pair"]);
+});
 
 test("Swarm rechecks the run epoch before enrollment even when the name and ID match", async ({ page }) => {
   const { calls, restart } = await openNetwork(page);
@@ -308,6 +347,10 @@ async function enrollFixture(page: Page, mode: EnrollmentMode = "recover") {
   await quote.click();
   const accept = panel.getByRole("button", { name: "Register for 7 credits" });
   await expect(accept).toBeEnabled();
+  await expect(panel.getByText(/Bill Guard Cloud account …aa11bb22/)).toBeVisible();
+  await expect(panel.getByText(/Workspace …cc33dd44/)).toBeVisible();
+  await expect(panel.locator("time")).toHaveAttribute("datetime", /T/);
+  await expect(panel.getByText(/publish “Research agent” with provider “other”/)).toBeVisible();
   expect(calls).toEqual([{ action: "quote", body: selection }]);
   await accept.click();
   return { calls, openTab, panel, readSaved, releaseFirst };
@@ -650,8 +693,12 @@ test("a failed focus refresh hides the draft until status returns and recovery f
   await page.route("**/agent-network/status", route => route.fulfill({ json: { enabled: true, recovery_required: true } }));
   await page.route("**/agent-network/recovery", route => route.fulfill({ json: { required: true } }));
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByText("Recover the local keys before opening a Network.")).toBeVisible();
   await expect(panel).toBeHidden();
+  // A malformed audit reply must not unmount the recovery controls.
+  await page.route("**/agent-network/audit", route => route.fulfill({ json: {} }));
   await openTab("Audit");
+  await expect(page.getByText("Guard could not read local Network audit.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Acknowledge recovery" })).toBeVisible();
 });
 

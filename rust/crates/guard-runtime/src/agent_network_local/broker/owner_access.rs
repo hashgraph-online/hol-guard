@@ -64,6 +64,8 @@ fn binding(claims: &Value) -> Option<Binding> {
 }
 
 struct Pairing {
+    account_suffix: String,
+    workspace_suffix: String,
     subject: Zeroizing<String>,
     pem: Zeroizing<String>,
     jwk: Map<String, Value>,
@@ -77,6 +79,16 @@ fn take_secret(map: &mut Map<String, Value>, name: &str) -> Option<Zeroizing<Str
         Value::String(v) if !v.is_empty() => Some(Zeroizing::new(v)),
         _ => None,
     }
+}
+
+fn display_suffix(id: &Value) -> Option<String> {
+    let id = id.as_str()?;
+    let suffix = id.get(id.len().saturating_sub(8)..)?;
+    (!suffix.is_empty()
+        && suffix
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')))
+    .then(|| suffix.to_owned())
 }
 
 impl Pairing {
@@ -113,6 +125,8 @@ impl Pairing {
             return None;
         }
         Some(Self {
+            account_suffix: display_suffix(&parent["sub"])?,
+            workspace_suffix: display_suffix(&parent["workspace"]["workspaceId"])?,
             subject,
             pem,
             jwk,
@@ -266,6 +280,16 @@ pub(super) struct Owner {
 }
 
 impl Owner {
+    pub(super) fn authorize_preview(&self, home: &Path) -> Result<(), Failure> {
+        CACHE.get(self.generation, self.binding(), || self.pairing.exchange())?;
+        self.verify(home)
+    }
+
+    pub(super) fn billing_preview(&self) -> Value {
+        json!({"account_suffix":self.pairing.account_suffix,
+               "workspace_suffix":self.pairing.workspace_suffix})
+    }
+
     pub(super) fn resolve(home: &Path) -> Result<Self, Failure> {
         let generation = CACHE.generation.load(Ordering::SeqCst);
         gate(home)?;

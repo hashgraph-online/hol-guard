@@ -2562,8 +2562,9 @@ export async function fetchAgentNetworkCapability(): Promise<Record<string, unkn
 }
 
 export type AgentNetworkEnrollmentQuote = {
+  billing: { account_suffix: string; workspace_suffix: string };
   intent_id: string;
-  quote_id: string;
+  quote_id: string | null;
   expires_at: string;
   registration_fee_credits: number | null;
 };
@@ -2579,7 +2580,7 @@ export type AgentNetworkEnrollmentConfirmation = {
   intent_id: string;
   display_name: string;
   declared_provider: string;
-  quote_id: string;
+  quote_id: string | null;
   accepted_fee_credits: number;
 };
 
@@ -2603,17 +2604,26 @@ async function enrollmentRequest<T>(action: "quote" | "register" | "registration
   throw new Error("Enrollment unavailable");
 }
 
-export function quoteAgentNetworkEnrollment(agent_ref: string, network_id: string): Promise<AgentNetworkEnrollmentQuote> {
-  return enrollmentRequest("quote", { agent_ref, network_id });
+type OwnedNetworkIdentity = { link_existing_uaid: string; display_name: string; declared_provider: string };
+
+export function quoteAgentNetworkEnrollment(agent_ref: string, network_id: string, link?: OwnedNetworkIdentity): Promise<AgentNetworkEnrollmentQuote> {
+  return enrollmentRequest("quote", { agent_ref, network_id, ...link });
 }
 
-export function recoverNetworkIntent(intent_id: string, quote_id: string): Promise<{ runtime_id: string | null; confirmed: boolean; expired: boolean; cancelled?: boolean; connected?: boolean }> {
+export function linkNetworkIdentity(intent_id: string, link: OwnedNetworkIdentity): Promise<{
+  intent_id: string; runtime_id: string; registration: "linked"; uaid: string;
+}> {
+  return enrollmentRequest("register", { intent_id, ...link });
+}
+
+export function recoverNetworkIntent(intent_id: string, quote_id: string | null): Promise<{ runtime_id: string | null; confirmed: boolean; expired: boolean; cancelled?: boolean; connected?: boolean }> {
   return enrollmentRequest("intent", { intent_id, quote_id });
 }
 
 export function confirmAgentNetworkEnrollment(
   { intent_id, display_name, declared_provider, quote_id, accepted_fee_credits }: AgentNetworkEnrollmentConfirmation,
 ): Promise<AgentNetworkEnrollment> {
+  if (!quote_id) throw new NetworkSelectionChanged();
   return enrollmentRequest("register", { intent_id, display_name, declared_provider, quote_id, accepted_fee_credits });
 }
 
@@ -2935,7 +2945,11 @@ export type AgentNetworkAuditRecord = {
 };
 
 export async function fetchAgentNetworkAudit(): Promise<{ items: AgentNetworkAuditRecord[]; recovery_required: boolean }> {
-  return readJson<{ items: AgentNetworkAuditRecord[]; recovery_required: boolean }>("/v1/agent-network/audit");
+  const audit = await readJson<{ items: AgentNetworkAuditRecord[]; recovery_required: boolean }>("/v1/agent-network/audit");
+  if (!Array.isArray(audit?.items) || !audit.items.every(event =>
+    event && [event.event_id, event.action, event.target_digest, event.outcome, event.at].every(field => typeof field === "string")
+  )) throw new Error("Invalid Network audit response");
+  return audit;
 }
 
 export type AgentNetworkRecovery = {

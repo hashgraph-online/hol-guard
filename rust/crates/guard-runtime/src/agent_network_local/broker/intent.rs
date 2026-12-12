@@ -15,6 +15,8 @@ pub(in crate::agent_network_local) struct Intent {
     agent_ref: String,
     agent: String,
     quote_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    link_digest: Option<String>,
     fee: Option<u64>,
     expires: String,
     confirmation: Option<String>,
@@ -115,6 +117,7 @@ impl Intent {
             agent_ref,
             agent,
             quote_id: String::new(),
+            link_digest: None,
             fee: None,
             expires: String::new(),
             confirmation: None,
@@ -130,9 +133,39 @@ impl Intent {
         self.persist(home)
     }
 
-    pub(super) fn persist_link(&mut self, home: &Path, id: &str) -> Result<(), Failure> {
-        self.runtime_id = Some(id.to_owned());
-        self.persist(home)
+    pub(super) fn preview_link(&mut self, home: &Path, digest: String) -> Reply {
+        self.link_digest = Some(digest);
+        self.expires = (chrono::Utc::now() + chrono::Duration::minutes(5)).to_rfc3339();
+        self.persist(home)?;
+        Ok(
+            json!({"intent_id":self.id,"expires_at":self.expires,"quote_id":null,
+            "registration_fee_credits":0}),
+        )
+    }
+
+    pub(super) fn check_link(&self, digest: &str) -> Result<(), Failure> {
+        if self.link_digest.as_deref() != Some(digest)
+            || self.fee.is_some()
+            || !self.quote_id.is_empty()
+            || self.finished
+            || !not_expired(&self.expires)
+        {
+            return Err(stale());
+        }
+        Ok(())
+    }
+
+    pub(super) fn persist_link(&self, home: &Path, id: &str) -> Result<(), Failure> {
+        journal(home, Some(&self.network_id), |items, _| {
+            let digest = self.link_digest.as_deref().ok_or_else(stale)?;
+            let item = items
+                .iter_mut()
+                .find(|i| i.id == self.id && i.owner == self.owner)
+                .ok_or_else(stale)?;
+            item.check_link(digest)?;
+            item.confirmation = Some(digest.to_owned());
+            self.attach_to(items, id)
+        })
     }
 
     fn conflicts(&self, items: &[Self], id: &str) -> bool {
@@ -414,7 +447,11 @@ pub(crate) fn broker_intent(home: &Path, body: &Value) -> (u16, Value) {
         // wins before expiry must be observed before we permit a fresh quote.
         let now = chrono::Utc::now();
         let intent = Intent::load(home, body, &access)?;
-        if intent.quote_id.is_empty() || body["quote_id"] != intent.quote_id {
+        if intent.link_digest.is_some() {
+            if !body["quote_id"].is_null() || intent.runtime_id.is_none() {
+                return Err(stale());
+            }
+        } else if intent.quote_id.is_empty() || body["quote_id"] != intent.quote_id {
             return Err(stale());
         }
         let expired = chrono::DateTime::parse_from_rfc3339(&intent.expires)

@@ -7,12 +7,29 @@ fn quoted() -> Intent {
         agent_ref: "agent".into(),
         agent: "identity".into(),
         quote_id: "quote".into(),
+        link_digest: None,
         fee: Some(7),
         expires: (chrono::Utc::now() + chrono::Duration::minutes(1)).to_rfc3339(),
         confirmation: None,
         runtime_id: None,
         finished: false,
     }
+}
+
+#[test]
+fn link_preview_is_bound_to_identity_and_cannot_authorize_a_purchase() {
+    let mut link = Intent {
+        link_digest: Some("identity".into()),
+        quote_id: String::new(),
+        fee: None,
+        ..quoted()
+    };
+    assert!(quoted().check_link("identity").is_err());
+    assert!(link.check_link("identity").is_ok());
+    assert!(link.check_link("changed").is_err());
+    assert!(link.accept("", 0, "identity".into()).is_err());
+    link.expires = chrono::Utc::now().to_rfc3339();
+    assert!(link.check_link("identity").is_err());
 }
 
 #[test]

@@ -3,6 +3,7 @@ import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
 import { enrollmentRef, readSwarm } from "./swarm/api";
 import { checkEarlierEnrollment, NetworkConsentRequired, NetworkQuoteUnspent, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, type AgentNetworkLocalStatus } from "./guard-api";
 import { ActionButton } from "./approval-center-primitives";
+import { linkNetworkIdentity } from "./guard-api";
 import { AgentNetworkEnrollmentConflictError, checkAgentNetworkEnrollment, confirmAgentNetworkEnrollment, connectAgentNetworkEnrollment, quoteAgentNetworkEnrollment, type AgentNetworkEnrollment, type AgentNetworkEnrollmentConfirmation, type AgentNetworkEnrollmentQuote } from "./guard-api";
 
 const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
@@ -73,7 +74,8 @@ async function managedAgents(signal?: AbortSignal) {
   const snapshot = await readSwarm(signal);
   return snapshot.agents.flatMap(a => {
     const ref = enrollmentRef(a);
-    return ref ? [{ ref, label: a.label + " · " + a.harness + " · " + a.id }] : [];
+    const provider = ["openclaw", "grok", "dot", "muse", "api"].includes(a.harness) ? a.harness : "other";
+    return ref ? [{ ref, provider, label: a.label + " · " + a.harness + " · " + a.id }] : [];
   });
 }
 // The panel can unmount while an enrollment request is still in flight.
@@ -93,7 +95,8 @@ function loadConfirmation(): SavedConfirmation | undefined {
     if (typeof intent_id === "string" && /^[a-f0-9]{64}$/.test(intent_id)
       && typeof display_name === "string" && validEnrollmentName(display_name.trim())
       && typeof declared_provider === "string" && /^[a-z][a-z0-9_-]{0,31}$/.test(declared_provider)
-      && typeof quote_id === "string" && runtimeIdPattern.test(quote_id)
+      && ((typeof quote_id === "string" && runtimeIdPattern.test(quote_id))
+        || (quote_id === null && accepted_fee_credits === 0 && typeof runtime_id === "string" && runtimeIdPattern.test(runtime_id)))
       && Number.isInteger(accepted_fee_credits) && accepted_fee_credits >= 0 && accepted_fee_credits <= 2147483647) {
       const confirmation: SavedConfirmation = { intent_id, display_name, declared_provider, quote_id, accepted_fee_credits };
       if (typeof runtime_id === "string" && runtimeIdPattern.test(runtime_id)) confirmation.runtime_id = runtime_id;
@@ -124,10 +127,11 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
   useEffect(() => {
     if (initialAgent) document.getElementById(id)?.focus();
   }, [id, initialAgent]);
-  const [agents, setAgents] = useState<{ ref: string; label: string }[]>([]);
+  const [agents, setAgents] = useState<Awaited<ReturnType<typeof managedAgents>>>([]);
   const [agent, setAgent] = useState(initialAgent ?? "");
   const [network, setNetwork] = useState("");
   const [name, setName] = useState("");
+  const [owned, setOwned] = useState<string>();
   const [quote, setQuote] = useState<AgentNetworkEnrollmentQuote>();
   const [saved, setSaved] = useState<SavedConfirmation>();
   const [runtime, setRuntime] = useState<AgentNetworkEnrollment>();
@@ -145,7 +149,12 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
   const [parked, setParked] = useState(false);
   const fee = quote?.registration_fee_credits;
   const invalidName = !!name.trim() && !validEnrollmentName(name.trim());
-  const validTarget = networks.some(n => n.network_id === network) && agents.some(a => a.ref === agent);
+  const selected = agents.find(a => a.ref === agent);
+  const destination = networks.find(n => n.network_id === network);
+  const validTarget = !!destination && !!selected && (owned === undefined || /^uaid:[!-~]{1,507}$/.test(owned.trim()));
+  const link = owned !== undefined && selected ? {
+    link_existing_uaid: owned.trim(), display_name: name.trim(), declared_provider: selected.provider,
+  } : undefined;
 
   function failure(reason: unknown, uncertain = false) {
     if (reason instanceof NetworkConsentRequired) {
@@ -211,6 +220,15 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
   }, [refresh]);
 
   useEffect(() => {
+    if (!quote || saved) return;
+    const invalidate = () => {
+      if (!submitting.current) setQuote(undefined);
+    };
+    window.addEventListener("blur", invalidate);
+    return () => window.removeEventListener("blur", invalidate);
+  }, [quote, saved]);
+
+  useEffect(() => {
     if (!saved || connected) return;
     const recheck = () => {
       if (pairing.current !== "idle") {
@@ -261,9 +279,12 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
         return;
       }
       if (!saved && !quote) {
-        const next = await quoteAgentNetworkEnrollment(agent, network);
+        const next = await quoteAgentNetworkEnrollment(agent, network, link);
         if (version !== enrollmentVersion) return;
-        if (!/^[a-f0-9]{64}$/.test(next.intent_id) || !runtimeIdPattern.test(next.quote_id)
+        if (!/^[a-f0-9]{64}$/.test(next.intent_id)
+          || (link ? next.quote_id !== null || next.registration_fee_credits !== 0 : !next.quote_id || !runtimeIdPattern.test(next.quote_id))
+          || ![next.billing?.account_suffix, next.billing?.workspace_suffix].every(
+            value => typeof value === "string" && /^[a-zA-Z0-9_-]{1,8}$/.test(value))
           || !Number.isSafeInteger(next.registration_fee_credits) || (next.registration_fee_credits ?? -1) < 0
           || (next.registration_fee_credits ?? -1) > 2147483647
           || !Number.isFinite(Date.parse(next.expires_at))) throw new Error();
@@ -275,13 +296,27 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
         setError("That quote expired. Request a fresh quote.");
         return;
       }
-      const receipt = saved ?? (quote && fee != null ? {
-        intent_id: quote.intent_id, display_name: name.trim(), declared_provider: "other",
+      const receipt = saved ?? (quote && fee != null && selected ? {
+        intent_id: quote.intent_id, display_name: name.trim(), declared_provider: selected.provider,
         quote_id: quote.quote_id, accepted_fee_credits: fee,
       } : undefined);
       if (!receipt) return;
       const latest = loadConfirmation();
       if (latest && latest.intent_id !== receipt.intent_id) throw new NetworkSelectionChanged();
+      if (!saved && receipt.quote_id === null) {
+        if (!link || latest) throw new NetworkSelectionChanged();
+        const result = await linkNetworkIdentity(receipt.intent_id, link);
+        if (version !== enrollmentVersion) return;
+        if (result.intent_id !== receipt.intent_id || result.registration !== "linked"
+          || result.uaid !== link.link_existing_uaid || !runtimeIdPattern.test(result.runtime_id)) throw new NetworkSelectionChanged();
+        const linked = { ...receipt, runtime_id: result.runtime_id };
+        if (!saveConfirmation(linked)) setError("Linked. Keep this tab open to finish connecting.");
+        setSaved(linked);
+        setQuote(undefined);
+        setOwned(undefined);
+        setRuntime({ ...result, registration: "registered", awaiting_credits: false });
+        return;
+      }
       let known = receipt.runtime_id ?? latest?.runtime_id;
       if (saved && !known) {
         const verified = await recoverNetworkIntent(saved.intent_id, saved.quote_id);
@@ -352,6 +387,7 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
     if (registered) return "Connect agent";
     if (saved?.runtime_id) return "Check registration";
     if (saved) return "Retry saved registration";
+    if (link) return quote ? "Link agent for free" : "Review existing identity";
     if (fee != null) return `Register for ${fee} ${fee === 1 ? "credit" : "credits"}`;
     return "Get registration quote";
   }
@@ -359,7 +395,7 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
     if (needsConsent) return <ConnectGuardCloudButton networkEnrollment label="Continue with Guard Cloud" onConnected={reload} />;
     if (connected || failed) return <ActionButton key="reset" type="button" onClick={() => {
       if (!saveConfirmation()) return setError("Could not clear the receipt. Check storage permissions for this tab.");
-      setName(""); setAgent(""); setNetwork(""); reload();
+      setName(""); setAgent(""); setNetwork(""); setOwned(undefined); reload();
     }}>
       {failed ? "Clear saved confirmation" : "Register another agent"}</ActionButton>;
     if (locked) return null;
@@ -376,10 +412,15 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
     {checking ? <p role="status">Checking this device…</p> : <form className="mt-3 space-y-3 text-sm" aria-busy={busy}
       onSubmit={event => { event.preventDefault(); if (!busy && !locked && !connected && !failed && (saved || (validTarget && validEnrollmentName(name.trim())))) void submit(); }}>
       {!saved && !locked && !connected && <>
-        <p>Choose a managed Swarm agent and its Network. Guard Cloud checks your account before showing the fee.</p>
+        <p>Choose a managed Swarm agent and its Network. Guard Cloud checks your account before you confirm.</p>
         {!agents.length && <p role="status">Start an agent in This device, then refresh this list.</p>}
         {!networks.length && <p role="status">Create or join a Network to continue.</p>}
         <fieldset disabled={busy || !!quote || needsConsent} className="grid gap-3 sm:grid-cols-2">
+          <label className="sm:col-span-2"><input type="checkbox" checked={owned !== undefined}
+            onChange={e => setOwned(e.target.checked ? "" : undefined)} /> Link an existing agent I own for free</label>
+          {owned !== undefined && <label className={label + " sm:col-span-2"}>Existing UAID
+            <input className={field} value={owned} onChange={e => setOwned(e.target.value)} maxLength={512}
+              autoComplete="off" spellCheck={false} placeholder="uaid:…" /></label>}
           {agent && !agents.some(a => a.ref === agent) && <p role="status">That run is no longer available. Choose another managed agent.</p>}
           <label className={label}>Managed agent<select className={field} value={agents.some(a => a.ref === agent) ? agent : ""} onChange={e => setAgent(e.target.value)}>
             <option value="">Choose an agent</option>{agents.map(a => <option key={a.ref} value={a.ref}>{a.label}</option>)}
@@ -391,7 +432,12 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
             aria-invalid={invalidName || undefined} aria-describedby={invalidName ? id+"-error" : undefined} /></label>
           {invalidName && <p id={id+"-error"}>Use up to 120 characters and remove any control characters.</p>}
         </fieldset>
-        {quote && <p role="status">Registration costs {fee} credits. Joining the Network is a separate step.</p>}
+        {quote && selected && destination && <div role="status" className="space-y-1 break-words rounded-lg bg-slate-50 p-3">
+          <p><strong>{link ? "" : "Bill "}Guard Cloud account …{quote.billing.account_suffix}</strong> · Workspace …{quote.billing.workspace_suffix}</p>
+          <p>{fee} {fee === 1 ? "credit" : "credits"} · {link ? "Preview" : "Quote"} expires <time dateTime={quote.expires_at}>{new Date(quote.expires_at).toLocaleString()}</time></p>
+          <p>{link ? "Broker will verify ownership of this UAID and receive" : "Broker will publish"} “{name.trim()}” with provider “{selected.provider}”. Task text, local paths and run history stay on this device.</p>
+          <p>Joining {destination.display_name} requires a separate confirmation.</p>
+        </div>}
       </>}
       {saved && !connected && <p><strong>{saved.display_name}</strong> · {saved.accepted_fee_credits} credits</p>}
       {saved?.runtime_id && !registered && <label className={label}>Registration ID<input className={field} readOnly value={saved.runtime_id} /></label>}
@@ -407,11 +453,11 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
       {locked && !parked && loadConfirmation() && <div><p>Setting this receipt aside keeps it in this tab. It won’t cancel a charge.</p>
         <ActionButton type="button" variant="quiet" onClick={() => {
           if (!switchReceipt()) return setError("Could not set aside this receipt.");
-          setName(""); setAgent(""); setNetwork(""); reload();
+          setName(""); setAgent(""); setNetwork(""); setOwned(undefined); reload();
         }}>Set aside receipt</ActionButton></div>}
       {parked && !saved && !quote && <ActionButton type="button" variant="quiet" disabled={busy} onClick={() => {
         if (!switchReceipt()) return setError("Could not restore this receipt.");
-        setName(""); setAgent(""); setNetwork("");
+        setName(""); setAgent(""); setNetwork(""); setOwned(undefined);
         reload();
       }}>Check earlier receipt</ActionButton>}
       {error && <p role="alert" className="text-amber-900">{error}</p>}

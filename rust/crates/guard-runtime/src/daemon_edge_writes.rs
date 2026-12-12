@@ -536,9 +536,26 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
         })
     };
     match path {
+        "/v1/agent-network/broker/quote" if body.get("link_existing_uaid").is_some() => {
+            exact_fields(&[
+                "agent_ref",
+                "network_id",
+                "display_name",
+                "declared_provider",
+                "link_existing_uaid",
+            ])
+        }
         "/v1/agent-network/broker/quote" => exact_fields(&["agent_ref", "network_id"]),
         "/v1/agent-network/broker/intent" => exact_fields(&["intent_id", "quote_id"]),
         "/v1/agent-network/connect-relay" => exact_fields(&["pairing_code"]),
+        "/v1/agent-network/broker/register" if body.get("link_existing_uaid").is_some() => {
+            exact_fields(&[
+                "intent_id",
+                "display_name",
+                "declared_provider",
+                "link_existing_uaid",
+            ])
+        }
         "/v1/agent-network/broker/register" => exact_fields(&[
             "intent_id",
             "display_name",
@@ -575,8 +592,13 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
 
 #[cfg(test)]
 #[test]
-fn dashboard_broker_requests_are_limited_to_paid_enrollment_payloads() {
+fn dashboard_broker_requests_keep_paid_and_link_payloads_separate() {
     for (path, allowed, refused) in [
+        (
+            "/v1/agent-network/broker/register",
+            json!({"intent_id":"intent","display_name":"agent","declared_provider":"other","link_existing_uaid":"fixture"}),
+            json!({"intent_id":"intent","display_name":"agent","declared_provider":"other","link_existing_uaid":"fixture","quote_id":"id","accepted_fee_credits":7}),
+        ),
         (
             "/v1/agent-network/broker/quote",
             json!({"agent_ref":"agent","network_id":"network"}),
