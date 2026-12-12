@@ -4,12 +4,11 @@ use crate::agent_network_local::{clear_owner_access, NETWORK_STATE_LOCK};
 use crate::guard_config_load::AGENT_NETWORKS_ENABLED;
 use guard_command::agent_network_transport::is_uuid;
 
-fn enabled(text: &str) -> Result<bool, Failure> {
+fn setting(text: &str) -> Result<Option<bool>, Failure> {
     let table: toml::Table = text.parse().map_err(|_| failure("config_malformed"))?;
     Ok(table
         .get(AGENT_NETWORKS_ENABLED)
-        .and_then(toml::Value::as_bool)
-        == Some(true))
+        .and_then(toml::Value::as_bool))
 }
 
 pub(super) fn publish(
@@ -17,12 +16,9 @@ pub(super) fn publish(
     expected: Option<&str>,
     text: &str,
 ) -> Result<(), Failure> {
-    let old = expected.unwrap_or_default();
-    if !old.contains(AGENT_NETWORKS_ENABLED) && !text.contains(AGENT_NETWORKS_ENABLED) {
-        return writer.publish_config(expected, text);
-    }
-    let enabling = enabled(text)?;
-    if enabled(old)? && enabling {
+    let old = setting(expected.unwrap_or_default())?;
+    let next = setting(text)?;
+    if old == next && next != Some(false) {
         return writer.publish_config(expected, text);
     }
 
@@ -33,7 +29,7 @@ pub(super) fn publish(
     clear_owner_access();
     // Publish off first, even if cleanup fails. Retry cleanup before opt-in so
     // a failed removal or interrupted shutdown cannot resurrect an old pairing.
-    if enabling {
+    if next == Some(true) {
         forget_grants(writer)?;
         // A daemon in another process must notice even an off/on cycle that
         // restores byte-identical settings while its pairing request waits.
@@ -70,7 +66,6 @@ fn forget_grants(writer: &WriteLock) -> Result<(), Failure> {
     }
     // Include orphaned grants left by a previous interrupted pairing. Do not
     // touch identity keys, encrypted history, Cloud credentials or other files.
-    let mut removed = false;
     for name in dir.names(16384).map_err(|_| failed())? {
         if name
             .strip_prefix("agent_network_broker_grant_")
@@ -78,13 +73,10 @@ fn forget_grants(writer: &WriteLock) -> Result<(), Failure> {
             .is_some_and(is_uuid)
         {
             dir.remove_file(&name).map_err(|_| failed())?;
-            removed = true;
         }
     }
-    if removed {
-        dir.sync().map_err(|_| failed())?;
-    }
-    Ok(())
+    // A retry can observe an empty directory after an earlier sync failure.
+    dir.sync().map_err(|_| failed())
 }
 
 #[cfg(test)]
@@ -95,6 +87,22 @@ mod tests {
     const ON: &str = "experimental_agent_networks_enabled = true\n";
     const OFF: &str = "experimental_agent_networks_enabled = false\n";
     const GRANT: &str = "agent_network/broker_grant/68294d43-217b-4e5b-8fac-1ef6759653a8";
+
+    #[test]
+    fn network_switch_resets_escaped_setting() {
+        let home = tempfile::tempdir().unwrap();
+        let writer = WriteLock::acquire(home.path()).unwrap();
+        let escaped = r#""\u0065xperimental_agent_networks_enabled" = true"#;
+        publish(&writer, None, escaped).unwrap();
+        assert!(writer
+            .lifecycle_bytes(lifecycle::LifecycleFile::NetworkEpoch)
+            .unwrap()
+            .is_some());
+        let mut store = EncryptedFileSecretStore::new(home.path());
+        store.set_secret(GRANT, "paired").unwrap();
+        publish(&writer, Some(escaped), "").unwrap();
+        assert!(!store.path_for(GRANT).exists());
+    }
 
     #[test]
     fn network_switch_forgets_only_relay_credentials() {
