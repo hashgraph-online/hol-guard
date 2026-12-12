@@ -2817,6 +2817,7 @@ export async function submitAgentNetworkHookEffect(effect: Record<string, unknow
 
 export type AgentNetworkWorkItem = {
   work_id: string;
+  pending_control?: { action: "pause" | "stop" | "cancel" | "expire"; requested_at: string } | null;
   mode: "plan" | "run";
   state: "awaiting_approval" | "approved" | "running" | "paused" | "stopped" | "canceled" | "expired" | "completed";
   budget_units: number;
@@ -2850,14 +2851,13 @@ export async function requestAgentNetworkWork(request: {
 
 export async function updateAgentNetworkWork(
   workId: string,
-  action: "start" | "pause" | "stop" | "cancel" | "expire" | "result",
-  body: Record<string, unknown> = {},
+  action: "pause" | "stop" | "cancel" | "expire",
 ): Promise<{ work_id: string; state: string; result_digest: string | null }> {
   return readJson(`/v1/agent-network/work/${encodeURIComponent(workId)}/${action}`, {
     method: "POST",
     signal: AbortSignal.timeout(20_000),
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify({}),
   });
 }
 

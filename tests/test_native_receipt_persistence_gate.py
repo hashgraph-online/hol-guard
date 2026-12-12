@@ -16,3 +16,5 @@ def test_native_receipt_persistence_gate_emits_exact_head_evidence(tmp_path: Pat
     assert evidence["status"] == "passed"
     assert evidence["scope"] == "NHD-079-NHD-085-reconstructed"
     assert evidence["windows_ci_cd"] == "excluded_by_request"
+    assert evidence["checks"]["native_receipt_validation"] is True
+    assert evidence["checks"]["native_validated_store_read"] is True

@@ -113,6 +113,23 @@ def test_two_merge_parent_depth_preserves_trusted_planner_and_exact_diff(history
     assert plan(base, head, root=checkout) == plan(base, head, root=origin)
 
 
+@pytest.mark.parametrize("native_match", [False, True])
+def test_python_plan_requires_platform_when_a_matched_test_uses_native_runtime(history, native_match):
+    origin, *_ = history
+    source = "src/sample/detect.py"
+    commit(origin, source, "VALUE = 1\n")
+    commit(origin, "tests/test_sample_detect.py", "")
+    if native_match:
+        commit(origin, "tests/test_native_sample_detect.py", "")
+    base = git(origin, "rev-parse", "HEAD")
+    head = commit(origin, source, "VALUE = 2\n")
+
+    result = plan(base, head, root=origin)
+
+    assert result.changed == [source]
+    assert result.platform_required is native_match
+
+
 @pytest.mark.parametrize("sha", ["main", "--all", "A" * 40, "a" * 39, "a" * 40 + "\n", "f" * 40])
 def test_analysis_fetch_rejects_invalid_or_mismatched_source(history, sha):
     origin, _, base, _, _ = history
