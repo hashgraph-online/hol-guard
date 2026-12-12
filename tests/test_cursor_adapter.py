@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -410,22 +411,54 @@ def test_frozen_hook_uses_verified_spawn_with_environment_as_data(
     monkeypatch.setattr(native_hook_bridge, "native_hook_bridge_executable", lambda *_args, **_kwargs: runtime)
     monkeypatch.setattr(native_runtime, "_isolated_environment", lambda: {"PATH": "/example/trusted"})
 
-    def spawn(command, *, cwd, env, timeout, check):
+    def spawn(command, *, cwd, env, stdout, encoding, timeout, check):
         assert command == [str(runtime), "cursor-hook-frozen", sys.executable, "__guard-cursor-hook", *argv]
         assert cwd == runtime.parent
         assert check is False
+        assert stdout == subprocess.PIPE
+        assert encoding == "utf-8"
         assert 0 < timeout <= 45
         assert env["PATH"] == "/example/trusted"
         assert env["HOL_GUARD_CURSOR_FROZEN_CWD"] == os.getcwd()
+        assert 0 < int(env["HOL_GUARD_CURSOR_FROZEN_BUDGET_MS"]) < timeout * 1_000
         assert env["HOL_GUARD_CURSOR_CAPTURED_LD_PRELOAD"] == "/example/original.so"
         assert env["HOL_GUARD_CURSOR_CAPTURED_DYLD_LIBRARY_PATH"] == "/example/original lib"
         assert env["HOL_GUARD_CURSOR_CAPTURED_CURSOR_PROJECT_DIR"] == "project"
         assert "LD_PRELOAD" not in env
         assert "DYLD_LIBRARY_PATH" not in env
-        return subprocess.CompletedProcess(command, 13)
+        return subprocess.CompletedProcess(command, 13, stdout="")
 
     monkeypatch.setattr(cursor_client.subprocess, "run", spawn)
     assert cursor_client.run_frozen_cursor_hook(argv) == 13
+
+
+@pytest.mark.parametrize(("event", "exit_code"), [("beforeReadFile", 2), ("After-MCP_Execution", 0)])
+def test_frozen_cursor_timeout_returns_one_complete_event_response(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], event: str, exit_code: int
+) -> None:
+    from codex_plugin_scanner.guard import native_hook_bridge
+
+    monkeypatch.setattr(cursor_client, "ask", lambda *_args, **_kwargs: {"accepted": True})
+    runtime = tmp_path / "runtime"
+    monkeypatch.setattr(native_hook_bridge, "native_hook_bridge_executable", lambda *_args, **_kwargs: runtime)
+    samples = iter([1.0, 1.0, 5.0])
+    monkeypatch.setattr(cursor_client, "time", SimpleNamespace(monotonic=lambda: next(samples)))
+
+    def spawn(command, *, env, timeout, **_kwargs):
+        assert timeout == 41
+        assert env["HOL_GUARD_CURSOR_FROZEN_BUDGET_MS"] == "40750"
+        raise subprocess.TimeoutExpired(command, timeout, output=b'{"partial":')
+
+    monkeypatch.setattr(cursor_client.subprocess, "run", spawn)
+    assert cursor_client.run_frozen_cursor_hook(["managed.py", "--cursor-hook-event", event]) == exit_code
+    answer = json.loads(capsys.readouterr().out)
+    if exit_code:
+        assert answer == {
+            "permission": "deny",
+            "user_message": "HOL Guard could not complete the native hook decision safely.",
+        }
+    else:
+        assert answer == {}
 
 
 def test_frozen_cursor_launch_reads_the_managed_client_without_running_it(
@@ -435,7 +468,7 @@ def test_frozen_cursor_launch_reads_the_managed_client_without_running_it(
     context.home_dir.mkdir()
     installed = cursor_client.install_cursor_hooks(context)
     script = Path(str(installed["managed_hook_script_path"]))
-    script.write_text("raise SystemExit(79)\n" + script.read_text(encoding="utf-8"), encoding="utf-8")
+    script.write_bytes(b"raise SystemExit(79)\n" + script.read_bytes())
     entry = "import sys; from codex_plugin_scanner.cli import main; sys.frozen = True; raise SystemExit(main())"
     launch = [sys.executable, "-c", entry, "__guard-cursor-hook"]
     env = {
@@ -461,6 +494,36 @@ def test_frozen_cursor_launch_reads_the_managed_client_without_running_it(
     answer = json.loads(completed.stdout)
     assert answer["permission"] == "deny"
     assert answer["user_message"].startswith("Guard could not process this hook request safely.")
+
+    with subprocess.Popen(
+        [
+            str(native_hook_force),
+            "cursor-hook-frozen",
+            sys.executable,
+            "__guard-cursor-hook",
+            str(script),
+            "--cursor-hook-event",
+            "beforeReadFile",
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        env={
+            **env,
+            "HOL_GUARD_CURSOR_FROZEN_CWD": str(context.home_dir),
+            "HOL_GUARD_CURSOR_FROZEN_BUDGET_MS": "50",
+        },
+        encoding="utf-8",
+    ) as bridge:
+        try:
+            assert bridge.wait(timeout=5) == 2
+        finally:
+            if bridge.poll() is None:
+                bridge.kill()
+        assert bridge.stdout is not None
+        assert json.load(bridge.stdout) == {
+            "permission": "deny",
+            "user_message": "HOL Guard could not complete the native hook decision safely.",
+        }
 
     unmanaged = tmp_path / script.name
     unmanaged.write_bytes(script.read_bytes())

@@ -25,8 +25,10 @@ _FROZEN_BRIDGE = "cursor-hook-frozen"
 _FROZEN_BRIDGE_FEATURE = "cursor-hook-frozen-v1"
 _FROZEN_ENV_PREFIX = "HOL_GUARD_CURSOR_CAPTURED_"
 _FROZEN_CWD_ENV = "HOL_GUARD_CURSOR_FROZEN_CWD"
+_FROZEN_BUDGET_ENV = "HOL_GUARD_CURSOR_FROZEN_BUDGET_MS"
 # The installed Cursor entry gives its hook 45 seconds.
 _HOOK_TIMEOUT_SECONDS = 45.0
+_FROZEN_EXIT_GRACE_SECONDS = 0.25
 
 
 def _cursor_ask(
@@ -81,6 +83,17 @@ def cursor_runtime_hooks_verified(context: HarnessContext) -> bool | None:
     return verified if isinstance(verified, bool) else None
 
 
+def _frozen_cursor_timeout(argv: Sequence[str]) -> int:
+    event = argv[2] if len(argv) >= 3 and argv[1] == "--cursor-hook-event" else ""
+    event = event.strip().lower().replace("_", "").replace("-", "")
+    if event in {"aftershellexecution", "aftermcpexecution"}:
+        print("{}")
+        return 0
+    message = "HOL Guard could not complete the native hook decision safely."
+    print(json.dumps({"permission": "deny", "user_message": message}))
+    return 2
+
+
 def run_frozen_cursor_hook(argv: Sequence[str]) -> int:
     """Hand a legacy frozen Cursor launch to the native bridge."""
     from .native_hook_bridge import native_hook_bridge_executable
@@ -108,15 +121,24 @@ def run_frozen_cursor_hook(argv: Sequence[str]) -> int:
         environment.update((f"{_FROZEN_ENV_PREFIX}{name}", value) for name, value in os.environ.items())
         environment[_FROZEN_CWD_ENV] = os.getcwd()
         remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return 3
-        return subprocess.run(
-            [str(native), _FROZEN_BRIDGE, sys.executable, "__guard-cursor-hook", *argv],
-            cwd=native.parent,
-            env=environment,
-            timeout=remaining,
-            check=False,
-        ).returncode
+        budget_ms = int((remaining - _FROZEN_EXIT_GRACE_SECONDS) * 1_000)
+        if budget_ms <= 0:
+            return _frozen_cursor_timeout(argv)
+        environment[_FROZEN_BUDGET_ENV] = str(budget_ms)
+        try:
+            completed = subprocess.run(
+                [str(native), _FROZEN_BRIDGE, sys.executable, "__guard-cursor-hook", *argv],
+                cwd=native.parent,
+                env=environment,
+                stdout=subprocess.PIPE,
+                encoding="utf-8",
+                timeout=remaining,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return _frozen_cursor_timeout(argv)
+        sys.stdout.write(completed.stdout)
+        return completed.returncode
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
         return 3
 
