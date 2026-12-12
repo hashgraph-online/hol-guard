@@ -3,9 +3,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use guard_contracts::{
-    GuardStoreResultV1, HookAdapterHostV1, GUARD_STORE_MAX_REQUEST_BYTES, GUARD_STORE_RESULT_SCHEMA,
-};
+use guard_contracts::{HookAdapterHostV1, GUARD_STORE_MAX_REQUEST_BYTES};
 use serde_json::{json, Map, Value};
 
 use crate::hook_adapter_op::codex_live_input::MAX_STORE_INPUT_BYTES;
@@ -18,8 +16,9 @@ mod prepared;
 #[cfg(any(unix, windows))]
 use prepared::repair_prepared_store_permissions;
 use prepared::{
-    call_codex_live_prepared, codex_live_projected_review, queue_outbox_wake, review_only_request,
-    signed_prepared_args, CODEX_LIVE_PREPARED,
+    call_codex_live_prepared, call_codex_live_store, codex_live_projected_review,
+    native_admission_retry, queue_outbox_wake, review_only_request, signed_prepared_args,
+    CODEX_LIVE_PREPARED,
 };
 
 pub(super) const CODEX_LIVE_DECISION: &str = "hook.codex_live_decision";
@@ -150,110 +149,6 @@ fn live_context_within_store_limit(
     })
     .sum();
     escaped_bytes < GUARD_STORE_MAX_REQUEST_BYTES - 64 * 1024 - 128
-}
-
-fn call_codex_live_store(
-    config: &ReadConfig,
-    reads: &NativeReads,
-    method: &str,
-    args: Map<String, Value>,
-    deadline: Instant,
-) -> Result<Option<GuardStoreResultV1>, ()> {
-    let Ok(state) = std::fs::canonicalize(Path::new(&config.guard_home).join("native-runtime"))
-    else {
-        return Ok(None);
-    };
-    let deadline = deadline.min(Instant::now() + Duration::from_millis(config.busy_timeout_ms));
-    let budget = deadline.saturating_duration_since(Instant::now());
-    if budget.is_zero() {
-        return Ok(None);
-    }
-    let Ok(_gate) =
-        crate::hook_evidence_store_gate::hold_storage_gate(Path::new(&config.guard_home), budget)
-    else {
-        return Ok(None);
-    };
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
-        return Ok(None);
-    }
-    let timeout_ms = u64::try_from(remaining.as_micros().div_ceil(1_000)).map_err(|_| ())?;
-    let request = reads.store_request(config, method, args, timeout_ms);
-    let digest = crate::guard_store_op::request_digest(&request).map_err(|_| ())?;
-    let encoded = serde_json::to_vec(&json!({
-        "operation": "guard_store",
-        "deadline_budget_ms": timeout_ms,
-        "request": request,
-    }))
-    .map_err(|_| ())?;
-    let Some(raw) = crate::managed_resident::request_existing_owner(&state, &encoded, deadline)
-        .map_err(|_| ())?
-    else {
-        return Ok(None);
-    };
-    let wire = crate::strict_json_value(&raw).map_err(|_| ())?;
-    let reply: GuardStoreResultV1 = serde_json::from_value(wire).map_err(|_| ())?;
-    if reply.schema != GUARD_STORE_RESULT_SCHEMA
-        || reply.request_id != request.request_id
-        || reply.request_sha256 != digest
-        || reply.outbox_generation.is_some_and(|value| value < 0)
-    {
-        return Err(());
-    }
-    Ok(Some(reply))
-}
-
-fn admission_retry_args(continuation: &Value, now: &str) -> Option<Map<String, Value>> {
-    let raw = continuation["payload"]["hook_input"].as_str()?;
-    let home = continuation["original"]["home_dir"].as_str()?;
-    let payload = crate::strict_json_value(raw.as_bytes()).ok()?;
-    let args = crate::native_admitted_call::codex_review_admission_args(
-        now,
-        json!({
-            "payload": payload,
-            "workspace": continuation["projected_review"]["workspace"],
-            "home_dir": home,
-        }),
-    )?;
-    // The store needs room for its request metadata in addition to the relay
-    // payload. Leave oversized input to the existing compatibility path.
-    let encoded = serde_json::to_vec(&args).ok()?;
-    (encoded.len() < GUARD_STORE_MAX_REQUEST_BYTES - 64 * 1024).then_some(args)
-}
-
-fn native_admission_retry(
-    config: &ReadConfig,
-    reads: &NativeReads,
-    continuation: &Value,
-    now: &str,
-    deadline: Instant,
-) -> bool {
-    let Some(args) = admission_retry_args(continuation, now) else {
-        return false;
-    };
-    match call_codex_live_store(
-        config,
-        reads,
-        crate::native_admitted_call::REVIEW_METHOD,
-        args,
-        deadline,
-    ) {
-        Ok(Some(reply)) => {
-            if let Some(generation) = reply.outbox_generation {
-                queue_outbox_wake(reads, config, generation);
-            }
-            reply.status != "error"
-                || reply.code != "native_guard_store_invalid"
-                || reply
-                    .payload
-                    .as_ref()
-                    .is_none_or(|reason| reason["message"] != "native_guard_store_method_unknown")
-        }
-        Ok(None) => false,
-        // A lost reply may follow a committed witness. The compatibility
-        // worker must never retry that submission.
-        Err(()) => true,
-    }
 }
 
 fn complete_prepared(
