@@ -362,6 +362,7 @@ def test_mcp_security_on_mode_requires_dependency(monkeypatch, tmp_path: Path) -
     assert availability.passed is False
     assert availability.max_points > 0
     assert availability.findings[0].rule_id == "CISCO-MCP-SCANNER-UNAVAILABLE"
+    assert "cisco-mcp dependency group" in availability.findings[0].remediation
 
 
 def test_mcp_security_loads_mcpscanner_from_installed_distribution(monkeypatch, tmp_path: Path) -> None:

@@ -683,7 +683,7 @@ def _not_installed_summary(mode: str) -> CiscoMcpScanSummary:
     if mode == "on":
         return _build_summary(
             status=CiscoIntegrationStatus.UNAVAILABLE,
-            message="Cisco MCP scanner is required but not installed. Ensure package dependencies are installed.",
+            message="Cisco MCP scanning was requested but the analyzer is unavailable.",
         )
     return _build_summary(
         status=CiscoIntegrationStatus.UNAVAILABLE,

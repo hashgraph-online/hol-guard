@@ -86,7 +86,8 @@ def _availability_check(summary: CiscoMcpScanSummary, mode: str) -> CheckResult:
                 category="security",
                 title="Cisco MCP scanner unavailable",
                 description=summary.message,
-                remediation="Install scanner dependencies or disable the Cisco MCP scan requirement for this run.",
+                remediation="Use the repository's scanner Docker image or install the cisco-mcp dependency group "
+                "in a source checkout, then rerun the scan.",
                 source="cisco-mcp-scanner",
             ),
         )
