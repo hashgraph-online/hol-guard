@@ -360,6 +360,72 @@ def test_scan_local_entry_reports_invalid_version_at_marketplace_manifest(tmp_pa
     assert "plugins[1]" in findings[0].description
 
 
+def test_marketplace_without_local_plugins_leaves_standalone_skills_to_their_adapter(tmp_path: Path) -> None:
+    _write_marketplace(
+        tmp_path,
+        [{"name": "external-tools", "source": {"source": "github", "repo": "example/tools"}}],
+    )
+    _write_target(tmp_path, "skills/write-report/SKILL.md", "Write the report summary.")
+
+    result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="off", cisco_mcp_scan="off"))
+
+    catalog = next(package for package in result.packages if package.package_kind == "marketplace")
+    assert catalog.components == ()
+    assert any(package.ecosystem == "skill" for package in result.packages)
+    assert any(category.name.endswith("Claude Marketplace") for category in result.categories)
+    assert all(
+        check.name != "Claude hooks and skills are parseable"
+        for category in result.categories
+        for check in category.checks
+    )
+    assert all(finding.rule_id != "CLAUDE_SKILL_FRONTMATTER_INVALID" for finding in result.findings)
+
+
+def test_scan_marks_linked_default_hooks_unchecked(tmp_path: Path) -> None:
+    _write_target(tmp_path, ".claude-plugin/plugin.json", '{"name":"report-tool"}')
+    target = _write_target(tmp_path, "example.json", "A note about configuring a report.")
+    hooks = tmp_path / "hooks"
+    hooks.mkdir()
+    try:
+        (hooks / "hooks.json").symlink_to(target)
+    except OSError as exc:
+        pytest.skip(f"Symlinks are unavailable: {exc}")
+
+    result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="off", cisco_mcp_scan="off"))
+
+    assert any(
+        finding.rule_id == "CLAUDE_HOOKS_UNCHECKED" and finding.file_path == "hooks/hooks.json"
+        for finding in result.findings
+    )
+    check = next(
+        check
+        for category in result.categories
+        for check in category.checks
+        if check.name == "Claude hooks and skills are parseable"
+    )
+    assert check.completed is False
+    assert check.passed is False
+
+
+def test_marketplace_discovery_skips_a_path_it_cannot_inspect(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _write_marketplace(
+        tmp_path,
+        [{"name": "unavailable", "source": "./unavailable"}, {"name": "available", "source": "./available"}],
+    )
+    (tmp_path / "available").mkdir()
+    is_symlink = Path.is_symlink
+
+    def check_link(path: Path) -> bool:
+        if path == tmp_path / "unavailable":
+            raise PermissionError("Fixture path cannot be inspected")
+        return is_symlink(path)
+
+    monkeypatch.setattr(Path, "is_symlink", check_link)
+    candidates = ClaudeAdapter().detect(tmp_path)
+    assert [candidate.package_kind for candidate in candidates] == ["marketplace", "single-plugin"]
+    assert candidates[1].root_path == tmp_path / "available"
+
+
 def test_adapter_skips_unavailable_or_nonlocal_marketplace_sources(tmp_path: Path) -> None:
     repo = tmp_path / "catalog"
     _write_marketplace(

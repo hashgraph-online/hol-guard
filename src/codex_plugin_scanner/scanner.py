@@ -415,12 +415,12 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
             claude_checks = _maybe_rebase_checks(
                 run_shared_claude_checks(colocated_plugins)
                 if not catalog_shares_root and len(colocated_plugins) > 1
-                else run_claude_checks(package, include_components=not catalog_shares_root),
+                else run_claude_checks(package),
                 package_root,
                 scan_root_resolved,
                 needs_rebase,
             )
-            category_name = "Claude Marketplace" if catalog_shares_root else "Claude Plugin"
+            category_name = "Claude Marketplace" if package.package_kind == "marketplace" else "Claude Plugin"
             categories.append(CategoryResult(name=f"{prefix}{category_name}", checks=claude_checks))
             if catalog_shares_root:
                 continue

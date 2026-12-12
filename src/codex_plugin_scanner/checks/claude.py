@@ -7,6 +7,7 @@ from dataclasses import replace
 
 from ..ecosystems.types import NormalizedPackage
 from ..models import CheckResult, Finding, Severity
+from ..path_support import path_entry_exists, read_text_file_within_root
 from .ecosystem_common import has_frontmatter
 
 
@@ -235,13 +236,32 @@ def check_relative_paths(package: NormalizedPackage) -> CheckResult:
 def check_hooks_and_skills(package: NormalizedPackage) -> CheckResult:
     root = package.root_path
     issues: list[Finding] = []
-    for hook_path in package.components.get("hooks", ()):
+    hooks = package.components.get("hooks", ())
+    default_hooks = root / "hooks" / "hooks.json"
+    unchecked = False
+    if not hooks:
+        try:
+            unchecked = default_hooks.parent.is_symlink() or path_entry_exists(default_hooks)
+        except OSError:
+            unchecked = True
+    if unchecked:
+        issues.append(
+            _finding(
+                "CLAUDE_HOOKS_UNCHECKED",
+                "Claude hooks were not checked",
+                "The scanner could not safely inspect the plugin's default hook configuration.",
+                "Use a regular hooks/hooks.json file inside the plugin directory.",
+                file_path="hooks/hooks.json",
+                severity=Severity.INFO,
+            )
+        )
+    for hook_path in hooks:
         hooks_file = root / hook_path
         try:
-            payload = json.loads(hooks_file.read_text(encoding="utf-8"))
+            payload = json.loads(read_text_file_within_root(root, hooks_file))
             if not isinstance(payload, dict):
                 raise ValueError("hooks payload is not an object")
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             issues.append(
                 _finding(
                     "CLAUDE_HOOKS_INVALID",
@@ -285,6 +305,7 @@ def check_hooks_and_skills(package: NormalizedPackage) -> CheckResult:
         max_points=5,
         message=f"Claude hooks/skills issues detected: {len(issues)}",
         findings=tuple(issues),
+        completed=not unchecked,
     )
 
 
@@ -309,7 +330,9 @@ def run_claude_checks(package: NormalizedPackage, *, include_components: bool = 
             )
             for check in manifest_checks
         )
-    return (*manifest_checks, check_hooks_and_skills(package)) if include_components else manifest_checks
+    if include_components and package.package_kind != "marketplace":
+        return (*manifest_checks, check_hooks_and_skills(package))
+    return manifest_checks
 
 
 def run_shared_claude_checks(packages: list[NormalizedPackage]) -> tuple[CheckResult, ...]:
@@ -323,6 +346,7 @@ def run_shared_claude_checks(packages: list[NormalizedPackage]) -> tuple[CheckRe
             replace(
                 worst,
                 passed=failures == 0,
+                completed=all(check.completed for check in checks),
                 message=f"{failures} of {len(checks)} Claude plugin entries failed." if failures else worst.message,
                 findings=tuple(dict.fromkeys(finding for check in checks for finding in check.findings)),
             )
