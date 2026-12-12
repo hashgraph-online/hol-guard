@@ -25,6 +25,7 @@ from .mdm.runtime_request import runtime_answer, runtime_offers
 _DISCOVERY_FEATURE = "native-hook-removal-discovery-v1"
 _SCOPED_ACTIONS_FEATURE = "native-hook-removal-scoped-actions-v1"
 _PLAN_FEATURE = "native-hook-removal-plan-v1"
+_PREFLIGHT_FEATURE = "native-hook-removal-preflight-v1"
 _REPORT_FEATURE = "native-hook-removal-report-v1"
 _FULL_REPORT_FEATURE = "native-hook-removal-full-report-v1"
 _FINISH_REPORT_FEATURE = "native-hook-removal-finish-report-v1"
@@ -119,6 +120,19 @@ def removal_plans(context: HarnessContext, harnesses: tuple[str, ...], active: s
     if not isinstance(rows, list):
         raise SweepUnavailableError("native hook removal plan malformed")
     return rows
+
+
+def supports_removal_preflight() -> bool:
+    return runtime_offers(_PREFLIGHT_FEATURE)
+
+
+def removal_preflight(
+    context: HarnessContext, harnesses: tuple[str, ...], active: set[str], *, dry_run: bool
+) -> dict[str, object]:
+    return _runtime(
+        {"op": "preflight", "plan": removal_plan_request(context, harnesses, active), "dry_run": dry_run},
+        feature=_PREFLIGHT_FEATURE,
+    )
 
 
 def removal_report(context: HarnessContext, outcomes: list[dict[str, object]]) -> dict[str, object]:

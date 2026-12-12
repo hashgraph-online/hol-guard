@@ -335,6 +335,7 @@
     "src/codex_plugin_scanner/guard/native_hook_direct.py",
     "src/codex_plugin_scanner/guard/native_hook_direct_contract.py",
     "src/codex_plugin_scanner/guard/native_hook_direct_route.py",
+    "src/codex_plugin_scanner/guard/native_post_tool_evidence.py",
     "src/codex_plugin_scanner/guard/native_hook_exact_command.py",
     "src/codex_plugin_scanner/guard/native_hook_render.py",
     "src/codex_plugin_scanner/guard/native_hook_render_cli.py",

@@ -143,6 +143,7 @@ pub(crate) enum HookEvidenceWriterActionV1 {
         succeeded: bool,
     },
     SubmitPostToolActivity(post_tool::PostToolActivity),
+    SubmitRemainingPostToolActivity(post_tool::PostToolActivity),
     /// A contained run that failed, sent by the workspace sink.
     SubmitContainedFailure(contained_failure::ContainedFailure),
     /// `submit_native_decision_receipt` (:243).
@@ -447,7 +448,10 @@ fn evaluate(request: &HookEvidenceWriterRequestV1) -> Result<Value, WriterError>
             Ok(queued_payload(queued, reported))
         }
         HookEvidenceWriterActionV1::SubmitPostToolActivity(activity) => {
-            activity.submit(&guard_home, &request.source)
+            activity.submit(&guard_home, &request.source, true)
+        }
+        HookEvidenceWriterActionV1::SubmitRemainingPostToolActivity(activity) => {
+            activity.submit(&guard_home, &request.source, false)
         }
         HookEvidenceWriterActionV1::SubmitContainedFailure(failure) => failure.submit(&guard_home),
         HookEvidenceWriterActionV1::Start => {

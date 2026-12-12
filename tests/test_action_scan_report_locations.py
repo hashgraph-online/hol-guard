@@ -154,3 +154,31 @@ def test_sarif_encodes_filename_bytes_and_keeps_findings_with_unsupported_locati
     assert entries[0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == "r%C3%A9sum%C3%A9.py"
     assert entries[1]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == "filename-%FF"
     assert "locations" not in entries[2]
+
+
+@pytest.mark.parametrize(
+    ("rule", "path", "guidance"),
+    [
+        ("HARDCODED_SECRET", "src/config.py", "Revoke and rotate the exposed credential"),
+        ("MCP_CREDENTIAL_PATH_ACCESS", ".mcp.json", "Use a dedicated credential scoped to the service"),
+        ("GITHUB_ACTION_UNPINNED", ".github/workflows/ci.yml", "reviewed full 40-character commit SHA"),
+    ],
+)
+def test_action_reports_include_specific_security_remediation(tmp_path, rule, path, guidance):
+    finding = Finding(rule, Severity.HIGH, "security", "Fixture", "Fixture", file_path=path, line_number=7)
+    result = ScanResult(90, "A", (), "2026-11-30T00:00:00Z", str(tmp_path), findings=(finding,))
+    options = {"profile": "default", "policy_pass": True, "raw_score": result.score}
+
+    payload = build_action_scan_payload(result, **options)
+    explanation = payload["findings"][0]["explanation"]
+    assert guidance in explanation["safeExample"]
+    assert explanation["evidenceLocation"] == {"filePath": path, "lineNumber": 7}
+
+    markdown = render_action_scan_output(result, output_format="markdown", **options)
+    assert guidance in markdown
+    assert f"{path}:7" in markdown
+
+    sarif = json.loads(render_action_scan_output(result, output_format="sarif", **options))
+    run = sarif["runs"][0]
+    assert guidance in run["tool"]["driver"]["rules"][0]["help"]["text"]
+    assert run["results"][0]["locations"][0]["physicalLocation"]["region"]["startLine"] == 7

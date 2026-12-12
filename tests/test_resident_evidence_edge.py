@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from codex_plugin_scanner.guard import native_execution, resident_evidence_client
+from codex_plugin_scanner.guard.native_post_tool_evidence import POST_TOOL_EVIDENCE_ACK_FEATURE
 from codex_plugin_scanner.guard.resident_evidence_client import (
     ResidentEvidenceClient,
     ResidentEvidenceUnavailableError,
@@ -17,6 +18,33 @@ from tests.test_resident_evidence_client import _answer, _install, _Status
 from tests.test_resident_evidence_client import writer as writer
 
 # pyright: reportAny=false, reportPrivateUsage=false
+
+
+@pytest.mark.parametrize("lost", [False, True])
+def test_partial_post_tool_ack_submits_only_remaining_activity(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch, lost: bool
+) -> None:
+    status = _Status()
+    status.capabilities = SimpleNamespace(features=[POST_TOOL_EVIDENCE_ACK_FEATURE])
+    monkeypatch.setattr(resident_evidence_client, "native_runtime_status", lambda: status)
+    calls: list[dict[str, Any]] = []
+    answer = _answer({"queued": True})
+
+    def respond(**kwargs: Any) -> dict[str, Any] | None:
+        calls.append(kwargs)
+        return None if lost else answer(**kwargs)
+
+    _install(monkeypatch, respond)
+    args = {"harness": "codex", "receipt": None, "payload": {"tool_name": "fixture"}}
+    if lost:
+        with pytest.raises(ResidentEvidenceUnavailableError, match="client_unavailable"):
+            writer.submit_post_tool_edge_evidence(**args, discovery_recorded=True)
+    else:
+        assert writer.submit_post_tool_edge_evidence(**args, discovery_recorded=True)
+
+    (submission,) = calls
+    assert submission["operation"] == "hook_post_tool_evidence"
+    assert submission["request"]["action"] == "submit_remaining_post_tool_activity"
 
 
 @pytest.mark.parametrize("scenario", ["combined", "older", "oversize", "lost_reply"])

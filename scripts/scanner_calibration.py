@@ -44,9 +44,10 @@ def _check_status(result: ScanResult, name: str) -> str:
 
 def _scan(case: dict[str, Any], root: Path, revision: str) -> dict[str, Any]:
     result = scan_plugin(root, STATIC_ONLY)
+    bind_source_revision = case.get("bindSourceRevision", case["label"] != "incomplete")
     payload = build_json_payload(
         replace(result, timestamp=OBSERVED_AT.isoformat()),
-        source_revision=None if case["label"] == "incomplete" else revision,
+        source_revision=revision if bind_source_revision else None,
         now=OBSERVED_AT,
     )
     decision = payload["universal"]["decision"]
@@ -142,6 +143,8 @@ def run_calibration() -> dict[str, Any]:
             raise ValueError(f"missing expected check for {case_id}")
         if "allowNotApplicable" in case and (case["label"] != "benign" or type(case["allowNotApplicable"]) is not bool):
             raise ValueError(f"invalid not-applicable expectation for {case_id}")
+        if "bindSourceRevision" in case and type(case["bindSourceRevision"]) is not bool:
+            raise ValueError(f"invalid source binding for {case_id}")
         revision = _json_digest(case["files"])
         runs = []
         for _ in range(2):

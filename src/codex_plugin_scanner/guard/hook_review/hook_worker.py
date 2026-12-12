@@ -42,6 +42,7 @@ from ..native_hook_edge import review_raw_hook_native
 from ..native_policy_snapshot import get_native_policy_snapshot_publisher
 from ..native_policy_snapshot_acked import acked_snapshot_binding_for_store as acked_snapshot_binding_for_store
 from ..native_policy_snapshot_constants import _PUBLISH_TIMEOUT_SECONDS, TRANSIENT_PUBLICATION_ERRORS
+from ..native_post_tool_evidence import PostToolEvidenceAttempt
 from ..native_runtime import NativeRuntimeStatus, native_runtime_status
 from ..native_runtime_status_share import share_verified_runtime_status
 from ..resident_evidence_dispatch import ResidentEvidenceDispatch, run_resident_evidence
@@ -51,9 +52,15 @@ from .hook_worker_readiness import prepare_workspace_policy, workspace_readiness
 from .hook_worker_unavailable import legacy_worker_route, unavailable_event_response
 
 if TYPE_CHECKING:
+    from typing import TypedDict
+
     from ..config import GuardConfig
     from ..resident_evidence_drain import ResidentEvidenceDrain
     from ..store import GuardStore
+
+    class _NativeReviewOptions(TypedDict, total=False):
+        post_tool_evidence: PostToolEvidenceAttempt
+        request_id: str
 
 
 class CommandActivityWriter(Protocol):
@@ -173,11 +180,17 @@ class HookWorker(HookWorkerNativeMixin):
         record_receipt: bool = False,
         record_activity: bool = False,
         record_pre_tool_activity: bool = False,
+        post_tool_evidence: PostToolEvidenceAttempt | None = None,
         structured_output_config: Mapping[str, object] | None = None,
         containment_sink: bool = False,
     ) -> dict[str, object] | None:
         runtime_status = self._native_runtime_status()
         store_path = getattr(self.store, "path", None)
+        options: _NativeReviewOptions = {}
+        if post_tool_evidence is not None:
+            options["post_tool_evidence"] = post_tool_evidence
+        if request_id is not None:
+            options["request_id"] = request_id
         return review_raw_hook_native(
             payload=payload,
             harness=harness,
@@ -194,7 +207,7 @@ class HookWorker(HookWorkerNativeMixin):
             record_receipt=record_receipt,
             record_activity=record_activity,
             record_pre_tool_activity=record_pre_tool_activity,
-            **({"request_id": request_id} if request_id is not None else {}),
+            **options,
             # The edge settles the daemon's custom extension rules and proves a
             # review's evidence; a launch resolves against the daemon's home and
             # environment.
