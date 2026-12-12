@@ -25,6 +25,7 @@ fn a_workspace_run_carries_cargos_settings_without_a_host_cache() {
         &private,
         &[],
         false,
+        None,
     )
     .unwrap();
     assert_eq!(
@@ -49,6 +50,7 @@ fn a_workspace_run_carries_cargos_settings_without_a_host_cache() {
         &private,
         &[workspace.join("bin/tool")],
         false,
+        None,
     )
     .unwrap();
     for key in ["CARGO_HOME", "CARGO_NET_OFFLINE", "RUSTUP_HOME"] {
@@ -91,6 +93,7 @@ fn a_contained_run_is_never_given_a_directory_search_path() {
         &private,
         &[],
         false,
+        None,
     )
     .unwrap();
     for name in source.keys() {
@@ -149,6 +152,7 @@ fn a_contained_run_is_never_given_a_composer_home() {
         &private,
         &[],
         false,
+        None,
     )
     .unwrap();
     // The rule rather than the sample: no name Composer reads its own
@@ -165,5 +169,69 @@ fn a_contained_run_is_never_given_a_composer_home() {
         environment.get("HOME").map(String::as_str),
         Some(private.to_string_lossy().as_ref())
     );
+    fs::remove_dir_all(&root).unwrap();
+}
+
+/// A harness can put its own search path into every command it runs: Oh My
+/// Pi points `PYTHONPATH` at a `sitecustomize` hook in its cache. A contained
+/// run inherits that, never asked for it, and must still start: the entries
+/// outside the workspace go, the ones inside it stay. A `PYTHONPATH` the
+/// command sets itself still fails closed.
+#[test]
+fn an_inherited_pythonpath_outside_the_workspace_is_dropped_not_fatal() {
+    let mut random = [0u8; 16];
+    getrandom::fill(&mut random).unwrap();
+    let root = env::temp_dir().join(format!("guard-env-{}", hex::encode(random)));
+    fs::create_dir(&root).unwrap();
+    let root = root.canonicalize().unwrap();
+    let workspace = root.join("workspace");
+    let private = root.join("private");
+    let hook = root.join("harness-cache/touch-hook/session");
+    for directory in [&workspace, &private, &hook, &workspace.join("src")] {
+        fs::create_dir_all(directory).unwrap();
+    }
+    let run = |source: &BTreeMap<String, String>, inherited: Option<&str>| {
+        filter(
+            source,
+            &workspace,
+            &workspace,
+            &private,
+            &private,
+            &[],
+            false,
+            inherited,
+        )
+    };
+    let outside = hook.to_string_lossy().into_owned();
+    let environment = run(&BTreeMap::new(), Some(&outside)).unwrap();
+    assert!(!environment.contains_key("PYTHONPATH"));
+
+    let mixed = format!("{outside}:{}", workspace.join("src").display());
+    let environment = run(&BTreeMap::new(), Some(&mixed)).unwrap();
+    assert_eq!(
+        environment.get("PYTHONPATH").map(String::as_str),
+        Some(workspace.join("src").to_string_lossy().as_ref())
+    );
+
+    // A symlink inside the workspace whose canonical path holds the separator
+    // is dropped: joined, it would read as an extra outside entry.
+    #[cfg(unix)]
+    {
+        let split = workspace.join("pkg:extra");
+        fs::create_dir(&split).unwrap();
+        std::os::unix::fs::symlink(&split, workspace.join("link")).unwrap();
+        let linked = format!("{outside}:{}", workspace.join("link").display());
+        let environment = run(&BTreeMap::new(), Some(&linked)).unwrap();
+        assert!(!environment.contains_key("PYTHONPATH"));
+    }
+
+    let command: BTreeMap<String, String> = [("PYTHONPATH".to_owned(), outside.clone())]
+        .into_iter()
+        .collect();
+    let error = run(&command, None).unwrap_err();
+    assert_eq!(error.reason_code, PYTEST_EXTERNAL_PYTHONPATH_REASON_CODE);
+    // The command's own setting wins over what it inherited, and is checked.
+    let error = run(&command, Some(&mixed)).unwrap_err();
+    assert_eq!(error.reason_code, PYTEST_EXTERNAL_PYTHONPATH_REASON_CODE);
     fs::remove_dir_all(&root).unwrap();
 }

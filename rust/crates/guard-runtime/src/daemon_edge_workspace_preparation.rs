@@ -58,35 +58,67 @@ pub(super) fn converge(
     match drive(deadline, reply, false, call) {
         Outcome::Ready => true,
         Outcome::Legacy(reply) => Instant::now() < deadline && ready(&reply),
-        Outcome::Refused | Outcome::Unanswered => false,
+        Outcome::Refused(_) | Outcome::Unanswered => false,
     }
 }
 
 /// Prepare a hook inside its admission slot. The caller keeps the usual
-/// reply grace for library transport, including the terminal refusal.
+/// reply grace for library transport. A terminal observation is rendered here.
 pub(super) fn prepare_hook(
     deadline: Instant,
     mut call: impl FnMut(Value, Duration) -> Option<Map<String, Value>>,
-) -> Option<Map<String, Value>> {
+) -> Option<HookPreparation> {
     let remaining = deadline.saturating_duration_since(Instant::now());
     let reply = call(json!({"action": "begin"}), remaining)?;
     match drive(deadline, reply, true, &mut call) {
-        Outcome::Ready => Some(Map::new()),
-        Outcome::Legacy(reply) => Some(reply),
-        Outcome::Refused => {
-            let refused = call(json!({"action": "refuse"}), Duration::ZERO)?;
-            // A worker replaced mid-wait may read the step as a legacy call.
-            // Its empty success cannot undo a terminal refusal.
-            refused.contains_key("fail_safe").then_some(refused)
-        }
+        Outcome::Ready => Some(HookPreparation::observed()),
+        Outcome::Legacy(reply) => Some(HookPreparation {
+            reply,
+            observed_workspace_policy: false,
+        }),
+        Outcome::Refused(progress) => Some(HookPreparation::refused(progress)),
         Outcome::Unanswered => None,
+    }
+}
+
+pub(super) struct HookPreparation {
+    pub(super) reply: Map<String, Value>,
+    pub(super) observed_workspace_policy: bool,
+}
+
+impl HookPreparation {
+    pub(super) fn observed() -> Self {
+        Self {
+            reply: Map::new(),
+            observed_workspace_policy: true,
+        }
+    }
+
+    fn refused(progress: Convergence) -> Self {
+        let last_error = progress
+            .last_error
+            .filter(|error| error.chars().take(129).count() <= 128);
+        Self {
+            reply: Map::from_iter([(
+                "fail_safe".to_owned(),
+                json!({
+                    "reason": "HOL Guard could not prepare the native policy safely. This is usually temporary. Retry this action.",
+                    "reason_code": "native_policy_not_ready",
+                    "policy_failure": {
+                        "last_error": last_error,
+                        "resident_failure_streak": progress.resident_failure_streak.min(1_000_000),
+                    },
+                }),
+            )]),
+            observed_workspace_policy: false,
+        }
     }
 }
 
 enum Outcome {
     Ready,
     Legacy(Map<String, Value>),
-    Refused,
+    Refused(Convergence),
     Unanswered,
 }
 
@@ -100,7 +132,7 @@ fn drive(
         return Outcome::Legacy(reply);
     };
     let Ok(mut progress) = Convergence::deserialize(progress) else {
-        return Outcome::Refused;
+        return Outcome::Unanswered;
     };
     let deadline = deadline.min(
         Instant::now() + Duration::from_millis(progress.remaining_ms).min(MAX_PUBLICATION_WAIT),
@@ -108,15 +140,15 @@ fn drive(
     let mut action = "wait";
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
-        if progress.closed {
-            return Outcome::Refused;
-        }
         let Some(facts) = reply
             .get("workspace_preparation")
             .and_then(|facts| Preparation::deserialize(facts).ok())
         else {
-            return Outcome::Refused;
+            return Outcome::Unanswered;
         };
+        if progress.closed {
+            return Outcome::Refused(progress);
+        }
         if facts.ready() && (allow_late_ready || !remaining.is_zero()) {
             return Outcome::Ready;
         }
@@ -130,7 +162,7 @@ fn drive(
                 progress.resident_failure_streak,
             )
         {
-            return Outcome::Refused;
+            return Outcome::Refused(progress);
         }
         let wait = if progress.can_nudge {
             remaining.min(NUDGE_INTERVAL)
@@ -138,7 +170,7 @@ fn drive(
             remaining
         };
         if wait.as_millis() == 0 {
-            return Outcome::Refused;
+            return Outcome::Refused(progress);
         }
         let Some(next) = call(
             json!({
@@ -153,7 +185,7 @@ fn drive(
             .get("workspace_convergence")
             .and_then(|value| Convergence::deserialize(value).ok())
         else {
-            return Outcome::Refused;
+            return Outcome::Unanswered;
         };
         reply = next;
         progress = next_progress;
@@ -265,14 +297,17 @@ mod tests {
                 assert_eq!(action, json!({"action":"begin"}));
                 Some(reply.clone())
             });
-            assert_eq!(result, Some(reply));
+            let result = result.unwrap();
+            assert_eq!(result.reply, reply);
+            assert!(!result.observed_workspace_policy);
             assert_eq!(calls, 1);
         }
     }
 
     #[test]
-    fn hooks_return_ready_after_convergence_and_finalize_a_terminal_refusal_once() {
+    fn hooks_return_ready_or_render_the_terminal_observation_without_another_call() {
         let refusal = json!({"fail_safe":{
+            "reason":"HOL Guard could not prepare the native policy safely. This is usually temporary. Retry this action.",
             "reason_code":"native_policy_not_ready",
             "policy_failure":{"last_error":"native_client_timed_out","resident_failure_streak":4},
         }})
@@ -289,22 +324,16 @@ mod tests {
             let refused = !expected.is_empty();
             let mut replies = [observation(false, true, None, 0), last_observation].into_iter();
             let mut steps = Vec::new();
-            let result = prepare_hook(Instant::now() + Duration::from_secs(2), |action, wait| {
-                let finalize = action["action"] == "refuse";
+            let result = prepare_hook(Instant::now() + Duration::from_secs(2), |action, _| {
                 steps.push(action);
-                if finalize {
-                    assert!(wait.is_zero());
-                    return Some(refusal.clone());
-                }
                 replies.next()
             });
-            assert_eq!(result, Some(expected));
+            let result = result.unwrap();
+            assert_eq!(result.reply, expected);
+            assert_eq!(result.observed_workspace_policy, !refused);
             assert_eq!(steps[0], json!({"action":"begin"}));
             assert_eq!(steps[1], json!({"action":"wait","wait_ms":500}));
-            if refused {
-                assert_eq!(steps[2], json!({"action":"refuse"}));
-            }
-            assert_eq!(steps.len(), if refused { 3 } else { 2 });
+            assert_eq!(steps.len(), 2);
         }
     }
 
@@ -318,12 +347,11 @@ mod tests {
                     "workspace_convergence".into(),
                     Value::Null,
                 )])),
-                Some("refuse") => Some(Map::new()),
                 _ => panic!("unexpected policy preparation action"),
             }
         });
         assert!(result.is_none());
-        assert_eq!(calls, 2);
+        assert_eq!(calls, 1);
     }
 
     #[test]
@@ -334,7 +362,9 @@ mod tests {
             assert_eq!(action, json!({"action":"begin"}));
             Some(observation(true, false, None, 0))
         });
-        assert_eq!(result, Some(Map::new()));
+        let result = result.unwrap();
+        assert!(result.reply.is_empty());
+        assert!(result.observed_workspace_policy);
         assert_eq!(calls, 1);
     }
 

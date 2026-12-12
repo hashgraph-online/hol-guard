@@ -102,7 +102,7 @@ export const SHELL_NAV_ITEMS: readonly ShellNavigationItem[] = [
     href: "/networks",
     label: "Networks",
     shortLabel: "Networks",
-    description: "Endpoint-encrypted agent collaboration",
+    description: "Manage local Swarm agents and encrypted Networks",
     view: "networks",
     group: "primary",
     icon: HiMiniGlobeAlt,
@@ -216,8 +216,17 @@ export function isNavigationItemActive(item: ShellNavigationItem, view: AppView)
   return item.view === canonicalNavigationView(view);
 }
 
-export function mobilePrimaryNavigationItems(): readonly ShellNavigationItem[] {
-  return SHELL_NAV_ITEMS.filter((item) => MOBILE_PRIMARY_VIEWS.has(item.view));
+const standaloneItems = SHELL_NAV_ITEMS.filter(item => item.view !== "networks");
+const nestedItems = SHELL_NAV_ITEMS
+  .filter(item => item.view !== "swarm")
+  .map(item => item.view === "networks" ? { ...item, href: "/swarm" } : item);
+
+export function visibleNavigationItems(networkAvailable = false): readonly ShellNavigationItem[] {
+  return networkAvailable ? nestedItems : standaloneItems;
+}
+
+export function mobilePrimaryNavigationItems(networkAvailable = false): readonly ShellNavigationItem[] {
+  return visibleNavigationItems(networkAvailable).filter((item) => MOBILE_PRIMARY_VIEWS.has(item.view));
 }
 
 export function isMobilePrimaryView(view: AppView): boolean {

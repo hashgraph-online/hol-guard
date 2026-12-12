@@ -8221,6 +8221,10 @@
       max-width: 9rem;
     }
 
+    .sm\:max-w-\[55\%\] {
+      max-width: 55%;
+    }
+
     .sm\:max-w-\[200px\] {
       max-width: 200px;
     }

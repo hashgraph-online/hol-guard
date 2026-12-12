@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Callable, Mapping
+from contextlib import suppress
+from pathlib import Path
 from typing import Any, Protocol
 
-from .native_guard_store import NativeGuardStoreUnavailable
+from .native_guard_store import GUARD_STORE_MAX_REQUEST_BYTES, NativeGuardStoreUnavailable
 from .native_policy_snapshot_constants import NativePolicySnapshotError
 from .native_store_policy import encode_key
 from .project_identity import _process_directory
@@ -15,9 +18,13 @@ _LOOKUP_KEY_FIELDS = ("integrity_key_b64", "local_once_integrity_key_b64")
 # The resident has no published evidence to read; the caller must send it.
 _EVIDENCE_REQUIRED = "codex_live_evidence_required"
 _NATIVE_EVIDENCE_REQUIRED = "native_guard_store_codex_live_evidence_required"
+_MAX_FRESH_REVIEW_JSON_BYTES = 240 * 1024
 
 
 class _NativeStoreOwner(Protocol):
+    @property
+    def guard_home(self) -> Path: ...
+
     def _native_store_call(self, method: str, args: Mapping[str, object]) -> Any: ...
 
     def _policy_integrity_secret_material(self, *, create: bool) -> tuple[bytes | None, str | None]: ...
@@ -30,13 +37,20 @@ class _NativeStoreOwner(Protocol):
 
 
 class StoreExactCloudLocalOnceMixin:
-    def prepare_codex_live_decision(self: _NativeStoreOwner, *, request_id: str, now: str) -> dict[str, object] | None:
+    def prepare_codex_live_decision(
+        self: _NativeStoreOwner, *, request_id: str, now: str, live_input: Mapping[str, object] | None = None
+    ) -> dict[str, object] | None:
         """Read the resident's bound review facts, including its authority check."""
+        args: dict[str, object] = {
+            "request_id": request_id,
+            "now": now,
+            "cwd": _process_directory(),
+            "precheck_projection": True,
+        }
+        if live_input is not None:
+            args["live_input"] = dict(live_input)
         try:
-            result = self._native_store_call(
-                "prepare_codex_live_decision",
-                {"request_id": request_id, "now": now, "cwd": _process_directory(), "precheck_projection": True},
-            )
+            result = self._native_store_call("prepare_codex_live_decision", args)
         except NativeGuardStoreUnavailable as error:
             if error.reason in {_NATIVE_EVIDENCE_REQUIRED, "native_guard_store_method_unknown"}:
                 return None
@@ -77,6 +91,8 @@ class StoreExactCloudLocalOnceMixin:
         *,
         now: str,
         fresh_allow_authorized: bool,
+        fresh_review: Mapping[str, object] | None = None,
+        review_admission: Mapping[str, object] | None = None,
     ) -> dict[str, object]:
         # The resident checks the decision, replays a recorded resume, reads
         # an allow's exact authority on the evidence the daemon published,
@@ -88,10 +104,48 @@ class StoreExactCloudLocalOnceMixin:
             "request_id": request_id,
             "now": now,
             "cwd": _process_directory(),
-            "fresh_allow_authorized": fresh_allow_authorized,
             "native_evidence": True,
         }
-        result = self._native_store_call("complete_codex_live_decision", args)
+        review_json: str | None = None
+        if review_admission is not None:
+            with suppress(TypeError, ValueError, RecursionError):
+                review_json = json.dumps(dict(review_admission), sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+        fresh_review_json: str | None = None
+        if fresh_review is not None:
+            with suppress(TypeError, ValueError, RecursionError):
+                candidate = json.dumps(dict(fresh_review), sort_keys=True, separators=(",", ":"), allow_nan=False)
+                if len(candidate) <= _MAX_FRESH_REVIEW_JSON_BYTES:
+                    fresh_review_json = candidate
+
+        def call(method: str, verdict: dict[str, object]) -> object:
+            call_args = {**args, **verdict}
+            if review_json is not None:
+                candidate = {**call_args, "review_admission_json": review_json}
+                # Leave room for the store envelope. Older residents and large
+                # witnesses can still take the independent admission call.
+                if len(json.dumps(candidate)) < GUARD_STORE_MAX_REQUEST_BYTES - 64 * 1024:
+                    call_args = candidate
+            return self._native_store_call(method, call_args)
+
+        def complete() -> object:
+            nonlocal fresh_review_json, fresh_allow_authorized, fresh_review
+            if fresh_review_json is not None:
+                try:
+                    return call("complete_codex_live_review", {"fresh_review_json": fresh_review_json})
+                except NativeGuardStoreUnavailable as error:
+                    if error.reason != "native_guard_store_method_unknown":
+                        raise
+                    # The old resident refused before dispatch, so no allow was spent.
+                    fresh_review_json = None
+            if fresh_review is not None:
+                from .native_hook_artifact_compose import legacy_live_allow_authorized
+
+                fresh_allow_authorized = legacy_live_allow_authorized(fresh_review, self.guard_home)
+                fresh_review = None
+            return call("complete_codex_live_decision", {"fresh_allow_authorized": fresh_allow_authorized})
+
+        result = complete()
         evidence_error: Exception | None = None
         if isinstance(result, Mapping) and result.get("error") == _EVIDENCE_REQUIRED:
             if isinstance(request, str):
@@ -100,10 +154,9 @@ class StoreExactCloudLocalOnceMixin:
                     return {"completed": False, "error": "request_not_found"}
                 request = stored
             args, evidence_error = _live_authority_args(self, request, now=now)
-            args["fresh_allow_authorized"] = fresh_allow_authorized
             args["authority_gathered"] = True
             # Never retried: the lookup records a refused row's integrity audit.
-            result = self._native_store_call("complete_codex_live_decision", args)
+            result = complete()
         if not isinstance(result, Mapping):
             return {"completed": False, "error": "continuation_not_recorded"}
         if evidence_error is not None and result.get("error") == "exact_approval_authority_missing":

@@ -113,8 +113,10 @@ def hook_prepare(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object
             deadline = min(deadline, caller_deadline)
         # Malformed current steps must remain distinct from an older worker's
         # empty success. A valid step may report observed ACKs within grace.
+        proof_version = args.get("readiness_proof_version")
+        supports_proof = type(proof_version) is int and proof_version == 1
         return workspace_readiness_step(
-            worker, workspace, step, deadline=deadline, include_proof=False, allow_late_ready=True
+            worker, workspace, step, deadline=deadline, include_proof=supports_proof, allow_late_ready=True
         ) or {"workspace_convergence": None}
     prepared = worker.prepare_workspace_policy(workspace, deadline=deadline)
     return _hook_prepare_refusal(worker) if prepared is None else {}
@@ -211,6 +213,7 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
     with sqlite_operation_deadline(deadline) if deadline is not None else nullcontext():
         try:
             answer = server.hook_worker.review_http_payload(
+                worker_route=_text(args.get("worker_route")),
                 payload=_payload(args),
                 default_harness=default_harness,
                 runtime_harness=runtime_harness,
@@ -220,6 +223,7 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
                 deadline=deadline,
                 # The current Rust daemon already projected this event.
                 event_name=_text(args.get("event_name")),
+                workspace_policy_observed=args.get("workspace_policy_observed") is True,
             )
         except Exception as error:
             server.hook_worker.metrics.record_failure(stage="server", exception_type=type(error).__name__)
@@ -242,45 +246,6 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
     return {"answer": answer if isinstance(answer, dict) else None}
 
 
-def hook_integrity_key(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
-    """The policy-integrity key the daemon signs Claude lifecycle state with.
-
-    The secret store stays in Python; the daemon runs the lifecycle ops
-    itself and only reads the existing key here. ``{}`` when there is none.
-    """
-
-    from ..native_hook_authority_state import hook_authority_integrity_key
-
-    key: dict[str, object] = dict(hook_authority_integrity_key(store) or {})
-    return key
-
-
-def hook_integrity_begin(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
-    """Begin a policy-integrity generation before a Rust hook write."""
-
-    from .policy_write_calls import integrity_begin
-
-    return integrity_begin(store, args)
-
-
-def hook_integrity_finalize(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
-    """Finalize Rust's policy-integrity generation in the secret store."""
-
-    deadline = LIBRARY_CALL_DEADLINE.get()
-    if deadline is None or time.monotonic() >= deadline:
-        return {"finalized": False}
-    next_control_state = args.get("next_control_state")
-    if next_control_state is None:
-        return {"finalized": True}
-    if not isinstance(next_control_state, dict):
-        return {"finalized": False}
-    try:
-        stored = store._finalize_policy_integrity_control_state(next_control_state, deadline=deadline)
-    except (OSError, RuntimeError, TypeError, ValueError):
-        return {"finalized": False}
-    return {"finalized": stored is True}
-
-
 _LIVE_DECISION_REVIEW_SECONDS = 1.45
 
 
@@ -295,7 +260,7 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
     """
 
     from ..codex_live_decision import complete_codex_live_decision, resolve_codex_live_allow_authority
-    from ..codex_live_decision_revalidation import revalidate_codex_live_allow
+    from ..codex_live_decision_revalidation import codex_live_store_input, review_codex_live_allow
     from ..library_calls import LibraryCallError
 
     request_id = args.get("request_id")
@@ -303,7 +268,9 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
     if not isinstance(request_id, str) or not request_id or not isinstance(payload, dict):
         raise LibraryCallError("invalid_arguments")
     now = datetime.now(timezone.utc).isoformat()
-    prepared = store.prepare_codex_live_decision(request_id=request_id, now=now)
+    server = _server(store, args)
+    original = codex_live_store_input(payload, home_dir=server.home_dir)
+    prepared = store.prepare_codex_live_decision(request_id=request_id, now=now, live_input=original)
     if prepared is None:
         request = store.get_approval_request(request_id)
         previous = store.get_request_resume(request_id)
@@ -316,9 +283,7 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         request = prepared.get("request")
         previous = prepared.get("previous")
         authority_resolved = prepared["authority_resolved"] is True
-    server = _server(store, args)
     reviewed_payload: dict[str, object] | None = None
-    reviewed_response: dict[str, object] | None = None
     reviewed_workspace: Path | None = None
 
     def review(
@@ -327,7 +292,7 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         claimed_hash: str | None,
         claimed_request_id: str | None,
     ) -> Mapping[str, object] | None:
-        nonlocal reviewed_payload, reviewed_response, reviewed_workspace
+        nonlocal reviewed_payload, reviewed_workspace
         result = server.hook_worker.review_http_payload(
             payload=dict(hook_payload),
             params={},
@@ -342,10 +307,9 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         )
         reviewed_payload = dict(hook_payload)
         reviewed_workspace = workspace
-        reviewed_response = dict(result) if isinstance(result, Mapping) else None
         return result
 
-    fresh_allow_authorized = revalidate_codex_live_allow(
+    reviewed_response = review_codex_live_allow(
         request,
         payload,
         home_dir=server.home_dir,
@@ -356,14 +320,28 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         authority_resolved=authority_resolved,
         prepared=prepared,
     )
+    relay_launch = {
+        "workspace": None if reviewed_workspace is None else str(reviewed_workspace),
+        "home_dir": None if server.home_dir is None else str(server.home_dir),
+    }
+    review_admission = (
+        {**relay_launch, "payload": reviewed_payload}
+        if reviewed_payload is not None
+        and reviewed_response is not None
+        and reviewed_response.get("approval_reuse_status") == "accepted"
+        else None
+    )
     result = complete_codex_live_decision(
         store,
         request_id=request_id,
         now=datetime.now(timezone.utc).isoformat(),
-        fresh_allow_authorized=fresh_allow_authorized,
+        fresh_review=reviewed_response,
+        review_admission=review_admission,
     )
+    admission_handled = result.pop("review_admission_handled", False)
     if (
-        result.get("completed") is True
+        admission_handled is not True
+        and result.get("completed") is True
         and result.get("action") == "allow"
         and reviewed_payload is not None
         and reviewed_response is not None
@@ -375,19 +353,13 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
             harness="codex",
             payload=reviewed_payload,
             response=reviewed_response,
-            relay_launch={
-                "workspace": None if reviewed_workspace is None else str(reviewed_workspace),
-                "home_dir": None if server.home_dir is None else str(server.home_dir),
-            },
+            relay_launch=relay_launch,
         )
     return {"status": 200 if result.get("completed") is True else 409, "body": dict(result), "no_store": False}
 
 
 HOOK_CALLS = {
     "hook.codex_live_decision": codex_live_decision,
-    "hook.integrity_key": hook_integrity_key,
-    "hook.integrity_begin": hook_integrity_begin,
-    "hook.integrity_finalize": hook_integrity_finalize,
     "hook.prepare": hook_prepare,
     "hook.ready": hook_ready,
     "hook.warm": hook_warm,

@@ -96,6 +96,64 @@ fn admitted(
     database_argument(database, context) && read_only_statement(statement) && startup_file_absent()
 }
 
+/// Leave the database and SQL identifiers visible to the sensitive-text
+/// screen. SQLite also accepts single quotes around identifiers, so only
+/// exempt literals in unambiguous comparison positions.
+pub(super) fn segment_without_query_literals(segment: &crate::CommandSegmentV1) -> Option<String> {
+    let executable = segment.executable.as_deref()?;
+    if super::executable_basename(executable) != "sqlite3"
+        || !segment.environment_names.is_empty()
+        || !segment.wrapper_chain.is_empty()
+        || segment.path_overridden
+        || segment.tokens.len() != segment.arguments.len() + 1
+    {
+        return None;
+    }
+    let (_, statement) = parse(&segment.arguments)?;
+    // Tokenization can reduce shell arithmetic to a numeric placeholder.
+    // Refuse the exemption before that can hide an environment reference.
+    if segment.text.contains('`')
+        || statement.contains('`')
+        || !literal_dollars(&segment.text, statement)
+        || !statement.contains('\'')
+    {
+        return None;
+    }
+    let masked = checked_statement_mask(statement, true)?.join(";");
+    Some(
+        std::iter::once(executable)
+            .chain(segment.arguments.iter().map(|argument| {
+                if std::ptr::eq(argument.as_str(), statement) {
+                    masked.as_str()
+                } else {
+                    argument.as_str()
+                }
+            }))
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
+}
+
+/// With dollar signs, require a single double-quoted SQL argument whose
+/// raw spelling differs only by escaping each dollar. Any expansion in
+/// the prefix, split quoting or extra backslash stays under review.
+fn literal_dollars(raw: &str, statement: &str) -> bool {
+    if !raw.contains('$') && !statement.contains('$') {
+        return true;
+    }
+    // The shell tokenizer retains the backslash before a dollar in
+    // double quotes. Require the raw spelling to agree byte for byte.
+    if !statement.contains('$') || statement.replace("\\$", "").contains(['"', '\\', '$']) {
+        return false;
+    }
+    let quoted = format!("\"{statement}\"");
+    raw.trim_ascii_end()
+        .strip_suffix(&quoted)
+        .is_some_and(|prefix| {
+            prefix.ends_with([' ', '\t']) && !prefix.contains(['$', '"', '\'', '\\'])
+        })
+}
+
 /// The database path and the one statement, or `None` when any other option,
 /// operand or count appears.
 fn parse(arguments: &[String]) -> Option<(&str, &str)> {
@@ -174,18 +232,57 @@ const OBSCURING: &[&str] = &["--", "/*", "*/", "\"", "`", "[", "]"];
 /// compares against, so `like '%delete%'` is not a `DELETE`, and a `;` inside
 /// one does not start a statement.
 fn read_only_statement(statement: &str) -> bool {
+    checked_statement_mask(statement, false).is_some()
+}
+
+fn checked_statement_mask(statement: &str, comparisons_only: bool) -> Option<Vec<String>> {
     if statement.contains('\0') {
-        return false;
+        return None;
     }
-    let Some(mut statements) = masked_statements(statement) else {
-        return false;
-    };
+    let mut statements = masked_statements(statement, comparisons_only)?;
     // One `;` may close the last statement; any other empty statement is
     // refused rather than read.
     if statements.len() > 1 && statements.last().is_some_and(|last| last.trim().is_empty()) {
         statements.pop();
     }
-    statements.iter().all(|text| read_only_select(text.trim()))
+    statements
+        .iter()
+        .all(|text| read_only_select(text.trim()))
+        .then_some(statements)
+}
+
+fn comparison_operand(prefix: &str) -> bool {
+    let prefix = prefix.trim_ascii_end();
+    // Read the entire operator. JSON extraction (-> and ->>) selects a
+    // field by name, so its operand must stay visible like a column name.
+    let start = prefix.trim_end_matches(['=', '!', '<', '>', '-']).len();
+    if start < prefix.len() {
+        return matches!(
+            &prefix[start..],
+            "=" | "==" | "!=" | "<>" | "<" | ">" | "<=" | ">="
+        );
+    }
+    // LIKE can itself be an identifier. Require a simple predicate so
+    // FROM like 'alias' and SELECT like 'alias' stay visible.
+    let mut tokens = prefix.split_ascii_whitespace().rev();
+    if !tokens
+        .next()
+        .is_some_and(|op| op.eq_ignore_ascii_case("like"))
+    {
+        return false;
+    }
+    let mut column = tokens.next();
+    if column.is_some_and(|word| word.eq_ignore_ascii_case("not")) {
+        column = tokens.next();
+    }
+    column.is_some_and(|name| {
+        name.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.')
+    }) && tokens.next().is_some_and(|word| {
+        ["where", "and", "or", "on", "having"]
+            .iter()
+            .any(|keyword| word.eq_ignore_ascii_case(keyword))
+    })
 }
 
 /// The statement text with the inside of every single-quoted literal blanked,
@@ -193,13 +290,20 @@ fn read_only_statement(statement: &str) -> bool {
 /// literal, which leaves the same text blanked. `None` when a literal never
 /// closes, or when one stands where a call's name would: SQLite does not call
 /// a quoted name, so that shape is refused rather than reasoned about.
-fn masked_statements(text: &str) -> Option<Vec<String>> {
+fn masked_statements(text: &str, comparisons_only: bool) -> Option<Vec<String>> {
     let mut statements = Vec::new();
     let mut current = String::new();
     let mut quoted = false;
     let mut letters = text.chars();
     while let Some(letter) = letters.next() {
         if letter == '\'' {
+            if comparisons_only
+                && !quoted
+                && !current.ends_with('\'')
+                && !comparison_operand(&current)
+            {
+                return None;
+            }
             quoted = !quoted;
             current.push('\'');
             if !quoted && letters.clone().find(|next| !next.is_whitespace()) == Some('(') {

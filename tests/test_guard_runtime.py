@@ -46,7 +46,6 @@ from codex_plugin_scanner.guard.models import (
     HarnessDetection,
     PolicyDecision,
 )
-from codex_plugin_scanner.guard.native_hook_authority_state import hook_authority_state, object_field
 from codex_plugin_scanner.guard.native_policy_document import NativePolicyDocumentError
 from codex_plugin_scanner.guard.policy import build_decision_v2
 from codex_plugin_scanner.guard.policy_bundle_delivery import policy_bundle_acknowledgement_payload
@@ -68,7 +67,11 @@ from codex_plugin_scanner.guard.store import (
 )
 from codex_plugin_scanner.guard.synced_policy import synced_policy_payload
 from tests import codex_hook_publication_helpers as publication_helpers
-from tests.claude_notice_support import claude_guard_approval_question_text, record_claude_permission_notice
+from tests.claude_notice_support import (
+    call_claude_authority_state,
+    claude_guard_approval_question_text,
+    record_claude_permission_notice,
+)
 from tests.codex_toml_support import read_toml_payload
 from tests.guard_signed_approval_fixtures import write_synthetic_daemon_auth_token
 from tests.live_hook_review_support import (
@@ -9325,11 +9328,12 @@ def test_guard_hook_claude_signed_unseen_pending_cannot_bootstrap_allow(tmp_path
         artifact_hash=artifact_hash_value,
     )
 
-    reply = hook_authority_state(
+    reply = call_claude_authority_state(
         store, "claude_load_single_pending", now=guard_commands_module._now(), session_id=session_id
     )
-    pending = object_field(reply, "pending")
-    assert pending is not None
+    assert reply is not None
+    pending = reply.get("pending")
+    assert isinstance(pending, dict)
     assert pending.get("permission_prompt_seen") is not True
     approval_question = str(pending["approval_question"])
     approval_options = pending["approval_options"]
@@ -11155,11 +11159,6 @@ def test_guard_hook_claude_notification_native_lane_outage_is_fail_closed(tmp_pa
         guard_commands_module, "schedule_guard_daemon_ensure", lambda _guard_home, **_kwargs: "http://127.0.0.1:4455"
     )
 
-    # The native lane is unavailable, so the fixed lifecycle envelope is used.
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.native_hook_authority_state.hook_authority_state",
-        lambda *_args, **_kwargs: None,
-    )
     pre_tool_event = {
         "session_id": "session-claude-4",
         "tool_name": "Read",
@@ -11191,9 +11190,7 @@ def test_guard_hook_claude_notification_native_lane_outage_is_fail_closed(tmp_pa
         "message": "Claude needs your permission to use Read",
         "tool_name": "Read",
     }
-    # Exercise the Rust-lane outage response directly. The lifecycle bridge is
-    # no longer consulted for this notification, so a Python authority-state
-    # stub alone would leave the resident available and render the full notice.
+    # Exercise the Rust-lane outage response directly.
     monkeypatch.setattr(
         "codex_plugin_scanner.guard.native_hook_direct._resident_request",
         lambda **_kwargs: None,

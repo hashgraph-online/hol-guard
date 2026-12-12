@@ -28,14 +28,14 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests.test_guard_observe_mode_liveness import _review_request
 
 
-@pytest.mark.parametrize("event", [None, "copilotPermissionRequest"])
-def test_hook_review_passes_the_daemons_projected_event_to_the_worker(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str | None
+@pytest.mark.parametrize(("event", "route"), [(None, None), ("copilotPermissionRequest", "permission_passthrough")])
+def test_hook_review_passes_the_daemons_projected_event_and_route_to_the_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str | None, route: str | None
 ) -> None:
     store = GuardStore(tmp_path / "guard-home")
 
     def review(**kwargs: object) -> dict[str, object]:
-        return {"event": kwargs["event_name"]}
+        return {"event": kwargs["event_name"], "route": kwargs["worker_route"]}
 
     worker = SimpleNamespace(review_http_payload=review)
     server = SimpleNamespace(hook_worker=worker, home_dir=tmp_path)
@@ -43,8 +43,9 @@ def test_hook_review_passes_the_daemons_projected_event_to_the_worker(
     args: dict[str, object] = {"harness": "copilot", "payload": {"event": "PreToolUse"}}
     if event is not None:
         args["event_name"] = event
+        args["worker_route"] = route
 
-    assert hook_calls.hook_review(store, args) == {"answer": {"event": event}}
+    assert hook_calls.hook_review(store, args) == {"answer": {"event": event, "route": route}}
 
 
 @pytest.mark.usefixtures("native_hook_force")
@@ -153,7 +154,7 @@ def test_the_view_reads_the_worker_that_reviewed_the_daemons_hooks(
         assert daemon._server.request_capacity is seeded
         reviewed: list[dict[str, Any]] = []
         original = worker.review_http_payload
-        prepared_workspaces: list[Path | None] = []
+        preparations: list[tuple[HookWorker, Path | None]] = []
         preparation_step = hook_worker_readiness.workspace_readiness_step
 
         def observe_preparation(
@@ -165,8 +166,8 @@ def test_the_view_reads_the_worker_that_reviewed_the_daemons_hooks(
             include_proof: bool,
             allow_late_ready: bool = False,
         ) -> dict[str, object]:
-            if not include_proof and step == {"action": "begin"}:
-                prepared_workspaces.append(workspace)
+            if allow_late_ready and step == {"action": "begin"}:
+                preparations.append((owner, workspace))
             return preparation_step(
                 owner,
                 workspace,
@@ -199,9 +200,12 @@ def test_the_view_reads_the_worker_that_reviewed_the_daemons_hooks(
             assert payload.get("decision") in {"allow", "deny"}
             assert reviewed[-1]["default_harness"] == "omp"
             assert reviewed[-1]["runtime_harness"] == runtime_harness
+            assert reviewed[-1]["workspace_policy_observed"] is True
             assert "params" not in reviewed[-1]
         assert len(reviewed) == 3
-        assert prepared_workspaces == [workspace.resolve()] * 3
+        # The cold hook prepares the workspace. Later hooks can reuse its proof.
+        assert 1 <= len(preparations) <= len(reviewed)
+        assert all(owner is worker and prepared == workspace.resolve() for owner, prepared in preparations)
         assert worker.metrics.snapshot()["routes"].get("native_resident", 0) >= 3
         assert daemon._server.hook_worker is worker
     finally:

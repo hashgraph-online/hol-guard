@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, cast
 
 from ..native_guard_store import NativeGuardStoreUnavailable
 from ..native_hook_adapter import NativeHookAdapterError
-from ..native_hook_authority_state import hook_authority_integrity_key
 from ..native_hook_edge import review_evidence_parts, review_payload_facts
 from ..native_hook_render import (
     native_exact_command_block_response,
@@ -28,15 +27,21 @@ from ..native_hook_review_binding import (
     relay_launch,
 )
 from ..native_hook_review_input import native_review_input
-from ..native_hook_review_pause import NativeHookReviewPauseError, native_hook_review_pause
+from ..native_hook_review_pause import (
+    NativeHookReviewPauseError,
+    NativeHookReviewReuseCompletionError,
+    native_hook_review_pause,
+)
 from ..native_package_review_plan import native_package_review_response
 from ..store_approval_queries import hook_approval_center_url as native_review_approval_center_url
+from ..store_policy_integrity_handoff import policy_integrity_material
 from .hook_fail_closed import (
     canonical_harness,
     fail_closed_pre_tool,
     render_pre_tool,
     render_pre_tool_review,
 )
+from .hook_native_review_pause_selection import require_review_time, select_review_pause
 
 if TYPE_CHECKING:
     from ..store import GuardStore
@@ -78,11 +83,6 @@ def _policy_binding_failed(harness: str, native_result: Mapping[str, object], gu
         reason_code=str(failed["reason_code"]),
         guard_home=guard_home,
     )
-
-
-def _raise_if_review_deadline_expired(deadline: float | None) -> None:
-    if deadline is not None and time.monotonic() >= deadline:
-        raise TimeoutError("Native approval review deadline expired")
 
 
 def pause_native_pre_tool_for_approval(
@@ -151,114 +151,41 @@ def pause_native_pre_tool_for_approval(
         payload=payload,
         home_dir=home_dir,
     )
-    # The Keep blocked check, a claimed once-approval and the approve-once
-    # spend run in one resident call. A retry already past its hook deadline
-    # cannot deliver an allow before the harness gives up on it, so it only
-    # looks: an unspent Allow once stays for the next retry instead of being
-    # spent on an answer nobody reads.
-    remaining = None if deadline is None else deadline - time.monotonic()
-    peek = remaining is not None and remaining <= 0 and claim_saved_approval and claimed_saved_allow_hash is None
-    # A spend that the store only reaches after the deadline is a peek too. A
-    # claimed retry always carries the time, past or not: the resident's
-    # claimed settle makes the same check before it claims. The wall clock is
-    # read before a fresh monotonic sample, so a pause after `remaining` was
-    # taken can only move the answer-by time earlier, never past the deadline.
-    spend_before_ms = (
-        None
-        if deadline is None or peek or not claim_saved_approval
-        else int((time.time() + (deadline - time.monotonic())) * 1000)
-    )
-    # Peek without spending so the resident can choose reuse before any
-    # state-changing settle, containment response, package settlement, or
-    # queue write. The real settle runs only after the selected action returns.
-    reuse_hint = native_review_settle(
-        store,
-        harness=harness,
-        tool_name=facts["tool_name"],
-        artifact_id=facts["artifact_id"],
-        launch_target=facts["launch_target"],
-        workspace=workspace,
-        identity=identity,
-        spend=False,
-        claimed_saved_allow_hash=claimed_saved_allow_hash,
-        claimed_approval_request_id=claimed_approval_request_id,
-        peek=True,
-        spend_before_ms=None,
-    )
-    # Once the deadline is gone, a pending peek is the only safe answer. The
-    # plan transport cannot start a new resident call after the hook expired,
-    # and the approval must remain unused for the retry.
-    if reuse_hint == "pending" and remaining is not None and remaining <= 0:
-        if saved is not None and claimed_saved_allow_hash is not None:
-            return saved
-        if saved is not None:
-            return admit_accepted_call(
-                store,
-                harness=harness,
-                payload=payload,
-                response=saved,
-                pause_action="saved_decision",
-                relay_launch=launch,
-            )
-        if custom is not None:
-            return admit_accepted_call(
-                store,
-                harness=harness,
-                payload=payload,
-                response=custom,
-                pause_action="custom_response",
-                relay_launch=launch,
-            )
-        return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
-    plan_inputs: dict[str, object] = {
-        "custom_blocked": False,
-        "policy_binding_valid": True,
-        "exact_command_blocked": False,
-        "saved_decision": saved is not None,
-        "custom_response": custom is not None,
-        "reuse": reuse_hint,
-        "containment_receipt_only": facts["receipt_only"],
-        "package_response": facts["package_review_reason"] is not None,
-        "retry_peek": peek and reuse_hint is not None,
-    }
     try:
-        plan = native_hook_review_pause(plan_inputs, guard_home=guard_home, deadline=deadline)
-    except NativeHookReviewPauseError:
-        _raise_if_review_deadline_expired(deadline)
-        return _policy_binding_failed(harness, native_result, guard_home)
-    disposition = plan.action
-    reuse = None
-    if disposition == "reuse":
-        reuse = native_review_settle(
+        disposition, reuse, response = select_review_pause(
             store,
             harness=harness,
-            tool_name=facts["tool_name"],
-            artifact_id=facts["artifact_id"],
-            launch_target=facts["launch_target"],
+            facts=facts,
             workspace=workspace,
             identity=identity,
-            spend=claim_saved_approval and not peek,
+            guard_home=guard_home,
+            deadline=deadline,
+            claim_saved_approval=claim_saved_approval,
             claimed_saved_allow_hash=claimed_saved_allow_hash,
             claimed_approval_request_id=claimed_approval_request_id,
-            peek=peek,
-            spend_before_ms=spend_before_ms,
+            saved=saved is not None,
+            custom=custom is not None,
+            verdict=native_result,
+            payload=payload,
+            relay_launch=launch,
+            settle=native_review_settle,
+            standalone_plan=native_hook_review_pause,
         )
-        if reuse is None:
-            # Another attempt may have spent the approval since the peek.
-            _raise_if_review_deadline_expired(deadline)
-            if plan.without_reuse is not None:
-                disposition = plan.without_reuse
-            else:
-                # Older residents return only one disposition.
-                try:
-                    disposition = native_hook_review_pause(
-                        {**plan_inputs, "reuse": None, "retry_peek": False},
-                        guard_home=guard_home,
-                        deadline=deadline,
-                    ).action
-                except NativeHookReviewPauseError:
-                    _raise_if_review_deadline_expired(deadline)
-                    return _policy_binding_failed(harness, native_result, guard_home)
+    except NativeHookReviewReuseCompletionError:
+        require_review_time(deadline)
+        return fail_closed_pre_tool(
+            harness,
+            reason="HOL Guard could not confirm the native approval completion.",
+            reason_code="native_review_reuse_completion_unavailable",
+            guard_home=guard_home,
+            deadline=deadline,
+        )
+    except NativeHookReviewPauseError:
+        require_review_time(deadline)
+        return _policy_binding_failed(harness, native_result, guard_home)
+
+    if response is not None:
+        return response
     if disposition == "saved_decision" and saved is not None:
         # A claimed saved approval must be spent before its witness is
         # admitted. The worker settles that claim after this function returns.
@@ -522,7 +449,7 @@ def _claude_notice_key(store: object, deadline: float | None) -> dict[str, str] 
 
     if not _notice_time_left(deadline):
         return None
-    key = hook_authority_integrity_key(cast("GuardStore", store), create_key=True)
+    key = policy_integrity_material(cast("GuardStore", store), create=True)
     if key is None or not _notice_time_left(deadline):
         return None
     return key

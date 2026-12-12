@@ -64,7 +64,13 @@ def test_verified_evidence_requires_current_complete_scan(
         ),
     )
 
-    payload = build_json_payload(result, source_revision="abc123", verification=verification, now=TEST_NOW)
+    payload = build_json_payload(
+        result,
+        source_revision="a" * 40,
+        package_digest="sha256:" + "b" * 64,
+        verification=verification,
+        now=TEST_NOW,
+    )
     universal = payload["universal"]
     decision = universal["decision"]
     assert decision["freshness"] == freshness

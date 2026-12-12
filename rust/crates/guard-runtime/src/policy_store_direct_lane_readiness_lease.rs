@@ -124,7 +124,13 @@ mod tests {
     fn workspace_readiness_only_recognizes_the_exact_live_publication() {
         let fixture = fixture("workspace-readiness-lease");
         let workspace = fixture.root.to_str().unwrap();
-        let ready = |publication: &str| {
+        let compiled = fixture.root.join("compiled");
+        let unregistered = fixture.root.join("unregistered");
+        fs::create_dir(&compiled).unwrap();
+        fs::create_dir(&unregistered).unwrap();
+        let compiled = compiled.to_str().unwrap();
+        let unregistered = unregistered.to_str().unwrap();
+        let ready_for = |workspace: &str, publication: &str| {
             fixture.store.direct_workspace_ready(
                 workspace,
                 fixture.snapshot.generation,
@@ -132,6 +138,7 @@ mod tests {
                 publication,
             )
         };
+        let ready = |publication: &str| ready_for(workspace, publication);
         let directory = fixture.root.join(DIRECT_LANE_ACK_DIRECTORY);
         write_current_ack(&fixture);
         let name_a = "a".repeat(32);
@@ -141,7 +148,8 @@ mod tests {
         let a = lock_file(&path_a);
         let b = lock_file(&path_b);
         let identity_a = publication_binding(&fixture, workspace, &name_a, &a);
-        let identity_b = publication_binding(&fixture, workspace, &name_b, &b);
+        let mut identity_b = publication_binding(&fixture, workspace, &name_b, &b);
+        identity_b["workspaces"] = json!([workspace, compiled]);
 
         for (accepted, expected) in [
             (identity_a.clone(), name_a.as_str()),
@@ -153,6 +161,14 @@ mod tests {
             assert_eq!(ready(&name_a), expected == name_a);
             assert_eq!(ready(&name_b), expected == name_b);
         }
+        assert!(ready_for(compiled, &name_b));
+        assert!(!ready_for(compiled, &name_a));
+        assert!(!ready_for(unregistered, &name_b));
+        let input = fixture.root.join("absent.toml");
+        fs::write(&input, b"# changed after publication").unwrap();
+        assert!(!ready_for(compiled, &name_b));
+        fs::remove_file(input).unwrap();
+        assert!(ready_for(compiled, &name_b));
 
         // A vanished binding cannot borrow B's lock even though the same
         // generation, digest, workspace and shared ACK are still live.
@@ -172,6 +188,7 @@ mod tests {
         fs::remove_file(&path_b).unwrap();
         let _replacement = lock_file(&path_b);
         assert!(!ready(&name_b));
+        assert!(!ready_for(compiled, &name_b));
 
         let legacy: Value =
             serde_json::from_slice(&push(&fixture, Some(binding(&fixture, workspace))).unwrap())

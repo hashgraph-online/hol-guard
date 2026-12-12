@@ -37,7 +37,6 @@ class _DrainHost(Protocol):
 
 def _decode_batch(
     output: bytes | None,
-    counters: object | None = None,
     on_store_fatal: Callable[[str, dict[str, object]], object] | None = None,
 ) -> tuple[int, int, bool, bool] | None:
     """Read the resident's aggregate commit diagnostics."""
@@ -68,10 +67,6 @@ def _decode_batch(
         or not epoch
     ):
         return None
-    if counters is not None and "counters" in page:
-        observe = getattr(counters, "observe_page", None)
-        if callable(observe):
-            observe(epoch, page.get("counters"))
     fatal = page.get("store_fatal")
     if on_store_fatal is not None and isinstance(fatal, dict):
         with suppress(Exception):
@@ -98,7 +93,6 @@ class ResidentEvidenceDrain:
         self.records = 0
         self.failures = 0
         self.last_failure: str | None = None
-        self._counters = getattr(host, "hook_counters", None)
         self._pending_store_fatal: tuple[str, str] | None = None
         self._store_fatal_ack: tuple[str, str] | None = None
         self._consumer_totals: tuple[str, int, int, int] | None = None
@@ -197,7 +191,6 @@ class ResidentEvidenceDrain:
             output = None
         batch = _decode_batch(
             output,
-            self._counters,
             lambda epoch, fatal: self._recover_writer_store(
                 epoch, fatal, deadline_monotonic, health_handoff=health_handoff
             ),

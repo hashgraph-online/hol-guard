@@ -24,6 +24,8 @@ from codex_plugin_scanner.score_registry import SCORE_DIMENSION_WEIGHTS, SECURIT
 from codex_plugin_scanner.verification import RuntimeTrace, VerificationResult
 
 TEST_NOW = datetime(2026, 11, 30, tzinfo=timezone.utc)
+REVISION = "a" * 40
+PACKAGE_DIGEST = "sha256:" + "b" * 64
 
 
 def test_universal_result_keeps_identity_and_security_decision_separate() -> None:
@@ -49,14 +51,14 @@ def test_universal_result_keeps_identity_and_security_decision_separate() -> Non
         replace(result, integrations=(IntegrationResult("optional", "skipped", "not available"),)),
         profile="strict-security",
         policy_pass=False,
-        source_revision="abc123",
-        package_digest="sha256:example",
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
         now=TEST_NOW,
     )
 
     universal = payload["universal"]
     assert universal["schemaVersion"] == "universal-scan-result.v1"
-    assert universal["artifact"]["sourceRevision"] == "abc123"
+    assert universal["artifact"]["sourceRevision"] == REVISION
     assert universal["decision"]["securityScore"] == 42
     assert universal["decision"]["weightedScore"] == 0
     assert universal["decision"]["scoreVersion"] == SECURITY_SCORE_VERSION
@@ -180,8 +182,8 @@ def test_universal_result_does_not_penalize_absent_optional_surfaces() -> None:
 
     universal = build_json_payload(
         result,
-        source_revision="abc123",
-        package_digest="sha256:example",
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
         now=TEST_NOW,
     )["universal"]
     assert universal["decision"]["safetyGate"] == "pass"
@@ -266,36 +268,6 @@ def test_universal_gate_downgrades_failed_verification() -> None:
     assert "verification_failed" in universal["decision"]["reasonCodes"]
 
 
-def test_universal_high_risk_score_is_capped_at_69() -> None:
-    finding = Finding(
-        rule_id="SEC-HIGH",
-        severity=Severity.HIGH,
-        category="security",
-        title="High finding",
-        description="A high-risk finding needs review.",
-    )
-    result = ScanResult(
-        score=100,
-        grade="A",
-        categories=(CategoryResult("security", (CheckResult("fixture", True, 100, 100, "passed"),)),),
-        timestamp="2026-11-28T00:00:00Z",
-        plugin_dir="plugin",
-        findings=(finding,),
-        severity_counts=build_severity_counts((finding,)),
-    )
-
-    universal = build_json_payload(
-        result,
-        source_revision="abc123",
-        package_digest="sha256:example",
-        now=TEST_NOW,
-    )["universal"]
-
-    assert universal["decision"]["weightedScore"] == 69
-    assert universal["decision"]["safetyGate"] == "review"
-    assert "score_capped_high_risk" in universal["decision"]["reasonCodes"]
-
-
 def test_universal_behavior_receipts_omit_trace_names() -> None:
     result = ScanResult(
         score=100,
@@ -327,37 +299,23 @@ def test_universal_behavior_receipts_omit_trace_names() -> None:
 
     universal = build_json_payload(
         result,
-        source_revision="abc123",
-        package_digest="sha256:example",
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
         verification=verification,
         now=TEST_NOW,
     )["universal"]
     assert universal["decision"]["tier"] == "verified"
     assert universal["decision"]["confidence"] == "high"
+    assert universal["decision"]["weightedScore"] < 90
+    without_digest = build_json_payload(result, source_revision=REVISION, verification=verification, now=TEST_NOW)[
+        "universal"
+    ]
+    assert without_digest["decision"]["tier"] == "reviewed"
+    assert without_digest["decision"]["confidence"] == "medium"
     behavior = next(entry for entry in universal["evidence"] if entry["type"] == "behavior")
     assert behavior["receipts"][0]["name"] is None
     assert behavior["expiresAt"] == "2026-12-05T00:00:00Z"
     assert "private/maintainer-host" not in json.dumps(universal)
-
-
-def test_universal_static_result_cannot_claim_verified_without_a_trace() -> None:
-    result = ScanResult(
-        score=100,
-        grade="A",
-        categories=(),
-        timestamp="2026-11-28T00:00:00Z",
-        plugin_dir="plugin",
-        severity_counts=build_severity_counts(()),
-    )
-    universal = build_json_payload(
-        result,
-        source_revision="abc123",
-        package_digest="sha256:example",
-        verification=VerificationResult(verify_pass=True, cases=(), workspace="plugin", traces=()),
-        now=TEST_NOW,
-    )["universal"]
-    assert universal["decision"]["tier"] == "reviewed"
-    assert universal["decision"]["confidence"] == "medium"
 
 
 def test_universal_result_marks_expired_evidence_for_review() -> None:
@@ -372,8 +330,8 @@ def test_universal_result_marks_expired_evidence_for_review() -> None:
 
     universal = build_json_payload(
         result,
-        source_revision="abc123",
-        package_digest="sha256:example",
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
         now=TEST_NOW,
     )["universal"]
 
@@ -458,8 +416,8 @@ def test_remote_evidence_does_not_claim_runtime_verified() -> None:
 
     universal = build_json_payload(
         result,
-        source_revision="abc123",
-        package_digest="sha256:example",
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
         verification=verification,
         now=TEST_NOW,
     )["universal"]

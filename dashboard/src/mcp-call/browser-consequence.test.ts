@@ -39,3 +39,13 @@ for (const [name, brk] of [["CR", "\r"], ["CRLF", "\r\n"], ["line separator", "â
   assert(shown === "// note\ndocument.cookie", `T-BCQ-13 ${name}: code after a comment shows on its own line, as it runs`);
 }
 assert(codeOf("a\u0007b") === "a b", "T-BCQ-14: other control characters still become spaces");
+const visit = browserConsequence("navigate", "shop.example");
+assert(/Opens shop\.example/.test(visit.text) && /as you/.test(visit.text), "T-BCQ-15: opening a page names the site and says the visit carries the sign-in");
+assert(!/buy|post|change settings/.test(visit.text), "T-BCQ-16: opening a page does not claim it can buy, post or change settings");
+assert(/Opens a page/.test(browserConsequence("navigate", null).text), "T-BCQ-17: opening an unnamed page still reads as a sentence");
+const scripted = browserConsequence("navigate", "shop.example", true, true, true);
+assert(
+  scripted.tone === "danger" && /Runs code/.test(scripted.text) && !/^Opens/.test(scripted.text),
+  "T-BCQ-18: a navigation that runs page code says so instead of describing a visit",
+);
+assert(/buy, post or change settings/.test(scripted.text), "T-BCQ-19: running page code keeps the act-as-you warning");

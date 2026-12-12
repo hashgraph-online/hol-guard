@@ -1,0 +1,80 @@
+//! The environment a contained run starts with.
+
+use super::*;
+
+/// The environment the native filter leaves a contained run started from
+/// `cwd` in `workspace`: a private home and temporary directory under
+/// `private_root`, any linked `user_site_root`, and `settings` exported over
+/// the process environment. `PYTHONPATH` and `VIRTUAL_ENV` keep the host's
+/// spelling, `~` expanded, as Guard's own sink hands them over.
+pub(in super::super) fn restricted_environment(
+    workspace: &str,
+    cwd: &str,
+    private_root: &str,
+    allowed_executables: &[String],
+    user_site_root: Option<&str>,
+    settings: &[(String, String)],
+) -> Outcome<BTreeMap<String, String>> {
+    let pythonpath = |value: &str| {
+        value
+            .split(':')
+            .map(|item| {
+                if item.is_empty() {
+                    String::new()
+                } else {
+                    py_normal(&expand_user(item))
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(":")
+    };
+    // What the run inherited (the harness's own hooks included) is filtered
+    // leniently; only a `PYTHONPATH` the command sets itself can refuse it.
+    let mut source: Map<String, Value> = Map::new();
+    let mut inherited_pythonpath = None;
+    for (name, value) in environment() {
+        match name.as_str() {
+            "PYTHONPATH" => inherited_pythonpath = Some(pythonpath(&value)),
+            "VIRTUAL_ENV" => {
+                source.insert(name, Value::String(py_normal(&expand_user(&value))));
+            }
+            _ => {
+                source.insert(name, Value::String(value));
+            }
+        }
+    }
+    for (name, value) in settings.iter().cloned() {
+        let value = match name.as_str() {
+            "PYTHONPATH" => pythonpath(&value),
+            "VIRTUAL_ENV" => py_normal(&expand_user(&value)),
+            _ => value,
+        };
+        source.insert(name, Value::String(value));
+    }
+    let launch_environment = native(
+        "environment",
+        json!({
+            "source": source,
+            "workspace": workspace,
+            "cwd": cwd,
+            "private_home": format!("{private_root}/home"),
+            "private_tmp": format!("{private_root}/tmp"),
+            "allowed_executables": allowed_executables,
+            "user_site_root": user_site_root,
+            "inherited_pythonpath": inherited_pythonpath,
+        }),
+    )?;
+    match launch_environment {
+        Value::Object(entries) => entries
+            .into_iter()
+            .map(|(name, value)| Some((name, value.as_str()?.to_owned())))
+            .collect::<Option<_>>(),
+        _ => None,
+    }
+    .ok_or_else(|| {
+        Failure::new(
+            SANDBOX_UNAVAILABLE,
+            "Invalid native restricted environment reply.",
+        )
+    })
+}

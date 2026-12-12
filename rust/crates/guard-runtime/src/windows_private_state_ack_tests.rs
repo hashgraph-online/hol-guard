@@ -62,3 +62,22 @@ fn prune_keeps_live_and_replacement_publications() {
     );
     assert_eq!(store.read(DIRECTORY, name, 1_024, None), Ok(None));
 }
+
+#[test]
+fn prune_removes_a_renewal_by_the_same_retiring_owner() {
+    let store = FakeStore::default();
+    let name = DIRECT_LANE_ACK_FILE_NAME;
+    let original = ack('a', "windows:123");
+    let renewal = ack('b', "windows:123");
+    store.write(DIRECTORY, name, &original, ROOT).unwrap();
+
+    assert_eq!(
+        prune_direct_lane_ack(&store, DIRECTORY, ROOT, |pid, token| {
+            assert_eq!((pid, token), (12, "windows:123"));
+            store.write(DIRECTORY, name, &renewal, ROOT).unwrap();
+            true
+        }),
+        Ok(true)
+    );
+    assert_eq!(store.read(DIRECTORY, name, 1_024, None), Ok(None));
+}

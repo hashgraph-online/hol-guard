@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from ci.gauntlet.cargo_package_fixtures import CARGO_HOME_CD_CASE, add_cargo_package
 from ci.gauntlet.fixtures import (
     HOME_TOOLCHAIN_INIT_TEXT,
     HOME_TOOLCHAIN_LAUNCHER,
@@ -186,5 +187,6 @@ def write_home_tree(home: Path) -> None:
     _git(home / "other-project", "commit", "--quiet", "-m", "sibling base", home=home)
     sibling_wt = str(home / "other-project-wt")
     _git(home / "other-project", "worktree", "add", "--quiet", "-b", "fix/report-window", sibling_wt, home=home)
+    add_cargo_package(Path(sibling_wt), CARGO_HOME_CD_CASE)
     # Installed after the baseline commit, as an untracked `npm install` leaves it.
     _sibling_test_runner(home / "other-project")

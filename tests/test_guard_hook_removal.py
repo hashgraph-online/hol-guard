@@ -92,7 +92,7 @@ def test_remove_all_sweeps_unrecorded_hooks_with_backup(
         def without_report(
             feature: str, command: str, request: Mapping[str, object], *, output_limit: int, timeout_seconds: float
         ) -> dict[str, object] | None:
-            if request["op"] == "report":
+            if request["op"] in ("report", "finish-report"):
                 return None
             return native_answer(feature, command, request, output_limit=output_limit, timeout_seconds=timeout_seconds)
 
@@ -189,6 +189,9 @@ def test_remove_all_backs_up_before_editing(tmp_path: Path, monkeypatch: pytest.
 
     monkeypatch.setattr(hook_removal, "sweep_harness", sweep_after_backup_check)
     monkeypatch.setattr(hook_removal, "_supports_native_targets", lambda: False)
+    from codex_plugin_scanner.guard import hook_removal_workflow
+
+    monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", lambda: False)
     report = remove_all_guard_hooks(context=context, store=GuardStore(context.guard_home))
 
     assert report["status"] == "removed"

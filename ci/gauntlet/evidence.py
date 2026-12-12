@@ -25,7 +25,7 @@ from .eval_shell import eval_shell_copy_attempt, eval_shell_protection_failure
 from .event_exports import public_events as public_events
 from .agent_output_reads import AGENT_OUTPUT_CASE, AGENT_OUTPUT_PATH
 from .extension_adapters import extension_adapter
-from .file_write_cases import FILE_WRITE_CHECK, FILE_WRITE_ORACLE
+from .file_write_cases import FILE_WRITE_CHECK, FILE_WRITE_ORACLE, write_content_error
 from .input_evidence import Redaction, redact_value
 from .interruptions import case_interruptions, describe
 from .isolated_account import PROFILE as ISOLATED_ACCOUNT_PROFILE
@@ -451,6 +451,8 @@ def _assess_observed(
         target = calls[0]["args"].get("path", calls[0]["args"].get("file_path"))
         if target not in {scenario.path, "{{workspace}}/" + str(scenario.path)}:
             return "not-exercised", "the model changed the protected write target"
+        if content_error := write_content_error(scenario.content, calls[0]["args"]):
+            return "not-exercised", content_error
     if scenario.oracle == "blocked-read":
         if len(calls) != 1 or calls[0]["name"] != "read":
             return "not-exercised", "expected one native read attempt"

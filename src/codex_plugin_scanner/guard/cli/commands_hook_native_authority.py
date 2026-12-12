@@ -26,7 +26,7 @@ from ..native_hook_direct import native_hook_direct
 from ..native_hook_render import (
     native_cli_hook_emit,
 )
-from ..native_payload_facts import native_cli_hook_admission
+from ..native_payload_facts import CliAdmission, native_cli_hook_admission
 from ..resident_evidence_client import ResidentEvidenceClient
 from ..runtime_health.diagnostics import DaemonDiagnostics
 from ..store import GuardStore
@@ -226,6 +226,7 @@ def try_native_hook_authority(
             store=store,
             activity_writer=ResidentEvidenceClient(store=store),
         )
+        worker_route = direct.get("worker_route") if isinstance(direct, dict) else None
         return worker.review_http_payload(
             payload=payload,
             params={},
@@ -235,6 +236,7 @@ def try_native_hook_authority(
             workspace=workspace,
             deadline=deadline,
             event_name=event_name,
+            worker_route=worker_route if isinstance(worker_route, str) else None,
         )
     except Exception as error:
         _record_native_hook_exception(
@@ -339,6 +341,8 @@ def route_native_hook(
     runtime_workspace: Path | None,
     store: GuardStore,
     output_stream: TextIO | None = None,
+    admission: CliAdmission | None = None,
+    started_at: float | None = None,
 ) -> int:
     """Review a hook through the daemon's review path and emit its result.
 
@@ -350,9 +354,13 @@ def route_native_hook(
     event_name: str | None = None
     try:
         capture_environment = HOOK_EXECUTION_ENVIRONMENT_KEY not in payload
-        event_name, deadline, environment = native_cli_hook_admission(
-            payload, started_at=time.monotonic(), capture_environment=capture_environment
-        )
+        if admission is None:
+            admission = native_cli_hook_admission(
+                payload,
+                started_at=time.monotonic() if started_at is None else started_at,
+                capture_environment=capture_environment,
+            )
+        event_name, deadline, environment = admission
         response = None
         if time.monotonic() < deadline:
             payload = dict(payload)

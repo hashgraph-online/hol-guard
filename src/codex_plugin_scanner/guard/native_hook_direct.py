@@ -14,6 +14,7 @@ from .native_runtime_resilience import native_record_resident_failure, native_re
 
 HOOK_DIRECT_FEATURE = "hook-direct-v1"
 HOOK_DIRECT_DEADLINE_AT_FEATURE = "hook-direct-deadline-at-v1"
+_HOOK_WORKER_ROUTE_FEATURE = "hook-worker-route-v1"
 
 
 def native_hook_direct(
@@ -49,6 +50,8 @@ def native_hook_direct(
     features = getattr(capabilities, "features", ())
     if HOOK_DIRECT_DEADLINE_AT_FEATURE in features:
         request["deadline_at_unix_micros"] = deadline_at_unix_micros
+    if _HOOK_WORKER_ROUTE_FEATURE in features:
+        request["include_worker_route"] = True
     if lifecycle_only:
         request["lifecycle_only"] = True
     try:
@@ -68,7 +71,10 @@ def native_hook_direct(
     outcome = response.get("outcome")
     if outcome == "defer":
         native_record_resident_success(status.identity.sha256, guard_home)
-        return {"outcome": "defer", "reason": response.get("reason")}
+        deferred: dict[str, object] = {"outcome": "defer", "reason": response.get("reason")}
+        if isinstance(worker_route := response.get("worker_route"), str):
+            deferred["worker_route"] = worker_route
+        return deferred
     if outcome == "answer":
         edge = response.get("edge")
         decoded = cast(dict[str, object] | None, _decode_edge(dict(edge))) if isinstance(edge, Mapping) else None

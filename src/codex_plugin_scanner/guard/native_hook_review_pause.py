@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
+import sqlite3
 import time
 import uuid
 from collections.abc import Mapping
+from contextlib import nullcontext
 from pathlib import Path
 from typing import NamedTuple
 
 from .native_execution import _resident_request
+from .native_guard_store import GUARD_STORE_MAX_REQUEST_BYTES
+from .native_hook_adapter import NativeHookAdapterError, _request_bytes
+from .native_hook_review_binding import _review_settle_identity, admitted_call_payload
 from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
+from .sqlite_tuning import sqlite_operation_deadline
 
 FEATURE = "hook-review-pause-v1"
 _REUSE_FALLBACK_FEATURE = "hook-review-pause-reuse-fallback-v1"
@@ -35,9 +41,177 @@ class NativeHookReviewPauseError(RuntimeError):
     """The resident could not provide a bound disposition plan."""
 
 
+class NativeHookReviewReuseCompletionError(RuntimeError):
+    """The resident did not confirm the terminal review attempt."""
+
+
 class PausePlan(NamedTuple):
     action: str
     without_reuse: str | None = None
+
+
+class PausePreview(NamedTuple):
+    reuse: str | None
+    plan: PausePlan | None
+    terminal_reuse: bool = False
+
+
+class ReuseCompletion(NamedTuple):
+    reuse: str | None
+    response: dict[str, object] | None
+
+
+class PauseSelection(NamedTuple):
+    disposition: str
+    reuse: str | None = None
+    response: dict[str, object] | None = None
+
+
+def terminal_review_selection(
+    verdict: Mapping[str, object],
+    payload: Mapping[str, object],
+    relay_launch: Mapping[str, object] | None,
+    spend_before_ms: int | None,
+) -> dict[str, object]:
+    review: dict[str, object] = {
+        "terminal_review": {
+            "verdict": dict(verdict),
+            "payload": dict(payload) if relay_launch is not None else admitted_call_payload(payload),
+            "relay_launch": dict(relay_launch) if relay_launch is not None else None,
+        }
+    }
+    if spend_before_ms is not None:
+        review["spend_before_ms"] = spend_before_ms
+    return review
+
+
+def native_hook_review_pause_preview(
+    store: object,
+    *,
+    harness: str,
+    artifact_id: str,
+    tool_name: str,
+    launch_target: str,
+    workspace: Path | None,
+    identity: str | None,
+    inputs: Mapping[str, object],
+    terminal: Mapping[str, object] | None = None,
+    deadline: float | None = None,
+) -> PausePreview | PauseSelection | None:
+    """Settle a selected ordinary retry, retaining the peek on earlier peers."""
+    effect = getattr(store, "native_review_pause_effect", None)
+    if not callable(effect) or identity is None or not launch_target:
+        return None
+    facts = _review_settle_identity(harness, artifact_id, tool_name, launch_target, workspace)
+    facts.update(artifact_hash=identity, spend=False, peek=True)
+    method = "settle_native_review_reuse"
+    args = {**facts, "pause_plan": dict(inputs), "include_terminal_reuse": True}
+    if terminal is not None:
+        candidate = {**args, "terminal_selection": dict(terminal)}
+        request = {"action": "reuse", "method": method, "args": candidate}
+        try:
+            if _request_bytes(request) <= GUARD_STORE_MAX_REQUEST_BYTES:
+                args = candidate
+        except NativeHookAdapterError:
+            pass
+    try:
+        try:
+            context = (
+                sqlite_operation_deadline(deadline)
+                if deadline is not None and "terminal_selection" in args
+                else nullcontext()
+            )
+            with context:
+                result = effect(action="reuse", method=method, args=args)
+        except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error) as error:
+            settle = getattr(store, method, None)
+            if not callable(settle) or getattr(error, "reason", None) != "native_guard_store_method_unknown":
+                raise
+            result = settle(**facts)
+    except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
+        if "terminal_selection" in args:
+            raise NativeHookReviewReuseCompletionError("native_hook_review_reuse_completion_unavailable") from None
+        return PausePreview(None, None)
+    if not isinstance(result, Mapping):
+        if "terminal_selection" not in args or result in ("blocked", "allowed", "pending") or result is None:
+            return PausePreview(result if result in ("blocked", "allowed", "pending") else None, None)
+        raise NativeHookReviewReuseCompletionError("native_hook_review_reuse_completion_unavailable")
+    if "terminal_selection" in args and set(result) == {"action", "reuse", "response"}:
+        reuse, response = result["reuse"], result["response"]
+        action = result["action"]
+        if action == "reuse":
+            completion = _reuse_completion(reuse, response)
+            if completion is not None and completion.reuse is not None:
+                return PauseSelection("reuse", completion.reuse, completion.response)
+        elif action in ("expired", "saved_decision", "custom_response", "containment", "package_response", "queue"):
+            if reuse is None and response is None:
+                return PauseSelection(action)
+        raise NativeHookReviewReuseCompletionError("native_hook_review_reuse_completion_unavailable")
+    reuse = result.get("reuse")
+    action = result.get("action")
+    fallback = result.get("without_reuse")
+    continuation = ("containment", "package_response", "queue")
+    keys = {"reuse", "action", "without_reuse"}
+    terminal_reuse = set(result) == keys | {"terminal_reuse"} and result.get("terminal_reuse") is True
+    if (
+        (set(result) != keys and not terminal_reuse)
+        or reuse not in (None, "blocked", "allowed", "pending")
+        or not isinstance(action, str)
+        or action not in ("reuse", "saved_decision", "custom_response", *continuation)
+        or (action == "reuse" and (reuse is None or fallback not in continuation))
+        or (action != "reuse" and fallback is not None)
+    ):
+        raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
+    plan = PausePlan(action, fallback if isinstance(fallback, str) else None)
+    return PausePreview(reuse if isinstance(reuse, str) else None, plan, terminal_reuse)
+
+
+def complete_native_hook_review_reuse(
+    store: object,
+    *,
+    harness: str,
+    artifact_id: str,
+    tool_name: str,
+    launch_target: str,
+    workspace: Path | None,
+    identity: str | None,
+    spend_before_ms: int | None,
+    verdict: Mapping[str, object],
+    payload: Mapping[str, object],
+    relay_launch: Mapping[str, object] | None,
+) -> ReuseCompletion | None:
+    """Send one negotiated spend. A missing or malformed reply stays uncertain."""
+    effect = getattr(store, "native_review_pause_effect", None)
+    if not callable(effect) or identity is None or not launch_target:
+        return None
+    facts = _review_settle_identity(harness, artifact_id, tool_name, launch_target, workspace)
+    facts.update(artifact_hash=identity, spend=True)
+    facts.update(terminal_review_selection(verdict, payload, relay_launch, spend_before_ms))
+    request = {"action": "reuse", "method": "complete_native_review_reuse", "args": facts}
+    try:
+        if _request_bytes(request) > GUARD_STORE_MAX_REQUEST_BYTES:
+            return None
+    except NativeHookAdapterError:
+        return None
+    try:
+        reply = effect(**request)
+    except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
+        raise NativeHookReviewReuseCompletionError("native_hook_review_reuse_completion_unavailable") from None
+    if isinstance(reply, Mapping) and set(reply) == {"reuse", "response"}:
+        completion = _reuse_completion(reply["reuse"], reply["response"])
+        if completion is not None:
+            return completion
+    raise NativeHookReviewReuseCompletionError("native_hook_review_reuse_completion_unavailable")
+
+
+def _reuse_completion(reuse: object, response: object) -> ReuseCompletion | None:
+    if (reuse is None or reuse == "pending") and response is None:
+        return ReuseCompletion(None if reuse is None else "pending", None)
+    if isinstance(reuse, str) and reuse in ("allowed", "blocked") and isinstance(response, dict):
+        expected = "accepted" if reuse == "allowed" else "blocked"
+        if response.get("approval_reuse_status") == expected:
+            return ReuseCompletion(reuse, response)
+    return None
 
 
 def native_hook_review_pause(
@@ -97,4 +271,14 @@ def native_hook_review_pause(
     return PausePlan(action, fallback if isinstance(fallback, str) else None)
 
 
-__all__ = ["FEATURE", "NativeHookReviewPauseError", "PausePlan", "native_hook_review_pause"]
+__all__ = [
+    "FEATURE",
+    "NativeHookReviewPauseError",
+    "NativeHookReviewReuseCompletionError",
+    "PausePlan",
+    "PauseSelection",
+    "complete_native_hook_review_reuse",
+    "native_hook_review_pause",
+    "native_hook_review_pause_preview",
+    "terminal_review_selection",
+]
