@@ -83,6 +83,7 @@ fn values_beside_those_shapes_stay_flagged() {
 fn review_found_bypasses_stay_flagged() {
     let mixed = ["Kq7x", "P9mN", "2vR8", "sT4w"].concat();
     let digits = ["1837", "4659", "2018", "3746"].concat();
+    let lower = ["kqxp", "mnrv", "stwz", "abcd"].concat();
     let lines = [
         "// admin password: which horse battery staple".to_owned(),
         format!("# lease token: is my {mixed}"),
@@ -90,6 +91,8 @@ fn review_found_bypasses_stay_flagged() {
         format!("const token = identity<bigint>({digits}n);"),
         format!("const kind = isEmail ? 'reset_token' : 'label' + '{mixed}';"),
         format!("const kind = ok ? '{mixed}_token' : 'invite';"),
+        format!("Is it set? \"api-token\": \"{lower}\""),
+        format!("const kind = ok ?'reset-token': '{lower}';"),
     ];
     for line in &lines {
         assert!(flagged(line), "stays flagged: {line}");

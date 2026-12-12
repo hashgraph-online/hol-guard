@@ -125,6 +125,11 @@ fn is_pattern_text(key: &str, value: &str, before: &str) -> bool {
 /// A quoted name opened right after a ternary `?`, closed by the key, with a
 /// plain label as the other branch and nothing joined on after it.
 fn is_ternary_label(key: &str, value: &str, before: &str, rest: &str) -> bool {
+    // A ternary is written ` ? a : b`; a key glued to its `:` is an object
+    // key, not a branch.
+    if key.len() == key.trim_end().len() {
+        return false;
+    }
     let key = key.trim_end();
     let Some(quote) = key.chars().last().filter(|c| matches!(c, '"' | '\'' | '`')) else {
         return false;
@@ -140,13 +145,18 @@ fn is_ternary_label(key: &str, value: &str, before: &str, rest: &str) -> bool {
             None => return false,
         },
     };
-    let head = head.trim_end();
-    opened.len() + tail.len() <= MAX_LABEL
+    // The `?` stands alone with space on both sides, unlike a question mark
+    // that ends a sentence.
+    let Some(condition) = head.trim_end().strip_suffix('?') else {
+        return false;
+    };
+    let spaced = head.len() > head.trim_end().len() && condition.ends_with(char::is_whitespace);
+    spaced
+        && !condition.trim_end().ends_with('?')
+        && opened.len() + tail.len() <= MAX_LABEL
         && plain_words(opened)
         && plain_words(tail)
         && !(opened.is_empty() && tail.is_empty())
-        && head.ends_with('?')
-        && !head.ends_with("??")
         && plain_label(value)
         && rest
             .trim_start()
