@@ -19,7 +19,6 @@
 //! daemon until the next session start that hands off to Python.
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::Path;
 use std::time::Instant;
 
@@ -210,6 +209,7 @@ fn verify_daemon(
 
 pub(crate) struct InstalledDaemon {
     pub(crate) url: DaemonUrl,
+    pub(crate) frozen_executable_dependency: Option<Value>,
     state: AuthenticatedState,
 }
 
@@ -247,49 +247,34 @@ pub(crate) fn verified_installed_daemon(
         return None;
     }
     let fingerprint = state.text("runtime_fingerprint");
-    let matches = if frozen {
-        matches_frozen_executable(Path::new(executable), fingerprint)
+    let frozen_executable_dependency = if frozen {
+        Some(
+            crate::transition_files::frozen_executable_dependency(
+                Path::new(executable),
+                fingerprint,
+                deadline,
+            )
+            .ok()?,
+        )
     } else {
-        crate::runtime_fingerprint::matches_installed_tree_read_only(source, version, fingerprint)
+        if !crate::runtime_fingerprint::matches_installed_tree_read_only(
+            source,
+            version,
+            fingerprint,
+        ) {
+            return None;
+        }
+        None
     };
-    if !matches || Instant::now() >= deadline {
+    if Instant::now() >= deadline {
         return None;
     }
     let url = verify_daemon(state_path, &state, "SessionStart", deadline).ok()?;
-    (Instant::now() < deadline).then_some(InstalledDaemon { url, state })
-}
-
-fn matches_frozen_executable(path: &Path, expected: &str) -> bool {
-    let read = || {
-        let mut options = fs::OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
-        }
-        let before = fs::symlink_metadata(path).ok()?;
-        if !before.is_file() {
-            return None;
-        }
-        let file = options.open(path).ok()?;
-        let opened = file.metadata().ok()?;
-        if !opened.is_file()
-            || before.len() != opened.len()
-            || before.modified().ok()? != opened.modified().ok()?
-        {
-            return None;
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            if before.dev() != opened.dev() || before.ino() != opened.ino() {
-                return None;
-            }
-        }
-        crate::codex_hook_file_identity_op::sha256_file(file, opened.len())
-    };
-    read().is_some_and(|digest| crate::constant_time_eq(digest.as_bytes(), expected.as_bytes()))
+    (Instant::now() < deadline).then_some(InstalledDaemon {
+        url,
+        frozen_executable_dependency,
+        state,
+    })
 }
 
 /// The loopback URL of a daemon that is provably down: its authenticated
