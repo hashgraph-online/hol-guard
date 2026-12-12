@@ -36,7 +36,24 @@ pub(super) fn preview_verified_context(state: &State, package_id: &str) -> (u16,
         &proposal.package,
         key,
     ) {
-        Ok(documents) => (200, json!({"package_id":package_id,"documents":documents})),
+        Ok(documents) => {
+            match super::work::reviewed_request(state, proposal, source, "", Some(&documents)) {
+                Ok(None) => (200, json!({"package_id":package_id,"documents":documents})),
+                Ok(Some(work)) => (
+                    200,
+                    json!({
+                        "package_id":package_id,"documents":[],"work":{
+                            "mode":work.request.mode,"budget_units":work.request.budget_units,
+                            "deadline_at":work.request.deadline_at,
+                            "capability_pack_digest":work.request.capability_pack_digest,
+                            "source_digest":proposal.package.source_digest,
+                            "sender_key_id":source.sender_key_id,"network_id":source.network_id,
+                        }
+                    }),
+                ),
+                Err(_) => (409, json!({"error":"work_request_unavailable"})),
+            }
+        }
         Err(_) => (409, json!({"error":"context_not_current"})),
     }
 }
@@ -193,6 +210,13 @@ pub(super) fn admit_verified_context_enabled(
             ))
         })
         .transpose()?;
+    let work = super::work::reviewed_request(
+        &state,
+        proposal,
+        source,
+        scope_id,
+        documents.as_ref().map(|(_, docs)| docs.as_slice()),
+    )?;
     let mut package =
         serde_json::to_value(&proposal.package).map_err(|_| RuntimeError::RequestInvalid)?;
     package["network_id"] = json!(source.network_id);
@@ -210,6 +234,9 @@ pub(super) fn admit_verified_context_enabled(
     state.context_proposals[index].state = "admitted".into();
     state.context_proposals[index].cigar_source_installed = installed;
     state.context_proposals[index].content_key = None;
+    if let Some(work) = work {
+        state.work.push(work);
+    }
     save(home, &state).map_err(|_| RuntimeError::StorageOutcomeUnknown)?;
     Ok(response())
 }
