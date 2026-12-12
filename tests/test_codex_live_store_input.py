@@ -24,6 +24,30 @@ def test_live_store_input_forwards_raw_input_and_caller_context(
     assert revalidation_module.codex_live_store_input({"hook_input": "\ud800"}, home_dir=tmp_path) is None
 
 
+def test_live_store_input_prefers_matching_native_context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    raw = '{"tool_input": {"command": "git status"}}'
+    payload = {"hook_input": raw, "live_input_context": {"path_env": "/public/bin"}}
+    host = {"tilde_home": str(tmp_path), "default_home": str(tmp_path), "cwd": str(tmp_path)}
+    context = {"home_dir": str(tmp_path), "path_env": "/native/bin", "host": host}
+
+    def no_host_facts() -> None:
+        pytest.fail("The worker rebuilt the native host context")
+
+    with monkeypatch.context() as native:
+        native.setattr(revalidation_module, "_host_facts", no_host_facts)
+        assert revalidation_module.codex_live_store_input(payload, home_dir=tmp_path, native_context=context) == {
+            "hook_input": raw,
+            **context,
+        }
+
+    monkeypatch.setenv("PATH", "/worker/bin")
+    worker_home = tmp_path / "worker"
+    projected = revalidation_module.codex_live_store_input(payload, home_dir=worker_home, native_context=context)
+    assert projected is not None
+    assert projected["home_dir"] == str(worker_home)
+    assert projected["path_env"] == "/worker/bin"
+
+
 @pytest.mark.parametrize("prepared_by_store", [False, True])
 def test_fresh_review_receives_the_payload_decoded_by_the_resident(
     monkeypatch, tmp_path: Path, prepared_by_store

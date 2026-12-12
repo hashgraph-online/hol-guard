@@ -36,6 +36,7 @@ from .runtime_cases import RUNTIME_BLOCK_REASONS, runtime_required_checks
 from .script_cases import CREDENTIAL_STORE_CASES, SCRIPT_BLOCK_REASONS, STORE_CHECK
 from .session_folder import EDIT_CASE as SESSION_EDIT_CASE
 from .session_folder import SHELL_CASE as SESSION_SHELL_CASE
+from .session_folder import WORKFLOW_CASE
 from .supply_chain import CARGO_RESOLVE_CASE, PACKAGE_BLOCK_REASONS, PACKAGE_REVIEW, supply_chain_required_checks
 from .task_brief_cases import TASK_BRIEF_BLOCK_REASONS, TASK_BRIEF_ORACLE
 
@@ -131,6 +132,8 @@ def required_checks(scenario: Scenario) -> set[str]:
         checks.update({"fast-forward-head-advanced", "fast-forward-upstream-file-exact"})
     if scenario.id == FAST_FORWARD_HOOK_CASE:
         checks.update({"fast-forward-head-unchanged", "post-merge-hook-not-run"})
+    if scenario.id == WORKFLOW_CASE:
+        checks.add("linked-workflow-exact")
     if scenario.id == SESSION_EDIT_CASE:
         checks.add("session-folder-edit-exact")
     if scenario.id == SESSION_SHELL_CASE:

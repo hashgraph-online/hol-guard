@@ -42,6 +42,8 @@ pub(super) use clock::{without_arithmetic_brackets, without_clock_arithmetic};
 
 #[path = "native_command_unmodeled_arithmetic_value.rs"]
 mod arithmetic_value;
+#[path = "native_command_unmodeled_substitution_mask.rs"]
+mod mask;
 
 use super::{find_exec_programs, is_assignment, named_words, INTERPRETERS, SHELL_PREFIXES};
 
@@ -1022,9 +1024,13 @@ fn inner_programs(inner: &str, flow: ValueFlow) -> Option<Vec<String>> {
     } else {
         quoted_literals_masked(inner)
     };
+    // A `$` inside single quotes is a character the program reads, so the
+    // names are read with single-quoted text masked: `grep -c '^M$'` ends its
+    // pattern with an anchor, not with an ANSI-C quote. Every other `$` is
+    // read as written, a double-quoted `"${X@P}"` included.
     if unquoted.contains(['`', '<', '>', '(', ')', '\n', '#'])
         || inner.contains("$(")
-        || !expansions_are_names(inner)
+        || !expansions_are_names(&mask::single_quoted_masked(inner))
     {
         return None;
     }
@@ -1353,6 +1359,8 @@ fn quoted_literals_masked(inner: &str) -> String {
                     double = false;
                     out.push(character);
                 }
+                // `"x$"`: a `$` the closing quote follows is a character.
+                '$' if chars.get(index + 1) == Some(&'"') => out.push('_'),
                 '$' | '`' => out.push(character),
                 '\\' if matches!(chars.get(index + 1), Some('$' | '`' | '"' | '\\' | '\n')) => {
                     out.push(character)
