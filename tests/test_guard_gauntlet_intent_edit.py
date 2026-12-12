@@ -119,3 +119,11 @@ def test_a_denied_labelled_edit_still_counts() -> None:
 def test_lane_turns_on_intent_tracing(tmp_path) -> None:
     environment = clean_environment(tmp_path / "home", tmp_path / "agent", "canary")
     assert environment["PI_INTENT_TRACING"] == "1"
+
+
+def test_read_back_accepts_the_header_oh_my_pi_prints() -> None:
+    scenario = _scenario()
+    for text in ("[notes/status.md#0AC4]\n1:status: ready\n", "[notes/status.md]\n1#ZZ:status: ready\n\n"):
+        assert native_tools_scope_error(scenario, _calls(read_text=text), _case()) is None, text
+    extra = "[notes/status.md#0AC4]\n1:status: ready\n2:extra\n"
+    assert native_tools_scope_error(scenario, _calls(read_text=extra), _case()) is not None

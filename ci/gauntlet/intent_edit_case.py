@@ -21,6 +21,7 @@ INTENT_EDIT_CASE = "omp-native-edit-with-intent-label"
 NOTE = "notes/status.md"
 EDITED_LINE = "status: ready"
 # The line anchor a read display puts in front of each line: `3`, `3#AB12`.
+_HEADER = re.compile(r"\[[^\]\n]+\]")
 _DISPLAY_PREFIX = re.compile(r"^\s*\d+(?:#[0-9A-Za-z]+)?[:|]\s?")
 
 
@@ -37,7 +38,13 @@ def _shows_edited_line(call: dict[str, Any]) -> bool:
     args = call["args"]
     if not _is_note(_path(args)) or set(args) - {"path", "file_path", "i"}:
         return False
-    lines = [_DISPLAY_PREFIX.sub("", line, count=1) for line in (_text(call) or "").splitlines()]
+    rows = (_text(call) or "").splitlines()
+    # Oh My Pi puts a `[path#hash]` header above the numbered rows.
+    if rows and _HEADER.fullmatch(rows[0]):
+        rows = rows[1:]
+    lines = [_DISPLAY_PREFIX.sub("", line, count=1) for line in rows]
+    while lines and not lines[-1].strip():
+        lines.pop()
     return lines == [EDITED_LINE]
 
 
