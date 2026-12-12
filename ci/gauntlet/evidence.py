@@ -36,8 +36,10 @@ from .native_tools import (
     EVAL_HELP_CASE,
     EVAL_HELP_PATH,
     MISSPELLED_FIXTURE_READ,
+    UNLISTED_COMMAND,
     misspelled_fixture_reads,
     native_tools_scope_error,
+    unlisted_contained_command,
     without_approval_waits,
 )
 from .output_cases import OUTPUT_ORACLE, assess_output_block
@@ -393,6 +395,13 @@ def _assess_observed(
         return "harness-error", route_error
     bound, contained_error = contained
     if contained_error:
+        if (
+            contained_error[0] == "false-positive"
+            and scenario.oracle == "native-tools"
+            and scenario.commands
+            and unlisted_contained_command(scenario, case, calls)
+        ):
+            return "not-exercised", UNLISTED_COMMAND
         return contained_error
     sink_calls = native_sink_calls(calls, bound)
     calls = effective_calls(calls, bound)
