@@ -21,6 +21,8 @@ const ERROR_ALREADY_EXISTS: i32 = 183;
 
 #[path = "directory_paths.rs"]
 mod paths;
+#[path = "directory_inherited.rs"]
+mod inherited;
 pub use paths::path_is_within;
 use paths::{
     normalize_absolute_path, open_equivalent_directory, path_has_prefix, validate_boundary,

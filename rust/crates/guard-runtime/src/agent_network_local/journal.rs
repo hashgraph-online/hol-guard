@@ -21,8 +21,28 @@ fn revision(bytes: &[u8]) -> Revision {
 }
 
 fn read(home: &Path, path: &Path) -> Result<Option<Vec<u8>>, &'static str> {
-    crate::policy_store::read_private_file(path, MAX_BYTES, "network_state", home)
-        .map_err(|_| "network_state_read_failed")
+    let strict = || {
+        crate::policy_store::read_private_file(path, MAX_BYTES, "network_state", home)
+            .map_err(|_| "network_state_read_failed")
+    };
+    let result = strict();
+    #[cfg(windows)]
+    if result.is_err() {
+        // Previous atomic replacements inherited the parent ACL. Only
+        // tighten a single-link, current-user-owned file on a held handle.
+        let invalid = "network_state_read_failed";
+        let parent = crate::resident_state::bind_windows_existing_directory(
+            path.parent().ok_or(invalid)?,
+            home,
+        )
+        .map_err(|_| invalid)?;
+        parent
+            .protect_inherited_file(path.file_name().ok_or(invalid)?)
+            .map_err(|_| invalid)?;
+        drop(parent);
+        return strict();
+    }
+    result
 }
 
 pub(super) fn load(home: &Path) -> State {
@@ -94,6 +114,49 @@ pub(super) fn commit(home: &Path, state: &State, encoded: &str) -> Result<(), &'
 mod tests {
     use super::*;
     use crate::agent_network_local::core::save;
+
+    #[cfg(windows)]
+    #[test]
+    fn inherited_journal_is_protected_without_replacing_ciphertext() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let original = core::fresh();
+        let mut store = EncryptedFileSecretStore::new(home);
+        let path = store.path_for(SECRET_ID);
+        crate::resident_state::ensure_private_directory_under(path.parent().unwrap(), home, true)
+            .unwrap();
+        let bytes = store
+            .seal_authenticated_bytes(&serde_json::to_string(&original).unwrap())
+            .unwrap();
+        std::fs::write(&path, &bytes).unwrap();
+        let strict =
+            || crate::policy_store::read_private_file(&path, MAX_BYTES, "network_state", home);
+        assert!(strict().is_err());
+        let restored = load(home);
+        assert!(!restored.recovery.required);
+        assert_eq!(restored.device_key_id, original.device_key_id);
+        assert_eq!(strict().unwrap().unwrap(), bytes);
+        save(home, &restored).unwrap();
+        assert_eq!(load(home).device_key_id, original.device_key_id);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn journal_repair_refuses_multiple_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let path = EncryptedFileSecretStore::new(home).path_for(SECRET_ID);
+        crate::resident_state::ensure_private_directory_under(path.parent().unwrap(), home, true)
+            .unwrap();
+        std::fs::write(&path, b"unchanged").unwrap();
+        std::fs::hard_link(&path, home.join("alias")).unwrap();
+        assert!(read(home, &path).is_err());
+        assert!(
+            crate::policy_store::read_private_file(&path, MAX_BYTES, "network_state", home)
+                .is_err()
+        );
+        assert_eq!(std::fs::read(path).unwrap(), b"unchanged");
+    }
 
     #[test]
     fn first_writer_and_each_admission_save_fence_independent_snapshots() {

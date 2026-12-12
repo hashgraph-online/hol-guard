@@ -235,6 +235,10 @@ pub(super) fn open_raw_with_flags(
 }
 
 pub(super) fn validate_handle(handle: &std::fs::File, directory: bool) -> io::Result<()> {
+    validated_link_count(handle, directory).map(|_| ())
+}
+
+pub(super) fn validated_link_count(handle: &std::fs::File, directory: bool) -> io::Result<DWORD> {
     let raw = handle.as_raw_handle() as HANDLE;
     // SAFETY: `raw` is a live handle borrowed for the duration of each query.
     if unsafe { GetFileType(raw) } != FILE_TYPE_DISK {
@@ -271,7 +275,7 @@ pub(super) fn validate_handle(handle: &std::fs::File, directory: bool) -> io::Re
     {
         return Err(invalid_object(directory));
     }
-    Ok(())
+    Ok(information.nNumberOfLinks)
 }
 
 fn invalid_object(directory: bool) -> io::Error {
