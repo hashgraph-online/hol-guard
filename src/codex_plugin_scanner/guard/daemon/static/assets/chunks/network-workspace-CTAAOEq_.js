@@ -891,6 +891,8 @@ class AgentNetworkEnrollmentConflictError extends Error {
 }
 class NetworkConsentRequired extends Error {
 }
+class NetworkAlphaAccessRequired extends Error {
+}
 class NetworkSelectionChanged extends Error {
 }
 class NetworkRunEnded extends Error {
@@ -906,6 +908,7 @@ async function enrollmentRequest(action, payload) {
   if (response.ok) return response.json();
   const reason = (await response.json().catch(() => null))?.error;
   if (reason === "network_consent_required") throw new NetworkConsentRequired();
+  if (reason === "alpha_capability_unavailable" || reason === "alpha_capability_invalid") throw new NetworkAlphaAccessRequired();
   if (reason === "network_selection_changed") throw new NetworkSelectionChanged();
   if (reason === "network_run_ended") throw new NetworkRunEnded();
   if (reason === "network_quote_unspent") throw new NetworkQuoteUnspent();
@@ -1086,6 +1089,8 @@ function Enrollment({ networks, initialAgent }) {
     if (reason instanceof NetworkConsentRequired) {
       setNeedsConsent(true);
       setError("Choose Networks when you connect Guard Cloud. You’ll confirm any fee separately.");
+    } else if (reason instanceof NetworkAlphaAccessRequired) {
+      setError("This device needs current Networks alpha access. Ask your alpha administrator to renew access for this build, then retry here.");
     } else if (reason instanceof NetworkSelectionChanged) {
       setError("Check your Cloud workspace and the selected agent. Guard could not verify this registration.");
     } else if (reason instanceof AgentNetworkEnrollmentConflictError) {
@@ -1301,13 +1306,14 @@ function Enrollment({ networks, initialAgent }) {
         setError("The original run is unavailable. Choose a managed agent to connect to this registration without paying again.");
         return;
       }
-      if (reason instanceof NetworkSelectionChanged || reason instanceof NetworkConsentRequired) {
+      const accessChanged = reason instanceof NetworkSelectionChanged || reason instanceof NetworkConsentRequired || reason instanceof NetworkAlphaAccessRequired;
+      if (accessChanged) {
         setSaved(void 0);
         setRuntime(void 0);
         setQuote(void 0);
         setLocked(reason instanceof NetworkSelectionChanged || !!saved || !!quote);
       }
-      if (quote?.quote_id === null && !locked && !(reason instanceof NetworkSelectionChanged || reason instanceof NetworkConsentRequired)) {
+      if (quote?.quote_id === null && !locked && !accessChanged) {
         setError("Guard could not verify the link. Check its status before continuing.");
       } else failure(reason, !!(saved || quote) && !saved?.runtime_id);
     } finally {
