@@ -271,6 +271,33 @@ pub(in crate::pretool) fn plain_public_url(raw: &str) -> bool {
         && !url.host_str().is_some_and(payloads::host_spells_data)
 }
 
+/// The request proofs an Oh My Pi call can carry: one of its `github`
+/// lookups, or a `read` of a public web page.
+pub(super) fn request_reads(harness: &str, signals: &GenericSignals) -> (bool, bool) {
+    (
+        super::github::proven_read(signals),
+        omp_public_web_read(harness, signals),
+    )
+}
+
+/// Oh My Pi's `read` fetches an `http(s)://` path as a web page, the same GET
+/// its `fetch` tool makes, so such a read is a network request, judged by the
+/// plain public URL proof and decided by the installed network setting.
+fn omp_public_web_read(harness: &str, signals: &GenericSignals) -> bool {
+    let [path] = signals.path_values.as_slice() else {
+        return false;
+    };
+    harness == "omp"
+        && signals.tool_name.as_deref() == Some("read")
+        && (path.starts_with("https://") || path.starts_with("http://"))
+        && !signals.sensitive_target
+        && !signals.request_body_or_method
+        && !signals.package_present
+        && signals.command.is_none()
+        && signals.url_values.is_empty()
+        && plain_public_url(path)
+}
+
 /// True only for a bounded GET-style fetch or search of public web content.
 pub(super) fn plain_public_web_request(signals: &GenericSignals) -> bool {
     let Some(tool) = signals.tool_name.as_deref() else {
