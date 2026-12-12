@@ -721,14 +721,17 @@ function saveConfirmation(confirmation) {
     return false;
   }
 }
-function NetworkEnrollmentPanel({ status }) {
+function NetworkEnrollmentPanel({ status, initialAgent }) {
   if (status?.enrollment_auth !== "cloud_dpop_v1") return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Update Guard to register agents with Guard Cloud." });
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(Enrollment, { networks: status.local_networks ?? [] });
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(Enrollment, { initialAgent, networks: status.local_networks ?? [] });
 }
-function Enrollment({ networks }) {
+function Enrollment({ networks, initialAgent }) {
   const id = reactExports.useId();
+  reactExports.useEffect(() => {
+    if (initialAgent) document.getElementById(id)?.focus();
+  }, [id, initialAgent]);
   const [agents, setAgents] = reactExports.useState([]);
-  const [agent, setAgent] = reactExports.useState("");
+  const [agent, setAgent] = reactExports.useState(initialAgent ?? "");
   const [network, setNetwork] = reactExports.useState("");
   const [name, setName] = reactExports.useState("");
   const [quote, setQuote] = reactExports.useState();
@@ -933,7 +936,7 @@ function Enrollment({ networks }) {
     return "Refresh agents";
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-slate-200 bg-white p-5", "aria-labelledby": id, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { id, className: "font-semibold text-brand-dark", children: "Register an agent with Broker" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { tabIndex: -1, id, className: "font-semibold text-brand-dark", children: "Register an agent with Broker" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(EarlierReceipt, {}),
     checking ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking this device…" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(
       "form",
@@ -950,9 +953,10 @@ function Enrollment({ networks }) {
             !agents.length && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Start an agent in This device, then refresh this list." }),
             !networks.length && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Create or join a Network to continue." }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy || !!quote, className: "grid gap-3 sm:grid-cols-2", children: [
+              agent && !agents.some((a) => a.ref === agent) && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "That run is no longer available. Choose another managed agent." }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: label, children: [
                 "Managed agent",
-                /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { className: field, value: agent, onChange: (e) => setAgent(e.target.value), children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { className: field, value: agents.some((a) => a.ref === agent) ? agent : "", onChange: (e) => setAgent(e.target.value), children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Choose an agent" }),
                   agents.map((a) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: a.ref, children: a.label }, a.ref))
                 ] })
@@ -1510,7 +1514,7 @@ function NetworkWorkspace(props) {
   }
   const localNetworks = status?.local_networks ?? [];
   const selectedNetwork = statusUnavailable || !status?.enabled ? void 0 : localNetworks.find((network) => network.network_id === routeNetworkId);
-  const defaultTab = routeNetworkId ? "swarm" : "activity";
+  const defaultTab = routeNetworkId ? "swarm" : props.enrollmentAgent && route === "/networks" ? "agents" : "activity";
   const activeTab = section?.route === route ? section.tab : defaultTab;
   const [destination, setDestination] = reactExports.useState("");
   const registrationNetwork = localNetworks.find((network) => network.network_id === destination);
@@ -1810,7 +1814,7 @@ function NetworkWorkspace(props) {
         }), children: "Acknowledge recovery" })
       ] }) : null
     ] }) : null,
-    activeTab === "agents" && status && !statusUnavailable && status.enabled && !status.recovery_required ? /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkEnrollmentPanel, { status }) : null,
+    activeTab === "agents" && status && !statusUnavailable && status.enabled && !status.recovery_required ? /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkEnrollmentPanel, { initialAgent: props.enrollmentAgent, status }) : null,
     /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-brand-dark/10 bg-surface-1 p-6 sm:p-8", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-start justify-between gap-4", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [

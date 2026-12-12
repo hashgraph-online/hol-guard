@@ -1,7 +1,7 @@
 import { r as reactExports, j as jsxRuntimeExports, aY as HiMiniXMark, a as HiMiniCommandLine, c as HiMiniCircleStack, dh as HiMiniArrowUp } from "../guard-dashboard.js";
 import { s as setSwarmContextTarget } from "./swarm-handoff-BIqKreGh.js";
 import { a as readEvents, d as directAgent, R as RejectedAction } from "./api-CFRiktOy.js";
-import { r as relativeTime, c as contextFor, s as stateLabel } from "./swarm-workspace-BxJqzfR0.js";
+import { r as relativeTime, c as contextFor, s as stateLabel } from "./swarm-workspace-BAkZLW51.js";
 function Activity({ agent, stale }) {
   const [events, setEvents] = reactExports.useState([]);
   const [error, setError] = reactExports.useState(false);
@@ -58,7 +58,7 @@ function settle(key, request, accepted) {
   pendingActions.delete(key);
   settledListeners.forEach((listener) => listener(key, request, accepted));
 }
-function AgentInspector({ agent, epoch, stale, onClose, onRefresh, onAccepted, onNavigate, context, reviews, onOpenRequest }) {
+function AgentInspector({ onEnroll, agent, epoch, stale, onClose, onRefresh, onAccepted, onNavigate, context, reviews, onOpenRequest }) {
   const [draft, setDraft] = reactExports.useState(() => pendingActions.get(`${epoch}:${agent.id}:message`)?.text ?? "");
   const [busy, setBusy] = reactExports.useState(false);
   const [confirmStop, setConfirmStop] = reactExports.useState(false);
@@ -266,6 +266,16 @@ function AgentInspector({ agent, epoch, stale, onClose, onRefresh, onAccepted, o
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "swarm-inspector-actions", children: [
       agent.controls.interrupt ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: "swarm-button", type: "button", disabled: stale || busy || pendingInterrupt !== null, onClick: () => void act("interrupt"), children: "Interrupt turn" }) : null,
       agent.controls.stop ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: "swarm-button swarm-button--danger", type: "button", disabled: stale || busy || pendingStop !== null, onClick: () => setConfirmStop(true), children: "Stop agent" }) : null,
+      onEnroll && agent.origin === "managed" && agent.agent_ref && /^sha256:[a-f0-9]{64}$/.test(agent.agent_ref) ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "button",
+        {
+          className: "swarm-button",
+          type: "button",
+          disabled: stale || busy,
+          onClick: () => agent.agent_ref && onEnroll(agent.agent_ref),
+          children: "Add to Network"
+        }
+      ) : null,
       agent.origin === "observed" ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: "swarm-button", type: "button", onClick: () => onNavigate(`/apps/${encodeURIComponent(agent.harness)}`), children: "App setup" }) : null
     ] }),
     pendingMessage && !busy ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: "swarm-text-button", disabled: stale, type: "button", onClick: () => void act("message"), children: "Check unconfirmed instruction" }) : null,

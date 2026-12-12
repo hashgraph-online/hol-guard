@@ -1,6 +1,6 @@
 import { r as reactExports, j as jsxRuntimeExports, bR as GuardModalLayer, aY as HiMiniXMark, a as HiMiniCommandLine, ap as HiMiniArrowRight, b as HiMiniFolder, a0 as HiMiniLockClosed } from "../guard-dashboard.js";
 import { l as launchAgent, R as RejectedAction } from "./api-CFRiktOy.js";
-import { i as isLive, p as projectsFor } from "./swarm-workspace-BxJqzfR0.js";
+import { i as isLive, p as projectsFor } from "./swarm-workspace-BAkZLW51.js";
 import { g as goalOf, p as parseCommand, b as blockedPaths, w as workText, M as MAX_BLOCKED } from "./work-DPWaZlHI.js";
 import "./swarm-handoff-BIqKreGh.js";
 const pendingLaunches = /* @__PURE__ */ new Map();

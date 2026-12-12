@@ -90,6 +90,25 @@ async function openNetwork(page: Page, mode: EnrollmentMode = "recover") {
   return { calls, openTab, releaseFirst };
 }
 
+test("Swarm offers enrollment only for managed runs and keeps the selection on device", async ({ page }) => {
+  const { calls } = await openNetwork(page);
+  for (const origin of ["observed", "managed"]) {
+    await page.goto("/swarm?agent=" + origin + "&guardDaemon=http://127.0.0.1:4175");
+    await expect(page.getByText("Local", { exact: true }).first()).toBeVisible();
+    const enroll = page.getByRole("button", { name: "Add to Network" });
+    if (origin === "observed") {
+      await expect(page.getByRole("button", { name: "App setup" })).toBeVisible();
+      await expect(enroll).toHaveCount(0);
+      continue;
+    }
+    await enroll.click();
+    await expect(page.getByRole("combobox", { name: "Managed agent" })).toHaveValue(selection.agent_ref);
+    await expect(page.getByRole("textbox", { name: "Agent name", exact: true })).toHaveValue("");
+    expect(page.url()).not.toContain("aaa");
+    expect(calls).toEqual([]);
+  }
+});
+
 test("returning to Work clears a failed read after a successful reload", async ({ page }) => {
   const { openTab } = await openNetwork(page);
   let first = true;

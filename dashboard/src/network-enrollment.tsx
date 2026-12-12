@@ -112,15 +112,18 @@ function saveConfirmation(confirmation?: SavedConfirmation): boolean {
   }
 }
 
-export function NetworkEnrollmentPanel({ status }: { status?: AgentNetworkLocalStatus }) {
+export function NetworkEnrollmentPanel({ status, initialAgent }: { initialAgent?: string; status?: AgentNetworkLocalStatus }) {
   if (status?.enrollment_auth !== "cloud_dpop_v1") return <p role="status">Update Guard to register agents with Guard Cloud.</p>;
-  return <Enrollment networks={status.local_networks ?? []} />;
+  return <Enrollment initialAgent={initialAgent} networks={status.local_networks ?? []} />;
 }
 
-function Enrollment({ networks }: { networks: NonNullable<AgentNetworkLocalStatus["local_networks"]> }) {
+function Enrollment({ networks, initialAgent }: { initialAgent?: string; networks: NonNullable<AgentNetworkLocalStatus["local_networks"]> }) {
   const id = useId();
+  useEffect(() => {
+    if (initialAgent) document.getElementById(id)?.focus();
+  }, [id, initialAgent]);
   const [agents, setAgents] = useState<{ ref: string; label: string }[]>([]);
-  const [agent, setAgent] = useState("");
+  const [agent, setAgent] = useState(initialAgent ?? "");
   const [network, setNetwork] = useState("");
   const [name, setName] = useState("");
   const [quote, setQuote] = useState<AgentNetworkEnrollmentQuote>();
@@ -318,7 +321,7 @@ function Enrollment({ networks }: { networks: NonNullable<AgentNetworkLocalStatu
     return "Refresh agents";
   }
   return <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby={id}>
-    <h3 id={id} className="font-semibold text-brand-dark">Register an agent with Broker</h3>
+    <h3 tabIndex={-1} id={id} className="font-semibold text-brand-dark">Register an agent with Broker</h3>
     <EarlierReceipt />
     {checking ? <p role="status">Checking this device…</p> : <form className="mt-3 space-y-3 text-sm" aria-busy={busy}
       onSubmit={event => { event.preventDefault(); if (!busy && !locked && !connected && !failed && (saved || (validTarget && validEnrollmentName(name.trim())))) void submit(); }}>
@@ -327,7 +330,8 @@ function Enrollment({ networks }: { networks: NonNullable<AgentNetworkLocalStatu
         {!agents.length && <p role="status">Start an agent in This device, then refresh this list.</p>}
         {!networks.length && <p role="status">Create or join a Network to continue.</p>}
         <fieldset disabled={busy || !!quote} className="grid gap-3 sm:grid-cols-2">
-          <label className={label}>Managed agent<select className={field} value={agent} onChange={e => setAgent(e.target.value)}>
+          {agent && !agents.some(a => a.ref === agent) && <p role="status">That run is no longer available. Choose another managed agent.</p>}
+          <label className={label}>Managed agent<select className={field} value={agents.some(a => a.ref === agent) ? agent : ""} onChange={e => setAgent(e.target.value)}>
             <option value="">Choose an agent</option>{agents.map(a => <option key={a.ref} value={a.ref}>{a.label}</option>)}
           </select></label>
           <label className={label}>Network for registration<select className={field} value={network} onChange={e => setNetwork(e.target.value)}>
