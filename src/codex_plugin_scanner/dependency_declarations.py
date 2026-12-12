@@ -35,7 +35,7 @@ def _entry(ecosystem: str, scope: str, identity: list[object]) -> _ManifestEntry
     return ecosystem, json.dumps(identity, separators=(",", ":"), ensure_ascii=True), scope
 
 
-def _npm_declarations(document: dict) -> tuple[set[_ManifestEntry], bool]:
+def _npm_declarations(document: dict[str, object]) -> tuple[set[_ManifestEntry], bool]:
     declarations = set()
     incomplete = False
     for field, scope in _NPM_SCOPES.items():
@@ -51,7 +51,7 @@ def _npm_declarations(document: dict) -> tuple[set[_ManifestEntry], bool]:
     return declarations, incomplete
 
 
-def _poetry_dependencies_present(document: dict) -> bool:
+def _poetry_dependencies_present(document: dict[str, object]) -> bool:
     tool = document.get("tool")
     poetry = tool.get("poetry") if isinstance(tool, dict) else None
     if not isinstance(poetry, dict):
@@ -66,7 +66,7 @@ def _poetry_dependencies_present(document: dict) -> bool:
     )
 
 
-def _python_declarations(document: dict) -> tuple[set[_ManifestEntry], bool]:
+def _python_declarations(document: dict[str, object]) -> tuple[set[_ManifestEntry], bool]:
     project = document.get("project", {})
     if not isinstance(project, dict):
         return set(), True
