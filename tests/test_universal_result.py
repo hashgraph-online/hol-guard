@@ -75,25 +75,6 @@ def test_universal_result_keeps_identity_and_security_decision_separate() -> Non
     assert "/private/worktree/source" not in str(universal)
 
 
-def test_universal_result_includes_declared_capabilities_without_behavior() -> None:
-    result = ScanResult(
-        score=90,
-        grade="A",
-        categories=(),
-        timestamp="2026-11-28T00:00:00Z",
-        plugin_dir="plugin",
-        declared_capabilities=("tools:search", "network_destinations:example.test/mcp"),
-    )
-
-    universal = build_json_payload(result, now=TEST_NOW)["universal"]
-
-    snapshot = universal["capabilitySnapshot"]
-    assert snapshot["declared"] == ["network_destinations:example.test/mcp", "tools:search"]
-    assert snapshot["observed"] == []
-    assert len(snapshot["digest"]) == 64
-    assert universal["drift"] == {"status": "unknown", "changedCapabilities": []}
-
-
 def test_universal_result_exposes_a_public_artifact_graph_for_mixed_surfaces() -> None:
     result = ScanResult(
         score=88,

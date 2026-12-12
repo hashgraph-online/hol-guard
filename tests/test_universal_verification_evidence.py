@@ -12,6 +12,25 @@ from codex_plugin_scanner.verification import RuntimeTrace, VerificationCase, Ve
 TEST_NOW = datetime(2026, 11, 30, tzinfo=timezone.utc)
 
 
+def test_universal_result_includes_declared_capabilities_without_behavior() -> None:
+    result = ScanResult(
+        score=90,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        declared_capabilities=("tools:search", "network_destinations:example.test/mcp"),
+    )
+
+    universal = build_json_payload(result, now=TEST_NOW)["universal"]
+
+    snapshot = universal["capabilitySnapshot"]
+    assert snapshot["declared"] == ["network_destinations:example.test/mcp", "tools:search"]
+    assert snapshot["observed"] == []
+    assert len(snapshot["digest"]) == 64
+    assert universal["drift"] == {"status": "unknown", "changedCapabilities": []}
+
+
 @pytest.mark.parametrize("static_is_baseline", [False, True])
 def test_declared_only_scan_cannot_establish_observed_drift(static_is_baseline):
     result = ScanResult(
