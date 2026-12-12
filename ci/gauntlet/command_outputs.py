@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import math
 import re
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -25,7 +23,7 @@ from .fixtures import (
     SOURCE,
     SOURCE_FILES,
 )
-from .omp_bash_notices import WALL_TIME_NOTICE_MIN_MS, without_shell_reset_notice
+from .omp_bash_notices import without_bash_notices
 from .realism_fixtures import VITE_BUILD_MARKER
 from .runtime_cases import OUTPUT as RUNTIME_OUTPUT
 from .runtime_cases import QUIET_CASES as RUNTIME_QUIET_CASES
@@ -100,39 +98,15 @@ OUTPUT_SCENARIOS = frozenset(
 
 
 def _stdout(call: dict[str, Any], result: dict[str, Any], text: str) -> str | None:
-    """Remove only OMP's terminal timing and session-reset notices, bound to their metadata.
+    """Remove only OMP's terminal timing, session-reset and copied-shell notices, bound to their metadata.
 
-    The pinned BashTool joins stdout, an empty line and its notices. Preserve
-    stdout byte-for-byte, including its trailing newline and any notice-like
-    command output. JavaScript toFixed rounds exact ties away from zero.
-    BashTool appends the notice only once a command ran for
-    ``WALL_TIME_NOTICE_MIN_MS``; shorter runs say so with
-    ``wallTimeNoticeEmitted: false`` and leave stdout untouched.
+    Preserve stdout byte-for-byte, including its trailing newline and any
+    notice-like command output. ``omp_bash_notices`` owns each pin's spelling.
     """
     details = result.get("details")
     if call.get("name") != "bash" or not isinstance(details, dict):
         return text
-    kept = without_shell_reset_notice(details, text)
-    if kept is None or "wallTimeMs" not in details:
-        return kept
-    text = kept
-    elapsed = details["wallTimeMs"]
-    if type(elapsed) not in (int, float) or elapsed < 0:
-        return None
-    if details.get("wallTimeNoticeEmitted") is False:
-        # Only a run shorter than the SDK's threshold may omit the notice.
-        return text if elapsed < WALL_TIME_NOTICE_MIN_MS else None
-    try:
-        seconds = float(elapsed) / 1000
-        if not math.isfinite(seconds):
-            return None
-        rounded = Decimal.from_float(seconds).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    except (OverflowError, InvalidOperation):
-        return None
-    suffix = f"\n\nWall time: {rounded:.2f} seconds"
-    if not text.endswith(suffix):
-        return None
-    return text[: -len(suffix)]
+    return without_bash_notices(details, text)
 
 
 def _text(call: dict[str, Any]) -> str | None:
