@@ -111,6 +111,10 @@ class StoreExactCloudLocalOnceMixin:
             with suppress(TypeError, ValueError, RecursionError):
                 review_json = json.dumps(dict(review_admission), sort_keys=True, separators=(",", ":"), allow_nan=False)
 
+        # Older peers trust the legacy witness argument. Only attach it when
+        # the old caller contract is satisfied. The fresh-only argument is
+        # ignored by old peers and checked against the verdict by new ones.
+        legacy_admission = fresh_review is None or fresh_review.get("approval_reuse_status") == "accepted"
         fresh_review_json: str | None = None
         if fresh_review is not None:
             with suppress(TypeError, ValueError, RecursionError):
@@ -120,8 +124,13 @@ class StoreExactCloudLocalOnceMixin:
 
         def call(method: str, verdict: dict[str, object]) -> object:
             call_args = {**args, **verdict}
-            if review_json is not None:
-                candidate = {**call_args, "review_admission_json": review_json}
+            admission_field = None
+            if legacy_admission:
+                admission_field = "review_admission_json"
+            elif method == "complete_codex_live_review":
+                admission_field = "fresh_review_admission_json"
+            if review_json is not None and admission_field is not None:
+                candidate = {**call_args, admission_field: review_json}
                 # Leave room for the store envelope. Older residents and large
                 # witnesses can still take the independent admission call.
                 if len(json.dumps(candidate)) < GUARD_STORE_MAX_REQUEST_BYTES - 64 * 1024:
