@@ -86,6 +86,7 @@ fn complete_with_verdict(
     } else {
         "blocked_not_resumed"
     };
+    let review_admission = admission::prepare_original_admission(args, &request, fresh_review);
     let mut answer = settle_on_fresh_authority(
         || {
             read_decision(
@@ -107,7 +108,14 @@ fn complete_with_verdict(
         |decision| authority_moved(connection, decision),
     )?;
     if action == "allow" && answer["completed"] == true {
-        admission::record_completed_review(connection, guard_home, args, fresh_review, &mut answer);
+        admission::record_completed_review(
+            connection,
+            guard_home,
+            args,
+            review_admission,
+            fresh_review,
+            &mut answer,
+        );
     }
     Ok(answer)
 }

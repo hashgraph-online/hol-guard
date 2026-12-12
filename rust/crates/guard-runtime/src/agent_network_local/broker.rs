@@ -1,6 +1,5 @@
-use super::core::gate;
-use super::delivery::bounded_ascii;
 use super::*;
+use super::{core::gate, delivery::bounded_ascii};
 use crate::cloud_bundle_fetch::{brokered, SyncError};
 use crate::encrypted_secret_store::EncryptedFileSecretStore;
 use guard_command::agent_network_transport::enrollment::OwnerAuthorization;
@@ -78,6 +77,7 @@ fn exchange(
     operation: BrokerOperation<'_>,
     body: &Value,
 ) -> Result<Zeroizing<Vec<u8>>, (u16, Value)> {
+    let generation = owner_access::generation(home)?;
     let (code, assertion) = capability(home);
     if code != 200 {
         return Err((code, assertion));
@@ -96,7 +96,12 @@ fn exchange(
         }
     });
     match response {
-        Ok(BrokerResponse::Accepted(body)) => Ok(Zeroizing::new(body)),
+        Ok(BrokerResponse::Accepted(body)) => {
+            let bytes = Zeroizing::new(body);
+            owner_access::check_generation(home, generation)?;
+            gate(home)?;
+            Ok(bytes)
+        }
         Ok(BrokerResponse::Refused(401 | 403)) => {
             Err((403, json!({"error":"broker_authorization_failed"})))
         }
@@ -138,6 +143,7 @@ fn complete_pairing(
     if !valid_bearer(code, "hol_pair_", 32) {
         return Err((400, json!({"error":"pairing_code_invalid"})));
     }
+    let generation = owner_access::generation(home)?;
     let mut store = EncryptedFileSecretStore::new(home);
     {
         let _state_lock = NETWORK_STATE_LOCK
@@ -164,10 +170,13 @@ fn complete_pairing(
         owner.verify(home)?;
         intent.live(home)?;
     }
+    let _config = crate::guard_config_update::io::WriteLock::acquire(home)
+        .map_err(|_| (409, json!({"error":"network_state_busy"})))?;
     let _state_lock = NETWORK_STATE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     gate(home)?;
+    owner_access::check_generation(home, generation)?;
     if let Some((runtime_id, _, _, intent)) = expected_pair {
         intent.verify_pair_locked(home, runtime_id)?;
     }
@@ -297,9 +306,7 @@ pub(crate) fn broker_pair(home: &Path, body: &Value) -> (u16, Value) {
     } else {
         pair(home, body)
     };
-    result
-        .map(|value| (201, value))
-        .unwrap_or_else(|error| error)
+    result.map_or_else(std::convert::identity, |value| (201, value))
 }
 
 pub(crate) fn broker_quote(home: &Path, body: &Value) -> (u16, Value) {
@@ -314,16 +321,11 @@ pub(crate) fn broker_register(home: &Path, body: &Value) -> (u16, Value) {
     } else {
         link::register_owned(home, body)
     };
-    result
-        .map(|value| {
-            let status = if value["registration"] == "pending" {
-                202
-            } else {
-                200
-            };
-            (status, value)
-        })
-        .unwrap_or_else(|error| error)
+    match result {
+        Ok(value) if value["registration"] == "pending" => (202, value),
+        Ok(value) => (200, value),
+        Err(error) => error,
+    }
 }
 
 pub(crate) fn broker_registration_status(home: &Path, body: &Value) -> (u16, Value) {

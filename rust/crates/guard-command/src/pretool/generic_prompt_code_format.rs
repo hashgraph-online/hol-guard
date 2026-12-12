@@ -138,6 +138,42 @@ pub(super) fn mask_code_format(value: &str) -> String {
         return value.to_owned();
     }
     let hardware = handled.is_match(&whole_text);
+    // A status word a formatter check prints, as in `rustfmt --check -l
+    // main.rs || echo needs-format` or ``run `cargo fmt --check` and print
+    // needs formatting``, reports a code check. It counts as code formatting
+    // only when it is printed (`echo`, `print`, `say`, `report`), a formatter
+    // runs before it in the same sentence or the same shell chain, and the
+    // prompt does not handle
+    // hardware. A source path or a code word alone is not enough: `the
+    // Samsung T7 needs format before storing src/main.rs` keeps the verb.
+    static LABEL: OnceLock<Regex> = OnceLock::new();
+    static FORMATTER_RUN: OnceLock<Regex> = OnceLock::new();
+    let label = LABEL.get_or_init(|| {
+        Regex::new(concat!(
+            r"(?i)\b(?:echo|printf?|prints|say|says|report|reports|output|outputs)[ \t]+",
+            r"['\x22`]?needs?[ \t-]+(?P<verb>format(?:ting)?)\b"
+        ))
+        .expect("bounded label")
+    });
+    let formatter_run = FORMATTER_RUN.get_or_init(|| {
+        Regex::new(&format!(
+            r"(?i)(?:\b{FORMATTER}[ \t]+(?:format[ \t]+)?--?[a-z]|(?:\b(?:with|using|via|through|run)[ \t]+|`){FORMATTER})"
+        ))
+        .expect("bounded formatter run")
+    });
+    let labelled = label.replace_all(value, |captures: &Captures| {
+        let whole = captures.get(0).expect("whole match present");
+        let verb = captures.name("verb").expect("verb present");
+        let (begin, _) = sentence_bounds(value, whole.start(), whole.end());
+        if hardware
+            || !(formatter_run.is_match(&value[begin..whole.start()])
+                || shell_chain_label(value, whole.start(), formatter_run))
+        {
+            return whole.as_str().to_owned();
+        }
+        format!("{}code-layout", &value[whole.start()..verb.start()])
+    });
+    let value: &str = &labelled;
     code.replace_all(value, |captures: &Captures| {
         let whole = captures.get(0).expect("whole match present");
         let (begin, finish) = sentence_bounds(value, whole.start(), whole.end());
@@ -204,4 +240,24 @@ fn sentence_bounds(text: &str, start: usize, end: usize) -> (usize, usize) {
         .find(|&index| is_break(index))
         .unwrap_or(bytes.len());
     (begin, finish)
+}
+
+/// Whether the label at `start` is chained by `||`, `&&` or `;` straight
+/// after a formatter run on the same line, as in `black --check . || echo
+/// needs-format`. The `.` there is a path, not a full stop, but prose after a
+/// real full stop (`src/main.rs. The T7 reports needs-format`) still breaks
+/// the chain.
+fn shell_chain_label(value: &str, start: usize, formatter_run: &Regex) -> bool {
+    static PROSE_BREAK: OnceLock<Regex> = OnceLock::new();
+    let line_start = value[..start].rfind('\n').map_or(0, |index| index + 1);
+    let line = &value[line_start..start];
+    let Some(run) = formatter_run.find_iter(line).last() else {
+        return false;
+    };
+    let between = &line[run.end()..];
+    let prose_break = PROSE_BREAK
+        .get_or_init(|| Regex::new(r"[.!?][ \t]+[A-Za-z]").expect("bounded prose break"));
+    let chained = between.trim_end();
+    !prose_break.is_match(between)
+        && (chained.ends_with("||") || chained.ends_with("&&") || chained.ends_with(';'))
 }

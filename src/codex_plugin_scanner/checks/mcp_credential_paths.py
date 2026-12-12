@@ -242,8 +242,17 @@ def _config_paths(plugin_dir: Path, mcp_config_path: Path | None) -> list[Path]:
     return [plugin_dir / relative for relative in _HOST_CONFIG_PATHS if path_entry_exists(plugin_dir / relative)]
 
 
-def check_mcp_credential_paths(plugin_dir: Path, mcp_config_path: Path | None = None) -> CheckResult:
-    config_paths = [path for path in _config_paths(plugin_dir, mcp_config_path) if path_entry_exists(path)]
+def check_mcp_credential_paths(
+    plugin_dir: Path,
+    mcp_config_path: Path | None = None,
+    *,
+    excluded_paths: frozenset[Path] = frozenset(),
+) -> CheckResult:
+    config_paths = [
+        path
+        for path in _config_paths(plugin_dir, mcp_config_path)
+        if path.absolute() not in excluded_paths and path_entry_exists(path)
+    ]
     if not config_paths:
         return CheckResult(
             name=_CHECK_NAME,

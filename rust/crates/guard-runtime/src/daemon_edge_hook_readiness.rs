@@ -19,7 +19,7 @@ impl Hook<'_> {
         let remaining =
             Duration::from_secs_f64((expires - hook_scheduler::shared().now()).max(0.0));
         let deadline = Instant::now() + remaining;
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         if workspace.is_some_and(|workspace| {
             super::library::readiness::workspace_ready(self.config, workspace, deadline)
         }) {
@@ -36,7 +36,7 @@ impl Hook<'_> {
                 "workspace_registration_probe": registration_probe,
                 "workspace_registration": {"receipt": registration_receipt},
             });
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             let args = request_readiness_proof(args);
             self.call_within("hook.prepare", args, reply_wait)
         })
@@ -106,10 +106,10 @@ impl Hook<'_> {
             );
         };
         let deadline = Instant::now() + READINESS_WAIT;
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         let already_ready =
             super::library::readiness::workspace_ready(self.config, &workspace, deadline);
-        #[cfg(not(unix))]
+        #[cfg(not(any(unix, windows)))]
         let already_ready = false;
         if !already_ready && !self.prepare_workspace(&workspace, deadline) {
             return not_ready;
@@ -141,7 +141,7 @@ impl Hook<'_> {
                 "workspace_registration_probe": registration_probe,
                 "workspace_registration": {"receipt": registration_receipt},
             });
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             let args = request_readiness_proof(args);
             self.call_within("hook.ready", args, wait)
         })
@@ -173,7 +173,7 @@ fn preparation_budgets(
     (!reply_wait.is_zero()).then_some((remaining, reply_wait))
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn request_readiness_proof(mut args: Value) -> Value {
     args["readiness_proof_version"] = super::library::readiness::PROOF_VERSION.into();
     args

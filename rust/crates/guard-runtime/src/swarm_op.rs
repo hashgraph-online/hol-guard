@@ -22,11 +22,34 @@ fn enrollment_ref(epoch: &str, agent: &guard_swarm::Agent) -> Option<String> {
     {
         return None;
     }
+    run_ref(epoch, agent).ok()
+}
+
+#[cfg(feature = "agent_network_mls")]
+fn run_ref(epoch: &str, agent: &guard_swarm::Agent) -> Result<String, &'static str> {
     request_digest_with_limit(
         &(epoch, &agent.id, &agent.harness, agent.started_at_ms),
         1024,
     )
-    .ok()
+    .map_err(|_| "swarm_unavailable")
+}
+
+#[cfg(feature = "agent_network_mls")]
+fn run_present(
+    epoch: &str,
+    agents: &[guard_swarm::Agent],
+    reference: &str,
+) -> Result<bool, &'static str> {
+    if epoch.is_empty() {
+        return Err("swarm_unavailable");
+    }
+    for agent in agents {
+        if agent.origin == guard_swarm::AgentOrigin::Managed && run_ref(epoch, agent)? == reference
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 #[derive(Default)]
@@ -84,6 +107,10 @@ pub(crate) enum Input {
     },
     #[cfg(feature = "agent_network_mls")]
     EnrollmentTarget {
+        agent_ref: String,
+    },
+    #[cfg(feature = "agent_network_mls")]
+    RunPresence {
         agent_ref: String,
     },
     Launch {
@@ -169,6 +196,13 @@ pub(crate) fn evaluate(request: &Request, store: &PolicySnapshotStore) -> Result
                     }
                 }
                 payload
+            }
+            #[cfg(feature = "agent_network_mls")]
+            Input::RunPresence { agent_ref } => {
+                crate::agent_network_local::require_networks(home)
+                    .map_err(|_| "swarm_network_disabled")?;
+                let snapshot = swarm.service.snapshot().map_err(str::to_owned)?;
+                json!({"present":run_present(&snapshot.epoch, &snapshot.agents, agent_ref)?})
             }
             #[cfg(feature = "agent_network_mls")]
             Input::EnrollmentTarget { agent_ref } => {

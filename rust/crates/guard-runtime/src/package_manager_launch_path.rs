@@ -151,7 +151,7 @@ fn long_names(path: PathBuf) -> PathBuf {
     }
 }
 
-fn canonical_prefix(path: &Path) -> Option<PathBuf> {
+pub(crate) fn canonical_prefix(path: &Path) -> Option<PathBuf> {
     let mut missing = Vec::new();
     let mut existing = path;
     loop {

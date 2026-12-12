@@ -208,3 +208,50 @@ fn other_counted_loops_keep_their_review() {
         assert_eq!(flatten(command), None, "{command}");
     }
 }
+
+/// A pass may read its value through a pipeline, and its single-quoted
+/// words are read as written: `awk -F'\t' '$2=="pending"'` expands nothing.
+/// The flat list keeps the pipeline whole, so each stage still faces the
+/// ordinary proofs.
+#[test]
+fn a_poll_may_read_its_value_through_a_pipeline() {
+    for (command, flat) in [
+        (
+            r#"for i in $(seq 1 60); do n=$(gh pr checks 12 --repo example-org/widgets | awk -F'\t' '$2=="pending"' | grep -vc Reviewer); [ "$n" -eq 0 ] && break; sleep 30; done"#,
+            r#"n=$(gh pr checks 12 --repo example-org/widgets | awk -F'\t' '$2=="pending"' | grep -vc Reviewer); [ "$n" -eq 0 ]; sleep 30"#,
+        ),
+        (
+            r#"while true; do n=$(git status --porcelain | wc -l); [ "$n" -eq 0 ] && break; sleep 5; done"#,
+            r#"n=$(git status --porcelain | wc -l); [ "$n" -eq 0 ]; sleep 5"#,
+        ),
+        (
+            r#"for i in 1 2 3; do s=$(gh run list -R example-org/widgets --json status -q '.[0].status' | head -1); echo "$s"; done"#,
+            r#"s=$(gh run list -R example-org/widgets --json status -q '.[0].status' | head -1); echo "$s""#,
+        ),
+    ] {
+        assert_eq!(flatten(command).as_deref(), Some(flat), "{command}");
+    }
+}
+
+/// A list, an escape or an expansion outside single quotes still keeps the
+/// loop's review, pipeline or not.
+#[test]
+fn other_pipeline_bindings_keep_their_review() {
+    for command in [
+        r#"for i in 1 2; do n=$(cat a || rm a); echo "$n"; done"#,
+        r#"for i in 1 2; do n=$(cat a |& wc -l); echo "$n"; done"#,
+        r#"for i in 1 2; do n=$(cat $HOME/a | wc -l); echo "$n"; done"#,
+        r#"for i in 1 2; do n=$(cat a | wc -l > out.txt); echo "$n"; done"#,
+        r#"for i in 1 2; do n=$(printf "%s\n" a | wc -l); echo "$n"; done"#,
+        r#"for i in 1 2; do n=$(cat a | $(echo wc) -l); echo "$n"; done"#,
+        r#"for i in 1 2; do n=$(date | awk '{print $1}'; rm a); echo "$n"; done"#,
+        r#"for i in 1 2; do n=$(date | awk 'x); echo "$n"; done"#,
+        // Quote scanners that skip single quotes end a substitution at its
+        // first `)` and read `\'` as an escaped quote.
+        r#"for i in 1 2; do r=$(gh run list -q '.[0] | "\(.id)"'); echo "$r"; done"#,
+        r#"for i in 1 2; do n=$(date | awk -F'\'' x); echo "$n"; done"#,
+        r#"for i in 1 2; do n=$(date | awk -F'\\' x); echo "$n"; done"#,
+    ] {
+        assert_eq!(flatten(command), None, "{command}");
+    }
+}

@@ -18,6 +18,8 @@
 
 use super::*;
 use base64ct::{Base64UrlUnpadded, Encoding};
+#[cfg(windows)]
+use guard_policy_snapshot::WindowsWorkspaceReadinessLease;
 #[cfg(unix)]
 use guard_policy_snapshot::WorkspaceReadinessLease;
 use guard_policy_snapshot::{
@@ -65,6 +67,8 @@ pub(crate) struct DirectLaneBinding {
     policy_digest: String,
     #[cfg(unix)]
     workspace_readiness_lease: Option<WorkspaceReadinessLease>,
+    #[cfg(windows)]
+    windows_workspace_readiness_lease: Option<WindowsWorkspaceReadinessLease>,
     workspaces: BTreeSet<String>,
     inputs: Vec<DirectLaneInputV1>,
     pub(crate) home_dir: Option<String>,
@@ -135,6 +139,8 @@ impl DirectLaneBinding {
             policy_digest: String::new(),
             #[cfg(unix)]
             workspace_readiness_lease: None,
+            #[cfg(windows)]
+            windows_workspace_readiness_lease: None,
             workspaces: BTreeSet::new(),
             inputs: Vec::new(),
             home_dir: None,
@@ -200,6 +206,8 @@ impl PolicySnapshotStore {
                 policy_digest: policy_digest.to_owned(),
                 #[cfg(unix)]
                 workspace_readiness_lease: binding.workspace_readiness_lease,
+                #[cfg(windows)]
+                windows_workspace_readiness_lease: binding.windows_workspace_readiness_lease,
                 workspaces: binding.workspaces.into_iter().collect(),
                 inputs: binding.inputs,
                 home_dir: binding.home_dir,
@@ -721,7 +729,7 @@ mod reopen;
 mod attested;
 pub(super) use attested::ReplacedDirectLane;
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[path = "policy_store_direct_lane_readiness_lease.rs"]
 mod readiness_lease;
 

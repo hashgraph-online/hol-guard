@@ -77,7 +77,7 @@ def _finding_sort_key(key: tuple[str, str | None, int | None]) -> tuple[str, boo
     return (rule_id, file_path is not None, file_path or "", line_number is not None, line_number or 0)
 
 
-def _capabilities(payload: Mapping[str, object]) -> set[str] | None:
+def _capabilities(payload: Mapping[str, object]) -> tuple[set[str], set[str]] | None:
     universal = _universal(payload)
     if not universal:
         return None
@@ -104,7 +104,7 @@ def _capabilities(payload: Mapping[str, object]) -> set[str] | None:
     observed = snapshot.get("observed")
     if not isinstance(declared, list) or not isinstance(observed, list):
         return None
-    return _string_set(declared) | _string_set(observed)
+    return _string_set(declared), _string_set(observed)
 
 
 def _score(payload: Mapping[str, object]) -> int | None:
@@ -217,17 +217,20 @@ def build_release_diff(
             }
         )
 
-    current_capabilities = _capabilities(current)
-    baseline_capabilities = _capabilities(baseline)
-    capabilities_known = current_capabilities is not None and baseline_capabilities is not None
-    if capabilities_known:
-        assert current_capabilities is not None
-        assert baseline_capabilities is not None
-        added_capabilities = sorted(current_capabilities - baseline_capabilities)
-        removed_capabilities = sorted(baseline_capabilities - current_capabilities)
-    else:
-        added_capabilities = []
-        removed_capabilities = []
+    current_snapshot = _capabilities(current)
+    baseline_snapshot = _capabilities(baseline)
+    capabilities_known = False
+    added_capabilities: list[str] = []
+    removed_capabilities: list[str] = []
+    if current_snapshot is not None and baseline_snapshot is not None:
+        current_declared, current_observed = current_snapshot
+        baseline_declared, baseline_observed = baseline_snapshot
+        capabilities_known = bool(current_observed) == bool(baseline_observed)
+        if capabilities_known:
+            current_capabilities = current_declared | current_observed
+            baseline_capabilities = baseline_declared | baseline_observed
+            added_capabilities = sorted(current_capabilities - baseline_capabilities)
+            removed_capabilities = sorted(baseline_capabilities - current_capabilities)
     current_score = _score(current)
     baseline_score = _score(baseline)
     current_basis = _score_comparison_basis(current_universal)

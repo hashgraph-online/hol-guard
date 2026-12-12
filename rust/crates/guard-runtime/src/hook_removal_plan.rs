@@ -179,7 +179,7 @@ struct FullReport {
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct ReportedBackup {
+pub(super) struct ReportedBackup {
     harness: String,
     original_path: PathBuf,
     backup_path: PathBuf,
@@ -244,7 +244,7 @@ fn render_full_report(request: &ReportRequest, full: &FullReport, initial_count:
         .filter(|backup| !full.retain_existing || backup.backup_path.symlink_metadata().is_ok())
         .collect();
     report["dry_run"] = json!(false);
-    report["reinstall_command"] = json!(preflight::REINSTALL_COMMAND);
+    report["reinstall_command"] = json!(super::REINSTALL_COMMAND);
     report["harnesses"] = json!(full.harnesses);
     report["backup_dir"] = json!(full.backup_dir);
     report["backups"] = json!(copies);

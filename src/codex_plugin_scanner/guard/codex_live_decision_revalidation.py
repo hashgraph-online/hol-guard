@@ -55,17 +55,35 @@ def _hook_payload(payload: Mapping[str, object]) -> dict[str, object] | None:
     return cast(dict[str, object], decoded) if isinstance(decoded, dict) else None
 
 
-def codex_live_store_input(payload: Mapping[str, object], *, home_dir: Path | None) -> dict[str, object] | None:
+def codex_live_store_input(
+    payload: Mapping[str, object], *, home_dir: Path | None, native_context: object = None
+) -> dict[str, object] | None:
     """Forward the original input and caller context to the native store."""
     raw = payload.get("hook_input")
-    if not isinstance(raw, str) or len(raw) > _MAX_PLAIN_BYTES:
+    if not isinstance(raw, str):
+        return None
+    home = None if home_dir is None else str(home_dir)
+    if (
+        home is not None
+        and isinstance(native_context, dict)
+        and native_context.get("home_dir") == home
+        and "path_env" in native_context
+        and isinstance(native_context.get("host"), dict)
+    ):
+        return {
+            "hook_input": raw,
+            "home_dir": home,
+            "path_env": native_context["path_env"],
+            "host": native_context["host"],
+        }
+    if len(raw) > _MAX_PLAIN_BYTES:
         return None
     try:
         if len(raw.encode()) > _MAX_PLAIN_BYTES:
             return None
         request: dict[str, object] = {
             "hook_input": raw,
-            "home_dir": None if home_dir is None else str(home_dir),
+            "home_dir": home,
             "path_env": os.environ.get("PATH") or None,
             "host": _host_facts(),
         }

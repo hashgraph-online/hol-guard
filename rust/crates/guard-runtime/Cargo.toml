@@ -45,7 +45,7 @@ libc.workspace = true
 ring.workspace = true
 roxmltree.workspace = true
 rsa.workspace = true
-rusqlite = { workspace = true, features = ["backup"] }
+rusqlite = { workspace = true, features = ["backup", "hooks"] }
 tempfile = "3.10"
 guard-secure-fs = { path = "../guard-secure-fs" }
 serde.workspace = true

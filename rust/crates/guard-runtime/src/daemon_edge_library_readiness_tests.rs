@@ -1,4 +1,5 @@
 use super::*;
+#[cfg(unix)]
 use crate::daemon_edge::library::{
     call_resident_within, start_resident, tests::RESIDENT_REGISTRY_TEST_LOCK,
 };
@@ -37,6 +38,7 @@ fn pending_overlay_cannot_prime_the_readiness_proof() {
 }
 
 #[test]
+#[cfg(unix)]
 fn readiness_probes_the_requested_workspace_with_the_live_childs_publication() {
     let _registry = RESIDENT_REGISTRY_TEST_LOCK.lock().unwrap();
     let home = tempfile::tempdir().unwrap();

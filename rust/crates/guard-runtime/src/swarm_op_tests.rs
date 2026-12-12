@@ -2,6 +2,27 @@ use super::*;
 use serde_json::{json, Value};
 use std::io::Write;
 
+#[cfg(feature = "agent_network_mls")]
+#[test]
+fn agent_network_presence_includes_ineligible_resident_runs() {
+    use guard_swarm::AgentState::*;
+    let mut agent: guard_swarm::Agent = serde_json::from_value(json!({
+        "id":"r","harness":"codex","label":"test","origin":"managed","state":"running",
+        "started_at_ms":1,"updated_at_ms":2,"detail":"","controls":guard_swarm::Controls::default()
+    }))
+    .unwrap();
+    let reference = enrollment_ref("epoch", &agent).unwrap();
+    for state in [Starting, Stopping, Completed, Failed, Stopped, Interrupted] {
+        agent.state = state;
+        assert!(enrollment_ref("epoch", &agent).is_none());
+        let agents = std::slice::from_ref(&agent);
+        assert!(run_present("epoch", agents, &reference).unwrap());
+        assert!(!run_present("next", agents, &reference).unwrap());
+        assert!(run_present("", agents, &reference).is_err());
+    }
+    assert!(!run_present("epoch", &[], &reference).unwrap());
+}
+
 #[test]
 fn swarm_routes_reject_approval_links_repair_tokens_and_wrong_verbs() {
     for (method, path) in [

@@ -20,7 +20,7 @@ use serde_json::{Map, Value};
 use super::reads::ReadConfig;
 use crate::onefile_open_paths::{isolate_group, kill_group};
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[path = "daemon_edge_library_readiness.rs"]
 pub(in crate::daemon_edge) mod readiness;
 
@@ -103,7 +103,7 @@ struct Resident {
     queued_bytes: Arc<AtomicUsize>,
     pending: Arc<Mutex<Pending>>,
     next_id: AtomicU64,
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     workspace_publication: Mutex<Option<readiness::PublicationProof>>,
 }
 
@@ -245,7 +245,7 @@ fn call_resident_once(
         None
     };
     let answer = answer.as_deref().map(decode);
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     if matches!(name, "hook.ready" | "hook.prepare")
         && args.get("readiness_proof_version").and_then(Value::as_u64)
             == Some(readiness::PROOF_VERSION)
@@ -377,7 +377,7 @@ fn start_resident(config: &ReadConfig) -> Option<Resident> {
         queued_bytes,
         pending,
         next_id: AtomicU64::new(1),
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         workspace_publication: Mutex::default(),
     })
 }

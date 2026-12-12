@@ -82,7 +82,8 @@ runs:
     env:
       HOL_GUARD_NATIVE_BINARY: ${{ runner.temp }}/hol-guard-native-runtime/hol-guard-runtime.exe
       HOL_GUARD_NATIVE_REGRESSION: "1"
-    run: uv run --no-sync pytest tests/test_native_policy_snapshot_direct_lane_windows.py tests/test_guard_mdm_windows_machine_context.py --tb=short
+    run: uv run --no-sync pytest tests/test_native_policy_snapshot_direct_lane_windows.py tests/test_guard_mdm_windows_machine_context.py
+      tests/test_guard_daemon_harness_resident_host.py::test_workspace_readiness_uses_the_live_publication_then_falls_back_after_revocation --tb=short
     shell: pwsh
   - name: Run Windows Codex hook process-tree regressions
     # The native launcher owns the Job Object and the deadline; without the

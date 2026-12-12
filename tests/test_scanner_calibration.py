@@ -6,6 +6,7 @@ from copy import deepcopy
 import pytest
 
 from codex_plugin_scanner.models import CategoryResult, CheckResult, ScanResult
+from codex_plugin_scanner.verification import VerificationResult
 from scripts import scanner_calibration
 from scripts.scanner_calibration import compare_reports, run_calibration, summarize
 
@@ -22,6 +23,8 @@ def test_corpus_reports_labeled_outcomes_without_fixture_contents(report):
         "mcp-http": "true_positive",
         "plugin-docs-only-mcp": "true_negative",
         "plugin-http-mcp": "true_positive",
+        "claude-plugin-https-mcp": "true_negative",
+        "claude-plugin-http-mcp": "true_positive",
         "portable-plugin-https-mcp": "true_negative",
         "portable-plugin-http-mcp": "true_positive",
         "plugin-read-only-workflow": "true_negative",
@@ -37,15 +40,15 @@ def test_corpus_reports_labeled_outcomes_without_fixture_contents(report):
     assert cases["mcp-http"]["checkStatus"] == "evaluated"
     assert cases["plugin-docs-only-mcp"]["checkStatus"] == "not_applicable"
     assert report["metrics"]["labeledCaseCoverage"] == {
-        "evaluated": 12,
-        "total": 12,
+        "evaluated": 14,
+        "total": 14,
         "rate": 1.0,
         "expectedNotApplicable": 1,
     }
     assert report["metrics"]["reproducibleCases"] == len(cases)
     assert report["metrics"]["correctnessByConfidence"] == {
         "low": {"correct": 2, "labeled": 2},
-        "medium": {"correct": 10, "labeled": 10},
+        "medium": {"correct": 12, "labeled": 12},
         "high": {"correct": 0, "labeled": 0},
     }
     target_outcomes = [
@@ -55,6 +58,7 @@ def test_corpus_reports_labeled_outcomes_without_fixture_contents(report):
         ("GITHUB_ACTIONS_WRITE_ALL", "codex", {"true_negative": 1, "true_positive": 1}),
         ("GITHUB_ACTION_UNPINNED", "codex", {"true_negative": 1, "true_positive": 1}),
         ("MCP_REMOTE_URL_INSECURE", "agent-plugins", {"true_negative": 1, "true_positive": 1}),
+        ("MCP_REMOTE_URL_INSECURE", "claude", {"true_negative": 1, "true_positive": 1}),
         ("MCP_REMOTE_URL_INSECURE", "codex", {"true_negative": 1, "true_positive": 1}),
         ("MCP_REMOTE_URL_INSECURE", "mcp", {"true_negative": 1, "true_positive": 1}),
         ("SKILL_FRONTMATTER_INVALID", "skill", {"true_negative": 1, "true_positive": 1}),
@@ -91,6 +95,37 @@ def test_metrics_count_misses_and_exclude_unavailable_cases():
         "expectedNotApplicable": 0,
     }
     assert metrics["correctnessByConfidence"]["low"] == {"correct": 1, "labeled": 3}
+
+
+def test_behavior_cases_require_real_high_confidence_evidence(monkeypatch):
+    calls = []
+
+    def unavailable_probe(root, *, behavior):
+        calls.append(behavior)
+        config = json.loads((root / ".mcp.json").read_text(encoding="utf-8"))
+        assert set(config["mcpServers"]) == {"fixture"}
+        assert config["mcpServers"]["fixture"]["command"] == scanner_calibration.sys.executable
+        return VerificationResult(verify_pass=False, cases=(), workspace=str(root))
+
+    monkeypatch.setattr(scanner_calibration, "verify_plugin", unavailable_probe)
+    monkeypatch.setattr(scanner_calibration, "BEHAVIOR_SCAN", scanner_calibration.STATIC_ONLY)
+
+    static_report = run_calibration()
+    assert calls == []
+    report = run_calibration(include_behavior=True)
+    assert calls == [True] * 4
+    cases = {case["id"]: case for case in report["cases"] if case["id"].startswith("discovery-")}
+    assert {key: case["outcome"] for key, case in cases.items()} == {
+        "discovery-read-only": "unavailable",
+        "discovery-write-all": "unavailable",
+    }
+    assert report["metrics"]["correctnessByConfidence"]["high"] == {"correct": 0, "labeled": 0}
+    assert report["metrics"]["unavailableLabeledCases"] == 2
+    comparison = compare_reports(report, static_report)
+    assert comparison["corpusChanges"]["added"] == sorted(cases)
+    monkeypatch.setattr(scanner_calibration.sys, "executable", "/fixture/other-install/python")
+    other_install = run_calibration(include_behavior=True)
+    assert compare_reports(other_install, report) == {"cases": []}
 
 
 @pytest.mark.parametrize(

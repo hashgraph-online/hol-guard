@@ -26,6 +26,8 @@ const DEFAULT_DRAIN_RECORDS: usize = 256;
 const MAX_BATCH_MS: u64 = 2_000;
 const UNHANDLED: &str = "direct_hook_evidence_unhandled";
 pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_FEATURE: &str = "hook-direct-evidence-health-v1";
+pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_ACK_FEATURE: &str =
+    "hook-direct-evidence-health-ack-v1";
 #[cfg(any(unix, windows))]
 pub(crate) const HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE: &str = "hook-direct-evidence-consumer-v1";
 #[cfg(windows)]
@@ -48,6 +50,8 @@ struct Batch {
     observe_only: bool,
     #[serde(default)]
     store_fatal_ack: Option<FatalAcknowledgement>,
+    #[serde(default)]
+    store_fatal_check: Option<FatalAcknowledgement>,
     #[serde(default)]
     consumer: Option<ConsumerPublication>,
     #[serde(default)]
@@ -138,6 +142,13 @@ pub(crate) fn commit_page(
     if !(1..=MAX_BATCH_MS).contains(&batch.budget_ms) {
         return Err("direct_hook_evidence_batch_budget_invalid".to_owned());
     }
+    if batch.store_fatal_check.is_some()
+        && (batch.observe_only
+            || (batch.consumer.is_none() && batch.consumer_candidates.is_none())
+            || batch.store_fatal_ack.is_some())
+    {
+        return Err("direct_hook_evidence_health_check_invalid".to_owned());
+    }
     if batch.observe_only {
         store.require_guard_home(&request.guard_home)?;
         if batch.shutdown
@@ -195,7 +206,7 @@ pub(crate) fn commit_page(
     let acknowledged = if native {
         None
     } else {
-        acknowledge(store, batch)
+        acknowledge(store, batch).or_else(|| queue.consumer.healthy_acknowledgement(store, batch))
     };
     // A relay's response-to-inbox barrier settles already queued evidence
     // even if a refresh has withdrawn the publication. It shares the gate

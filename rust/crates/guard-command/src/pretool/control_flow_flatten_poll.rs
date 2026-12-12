@@ -285,22 +285,34 @@ fn binding(text: &str) -> Option<String> {
 
 /// Whether a substitution's text holds only plain words and quoted words that
 /// expand nothing: no expansion, no list, no redirection and no escape, inside
-/// or outside the quotes.
+/// double quotes or outside any quote. Single-quoted text is read as written,
+/// so `awk -F'\t' '$2=="x"'` expands nothing. A single `|` joins stages of
+/// one pipeline, which the flat list still holds whole, so each stage faces
+/// the ordinary proofs there; `||` and every other list keep the refusal.
 fn expands_nothing(inner: &str) -> bool {
+    let chars: Vec<char> = inner.chars().collect();
     let mut quote: Option<char> = None;
-    for character in inner.chars() {
+    for (index, &character) in chars.iter().enumerate() {
         match (quote, character) {
-            (_, '`' | '(' | ')' | '\\') => return false,
-            (Some('\''), '\'') | (Some('"'), '"') => quote = None,
+            (Some('\''), '\'') => quote = None,
             (Some('\''), _) => {}
+            (_, '`' | '(' | ')' | '\\') => return false,
+            (Some('"'), '"') => quote = None,
             (Some(_), '$') => return false,
             (Some(_), _) => {}
             (None, '\'' | '"') => quote = Some(character),
+            (None, '|') if lone_pipe(&chars, index) => {}
             (None, '$' | ';' | '|' | '&' | '<' | '>') => return false,
             (None, _) => {}
         }
     }
     quote.is_none()
+}
+
+/// Whether the `|` at `index` is a pipe, not half of `||` or the `|&` that
+/// also sends the error stream on.
+fn lone_pipe(chars: &[char], index: usize) -> bool {
+    index > 0 && chars[index - 1] != '|' && !matches!(chars.get(index + 1), Some('|' | '&'))
 }
 
 fn starts_with_control(text: &str) -> bool {

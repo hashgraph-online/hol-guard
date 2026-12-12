@@ -49,7 +49,7 @@ def test_hook_review_passes_the_daemons_projected_event_and_route_to_the_worker(
 
 
 @pytest.mark.usefixtures("native_hook_force")
-@pytest.mark.skipif(os.name != "posix", reason="publication liveness uses POSIX file locks")
+@pytest.mark.skipif(os.name not in {"posix", "nt"}, reason="publication liveness requires native file locks")
 def test_workspace_readiness_uses_the_live_publication_then_falls_back_after_revocation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -141,7 +141,16 @@ def test_workspace_readiness_uses_the_live_publication_then_falls_back_after_rev
             pytest.fail("warm readiness never skipped the workspace preparation call")
 
         worker, _ = prepared[-1]
-        worker.policy_snapshot_publisher._close_direct_lane_ack()
+        publisher = worker.policy_snapshot_publisher
+        if os.name == "nt":
+            # Withdrawing the ACK can fail after the publisher revokes its lease.
+            # Even an unchanged private ACK and a live owner cannot replace that lock.
+            acknowledgement = publisher._direct_lane_ack_path()
+            original_ack = acknowledgement.read_bytes()
+            publisher._release_workspace_readiness_lease()
+            assert acknowledgement.read_bytes() == original_ack
+        else:
+            publisher._close_direct_lane_ack()
         assert request() == first
         assert len(prepared) > prepare_count
     finally:

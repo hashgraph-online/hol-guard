@@ -147,8 +147,12 @@ fn network_toggle_writes_require_an_eligible_alpha_build() {
         true
     );
     assert!(crate::guard_config_load::agent_networks_enabled(&edge.home));
+    let mut store = crate::encrypted_secret_store::EncryptedFileSecretStore::new(&edge.home);
+    let grant = "agent_network/broker_grant/68294d43-217b-4e5b-8fac-1ef6759653a8";
+    store.set_secret(grant, "paired").unwrap();
     let (status, disabled) = save(false);
     assert_eq!(status, 200, "{disabled}");
+    assert!(!store.path_for(grant).exists());
     assert_eq!(
         disabled["settings"]["experimental_agent_networks_enabled"],
         false

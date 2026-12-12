@@ -20,7 +20,7 @@ const MAX_ORDERED_FIELDS: usize = (4_096 - 1) / 2;
 const INPUT_UNREPRESENTABLE: &str = "native_hook_adapter_raw_input_unrepresentable";
 
 pub(crate) const FEATURE: &str = "hook-adapter-codex-live-input-v1";
-const MAX_STORE_INPUT_BYTES: usize = 1024 * 1024;
+pub(crate) const MAX_STORE_INPUT_BYTES: usize = 1024 * 1024;
 
 #[derive(Deserialize)]
 #[serde(untagged)]

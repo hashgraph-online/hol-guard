@@ -1,12 +1,10 @@
-"""Control-plane persistence for privacy-safe native hook decision receipts."""
+"""Store bootstrap and diagnostic reads for native hook decision receipts."""
 
 from __future__ import annotations
 
-import json
 import re
 import sqlite3
 from collections.abc import Mapping
-from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Final
 
 NATIVE_DECISION_RECEIPT_MIGRATION_VERSION: Final = 26
@@ -113,18 +111,6 @@ class StoreNativeDecisionReceiptsMixin:
             self, method: str, args: Mapping[str, object], *, busy_timeout_seconds: float | None = None
         ) -> Any: ...
 
-    def record_native_decision_receipt(self, receipt: Mapping[str, object]) -> bool:
-        """Store one validated receipt; duplicate decision IDs are harmless."""
-
-        # The decision ID commits to a canonical encoding of the receipt's own
-        # fields, so the resident validates the wire text rather than a shape
-        # this process has already rebuilt.
-        self._native_store_call(
-            "record_native_decision_receipt",
-            {"receipt": _receipt_wire(receipt), "now": datetime.now(timezone.utc).isoformat()},
-        )
-        return True
-
     def get_native_decision_receipt(self, decision_id: str) -> dict[str, object] | None:
         """Read one complete receipt and reject changed identity or binding data."""
         if re.fullmatch(r"[0-9a-f]{64}", decision_id) is None:
@@ -135,24 +121,6 @@ class StoreNativeDecisionReceiptsMixin:
         if not isinstance(receipt, dict) or not all(isinstance(key, str) for key in receipt):
             raise RuntimeError("native decision receipt read returned no answer")
         return receipt
-
-
-def _receipt_wire(receipt: Mapping[str, object]) -> str:
-    """Encode one receipt as the JSON text the resident validates."""
-    try:
-        return json.dumps(receipt, ensure_ascii=False, allow_nan=False, default=_mapping_as_object)
-    except (TypeError, ValueError) as error:
-        raise ValueError("native decision receipt is invalid") from error
-
-
-def _mapping_as_object(value: object) -> dict[str, object]:
-    # Callers hand us any mapping, and the command binding nested inside one is
-    # a mapping of its own. JSON only knows how to write a dict, and a receipt
-    # that reads like an object has always been storable whatever type carried
-    # it, so keep that true rather than rejecting the carrier.
-    if isinstance(value, Mapping):
-        return dict(value)
-    raise TypeError("native decision receipt is not JSON data")
 
 
 __all__ = [

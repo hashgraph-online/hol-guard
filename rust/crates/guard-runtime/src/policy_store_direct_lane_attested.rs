@@ -40,6 +40,37 @@ enum Swap {
 const WITHDRAWN_DRAINS: usize = 8;
 
 impl PolicySnapshotStore {
+    /// Re-admit the consumer, then keep that exact binding current while a
+    /// nonblocking effect completes. Never take the policy-state lock while
+    /// holding the binding lock or the Windows ACK publication lock.
+    pub(crate) fn with_current_evidence_consumer<T>(
+        &self,
+        original: &Arc<DirectLaneBinding>,
+        effect: impl FnOnce() -> T,
+    ) -> Option<T> {
+        let binding =
+            self.evidence_consumer_binding(original.evidence_consumer.as_deref()?, false)?;
+        if !Arc::ptr_eq(original, &binding) {
+            return None;
+        }
+        #[cfg(windows)]
+        let _publication = self.windows_ack_publication.try_lock().ok()?;
+        let current = self.direct_lane.try_lock().ok()?;
+        if !current
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, &binding))
+        {
+            return None;
+        }
+        #[cfg(windows)]
+        if *binding.windows_evidence_ack.try_lock().ok()?
+            != super::windows_evidence::AckState::Published
+        {
+            return None;
+        }
+        Some(effect())
+    }
+
     /// Record what a rebind replaces. Called with the binding lock held.
     ///
     /// Several publishers can push before the next direct read. The record

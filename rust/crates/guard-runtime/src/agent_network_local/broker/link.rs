@@ -67,7 +67,7 @@ pub(super) fn register_owned(home: &Path, body: &Value) -> Reply {
         intent.claim_link(home, &digest, uaid).map(Some)
     })?;
     let runtime_id = recovered_runtime(&raw, uaid)?.ok_or_else(invalid_runtime)?;
-    intent.attach(home, &runtime_id)?;
+    intent.attach_owned(home, &runtime_id)?;
     Ok(json!({"intent_id":intent.id,"runtime_id":runtime_id,"uaid":uaid,"registration":"linked"}))
 }
 

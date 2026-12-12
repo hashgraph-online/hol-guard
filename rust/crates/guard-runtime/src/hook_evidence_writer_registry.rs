@@ -333,6 +333,22 @@ pub(crate) fn acknowledge_drained_fatal(guard_home: &Path, id: &str) -> bool {
     .is_some()
 }
 
+pub(crate) fn acknowledge_current_drained_fatal(guard_home: &Path, id: &str) -> bool {
+    with_drained_writer(guard_home, |writer| {
+        writer.is_some_and(|writer| writer.fatal.acknowledge(id))
+    })
+    .unwrap_or(false)
+}
+
+#[cfg(all(test, unix))]
+pub(crate) fn seed_drained_fatal(guard_home: &Path) -> Value {
+    with_writer(&canonical_home(guard_home), "fixture", |writer| {
+        writer.fatal.record("native_guard_store_sqlite_corrupt");
+        writer.fatal.peek()
+    })
+    .unwrap()
+}
+
 fn with_drained_writer<T>(
     guard_home: &Path,
     act: impl FnOnce(Option<&ResidentWriter>) -> T,

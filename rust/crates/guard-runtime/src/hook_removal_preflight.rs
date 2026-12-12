@@ -4,10 +4,10 @@ use std::collections::HashSet;
 
 use serde_json::{json, Value};
 
+use super::super::REINSTALL_COMMAND;
 use super::{invalid, scan_plans, PlanRequest, PlanRow, MAX_HARNESSES};
 
 pub(crate) const FEATURE: &str = "native-hook-removal-preflight-v1";
-pub(super) const REINSTALL_COMMAND: &str = "hol-guard install --all";
 
 pub(super) fn answer(request: &PlanRequest, dry_run: bool) -> Result<Value, String> {
     if request.harnesses.len() > MAX_HARNESSES {

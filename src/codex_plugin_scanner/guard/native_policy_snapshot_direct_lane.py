@@ -409,7 +409,7 @@ class NativePolicySnapshotDirectLaneAck:
                 and written is not None
                 and written == self._direct_lane_ack_target
                 and written[:2] == target
-                and (len(written) == 2 or written[2] == lease.publication)
+                and (os.name == "nt" or len(written) == 2 or written[2] == lease.publication)
                 and self._direct_lane_lease_expires_at_ms > _now_ms()
             ):
                 return lease.publication

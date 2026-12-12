@@ -887,7 +887,7 @@ mod hook_decision_settle;
 mod hook_direct;
 mod hook_direct_counters;
 mod hook_direct_evidence;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 mod hook_direct_readiness;
 mod hook_env_stamp;
 mod hook_exit_code_op;

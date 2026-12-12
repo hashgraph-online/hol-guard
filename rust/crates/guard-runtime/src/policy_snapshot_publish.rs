@@ -188,7 +188,11 @@ fn publish(
             .as_deref()
             .is_some_and(|actual| {
                 settings.direct_lane.as_ref().and_then(|binding| {
-                    binding["workspace_readiness_lease"]["publication"].as_str()
+                    binding["workspace_readiness_lease"]["publication"]
+                        .as_str()
+                        .or_else(|| {
+                            binding["windows_workspace_readiness_lease"]["publication"].as_str()
+                        })
                 }) != Some(actual)
             })
         {
@@ -286,9 +290,6 @@ fn decode_ack(value: &Value) -> Option<Ack> {
     ];
     let publication = object.get("workspace_readiness_publication");
     let windows_evidence = object.get("windows_evidence_publication");
-    if publication.is_some() && windows_evidence.is_some() {
-        return None;
-    }
     if object.len()
         != KEYS.len() + usize::from(publication.is_some()) + usize::from(windows_evidence.is_some())
         || !KEYS.iter().all(|key| object.contains_key(*key))
