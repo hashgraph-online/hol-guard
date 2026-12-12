@@ -39,18 +39,32 @@ impl EncryptedFileSecretStore {
 
     /// Read an authenticated vault value without creating or upgrading files.
     pub(crate) fn get_existing_authenticated(&mut self, secret_id: &str) -> Option<String> {
-        let entry = guard_secure_fs::read_stable(
-            &self.path_for(secret_id),
-            MAX_AUTHENTICATED_ENTRY_BYTES,
-            false,
-        )
-        .ok()?;
-        let payload = serde_json::from_slice(&entry.bytes).ok()?;
-        if self.fernet_key.is_none() {
-            let encoded =
-                guard_secure_fs::read_stable(&self.key_path, MAX_VAULT_KEY_FILE_BYTES, false)
-                    .ok()?;
-            let key = b64url_decode(encoded.bytes.trim_ascii()).ok()?;
+        #[cfg(windows)]
+        let directory =
+            guard_runtime_windows_process::bind_readonly_directory(self.base_dir.parent()?)
+                .ok()?
+                .into_readonly_private_child(self.base_dir.file_name()?)
+                .ok()?;
+        #[cfg(windows)]
+        let read = |path: &std::path::Path, limit| {
+            if path.parent()? != self.base_dir.as_path() {
+                return None;
+            }
+            read_private_vault_file(&directory, path.file_name()?, limit)
+        };
+        #[cfg(not(windows))]
+        let read = |path: &std::path::Path, limit| {
+            guard_secure_fs::read_stable(path, limit, false)
+                .ok()
+                .map(|entry| entry.bytes)
+        };
+
+        let entry = read(&self.path_for(secret_id), MAX_AUTHENTICATED_ENTRY_BYTES)?;
+        let payload = serde_json::from_slice(&entry).ok()?;
+        // The Windows vault key must still pass the current handle and ACL checks.
+        if cfg!(windows) || self.fernet_key.is_none() {
+            let encoded = read(&self.key_path, MAX_VAULT_KEY_FILE_BYTES)?;
+            let key = b64url_decode(encoded.trim_ascii()).ok()?;
             if key.len() != FERNET_KEY_LEN {
                 return None;
             }
@@ -78,3 +92,21 @@ impl EncryptedFileSecretStore {
         }
     }
 }
+
+#[cfg(windows)]
+fn read_private_vault_file(
+    directory: &guard_runtime_windows_process::PrivateDirectoryBinding,
+    name: &std::ffi::OsStr,
+    limit: usize,
+) -> Option<Vec<u8>> {
+    use std::io::Read;
+
+    let file = directory.open_readonly_private_file(name).ok()?;
+    let mut bytes = Vec::new();
+    file.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() <= limit).then_some(bytes)
+}
+
+#[cfg(all(test, windows))]
+#[path = "encrypted_secret_store_windows_tests.rs"]
+mod windows_tests;

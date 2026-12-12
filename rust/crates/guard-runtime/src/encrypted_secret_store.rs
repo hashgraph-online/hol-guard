@@ -384,6 +384,9 @@ mod tests {
     #[test]
     fn authenticated_vault_read_bounds_the_entry_and_wrapping_key() {
         let home = tempfile::tempdir().unwrap();
+        #[cfg(windows)]
+        crate::resident_state::protect_windows_private_path(home.path(), true, home.path())
+            .unwrap();
         let mut store = EncryptedFileSecretStore::new(home.path());
         store.set_secret("policy-key", "fixture-value").unwrap();
         let mut reader = EncryptedFileSecretStore::new(home.path());

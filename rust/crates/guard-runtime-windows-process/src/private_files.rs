@@ -139,6 +139,14 @@ pub(super) fn open_inspect_private_file(path: &Path) -> io::Result<std::fs::File
     Ok(file)
 }
 
+/// Read a private child under a held directory binding, allowing private inherited ACEs.
+pub(super) fn open_readonly_private_file(path: &Path) -> io::Result<std::fs::File> {
+    let file = open_raw_with_access(path, false, FILE_SHARE_READ, GENERIC_READ)?;
+    validate_handle(&file, false)?;
+    verify_private_access(&file, false)?;
+    Ok(file)
+}
+
 pub(super) fn open_directory_bound(
     path: &Path,
     allow_acl_repair: bool,
@@ -287,6 +295,14 @@ fn invalid_object(directory: bool) -> io::Error {
 
 /// Verify the exact owner-private file policy on an already-open handle.
 pub(super) fn verify_private_file(handle: &std::fs::File) -> io::Result<()> {
+    verify_private_access(handle, true)
+}
+
+/// Verify owner/SYSTEM-only access, optionally requiring an explicit protected DACL.
+pub(super) fn verify_private_access(
+    handle: &std::fs::File,
+    require_protected_dacl: bool,
+) -> io::Result<()> {
     let owner = current_process_sid()
         .map_err(|_| io::Error::other("current Windows owner SID unavailable"))?;
     let applied = GetSecurityInfo(
@@ -307,14 +323,16 @@ pub(super) fn verify_private_file(handle: &std::fs::File) -> io::Result<()> {
             "private file owner does not match the current SID",
         ));
     }
-    let sddl = applied
-        .as_sddl()
-        .map_err(|_| io::Error::other("private file security descriptor unavailable"))?;
-    if !sddl.to_string_lossy().contains("D:P") {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "private file DACL is inheritable",
-        ));
+    if require_protected_dacl {
+        let sddl = applied
+            .as_sddl()
+            .map_err(|_| io::Error::other("private file security descriptor unavailable"))?;
+        if !sddl.to_string_lossy().contains("D:P") {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "private file DACL is inheritable",
+            ));
+        }
     }
     let system = "S-1-5-18"
         .parse::<LocalBox<Sid>>()
@@ -330,7 +348,7 @@ pub(super) fn verify_private_file(handle: &std::fs::File) -> io::Result<()> {
             .ok_or_else(|| io::Error::other("private file DACL unavailable"))?;
         if ace.ace_type() != AceType::ACCESS_ALLOWED_ACE_TYPE
             || !ace.mask().contains(AccessRights::FileAllAccess)
-            || ace.flags().contains(AceFlags::Inherited)
+            || (require_protected_dacl && ace.flags().contains(AceFlags::Inherited))
         {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
