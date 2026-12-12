@@ -240,6 +240,17 @@ pub(crate) fn mint_once_mirrored_until(guard_home: &Path, deadline: Instant) -> 
     })
 }
 
+/// Read with the same one-second, no-unlock budget as Python's mirrored store.
+#[cfg(target_os = "linux")]
+pub(super) fn read_mirrored_key(key_ref: &str, deadline: Instant) -> Result<Option<String>, ()> {
+    let primary = keyring_linux::SecretServiceKeyring {
+        service_name: KEYRING_SERVICE_NAME.to_owned(),
+        deadline: deadline.min(Instant::now() + Duration::from_secs(1)),
+        mint_lock: None,
+    };
+    primary.read_unique(key_ref)
+}
+
 #[cfg(not(target_os = "linux"))]
 fn mint_once_mirrored(_guard_home: &Path) -> Minted {
     Minted::Unavailable

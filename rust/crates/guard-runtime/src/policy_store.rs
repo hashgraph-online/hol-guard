@@ -47,6 +47,8 @@ mod policy_store_command_authority;
 pub(crate) use policy_store_command_authority::open_mutation_lock;
 #[path = "policy_store_command_floor.rs"]
 mod policy_store_command_floor;
+#[cfg(any(target_os = "linux", all(test, unix)))]
+pub(crate) use policy_store_command_floor::authenticate_retained_floors;
 #[path = "policy_store_command_packs.rs"]
 mod policy_store_command_packs;
 #[path = "policy_store_direct_lane.rs"]
@@ -89,8 +91,7 @@ pub(crate) use policy_store_approval::ApprovalPolicyFence;
 use policy_store_authority::*;
 use policy_store_persistence::*;
 pub(crate) use policy_store_persistence::{persist_private_bytes, read_private_file};
-pub(crate) use policy_store_validation::read_verifier_key;
-use policy_store_validation::validate_private_directory;
+pub(crate) use policy_store_validation::{read_verifier_key, validate_private_directory};
 
 #[cfg(test)]
 #[path = "policy_store_cigar_replay_tests.rs"]

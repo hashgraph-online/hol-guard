@@ -81,9 +81,9 @@ impl SecretServiceKeyring {
     }
 }
 
-fn read(service_name: &str, secret_id: &str) -> Result<Option<String>, ()> {
+fn read(service_name: &str, secret_id: &str, unique: bool) -> Result<Option<String>, ()> {
     let service = SecretService::connect(EncryptionType::Dh).map_err(|_| ())?;
-    read_from(&service, service_name, secret_id)
+    read_from(&service, service_name, secret_id, unique)
 }
 
 /// Read one item, telling a session bus with no Secret Service apart from a
@@ -96,7 +96,7 @@ fn lookup(service_name: &str, secret_id: &str) -> Existing {
         Ok(service) => service,
         Err(error) => return connect_failure(&error),
     };
-    match read_from(&service, service_name, secret_id) {
+    match read_from(&service, service_name, secret_id, false) {
         Ok(Some(copy)) => Existing::Present(stored_generation(&copy)),
         Ok(None) => Existing::Absent,
         Err(()) => Existing::Unreadable,
@@ -151,6 +151,7 @@ fn read_from(
     service: &SecretService<'_>,
     service_name: &str,
     secret_id: &str,
+    unique: bool,
 ) -> Result<Option<String>, ()> {
     let collection = service.get_default_collection().map_err(|_| ())?;
     if collection.is_locked().map_err(|_| ())? {
@@ -159,6 +160,9 @@ fn read_from(
     let items = collection
         .search_items(attributes(service_name, secret_id))
         .map_err(|_| ())?;
+    if unique && items.len() > 1 {
+        return Err(());
+    }
     let Some(item) = items.first() else {
         return Ok(None);
     };
@@ -166,6 +170,9 @@ fn read_from(
         return Err(());
     }
     let value = String::from_utf8(item.get_secret().map_err(|_| ())?).map_err(|_| ())?;
+    if unique && value.is_empty() {
+        return Err(());
+    }
     Ok((!value.is_empty()).then_some(value))
 }
 
@@ -213,15 +220,23 @@ impl SecretServiceKeyring {
         self.bounded(None, move || Ok(lookup(&service_name, &secret_id)))
             .unwrap_or(Existing::Unreadable)
     }
+
+    pub(super) fn read_unique(&self, secret_id: &str) -> Result<Option<String>, ()> {
+        self.read_item(secret_id, true)
+    }
+
+    fn read_item(&self, secret_id: &str, unique: bool) -> Result<Option<String>, ()> {
+        let (service_name, secret_id) = (self.service_name.clone(), secret_id.to_owned());
+        self.bounded(None, move || {
+            read(&service_name, &secret_id, unique).map_err(|()| WriteFailure::Refused)
+        })
+        .map_err(|_| ())
+    }
 }
 
 impl Primary for SecretServiceKeyring {
     fn get(&self, secret_id: &str) -> Result<Option<String>, ()> {
-        let (service_name, secret_id) = (self.service_name.clone(), secret_id.to_owned());
-        self.bounded(None, move || {
-            read(&service_name, &secret_id).map_err(|()| WriteFailure::Refused)
-        })
-        .map_err(|_| ())
+        self.read_item(secret_id, false)
     }
 
     fn set(&self, secret_id: &str, value: &str) -> Result<(), WriteFailure> {
