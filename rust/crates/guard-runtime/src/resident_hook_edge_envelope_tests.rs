@@ -80,3 +80,16 @@ fn the_managed_client_encodes_the_legacy_envelope_for_a_foreign_peer() {
     assert!(request.record_activity && request.record_pre_tool_activity);
     assert_eq!(for_foreign_peer(&mut client), Ok(None));
 }
+
+#[test]
+fn a_foreign_peer_reviews_post_tool_without_evidence_it_cannot_acknowledge() {
+    let mut client = client_request();
+    client["event"] = json!("PostToolUse");
+    client["post_tool_evidence_ack"] = json!(true);
+    let bytes = for_foreign_peer(&mut client).unwrap().unwrap();
+    let request: GuardHookEnvelopeV2 = serde_json::from_slice(&bytes).unwrap();
+    assert!(!request.post_tool_evidence_ack);
+    assert!(
+        !request.record_receipt && !request.record_activity && !request.record_pre_tool_activity
+    );
+}

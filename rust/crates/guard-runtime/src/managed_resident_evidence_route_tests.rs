@@ -91,3 +91,18 @@ fn the_reply_is_rebound_only_after_the_resident_digest_and_id_match() {
         .bind_reply(br#"{"error":"native_request_schema_unsupported"}"#)
         .is_err());
 }
+#[test]
+fn recording_post_tool_requests_keep_transport_failures_out_of_replay() {
+    assert!(may_record_post_tool(
+        br#"{"schema":"guard-hook-edge-client.v1","post_tool_evidence_ack":true}"#,
+    ));
+    assert!(!may_record_post_tool(
+        br#"{"schema":"guard-hook-edge-client.v1","record_activity":true}"#,
+    ));
+    assert!(may_record_post_tool(
+        br#"{"operation":"hook_direct","request":{"payload":{"hook_event_name":"PostToolUse"}}}"#,
+    ));
+    assert!(!may_record_post_tool(
+        br#"{"operation":"hook_direct","request":{"payload":{"hook_event_name":"PreToolUse"}}}"#,
+    ));
+}

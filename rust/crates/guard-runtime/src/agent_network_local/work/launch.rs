@@ -26,10 +26,17 @@ fn unknown() -> Answer {
     (503, json!({"error":"work_launch_unconfirmed"}))
 }
 
-fn effect(work: &WorkRecord, key: &LaunchKey) -> Result<String, Answer> {
-    let digest =
-        request_digest_with_limit(&("guard-network-work-launch/v1", &work.request, key), 4096)
-            .map_err(|_| conflict())?;
+pub(super) fn effect(work: &WorkRecord, key: &LaunchKey) -> Result<String, Answer> {
+    let digest = match &work.origin {
+        Some(origin) => request_digest_with_limit(
+            &("guard-network-peer-launch/v1", origin, &work.request, key),
+            8192,
+        ),
+        None => {
+            request_digest_with_limit(&("guard-network-work-launch/v1", &work.request, key), 4096)
+        }
+    }
+    .map_err(|_| conflict())?;
     digest
         .strip_prefix("sha256:")
         .map(str::to_owned)
@@ -44,6 +51,9 @@ fn live(home: &Path, key: &LaunchKey) -> Result<LaunchReceipt, Answer> {
 }
 
 pub(super) fn reconcile(home: &Path, id: &str, body: &Value) -> Answer {
+    if body.as_object().is_some_and(|object| object.is_empty()) {
+        return dispatch::recover(home, id, |key| live(home, key)).unwrap_or_else(|answer| answer);
+    }
     check(home, id, body, |key| live(home, key)).unwrap_or_else(|answer| answer)
 }
 

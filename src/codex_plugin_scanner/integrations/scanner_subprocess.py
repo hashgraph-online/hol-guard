@@ -2,32 +2,43 @@
 
 from __future__ import annotations
 
-import contextlib
 import ctypes
 import errno
 import json
 import math
 import os
 import platform
-import select
-import signal
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO, Protocol, cast
+from typing import BinaryIO, cast
+
+from .scanner_process_io import (
+    _MAX_SCANNER_MEMORY_BYTES,
+    _decode_scanner_output,
+    _finish_bounded_drain,
+    _remaining_deadline,
+    _run_stdin_exchange,
+    _run_windows_scanner_through_native,
+    _start_bounded_drain,
+    _terminate_process_group,
+    _wait_for_posix_leader_without_reaping,
+)
+from .scanner_process_io import (
+    MAX_SCANNER_OUTPUT_BYTES as MAX_SCANNER_OUTPUT_BYTES,
+)
+from .scanner_process_io import (
+    ScannerProcessResult as ScannerProcessResult,
+)
 
 if os.name == "posix":
     import resource as _resource
 else:
     _resource = None
 
-MAX_SCANNER_OUTPUT_BYTES = 8 * 1024 * 1024
-_MAX_SCANNER_MEMORY_BYTES = 4 * 1024 * 1024 * 1024
 _MACOS_SCANNER_SANDBOX = "(version 1)(allow default)(deny process-fork)"
 _MACOS_MCP_SANDBOX = "(version 1)(allow default)(deny process-fork)(deny network*)(deny file-write*)"
 _POSIX_LOCKDOWN_BOOTSTRAP = (
@@ -59,28 +70,6 @@ _INHERITED_RUNTIME_ENV = frozenset(
         "WINDIR",
     }
 )
-
-
-@dataclass(frozen=True, slots=True)
-class ScannerProcessResult:
-    returncode: int
-    stdout: str
-    stderr: str
-    timed_out: bool = False
-    stdout_bytes: bytes | None = None
-    stderr_bytes: bytes | None = None
-
-
-def _decode_scanner_output(value: bytes) -> str:
-    """Decode diagnostics without turning invalid bytes into invisible replacement glyphs."""
-
-    return value.decode("utf-8", errors="backslashreplace")
-
-
-class _Kqueue(Protocol):
-    def control(self, changelist: list[object], max_events: int, timeout: float) -> list[object]: ...
-
-    def close(self) -> None: ...
 
 
 class _SockFilter(ctypes.Structure):
@@ -139,8 +128,11 @@ def run_bounded_scanner_process(
     input_text: str | None = None,
     deny_network: bool = False,
     stdin_close_markers: Sequence[str] = (),
+    stdin_exchange: Callable[[bytes], tuple[bytes, bool]] | None = None,
 ) -> ScannerProcessResult:
     command = _validated_scanner_argv(argv)
+    if stdin_exchange is not None and (input_text is None or stdin_close_markers or os.name != "posix"):
+        raise ValueError("Scanner stdin exchange requires initial input and a POSIX launcher")
     with tempfile.TemporaryDirectory(prefix="hol-guard-scanner-") as working_directory:
         if os.name == "nt":
             return _run_windows_scanner_through_native(
@@ -165,24 +157,33 @@ def run_bounded_scanner_process(
         stdout_thread = _start_bounded_drain(cast(BinaryIO | None, process.stdout), stdout_buffer)
         stderr_thread = _start_bounded_drain(cast(BinaryIO | None, process.stderr), stderr_buffer)
         deadline = time.monotonic() + timeout_seconds
-        if process.stdin is not None:
-            try:
-                if input_text is not None:
-                    process.stdin.write(input_text.encode("utf-8"))
-                    process.stdin.flush()
-                    while stdin_close_markers and time.monotonic() < deadline:
-                        captured = _decode_scanner_output(bytes(stdout_buffer))
-                        normalized = captured.replace(": ", ":")
-                        if all(marker in normalized for marker in stdin_close_markers):
-                            break
-                        time.sleep(0.01)
-            except (BrokenPipeError, OSError):
-                pass
-            finally:
-                process.stdin.close()
         timed_out = False
         try:
-            timed_out = not _wait_for_posix_leader_without_reaping(process, deadline)
+            if process.stdin is not None:
+                try:
+                    if input_text is not None and stdin_exchange is not None:
+                        timed_out = _run_stdin_exchange(
+                            process.stdin.fileno(),
+                            input_text.encode("utf-8"),
+                            stdout_buffer,
+                            stdout_thread,
+                            deadline,
+                            stdin_exchange,
+                        )
+                    elif input_text is not None:
+                        process.stdin.write(input_text.encode("utf-8"))
+                        process.stdin.flush()
+                        while stdin_close_markers and time.monotonic() < deadline:
+                            captured = _decode_scanner_output(bytes(stdout_buffer))
+                            normalized = captured.replace(": ", ":")
+                            if all(marker in normalized for marker in stdin_close_markers):
+                                break
+                            time.sleep(0.01)
+                except (BrokenPipeError, OSError):
+                    pass
+                finally:
+                    process.stdin.close()
+            timed_out = timed_out or not _wait_for_posix_leader_without_reaping(process, deadline)
             _terminate_process_group(process)
             process.wait(timeout=1)
         except subprocess.TimeoutExpired:
@@ -196,10 +197,13 @@ def run_bounded_scanner_process(
         finally:
             # A scanner leader may exit while descendants retain the captured
             # pipes. Close the whole sandbox before waiting for EOF.
-            if process.returncode is None:
-                _terminate_process_group(process)
-            _finish_bounded_drain(stdout_thread, cast(BinaryIO | None, process.stdout), deadline)
-            _finish_bounded_drain(stderr_thread, cast(BinaryIO | None, process.stderr), deadline)
+            try:
+                if process.returncode is None:
+                    _terminate_process_group(process)
+                    process.wait(timeout=1)
+            finally:
+                _finish_bounded_drain(stdout_thread, cast(BinaryIO | None, process.stdout), deadline)
+                _finish_bounded_drain(stderr_thread, cast(BinaryIO | None, process.stderr), deadline)
         stdout_bytes = bytes(stdout_buffer)
         stderr_bytes = bytes(stderr_buffer)
         stdout = _decode_scanner_output(stdout_bytes)
@@ -207,108 +211,6 @@ def run_bounded_scanner_process(
     if process.returncode is None:
         raise RuntimeError("scanner subprocess was not reaped")
     return ScannerProcessResult(process.returncode, stdout, stderr, timed_out, stdout_bytes, stderr_bytes)
-
-
-def _run_windows_scanner_through_native(
-    command: Sequence[str],
-    *,
-    env: Mapping[str, str],
-    timeout_seconds: float,
-    working_directory: Path,
-    input_text: str | None,
-    deny_network: bool,
-    stdin_close_markers: Sequence[str],
-) -> ScannerProcessResult:
-    """Run the scanner in a native-owned Job Object with the memory and process limits."""
-    if deny_network:
-        raise RuntimeError("network-denied subprocess containment is unavailable on Windows")
-    from ..guard.codex_hook_launch_runtime import run_isolated_hook_process
-
-    result = run_isolated_hook_process(
-        command,
-        input_text=input_text or "",
-        cwd=working_directory,
-        environment=env,
-        timeout_seconds=timeout_seconds,
-        output_limit=MAX_SCANNER_OUTPUT_BYTES,
-        raw_output=True,
-        windows_job_memory_limit_bytes=_MAX_SCANNER_MEMORY_BYTES,
-        windows_active_process_limit=64,
-    )
-    if result.containment_failed or (result.returncode is None and not result.timed_out):
-        raise RuntimeError("scanner subprocess was not reaped")
-    stdout_bytes = result.stdout_bytes or result.stdout.encode("utf-8")
-    stderr_bytes = result.stderr_bytes or result.stderr.encode("utf-8")
-    return ScannerProcessResult(
-        -1 if result.returncode is None else result.returncode,
-        _decode_scanner_output(stdout_bytes),
-        _decode_scanner_output(stderr_bytes),
-        result.timed_out,
-        stdout_bytes,
-        stderr_bytes,
-    )
-
-
-def _remaining_deadline(deadline: float) -> float:
-    return max(deadline - time.monotonic(), 0.001)
-
-
-def _wait_for_posix_leader_without_reaping(process: subprocess.Popen[bytes], deadline: float) -> bool:
-    waitid = getattr(os, "waitid", None)
-    if callable(waitid) and all(hasattr(os, name) for name in ("P_PID", "WEXITED", "WNOHANG", "WNOWAIT")):
-        flags = os.WEXITED | os.WNOHANG | os.WNOWAIT
-        waitid_fn = cast(Callable[[int, int, int], object | None], waitid)
-        return _wait_for_posix_leader_with_waitid(process, deadline, waitid_fn, flags)
-    return _wait_for_posix_leader_with_kqueue(process, deadline)
-
-
-def _wait_for_posix_leader_with_waitid(
-    process: subprocess.Popen[bytes],
-    deadline: float,
-    waitid: Callable[[int, int, int], object | None],
-    flags: int,
-) -> bool:
-    while True:
-        try:
-            if waitid(os.P_PID, process.pid, flags) is not None:
-                return True
-        except ChildProcessError:
-            return False
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return False
-        time.sleep(min(remaining, 0.01))
-
-
-def _wait_for_posix_leader_with_kqueue(process: subprocess.Popen[bytes], deadline: float) -> bool:
-    kqueue_factory = getattr(select, "kqueue", None)
-    kevent_factory = getattr(select, "kevent", None)
-    constants = (
-        getattr(select, "KQ_FILTER_PROC", None),
-        getattr(select, "KQ_EV_ADD", None),
-        getattr(select, "KQ_EV_ONESHOT", None),
-        getattr(select, "KQ_NOTE_EXIT", None),
-    )
-    if (
-        not callable(kqueue_factory)
-        or not callable(kevent_factory)
-        or not all(isinstance(value, int) for value in constants)
-    ):
-        return False
-    filter_proc, event_add, event_oneshot, note_exit = cast(tuple[int, int, int, int], constants)
-    event_queue = cast(_Kqueue, kqueue_factory())
-    exit_event = kevent_factory(
-        process.pid,
-        filter=filter_proc,
-        flags=event_add | event_oneshot,
-        fflags=note_exit,
-    )
-    try:
-        return bool(event_queue.control([exit_event], 1, _remaining_deadline(deadline)))
-    except (OSError, ValueError):
-        return False
-    finally:
-        event_queue.close()
 
 
 def _spawn_scanner_process(
@@ -550,35 +452,6 @@ def _linux_write_flag_denials(machine: str, seccomp_errno: int) -> list[_SockFil
     return instructions
 
 
-def _start_bounded_drain(stream: BinaryIO | None, output: bytearray) -> threading.Thread:
-    if stream is None:
-        raise RuntimeError("scanner subprocess stream was not captured")
-
-    def drain() -> None:
-        try:
-            read_chunk = getattr(stream, "read1", stream.read)
-            while chunk := read_chunk(65_536):
-                remaining = MAX_SCANNER_OUTPUT_BYTES - len(output)
-                if remaining > 0:
-                    output.extend(chunk[:remaining])
-        except (OSError, ValueError):
-            pass
-        finally:
-            stream.close()
-
-    thread = threading.Thread(target=drain, daemon=True)
-    thread.start()
-    return thread
-
-
-def _finish_bounded_drain(thread: threading.Thread, stream: BinaryIO | None, deadline: float) -> None:
-    thread.join(timeout=_remaining_deadline(deadline))
-    if thread.is_alive() and stream is not None:
-        with contextlib.suppress(OSError, ValueError):
-            stream.close()
-        thread.join(timeout=0.1)
-
-
 def _apply_resource_limits(timeout_seconds: float) -> None:
     if _resource is None:
         return
@@ -602,12 +475,3 @@ def _set_limit(resource_name: int, requested: int) -> None:
     except (OSError, ValueError):
         # Some kernels expose a limit constant but reject setting it for a child.
         return
-
-
-def _terminate_process_group(process: subprocess.Popen[bytes]) -> None:
-    if os.name == "posix":
-        with contextlib.suppress(OSError):
-            os.killpg(process.pid, signal.SIGKILL)
-        return
-    with contextlib.suppress(OSError):
-        process.kill()

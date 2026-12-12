@@ -8,10 +8,16 @@ from typing import cast
 
 import pytest
 
+from codex_plugin_scanner.guard import hook_removal_preflight
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.hook_removal import remove_all_guard_hooks
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.test_guard_hook_removal import GUARD_COMMAND, USER_COMMAND, _claude_settings, _context
+
+
+@pytest.fixture(autouse=True)
+def _legacy_preflight(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(hook_removal_preflight, "supports_removal_preflight", lambda: False)
 
 
 @pytest.mark.parametrize("lost_on,finish_lost", [("claude-code", True), ("codex", True), ("codex", False)])

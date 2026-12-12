@@ -5,6 +5,11 @@ use guard_context_assistance::RuntimeError;
 
 #[test]
 fn only_reviewed_peer_work_reaches_the_journal_once() {
+    exercise_offer("plan");
+    exercise_offer("run");
+}
+
+fn exercise_offer(mode: &str) {
     let sender_home = tempfile::tempdir().unwrap();
     let recipient_home = tempfile::tempdir().unwrap();
     let home = recipient_home.path();
@@ -37,7 +42,7 @@ fn only_reviewed_peer_work_reaches_the_journal_once() {
         .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let offer = json!({"epoch":group.current_epoch(),"request":{
         "schema_version":guard_contracts::AGENT_NETWORK_WORK_SCHEMA_V1,
-        "work_id":package_id,"mode":"plan","capability_pack_digest":"a".repeat(64),
+        "work_id":package_id,"mode":mode,"capability_pack_digest":"a".repeat(64),
         "budget_units":20,"deadline_at":deadline,"cancellation_digest":"b".repeat(64)
     }});
     let (code, prepared) = encrypt_enabled(
@@ -120,4 +125,52 @@ fn only_reviewed_peer_work_reaches_the_journal_once() {
     assert_eq!(origin["sender_key_id"], sender.device_key_id);
     assert_eq!(origin["scope_id"], "reviewed");
     assert_eq!(origin["epoch"], group.current_epoch());
+    let binding = work.origin.as_ref().unwrap();
+    let mut launch = guard_swarm::Launch {
+        request_id: "operator-local".into(),
+        epoch: "resident".into(),
+        workspace: home.display().to_string(),
+        harness: "codex".into(),
+        task: "Inspect local tests".into(),
+        model: None,
+        blocked: None,
+    };
+    let check = |state: &State, draft: &guard_swarm::Launch, workspace: &str, execute: bool| {
+        super::super::network_host::proposal_for_state(
+            state,
+            &work.request.work_id,
+            draft,
+            workspace,
+            7,
+            execute,
+        )
+    };
+    if mode == "plan" {
+        assert!(check(&restored, &launch, "reviewed", false).is_err());
+        launch.harness = "claude-code".into();
+    }
+    {
+        let prepared = check(&restored, &launch, "reviewed", false).unwrap();
+        let approved = check(&restored, &launch, "reviewed", true).unwrap();
+        assert_eq!(prepared.effect, approved.effect);
+        assert_eq!(prepared.pack(), work.request.capability_pack_digest);
+        assert!(check(&restored, &launch, "other", true).is_err());
+        launch.task.push_str(" and report");
+        assert_ne!(
+            check(&restored, &launch, "reviewed", true).unwrap().effect,
+            prepared.effect
+        );
+        let mut cancelled = restored.clone();
+        cancelled.work[0].state = "canceled".into();
+        assert!(check(&cancelled, &launch, "reviewed", true).is_err());
+    }
+    assert!(binding.current(&restored, "reviewed"));
+    assert!(!binding.current(&restored, "other"));
+    let mut changed = restored.clone();
+    changed.context_proposals[0].cigar_source_installed = false;
+    assert!(!binding.current(&changed, "reviewed"));
+    changed.context_proposals[0].cigar_source_installed = true;
+    changed.networks[0].mls_snapshot = None;
+    assert!(check(&changed, &launch, "reviewed", true).is_err());
+    assert!(!binding.current(&changed, "reviewed"));
 }

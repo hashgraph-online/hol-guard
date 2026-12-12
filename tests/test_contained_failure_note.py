@@ -5,9 +5,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from codex_plugin_scanner.guard import native_runtime
 from codex_plugin_scanner.guard import resident_evidence_client as resident
 from codex_plugin_scanner.guard.cli import commands_dispatch_local as cli
 from codex_plugin_scanner.guard.cli import contained_failure_note as note
+from codex_plugin_scanner.guard.mdm import runtime_request
 from codex_plugin_scanner.guard.runtime import contained_test_hook as sink
 from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytestError
 
@@ -24,11 +26,16 @@ class _Client:
         return self._outcome
 
 
-def _fail_in_sink(tmp_path, monkeypatch, outcome, receipt):
+def _fail_in_sink(tmp_path, monkeypatch, outcome, receipt, *, native=None):
     from codex_plugin_scanner.guard.cli import commands_hook_native_authority as authority
 
     sent = []
     monkeypatch.setattr(resident, "ResidentEvidenceClient", lambda *, store: _Client(sent, outcome))
+    monkeypatch.setattr(
+        runtime_request,
+        "runtime_answer",
+        native if native is not None else lambda _feature, _command, request, **_kwargs: request.build(()),
+    )
     request = tmp_path / "request.json"
     request.write_text("synthetic")
     original = {"tool_input": {"command": "bunx vitest run"}}
@@ -46,7 +53,7 @@ def _fail_in_sink(tmp_path, monkeypatch, outcome, receipt):
         guard_home=tmp_path,
         workspace=tmp_path,
         context=SimpleNamespace(home_dir=tmp_path),
-        store=object(),
+        store=SimpleNamespace(guard_home=tmp_path, guard_source="fixture"),
     )
     return result, sent, original
 
@@ -81,7 +88,65 @@ def test_an_unrecorded_failure_still_says_what_to_do(tmp_path, monkeypatch, caps
     assert note.RECORDED not in err
 
 
-def test_receipt_kind_reads_only_a_named_profile():
-    assert note.receipt_kind({"required_execution_profile": "pytest-v1"}) == "pytest-v1"
-    assert note.receipt_kind({"required_execution_profile": ""}) is None
-    assert note.receipt_kind(None) is None
+@pytest.mark.parametrize("reply", ["recorded", "lost", "no_resident", "ambiguous"])
+def test_a_capable_launcher_allows_fallback_only_before_sending(tmp_path, monkeypatch, capsys, reply):
+    captured = []
+
+    def native(feature, command, request, *, on_dispatch, **_kwargs):
+        assert feature == "hook-evidence-writer-v1"
+        assert command == "contained-failure-record"
+        captured.append(request.build(("native-contained-failure-record-v1",)))
+        on_dispatch()
+        return {
+            "recorded": {"note": note.RECORDED},
+            "lost": None,
+            "no_resident": {"use_legacy_route": True},
+            "ambiguous": {"use_legacy_route": True, "note": note.RECORDED},
+        }[reply]
+
+    receipt = {"required_execution_profile": "pytest-v1", "event_id": "fixture-receipt"}
+    result, legacy_sent, original = _fail_in_sink(tmp_path, monkeypatch, True, receipt, native=native)
+    assert result == 126
+    assert len(legacy_sent) == int(reply == "no_resident")
+    if legacy_sent:
+        assert legacy_sent[0]["kind"] == "pytest-v1"
+    assert len(captured) == 1
+    assert 0 < captured[0].pop("budget_ms") <= 500
+    assert captured[0] == {
+        "guard_home": str(tmp_path),
+        "source": "fixture",
+        "harness": "omp",
+        "required_execution_profile": "pytest-v1",
+        "reason_code": "synthetic_denial",
+        "exit_code": 126,
+        "payload": original,
+    }
+    assert capsys.readouterr().err.splitlines() == [
+        "synthetic_denial: denied",
+        note.UNRECORDED if reply in {"lost", "ambiguous"} else note.RECORDED,
+    ]
+
+
+def test_a_request_expiring_during_preflight_can_use_the_legacy_recorder(tmp_path, monkeypatch, capsys):
+    runtime_answer = runtime_request.runtime_answer
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(path=tmp_path / "runtime"),
+        capabilities=SimpleNamespace(features=("hook-evidence-writer-v1", "native-contained-failure-record-v1")),
+    )
+    monkeypatch.setattr(native_runtime, "native_runtime_status", lambda **_kwargs: status)
+    monkeypatch.setattr(native_runtime, "_run_native_process", lambda *_args, **_kwargs: pytest.fail("spawned"))
+
+    def expire(feature, command, request, **kwargs):
+        deadline = kwargs["deadline"]
+        times = iter((deadline - 0.1, deadline))
+        monkeypatch.setattr(runtime_request, "time", SimpleNamespace(monotonic=lambda: next(times)))
+        return runtime_answer(feature, command, request, **kwargs)
+
+    receipt = {"required_execution_profile": "pytest-v1"}
+    result, legacy_sent, _ = _fail_in_sink(tmp_path, monkeypatch, True, receipt, native=expire)
+    assert result == 126
+    assert len(legacy_sent) == 1
+    assert legacy_sent[0]["kind"] == "pytest-v1"
+    assert capsys.readouterr().err.splitlines() == ["synthetic_denial: denied", note.RECORDED]

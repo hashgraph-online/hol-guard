@@ -50,8 +50,9 @@ export function WorkFields({ draft, onChange }: {
     onChange({ digest: "" });
     setError("");
     if (!file) return;
-    if (!file.size || file.size > 1024 * 1024) {
-      setError("Choose a nonempty capability pack up to 1 MiB.");
+    // Match guard-context-assistance/src/source.rs MAX_FILE_BYTES.
+    if (!file.size || file.size > 256 * 1024) {
+      setError("Choose a nonempty capability pack up to 256 KiB.");
       return;
     }
     try {

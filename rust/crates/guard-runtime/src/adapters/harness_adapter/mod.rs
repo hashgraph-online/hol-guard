@@ -32,6 +32,7 @@ mod claude_argv;
 mod claude_install_target;
 mod claude_install_target_text;
 mod claude_live_refresh;
+pub(crate) mod claude_session_start_owned;
 mod claude_settings;
 mod cline;
 mod cline_apply;

@@ -9,6 +9,8 @@
 //! are ignored, as the Python merge keeps them. Any doubt is a mismatch, and
 //! a mismatch hands the session start to the Python transaction.
 
+use std::path::Path;
+
 use serde_json::{Map, Value};
 
 use crate::hook_env_stamp::json_string;
@@ -351,6 +353,55 @@ pub(crate) fn session_start_current(
     settings: &Value,
     argv: &[String],
 ) -> bool {
+    if argv.is_empty() {
+        return false;
+    }
+    session_start_matches(contract, settings, |group, handler| {
+        *handler == expected_handler(group, argv)
+    })
+}
+
+/// A saved Python hook, either installed directly or called by an older bridge.
+pub(crate) fn session_start_uses_fallback(
+    contract: &HookGroupsContract,
+    settings: &Value,
+    fallback: &[String],
+) -> bool {
+    if session_start_current(contract, settings, fallback) {
+        return true;
+    }
+    let mut previous = None;
+    session_start_matches(contract, settings, |group, handler| {
+        let Some(argv) = handler.as_object().and_then(handler_argv) else {
+            return false;
+        };
+        let [program, "claude-hook-bridge", "session-start", marker, config] = argv.as_slice()
+        else {
+            return false;
+        };
+        let matching = Path::new(program).is_absolute()
+            && *marker == contract.session_start_hook_marker
+            && crate::claude_session_start::parse_config(config)
+                .is_some_and(|old| old.fallback_command == fallback);
+        if !matching {
+            return false;
+        }
+        let argv: Vec<_> = argv.into_iter().map(str::to_owned).collect();
+        if previous.as_ref().is_some_and(|old| old != &argv)
+            || *handler != expected_handler(group, &argv)
+        {
+            return false;
+        }
+        previous = Some(argv);
+        true
+    })
+}
+
+fn session_start_matches(
+    contract: &HookGroupsContract,
+    settings: &Value,
+    mut matches: impl FnMut(&RuntimeGroup, &Value) -> bool,
+) -> bool {
     let Some(entries) = settings
         .get("hooks")
         .and_then(|hooks| hooks.get(&contract.session_start_event))
@@ -361,7 +412,7 @@ pub(crate) fn session_start_current(
     let Ok(found) = guard_handlers(contract, entries) else {
         return false;
     };
-    if argv.is_empty() || found.len() != contract.session_start_matchers.len() {
+    if found.len() != contract.session_start_matchers.len() {
         return false;
     }
     let group = RuntimeGroup {
@@ -370,12 +421,12 @@ pub(crate) fn session_start_current(
         timeout_seconds: contract.session_start_timeout_seconds,
         status_message: None,
     };
-    let expected = expected_handler(&group, argv);
     contract.session_start_matchers.iter().all(|required| {
         found
             .iter()
             .filter(|(matcher, handler)| {
-                matcher.and_then(Value::as_str) == Some(required.as_str()) && **handler == expected
+                matcher.and_then(Value::as_str) == Some(required.as_str())
+                    && matches(&group, handler)
             })
             .count()
             == 1

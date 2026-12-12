@@ -26,6 +26,8 @@ def test_corpus_reports_labeled_outcomes_without_fixture_contents(report):
         "portable-plugin-http-mcp": "true_positive",
         "plugin-read-only-workflow": "true_negative",
         "plugin-write-all-workflow": "true_positive",
+        "plugin-pinned-action-unbound": "true_negative",
+        "plugin-mutable-action-unbound": "true_positive",
         "skill-with-description": "true_negative",
         "skill-missing-description": "true_positive",
         "read-only-notes": "ambiguous",
@@ -35,20 +37,23 @@ def test_corpus_reports_labeled_outcomes_without_fixture_contents(report):
     assert cases["mcp-http"]["checkStatus"] == "evaluated"
     assert cases["plugin-docs-only-mcp"]["checkStatus"] == "not_applicable"
     assert report["metrics"]["labeledCaseCoverage"] == {
-        "evaluated": 10,
-        "total": 10,
+        "evaluated": 12,
+        "total": 12,
         "rate": 1.0,
         "expectedNotApplicable": 1,
     }
     assert report["metrics"]["reproducibleCases"] == len(cases)
-    confidence_counts = report["metrics"]["correctnessByConfidence"].values()
-    assert sum(bucket["correct"] for bucket in confidence_counts) == 10
-    assert sum(bucket["labeled"] for bucket in confidence_counts) == 10
+    assert report["metrics"]["correctnessByConfidence"] == {
+        "low": {"correct": 2, "labeled": 2},
+        "medium": {"correct": 10, "labeled": 10},
+        "high": {"correct": 0, "labeled": 0},
+    }
     target_outcomes = [
         (item["rule"], item["surface"], item["outcomes"]) for item in report["metrics"]["byRuleAndSurface"]
     ]
     assert target_outcomes == [
         ("GITHUB_ACTIONS_WRITE_ALL", "codex", {"true_negative": 1, "true_positive": 1}),
+        ("GITHUB_ACTION_UNPINNED", "codex", {"true_negative": 1, "true_positive": 1}),
         ("MCP_REMOTE_URL_INSECURE", "agent-plugins", {"true_negative": 1, "true_positive": 1}),
         ("MCP_REMOTE_URL_INSECURE", "codex", {"true_negative": 1, "true_positive": 1}),
         ("MCP_REMOTE_URL_INSECURE", "mcp", {"true_negative": 1, "true_positive": 1}),

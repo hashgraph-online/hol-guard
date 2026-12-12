@@ -1,77 +1,8 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/agent-map-C4KsSvWd.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/chunks/api-CKYheKNE.js","assets/chunks/composer-DBZHs_ax.js","assets/chunks/inspector-BLyIG9ZU.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/agent-map-BALzl-Mr.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/composer-B20kxRVi.js","assets/chunks/api-CKYheKNE.js","assets/chunks/inspector-DkMdquIr.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, f as fetchContextAssistance, l as listContextWorkspaces, j as jsxRuntimeExports, H as HiMiniPlus, a as HiMiniCommandLine, b as HiMiniFolder, c as HiMiniCircleStack, d as HiMiniSquares2X2, e as HiMiniComputerDesktop, g as HiMiniMagnifyingGlass, h as HiMiniListBullet, i as HiMiniArrowPath, k as loadWorkspaceModule, m as browserSessionStorage, _ as __vitePreload } from "../guard-dashboard.js";
-import { w as workspaceForSwarmAgent, u as usesPromptContext } from "./swarm-handoff-BIqKreGh.js";
+import { w as withAcceptedAgents, p as projectsFor, f as filterAgents, i as isLive, U as UNKNOWN_PROJECT } from "./swarm-Ca_1fpkG.js";
 import { r as readSwarm } from "./api-CKYheKNE.js";
-const UNKNOWN_PROJECT = "@unknown";
-const stateLabel = {
-  starting: "Starting",
-  running: "Working",
-  observed: "App running",
-  awaiting_input: "Ready for direction",
-  needs_attention: "Needs attention",
-  completed: "Completed",
-  failed: "Failed",
-  stopping: "Stopping",
-  stopped: "Stopped",
-  interrupted: "Interrupted"
-};
-function isLive(agent) {
-  return ["starting", "running", "observed", "awaiting_input", "needs_attention", "stopping"].includes(agent.state);
-}
-function folderName(path) {
-  return path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path;
-}
-function projectsFor(agents) {
-  const projects = /* @__PURE__ */ new Map();
-  for (const agent of agents) {
-    const key = agent.workspace || UNKNOWN_PROJECT;
-    if (!projects.has(key)) projects.set(key, { id: key, name: agent.workspace ? folderName(agent.workspace) : "Unassigned", path: agent.workspace, agents: [] });
-    projects.get(key).agents.push(agent);
-  }
-  return [...projects.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-}
-function filterAgents(agents, project, search, attentionOnly) {
-  const query = search.trim().toLocaleLowerCase();
-  return agents.filter((agent) => (!project || (agent.workspace || UNKNOWN_PROJECT) === project) && (!attentionOnly || ["needs_attention", "failed", "interrupted"].includes(agent.state)) && (!query || [agent.label, agent.task, agent.workspace, agent.harness].some((s) => s?.toLocaleLowerCase().includes(query))));
-}
-function contextFor(agent, enabled, scopes) {
-  if (enabled === null || enabled && scopes === null) return { label: "Context unknown", detail: "CIGAR could not be checked. Refresh or open Context.", available: false };
-  if (!enabled) return { label: "CIGAR off", detail: "CIGAR is off. Agents can still work using their own context.", available: false };
-  const workspace = workspaceForSwarmAgent(agent.id, agent.workspace);
-  const matches = scopes?.filter((s) => !s.revoked && s.workspace === workspace);
-  const scope = matches?.find((s) => s.app === "dashboard") ?? matches?.find((s) => s.app === agent.harness);
-  if (!scope) return { label: "Choose project context", detail: "No files have been picked for this project. Connected prompt hooks can still find matching project files automatically. Add the project to choose its files and preview the context.", available: false };
-  const connection = usesPromptContext(agent.harness) ? "With Guard connected in App setup, new prompts receive project context. A running turn keeps its existing context." : "Each MCP connection still needs pairing in CIGAR.";
-  return { label: "Project context ready", detail: `${scope.sources.length} approved ${scope.sources.length === 1 ? "source" : "sources"}${scope.sharing?.notes.read ? "; shared notes enabled" : ""}. ${connection} A project grant does not confirm this agent has used it.`, available: true };
-}
-function relativeTime(at, now = Date.now()) {
-  const seconds = Math.max(0, Math.floor((now - at) / 1e3));
-  if (seconds < 5) return "just now";
-  if (seconds < 60) return `${seconds}s ago`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
-  return `${Math.floor(seconds / 3600)}h ago`;
-}
-function withAcceptedAgents(next, accepted) {
-  let kept = false;
-  const agents = next.agents.map((agent) => {
-    const newer = accepted.get(agent.id);
-    if (!newer) return agent;
-    if (newer.revision > agent.revision) {
-      kept = true;
-      return newer;
-    }
-    accepted.delete(agent.id);
-    return agent;
-  });
-  for (const [id, newer] of accepted) {
-    if (next.agents.some((agent) => agent.id === id)) continue;
-    if (next.observed_at_ms < newer.updated_at_ms) {
-      kept = true;
-      agents.push(newer);
-    } else accepted.delete(id);
-  }
-  return kept ? { ...next, agents } : next;
-}
+import "./swarm-handoff-BIqKreGh.js";
 function useSwarm() {
   const [snapshot, setSnapshot] = reactExports.useState(null);
   const [loading, setLoading] = reactExports.useState(true);
@@ -159,9 +90,9 @@ function useSwarm() {
   return { snapshot, loading, error, stale: error !== null, context, refresh: refreshNow, acceptAgent };
 }
 const load = (id, loader) => loadWorkspaceModule(loader, { moduleId: id, storage: browserSessionStorage() });
-const AgentMap = reactExports.lazy(() => load("swarm-agent-map", () => __vitePreload(() => import("./agent-map-C4KsSvWd.js"), true ? __vite__mapDeps([0,1,2,3,4,5]) : void 0)).then((module) => ({ default: module.AgentMap })));
-const AgentComposer = reactExports.lazy(() => load("swarm-composer", () => __vitePreload(() => import("./composer-DBZHs_ax.js"), true ? __vite__mapDeps([6,1,2,5,3,4]) : void 0)).then((module) => ({ default: module.AgentComposer })));
-const AgentInspector = reactExports.lazy(() => load("swarm-inspector", () => __vitePreload(() => import("./inspector-BLyIG9ZU.js"), true ? __vite__mapDeps([7,1,2,4,5]) : void 0)).then((module) => ({ default: module.AgentInspector })));
+const AgentMap = reactExports.lazy(() => load("swarm-agent-map", () => __vitePreload(() => import("./agent-map-BALzl-Mr.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6]) : void 0)).then((module) => ({ default: module.AgentMap })));
+const AgentComposer = reactExports.lazy(() => load("swarm-composer", () => __vitePreload(() => import("./composer-B20kxRVi.js"), true ? __vite__mapDeps([7,1,2,8,3,4,5,6]) : void 0)).then((module) => ({ default: module.AgentComposer })));
+const AgentInspector = reactExports.lazy(() => load("swarm-inspector", () => __vitePreload(() => import("./inspector-DkMdquIr.js"), true ? __vite__mapDeps([9,1,2,4,8,3,5]) : void 0)).then((module) => ({ default: module.AgentInspector })));
 function SwarmWorkspace({ onEnroll, onNavigate, reviews = null, onOpenRequest }) {
   const { snapshot, loading, error, stale, context, refresh, acceptAgent } = useSwarm();
   const [selected, setSelected] = reactExports.useState(() => new URLSearchParams(window.location.search).get("agent"));
@@ -372,15 +303,6 @@ function SwarmWorkspace({ onEnroll, onNavigate, reviews = null, onOpenRequest })
     } }) }) : null
   ] });
 }
-const swarmWorkspace = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty({
-  __proto__: null,
-  SwarmWorkspace
-}, Symbol.toStringTag, { value: "Module" }));
 export {
-  swarmWorkspace as a,
-  contextFor as c,
-  isLive as i,
-  projectsFor as p,
-  relativeTime as r,
-  stateLabel as s
+  SwarmWorkspace
 };
