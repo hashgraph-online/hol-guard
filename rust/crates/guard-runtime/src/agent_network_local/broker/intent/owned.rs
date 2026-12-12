@@ -97,7 +97,14 @@ impl Intent {
         }
         // Query the resident outside the journal lock. An unavailable resident
         // is never evidence that the old run ended.
-        if target(home, &previous.agent_ref)?.is_some() {
+        use crate::agent_network_local::resident_read::{lookup, Lookup};
+        let presence = lookup(
+            home,
+            Lookup::RunPresence {
+                agent_ref: &previous.agent_ref,
+            },
+        )?;
+        if presence.as_ref().and_then(|p| p["present"].as_bool()) != Some(false) {
             return Err(stale());
         }
         self.live(home)?;
