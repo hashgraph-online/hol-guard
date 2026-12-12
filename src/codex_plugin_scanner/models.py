@@ -87,6 +87,8 @@ class PackageSummary:
     version: str | None = None
     components: tuple[str, ...] = ()
     declared_capabilities: tuple[str, ...] = ()
+    marketplace_manifest_path: str | None = None
+    marketplace_entry_name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

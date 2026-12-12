@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 
+from ..ecosystems.claude import is_hook_event_map
 from ..ecosystems.types import NormalizedPackage
 from ..models import CheckResult, Finding, Severity
 from ..path_support import path_entry_exists, read_text_file_within_root
@@ -113,15 +114,51 @@ def check_required_fields(package: NormalizedPackage) -> CheckResult:
     )
 
 
+def _marketplace_entry_findings(package: NormalizedPackage) -> tuple[Finding, ...]:
+    path = package.marketplace_manifest_path
+    if path is None or package.manifest_entry_index is None:
+        return ()
+    file_path = str(path.relative_to(package.root_path)) if path.is_relative_to(package.root_path) else str(path)
+    entry = f"plugins[{package.manifest_entry_index}]"
+    findings: list[Finding] = []
+    if package.marketplace_conflicting_components:
+        components = ", ".join(package.marketplace_conflicting_components)
+        findings.append(
+            _finding(
+                "CLAUDE_MARKETPLACE_COMPONENTS_CONFLICT",
+                "Claude marketplace entry conflicts with plugin.json",
+                f"Claude Code cannot load {entry} with strict mode disabled "
+                f"and these component fields present: {components}.",
+                "Move the declarations to plugin.json or enable strict mode for the entry.",
+                file_path=file_path,
+            )
+        )
+    if package.marketplace_hooks_invalid:
+        findings.append(
+            _finding(
+                "CLAUDE_MARKETPLACE_HOOKS_INVALID",
+                "Claude marketplace hooks must use event arrays",
+                f"Claude Code expects {entry}.hooks to be an inline object mapping events to matcher arrays.",
+                "Declare hook matchers inline or move the hook file into the plugin manifest.",
+                file_path=file_path,
+            )
+        )
+    return tuple(findings)
+
+
 def check_marketplace_structure(package: NormalizedPackage) -> CheckResult:
     if package.package_kind != "marketplace":
+        entry_findings = _marketplace_entry_findings(package)
         return CheckResult(
             name="Claude marketplace structure",
-            passed=True,
+            passed=not entry_findings,
             points=0,
             max_points=0,
-            message="Not a Claude marketplace package.",
-            applicable=False,
+            message="The Claude marketplace entry has conflicting or unsupported fields."
+            if entry_findings
+            else "Not a Claude marketplace package.",
+            findings=entry_findings,
+            applicable=bool(entry_findings),
         )
     plugins = package.raw_manifest.get("plugins")
     findings: list[Finding] = []
@@ -274,15 +311,15 @@ def check_hooks_and_skills(package: NormalizedPackage) -> CheckResult:
             continue
         try:
             payload = json.loads(content)
-            if not isinstance(payload, dict):
-                raise ValueError("hooks payload is not an object")
+            if not isinstance(payload, dict) or not is_hook_event_map(payload.get("hooks")):
+                raise ValueError("hook file must wrap event arrays in a hooks object")
         except (ValueError, RecursionError):
             issues.append(
                 _finding(
                     "CLAUDE_HOOKS_INVALID",
-                    "Claude hooks file is invalid JSON",
-                    "hooks/hooks.json must be valid JSON object structure.",
-                    "Fix JSON syntax and hooks schema shape.",
+                    "Claude hooks file has an invalid structure",
+                    "Hook files need a top-level hooks object mapping events to matcher arrays.",
+                    "Put the event map inside the hooks property and use an array for each event.",
                     file_path=str(hooks_file.relative_to(root)),
                 )
             )
@@ -338,13 +375,14 @@ def check_hooks_and_skills(package: NormalizedPackage) -> CheckResult:
 def run_claude_checks(package: NormalizedPackage, *, include_components: bool = True) -> tuple[CheckResult, ...]:
     """Run Claude ecosystem checks."""
 
+    marketplace_check = check_marketplace_structure(package)
     manifest_checks: tuple[CheckResult, ...] = (
         check_manifest_exists(package),
         check_required_fields(package),
-        check_marketplace_structure(package),
+        marketplace_check,
         check_relative_paths(package),
     )
-    if package.manifest_entry_index is not None:
+    if package.manifest_entry_index is not None and package.manifest_path == package.marketplace_manifest_path:
         entry = f"plugins[{package.manifest_entry_index}]"
         manifest_checks = tuple(
             replace(
@@ -354,6 +392,8 @@ def run_claude_checks(package: NormalizedPackage, *, include_components: bool = 
                     for finding in check.findings
                 ),
             )
+            if check is not marketplace_check
+            else check
             for check in manifest_checks
         )
     if include_components and package.package_kind != "marketplace":
@@ -367,7 +407,7 @@ def run_shared_claude_checks(packages: list[NormalizedPackage]) -> tuple[CheckRe
     results: list[CheckResult] = []
     for checks in zip(*(run_claude_checks(package) for package in packages), strict=True):
         failures = sum(not check.passed for check in checks)
-        worst = min(checks, key=lambda check: check.points)
+        worst = min(checks, key=lambda check: (check.points, check.passed, not check.applicable))
         results.append(
             replace(
                 worst,

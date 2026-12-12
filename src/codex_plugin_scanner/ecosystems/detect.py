@@ -46,9 +46,10 @@ def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandid
             )
         )
         entry_name = str(candidate.manifest_entry["name"]) if candidate.manifest_entry is not None else ""
+        manifest_key = candidate.marketplace_manifest_path or candidate.manifest_path
         key = (
             candidate.ecosystem.value,
-            str(candidate.manifest_path.resolve() if use_manifest_key and candidate.manifest_path else root),
+            str(manifest_key.resolve() if use_manifest_key and manifest_key else root),
             entry_name,
         )
         existing = unique.get(key)
