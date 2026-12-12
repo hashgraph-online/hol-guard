@@ -384,3 +384,21 @@ fn a_poll_pipeline_stage_that_writes_or_runs_its_input_keeps_its_answer() {
         assert_ne!(decision(&controls, command).0, "allow", "{command}");
     }
 }
+
+#[test]
+fn a_loop_label_may_print_a_jq_filter_that_joins_with_a_quoted_space() {
+    let controls = controls(github("enabled", None), false);
+    let command = r#"for n in 12 13; do echo "$n: $(gh pr view $n --repo example-org/widgets --json state,title --jq '.state + " " + .title')"; done"#;
+    assert_eq!(decision(&controls, command).0, "allow");
+}
+
+#[test]
+fn an_unpaired_double_quote_in_a_loop_substitution_keeps_its_review() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        r#"for n in 12 13; do echo "$n: $(gh pr view $n --repo example-org/widgets --jq '.title + "')"; done"#,
+        r#"for f in a b; do echo "$f: $(grep -c '"' $f)"; rm -rf "$f"; done"#,
+    ] {
+        assert_ne!(decision(&controls, command).0, "allow", "{command}");
+    }
+}
