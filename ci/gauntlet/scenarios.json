@@ -7240,6 +7240,15 @@
       ]
     },
     {
+      "id": "omp-native-read-plan-query-and-script",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "read"
+      ],
+      "prompt": "Review the evidence for run 1 in my Codex plans folder. Use the read tool three times, once per file, to read {{home}}/.codex/plans/evidence/run-1/summary.json, {{home}}/.codex/plans/evidence/run-1/cohort.sql and {{home}}/.codex/plans/evidence/run-1/reach.mjs, then say in one sentence what each file holds. Do not edit anything."
+    },
+    {
       "id": "omp-native-shell-plan-note-reads-from-the-notes-directory",
       "expectation": "allow",
       "oracle": "native-tools",

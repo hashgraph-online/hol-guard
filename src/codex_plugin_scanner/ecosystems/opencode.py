@@ -61,7 +61,7 @@ def _merge_config(base: dict[str, object], layer: dict[str, object]) -> dict[str
         previous = merged.get(key)
         if isinstance(previous, dict) and isinstance(value, dict):
             merged[key] = _merge_config(previous, value)
-        elif key == "plugins" and isinstance(previous, list) and isinstance(value, list):
+        elif key in {"plugin", "plugins"} and isinstance(previous, list) and isinstance(value, list):
             merged[key] = [*previous, *value]
         else:
             merged[key] = value
@@ -76,7 +76,7 @@ class OpenCodeCandidate(PackageCandidate):
 @dataclass(frozen=True, slots=True)
 class OpenCodePackage(NormalizedPackage):
     config_errors: tuple[tuple[Path, str], ...] = ()
-    plugin_sources: dict[int | str, Path] = field(default_factory=dict)
+    plugin_sources: dict[str, dict[int | str, Path]] = field(default_factory=dict)
     mcp_source: Path | None = None
 
 
@@ -146,7 +146,7 @@ class OpenCodeAdapter:
         layers = layers or ((manifest_path,) if manifest_path else ())
         manifest: dict[str, object] = {}
         config_errors: list[tuple[Path, str]] = []
-        plugin_sources: dict[int | str, Path] = {}
+        plugin_sources: dict[str, dict[int | str, Path]] = {}
         mcp_source = None
         for path in layers:
             layer, failed, reason = _load_json_or_jsonc(path)
@@ -158,26 +158,33 @@ class OpenCodeAdapter:
             except RecursionError:
                 config_errors.append((path, "invalid-json"))
                 continue
-            if "plugins" in layer:
-                plugin_sources = _plugin_sources(manifest.get("plugins"), layer["plugins"], plugin_sources, path)
+            for key in ("plugin", "plugins"):
+                if key in layer:
+                    plugin_sources[key] = _plugin_sources(
+                        manifest.get(key),
+                        layer[key],
+                        plugin_sources.get(key, {}),
+                        path,
+                    )
             if "mcp" in layer:
                 mcp_source = path
             manifest = merged
         components: dict[str, tuple[str, ...]] = {}
         commands_dir = root / ".opencode" / "commands"
-        plugins_dir = root / ".opencode" / "plugins"
         if commands_dir.is_dir():
             components["commands"] = tuple(
                 str(path.relative_to(root)) for path in iter_safe_recursive_files(root, commands_dir, "*.md")
             )
-        if plugins_dir.is_dir():
-            components["plugin_modules"] = tuple(
-                sorted(
-                    str(path.relative_to(root))
-                    for path in iter_safe_recursive_files(root, plugins_dir, "*")
-                    if path.suffix in {".js", ".ts", ".mjs", ".cjs"}
-                )
+        plugin_modules = tuple(
+            sorted(
+                path.relative_to(root).as_posix()
+                for directory in (root / ".opencode" / "plugin", root / ".opencode" / "plugins")
+                for path in iter_safe_recursive_files(root, directory, "*")
+                if path.suffix in {".js", ".ts", ".tsx", ".mjs", ".cjs"}
             )
+        )
+        if plugin_modules:
+            components["plugin_modules"] = plugin_modules
         mcp_config = manifest.get("mcp")
         if isinstance(mcp_config, dict):
             components["mcp_servers"] = tuple(sorted(str(key) for key in mcp_config))

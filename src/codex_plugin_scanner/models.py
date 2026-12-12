@@ -75,6 +75,14 @@ class IntegrationResult:
     metadata: dict[str, str] = field(default_factory=dict)
 
 
+@dataclass(frozen=True, slots=True, order=True)
+class DependencyDeclaration:
+    """Public shape of one declared dependency, without an identity or requirement."""
+
+    ecosystem: str
+    scopes: tuple[str, ...]
+
+
 @dataclass(frozen=True, slots=True)
 class PackageSummary:
     """Detected package summary for reporting."""
@@ -89,6 +97,8 @@ class PackageSummary:
     declared_capabilities: tuple[str, ...] = ()
     marketplace_manifest_path: str | None = None
     marketplace_entry_name: str | None = None
+    dependencies: tuple[DependencyDeclaration, ...] = ()
+    dependencies_incomplete: bool = False
 
 
 @dataclass(frozen=True, slots=True)
