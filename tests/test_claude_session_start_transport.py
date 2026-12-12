@@ -1,0 +1,111 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from codex_plugin_scanner.guard import claude_hook_entry, native_daemon_manage
+from codex_plugin_scanner.guard.mdm import runtime_request
+
+
+@pytest.mark.parametrize(
+    ("supported", "reply"),
+    [(False, None), (True, {"status": "compatibility"})],
+)
+def test_legacy_transport_defers_only_before_effects(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, supported: bool, reply: dict[str, str] | None
+) -> None:
+    monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature: supported)
+    monkeypatch.setattr(native_daemon_manage, "_default_guard_daemon_start_timeout", lambda: 5.0)
+    captured = []
+
+    def dispatch(op: str, guard_home: Path, *, args: Callable[[], dict[str, object]], **kwargs: Any):
+        assert op == "claude_session_start"
+        assert guard_home == tmp_path
+        assert kwargs["allow_windows_breakaway"] is True
+        assert kwargs["extra_features"] == ("claude-session-start-managed-v1",)
+        captured.append(args())
+        return reply
+
+    monkeypatch.setattr(native_daemon_manage, "_daemon_manage", dispatch)
+    assert native_daemon_manage.claude_session_start(tmp_path, lambda: {"argv": ["fixture"]}) == (None, None)
+    assert captured == ([{"argv": ["fixture"]}] if supported else [])
+
+
+def test_compatibility_reuses_prepared_launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature: True)
+    monkeypatch.setattr(native_daemon_manage, "_default_guard_daemon_start_timeout", lambda: 5.0)
+    configuration = {"launch": {"fixture": True}}
+    preparations = []
+
+    def prepare(guard_home: Path, *, home_dir: Path | None) -> dict[str, object]:
+        assert guard_home == tmp_path
+        assert home_dir is None
+        preparations.append(guard_home)
+        return configuration
+
+    def dispatch(op: str, guard_home: Path, **kwargs: Any) -> dict[str, str]:
+        assert guard_home == tmp_path
+        if op == "claude_session_start":
+            assert kwargs["extra"]() is configuration
+            assert kwargs["args"]() == {"argv": ["fixture"]}
+            return {"status": "compatibility"}
+        assert op == "ensure"
+        assert kwargs["extra"] is configuration
+        return {"url": "http://127.0.0.1:1"}
+
+    monkeypatch.setattr(native_daemon_manage, "_ensure_request_extra", prepare)
+    monkeypatch.setattr(native_daemon_manage, "_daemon_manage", dispatch)
+    output, resume = native_daemon_manage.claude_session_start(tmp_path, lambda: {"argv": ["fixture"]})
+    assert output is None
+    assert resume is not None
+    assert resume() == "http://127.0.0.1:1"
+    assert preparations == [tmp_path]
+
+
+@pytest.mark.parametrize("reply", [None, {"status": "completed"}, {"status": "unknown"}])
+def test_frozen_session_start_never_replays_an_ambiguous_reply(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, reply: dict[str, str] | None
+) -> None:
+    from codex_plugin_scanner.guard import native_harness_client
+
+    monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature: True)
+    monkeypatch.setattr(native_daemon_manage, "_default_guard_daemon_start_timeout", lambda: 5.0)
+    monkeypatch.setattr(native_harness_client, "wire_context", lambda *_args, **_kwargs: {})
+    monkeypatch.setattr(native_harness_client, "ask", lambda *_args, **_kwargs: pytest.fail("legacy replay"))
+
+    def dispatch(*_args: object, args: Callable[[], dict[str, object]], **_kwargs: object):
+        assert args()["argv"] == [str(tmp_path), str(Path.home())]
+        return reply
+
+    monkeypatch.setattr(native_daemon_manage, "_daemon_manage", dispatch)
+    with pytest.raises(RuntimeError, match="did not confirm"):
+        claude_hook_entry.run_frozen_claude_hook(
+            [claude_hook_entry.CLAUDE_GUARD_SESSION_START_HOOK_MARKER, str(tmp_path), str(Path.home())]
+        )
+
+
+def test_frozen_session_start_prints_only_native_output(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from codex_plugin_scanner.guard import native_harness_client
+
+    monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature: True)
+    monkeypatch.setattr(native_daemon_manage, "_default_guard_daemon_start_timeout", lambda: 5.0)
+    monkeypatch.setattr(native_harness_client, "wire_context", lambda *_args, **_kwargs: {})
+    monkeypatch.setattr(native_harness_client, "ask", lambda *_args, **_kwargs: pytest.fail("legacy replay"))
+
+    def dispatch(*_args: object, args: Callable[[], dict[str, object]], **_kwargs: object) -> dict[str, str]:
+        assert args()["argv"] == [str(tmp_path), str(Path.home())]
+        return {"status": "completed", "output": "native context"}
+
+    monkeypatch.setattr(native_daemon_manage, "_daemon_manage", dispatch)
+    assert (
+        claude_hook_entry.run_frozen_claude_hook(
+            [claude_hook_entry.CLAUDE_GUARD_SESSION_START_HOOK_MARKER, str(tmp_path), str(Path.home())]
+        )
+        == 0
+    )
+    assert capsys.readouterr().out == "native context\n"

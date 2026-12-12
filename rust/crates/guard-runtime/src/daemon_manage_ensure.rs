@@ -30,7 +30,7 @@ use super::records::{self, int, text};
 use super::retire::{self, Deadline};
 use super::start_progress::{self, clear_progress, load_progress, progress_is_live};
 
-const COMPATIBILITY_VERSION: i64 = 2;
+pub(super) const COMPATIBILITY_VERSION: i64 = 2;
 const START_LOCK_FILE: &str = "daemon-start.lock";
 const PENDING_FILE: &str = "daemon-launch-pending.json";
 const MARKER_ATTEMPTS: usize = 10;

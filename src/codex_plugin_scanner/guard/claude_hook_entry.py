@@ -4,7 +4,7 @@ The native ``harness_adapter`` kind owns Claude's settings, hook argv and the
 SessionStart path vector. A Claude op that needs the daemon URL replies
 ``{"facts": null}``; :func:`claude_facts` answers it. The SessionStart hook
 starts the daemon, asks the runtime to rewrite the managed hooks and prints the hook
-output the runtime words.
+output the runtime words. Capable runtimes own both operations in one request.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import importlib
 import json
 import sys
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 CLAUDE_GUARD_DAEMON_HOOK_MARKER = "HOL_GUARD_CLAUDE_DAEMON_HOOK"
 CLAUDE_GUARD_SESSION_START_HOOK_MARKER = "HOL_GUARD_CLAUDE_SESSION_START_HOOK"
 _HARNESS = "claude-code"
+_REFRESH_ACTOR = f"adapter.{_HARNESS}.refresh_runtime_hook_urls"
 _STALE_DAEMON_HOOK = (
     "This HOL Guard hook predates the native runtime, so Guard blocked the call. Run `hol-guard repair`."
 )
@@ -89,8 +90,7 @@ def _refresh_owned(context: HarnessContext) -> None:
     # recorded runtime build differs from the installed one, which is true
     # after every package upgrade. The runtime rewrites the entries, which
     # moves the next session back onto the native lane.
-    actor = f"adapter.{_HARNESS}.refresh_runtime_hook_urls"
-    request = owner_request(context.guard_home, actor=actor)
+    request = owner_request(context.guard_home, actor=_REFRESH_ACTOR)
     # The legacy transaction also preserves lifecycle leases when reentered.
     if "owner" not in request and not request["held_dirs"]:
         deadline = time.monotonic() + 5
@@ -117,7 +117,7 @@ def _refresh_owned(context: HarnessContext) -> None:
     with codex_install_transaction(
         context.guard_home,
         context.guard_home / "managed",
-        actor=actor,
+        actor=_REFRESH_ACTOR,
         check_pending=True,
     ):
         run_op(_HARNESS, "refresh", context)
@@ -135,7 +135,9 @@ def _run_session_start_from_argv(argv: Sequence[str]) -> int:
     """Start the daemon and refresh the managed hooks from the hook's path vector."""
     from .harness_context import HarnessContext
     from .native_context import bound_context_digest_home
-    from .native_harness_client import ask
+    from .native_daemon_manage import claude_session_start
+    from .native_harness_client import ask, wire_context
+    from .native_owned import owner_request
 
     home = Path.home()
     # Every native request here, the description included, answers for the
@@ -145,13 +147,37 @@ def _run_session_start_from_argv(argv: Sequence[str]) -> int:
     claimed = Path(argv[0]) if well_formed and Path(argv[0]).is_absolute() else home / ".hol-guard"
     context = HarnessContext(home_dir=home, guard_home=claimed, workspace_dir=None)
     with bound_context_digest_home(claimed):
+        resume_start: Callable[[], str] | None = None
+        request = owner_request(claimed, actor=_REFRESH_ACTOR)
+        if (
+            well_formed
+            and all(Path(part).is_absolute() for part in argv)
+            and "owner" not in request
+            and not request["held_dirs"]
+            and _SERVING_DAEMON_URL.get() is None
+        ):
+            target = HarnessContext(
+                home_dir=Path(argv[1]),
+                guard_home=claimed,
+                workspace_dir=Path(argv[2]) if len(argv) == 3 else None,
+            )
+            output, resume_start = claude_session_start(
+                claimed,
+                lambda: {"argv": list(argv), "context": wire_context(target, include_environment=False)},
+            )
+            if output is not None:
+                print(output)
+                return 0
         try:
             paths = ask("session_start", context, harness=_HARNESS, argv=list(argv))
         except ValueError as error:
             raise SystemExit(str(error)) from error
         guard_home = Path(paths["guard_home"])
         workspace = paths.get("workspace")
-        _daemon_module().ensure_guard_daemon(guard_home)
+        if resume_start is None:
+            _daemon_module().ensure_guard_daemon(guard_home)
+        else:
+            resume_start()
         refresh_claude_hooks(
             home_dir=Path(paths["home"]),
             workspace_dir=None if workspace is None else Path(workspace),
