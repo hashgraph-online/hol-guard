@@ -236,10 +236,17 @@ struct ReadIdentity {
 
 fn usable_identity(path: &Path) -> Option<[Option<ReadIdentity>; 3]> {
     let database = regular_identity(path)??;
+    // SQLite can update the WAL index in place even during a read-only open.
+    // Keep its filesystem identity and presence, but compare content stamps
+    // only on the database and WAL, which the read-only probe cannot change.
+    let shared_memory = regular_identity(&suffixed(path, "-shm"))?.map(|mut identity| {
+        identity.stamp[2..].fill(0);
+        identity
+    });
     Some([
         Some(database),
         regular_identity(&suffixed(path, "-wal"))?,
-        regular_identity(&suffixed(path, "-shm"))?,
+        shared_memory,
     ])
 }
 
