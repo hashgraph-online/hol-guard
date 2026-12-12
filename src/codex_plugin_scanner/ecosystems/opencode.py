@@ -81,7 +81,10 @@ class OpenCodePackage(NormalizedPackage):
 
 
 def _plugin_sources(
-    previous: object, current: object, sources: dict[int | str, Path], path: Path,
+    previous: object,
+    current: object,
+    sources: dict[int | str, Path],
+    path: Path,
 ) -> dict[int | str, Path]:
     if isinstance(current, list):
         offset = len(previous) if isinstance(previous, list) else 0

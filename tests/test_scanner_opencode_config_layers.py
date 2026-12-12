@@ -58,10 +58,12 @@ def test_opencode_points_to_the_config_that_declared_each_finding(tmp_path: Path
     hidden.mkdir()
     (hidden / "local-plugin").mkdir()
     (tmp_path / "opencode.json").write_text(
-        '{"mcp":42,"plugins":{"inherited":"./missing-root","overridden":"./missing-old"}}', encoding="utf-8",
+        '{"mcp":42,"plugins":{"inherited":"./missing-root","overridden":"./missing-old"}}',
+        encoding="utf-8",
     )
     (hidden / "opencode.json").write_text(
-        '{"plugins":{"overridden":"./local-plugin","missing":"./missing-nested"}}', encoding="utf-8",
+        '{"plugins":{"overridden":"./local-plugin","missing":"./missing-nested"}}',
+        encoding="utf-8",
     )
 
     result = scan_plugin(tmp_path, OPTIONS)
