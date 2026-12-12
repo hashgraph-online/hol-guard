@@ -156,6 +156,9 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
         default="all",
     )
     doctor_parser.add_argument("--bundle")
+    init_ci = subparsers.add_parser("init-ci", help="Set up the Plugin Scanner workflow for GitHub Actions")
+    init_ci.add_argument("repository_dir", nargs="?", default=".", help="Repository root (default: current directory)")
+    init_ci.add_argument("--stdout", action="store_true", help="Print the workflow without writing files")
     if program_mode == "combined":
         _guard_cli("add_guard_parser")(subparsers)
 
