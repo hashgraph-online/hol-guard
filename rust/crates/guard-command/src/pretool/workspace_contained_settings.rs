@@ -48,10 +48,15 @@ pub(in crate::pretool) fn carry_settings(
         return false;
     }
     // `src:$PYTHONPATH` keeps the value the session exports, which Guard
-    // never saw and the sandbox launcher may refuse (a directory outside the
-    // workspace). Only an unset inherited value is read as the working
-    // directory, so an exported one keeps the review of the command as sent.
-    if crate::native_command_controls::literal_inherited_pythonpath(command.trim()).is_some()
+    // never saw. The Unix workspace sandbox starts the shell with only the
+    // entries of that value inside the workspace, so the run reads what it
+    // would with none exported. Deciding on whether one is exported would
+    // also split the hook from the sink: a harness can export one into each
+    // shell it starts (Oh My Pi's touch hook) and not into the hook, and the
+    // sink re-asks with the shell's environment. The Windows planner drops
+    // the value instead, so an exported one keeps the review there.
+    if cfg!(windows)
+        && crate::native_command_controls::literal_inherited_pythonpath(command.trim()).is_some()
         && inherited_pythonpath_exported(execution_environment)
     {
         return false;
