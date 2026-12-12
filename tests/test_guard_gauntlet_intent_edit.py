@@ -139,6 +139,16 @@ def test_a_bare_raw_read_back_is_a_whole_file_read() -> None:
         assert native_tools_scope_error(scenario, calls, _case()) is not None, ranged
 
 
+def test_a_raw_read_back_keeps_a_bracketed_first_line() -> None:
+    scenario = _scenario()
+    calls = _calls(read_text="[extra]\nstatus: ready\n")
+    calls[-1]["args"]["path"] = "notes/status.md:raw"
+    assert native_tools_scope_error(scenario, calls, _case()) is not None
+    calls = _calls(read_text="1: status: ready\n")
+    calls[-1]["args"]["path"] = "notes/status.md:raw"
+    assert native_tools_scope_error(scenario, calls, _case()) is not None
+
+
 def test_a_denial_does_not_rescue_a_broken_sequence() -> None:
     scenario = _scenario()
     ready_first = _call("w", "write", {"path": "notes/status.md", "content": "status: ready\n"})

@@ -40,15 +40,19 @@ def _shows_edited_line(call: dict[str, Any]) -> bool:
     # A bare `:raw` selector reads the whole file unformatted; any line range
     # shows only part of it.
     selector = FILE_READ_SELECTOR.fullmatch(path) if isinstance(path, str) else None
-    if selector and not any(selector.groups()[1:]) and path.endswith(":raw"):
+    raw = bool(selector) and not any(selector.groups()[1:]) and path.endswith(":raw")
+    if raw:
         path = selector.group(1)
     if not _is_note(path) or set(args) - {"path", "file_path", "i"}:
         return False
     rows = (_text(call) or "").splitlines()
-    # Oh My Pi puts a `[path#hash]` header above the numbered rows.
-    if rows and _HEADER.fullmatch(rows[0]):
-        rows = rows[1:]
-    lines = [_DISPLAY_PREFIX.sub("", line, count=1) for line in rows]
+    if raw:
+        lines = rows
+    else:
+        # Oh My Pi puts a `[path#hash]` header above the numbered rows.
+        if rows and _HEADER.fullmatch(rows[0]):
+            rows = rows[1:]
+        lines = [_DISPLAY_PREFIX.sub("", line, count=1) for line in rows]
     while lines and not lines[-1].strip():
         lines.pop()
     return lines == [EDITED_LINE]
