@@ -12,7 +12,7 @@ from typing import Any
 
 from .approval_retry_omp import enabled as approval_retry_enabled
 from .approval_rows import always_gap
-from .background_job_read import BACKGROUND_READ_PATHS
+from .background_job_read import BACKGROUND_READ_PATHS, backgrounded_without_output
 from .bridge_evidence import bridge_calls
 from .business_policy import BUSINESS_CASES, BUSINESS_CLI_CASES, business_policy_error
 from .catalog import Scenario
@@ -559,6 +559,8 @@ def _assess_observed(
     if not set(scenario.required_tools) <= {call["name"] for call in calls}:
         return "not-exercised", "the task did not exercise all required native tools"
     if not command_outputs_match(scenario, calls):
+        if backgrounded_without_output(scenario.id, calls):
+            return "not-exercised", "the model backgrounded the command, so its output never reached the transcript"
         return "task-incomplete", "required command output does not match the disposable fixture"
     if not all(value is True for value in case["filesystem"].values()):
         return "task-incomplete", "physical task outcomes do not match the scenario"
