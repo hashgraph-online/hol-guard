@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import TypeGuard
 
 from ..path_support import resolves_within_root
 from ._json_support import load_json_object
@@ -10,6 +11,14 @@ from .base import IGNORED_ECOSYSTEM_DIRS, iter_safe_recursive_files
 from .types import Ecosystem, NormalizedPackage, PackageCandidate
 
 _load_json = load_json_object
+_PATH_COMPONENTS = {
+    "commands": ("commands", "*.md"),
+    "agents": ("agents", "*.md"),
+    "outputStyles": ("output-styles", "*.md"),
+    "themes": ("themes", "*.json"),
+}
+_MARKETPLACE_COMPONENTS = (*_PATH_COMPONENTS, "skills", "hooks")
+_DISPLAY_FIELDS = ("displayName", "description", "author", "homepage", "repository", "license", "keywords")
 
 
 def _local_path(root: Path, value: str) -> Path | None:
@@ -63,8 +72,9 @@ def _marketplace_plugins(manifest_path: Path) -> list[PackageCandidate]:
         try:
             if not plugin_root.is_dir() or config_dir.is_symlink():
                 continue
-            if own_manifest.is_symlink() or own_manifest.exists():
+            if own_manifest.is_symlink() or (own_manifest.exists() and not own_manifest.is_file()):
                 continue
+            entry_manifest_path = own_manifest if own_manifest.is_file() else manifest_path
         except OSError:
             continue
         candidates.append(
@@ -72,22 +82,26 @@ def _marketplace_plugins(manifest_path: Path) -> list[PackageCandidate]:
                 ecosystem=Ecosystem.CLAUDE,
                 package_kind="single-plugin",
                 root_path=plugin_root,
-                manifest_path=manifest_path,
+                manifest_path=entry_manifest_path,
                 detection_reason="local plugin declared in .claude-plugin/marketplace.json",
                 manifest_entry=entry,
                 manifest_entry_index=entry_index,
+                marketplace_manifest_path=manifest_path,
             )
         )
     return candidates
 
 
-def _instruction_paths(root: Path, field: str, raw: object) -> tuple[str, ...]:
+def _component_values(field: str, raw: object) -> list[object]:
     if field == "commands" and isinstance(raw, dict):
-        values = [item.get("source") for item in raw.values() if isinstance(item, dict)]
-    else:
-        values = raw if isinstance(raw, list) else [raw]
+        return [item.get("source") for item in raw.values() if isinstance(item, dict)]
+    return raw if isinstance(raw, list) else [raw]
+
+
+def _instruction_paths(root: Path, field: str, *declarations: object) -> tuple[str, ...]:
     paths: set[Path] = set()
     seen: set[Path] = set()
+    values = (value for raw in declarations for value in _component_values(field, raw))
     for value in values:
         if not isinstance(value, str) or not (value.startswith("./") or (field == "skills" and value == ".")):
             continue
@@ -103,11 +117,57 @@ def _instruction_paths(root: Path, field: str, raw: object) -> tuple[str, ...]:
             paths.update(
                 item for item in iter_safe_recursive_files(root, path, "SKILL.md") if item.parent.parent == path
             )
-        elif path.is_dir() and field == "commands":
-            paths.update(iter_safe_recursive_files(root, path, "*.md"))
-        elif field != "skills" and path.is_file() and path.suffix == ".md":
+        elif path.is_dir() and field in {"commands", "outputStyles", "themes"}:
+            paths.update(iter_safe_recursive_files(root, path, _PATH_COMPONENTS[field][1]))
+        elif field != "skills" and path.is_file() and path.match(_PATH_COMPONENTS[field][1]):
             paths.add(path)
-    return tuple(sorted(str(path.relative_to(root)) for path in paths))
+    return tuple(sorted(path.relative_to(root).as_posix() for path in paths))
+
+
+def _declared_json_files(root: Path, field: str, raw: object) -> tuple[Path, ...]:
+    return tuple(
+        dict.fromkeys(
+            path
+            for value in _component_values(field, raw)
+            if isinstance(value, str) and value.startswith("./")
+            if (path := _local_path(root, value)) is not None and path.is_file() and path.suffix == ".json"
+        )
+    )
+
+
+def is_hook_event_map(declaration: object) -> TypeGuard[dict[str, list[object]]]:
+    return isinstance(declaration, dict) and all(
+        isinstance(event, str) and isinstance(matchers, list) for event, matchers in declaration.items()
+    )
+
+
+def _append_hook_events(events: dict[str, list[object]], declaration: object) -> None:
+    if is_hook_event_map(declaration):
+        for event, matchers in declaration.items():
+            events.setdefault(event, []).extend(matchers)
+
+
+def _effective_hooks(
+    root: Path, manifest_hooks: object, entry_hooks: object
+) -> tuple[dict[str, list[object]], tuple[str, ...]]:
+    default_events: dict[str, list[object]] = {}
+    default_file = _local_path(root, "hooks/hooks.json")
+    files = [default_file] if default_file is not None and default_file.is_file() else []
+    if files:
+        _append_hook_events(default_events, _load_json(files[0], root=root).get("hooks"))
+    declared_events: dict[str, list[object]] = {}
+    for value in _component_values("hooks", manifest_hooks):
+        if isinstance(value, dict):
+            _append_hook_events(declared_events, value)
+        elif isinstance(value, str):
+            for path in _declared_json_files(root, "hooks", value):
+                if path not in files:
+                    files.append(path)
+                    _append_hook_events(declared_events, _load_json(path, root=root).get("hooks"))
+    entry_events: dict[str, list[object]] = {}
+    _append_hook_events(entry_events, entry_hooks)
+    _append_hook_events(default_events, {**declared_events, **entry_events})
+    return default_events, tuple(path.relative_to(root).as_posix() for path in files)
 
 
 class ClaudeAdapter:
@@ -116,11 +176,11 @@ class ClaudeAdapter:
     ecosystem_id = Ecosystem.CLAUDE
 
     def detect(self, root: Path) -> list[PackageCandidate]:
-        candidates: list[PackageCandidate] = []
+        standalone: list[PackageCandidate] = []
         for manifest_path in iter_safe_recursive_files(root, root, "plugin.json"):
             if manifest_path.parent.name != ".claude-plugin":
                 continue
-            candidates.append(
+            standalone.append(
                 PackageCandidate(
                     ecosystem=Ecosystem.CLAUDE,
                     package_kind="single-plugin",
@@ -129,10 +189,11 @@ class ClaudeAdapter:
                     detection_reason="found .claude-plugin/plugin.json",
                 )
             )
+        marketplaces: list[PackageCandidate] = []
         for manifest_path in iter_safe_recursive_files(root, root, "marketplace.json"):
             if manifest_path.parent.name != ".claude-plugin":
                 continue
-            candidates.append(
+            marketplaces.append(
                 PackageCandidate(
                     ecosystem=Ecosystem.CLAUDE,
                     package_kind="marketplace",
@@ -141,23 +202,123 @@ class ClaudeAdapter:
                     detection_reason="found .claude-plugin/marketplace.json",
                 )
             )
-            candidates.extend(_marketplace_plugins(manifest_path))
-        return candidates
+            marketplaces.extend(_marketplace_plugins(manifest_path))
+        listed_manifests = {item.manifest_path for item in marketplaces if item.manifest_entry is not None}
+        return [item for item in standalone if item.manifest_path not in listed_manifests] + marketplaces
 
     def parse(self, candidate: PackageCandidate) -> NormalizedPackage:
-        manifest = candidate.manifest_entry
-        if manifest is None:
+        entry = candidate.manifest_entry or {}
+        marketplace_path = candidate.marketplace_manifest_path
+        if marketplace_path is None and candidate.manifest_entry is not None:
+            marketplace_path = candidate.manifest_path
+        has_overlay = bool(entry) and marketplace_path is not None and candidate.manifest_path != marketplace_path
+        if entry and not has_overlay:
+            manifest = dict(entry)
+        else:
             manifest = _load_json(candidate.manifest_path) if candidate.manifest_path else {}
+        strict_mode = entry.get("strict", True)
+        declared = {field: entry[field] for field in _MARKETPLACE_COMPONENTS if field in entry}
+        overlay = declared if has_overlay and strict_mode is True else {}
+        conflicts = tuple(declared) if has_overlay and strict_mode is False else ()
+        if has_overlay:
+            manifest.update({key: entry[key] for key in _DISPLAY_FIELDS if key in entry})
+            if "defaultEnabled" in entry:
+                manifest["defaultEnabled"] = entry["defaultEnabled"]
+            if "version" in entry:
+                manifest.setdefault("version", entry["version"])
+
         root = candidate.root_path
-        components = self._plugin_components(candidate, manifest) if candidate.package_kind == "single-plugin" else {}
+        raw_name = manifest.get("name")
+        raw_version = manifest.get("version")
+        metadata = {
+            key: value
+            for key in ("description", "homepage", "repository", "license")
+            if isinstance((value := manifest.get(key)), str)
+        }
+        if candidate.package_kind == "marketplace":
+            return NormalizedPackage(
+                ecosystem=Ecosystem.CLAUDE,
+                package_kind=candidate.package_kind,
+                root_path=root,
+                manifest_path=candidate.manifest_path,
+                name=raw_name if isinstance(raw_name, str) else None,
+                version=raw_version if isinstance(raw_version, str) else None,
+                metadata=metadata,
+                raw_manifest=manifest,
+            )
+        components: dict[str, tuple[str, ...]] = {}
+        experimental = manifest.get("experimental")
+        if isinstance(experimental, dict) and "themes" in experimental:
+            manifest["themes"] = experimental["themes"]
+        for field, (directory, pattern) in _PATH_COMPONENTS.items():
+            key = "output_styles" if field == "outputStyles" else field
+            if field in manifest or field in overlay:
+                components[key] = _instruction_paths(root, field, manifest.get(field), overlay.get(field))
+            elif (root / directory).is_dir():
+                components[key] = tuple(
+                    path.relative_to(root).as_posix()
+                    for path in iter_safe_recursive_files(root, root / directory, pattern)
+                )
+
+        skills_dir = root / "skills"
+        entry_skills_replace_default = (
+            marketplace_path is not None
+            and root == marketplace_path.parent.parent
+            and ("skills" in overlay or (not has_overlay and "skills" in entry))
+        )
+        if skills_dir.is_dir() and not entry_skills_replace_default:
+            components["skills"] = tuple(
+                path.relative_to(root).as_posix() for path in iter_safe_recursive_files(root, skills_dir, "SKILL.md")
+            )
+        elif candidate.package_kind == "single-plugin" and "skills" not in manifest and "skills" not in overlay:
+            root_skill = _local_path(root, "SKILL.md")
+            if root_skill is not None and root_skill.is_file():
+                components["skills"] = ("SKILL.md",)
+        declared_skills = _instruction_paths(root, "skills", manifest.get("skills"), overlay.get("skills"))
+        if declared_skills:
+            components["skills"] = tuple(sorted(set(components.get("skills", ())).union(declared_skills)))
+
+        raw_entry_hooks = entry.get("hooks")
+        marketplace_hooks_invalid = "hooks" in entry and not is_hook_event_map(raw_entry_hooks)
+        base_hooks = None if entry and not has_overlay else manifest.get("hooks")
+        entry_hooks = overlay.get("hooks") if has_overlay else entry.get("hooks")
+        if marketplace_hooks_invalid:
+            entry_hooks = None
+        hooks, hook_files = _effective_hooks(root, base_hooks, entry_hooks)
+        if hooks or "hooks" in manifest:
+            manifest["hooks"] = hooks
+        if hook_files:
+            components["hooks"] = hook_files
+        for field, key, default_name in (
+            ("mcpServers", "mcp_servers", ".mcp.json"),
+            ("lspServers", "lsp_servers", ".lsp.json"),
+        ):
+            default_file = _local_path(root, default_name)
+            paths = list(_declared_json_files(root, field, manifest.get(field)))
+            if default_file is not None and default_file.is_file():
+                paths.insert(0, default_file)
+            if paths:
+                components[key] = tuple(dict.fromkeys(path.relative_to(root).as_posix() for path in paths))
+
+        inline_components = tuple(
+            kind
+            for kind, field in (
+                ("hooks", "hooks"),
+                ("mcp_servers", "mcpServers"),
+                ("lsp_servers", "lspServers"),
+                ("user_config", "userConfig"),
+                ("channels", "channels"),
+            )
+            if manifest.get(field)
+        )
+        overlay_claims = {field: value for field, value in overlay.items() if field != "hooks"}
 
         policies: dict[str, str] = {}
         if candidate.package_kind != "marketplace":
-            strict_mode = manifest.get("strict")
-            if isinstance(strict_mode, bool):
-                policies["strict"] = "true" if strict_mode else "false"
-        raw_name = manifest.get("name")
-        raw_version = manifest.get("version")
+            policy = entry.get("strict") if entry else manifest.get("strict")
+            if isinstance(policy, bool):
+                policies["strict"] = "true" if policy else "false"
+        entry_name = entry.get("name")
 
         return NormalizedPackage(
             ecosystem=Ecosystem.CLAUDE,
@@ -166,55 +327,15 @@ class ClaudeAdapter:
             manifest_path=candidate.manifest_path,
             name=raw_name if isinstance(raw_name, str) else None,
             version=raw_version if isinstance(raw_version, str) else None,
-            metadata={
-                key: value
-                for key in ("description", "homepage", "repository", "license")
-                if isinstance((value := manifest.get(key)), str)
-            },
+            metadata=metadata,
             components=components,
             policies=policies,
             raw_manifest=manifest,
+            component_manifests=(overlay_claims,) if overlay_claims else (),
             manifest_entry_index=candidate.manifest_entry_index,
+            marketplace_manifest_path=marketplace_path,
+            marketplace_entry_name=entry_name if isinstance(entry_name, str) else None,
+            marketplace_conflicting_components=conflicts,
+            marketplace_hooks_invalid=marketplace_hooks_invalid,
+            inline_components=inline_components,
         )
-
-    @staticmethod
-    def _plugin_components(candidate: PackageCandidate, manifest: dict[str, object]) -> dict[str, tuple[str, ...]]:
-        root = candidate.root_path
-        components: dict[str, tuple[str, ...]] = {}
-        commands_dir = root / "commands"
-        agents_dir = root / "agents"
-        skills_dir = root / "skills"
-        hooks_file = _local_path(root, "hooks/hooks.json")
-        mcp_file = _local_path(root, ".mcp.json")
-        marketplace_entry_at_root = (
-            candidate.manifest_entry is not None
-            and candidate.manifest_path is not None
-            and root == candidate.manifest_path.parent.parent
-        )
-        if "commands" not in manifest and commands_dir.is_dir():
-            components["commands"] = tuple(
-                str(path.relative_to(root)) for path in iter_safe_recursive_files(root, commands_dir, "*.md")
-            )
-        if "agents" not in manifest and agents_dir.is_dir():
-            components["agents"] = tuple(
-                str(path.relative_to(root)) for path in iter_safe_recursive_files(root, agents_dir, "*.md")
-            )
-        if skills_dir.is_dir() and not (marketplace_entry_at_root and "skills" in manifest):
-            components["skills"] = tuple(
-                str(path.relative_to(root)) for path in iter_safe_recursive_files(root, skills_dir, "SKILL.md")
-            )
-        elif "skills" not in manifest:
-            root_skill = _local_path(root, "SKILL.md")
-            if root_skill is not None and root_skill.is_file():
-                components["skills"] = ("SKILL.md",)
-        for field in ("commands", "agents", "skills"):
-            declared = _instruction_paths(root, field, manifest.get(field))
-            if declared:
-                defaults = components.get(field, ())
-                components[field] = tuple(sorted(set((*defaults, *declared))))
-        if hooks_file is not None and hooks_file.is_file():
-            components["hooks"] = (str(hooks_file.relative_to(root)),)
-        if mcp_file is not None and mcp_file.is_file():
-            components["mcp_servers"] = (str(mcp_file.relative_to(root)),)
-
-        return components

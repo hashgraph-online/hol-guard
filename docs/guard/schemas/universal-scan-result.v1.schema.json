@@ -48,6 +48,7 @@
               "surfaceType": {"type": "string", "minLength": 1},
               "value": {"type": "string", "minLength": 1},
               "name": {"type": "string", "minLength": 1},
+              "marketplaceEntryName": {"type": "string", "minLength": 1},
               "version": {"type": "string", "minLength": 1},
               "declaredCapabilities": {"type": "array", "items": {"type": "string", "minLength": 1}}
             },
