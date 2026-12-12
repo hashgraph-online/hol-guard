@@ -41,6 +41,7 @@ class RuntimeTrace:
     redacted: bool = True
     evidence_type: str = "behavior"
     remote_rate_limit: RemoteRateLimit | None = None
+    discovery_complete: bool | None = None
 
 
 def rate_limited_case(name: str, message: str, rate_limit: dict[str, int]) -> VerificationCase:

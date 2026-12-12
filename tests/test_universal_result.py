@@ -291,6 +291,7 @@ def test_universal_behavior_receipts_omit_trace_names() -> None:
                 stderr="[stderr redacted; 0 bytes; sha256=" + "0" * 64 + "]",
                 transport="stdio",
                 protocol_version="2025-11-25",
+                discovery_complete=True,
                 capabilities=("tools",),
                 evidence_hash="1" * 64,
             ),
@@ -450,6 +451,7 @@ def test_capability_snapshot_and_drift_are_source_bound() -> None:
                 stderr="",
                 transport="stdio",
                 capabilities=("tools", "prompts"),
+                discovery_complete=True,
                 evidence_hash="a" * 64,
             ),
             RuntimeTrace(
@@ -481,6 +483,16 @@ def test_capability_snapshot_and_drift_are_source_bound() -> None:
     )["universal"]
     assert second["drift"]["status"] == "unchanged"
     assert second["drift"]["changedCapabilities"] == []
+    assert snapshot["stdioDiscoveryVerified"] is True
+
+    legacy_snapshot = {key: value for key, value in snapshot.items() if key != "stdioDiscoveryVerified"}
+    legacy_baseline = build_json_payload(
+        result,
+        verification=verification,
+        previous_capability_snapshot=legacy_snapshot,
+        now=TEST_NOW,
+    )["universal"]
+    assert legacy_baseline["drift"] == {"status": "unknown", "changedCapabilities": []}
 
     changed = build_json_payload(
         result,
