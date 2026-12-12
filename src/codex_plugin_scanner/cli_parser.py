@@ -100,7 +100,8 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
         "--cisco-mcp-scan",
         choices=("auto", "on", "off"),
         default="auto",
-        help="Run Cisco MCP static analysis. Requires the optional [cisco] extra on Python 3.11+.",
+        help="Run Cisco MCP static analysis. In a source checkout, use the cisco-mcp dependency group "
+        "on Python 3.11.4 or later.",
     )
     scan_parser.add_argument("--cisco-policy", choices=("permissive", "balanced", "strict"), default="balanced")
     scan_parser.add_argument(
