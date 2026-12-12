@@ -626,14 +626,13 @@ fn answer(
     {
         return Err(HookDirectDefer::DeadlineMissed);
     }
-    if !crate::edge_receipt::offer_direct(
+    saved_decision::consume::spend_and_offer(
         policy_store.direct_evidence(),
         Path::new(&guard_home),
         evidence,
         binding.resident_activity == Some(true),
-    ) {
-        return Err(HookDirectDefer::EvidenceFull);
-    }
+        caller_waits_for_budget.then(|| defer::answer_by(started, deadline_budget_ms)),
+    )?;
     if let Some(snapshot) = snapshot {
         snapshot.keep();
     }

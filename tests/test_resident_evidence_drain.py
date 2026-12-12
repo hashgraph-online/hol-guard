@@ -28,7 +28,6 @@ def _host(tmp_path: Path) -> SimpleNamespace:
         guard_home=tmp_path,
         policy_snapshot_publisher=object(),
         activity_writer=None,
-        hook_counters=None,
     )
 
 
@@ -377,12 +376,9 @@ def test_older_drain_peer_still_uses_the_existing_writer_recovery(tmp_path: Path
     assert recovered == ["stats"]
 
 
-def test_page_decoder_keeps_counters_as_diagnostics_only() -> None:
-    counters = SimpleNamespace(observed=[])
-    counters.observe_page = lambda epoch, value: counters.observed.append((epoch, value))
-
-    assert _decode_batch(_batch(record_count=0), counters) == (1, 0, False, False)
-    assert counters.observed == []
+def test_page_decoder_is_independent_of_route_counters() -> None:
+    assert _decode_batch(_batch(record_count=0)) == (1, 0, False, False)
+    assert _decode_batch(_batch(record_count=0, counters={"by_harness": "bad"})) == (1, 0, False, False)
 
 
 def test_resident_drain_backs_off_while_idle_and_returns_to_base_after_records(tmp_path: Path) -> None:
