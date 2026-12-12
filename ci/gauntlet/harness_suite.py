@@ -25,6 +25,7 @@ from .harness_case import run_harness_case
 from .harnesses import adapter
 from .interruptions import KNOWN_GAPS, load_known_gaps, report_sections, stale_gaps
 from .parallel import Lease, run_scheduled, terminate_as_exit, validate_jobs
+from .session_folder import WORKFLOW_CASE
 from .source_identity import source_identity
 
 HERE = Path(__file__).resolve().parent
@@ -69,6 +70,8 @@ def lane_catalog(harness: str) -> tuple[Scenario, ...]:
         s
         for s in load_catalog()
         if s.oracle not in OMP_TOOL_ORACLES
+        # Only the OMP runner can start above the primary checkout and seed its linked workflow.
+        and s.id != WORKFLOW_CASE
         and (s.oracle != "native-tools" or set(s.required_tools) <= tools)
         and (s.oracle != FILE_WRITE_ORACLE or set(s.required_tools) <= write_tools)
     )
