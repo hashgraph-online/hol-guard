@@ -377,33 +377,6 @@ fn seal_payload(
     Ok(json!({"text": bytes}))
 }
 
-/// Authenticate a record against the context the caller expects.
-fn open(request: &Request) -> Result<Value, String> {
-    let kind = kind(request)?;
-    let secret = match secret(request)? {
-        Ok(secret) => secret,
-        Err(reason) => return Ok(refused(reason)),
-    };
-    let raw = request.text.as_deref().ok_or_else(invalid)?;
-    let guard_home = request.guard_home.as_deref().ok_or_else(invalid)?;
-    let outcome = match kind {
-        Kind::Recovery => open_recovery(raw, guard_home, request.live_config_conflict, &secret),
-        Kind::Receipt => {
-            let config = request.config_path.as_deref().ok_or_else(invalid)?;
-            open_receipt(raw, guard_home, config, &secret)
-        }
-        Kind::RepairRequest | Kind::InverseRequest => {
-            let config = request.config_path.as_deref().ok_or_else(invalid)?;
-            let now = request.now_monotonic.ok_or_else(invalid)?;
-            open_request(kind, raw, guard_home, config, now, &secret)
-        }
-    };
-    Ok(match outcome {
-        Ok((payload, signed_at)) => json!({"payload": payload, "signed_at": signed_at}),
-        Err(reason) => refused(reason),
-    })
-}
-
 /// An authenticated manifest must describe the receipt's own global config.
 fn receipt_manifest(request: &Request) -> Result<Value, String> {
     let manifest = request.manifest.as_ref().ok_or_else(invalid)?;
