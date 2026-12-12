@@ -109,17 +109,7 @@ pub(super) fn peel(
     home_dir: Option<&str>,
     peels_relative_inside: bool,
 ) -> Result<Option<ContainedWrapperCore>, &'static str> {
-    // A newline that ends the text ends the command just as the end of the
-    // text does, so the peel reads the text without it. Lexed, it was an
-    // operator after the last word, which hid a trailing `2>&1` or heredoc
-    // terminator and sent the run to Guard's own sink, which refused it. A
-    // text ending in `\` keeps its blanks: there they continue the line.
-    let ended = command.trim_end_matches([' ', '\t', '\n']);
-    let command = if ended.ends_with('\\') {
-        command
-    } else {
-        ended
-    };
+    let command = ending::ended(command);
     let mut characters: Vec<char> = command.chars().collect();
     let report = trailing_report(&characters);
     if let Some((start, _)) = &report {
@@ -822,6 +812,9 @@ mod report;
 
 #[path = "sink_peel_lex.rs"]
 mod lexer;
+
+#[path = "sink_peel_ending.rs"]
+mod ending;
 
 #[path = "sink_peel_globs.rs"]
 mod globs;
