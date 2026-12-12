@@ -7,6 +7,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde_json::{json, Map, Value};
 
 use crate::guard_store_args::Args;
+use crate::guard_store_db::StoreResult;
 use crate::native_admitted_call::{self, REVIEW_METHOD};
 
 pub(super) fn record_completed_review(
@@ -107,24 +108,6 @@ fn record_admission(
     now: &str,
     admission: Value,
 ) -> bool {
-    let Some(payload) = admission.get("payload").and_then(Value::as_object) else {
-        return true;
-    };
-    let witness: Map<String, Value> = ["tool_name", "tool_use_id"]
-        .into_iter()
-        .filter_map(|key| {
-            payload
-                .get(key)
-                .map(|value| (key.to_owned(), value.clone()))
-        })
-        .collect();
-    let record = Map::from_iter([
-        ("harness".to_owned(), json!("codex")),
-        ("now".to_owned(), json!(now)),
-        ("approval_reuse_status".to_owned(), json!("accepted")),
-        ("payload".to_owned(), Value::Object(witness)),
-        ("relay_call".to_owned(), admission),
-    ]);
     // An optional witness must neither undo the allow nor delay its reply on
     // a second writer. If the lock is busy, the caller can use its separate
     // best-effort path. Once a write starts, do not repeat it on an uncertain reply.
@@ -139,14 +122,7 @@ fn record_admission(
     let handled = if let Ok(transaction) =
         Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
     {
-        if native_admitted_call::record_method(
-            &transaction,
-            guard_home,
-            REVIEW_METHOD,
-            &Args(&record),
-        )
-        .is_ok()
-        {
+        if record_in_transaction(&transaction, guard_home, now, &admission).is_ok() {
             let _ = transaction.commit();
         }
         true
@@ -155,6 +131,35 @@ fn record_admission(
     };
     let _ = connection.busy_timeout(Duration::from_millis(u64::from(timeout_ms)));
     handled
+}
+
+/// Write the native witness under the same lock as the approval spend.
+pub(super) fn record_in_transaction(
+    connection: &Connection,
+    guard_home: &str,
+    now: &str,
+    admission: &Value,
+) -> StoreResult<()> {
+    let Some(payload) = admission.get("payload").and_then(Value::as_object) else {
+        return Ok(());
+    };
+    let witness = ["tool_name", "tool_use_id"]
+        .into_iter()
+        .filter_map(|key| {
+            payload
+                .get(key)
+                .map(|value| (key.to_owned(), value.clone()))
+        })
+        .collect();
+    let record = Map::from_iter([
+        ("harness".to_owned(), json!("codex")),
+        ("now".to_owned(), json!(now)),
+        ("approval_reuse_status".to_owned(), json!("accepted")),
+        ("payload".to_owned(), Value::Object(witness)),
+        ("relay_call".to_owned(), admission.clone()),
+    ]);
+    native_admitted_call::record_method(connection, guard_home, REVIEW_METHOD, &Args(&record))?;
+    Ok(())
 }
 
 #[cfg(test)]

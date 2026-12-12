@@ -23,6 +23,19 @@ use crate::resident_state::{
     runtime_digest, state_scope,
 };
 
+/// Ask an existing policy owner without starting a replacement or interpreting
+/// its reply in the caller. An uncertain delivery is terminal.
+pub(crate) fn request_existing_owner(
+    state_base: &Path,
+    payload: &[u8],
+    deadline: Instant,
+) -> Result<Option<Vec<u8>>, String> {
+    // Release the caller's storage gate even if a lease heartbeat is flushing.
+    let client_lease = lease::acquire_until(state_base, deadline)?.finish_in_background();
+    let digest = runtime_digest()?;
+    try_home_states(state_base, payload, deadline, &digest, &client_lease, true)
+}
+
 // Ordinary startup may use the caller's remaining budget, never more than nine
 // seconds. Daemon lifecycle cold start may use the caller's budget up to the
 // thirty-second ceiling in the parent module.
@@ -98,6 +111,7 @@ fn try_live_or_restart(
             deadline,
             preferred_digest,
             client_lease,
+            false,
         ),
         last_failure,
     )

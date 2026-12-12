@@ -268,6 +268,64 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
     then records the terminal decision the bridge answers the harness with.
     """
 
+    return _codex_live_decision(store, args, prepared_by_edge=False)
+
+
+def codex_live_prepared(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
+    """Continue a decision whose authority preparation ran in the Rust edge."""
+
+    import hmac
+    import json
+
+    from ..library_calls import LibraryCallError
+    from ..native_daemon_manage import load_guard_daemon_auth_token
+
+    message = args.get("message")
+    signature = args.get("signature")
+    token = load_guard_daemon_auth_token(store.guard_home)
+    if not token or not isinstance(message, str) or not isinstance(signature, str) or not signature.isascii():
+        raise LibraryCallError("invalid_arguments")
+    expected = hmac.digest(token.encode(), b"hol-guard:codex-live-prepared:v1\0" + message.encode(), "sha256")
+    if not hmac.compare_digest(expected.hex(), signature):
+        raise LibraryCallError("invalid_arguments")
+    decoded = json.loads(message)
+    if not isinstance(decoded, dict):
+        raise LibraryCallError("invalid_arguments")
+    if decoded.get("store_effects") is True:
+        _codex_live_store_effects(store, decoded.get("outbox_generation"), decoded.get("failure"))
+        return {"notified": True}
+    if decoded.get("probe") is True:
+        from ..project_identity import _process_directory
+
+        home_dir = _server(store, decoded).home_dir
+        if not isinstance(home_dir, Path) or decoded.get("home_dir") != str(home_dir):
+            raise LibraryCallError("invalid_arguments")
+        return {"prepared_protocol": 1, "cwd": _process_directory()}
+    return _codex_live_decision(store, decoded, prepared_by_edge=True)
+
+
+def _codex_live_store_effects(store: GuardStore, generation: object, failure: object) -> None:
+    import sqlite3
+
+    from ..library_calls import LibraryCallError
+    from ..native_guard_store import _raise_for_code
+    from ..store_review_event_outbox_schema import notify_review_event_wake
+
+    if generation is not None and (type(generation) is not int or generation < 0):
+        raise LibraryCallError("invalid_arguments")
+    store._repair_store_permissions()
+    if failure is not None:
+        if failure not in ("native_guard_store_sqlite_corrupt", "native_guard_store_sqlite_io"):
+            raise LibraryCallError("invalid_arguments")
+        try:
+            _raise_for_code(failure, None)
+        except sqlite3.DatabaseError as error:
+            store._recover_fatal_sqlite_store(error)
+            raise
+    notify_review_event_wake(store.path, generation)
+
+
+def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared_by_edge: bool) -> dict[str, object]:
     from ..codex_live_decision import complete_codex_live_decision, resolve_codex_live_allow_authority
     from ..codex_live_decision_revalidation import codex_live_store_input, review_codex_live_allow
     from ..library_calls import LibraryCallError
@@ -276,10 +334,32 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
     payload = args.get("payload")
     if not isinstance(request_id, str) or not request_id or not isinstance(payload, dict):
         raise LibraryCallError("invalid_arguments")
-    now = datetime.now(timezone.utc).isoformat()
     server = _server(store, args)
-    original = codex_live_store_input(payload, home_dir=server.home_dir, native_context=args.get("live_input_context"))
-    prepared = store.prepare_codex_live_decision(request_id=request_id, now=now, live_input=original)
+    home_dir: Path = server.home_dir
+    if prepared_by_edge:
+        if not isinstance(home_dir, Path) or args.get("home_dir") != str(home_dir):
+            raise LibraryCallError("invalid_arguments")
+        now = args.get("now")
+        original = args.get("original")
+        prepared = args.get("prepared")
+        if (
+            not isinstance(now, str)
+            or not isinstance(original, dict)
+            or not isinstance(payload.get("hook_input"), str)
+            or original.get("home_dir") != args.get("home_dir")
+            or "prepared" not in args
+            or (
+                prepared is not None
+                and (not isinstance(prepared, dict) or not isinstance(prepared.get("authority_resolved"), bool))
+            )
+        ):
+            raise LibraryCallError("invalid_arguments")
+        original = {**original, "hook_input": payload["hook_input"]}
+        _codex_live_store_effects(store, args.get("outbox_generation"), args.get("failure"))
+    else:
+        now = datetime.now(timezone.utc).isoformat()
+        original = codex_live_store_input(payload, home_dir=home_dir, native_context=args.get("live_input_context"))
+        prepared = store.prepare_codex_live_decision(request_id=request_id, now=now, live_input=original)
     if prepared is None:
         request = store.get_approval_request(request_id)
         previous = store.get_request_resume(request_id)
@@ -306,7 +386,7 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
             payload=dict(hook_payload),
             params={},
             default_harness="codex",
-            home_dir=server.home_dir,
+            home_dir=home_dir,
             guard_home=store.guard_home,
             workspace=workspace,
             deadline=time.monotonic() + _LIVE_DECISION_REVIEW_SECONDS,
@@ -318,17 +398,48 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         reviewed_workspace = workspace
         return result
 
-    reviewed_response = review_codex_live_allow(
-        request,
-        payload,
-        home_dir=server.home_dir,
-        guard_home=store.guard_home,
-        reviewer=review,
-        previous=previous,
-        request_id=request_id,
-        authority_resolved=authority_resolved,
-        prepared=prepared,
-    )
+    if prepared_by_edge and "projected_review" in args:
+        from ..codex_live_decision_revalidation import _hook_payload
+
+        reviewed_response = None
+        projected = args["projected_review"]
+        if isinstance(projected, dict):
+            try:
+                hook_payload = _hook_payload(payload)
+                if hook_payload is not None:
+                    workspace = projected["workspace"]
+                    workspace_path = Path(workspace) if workspace else None
+                    if "fresh_review" in args:
+                        # The Rust edge already ran the worker for this signed input.
+                        reviewed_payload = hook_payload
+                        reviewed_workspace = workspace_path
+                        answer = args["fresh_review"]
+                    else:
+                        answer = review(
+                            hook_payload,
+                            workspace_path,
+                            projected["claimed_saved_allow_hash"],
+                            projected["claimed_approval_request_id"],
+                        )
+                    if isinstance(answer, Mapping):
+                        reviewed_response = dict(answer)
+            except Exception:
+                # Failure to decode or review must never release the waiting hook.
+                reviewed_response = None
+    else:
+        reviewed_response = review_codex_live_allow(
+            request,
+            payload,
+            home_dir=home_dir,
+            guard_home=store.guard_home,
+            reviewer=review,
+            previous=previous,
+            request_id=request_id,
+            authority_resolved=authority_resolved,
+            prepared=prepared,
+        )
+    if prepared_by_edge and args.get("review_only") is True:
+        return {"fresh_review": reviewed_response}
     relay_launch = {
         "workspace": None if reviewed_workspace is None else str(reviewed_workspace),
         "home_dir": None if server.home_dir is None else str(server.home_dir),
@@ -338,13 +449,16 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         if original is not None and reviewed_payload is not None and reviewed_response is not None
         else None
     )
-    result = complete_codex_live_decision(
-        store,
-        request_id=request_id,
-        now=datetime.now(timezone.utc).isoformat(),
-        fresh_review=reviewed_response,
-        original_review_input=original_review_input,
-    )
+    if prepared_by_edge and isinstance(args.get("settled"), dict):
+        result = dict(args["settled"])
+    else:
+        result = complete_codex_live_decision(
+            store,
+            request_id=request_id,
+            now=datetime.now(timezone.utc).isoformat(),
+            fresh_review=reviewed_response,
+            original_review_input=original_review_input,
+        )
     admission_handled = result.pop("review_admission_handled", False)
     if (
         admission_handled is not True
@@ -367,6 +481,7 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
 
 HOOK_CALLS = {
     "hook.codex_live_decision": codex_live_decision,
+    "hook.codex_live_prepared": codex_live_prepared,
     "hook.prepare": hook_prepare,
     "hook.ready": hook_ready,
     "hook.warm": hook_warm,
