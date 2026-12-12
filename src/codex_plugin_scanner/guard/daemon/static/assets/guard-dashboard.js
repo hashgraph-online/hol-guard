@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-B84Iwdi2.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/chunks/api-D9tpKlYy.js","assets/swarm-workspace.css","assets/chunks/network-workspace-Dj06mMzJ.js","assets/chunks/index-Bka8u6zz.js","assets/chunks/connect-guard-cloud-button-SPw0BqwA.js","assets/chunks/home-dashboard-Cinm-8zn.js","assets/chunks/home-protection-module-CN3HCmKJ.js","assets/chunks/supply-chain-protection-stats-CG7paXh9.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-_Gws1WC5.js","assets/chunks/harness-version-label-DcM21wzo.js","assets/chunks/guard-repair-control-BWMsvcKP.js","assets/chunks/settings-workspace-DljrRtoi.js","assets/chunks/integrations-workspace-DG41UaTr.js","assets/chunks/vault-workspace-CUs5rqQt.js","assets/chunks/extensions-workspace-D-eywjAk.js","assets/chunks/app-detail-workspace-BXYjULUE.js","assets/chunks/harness-action-errors-o1YBJpe2.js","assets/chunks/supply-chain-hub-workspace-B58rtgxB.js","assets/chunks/policy-workspace-page-B7QohPZl.js","assets/chunks/about-workspace-CIYRI7_J.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-B84Iwdi2.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/chunks/api-D9tpKlYy.js","assets/swarm-workspace.css","assets/chunks/network-workspace-7mqRhfCo.js","assets/chunks/index-Bka8u6zz.js","assets/chunks/connect-guard-cloud-button-SPw0BqwA.js","assets/chunks/home-dashboard-Cinm-8zn.js","assets/chunks/home-protection-module-CN3HCmKJ.js","assets/chunks/supply-chain-protection-stats-CG7paXh9.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-_Gws1WC5.js","assets/chunks/harness-version-label-DcM21wzo.js","assets/chunks/guard-repair-control-BWMsvcKP.js","assets/chunks/settings-workspace-DljrRtoi.js","assets/chunks/integrations-workspace-DG41UaTr.js","assets/chunks/vault-workspace-CUs5rqQt.js","assets/chunks/extensions-workspace-D-eywjAk.js","assets/chunks/app-detail-workspace-BXYjULUE.js","assets/chunks/harness-action-errors-o1YBJpe2.js","assets/chunks/supply-chain-hub-workspace-B58rtgxB.js","assets/chunks/policy-workspace-page-B7QohPZl.js","assets/chunks/about-workspace-CIYRI7_J.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -22248,12 +22248,12 @@ async function fetchAgentNetworkWork() {
     signal: AbortSignal.timeout(2e4)
   });
 }
-async function updateAgentNetworkWork(workId, action, body = {}) {
+async function updateAgentNetworkWork(workId, action) {
   return readJson$1(`/v1/agent-network/work/${encodeURIComponent(workId)}/${action}`, {
     method: "POST",
     signal: AbortSignal.timeout(2e4),
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body)
+    body: JSON.stringify({})
   });
 }
 async function fetchAgentNetworkAgents() {
@@ -24287,7 +24287,11 @@ async function readCloudConnect(method, signal, enrollment = false) {
   } catch {
     payload = null;
   }
-  return parseGuardCloudConnectHttp(response.status, payload);
+  const status = parseGuardCloudConnectHttp(response.status, payload);
+  if (enrollment && (!status.connect_required || !isRecord$4(payload) || !isRecord$4(payload.connect_flow) || payload.connect_flow.purpose !== "network_enrollment")) {
+    throw new Error("Guard could not verify the Networks sign-in. Try again.");
+  }
+  return status;
 }
 async function withCloudRequestTimeout(request2, parentSignal) {
   if (parentSignal?.aborted) {
@@ -45502,7 +45506,7 @@ function PulseApprovalOverlay() {
 }
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
 const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-B84Iwdi2.js").then((n) => n.a), true ? __vite__mapDeps([0,1,2,3]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
-const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-Dj06mMzJ.js"), true ? __vite__mapDeps([4,5,6,2]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
+const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-7mqRhfCo.js"), true ? __vite__mapDeps([4,5,6,2]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
 const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-Cinm-8zn.js"), true ? __vite__mapDeps([7,8,9,10,11,12,13]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
 const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-_Gws1WC5.js"), true ? __vite__mapDeps([14,15,6,13,16]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
 const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-DljrRtoi.js"), true ? __vite__mapDeps([17,16,13,18,5,6,1,10]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));

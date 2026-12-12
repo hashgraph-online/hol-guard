@@ -11,10 +11,10 @@ function assert(condition: boolean, message: string): void {
   if (!condition) throw new Error(message);
 }
 
-function renderWork(state: AgentNetworkWorkItem["state"], busy = false) {
+function renderWork(state: AgentNetworkWorkItem["state"], busy = false, control?: AgentNetworkWorkItem["pending_control"]) {
   const timestamp = "2020-02-01T00:00:00Z";
   return renderToStaticMarkup(<NetworkWorkRow busy={busy} onAction={() => undefined} work={{
-    work_id: "plan-7", mode: "plan", state, budget_units: 12, deadline_at: timestamp,
+    work_id: "plan-7", mode: "plan", state, budget_units: 12, deadline_at: timestamp, pending_control: control,
     created_at: timestamp, updated_at: timestamp, result_digest: state === "completed" ? "a".repeat(64) : null,
   }} />);
 }
@@ -25,6 +25,12 @@ assert(["Pause", "Stop", "Mark expired"].every(label => runningWork.includes('ar
   "overdue running work retains stop controls and can expire");
 assert(!runningWork.includes("Cancel") && renderWork("running", true).includes("disabled"), "work controls respect state and pending changes");
 const completedWork = renderWork("completed");
+const pausing = renderWork("running", false, { action: "pause", requested_at: new Date().toISOString() });
+assert(pausing.includes("Pause requested") && !pausing.includes("Paused") && pausing.includes("Stop plan-7") && !pausing.includes("Pause plan-7"),
+  "only a confirmed receipt can show a paused state and stop remains available");
+const uncertain = renderWork("running", false, { action: "stop", requested_at: "2020-01-01T00:00:00Z" });
+assert(uncertain.includes("Status unknown") && !uncertain.includes("Stopped") && !uncertain.includes("<button"),
+  "a timed out stop is never replayed or shown as complete");
 assert(!completedWork.includes("<button") && completedWork.includes("a".repeat(64)), "completed work shows its result digest without controls");
 
 const stable = renderToStaticMarkup(

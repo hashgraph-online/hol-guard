@@ -89,7 +89,13 @@ def _bridge_hook_output(
     """
 
     rendered = native_cli_hook_emit(
-        canonical, response, event_name=event_name, guard_home=guard_home, deadline=deadline, document=True
+        canonical,
+        response,
+        event_name=event_name,
+        guard_home=guard_home,
+        deadline=deadline,
+        document=True,
+        deliver_failure=True,
     )
     if rendered is not None:
         stdout, stderr, exit_code = rendered.get("stdout"), rendered.get("stderr"), rendered.get("exit_code")
@@ -109,11 +115,8 @@ def _bridge_hook_output(
             and not isinstance(exit_code, bool)
         ):
             return stdout, stderr, exit_code
-    # The review is over; what is left is writing the refusal the harness
-    # reads, on the same delivery floor a decided answer gets. ``deadline``
-    # already carries that floor - ``emit_hook_review`` applies it before this
-    # runs - so flooring it again here would hand the fail-closed render a
-    # second full budget and let it land past the hook's own deadline.
+    # An unavailable or earlier resident still needs the fixed outage
+    # adapter. Keep the one delivery deadline set by emit_hook_review.
     mode = CLI_BRIDGE_OUTAGE.get(canonical)
     if mode is None:
         pauses = hook_event_pauses_when_unavailable(event_name, guard_home=guard_home, deadline=deadline)

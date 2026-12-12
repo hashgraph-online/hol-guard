@@ -267,7 +267,13 @@ struct WorkRecord {
     request: guard_contracts::AgentNetworkWorkRequestV1,
     state: String,
     approval_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    approved_effect: Option<String>,
     handoff_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    executor: Option<work::Executor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    control: Option<work::Control>,
     result_digest: Option<String>,
     created_at: String,
     updated_at: String,

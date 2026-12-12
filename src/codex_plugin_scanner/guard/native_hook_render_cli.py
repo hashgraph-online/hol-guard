@@ -17,6 +17,7 @@ def native_cli_hook_emit(
     deadline: float | None = None,
     bridge: bool = False,
     document: bool = False,
+    deliver_failure: bool = False,
 ) -> dict[str, object] | None:
     """Read a daemon answer the way ``hol-guard hook`` prints it."""
 
@@ -36,6 +37,8 @@ def native_cli_hook_emit(
         params["bridge"] = True
     if document:
         params["document"] = True
+        if deliver_failure:
+            params["deliver_failure"] = True
         with suppress(RuntimeError):
             params["home_dir"] = str(Path.home())
     rendered = native_render_cli("cli_hook_emit", harness, params, guard_home=guard_home, deadline=deadline)

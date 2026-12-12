@@ -563,10 +563,12 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
                     .and_then(Value::as_str)
                     == Some("encrypted_context")
         }
-        _ if path.starts_with("/v1/agent-network/work/") => !matches!(
-            path.rsplit('/').next(),
-            Some("approve" | "start" | "result")
-        ),
+        _ if path.starts_with("/v1/agent-network/work/") => {
+            matches!(
+                path.rsplit('/').next(),
+                Some("cancel" | "pause" | "stop" | "expire")
+            ) && exact_fields(&[])
+        }
         _ => true,
     }
 }
@@ -656,7 +658,14 @@ fn agent_network_dashboard_retains_work_cancellation_without_authorizing_executi
         "/v1/agent-network/work/sample/cancel",
         &json!({})
     ));
-    for action in ["approve", "start", "result"] {
+    for action in [
+        "approve",
+        "start",
+        "result",
+        "control",
+        "control-receipt",
+        "unknown",
+    ] {
         assert!(!dashboard_network_payload_allowed(
             &format!("/v1/agent-network/work/sample/{action}"),
             &json!({})

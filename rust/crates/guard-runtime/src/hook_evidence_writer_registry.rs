@@ -266,6 +266,18 @@ pub(crate) fn record_direct<T>(
     with_live(guard_home, |resident| queue(resident.writer.as_ref()))
 }
 
+/// [`record_direct`], also handing back the store failure the live writer
+/// holds, so a caller that never starts a writer still carries the signal its
+/// client must recover from.
+pub(crate) fn record_live_with_fatal<T>(
+    guard_home: &Path,
+    queue: impl FnOnce(&RuntimeHookEvidenceWriter) -> T,
+) -> Option<(T, Value)> {
+    with_live(guard_home, |resident| {
+        (queue(resident.writer.as_ref()), resident.fatal.peek())
+    })
+}
+
 /// Run `record` with this Guard home's writer, started on first use as a
 /// submission starts it, and hand back the store failure the writer holds.
 ///

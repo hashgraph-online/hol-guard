@@ -13,20 +13,33 @@ const controls = {
   expired: []
 };
 const labels = { pause: "Pause", stop: "Stop", cancel: "Cancel", expire: "Mark expired" };
+const requested = { pause: "Pause", stop: "Stop", cancel: "Cancellation", expire: "Expiry" };
+const receiptWindow = 3e4;
+function remaining(work, now) {
+  if (!work.pending_control) return 0;
+  const elapsed = now - Date.parse(work.pending_control.requested_at);
+  return Number.isFinite(elapsed) && elapsed >= 0 ? Math.max(0, receiptWindow - elapsed) : 0;
+}
 function NetworkWorkRow({ work, busy, onAction, now = Date.now() }) {
   const deadline = Date.parse(work.deadline_at);
   const available = controls[work.state] ?? [];
   const overdue = available.length > 0 && deadline <= now;
-  const actions = overdue ? [...available, "expire"] : available;
+  const pending = work.pending_control;
+  const waiting = remaining(work, now) > 0;
+  let actions = overdue ? [...available, "expire"] : available;
+  if (pending) actions = pending.action === "pause" ? actions.filter((action) => action !== "pause") : [];
   let tone = "info";
+  let stateLabel = work.state === "awaiting_approval" ? "Awaiting approval" : work.state.charAt(0).toUpperCase() + work.state.slice(1);
+  if (pending) stateLabel = waiting ? requested[pending.action] + " requested" : "Status unknown";
   if (work.state === "completed") tone = "green";
-  else if (overdue || work.state === "awaiting_approval") tone = "amber";
+  else if (pending || overdue || work.state === "awaiting_approval") tone = "amber";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-col gap-3 py-4 sm:flex-row sm:items-start sm:justify-between", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "break-all text-brand-dark", children: work.work_id }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(Tag, { tone, children: work.state === "awaiting_approval" ? "Awaiting approval" : work.state.charAt(0).toUpperCase() + work.state.slice(1) })
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Tag, { tone, children: stateLabel })
       ] }),
+      pending && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "mt-1 text-sm text-slate-700", children: waiting ? "Waiting for the executor to confirm." : requested[pending.action] + " hasn’t been confirmed. Refresh work to check again." }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-slate-600", children: [
         work.mode === "run" ? "Run" : "Plan",
         " · ",
@@ -66,10 +79,22 @@ function NetworkWorkPanel({ active }) {
   const [revision, setRevision] = reactExports.useState(0);
   const [, tick] = reactExports.useState(0);
   const now = Date.now();
+  const receiptDue = items?.reduce((next, work) => {
+    const left = remaining(work, now);
+    return left > 0 ? Math.min(next, now + left) : next;
+  }, Infinity);
+  reactExports.useEffect(() => {
+    if (!active || pending || !receiptDue || !Number.isFinite(receiptDue)) return;
+    const timer = window.setTimeout(
+      () => setRevision((value) => value + 1),
+      Math.max(0, Math.min(3e3, receiptDue - Date.now()))
+    );
+    return () => window.clearTimeout(timer);
+  }, [active, pending, receiptDue]);
   const nextDeadline = active ? items?.reduce((next, work) => {
     const deadline = Date.parse(work.deadline_at);
     return controls[work.state]?.length && deadline > now ? Math.min(next, deadline) : next;
-  }, Infinity) : void 0;
+  }, receiptDue ?? Infinity) : void 0;
   reactExports.useEffect(() => {
     if (nextDeadline === void 0 || !Number.isFinite(nextDeadline)) return;
     const delay = Math.max(0, Math.min(nextDeadline - Date.now(), 2147483647));
@@ -87,7 +112,7 @@ function NetworkWorkPanel({ active }) {
       }
     }).catch(() => {
       if (current) {
-        setItems(null);
+        setItems((previous) => previous?.some((item) => item.pending_control) ? previous : null);
         setLoadFailed(true);
       }
     }).finally(() => {
@@ -98,6 +123,10 @@ function NetworkWorkPanel({ active }) {
     };
   }, [active, changing, revision]);
   async function change(id, action) {
+    const requested_at = (/* @__PURE__ */ new Date()).toISOString();
+    setItems((previous) => previous?.map(
+      (work) => work.work_id === id && (work.state === "running" || work.state === "paused") ? { ...work, pending_control: { action, requested_at } } : work
+    ) ?? null);
     setPending(true);
     setChanging(true);
     setChangeFailed(false);
@@ -123,7 +152,7 @@ function NetworkWorkPanel({ active }) {
       NetworkWorkRow,
       {
         work,
-        busy: pending,
+        busy: pending || loadFailed,
         now,
         onAction: (action) => void change(work.work_id, action)
       },
@@ -743,6 +772,8 @@ function Enrollment({ networks, initialAgent }) {
   const [connected, setConnected] = reactExports.useState(false);
   const [busy, setBusy] = reactExports.useState(false);
   const submitting = reactExports.useRef(false);
+  const pairing = reactExports.useRef("idle");
+  const needsPairCheck = () => pairing.current === "recheck";
   const [checking, setChecking] = reactExports.useState(true);
   const [needsConsent, setNeedsConsent] = reactExports.useState(false);
   const [refresh, setRefresh] = reactExports.useState(0);
@@ -788,9 +819,15 @@ function Enrollment({ networks, initialAgent }) {
         const verified = await recoverNetworkIntent(previous.intent_id, previous.quote_id);
         if (!current()) return;
         if (typeof verified.confirmed !== "boolean" || verified.runtime_id !== null && !runtimeIdPattern.test(verified.runtime_id) || previous.runtime_id && verified.runtime_id !== previous.runtime_id) throw new NetworkSelectionChanged();
-        if (!verified.confirmed && verified.runtime_id === null && verified.expired === true) {
+        if (verified.connected === true && verified.runtime_id && verified.confirmed) {
+          setConnected(true);
+          setRuntime(void 0);
+          if (!saveConfirmation()) setError("Connected. Guard could not remove the receipt from this tab.");
+          return;
+        }
+        if (!verified.confirmed && verified.runtime_id === null && (verified.expired || verified.cancelled)) {
           if (loadConfirmation()?.intent_id !== previous.intent_id || !saveConfirmation()) throw new NetworkSelectionChanged();
-          setError("That quote expired before Guard confirmed it. Request a fresh quote.");
+          setError(verified.cancelled ? "The selected run or Network is unavailable. Choose another before requesting a quote." : "That quote expired before Guard confirmed it. Request a fresh quote.");
         } else {
           const receipt = verified.runtime_id ? { ...previous, runtime_id: verified.runtime_id } : previous;
           setRuntime((current2) => current2?.runtime_id === receipt.runtime_id ? current2 : void 0);
@@ -820,6 +857,11 @@ function Enrollment({ networks, initialAgent }) {
   reactExports.useEffect(() => {
     if (!saved || connected) return;
     const recheck = () => {
+      if (pairing.current !== "idle") {
+        pairing.current = "recheck";
+        setChecking(true);
+        return;
+      }
       enrollmentVersion++;
       setRuntime(void 0);
       setChecking(true);
@@ -843,8 +885,9 @@ function Enrollment({ networks, initialAgent }) {
     try {
       if (runtime?.registration === "registered" && saved) {
         if (replacement === "") return;
+        pairing.current = "sending";
         const paired = await connectAgentNetworkEnrollment(saved.intent_id, runtime.runtime_id, replacement);
-        if (version !== enrollmentVersion) return;
+        if (version !== enrollmentVersion || needsPairCheck()) return;
         if (!runtime.uaid || paired.relay_uaid !== runtime.uaid) throw new NetworkSelectionChanged();
         if (!saveConfirmation()) setError("Connected. Guard could not remove the receipt from this tab.");
         setConnected(true);
@@ -872,7 +915,22 @@ function Enrollment({ networks, initialAgent }) {
       if (!receipt) return;
       const latest = loadConfirmation();
       if (latest && latest.intent_id !== receipt.intent_id) throw new NetworkSelectionChanged();
-      const known = receipt.runtime_id ?? latest?.runtime_id;
+      let known = receipt.runtime_id ?? latest?.runtime_id;
+      if (saved && !known) {
+        const verified = await recoverNetworkIntent(saved.intent_id, saved.quote_id);
+        if (version !== enrollmentVersion) return;
+        if (verified.cancelled || verified.connected || !verified.confirmed && verified.expired) {
+          reload();
+          return;
+        }
+        if (verified.runtime_id !== null) {
+          if (!verified.confirmed || !runtimeIdPattern.test(verified.runtime_id)) throw new NetworkSelectionChanged();
+          known = verified.runtime_id;
+          const recovered = { ...receipt, runtime_id: known };
+          setSaved(recovered);
+          saveConfirmation(recovered);
+        }
+      }
       if (!known && !saveConfirmation(receipt)) {
         setError("Guard needs session storage to recover a paid registration. Allow session storage in this tab and try again.");
         return;
@@ -904,9 +962,12 @@ function Enrollment({ networks, initialAgent }) {
       }
       failure(reason, !!(saved || quote) && !saved?.runtime_id);
     } finally {
+      const recheck = needsPairCheck();
+      pairing.current = "idle";
       if (version === enrollmentVersion) {
         submitting.current = false;
         setBusy(false);
+        if (recheck) reload();
       }
     }
   }
@@ -951,7 +1012,7 @@ function Enrollment({ networks, initialAgent }) {
           if (!busy && !locked && !connected && !failed && (saved || validTarget && validEnrollmentName(name.trim()))) void submit();
         },
         children: [
-          !saved && !locked && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          !saved && !locked && !connected && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a managed Swarm agent and its Network. Guard Cloud checks your account before showing the fee." }),
             !agents.length && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Start an agent in This device, then refresh this list." }),
             !networks.length && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Create or join a Network to continue." }),
@@ -1008,9 +1069,9 @@ function Enrollment({ networks, initialAgent }) {
             /* @__PURE__ */ jsxRuntimeExports.jsx("input", { className: field, readOnly: true, value: saved.runtime_id })
           ] }),
           runtime?.registration === "pending" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: runtime.awaiting_credits ? "Add credits to your Broker account. Registration will resume when the balance covers the quote." : "Registration is pending." }),
-          registered && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", children: [
+          (registered || connected) && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: connected ? "Agent connected. It can use the relay when it joins a Network." : "Agent registered. Connect it to Guard to use the relay." }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-all select-all font-mono", children: runtime.uaid })
+            runtime?.uaid && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-all select-all font-mono", children: runtime.uaid })
           ] }),
           replacement !== void 0 && !connected && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: label, children: [
             "Replacement agent",
@@ -1654,8 +1715,10 @@ function NetworkWorkspace(props) {
     const request = ++collectionRequests.current.recovery;
     void fetchAgentNetworkRecovery().then((value) => {
       if (request === collectionRequests.current.recovery) setRecovery(value);
-    }).catch(() => setMessage("Guard could not read Network recovery state."));
-  }, [props.alphaEligible, props.enabled]);
+    }).catch(() => {
+      if (request === collectionRequests.current.recovery) setMessage("Guard could not read Network recovery state.");
+    });
+  }, [props.alphaEligible, props.enabled, status?.recovery_required, activeTab === "audit"]);
   const changeAgent = async (agentId, action) => {
     const updateError = "Guard could not confirm the update. Check the refreshed roster.";
     setMessage((current) => current === updateError ? null : current);
@@ -1910,7 +1973,7 @@ function NetworkWorkspace(props) {
         }), children: "Acknowledge recovery" })
       ] }) : null
     ] }) : null,
-    activeTab === "agents" && status && !statusUnavailable && status.enabled && !status.recovery_required ? /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkEnrollmentPanel, { initialAgent: props.enrollmentAgent, status }) : null,
+    activeTab === "agents" && status?.enabled && !status.recovery_required ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { hidden: statusUnavailable, inert: statusUnavailable, children: /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkEnrollmentPanel, { initialAgent: props.enrollmentAgent, status }) }) : null,
     !showMembershipFirst && membership
   ] });
 }
