@@ -1,6 +1,27 @@
 use super::*;
 
 #[test]
+fn review_only_replaces_raw_input_with_a_bounded_projection_before_dispatch() {
+    let continuation = json!({"payload": {"hook_input": "{}"}});
+    let projected = json!(["m", []]);
+    assert_eq!(
+        review_only_request(&continuation, Some(projected.clone())),
+        json!({"payload": {
+            "projected_hook_payload": projected,
+            "event_name": "PreToolUse",
+            "worker_route": "hook_review",
+        }, "review_only": true})
+    );
+    assert_eq!(
+        review_only_request(
+            &continuation,
+            Some(json!(["m", ["x".repeat(CODEX_LIVE_FORWARD_LIMIT)]]))
+        ),
+        json!({"payload": {"hook_input": "{}"}, "review_only": true})
+    );
+}
+
+#[test]
 fn live_context_accounts_for_ascii_json_expansion() {
     let host = HookAdapterHostV1 {
         tilde_home: Some("/home/user".into()),

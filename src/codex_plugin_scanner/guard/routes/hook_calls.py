@@ -300,7 +300,7 @@ def codex_live_prepared(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         home_dir = _server(store, decoded).home_dir
         if not isinstance(home_dir, Path) or decoded.get("home_dir") != str(home_dir):
             raise LibraryCallError("invalid_arguments")
-        return {"prepared_protocol": 1, "cwd": _process_directory()}
+        return {"prepared_protocol": 1, "cwd": _process_directory(), "projected_hook_payload": True}
     return _codex_live_decision(store, decoded, prepared_by_edge=True)
 
 
@@ -336,6 +336,14 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
         raise LibraryCallError("invalid_arguments")
     server = _server(store, args)
     home_dir: Path = server.home_dir
+    projected_hook_payload = (
+        prepared_by_edge
+        and args.get("review_only") is True
+        and isinstance(args.get("projected_review"), dict)
+        and isinstance(payload.get("projected_hook_payload"), list)
+        and isinstance(payload.get("event_name"), str)
+        and isinstance(payload.get("worker_route"), str)
+    )
     if prepared_by_edge:
         if not isinstance(home_dir, Path) or args.get("home_dir") != str(home_dir):
             raise LibraryCallError("invalid_arguments")
@@ -345,7 +353,7 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
         if (
             not isinstance(now, str)
             or not isinstance(original, dict)
-            or not isinstance(payload.get("hook_input"), str)
+            or (not projected_hook_payload and not isinstance(payload.get("hook_input"), str))
             or original.get("home_dir") != args.get("home_dir")
             or "prepared" not in args
             or (
@@ -354,7 +362,8 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
             )
         ):
             raise LibraryCallError("invalid_arguments")
-        original = {**original, "hook_input": payload["hook_input"]}
+        if not projected_hook_payload:
+            original = {**original, "hook_input": payload["hook_input"]}
         _codex_live_store_effects(store, args.get("outbox_generation"), args.get("failure"))
     else:
         now = datetime.now(timezone.utc).isoformat()
@@ -390,6 +399,8 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
             guard_home=store.guard_home,
             workspace=workspace,
             deadline=time.monotonic() + _LIVE_DECISION_REVIEW_SECONDS,
+            event_name=payload["event_name"] if projected_hook_payload else None,
+            worker_route=payload["worker_route"] if projected_hook_payload else None,
             claim_saved_approval=False,
             claimed_saved_allow_hash=claimed_hash,
             claimed_approval_request_id=claimed_request_id,
@@ -399,13 +410,18 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
         return result
 
     if prepared_by_edge and "projected_review" in args:
-        from ..codex_live_decision_revalidation import _hook_payload
+        from ..codex_live_decision_revalidation import _hook_payload, _unpack_native_input
 
         reviewed_response = None
         projected = args["projected_review"]
         if isinstance(projected, dict):
             try:
-                hook_payload = _hook_payload(payload)
+                if projected_hook_payload:
+                    hook_payload, _ = _unpack_native_input(
+                        {"precheck": {}, "hook_payload": payload["projected_hook_payload"]}
+                    )
+                else:
+                    hook_payload = _hook_payload(payload)
                 if hook_payload is not None:
                     workspace = projected["workspace"]
                     workspace_path = Path(workspace) if workspace else None

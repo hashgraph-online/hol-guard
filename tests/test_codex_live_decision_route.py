@@ -65,8 +65,9 @@ def test_malformed_arguments_are_refused(tmp_path: Path) -> None:
         assert error["message"] == "invalid_arguments"
 
 
+@pytest.mark.parametrize("projected_worker", [False, True])
 def test_prepared_route_uses_bound_facts_without_preparing_again(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, resident_servers: None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, resident_servers: None, projected_worker: bool
 ) -> None:
     request_id = "request-edge-prepared-block"
     store, _ = _seed_resolved_request(tmp_path, request_id=request_id, action="block", with_exact_allow=False)
@@ -88,17 +89,22 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
     review_calls = 0
     fresh_review = {"decision": "block"}
 
-    def review_once(*_args: object, **_kwargs: object) -> dict[str, object]:
+    def review_once(*_args: object, **kwargs: object) -> dict[str, object]:
         nonlocal review_calls
         review_calls += 1
+        assert kwargs["payload"] == hook_payload
+        assert kwargs["event_name"] == ("PreToolUse" if projected_worker else None)
+        assert kwargs["worker_route"] == ("hook_review" if projected_worker else None)
         return fresh_review
 
     monkeypatch.setattr(GuardStore, "prepare_codex_live_decision", unexpected_prepare)
     monkeypatch.setattr(HookWorker, "review_http_payload", review_once)
+    hook_payload = {"hook_event_name": "PreToolUse"}
+    raw = {"hook_input": json.dumps(hook_payload)}
     args = {
         "home_dir": str(tmp_path),
         "request_id": request_id,
-        "payload": {"hook_input": "{}"},
+        "payload": raw,
         "now": "2026-01-01T00:00:00.000000+00:00",
         "original": {"home_dir": str(tmp_path)},
         "prepared": {"request": request, "previous": None, "authority_resolved": False},
@@ -117,7 +123,18 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
     error = run_library_call(store.guard_home, request_bytes)["error"]
     assert isinstance(error, Mapping)
     assert error["message"] == "invalid_arguments"
-    reviewed = hook_calls.codex_live_prepared(store, authenticated({**args, "review_only": True}))
+    review_payload = (
+        {
+            "projected_hook_payload": ["d", "hook_event_name", "PreToolUse"],
+            "event_name": "PreToolUse",
+            "worker_route": "hook_review",
+        }
+        if projected_worker
+        else raw
+    )
+    reviewed = hook_calls.codex_live_prepared(
+        store, authenticated({**args, "payload": review_payload, "review_only": True})
+    )
     assert reviewed == {"fresh_review": fresh_review}
     resume = store.get_request_resume(request_id)
     assert resume is not None

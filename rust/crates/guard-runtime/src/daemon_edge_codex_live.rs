@@ -298,6 +298,32 @@ fn wake_outbox_after_settlement(reads: &NativeReads, config: &ReadConfig, genera
     }
 }
 
+fn review_only_request(continuation: &Value, projected_payload: Option<Value>) -> Value {
+    let mut request = continuation.clone();
+    request["review_only"] = Value::Bool(true);
+    if let Some(payload) = projected_payload.filter(Value::is_array) {
+        let raw = std::mem::replace(
+            &mut request["payload"],
+            json!({
+                "projected_hook_payload": payload,
+                // The store only projects payloads that passed the Codex
+                // PreToolUse precheck. The worker need not route them again.
+                "event_name": "PreToolUse",
+                "worker_route": crate::hook_worker_route::DEFAULT,
+            }),
+        );
+        // Decide before sending either request. The ordered wire can be larger
+        // than the original JSON, particularly with many small fields.
+        if !serde_json::to_string(&request)
+            .and_then(|encoded| serde_json::to_string(&encoded))
+            .is_ok_and(|encoded| encoded.len() <= CODEX_LIVE_FORWARD_LIMIT)
+        {
+            request["payload"] = raw;
+        }
+    }
+    request
+}
+
 fn complete_prepared(
     config: &ReadConfig,
     reads: &NativeReads,
@@ -494,10 +520,12 @@ fn codex_live_with_native_preparation(
         let Some(metadata) = continuation["prepared"].as_object_mut() else {
             return dropped(config, "preparation_projection_invalid");
         };
-        metadata.remove("original_input");
+        let original_input = metadata.remove("original_input");
         if needs_review {
-            let mut request = continuation.clone();
-            request["review_only"] = Value::Bool(true);
+            let projected_payload = original_input
+                .filter(|_| probe["projected_hook_payload"] == true)
+                .and_then(|mut original| original.as_object_mut()?.remove("hook_payload"));
+            let request = review_only_request(&continuation, projected_payload);
             let Ok(answer) = call_codex_live_prepared(config, request) else {
                 return dropped(config, "fresh_review_worker_unavailable");
             };
