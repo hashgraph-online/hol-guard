@@ -86,9 +86,14 @@ fn recovery_commands_name_the_selected_guard_home() {
 
 #[test]
 fn a_windows_home_with_shell_metacharacters_stays_one_word() {
-    assert_eq!(windows_shell_quote(r"C:\Guard&Data"), r#""C:\Guard&Data""#);
     assert_eq!(
-        windows_shell_quote(r"C:\Guard (x86)|$env"),
-        r#""C:\Guard (x86)|`$env""#
+        windows_recovery(r"C:\Guard&Data (x86)", "ensure"),
+        r#"`hol-guard daemon ensure --guard-home "C:\Guard&Data (x86)"`"#
+    );
+    // cmd.exe keeps `$` literal; PowerShell gets a single-quoted form.
+    assert_eq!(
+        windows_recovery(r"C:\Guard$Data's", "repair"),
+        "`hol-guard daemon repair --guard-home \"C:\\Guard$Data's\"` in Command Prompt \
+         (`hol-guard daemon repair --guard-home 'C:\\Guard$Data''s'` in PowerShell)"
     );
 }

@@ -48,18 +48,18 @@ impl LinkGap {
         match self {
             Self::NoService => format!(
                 "No running HOL Guard service was found for the Guard home {home}. Start it with \
-                 `{ensure}`, or open the HOL Guard app, then run this command again. If the app \
+                 {ensure}, or open the HOL Guard app, then run this command again. If the app \
                  uses a different Guard home, pass it with --guard-home.",
                 ensure = recovery(guard_home, "ensure")
             ),
             Self::NoSigningKey => format!(
                 "HOL Guard's signing key in {home} could not be read by this user. Run this \
-                 command as the user who runs HOL Guard, or run `{repair}`.",
+                 command as the user who runs HOL Guard, or run {repair}.",
                 repair = recovery(guard_home, "repair")
             ),
             Self::Unverified => format!(
                 "A HOL Guard service is recorded for the Guard home {home}, but it did not prove \
-                 it is that home's service, so no link was made. Run `{ensure}` or restart \
+                 it is that home's service, so no link was made. Run {ensure} or restart \
                  the HOL Guard app, then run this command again.",
                 ensure = recovery(guard_home, "ensure")
             ),
@@ -70,40 +70,41 @@ impl LinkGap {
     }
 }
 
-/// `hol-guard daemon VERB` for this Guard home, quoted for the shell the
+/// `hol-guard daemon VERB` for this Guard home, in backticks and quoted for the shell the
 /// person pastes it into, so the recovery acts on the home they selected.
 fn recovery(guard_home: &Path, verb: &str) -> String {
     let home = guard_home.display().to_string();
     if cfg!(windows) {
-        format!(
-            "hol-guard daemon {verb} --guard-home {}",
-            windows_shell_quote(&home)
-        )
+        windows_recovery(&home, verb)
     } else {
-        crate::harness_shell_command::platform_command_line(&[
+        let command = crate::harness_shell_command::platform_command_line(&[
             "hol-guard".to_owned(),
             "daemon".to_owned(),
             verb.to_owned(),
             "--guard-home".to_owned(),
             home,
-        ])
+        ]);
+        format!("`{command}`")
     }
 }
 
-/// A Windows path as one word for `cmd.exe` and PowerShell. Double quotes
-/// keep `&`, `|`, `<`, `>`, `^`, `(`, `)` and spaces literal in both; a
-/// Windows path cannot hold `"`, and PowerShell's `$` and backtick are
-/// escaped with a backtick.
-fn windows_shell_quote(home: &str) -> String {
-    let mut quoted = String::from('"');
-    for c in home.chars() {
-        if matches!(c, '$' | '`') {
-            quoted.push('`');
-        }
-        quoted.push(c);
+/// The Windows form. Double quotes keep `&`, `|`, `<`, `>`, `^`, `(`, `)`
+/// and spaces literal in both `cmd.exe` and PowerShell, and a Windows path
+/// cannot hold `"`. PowerShell alone expands `$` and the backtick inside
+/// double quotes, and the escape it needs would change the path in
+/// `cmd.exe`, so such a home gets a PowerShell form of its own.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn windows_recovery(home: &str, verb: &str) -> String {
+    let command = format!("`hol-guard daemon {verb} --guard-home \"{home}\"`");
+    if home.contains(['$', '`']) {
+        let literal = home.replace('\'', "''");
+        format!(
+            "{command} in Command Prompt (`hol-guard daemon {verb} --guard-home '{literal}'` \
+             in PowerShell)"
+        )
+    } else {
+        command
     }
-    quoted.push('"');
-    quoted
 }
 
 /// The signed confirmation page for `driver` and `harness`.
