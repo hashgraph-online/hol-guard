@@ -95,6 +95,32 @@ def test_worker_event_route_projects_only_routing_metadata(
     ) == ("copilotPermissionRequest", route)
 
 
+@pytest.mark.parametrize(
+    ("tool_name", "forwarded"),
+    [(" " * 4096 + "AskUserQuestion", "AskUserQuestion"), ("x" * 4097, None)],
+)
+def test_worker_event_route_preserves_or_defers_oversized_tool_names(
+    tool_name: str, forwarded: str | None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from codex_plugin_scanner.guard import native_hook_availability as policy
+
+    def project(request, **_transport):
+        if forwarded is None:
+            assert request == {"hook_event_name": "PostToolUse"}
+            return {"worker_event_name": "PostToolUse"}
+        assert request["worker_route_request"] == {"harness": "claude-code", "tool_name": forwarded}
+        return {"worker_event_name": "PostToolUse", "worker_route": "claude_question"}
+
+    monkeypatch.setattr(policy, "_native_availability", project)
+    assert policy.native_worker_event_route(
+        {"hook_event_name": "PostToolUse", "tool_name": tool_name},
+        harness="claude-code",
+        event_name=None,
+        guard_home=tmp_path,
+        deadline=None,
+    ) == ("PostToolUse", None if forwarded is None else "claude_question")
+
+
 def test_availability_response_uses_the_native_renderer(monkeypatch, tmp_path: Path) -> None:
     calls: list[dict[str, object]] = []
 

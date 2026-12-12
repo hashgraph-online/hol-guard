@@ -162,7 +162,13 @@ def native_worker_event_route(
     route_request: dict[str, str] = {"harness": harness}
     if event_name:
         route_request["event_name"] = event_name
-    if isinstance(tool_name := payload.get("tool_name"), str) and len(tool_name) <= _WORKER_TOOL_NAME_MAX_CHARS:
+    if isinstance(tool_name := payload.get("tool_name"), str):
+        tool_name = tool_name.strip()
+        if len(tool_name) > _WORKER_TOOL_NAME_MAX_CHARS:
+            event = event_name or canonical_hook_event_name(
+                fields, guard_home=guard_home, deadline=deadline, for_worker=True
+            )
+            return event, None
         route_request["tool_name"] = tool_name
     request = {**fields, _WORKER_ROUTE_REQUEST: route_request}
     native = _native_availability(request, guard_home=guard_home, deadline=deadline)
