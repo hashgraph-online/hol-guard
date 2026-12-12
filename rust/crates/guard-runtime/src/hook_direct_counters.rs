@@ -11,7 +11,9 @@
 //! separate table, projected as `via_daemon`. The daemon already records that
 //! hook as its own native route, so counting it under the harness as well
 //! would report one hook twice to a reader that adds the two lanes together.
-//! Only the daemon sets `include_worker_route`, which is how it is recognised.
+//! The daemon marks those requests `via_daemon`; a CLI bridge asking the
+//! resident before any daemon review leaves it unset and is counted under
+//! the harness as before.
 //!
 //! The counts are diagnostics only. Nothing in the resident or the daemon
 //! reads them to decide a hook. The daemon receives them on each evidence
@@ -25,6 +27,10 @@ use crate::policy_store::PolicySnapshotStore;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Advertised so the daemon sends `via_daemon` only to a resident that
+/// accepts it; an older resident rejects unknown request fields.
+pub(crate) const VIA_DAEMON_FEATURE: &str = "hook-direct-via-daemon-v1";
 
 /// The direct harnesses, then `other` for every name outside them.
 const HARNESS_NAMES: [&str; HARNESS_SLOTS] = [
@@ -271,7 +277,7 @@ pub(crate) fn counted(
     answer: fn(HookDirectRequestV1, &PolicySnapshotStore) -> Result<Value, HookDirectDefer>,
 ) -> Result<Value, HookDirectDefer> {
     let harness = HarnessSlot::of(&request.harness);
-    let via_daemon = request.include_worker_route;
+    let via_daemon = request.via_daemon;
     let outcome = answer(request, policy_store);
     let counters = policy_store.direct_evidence().counters();
     let settled = outcome.as_ref().err().copied();

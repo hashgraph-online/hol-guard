@@ -77,6 +77,46 @@ def test_native_hook_direct_gates_deadline_field_on_resident_capability(monkeypa
     assert "deadline_at_unix_micros" not in request
 
 
+@pytest.mark.parametrize(
+    ("features", "via_daemon", "sent"),
+    [
+        ({"hook-direct-v1", "hook-direct-via-daemon-v1"}, True, True),
+        ({"hook-direct-v1"}, True, False),
+        ({"hook-direct-v1", "hook-direct-via-daemon-v1"}, False, False),
+    ],
+)
+def test_native_hook_direct_marks_daemon_requests_only_when_resident_accepts(
+    monkeypatch, tmp_path: Path, features: set[str], via_daemon: bool, sent: bool
+) -> None:
+    calls: list[dict[str, object]] = []
+
+    def resident(**kwargs: object) -> dict[str, object]:
+        calls.append(kwargs)
+        return {"schema": "guard-hook-direct-result.v1", "outcome": "defer", "reason": "review_queue"}
+
+    monkeypatch.setattr(
+        direct,
+        "native_runtime_status",
+        lambda **_kwargs: SimpleNamespace(
+            identity=SimpleNamespace(sha256="a" * 64),
+            capabilities=SimpleNamespace(features=features),
+        ),
+    )
+    monkeypatch.setattr(direct, "_resident_request", resident)
+    direct.native_hook_direct(
+        harness="codex",
+        guard_home=tmp_path,
+        payload={"hook_event_name": "PreToolUse"},
+        workspace=None,
+        home_dir=None,
+        deadline=None,
+        via_daemon=via_daemon,
+    )
+    request = calls[0]["request"]
+    assert isinstance(request, dict)
+    assert ("via_daemon" in request) is sent
+
+
 def test_native_hook_direct_preserves_defer(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(
         direct, "native_runtime_status", lambda **_kwargs: SimpleNamespace(identity=SimpleNamespace(sha256="a" * 64))

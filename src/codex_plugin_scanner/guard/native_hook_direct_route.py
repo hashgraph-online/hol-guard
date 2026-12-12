@@ -38,6 +38,7 @@ def native_or_daemon_edge(
             workspace=workspace,
             home_dir=home_dir,
             deadline=deadline,
+            via_daemon=True,
         )
         if claim_saved_approval
         else None

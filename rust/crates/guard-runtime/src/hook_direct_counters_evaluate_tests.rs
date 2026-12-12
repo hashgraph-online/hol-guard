@@ -43,9 +43,10 @@ fn a_request_the_daemon_sends_is_not_counted_as_a_harness_direct_answer() {
         "cwd": lane.workspace,
     });
     payload["hook_env"] = json!({ "HOME": HOME });
-    // The daemon is the only sender that asks for the worker route. It records
-    // the hook as its own native route, so the harness cell must not count it.
-    let request = HookDirectRequestV1 {
+    // Both the CLI bridge and the daemon ask for the worker route. Only the
+    // daemon marks `via_daemon`: it records the hook as its own native route,
+    // so the harness cell must not count it. The CLI's answer stays there.
+    let request = |via_daemon| HookDirectRequestV1 {
         harness: "codex".to_owned(),
         guard_home: lane.fixture.root.to_str().unwrap().to_owned(),
         home_dir: Some(HOME.to_owned()),
@@ -55,14 +56,21 @@ fn a_request_the_daemon_sends_is_not_counted_as_a_harness_direct_answer() {
         emergency_safe_only: false,
         lifecycle_only: false,
         include_worker_route: true,
-        payload,
+        via_daemon,
+        payload: payload.clone(),
     };
-    let answered: serde_json::Value =
-        serde_json::from_slice(&evaluate(request, &lane.fixture.store).unwrap()).unwrap();
-    assert_eq!(answered["outcome"], "answer");
+    for via_daemon in [true, false] {
+        let answered: serde_json::Value =
+            serde_json::from_slice(&evaluate(request(via_daemon), &lane.fixture.store).unwrap())
+                .unwrap();
+        assert_eq!(answered["outcome"], "answer");
+    }
     assert_eq!(
         lane.fixture.store.direct_evidence().counters().snapshot(),
-        json!({ "by_harness": {}, "via_daemon": { "codex": { "answer": 1 } } })
+        json!({
+            "by_harness": { "codex": { "answer": 1 } },
+            "via_daemon": { "codex": { "answer": 1 } },
+        })
     );
 }
 
