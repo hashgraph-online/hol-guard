@@ -2,6 +2,9 @@ use super::core::{gate, load, now, save};
 use super::delivery::is_digest;
 use super::*;
 
+mod controls;
+pub(super) use controls::{Control, Executor};
+
 pub(crate) fn work_request(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
@@ -56,7 +59,10 @@ fn store_work_request(home: &Path, body: &Value) -> (u16, Value) {
         request: request.clone(),
         state: "awaiting_approval".into(),
         approval_digest: None,
+        approved_effect: None,
         handoff_digest: None,
+        executor: None,
+        control: None,
         result_digest: None,
         created_at: timestamp.clone(),
         updated_at: timestamp,
@@ -88,6 +94,7 @@ pub(crate) fn list_work(home: &Path) -> (u16, Value) {
             "work_id": item.request.work_id,
             "mode": item.request.mode,
             "state": item.state,
+            "pending_control": controls::pending(item),
             "budget_units": item.request.budget_units,
             "deadline_at": item.request.deadline_at,
             "result_digest": item.result_digest,
@@ -124,6 +131,19 @@ fn update_work(home: &Path, work_id: &str, action: &str, body: &Value) -> (u16, 
     else {
         return (404, json!({"error":"not_found"}));
     };
+    if action == "start"
+        && state.work.iter().enumerate().any(|(other, w)| {
+            other != index
+                && w.handoff_digest
+                    .as_deref()
+                    .is_some_and(|d| body["handoff_digest"] == d)
+        })
+    {
+        return (409, json!({"error":"work_handoff_conflict"}));
+    }
+    if let Some(answer) = controls::handle(home, &mut state, index, action, body) {
+        return answer;
+    }
     let (next, result_digest) = {
         let work = &mut state.work[index];
         let deadline = chrono::DateTime::parse_from_rfc3339(&work.request.deadline_at);
@@ -147,10 +167,14 @@ fn update_work(home: &Path, work_id: &str, action: &str, body: &Value) -> (u16, 
                     .get("approval_digest")
                     .and_then(Value::as_str)
                     .unwrap_or_default();
+                let Some(effect) = body["effect_digest"].as_str().filter(|d| is_digest(d)) else {
+                    return (400, json!({"error":"validation_failed"}));
+                };
                 if !is_digest(approval) {
                     return (400, json!({"error":"validation_failed"}));
                 }
                 work.approval_digest = Some(approval.into());
+                work.approved_effect = Some(effect.into());
                 "approved"
             }
             "start" => {
@@ -168,26 +192,20 @@ fn update_work(home: &Path, work_id: &str, action: &str, body: &Value) -> (u16, 
                 if work.approval_digest.as_deref() != Some(approval) || !is_digest(handoff) {
                     return (400, json!({"error":"validation_failed"}));
                 }
-                work.approval_digest = Some(approval.into());
+                let Some(executor) = Executor::from_start(body) else {
+                    return (400, json!({"error":"validation_failed"}));
+                };
+                if work.approved_effect.as_deref() != body["effect_digest"].as_str() {
+                    return (409, json!({"error":"work_handoff_conflict"}));
+                }
+                work.executor = Some(executor);
                 work.handoff_digest = Some(handoff.into());
                 "running"
             }
-            "pause" if work.state == "running" => "paused",
-            "stop" if matches!(work.state.as_str(), "running" | "paused") => "stopped",
-            "cancel"
-                if matches!(
-                    work.state.as_str(),
-                    "awaiting_approval" | "approved" | "paused"
-                ) =>
-            {
+            "cancel" if matches!(work.state.as_str(), "awaiting_approval" | "approved") => {
                 "canceled"
             }
-            "expire"
-                if matches!(
-                    work.state.as_str(),
-                    "awaiting_approval" | "approved" | "running" | "paused"
-                ) =>
-            {
+            "expire" if matches!(work.state.as_str(), "awaiting_approval" | "approved") => {
                 if expired {
                     "expired"
                 } else {
@@ -203,9 +221,14 @@ fn update_work(home: &Path, work_id: &str, action: &str, body: &Value) -> (u16, 
                     .get("result_digest")
                     .and_then(Value::as_str)
                     .unwrap_or_default();
-                if work.handoff_digest.as_deref() != Some(handoff) || !is_digest(result) {
+                if work.handoff_digest.as_deref() != Some(handoff)
+                    || !is_digest(result)
+                    || !(controls::matches_executor(work, body)
+                        || controls::legacy_handoff(work, body))
+                {
                     return (409, json!({"error":"work_handoff_conflict"}));
                 }
+                work.control = None;
                 work.result_digest = Some(result.into());
                 "completed"
             }
@@ -271,10 +294,121 @@ mod tests {
     }
 
     #[test]
+    fn legacy_approval_requires_fresh_effect_review_before_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let request = work_request_for("2099-01-01T00:00:00Z");
+        assert_eq!(store_work_request(home, &request).0, 202);
+        let mut state = load(home);
+        state.work[0].state = "approved".into();
+        state.work[0].approval_digest = Some("a".repeat(64));
+        save(home, &state).unwrap();
+
+        let call = |action, body: &Value| update_work(home, "reviewed work", action, body);
+        let mut binding = json!({"approval_digest":"a".repeat(64),"handoff_digest":"b".repeat(64),
+            "run_digest":"c".repeat(64),"effect_digest":"d".repeat(64)});
+        assert_eq!(call("start", &binding).0, 409);
+        let replay = store_work_request(home, &request).1;
+        assert_eq!(replay["state"], "awaiting_approval");
+        assert_eq!(replay["deduplicated"], true);
+        assert!(load(home).work[0].approval_digest.is_none());
+        binding["approval_digest"] = json!("e".repeat(64));
+        assert_eq!(call("approve", &binding).0, 200);
+        assert_eq!(call("start", &binding).1["state"], "running");
+    }
+
+    #[test]
+    fn legacy_runs_retain_handoff_bound_results_and_controls() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let request = work_request_for("2099-01-01T00:00:00Z");
+        assert_eq!(store_work_request(home, &request).0, 202);
+        let mut state = load(home);
+        state.work[0].state = "running".into();
+        state.work[0].approval_digest = Some("a".repeat(64));
+        state.work[0].handoff_digest = Some("b".repeat(64));
+        save(home, &state).unwrap();
+        let call = |action, body: &Value| update_work(home, "reviewed work", action, body);
+        let mut result = json!({"handoff_digest":"c".repeat(64),"result_digest":"d".repeat(64)});
+        assert_eq!(call("result", &result).0, 409);
+        result["handoff_digest"] = json!("b".repeat(64));
+        assert_eq!(call("result", &result).1["state"], "completed");
+
+        state.work[0].state = "paused".into();
+        save(home, &state).unwrap();
+        assert_eq!(call("stop", &json!({})).0, 202);
+        assert_eq!(call("control", &result).0, 409);
+        let mut binding = json!({"handoff_digest":"b".repeat(64),"approval_digest":"a".repeat(64)});
+        binding["control_id"] = call("control", &binding).1["control"]["id"].clone();
+        binding["action"] = json!("stop");
+        binding["state"] = json!("stopped");
+        assert_eq!(call("control-receipt", &binding).1["state"], "stopped");
+    }
+
+    #[test]
+    fn control_needs_a_matching_executor_receipt_across_reloads() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let mut request = work_request_for("2099-01-01T00:00:00Z");
+        let call = |action, body: &Value| update_work(home, "reviewed work", action, body);
+        assert_eq!(store_work_request(home, &request).0, 202);
+        let mut binding = json!({"approval_digest":"a".repeat(64),"handoff_digest":"b".repeat(64),
+            "run_digest":"c".repeat(64),"effect_digest":"d".repeat(64)});
+        assert_eq!(call("approve", &binding).0, 200);
+        let mut changed = binding.clone();
+        changed["effect_digest"] = json!("f".repeat(64));
+        assert_eq!(call("start", &changed).0, 409);
+        assert_eq!(call("start", &binding).0, 200);
+        let legacy = json!({"handoff_digest":"b".repeat(64),"result_digest":"d".repeat(64)});
+        assert_eq!(call("result", &legacy).0, 409);
+        request["work_id"] = json!("different");
+        assert_eq!(store_work_request(home, &request).0, 202);
+        assert_eq!(update_work(home, "different", "approve", &binding).0, 200);
+        assert_eq!(update_work(home, "different", "start", &binding).0, 409);
+        let pending = call("pause", &json!({}));
+        assert_eq!(pending.0, 202);
+        assert_eq!(pending.1["state"], "running");
+        assert_eq!(pending.1["pending_control"]["action"], "pause");
+        assert!(!pending.1.to_string().contains(&"c".repeat(64)));
+        assert_eq!(pending, call("pause", &json!({})));
+        let control = call("control", &binding).1;
+        assert_eq!(control["control"]["action"], "pause");
+        binding["control_id"] = control["control"]["id"].clone();
+        binding["action"] = json!("pause");
+        binding["state"] = json!("paused");
+        for field in [
+            "run_digest",
+            "handoff_digest",
+            "effect_digest",
+            "control_id",
+            "action",
+            "state",
+        ] {
+            let mut forged = binding.clone();
+            forged[field] = json!("e".repeat(64));
+            assert_eq!(call("control-receipt", &forged).0, 409);
+        }
+        let receipt = call("control-receipt", &binding);
+        assert_eq!(receipt.1["state"], "paused");
+        assert_eq!(receipt, call("control-receipt", &binding));
+        let mut changed = binding.clone();
+        changed["state"] = json!("stopped");
+        assert_eq!(call("control-receipt", &changed).0, 409);
+        changed.as_object_mut().unwrap().remove("state");
+        assert_eq!(call("control-receipt", &changed).0, 409);
+        assert_eq!(call("stop", &json!({})).0, 202);
+        assert_eq!(call("control-receipt", &binding).0, 409);
+        binding["control_id"] = call("control", &binding).1["control"]["id"].clone();
+        binding["action"] = json!("stop");
+        binding["state"] = json!("stopped");
+        assert_eq!(call("control-receipt", &binding).1["state"], "stopped");
+    }
+
+    #[test]
     fn canceled_approval_cannot_be_started() {
         let home = tempfile::tempdir().unwrap();
         let request = work_request_for("2099-01-01T00:00:00Z");
-        let handoff = json!({"approval_digest":"a".repeat(64),"handoff_digest":"b".repeat(64)});
+        let handoff = json!({"approval_digest":"a".repeat(64),"handoff_digest":"b".repeat(64),"effect_digest":"d".repeat(64)});
         assert_eq!(store_work_request(home.path(), &request).0, 202);
         assert_eq!(
             update_work(home.path(), "reviewed work", "approve", &handoff).0,
@@ -298,7 +432,7 @@ mod tests {
         let mut approved = request;
         approved["work_id"] = json!("approved work");
         assert_eq!(store_work_request(home.path(), &approved).0, 202);
-        let approval = json!({"approval_digest":"a".repeat(64)});
+        let approval = json!({"approval_digest":"a".repeat(64),"effect_digest":"d".repeat(64)});
         assert_eq!(
             update_work(home.path(), "approved work", "approve", &approval).1["state"],
             "approved"

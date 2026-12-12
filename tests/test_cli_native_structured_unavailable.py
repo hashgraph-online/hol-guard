@@ -14,8 +14,6 @@ from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.hook_review.hook_worker_native import HookWorkerNativeMixin
 from codex_plugin_scanner.guard.store import GuardStore
 
-from .native_exit_code_support import native_exit_code_is
-
 STRUCTURED_OUTPUT_SETTING_PATH = "data_control.structured_output"
 
 
@@ -175,13 +173,17 @@ def test_cli_without_a_worker_withholds_posttool_destination(
         workspace_dir=tmp_path / "workspace",
         guard_home=tmp_path / "guard-home",
     )
+    store = GuardStore(context.guard_home)
+    if failure != "worker_construction":
+        # Exercise unavailable admission with an already running renderer.
+        _ = authority.native_cli_hook_emit(harness, {}, event_name="PostToolUse", guard_home=context.guard_home)
     output = io.StringIO()
     rc = authority.route_native_hook(
         _Args(harness=harness),  # type: ignore[arg-type]
         context=context,
         payload={"hook_event_name": "PostToolUse"},
         runtime_workspace=context.workspace_dir,
-        store=GuardStore(context.guard_home),
+        store=store,
         output_stream=output,
     )
     response = json.loads(output.getvalue())
@@ -220,7 +222,6 @@ def test_cli_native_unavailable_blocks_the_prompt(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    native_exit_code_is(monkeypatch, 0)
     response, rc = _emit_unavailable(
         monkeypatch,
         tmp_path,
