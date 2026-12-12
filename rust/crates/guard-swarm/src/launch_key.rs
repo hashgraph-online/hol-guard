@@ -12,6 +12,7 @@ pub struct RunLimits {
 
 #[derive(Clone, Copy)]
 pub(crate) struct Cutoff {
+    pub(crate) planning: bool,
     wall_ms: u64,
     monotonic: Instant,
 }
@@ -23,7 +24,7 @@ impl Cutoff {
 }
 
 impl RunLimits {
-    pub(super) fn cutoff(self) -> Result<Cutoff, &'static str> {
+    pub(super) fn cutoff(self, planning: bool) -> Result<Cutoff, &'static str> {
         let start = Instant::now();
         let remaining = self.deadline_ms.saturating_sub(crate::now_ms());
         let budget = Duration::from_secs(self.budget_seconds.min(24 * 60 * 60));
@@ -32,6 +33,7 @@ impl RunLimits {
             return Err("swarm_work_expired");
         }
         Ok(Cutoff {
+            planning,
             wall_ms: self.deadline_ms,
             monotonic: start + duration,
         })
@@ -121,7 +123,16 @@ impl Service {
         request: Launch,
         limits: RunLimits,
     ) -> Result<crate::Agent, &'static str> {
-        self.launch_inner(request, Some(limits))
+        self.launch_inner(request, Some(limits), false)
+    }
+
+    /// A planning request cannot fall back to a tool-capable turn.
+    pub fn launch_bounded_plan(
+        &self,
+        request: Launch,
+        limits: RunLimits,
+    ) -> Result<crate::Agent, &'static str> {
+        self.launch_inner(request, Some(limits), true)
     }
 
     /// Reconcile an uncertain launch without admitting another run. A missing
@@ -130,6 +141,15 @@ impl Service {
         &self,
         key: &LaunchKey,
     ) -> Result<Option<crate::LaunchReceipt>, &'static str> {
+        Ok(self.launch_observation(key)?.map(|(receipt, _)| receipt))
+    }
+
+    /// Read liveness and outcome atomically. A permission denial can be
+    /// visible before the CLI exits and still be the final state afterwards.
+    pub fn launch_observation(
+        &self,
+        key: &LaunchKey,
+    ) -> Result<Option<(crate::LaunchReceipt, bool)>, &'static str> {
         self.check_epoch(&key.epoch)?;
         let run_id = key.run_id()?;
         let registry = self.registry.lock().map_err(|_| "swarm_unavailable")?;
@@ -139,14 +159,31 @@ impl Service {
         if agent.id != run_id {
             return Err("swarm_request_conflict");
         }
-        Ok(Some(crate::LaunchReceipt {
-            run_digest: digest(&("guard-swarm-run/v1", &self.epoch, &agent.id))?,
-            state: agent.state,
-        }))
+        let active = registry
+            .runs
+            .get(&run_id)
+            .ok_or("swarm_unknown_run")?
+            .active;
+        Ok(Some((
+            crate::LaunchReceipt {
+                run_digest: digest(&("guard-swarm-run/v1", &self.epoch, &agent.id))?,
+                state: agent.state,
+            },
+            active,
+        )))
     }
 }
 
 impl Launch {
+    pub fn bounded_plan_receipt_key(&self, limits: RunLimits) -> Result<LaunchKey, &'static str> {
+        if self.harness != "claude-code" || self.blocked.is_some() {
+            return Err("swarm_plan_unsupported");
+        }
+        let mut key = self.bounded_receipt_key(limits)?;
+        key.fingerprint = digest(&("guard-swarm-plan-tools-disabled/v1", self, limits))?;
+        Ok(key)
+    }
+
     /// Commit the limits to the same immutable key checked on launch replay.
     pub fn bounded_receipt_key(&self, limits: RunLimits) -> Result<LaunchKey, &'static str> {
         self.validate()?;
