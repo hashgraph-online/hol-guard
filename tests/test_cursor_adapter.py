@@ -437,13 +437,33 @@ def test_frozen_cursor_launch_reads_the_managed_client_without_running_it(
     script = Path(str(installed["managed_hook_script_path"]))
     script.write_text("raise SystemExit(79)\n" + script.read_text(encoding="utf-8"), encoding="utf-8")
     entry = "import sys; from codex_plugin_scanner.cli import main; sys.frozen = True; raise SystemExit(main())"
-    argv = [sys.executable, "-c", entry, "__guard-cursor-hook", str(script), "--cursor-hook-event", "afterMCPExecution"]
+    launch = [sys.executable, "-c", entry, "__guard-cursor-hook"]
     env = {
         **os.environ,
         "HOME": str(context.home_dir),
         "USERPROFILE": str(context.home_dir),
         "HOL_GUARD_NATIVE_BINARY": str(native_hook_force),
     }
-    completed = subprocess.run(argv, input="invalid JSON", text=True, capture_output=True, env=env, timeout=15)
-    assert completed.returncode == 0, completed.stderr
-    assert json.loads(completed.stdout) == {}
+
+    def run(path: Path) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [*launch, str(path), "--cursor-hook-event", "beforeReadFile"],
+            input="invalid JSON",
+            text=True,
+            capture_output=True,
+            env=env,
+            timeout=60,
+            check=False,
+        )
+
+    completed = run(script)
+    assert completed.returncode == 2, completed.stderr
+    answer = json.loads(completed.stdout)
+    assert answer["permission"] == "deny"
+    assert answer["user_message"].startswith("Guard could not process this hook request safely.")
+
+    unmanaged = tmp_path / script.name
+    unmanaged.write_bytes(script.read_bytes())
+    refused = run(unmanaged)
+    assert refused.returncode == 3, refused.stderr
+    assert refused.stdout == ""
