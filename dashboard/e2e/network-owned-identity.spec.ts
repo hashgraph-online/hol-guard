@@ -25,7 +25,7 @@ for (const lost of [false, true]) test(`an owned identity recovers after ${lost 
     const body = route.request().postDataJSON();
     if (body.check_link) checks++;
     expect(body).toEqual({ intent_id, quote_id: null, ...(body.check_link ? { check_link: true } : {}) });
-    if (!linked) return route.fulfill({ json: { runtime_id: null, confirmed: true, expired: true } });
+    if (!linked) return route.fulfill({ json: { runtime_id: null, confirmed: true, expired: false } });
     return route.fulfill({ json: { runtime_id: runtimeId, confirmed: true, expired: !lost } });
   });
   await openTab("Agents");

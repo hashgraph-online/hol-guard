@@ -432,13 +432,16 @@ pub(crate) fn broker_intent(home: &Path, body: &Value) -> (u16, Value) {
         let access = Owner::resolve(home)?;
         // Sample before reading the journal. A concurrent confirmation that
         // wins before expiry must be observed before we permit a fresh quote.
-        let now = chrono::Utc::now();
+        let mut now = chrono::Utc::now();
         let mut intent = Intent::load(home, body, &access)?;
         if !intent.matches_reference(&body["quote_id"]) {
             return Err(stale());
         }
         if check_link && intent.runtime_id.is_none() && intent.confirmation.is_some() {
             intent.recover_link(home, &access)?;
+            // Recovery can retire a claim. Sample again before rereading so
+            // this response includes the retirement without racing a submit.
+            now = chrono::Utc::now();
             intent = Intent::load(home, body, &access)?;
         }
         let expired = chrono::DateTime::parse_from_rfc3339(&intent.expires)
