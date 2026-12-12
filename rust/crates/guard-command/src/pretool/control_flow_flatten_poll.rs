@@ -94,7 +94,10 @@ fn poll_body(after_test: &str, forever: bool, loop_name: Option<&str>) -> Option
                 if step == "break" {
                     break;
                 }
-                if !plain_step(&step, &bound) {
+                // A counted loop may run out of passes before this step
+                // runs, so a step that binds a name or changes the directory
+                // would hand the tail a value the shell never set.
+                if !plain_step(&step, &bound) || (!forever && changes_state(&step)) {
                     return None;
                 }
                 parts.push((step, "; "));
@@ -147,6 +150,16 @@ fn poll_body(after_test: &str, forever: bool, loop_name: Option<&str>) -> Option
         return None;
     }
     let after = trailing_list(tail)?;
+    // A counted loop may take no pass at all: a glob that matches nothing
+    // or a `seq` that counts nothing leaves its names as they were. The
+    // commands after it may not read a name the body binds.
+    if !forever
+        && bound
+            .iter()
+            .any(|name| after.iter().any(|(item, _)| reads_name(item, name)))
+    {
+        return None;
+    }
     if !after.is_empty() {
         collect(&mut parts, after, "")?;
     }
@@ -215,6 +228,17 @@ fn asks(test: &str, bound: &[String]) -> bool {
 /// the ordinary proofs read, as long as it reads only names this pass bound.
 fn plain_step(step: &str, bound: &[String]) -> bool {
     !step.is_empty() && !starts_with_control(step) && reads_only(step, bound, true)
+}
+
+/// Whether `text` expands `name`, as `$name` or `${name...}`.
+fn reads_name(text: &str, name: &str) -> bool {
+    text.match_indices('$').any(|(at, _)| {
+        let rest = &text[at + 1..];
+        let rest = rest.strip_prefix('{').unwrap_or(rest);
+        rest.strip_prefix(name).is_some_and(|after| {
+            !after.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+        })
+    })
 }
 
 /// Whether any stage of `step` binds a name or changes the shell's state.

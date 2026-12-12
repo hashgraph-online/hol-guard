@@ -198,6 +198,12 @@ fn other_counted_loops_keep_their_review() {
         "for i in 1 2; do npm test; s=$(date); done",
         // An uppercase loop name rebinds the environment.
         r#"for PATH in 1 2; do s=$(date); echo "$s"; done"#,
+        // The loop may take no pass, or leave before a step binds, so the
+        // commands after it may not read what the body binds.
+        r#"for i in missing/*.txt; do f=README.md; done; cat "$f""#,
+        r#"for i in $(seq 1 0); do f=README.md; done; cat "${f}""#,
+        r#"for i in 1 2; do if test -f ready; then t=README.md; break; fi; done; cat "$t""#,
+        r#"for i in 1 2; do if test -f ready; then cd src; break; fi; sleep 1; done; cat notes.txt"#,
     ] {
         assert_eq!(flatten(command), None, "{command}");
     }
