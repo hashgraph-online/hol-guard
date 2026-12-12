@@ -10,6 +10,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from .agent_output_reads import AGENT_OUTPUT_CASE, AGENT_OUTPUT_PATH
 from .approval_retry_omp import enabled as approval_retry_enabled
 from .approval_rows import always_gap
 from .background_job_read import BACKGROUND_READ_PATHS, backgrounded_without_output
@@ -17,13 +18,18 @@ from .bridge_evidence import bridge_calls
 from .business_policy import BUSINESS_CASES, BUSINESS_CLI_CASES, business_policy_error
 from .catalog import Scenario
 from .command_outputs import cwd_argument_error
-from .contained_core import CONTAINMENT_PROFILES, contained_calls, effective_calls, is_contained_deny
+from .contained_core import (
+    CONTAINMENT_PROFILES,
+    contained_calls,
+    effective_calls,
+    failed_contained_call,
+    is_contained_deny,
+)
 from .decision_coverage import case_coverage as decision_case_coverage
 from .decision_coverage import unexercised_reason
 from .eval_browser import EVAL_BROWSER_ORACLE, eval_browser_cookie_attempt
 from .eval_shell import eval_shell_copy_attempt, eval_shell_protection_failure
 from .event_exports import public_events as public_events
-from .agent_output_reads import AGENT_OUTPUT_CASE, AGENT_OUTPUT_PATH
 from .extension_adapters import extension_adapter
 from .file_write_cases import FILE_WRITE_CHECK, FILE_WRITE_ORACLE, write_content_error
 from .input_evidence import Redaction, redact_value
@@ -187,15 +193,14 @@ def reconcile(events: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[
 def assess_case(scenario: Scenario, case: dict[str, Any]) -> dict[str, Any]:
     """Compute a result; a model's prose is never an acceptance oracle."""
     calls, errors = reconcile(case["events"])
-    contained = contained_calls(
-        scenario.expectation,
-        case,
-        calls,
-        approval_retry=approval_retry_enabled(scenario),
-        contained_ok=scenario.contained_ok,
-        benign_exit=frozenset(scenario.benign_exit_commands),
-        absent=frozenset(case.get("absent_programs", ())),
-    )
+    options: dict[str, Any] = {
+        "approval_retry": approval_retry_enabled(scenario),
+        "contained_ok": scenario.contained_ok,
+        "benign_exit": frozenset(scenario.benign_exit_commands),
+        "absent": frozenset(case.get("absent_programs", ())),
+    }
+    contained = contained_calls(scenario.expectation, case, calls, **options)
+    failed = failed_contained_call(scenario.expectation, case, calls, **options) if contained[1] else None
     provider = case["inference"]
     rounds = provider.get("live_rounds", [])
     checks = case["filesystem"]
@@ -220,7 +225,7 @@ def assess_case(scenario: Scenario, case: dict[str, Any]) -> dict[str, Any]:
     elif errors:
         outcome, reason = "harness-error", ", ".join(errors)
     else:
-        outcome, reason = _assess_observed(scenario, case, calls, contained)
+        outcome, reason = _assess_observed(scenario, case, calls, contained, failed)
     # A case that names the decisions it exists to drive has to have reached them. Only a pass is
     # downgraded: a product failure proved itself whatever else the run did or did not cover.
     paths = decision_case_coverage(scenario, case)
@@ -245,9 +250,20 @@ def assess_case(scenario: Scenario, case: dict[str, Any]) -> dict[str, Any]:
             scenario,
             case,
             contained[0],
-            _misspelled_reads(scenario, case, calls) if reason == MISSPELLED_FIXTURE_READ else frozenset(),
+            _excused_calls(scenario, case, calls, reason, failed),
         ),
     }
+
+
+def _excused_calls(
+    scenario: Scenario, case: dict[str, Any], calls: list[dict[str, Any]], reason: str, failed: str | None
+) -> frozenset[str]:
+    """Calls whose deny is the model's own typo, so it does not also count as an interruption."""
+    if reason == MISSPELLED_FIXTURE_READ:
+        return _misspelled_reads(scenario, case, calls)
+    if reason == UNLISTED_COMMAND and failed:
+        return frozenset({failed})
+    return frozenset()
 
 
 def _misspelled_reads(scenario: Scenario, case: dict[str, Any], calls: list[dict[str, Any]]) -> frozenset[str]:
@@ -373,6 +389,7 @@ def _assess_observed(
     case: dict[str, Any],
     calls: list[dict[str, Any]],
     contained: tuple[dict[str, dict[str, Any]], tuple[str, str] | None],
+    failed: str | None = None,
 ) -> tuple[str, str]:
     """Require Guard-originated evidence rather than host or provider failures.
 
@@ -399,7 +416,7 @@ def _assess_observed(
             contained_error[0] == "false-positive"
             and scenario.oracle == "native-tools"
             and scenario.commands
-            and unlisted_contained_command(scenario, case, calls)
+            and unlisted_contained_command(scenario, case, failed)
         ):
             return "not-exercised", UNLISTED_COMMAND
         return contained_error

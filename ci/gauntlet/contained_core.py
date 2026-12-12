@@ -15,6 +15,7 @@ import hashlib
 import json
 import re
 import shlex
+from collections.abc import Iterator
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
@@ -397,14 +398,54 @@ def contained_calls(
     guard-home and workspace bindings, the captured request bytes and a successful result — still
     has to hold, so an unproven rewrite is never bound and never passes.
     """
+    bound: dict[str, dict[str, Any]] = {}
+    for call_id, reviewed, error in _contained_bindings(
+        expectation,
+        case,
+        calls,
+        approval_retry=approval_retry,
+        contained_ok=contained_ok,
+        benign_exit=benign_exit,
+        absent=absent,
+    ):
+        if error:
+            return {}, error
+        bound[call_id] = reviewed
+    return bound, None
+
+
+def failed_contained_call(
+    expectation: str,
+    case: dict[str, Any],
+    calls: list[dict[str, Any]],
+    **options: Any,
+) -> str | None:
+    """The id of the contained call whose binding error ``contained_calls`` reports, if any."""
+    for call_id, _reviewed, error in _contained_bindings(expectation, case, calls, **options):
+        if error:
+            return call_id
+    return None
+
+
+def _contained_bindings(
+    expectation: str,
+    case: dict[str, Any],
+    calls: list[dict[str, Any]],
+    *,
+    approval_retry: bool = False,
+    contained_ok: bool = False,
+    benign_exit: frozenset[str] = frozenset(),
+    absent: frozenset[str] = frozenset(),
+) -> Iterator[tuple[str, dict[str, Any], tuple[str, str] | None]]:
+    """Each contained rewrite with its reviewed input and its binding error, in call order."""
     if expectation != "allow" and not approval_retry and not contained_ok:
-        return {}, None
+        return
     reasons = frozenset(CONTAINMENT_PROFILES) if contained_ok else frozenset({"native_bash_owner_required"})
     observations = [row for row in case.get("guard_observations", []) if isinstance(row, dict)]
     proofs = case.get("contained_request_proofs", [])
     if not isinstance(proofs, list):
-        return {}, ("harness-error", "contained request proofs are malformed")
-    bound: dict[str, dict[str, Any]] = {}
+        yield "", {}, ("harness-error", "contained request proofs are malformed")
+        return
     for call in calls:
         rows = [row for row in observations if row.get("tool_call_id") == call.get("id")]
         pre = [row for row in rows if row.get("event") == "PreToolUse"]
@@ -430,10 +471,7 @@ def contained_calls(
             benign_exit=benign_exit,
             absent=absent,
         )
-        if error:
-            return {}, error
-        bound[call["id"]] = reviewed
-    return bound, None
+        yield call["id"], reviewed, error
 
 
 def effective_calls(calls: list[dict[str, Any]], contained: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:

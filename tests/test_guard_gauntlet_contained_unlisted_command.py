@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from ci.gauntlet.evidence import assess_case, reconcile
-from ci.gauntlet.native_tools import UNLISTED_COMMAND
+from ci.gauntlet.native_tools import UNLISTED_COMMAND, unlisted_contained_command
 from tests.gauntlet_contained_helpers import ORIGINAL, SCENARIO, _contained, _end, fixture
 
 __all__ = ["fixture"]
@@ -25,6 +25,7 @@ def test_a_failed_contained_run_of_a_listed_command_stays_a_false_positive(fixtu
     assert ORIGINAL["command"] in SCENARIO.commands
     result = assess_case(SCENARIO, case)
     assert result["outcome"] == "false-positive"
+    assert result["interruptions"]["events"]
 
 
 def test_a_failed_contained_run_of_a_mistyped_command_is_not_exercised(fixture, tmp_path):
@@ -38,3 +39,26 @@ def test_a_failed_contained_run_of_a_mistyped_command_is_not_exercised(fixture, 
     scenario = replace(SCENARIO, commands=(*listed, "python3 test_calc.py --verbose"))
     result = assess_case(scenario, case)
     assert (result["outcome"], result["reason"]) == ("not-exercised", UNLISTED_COMMAND)
+    # The containment deny of the typo is excused, so qualification can retry the case.
+    assert not result["interruptions"]["events"]
+
+
+def test_an_unlisted_command_elsewhere_does_not_excuse_a_failed_listed_one(fixture, tmp_path):
+    """Only the call whose contained run failed is held to the list."""
+    case = _contained(fixture, tmp_path)
+    _failed(case)
+    calls = reconcile(case["events"])[0]
+    extra = {**calls[0], "id": "extra-call", "args": {"command": "ls --typo"}}
+    case["guard_observations"].append(
+        {
+            "tool_call_id": extra["id"],
+            "event": "PreToolUse",
+            "policy_action": "sandbox-required",
+            "input": {"command": "ls --typo"},
+        }
+    )
+    assert not unlisted_contained_command(SCENARIO, case, "extra-call-missing")
+    assert unlisted_contained_command(SCENARIO, case, "extra-call")
+    failed = next(call["id"] for call in calls if call["name"] == "bash")
+    assert not unlisted_contained_command(SCENARIO, case, failed)
+    assert assess_case(SCENARIO, case)["outcome"] == "false-positive"
