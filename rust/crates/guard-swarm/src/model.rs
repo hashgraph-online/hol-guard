@@ -105,7 +105,8 @@ pub struct Event {
 }
 
 /// Local correlation only. No task, process metadata, workspace or control handle.
-#[derive(Debug, Eq, PartialEq, Serialize)]
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct LaunchReceipt {
     pub run_digest: String,
     pub state: AgentState,
