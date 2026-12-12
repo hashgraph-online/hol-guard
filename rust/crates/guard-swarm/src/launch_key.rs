@@ -1,7 +1,7 @@
 //! Encrypted journal lookup key for a resident launch. Never a launch grant.
 use super::{digest, replay, Launch, Service};
 
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LaunchKey {
     epoch: String,

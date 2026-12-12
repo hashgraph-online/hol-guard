@@ -7,6 +7,8 @@ use super::*;
 pub(in crate::agent_network_local) struct Executor {
     run_digest: String,
     effect_digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) launch_key: Option<guard_swarm::LaunchKey>,
 }
 
 impl Executor {
@@ -17,9 +19,15 @@ impl Executor {
     pub(super) fn from_start(body: &Value) -> Option<Self> {
         let run = body["run_digest"].as_str()?;
         let effect = body["effect_digest"].as_str()?;
+        let launch_key = body
+            .get("launch_key")
+            .map(|value| serde_json::from_value(value.clone()))
+            .transpose()
+            .ok()?;
         (is_digest(run) && is_digest(effect)).then(|| Self {
             run_digest: run.into(),
             effect_digest: effect.into(),
+            launch_key,
         })
     }
 }
@@ -39,9 +47,9 @@ pub(super) fn pending(work: &WorkRecord) -> Option<Value> {
 }
 
 pub(super) fn matches_executor(work: &WorkRecord, body: &Value) -> bool {
-    work.executor.is_some()
-        && work.executor == Executor::from_start(body)
-        && work.handoff_digest.is_some()
+    work.executor.as_ref().is_some_and(|executor| {
+        executor.same_run(body) && body["effect_digest"] == executor.effect_digest
+    }) && work.handoff_digest.is_some()
         && work.handoff_digest.as_deref() == body["handoff_digest"].as_str()
 }
 

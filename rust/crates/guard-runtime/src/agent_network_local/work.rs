@@ -124,6 +124,10 @@ pub(crate) fn work_action(home: &Path, work_id: &str, action: &str, body: &Value
         #[cfg(not(feature = "agent_network_mls"))]
         return (404, json!({"error":"not_found"}));
     }
+    #[cfg(feature = "agent_network_mls")]
+    if matches!(action, "control-receipt" | "result") {
+        return launch::confirm_outcome(home, work_id, action, body);
+    }
     update_work(home, work_id, action, body)
 }
 

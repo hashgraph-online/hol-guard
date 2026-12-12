@@ -36,14 +36,69 @@ fn effect(work: &WorkRecord, key: &LaunchKey) -> Result<String, Answer> {
         .ok_or_else(conflict)
 }
 
+fn live(home: &Path, key: &LaunchKey) -> Result<LaunchReceipt, Answer> {
+    let payload = lookup(home, Lookup::LaunchReceipt { key })?.ok_or_else(unknown)?;
+    let receipt = serde_json::from_value(payload["receipt"].clone()).map_err(|_| unknown())?;
+    gate(home)?;
+    Ok(receipt)
+}
+
 pub(super) fn reconcile(home: &Path, id: &str, body: &Value) -> Answer {
-    check(home, id, body, |key| {
-        let payload = lookup(home, Lookup::LaunchReceipt { key })?.ok_or_else(unknown)?;
-        let receipt = serde_json::from_value(payload["receipt"].clone()).map_err(|_| unknown())?;
-        gate(home)?;
-        Ok(receipt)
-    })
-    .unwrap_or_else(|answer| answer)
+    check(home, id, body, |key| live(home, key)).unwrap_or_else(|answer| answer)
+}
+
+pub(super) fn confirm_outcome(home: &Path, id: &str, action: &str, body: &Value) -> Answer {
+    confirm(home, id, action, body, |key| live(home, key)).unwrap_or_else(|answer| answer)
+}
+
+fn confirm(
+    home: &Path,
+    id: &str,
+    action: &str,
+    body: &Value,
+    read: impl FnOnce(&LaunchKey) -> Result<LaunchReceipt, Answer>,
+) -> Result<Answer, Answer> {
+    let key = {
+        let _lock = NETWORK_STATE_LOCK.lock().map_err(|_| unknown())?;
+        let mut state = load(home);
+        let index = state
+            .work
+            .iter()
+            .position(|w| w.request.work_id == id)
+            .ok_or_else(|| (404, json!({"error":"not_found"})))?;
+        let work = &state.work[index];
+        if !controls::matches_executor(work, body) && !controls::legacy_handoff(work, body) {
+            return Err(conflict());
+        }
+        // Check committed retries under the same lock. A new pending control
+        // must never slip between observing an empty queue and acknowledging.
+        if (action == "result" && work.state != "running")
+            || (action == "control-receipt" && controls::pending(work).is_none())
+        {
+            return controls::handle(home, &mut state, index, action, body).ok_or_else(conflict);
+        }
+        work.executor
+            .as_ref()
+            .and_then(|executor| executor.launch_key.clone())
+    };
+    if let Some(key) = key {
+        let receipt = read(&key)?;
+        let observed = match (action, body["action"].as_str()) {
+            ("result", _) => matches!(
+                receipt.state,
+                AgentState::Completed | AgentState::AwaitingInput
+            ),
+            ("control-receipt", Some("pause")) => receipt.state == AgentState::Interrupted,
+            ("control-receipt", Some("stop" | "cancel" | "expire")) => {
+                receipt.state == AgentState::Stopped
+            }
+            _ => false,
+        };
+        if !observed || body["run_digest"] != receipt.run_digest {
+            return Err(conflict());
+        }
+    }
+    Ok(update_work(home, id, action, body))
 }
 
 fn check(
@@ -200,6 +255,44 @@ mod tests {
         let mut other = fixture(home, "second");
         other["handoff_digest"] = json!("d".repeat(64));
         assert_eq!(check(home, "second", &other, active).unwrap(), conflict());
+    }
+
+    #[test]
+    fn acknowledged_controls_and_results_follow_the_bound_resident() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let mut body = fixture(home, "control");
+        assert_eq!(check(home, "control", &body, active).unwrap().0, 200);
+        body.as_object_mut().unwrap().remove("launch_key");
+        body["result_digest"] = json!("d".repeat(64));
+        assert_eq!(
+            confirm(home, "control", "result", &body, active),
+            Err(conflict())
+        );
+        assert_eq!(update_work(home, "control", "stop", &json!({})).0, 202);
+        let pending = update_work(home, "control", "control", &body).1;
+        body["control_id"] = pending["control"]["id"].clone();
+        body["action"] = json!("stop");
+        body["state"] = json!("stopped");
+        let notify = |state| {
+            confirm(home, "control", "control-receipt", &body, |key| {
+                assert_eq!(serde_json::to_value(key).unwrap()["request_id"], "control");
+                Ok(LaunchReceipt {
+                    state,
+                    ..active(key)?
+                })
+            })
+        };
+        assert_eq!(notify(AgentState::Stopping), Err(conflict()));
+        assert_eq!(notify(AgentState::Interrupted), Err(conflict()));
+        assert!(controls::pending(&load(home).work[0]).is_some());
+        assert_eq!(notify(AgentState::Stopped).unwrap().1["state"], "stopped");
+        assert_eq!(
+            confirm(home, "control", "control-receipt", &body, |_| panic!())
+                .unwrap()
+                .1["state"],
+            "stopped"
+        );
     }
 
     #[test]
