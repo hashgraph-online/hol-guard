@@ -19,9 +19,8 @@ const NATIVE_AUTHORITY_FILES: [&str; 4] = [
     "policy-snapshot-generation-floor.json",
 ];
 
-/// Select material within the caller's read budget.
+/// Read the established Linux policy key within the caller's hook deadline.
 #[cfg(target_os = "linux")]
-#[allow(dead_code)]
 pub(crate) fn existing_material(
     guard_home: &Path,
     deadline: Instant,

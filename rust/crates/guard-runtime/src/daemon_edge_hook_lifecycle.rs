@@ -4,7 +4,8 @@
 //!
 //! Each Claude event is one hook-authority-state op on the Guard store, run
 //! here in the daemon. Lifecycle events can use the active vault key locally.
-//! The shared secret store resolves material for the other backends.
+//! Linux permission events can also resolve authenticated mirrored material.
+//! The shared secret store handles other backends and legacy records.
 //!
 //! Claude approval-question writes hold the policy-integrity generation lock.
 //! A local vault write finalizes under that same lock. The shared policy store
@@ -357,14 +358,25 @@ impl Hook<'_> {
         if let Some(reply) = evaluate_local_claude_lifecycle(request, None, Duration::ZERO) {
             return Some((reply, None));
         }
-        let material = existing_vault_material(Path::new(&self.config.guard_home))?;
+        let home = Path::new(&self.config.guard_home);
+        let material = existing_vault_material(home).map(|material| (material, true));
+        #[cfg(target_os = "linux")]
+        let material = material.or_else(|| {
+            if !matches!(request.op.as_str(), PERMISSION_PROMPT | PERMISSION_REQUEST) {
+                return None;
+            }
+            let started = std::time::Instant::now();
+            let deadline = started.checked_add(super::budget_left(expires))?;
+            crate::policy_integrity_resolver::mirrored_read::existing_material(home, deadline)
+                .map(|material| (material, false))
+        });
+        let (material, from_vault) = material?;
         let wait = super::budget_left(expires);
         if wait < Duration::from_millis(1) {
             return None;
         }
-        let key_id = material.key_id.clone();
-        evaluate_local_claude_lifecycle(request, Some(material), wait)
-            .map(|reply| (reply, Some(key_id)))
+        let key_id = from_vault.then(|| material.key_id.clone());
+        evaluate_local_claude_lifecycle(request, Some(material), wait).map(|reply| (reply, key_id))
     }
 
     /// Runs `op` with the request `shape` finishes.
