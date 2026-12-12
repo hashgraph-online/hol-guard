@@ -15,6 +15,7 @@ re-parsed file equals the pruned payload.
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,11 +31,14 @@ _REPORT_FEATURE = "native-hook-removal-report-v1"
 _FULL_REPORT_FEATURE = "native-hook-removal-full-report-v1"
 _FINISH_REPORT_FEATURE = "native-hook-removal-finish-report-v1"
 _WORKFLOW_FEATURE = "native-hook-removal-workflow-v1"
+_ABANDONED_REPORT_FEATURE = "native-hook-removal-abandoned-report-v1"
+_PROGRESS_RECEIPT_FEATURE = "native-hook-removal-progress-receipt-v1"
 _BACKUP_FEATURE = "native-hook-removal-backup-v1"
 _COMMAND = "hook-removal-sweep"
 _SCHEMA = "hook-removal-sweep.v1"
 _OUTPUT_LIMIT = 4 * 1024 * 1024
 _TIMEOUT_SECONDS = 60.0
+_ABANDONED_REPORT_TIMEOUT_SECONDS = 5.0
 
 
 class BackupError(OSError):
@@ -209,6 +213,74 @@ def finish_removal_workflow(
         },
         feature=_WORKFLOW_FEATURE,
         timeout_seconds=2 * _TIMEOUT_SECONDS,
+    )
+
+
+def abandoned_removal_workflow(
+    context: HarnessContext,
+    workflow: Mapping[str, object],
+    *,
+    harness: str | None,
+    error: str | None,
+) -> dict[str, object] | None:
+    """Report acknowledged work using the launcher's read-only recovery mode."""
+    unanswered = {"harness": harness, "error": error} if harness is not None and error is not None else None
+    return runtime_answer(
+        _ABANDONED_REPORT_FEATURE,
+        _COMMAND,
+        {
+            "schema": _SCHEMA,
+            "op": "finish-report",
+            "finish_report": {
+                "guard_home": str(context.guard_home),
+                "abandoned_workflow": workflow,
+                "unanswered": unanswered,
+            },
+        },
+        output_limit=_OUTPUT_LIMIT,
+        deadline=time.monotonic() + _ABANDONED_REPORT_TIMEOUT_SECONDS,
+    )
+
+
+def recover_removal_workflow(
+    context: HarnessContext, workflow: Mapping[str, object], receipt_id: str
+) -> dict[str, object] | None:
+    """Look for a committed step after losing its reply."""
+    return runtime_answer(
+        _PROGRESS_RECEIPT_FEATURE,
+        _COMMAND,
+        {
+            "schema": _SCHEMA,
+            "op": "finish-report",
+            "finish_report": {
+                **_roots(context),
+                "guard_home": str(context.guard_home),
+                "receipt_workflow": workflow,
+                "receipt_id": receipt_id,
+            },
+        },
+        output_limit=_OUTPUT_LIMIT,
+        deadline=time.monotonic() + _ABANDONED_REPORT_TIMEOUT_SECONDS,
+    )
+
+
+def retire_removal_workflow(context: HarnessContext, workflow: Mapping[str, object], receipt_id: str) -> None:
+    """Retire completed receipt data after the finish report arrived."""
+    _ = runtime_answer(
+        _PROGRESS_RECEIPT_FEATURE,
+        _COMMAND,
+        {
+            "schema": _SCHEMA,
+            "op": "finish-report",
+            "finish_report": {
+                **_roots(context),
+                "guard_home": str(context.guard_home),
+                "retired_workflow": workflow,
+                "receipt_id": receipt_id,
+            },
+        },
+        output_limit=_OUTPUT_LIMIT,
+        deadline=time.monotonic() + _ABANDONED_REPORT_TIMEOUT_SECONDS,
     )
 
 
