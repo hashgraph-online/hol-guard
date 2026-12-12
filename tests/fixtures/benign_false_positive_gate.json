@@ -125,7 +125,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "echo \"${x#'\"'}\"; rm -rf src; echo \"'"
+        "command": "echo \"${x#'\"'}\"; rm -rf src; echo \"'\""
       },
       "cwd": "worktree",
       "expect": "not_allow",
