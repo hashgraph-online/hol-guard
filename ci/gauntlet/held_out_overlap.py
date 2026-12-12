@@ -13,7 +13,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import tomllib
 import yaml
 
 from ci.native_runtime.workflow_matrix_cases import create_cases
@@ -38,6 +37,10 @@ def _workspace_path(value: str) -> str:
 
 def _fixture_data(path: Path, source: str) -> Any:
     if path.suffix.lower() == ".toml":
+        try:
+            import tomllib
+        except ModuleNotFoundError:  # Python 3.10
+            import tomli as tomllib
         return tomllib.loads(source)
     if path.suffix.lower() in {".yaml", ".yml"}:
         try:
