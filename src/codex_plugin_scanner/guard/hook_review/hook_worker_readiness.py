@@ -309,6 +309,7 @@ def workspace_readiness_step(
     include_proof: bool,
     allow_late_ready: bool = False,
     registration_probe: object = None,
+    registration: object = None,
 ) -> dict[str, object]:
     """Execute one registration or condition wait requested by the Rust edge."""
 
@@ -331,18 +332,32 @@ def workspace_readiness_step(
     wait = getattr(publisher, "wait_until_ready", None)
     nudge = getattr(publisher, "nudge_retry", None)
     covered = False
+    registration_result: dict[str, object] = {}
+    registration_required = False
     publishing = worker._publish_native_policy
     if publishing and getattr(publisher, "closed", False) is not True and time.monotonic() < deadline:
-        # Registration is idempotent and binds the workspace to the current
-        # publisher if the library worker changed between steps.
+        read_receipt = getattr(publisher, "workspace_registration_receipt", None)
+        read_receipt = read_receipt if registration is not None and workspace is not None else None
         register = getattr(publisher, "register_workspace", None)
-        if callable(register):
+        if callable(register) and (action == "begin" or not callable(read_receipt)):
             if action == "begin" and registration_probe is not None:
                 _ = register(workspace, deadline=deadline, registration_probe=registration_probe)
             else:
                 _ = register(workspace, deadline=deadline)
-        if time.monotonic() < deadline:
-            publisher.start()
+        if callable(read_receipt):
+            receipt = read_receipt(workspace)
+            # Reject a stale receipt before waiting on the replacement's ACK.
+            # The daemon issues a fresh begin if registration is needed.
+            registration_required = receipt is None or (action != "begin" and registration != {"receipt": receipt})
+            registration_result["workspace_registration"] = {"receipt": None if registration_required else receipt}
+
+    if (
+        publishing
+        and not registration_required
+        and getattr(publisher, "closed", False) is not True
+        and time.monotonic() < deadline
+    ):
+        publisher.start()
         admissible = getattr(publisher, "workspace_admissible_without_overlay", None)
         if callable(admissible) and time.monotonic() < deadline:
             covered = bool(admissible(workspace, deadline=deadline))
@@ -360,8 +375,9 @@ def workspace_readiness_step(
     if expired and not allow_late_ready:
         return {}
     response = _readiness_observation(
-        worker, workspace, covered=covered, include_proof=include_proof, observed_only=expired
+        worker, workspace, covered=covered, include_proof=include_proof, observed_only=expired or registration_required
     )
+    response.update(registration_result)
     last_error = getattr(publisher, "last_error", None)
     if last_error is not None and (not isinstance(last_error, str) or len(last_error) > 128):
         last_error = "native_workspace_publication_error"

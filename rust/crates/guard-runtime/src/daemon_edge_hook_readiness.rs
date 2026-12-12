@@ -26,7 +26,7 @@ impl Hook<'_> {
             return Some(workspace_preparation::HookPreparation::observed());
         }
         let reply_deadline = deadline + LATE_ANSWER_GRACE;
-        workspace_preparation::prepare_hook(deadline, |step, wait| {
+        workspace_preparation::prepare_hook(deadline, |step, wait, registration_receipt| {
             let registration_probe = self.registration_probe(workspace, &step, deadline);
             let now = Instant::now();
             if now >= deadline && step["action"] == "begin" {
@@ -38,6 +38,7 @@ impl Hook<'_> {
                 "workspace_preparation_version": workspace_preparation::VERSION,
                 "workspace_convergence": step,
                 "workspace_registration_probe": registration_probe,
+                "workspace_registration": {"receipt": registration_receipt},
             });
             #[cfg(unix)]
             let args = request_readiness_proof(args);
@@ -135,7 +136,7 @@ impl Hook<'_> {
     }
 
     fn prepare_workspace(&self, workspace: &str, deadline: Instant) -> bool {
-        workspace_preparation::converge(deadline, |step, wait| {
+        workspace_preparation::converge(deadline, |step, wait, registration_receipt| {
             let registration_probe = self.registration_probe(Some(workspace), &step, deadline);
             let wait = wait.min(deadline.saturating_duration_since(Instant::now()));
             if wait.is_zero() {
@@ -146,6 +147,7 @@ impl Hook<'_> {
                 "workspace_preparation_version": workspace_preparation::VERSION,
                 "workspace_convergence": step,
                 "workspace_registration_probe": registration_probe,
+                "workspace_registration": {"receipt": registration_receipt},
             });
             #[cfg(unix)]
             let args = request_readiness_proof(args);

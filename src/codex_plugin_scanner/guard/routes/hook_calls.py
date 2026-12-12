@@ -123,6 +123,7 @@ def hook_prepare(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object
             include_proof=supports_proof,
             allow_late_ready=True,
             registration_probe=args.get("workspace_registration_probe"),
+            registration=args.get("workspace_registration"),
         ) or {"workspace_convergence": None}
     prepared = worker.prepare_workspace_policy(workspace, deadline=deadline)
     return _hook_prepare_refusal(worker) if prepared is None else {}
@@ -175,6 +176,7 @@ def hook_ready(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
                 deadline=deadline,
                 include_proof=supports_proof,
                 registration_probe=args.get("workspace_registration_probe"),
+                registration=args.get("workspace_registration"),
             )
         if native_preparation:
             return server.hook_worker.workspace_readiness_facts(

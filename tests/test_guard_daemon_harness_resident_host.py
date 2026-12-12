@@ -92,6 +92,7 @@ def test_workspace_readiness_uses_the_live_publication_then_falls_back_after_rev
         deadline: float,
         include_proof: bool,
         registration_probe: object = None,
+        registration: object = None,
     ) -> dict[str, object]:
         answer = original_step(
             worker,
@@ -100,6 +101,7 @@ def test_workspace_readiness_uses_the_live_publication_then_falls_back_after_rev
             deadline=deadline,
             include_proof=include_proof,
             registration_probe=registration_probe,
+            registration=registration,
         )
         prepared.append((worker, answer))
         return answer
@@ -179,6 +181,7 @@ def test_the_view_reads_the_worker_that_reviewed_the_daemons_hooks(
             include_proof: bool,
             allow_late_ready: bool = False,
             registration_probe: object = None,
+            registration: object = None,
         ) -> dict[str, object]:
             if allow_late_ready and step == {"action": "begin"}:
                 preparations.append((owner, workspace))
@@ -190,6 +193,7 @@ def test_the_view_reads_the_worker_that_reviewed_the_daemons_hooks(
                 include_proof=include_proof,
                 allow_late_ready=allow_late_ready,
                 registration_probe=registration_probe,
+                registration=registration,
             )
 
         monkeypatch.setattr(hook_worker_readiness, "workspace_readiness_step", observe_preparation)

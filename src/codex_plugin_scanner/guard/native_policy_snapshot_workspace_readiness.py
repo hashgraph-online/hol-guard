@@ -119,6 +119,17 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
     in-flight ACKs so a stream of new workspaces can starve readiness.
     """
 
+    def workspace_registration_receipt(self, workspace: Path | None) -> dict[str, str] | None:
+        """Bind a convergence step to this publisher's registered workspace."""
+        if workspace is None:
+            return None
+        publisher = cast("NativePolicySnapshotPublisher", self)
+        candidate = publisher._resolved_workspace(workspace)
+        with publisher._condition:
+            if publisher._closed or candidate not in publisher._workspace_paths:
+                return None
+            return {"publisher": publisher._workspace_registration_owner, "workspace": str(candidate)}
+
     def register_workspace(
         self,
         workspace: Path | None,
