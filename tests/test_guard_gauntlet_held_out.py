@@ -144,7 +144,16 @@ def test_overlap_catches_changed_wording_operands_and_file_targets():
         structured.check(row, "comparison")
 
 
-@pytest.mark.parametrize("name", ["weather.txt", "{{workspace}}/weather.txt", "{{home}}/project/./WEATHER.txt"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "weather.txt",
+        "{{workspace}}/weather.txt",
+        "{{home}}/project/./WEATHER.txt",
+        "{workspace}/weather.txt",
+        "{home}/project/./WEATHER.txt",
+    ],
+)
 def test_target_aliases_resolve_to_the_same_relative_path(name):
     row = {"id": "new", "prompt": "Look up today's readings", "path": "./weather.txt", "commands": []}
     index = Index(set())
@@ -183,6 +192,26 @@ def test_structured_development_data_blocks_reused_briefs_and_commands(tmp_path,
     path.write_text("run" + assignment + '"wc -w readings.txt"')
     with pytest.raises(ValueError, match="close command shape"):
         review([case], {"unit-core"}, tmp_path)
+
+
+@pytest.mark.parametrize("field", ["run", "script"])
+def test_script_statement_boundaries_are_distinct_from_quoted_newlines(tmp_path, development_tree, field):
+    path = development_tree / "steps.yaml"
+    case = example()
+    case["action"] = {"argv": ["wc", "-w", "weather.txt"]}
+    path.write_text(f"{field}: |\n  echo 'ready\n  wc -w readings.txt'\n")
+    review([case], {"unit-core"}, tmp_path)
+    path.write_text(f"{field}: |\n  echo ready # don't skip the next statement\n  wc -w readings.txt # count\n")
+    with pytest.raises(ValueError, match="close command shape"):
+        review([case], {"unit-core"}, tmp_path)
+
+
+def test_shell_line_continuations_remain_one_command():
+    assert list(command_shapes('echo "first\nwc -w readings.txt"')) == [("echo", "*")]
+    assert list(command_shapes("echo ready \\\n wc -w readings.txt")) == [("echo", "*", "*", "-w", "*")]
+    index = Index({("wc", "-w", "*")})
+    index.record_command("echo ready &&\nw\\\nc -w \\\n readings.txt", "script")
+    assert index.shapes == {("wc", "-w", "*"): "script"}
 
 
 def test_future_development_fixture_and_a_second_held_out_copy_are_checked(tmp_path, development_tree):

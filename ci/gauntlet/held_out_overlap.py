@@ -29,7 +29,13 @@ FIXTURES = "tests/fixtures"
 def _workspace_path(value: str) -> str:
     """Compare relative targets, stripping only aliases for the fixture workspace."""
     path = posixpath.normpath(value.replace("\\", "/")).casefold()
-    for alias in ("{{workspace}}/", "{{home}}/project/", "{{fixture}}/home/project/"):
+    for alias in (
+        "{{workspace}}/",
+        "{workspace}/",
+        "{{home}}/project/",
+        "{home}/project/",
+        "{{fixture}}/home/project/",
+    ):
         if path.startswith(alias):
             return path.removeprefix(alias)
     return path
@@ -68,15 +74,56 @@ def similar_prompt(left: tuple[str, ...], right: tuple[str, ...]) -> bool:
     return len(a4 & b4) / min(len(a4), len(b4)) >= 0.70
 
 
+def _shell_lines(command: str) -> Iterator[str]:
+    """Keep multiline arguments together and splice backslash continuations before shlex."""
+    if "\n" not in command and "#" not in command:
+        yield command
+        return
+    line: list[str] = []
+    quote = None
+    word_start = True
+    comment = False
+    chars = iter(command)
+    for char in chars:
+        if comment and char != "\n":
+            continue
+        if char == "#" and word_start and quote is None:
+            comment = True
+        elif char == "\\" and quote != "'":
+            following = next(chars, "")
+            if following != "\n":
+                line.extend((char, following))
+                word_start = False
+        elif char == "\n" and quote is None:
+            yield "".join(line)
+            line.clear()
+            comment = False
+            word_start = True
+        else:
+            if char == quote:
+                quote = None
+            elif quote is None and char in ("'", '"'):
+                quote = char
+            line.append(char)
+            word_start = quote is None and char in " \t;&|()<>"
+    if line:
+        yield "".join(line)
+
+
 def command_shapes(command: str) -> Iterator[tuple[str, ...]]:
     """Retain the utility, subcommand and flags while abstracting fixture operands."""
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|<>")
-    lexer.whitespace_split = True
-    lexer.commenters = ""
-    try:
-        tokens = list(lexer)
-    except ValueError:  # Some development fixtures intentionally contain malformed shell.
-        return
+    for line in _shell_lines(command):
+        lexer = shlex.shlex(line, posix=True, punctuation_chars=";&|<>")
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        try:
+            tokens = list(lexer)
+        except ValueError:  # Some development fixtures intentionally contain malformed shell.
+            continue
+        yield from _stage_shapes(tokens)
+
+
+def _stage_shapes(tokens: list[str]) -> Iterator[tuple[str, ...]]:
     stage: list[str] = []
     for token in [*tokens, ";"]:
         if token not in (";", ";;", "&&", "|", "||", "&"):
@@ -116,7 +163,7 @@ class Index:
         # that cannot have any of the reserved utilities, subcommands and flags.
         # A literal may span multiple quoted or escaped fragments. Strip syntax
         # on both sides for this prefilter only, then lex the original command.
-        plain = command.translate(_QUOTING)
+        plain = command.replace("\\\n", "").translate(_QUOTING)
         if any(all(part.translate(_QUOTING) in plain for part in shape if part != "*") for shape in self.wanted_shapes):
             for shape in command_shapes(command):
                 if shape in self.wanted_shapes:

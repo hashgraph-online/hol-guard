@@ -1,6 +1,9 @@
 """A reaped case worker is one failed measurement, never a successful task."""
 
+import errno
 import json
+import os
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -57,6 +60,14 @@ def test_parallel_comparison_keeps_missing_workers_visible(tmp_path, monkeypatch
         def kill(self):
             pass
 
+    rename = os.rename
+
+    def separate_devices(src, dst, **kwargs):
+        if Path(src).parent == output / "cases" and Path(dst).parent == root / "workers":
+            raise OSError(errno.EXDEV, "separate work and evidence volumes")
+        return rename(src, dst, **kwargs)
+
+    monkeypatch.setattr(os, "rename", separate_devices)
     monkeypatch.setattr(suite, "SubprocessCaseWorker", Worker)
     # A later gap edit cannot turn the initially empty list into a stale entry.
     from ci.gauntlet import interruptions

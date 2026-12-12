@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import tempfile
 from dataclasses import asdict
 from pathlib import Path
@@ -173,7 +174,9 @@ def worker_failure(scenario: Scenario, harness: str, output: Path, workdir: Path
     """After process group cleanup, retain any partial worker file in the private work directory."""
     path = output / "cases" / f"{scenario.id}.json"
     if path.exists():
-        path.rename(workdir / f"{scenario.id}.partial.json")
+        # The private work root may be on another volume. Keep the original
+        # intact until both the private copy and replacement record are ready.
+        shutil.copyfile(path, workdir / f"{scenario.id}.partial.json", follow_symlinks=False)
     record = {
         "id": scenario.id,
         "expectation": scenario.expectation,
