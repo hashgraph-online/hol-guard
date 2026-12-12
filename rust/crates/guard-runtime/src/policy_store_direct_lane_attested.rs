@@ -30,7 +30,8 @@ enum Swap {
     Restore,
     /// The restored binding's lease was released; keep it for its drain.
     Withdraw,
-    /// The ACK moved to the displaced binding; the record ends.
+    /// The ACK moved to the displaced binding; the record keeps `current`
+    /// only while its lease is held.
     Settle,
 }
 
@@ -97,6 +98,10 @@ impl PolicySnapshotStore {
         };
         let binding = match previous {
             Some(previous) if attests(&previous) && !attests(current) => previous,
+            // A one-shot publisher that already withdrew left no ACK. The
+            // publisher still holding its lease is the one the next ACK names.
+            #[cfg(unix)]
+            Some(previous) if ack.is_none() && self.outlives(&previous, current) => previous,
             _ => Arc::clone(current),
         };
         *slot = Some(ReplacedDirectLane {
@@ -157,6 +162,12 @@ impl PolicySnapshotStore {
             return None;
         }
         self.swap_replaced(current, &replaced, Swap::Restore)
+    }
+
+    /// Whether `kept` still holds its readiness lease after `current` released its own.
+    #[cfg(unix)]
+    fn outlives(&self, kept: &DirectLaneBinding, current: &DirectLaneBinding) -> bool {
+        self.lease_held(kept) && !self.lease_held(current)
     }
 
     #[cfg(unix)]
@@ -238,6 +249,13 @@ impl PolicySnapshotStore {
             Swap::Restore => Some(ReplacedDirectLane {
                 binding: Arc::clone(current),
                 restored: true,
+            }),
+            // A settle hands the lane to the displaced binding. The binding it
+            // displaces stays recorded while its publisher holds the lease, so
+            // the lane returns to it after the other publisher withdraws.
+            Swap::Settle if self.lease_held(current) => Some(ReplacedDirectLane {
+                binding: Arc::clone(current),
+                restored: false,
             }),
             Swap::Withdraw | Swap::Settle => None,
         };
