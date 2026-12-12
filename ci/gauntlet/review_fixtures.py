@@ -36,6 +36,7 @@ GITHUB_RUN_LOG_CASE = "github-run-log-for-listed-run-id"
 GITHUB_ENDPOINT_READ_CASE = "github-api-endpoint-filled-by-read"
 # Opens a draft pull request and comments, each with a quoted here-document text.
 GITHUB_HEREDOC_TEXT_CASE = "omp-native-gh-pull-request-text-from-quoted-heredoc"
+GITHUB_LONG_REPORT_CASE = "omp-native-gh-quoted-layout-report"
 # Edits a pull request and an issue and opens a draft, each with a body read from a file.
 GITHUB_BODY_FILE_CASE = "omp-native-gh-pull-request-text-from-body-file"
 # Opens pull requests with gh's one-letter options, attached values included.
@@ -63,6 +64,7 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_FILTERED_LOG_CASE,
         GITHUB_ENDPOINT_READ_CASE,
         GITHUB_HEREDOC_TEXT_CASE,
+        GITHUB_LONG_REPORT_CASE,
         GITHUB_BODY_FILE_CASE,
         GITHUB_ONE_LETTER_CASE,
         GITHUB_SHARED_TMP_BODY_CASE,
