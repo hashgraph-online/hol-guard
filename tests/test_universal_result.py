@@ -317,6 +317,19 @@ def test_universal_behavior_receipts_omit_trace_names() -> None:
     assert behavior["receipts"][0]["name"] is None
     assert behavior["expiresAt"] == "2026-12-05T00:00:00Z"
     assert "private/maintainer-host" not in json.dumps(universal)
+    shorter = build_json_payload(
+        result,
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
+        verification=verification,
+        now=TEST_NOW,
+        evidence_max_age_hours={"behavior": 48},
+    )["universal"]
+    assert next(entry for entry in shorter["evidence"] if entry["type"] == "behavior")["expiresAt"] == (
+        "2026-11-30T00:00:00Z"
+    )
+    assert shorter["decision"]["freshness"] == "stale"
+    assert shorter["decision"]["tier"] == "reviewed"
 
 
 def test_universal_result_marks_expired_evidence_for_review() -> None:
@@ -426,6 +439,12 @@ def test_remote_evidence_does_not_claim_runtime_verified() -> None:
     assert universal["decision"]["tier"] == "reviewed"
     assert universal["decision"]["confidence"] == "medium"
     assert any(entry["type"] == "remote" for entry in universal["evidence"])
+    shorter = build_json_payload(result, verification=verification, now=TEST_NOW, evidence_max_age_hours={"remote": 6})[
+        "universal"
+    ]
+    assert next(entry for entry in shorter["evidence"] if entry["type"] == "remote")["expiresAt"] == (
+        "2026-11-28T06:00:00Z"
+    )
 
 
 def test_capability_snapshot_and_drift_are_source_bound() -> None:

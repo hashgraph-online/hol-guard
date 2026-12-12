@@ -25,6 +25,7 @@ The verified scan tier requires fresh, complete checks, a passing local behavior
 
 - Match the source revision or package digest to the artifact you are reviewing. Keep the scanner version and score version with any saved report.
 - Freshness measures the age of the evidence when the report is generated. Static evidence expires after 30 days, local behavior evidence after seven days, and remote evidence after one day. Check the relevant expiry dates against the current time when you read a saved report. A missing or unreadable expiry leaves that entry's age unverified. The report can still show fresh static evidence after a runtime check times out.
+- For stricter freshness requirements, use `plugin-scanner scan ./plugin --format json --evidence-max-age-hours static=24`. Set each of `static`, `behavior`, and `remote` once, using whole hours between 1 and the default for that kind. The result records the shorter expiry for any evidence collected in the scan.
 - Confidence describes how much the scanner could substantiate. Read the incomplete integration and analyzer gap counts before comparing a partial result with a complete scan.
 - Use the score to prioritize review and compare like-for-like runs. Treat installation approval as a separate decision. Read [the scanner's test corpus and known gaps](scanner-evasion-corpus.md) for examples of behavior outside its static coverage.
 
