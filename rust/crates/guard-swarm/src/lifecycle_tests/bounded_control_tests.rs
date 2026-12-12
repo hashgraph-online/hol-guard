@@ -49,11 +49,46 @@ fn peer_controls_are_scoped_and_terminal_retries_are_read_only() {
             AgentState::Stopped
         };
         let settled = wait(&service, &run.id, |a| a.state == expected);
+        assert!(!settled.controls.stop);
+        assert_eq!(
+            service.control_bounded(&key, false).unwrap().state,
+            expected
+        );
         assert_eq!(
             service.control_bounded(&key, interrupt).unwrap().state,
             expected
         );
         assert_eq!(wait(&service, &run.id, |_| true).revision, settled.revision);
+    }
+}
+
+#[test]
+fn attention_can_be_stopped_only_while_the_bounded_worker_is_live() {
+    for active in [false, true] {
+        let denial = r#"printf '%s\n' '{"type":"result","is_error":false,"session_id":"session","permission_denials":[{"tool_name":"Read"}]}'"#;
+        let body = format!("{denial}\n{}", if active { "sleep 30" } else { "" });
+        let (_dir, service, mut request) = fixture(&body);
+        request.harness = "claude-code".into();
+        let limits = RunLimits {
+            budget_seconds: 60,
+            deadline_ms: now_ms() + 60_000,
+        };
+        let key = request.bounded_receipt_key(limits).unwrap();
+        let run = service.launch_bounded(request, limits).unwrap();
+        let before = wait(&service, &run.id, |a| {
+            a.state == AgentState::NeedsAttention && a.pid.is_some() == active
+        });
+        assert_eq!(before.controls.stop, active);
+        let count = service.events(&run.id).unwrap().len();
+        let receipt = service.control_bounded(&key, false).unwrap();
+        if active {
+            assert_eq!(receipt.state, AgentState::Stopping);
+            wait(&service, &run.id, |a| a.state == AgentState::Stopped);
+        } else {
+            assert_eq!(receipt.state, AgentState::NeedsAttention);
+            assert_eq!(wait(&service, &run.id, |_| true).revision, before.revision);
+            assert_eq!(service.events(&run.id).unwrap().len(), count);
+        }
     }
 }
 

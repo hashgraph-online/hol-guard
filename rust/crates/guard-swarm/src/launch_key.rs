@@ -85,8 +85,9 @@ impl Service {
         ))
     }
 
-    /// Apply a local control only to the exact bounded launch. Consult
-    /// the current revision again after a race, never a different run.
+    /// Authenticate the receipt, check liveness and commit the control
+    /// under one registry lock. A bounded turn cannot resume, so a retry
+    /// sees either a stopping worker or the immutable terminal outcome.
     pub fn control_bounded(
         &self,
         key: &LaunchKey,
@@ -94,44 +95,23 @@ impl Service {
     ) -> Result<crate::LaunchReceipt, &'static str> {
         self.check_epoch(&key.epoch)?;
         let id = key.run_id()?;
-        let revision = {
-            let registry = self.registry.lock().map_err(|_| "swarm_unavailable")?;
-            let agent = replay(&registry, &key.request_id, &key.fingerprint, true)?
-                .ok_or("swarm_unknown_run")?;
-            if agent.id != id
-                || registry
-                    .runs
-                    .get(&id)
-                    .is_none_or(|run| run.cutoff.is_none())
-            {
-                return Err("swarm_request_conflict");
-            }
-            if matches!(
-                agent.state,
-                crate::AgentState::Completed
-                    | crate::AgentState::AwaitingInput
-                    | crate::AgentState::Failed
-            ) {
-                None
-            } else if (interrupt && agent.controls.interrupt) || (!interrupt && agent.controls.stop)
-            {
-                Some(agent.revision)
-            } else {
-                None
-            }
-        };
-        if let Some(expected_revision) = revision {
-            let action = if interrupt { "interrupt" } else { "stop" };
-            self.action(crate::Action {
-                request_id: digest(&("guard-swarm-bounded-control/v1", key, action))?,
-                epoch: key.epoch.clone(),
-                run_id: id,
-                expected_revision,
-                action: action.into(),
-                text: None,
-            })?;
+        let mut registry = self.registry.lock().map_err(|_| "swarm_unavailable")?;
+        let agent = replay(&registry, &key.request_id, &key.fingerprint, true)?
+            .ok_or("swarm_unknown_run")?;
+        let run = registry.runs.get_mut(&id).ok_or("swarm_unknown_run")?;
+        if agent.id != id || run.cutoff.is_none() {
+            return Err("swarm_request_conflict");
         }
-        self.launch_receipt(key)?.ok_or("swarm_unknown_run")
+        let run_digest = digest(&("guard-swarm-run/v1", &self.epoch, &id))?;
+        if run.active && run.cancel == 0 {
+            run.request_control(interrupt);
+            run.agent.revision += 1;
+            run.controls();
+        }
+        Ok(crate::LaunchReceipt {
+            run_digest,
+            state: run.agent.state,
+        })
     }
 
     /// Called only by the native host after its approval and handoff checks.

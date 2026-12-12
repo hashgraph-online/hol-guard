@@ -17,6 +17,24 @@ pub(crate) struct Run {
 }
 
 impl Run {
+    pub(super) fn request_control(&mut self, interrupt: bool) {
+        self.cancel = self.cancel.max(if interrupt { 1 } else { 2 });
+        self.pending.clear();
+        self.agent.state = if self.active {
+            AgentState::Stopping
+        } else {
+            AgentState::Stopped
+        };
+        self.event(
+            "lifecycle",
+            if interrupt {
+                "Interrupt requested. Queued instructions cleared."
+            } else {
+                "Stop requested. Queued instructions cleared."
+            },
+        );
+    }
+
     pub fn event(&mut self, kind: &str, text: impl Into<String>) {
         // Keep Unicode output within the resident's response byte budget.
         let text = crate::model::clipped(&text.into(), 4096);
@@ -47,7 +65,7 @@ impl Run {
                 && (self.active || self.session.is_some()),
             steer: false,
             interrupt: self.active && !stopped,
-            stop: !stopped,
+            stop: !stopped && (self.active || self.cutoff.is_none()),
         };
         self.agent.queued = self.pending.len();
     }
