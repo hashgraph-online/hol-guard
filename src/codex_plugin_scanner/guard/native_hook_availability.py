@@ -183,6 +183,7 @@ def availability_harness_response(
     reason_code: str,
     reason: str,
     prompt_reason: str | None = None,
+    missing_worker: bool = False,
     guard_home: Path | None = None,
     deadline: float | None = None,
 ) -> dict[str, object]:
@@ -190,30 +191,42 @@ def availability_harness_response(
 
     from .native_hook_render import native_render_cli
 
-    rendered = native_render_cli(
-        "availability_response",
-        harness,
-        {
-            "event_name": event_name,
-            "reason": reason,
-            "reason_code": reason_code,
-            "prompt_reason": prompt_reason,
-        },
-        guard_home=guard_home,
-        deadline=deadline,
-    )
+    params: dict[str, object] = {
+        "event_name": event_name,
+        "reason": reason,
+        "reason_code": reason_code,
+        "prompt_reason": prompt_reason,
+    }
+    if missing_worker:
+        params["missing_worker"] = True
+    rendered = native_render_cli("availability_response", harness, params, guard_home=guard_home, deadline=deadline)
     if rendered is not None and rendered[0] == "document" and rendered[1] is not None:
-        return rendered[1]
+        response = rendered[1]
+        if not missing_worker:
+            return response
+        outage = response.pop("structured_outage", None)
+        if isinstance(outage, dict):
+            return {**response, **outage}
+    else:
+        from .hook_review.hook_fail_closed import fail_closed_response
 
-    from .hook_review.hook_fail_closed import fail_closed_response
+        response = fail_closed_response(
+            harness,
+            event_name,
+            reason=reason,
+            reason_code=reason_code,
+            prompt_reason=prompt_reason,
+        )
+    if missing_worker:
+        # Earlier residents and transport failures use the fixed outage envelope.
+        from .hook_review.hook_worker_unavailable import (
+            withhold_structured_destination,
+            withholds_structured_destination,
+        )
 
-    return fail_closed_response(
-        harness,
-        event_name,
-        reason=reason,
-        reason_code=reason_code,
-        prompt_reason=prompt_reason,
-    )
+        if withholds_structured_destination(harness=harness, event_name=event_name):
+            return withhold_structured_destination(response)
+    return response
 
 
 __all__ = [
