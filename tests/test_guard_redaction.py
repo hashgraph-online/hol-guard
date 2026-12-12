@@ -38,6 +38,9 @@ class TestRedactText:
             adjacent = f"received {credential}eyJheader.payload." + "s" * 86 + "; keep this"
             assert redact_text(adjacent).text == expected
             assert redact_sensitive_text(adjacent) == expected
+            labeled = f"received {credential}.status=denied; keep this"
+            assert redact_text(labeled).text == "received [redacted].status=denied; keep this"
+            assert redact_sensitive_text(labeled) == redact_text(labeled).text
             assert redact_sensitive_text(f"received access_token={credential}.private-suffix; keep this") == expected
             masked = redact_text(f"received access_token=prefix{credential}.private-suffix; keep this")
             assert redact_sensitive_text(masked.text) == expected

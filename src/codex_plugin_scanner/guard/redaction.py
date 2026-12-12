@@ -52,7 +52,7 @@ _NETWORK_CREDENTIAL = re.compile(
     # Check the entire base64url run before a shorter key can consume its
     # prefix and strand a JWT header behind the start-of-run boundary.
     r"(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*eyJ[A-Za-z0-9_-]{6})"
-    r"[A-Za-z0-9_-]{9,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{16,}(?:\.[A-Za-z0-9_-]+)*|"
+    r"[A-Za-z0-9_-]{9,}(?:\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{16,})+|"
     r"hol_agt_[A-Za-z0-9_-]{43}|hol_pair_[A-Za-z0-9_-]{32}|rbk_[0-9a-fA-F]{64}"
 )
 

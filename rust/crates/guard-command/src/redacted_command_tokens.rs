@@ -42,7 +42,7 @@ static BEARER_TOKEN_RE: LazyLock<Regex> =
 // Match standalone values too. A URL-safe credential can end with '-',
 // where a trailing word boundary would miss the complete secret.
 pub(crate) static NETWORK_CREDENTIAL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"hol_agt_[A-Za-z0-9_-]{43}|hol_pair_[A-Za-z0-9_-]{32}|rbk_[0-9a-fA-F]{64}|eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{16,}(?:\.[A-Za-z0-9_-]+)*").unwrap()
+    Regex::new(r"hol_agt_[A-Za-z0-9_-]{43}|hol_pair_[A-Za-z0-9_-]{32}|rbk_[0-9a-fA-F]{64}|eyJ[A-Za-z0-9_-]{6,}(?:\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{16,})+").unwrap()
 });
 static OPENAI_TOKEN_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\bsk-[A-Za-z0-9_-]{8,}\b").unwrap());
