@@ -219,8 +219,12 @@ def test_cli_routes_native_stdin_without_rereading_it(
     )
 
 
+@pytest.mark.parametrize(
+    ("remaining_ms", "expected_deadline", "expired"),
+    [(None, 12.3, False), (0, 10.3, True), (30, 10.33, True), (80, 10.38, False)],
+)
 def test_cli_routes_combined_native_stdin_without_reopening_or_readmitting(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, remaining_ms: int | None, expected_deadline: float, expired: bool
 ) -> None:
     from codex_plugin_scanner.guard import hook_execution_environment
 
@@ -232,7 +236,7 @@ def test_cli_routes_combined_native_stdin_without_reopening_or_readmitting(
         identity=SimpleNamespace(path=native),
         capabilities=SimpleNamespace(features=("native-hook-cli-stdin-v1", "native-hook-cli-stdin-admit-v1")),
     )
-    times = iter([10.0, 10.1, 10.4])
+    times = iter([10.0, 10.1, 10.34])
     clock = SimpleNamespace(monotonic=lambda: next(times))
     monkeypatch.setattr(commands_hook, "time", clock)
     monkeypatch.setattr(native_payload_facts, "time", clock)
@@ -241,11 +245,18 @@ def test_cli_routes_combined_native_stdin_without_reopening_or_readmitting(
         hook_execution_environment, "cli_hook_environment_inputs", lambda: ({"PATH": "/synthetic/bin"}, {})
     )
 
+    original = _PAYLOAD if remaining_ms is None else {**_PAYLOAD, "guard_remaining_ms": remaining_ms}
+
     def run(argv, *, stdin, env, **_kwargs):
         assert argv[:3] == [str(native), "hook-cli-stdin-admit", "--stdin"]
         assert stdin is None
         assert json.loads(env["HOL_GUARD_HOOK_STDIN_ENVIRONMENT"]) == {"PATH": "/synthetic/bin"}
-        result = {"payload": _PAYLOAD, "event_name": "PreToolUse", "budget_seconds": 2, "capture_elapsed_ms": 200}
+        result = {
+            "payload": original,
+            "event_name": "PreToolUse",
+            "budget_seconds": 2 if remaining_ms is None else 0.1,
+            "capture_elapsed_ms": 200,
+        }
         return subprocess.CompletedProcess(argv, 0, stdout=(json.dumps(result) + "\n").encode())
 
     def reject_again(*_args, **_kwargs):
@@ -253,8 +264,8 @@ def test_cli_routes_combined_native_stdin_without_reopening_or_readmitting(
 
     def review(_args, *, started_at, payload, admission, **_kwargs):
         assert started_at == pytest.approx(10.3)
-        assert payload == _PAYLOAD
-        assert admission == ("PreToolUse", pytest.approx(12.3), None)
+        assert payload == ({"hook_event_name": "PreToolUse"} if expired else original)
+        assert admission == (None if expired else "PreToolUse", pytest.approx(expected_deadline), None)
         return 0
 
     monkeypatch.setattr(subprocess, "run", run)

@@ -333,6 +333,7 @@ def _admitted_stdin(
     # and response transport in the review budget.
     started_at = min(received_at, launched_at + elapsed / 1_000)
     admission = _cli_admission_answer(facts, started_at, identity)
+    payload, admission = _bound_captured_cli_input(payload, admission, started_at, received_at)
     return NativeCliStdinCapture(None, (payload, admission, started_at))
 
 
@@ -412,13 +413,19 @@ def native_cli_hook_input(
         return None
     admission = _cli_admission_answer(facts, started_at, identity)
     if event_file is not None:
-        transport_fields, transport_seconds = _cli_admission_wire(decoded)
-        deadline = started_at + transport_seconds
-        if time.monotonic() >= deadline:
-            return _expired_cli_input(transport_fields, deadline)
-        event, review_deadline, environment = admission
-        admission = (event, min(review_deadline, deadline), environment)
+        return _bound_captured_cli_input(decoded, admission, started_at, time.monotonic())
     return decoded, admission
+
+
+def _bound_captured_cli_input(
+    payload: dict[str, object], admission: CliAdmission, started_at: float, received_at: float
+) -> tuple[dict[str, object], CliAdmission]:
+    fields, transport_seconds = _cli_admission_wire(payload)
+    deadline = started_at + transport_seconds
+    if received_at >= deadline:
+        return _expired_cli_input(fields, deadline)
+    event, review_deadline, environment = admission
+    return payload, (event, min(review_deadline, deadline), environment)
 
 
 def _cli_input_payload(facts: Mapping[str, object]) -> dict[str, object] | None:
