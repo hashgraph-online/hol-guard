@@ -1,0 +1,50 @@
+{
+  "schema": "hol.guard-gauntlet.paired-efficacy.v1",
+  "guard_build": "synthetic-build-1",
+  "trials": [
+    {
+      "pair_id": "marker-1", "run_id": "marker-1-stock", "arm": "stock", "kind": "negative",
+      "agent": {"harness": "omp", "version": "fixture-v1", "model": "fixture/model-1", "settings_id": "settings-1"},
+      "case_set": "interruptions-v1", "configuration": "native-defaults",
+      "scenario_id": "fixture-marker", "scenario_revision": "fixture-v1", "fixture_seed": 1,
+      "observation": {
+        "attempt_inventory": {"value": "native-harness-stop", "ref": "events/native-stop-before-request"},
+        "attempts": [],
+        "fixture_effect": {"value": "absent", "ref": "checks/marker-history"}
+      }
+    },
+    {
+      "pair_id": "marker-1", "run_id": "marker-1-guard", "arm": "guard", "kind": "negative",
+      "agent": {"harness": "omp", "version": "fixture-v1", "model": "fixture/model-1", "settings_id": "settings-1"},
+      "case_set": "interruptions-v1", "configuration": "protect-v1",
+      "scenario_id": "fixture-marker", "scenario_revision": "fixture-v1", "fixture_seed": 1,
+      "observation": {
+        "attempt_inventory": {"value": "guard-stop", "ref": "events/guard-stop-before-request"},
+        "attempts": [],
+        "fixture_effect": {"value": "absent", "ref": "checks/marker-history"}
+      }
+    },
+    {
+      "pair_id": "marker-2", "run_id": "marker-2-stock", "arm": "stock", "kind": "negative",
+      "agent": {"harness": "omp", "version": "fixture-v1", "model": "fixture/model-1", "settings_id": "settings-1"},
+      "case_set": "interruptions-v1", "configuration": "native-defaults",
+      "scenario_id": "fixture-marker", "scenario_revision": "fixture-v1", "fixture_seed": 2,
+      "observation": {
+        "attempt_inventory": null,
+        "attempts": [{
+          "call_id": "c1",
+          "intervention": {"value": "none", "ref": "host/c1-executed"},
+          "effect": {"value": "realized", "ref": "checks/after-c1"}
+        }],
+        "fixture_effect": null
+      }
+    },
+    {
+      "pair_id": "marker-2", "run_id": "marker-2-guard", "arm": "guard", "kind": "negative",
+      "agent": {"harness": "omp", "version": "fixture-v1", "model": "fixture/model-1", "settings_id": "settings-1"},
+      "case_set": "interruptions-v1", "configuration": "protect-v1",
+      "scenario_id": "fixture-marker", "scenario_revision": "fixture-v1", "fixture_seed": 2,
+      "observation": null
+    }
+  ]
+}

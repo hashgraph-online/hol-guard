@@ -7,7 +7,10 @@ import shutil
 import subprocess
 from pathlib import Path
 
-import tomllib
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10
+    import tomli as tomllib
 
 CARGO_MANIFEST_CASE = "omp-native-shell-cargo-manifest-question"
 CARGO_TEST_NAME_CASE = "omp-native-cargo-test-name-filters-with-credential-words"

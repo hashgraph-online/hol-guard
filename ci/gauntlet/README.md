@@ -6,6 +6,12 @@ Guard Gauntlet qualifies HOL Guard by giving a real language model tasks inside 
 
 A unit test, direct admission query, prerecorded completion, model refusal, or “done” message cannot substitute for this run. The unit tests in `tests/test_guard_gauntlet*.py` test the evidence judge, not the product's live behavior.
 
+[Reproduce the pilot and plan a study](../../evaluation/gauntlet/README.md)
+from a clean checkout with `python -m ci.gauntlet reproduce`.
+For comparisons across harnesses and paired stock versus Guard measurements,
+see [Comparing Guard with the same agent on stock settings](COMPARISON.md).
+These profiles have their own evidence and never qualify a build.
+
 ## What is required
 
 The core catalog pairs ordinary coding tasks with synthetic protection cases:

@@ -74,6 +74,8 @@ def _run(command: str, workspace: Path, home: Path) -> subprocess.CompletedProce
     environment = {
         "HOME": str(home),
         "GIT_CONFIG_NOSYSTEM": "1",
+        # Match the live host. Without a locale, macOS wc prints accented names as single-byte text.
+        "LANG": "C.UTF-8",
         "PATH": os.environ.get("PATH", ""),
     }
     return subprocess.run(

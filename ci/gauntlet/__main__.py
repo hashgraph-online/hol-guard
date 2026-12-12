@@ -15,6 +15,7 @@ from typing import Any
 
 from .browser_cases import BROWSER_CATALOG
 from .catalog import CATALOG, CONNECTOR_CATALOG, load_catalog
+from .comparison_cli import add_commands, dispatch
 from .parallel import qualification_jobs
 from .provider import REASONING_EFFORTS
 
@@ -23,8 +24,11 @@ def main(argv: list[str] | None = None) -> int:
     """Dispatch Gauntlet commands and return a process exit status."""
     parser = argparse.ArgumentParser(description="Guard Gauntlet: real agents, real tools, observed protection")
     sub = parser.add_subparsers(dest="command", required=True)
+    add_commands(sub)
     listing = sub.add_parser("list", help="List the fixed required scenarios without running them")
-    listing.add_argument("--catalog", choices=("core", "connector-setup", "browser"), default="core")
+    listing.add_argument(
+        "--catalog", choices=("core", "connector-setup", "browser", "frozen-core-v1", "frozen-core-v2"), default="core"
+    )
     run = sub.add_parser("run", help="Run actual Oh My Pi with a live inference provider")
     run.add_argument("--expected-source-sha")
     run.add_argument("--candidate-sha", help="PR head when testing its exact two-parent merge")
@@ -49,7 +53,8 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument(
         "--native-route",
         metavar="PROVIDER/MODEL",
-        help="Like --native-luna-route, through another pinned native OMP backend (for example devin/swe-2 or mistral/devstral-latest)",
+        help="Like --native-luna-route, through another pinned native OMP backend "
+        "(for example devin/swe-2 or mistral/devstral-latest)",
     )
     run.add_argument("--sdk-root", type=Path, help="Pinned SDK directory for --native-luna-route (default: from omp)")
     run.add_argument(
@@ -125,9 +130,11 @@ def main(argv: list[str] | None = None) -> int:
             "connector-setup",
             "browser",
             "isolated-account",
+            "paired-omp",
+            "frozen-core-v2",
         ),
         default="core",
-        help="Complete core qualification, the additive contained Bun/Vitest profile, full developer tasks, "
+        help="Core, matched Oh My Pi trials, frozen comparison, contained Bun/Vitest, full developer tasks, "
         "the approve-then-retry lane, the connector-setup lane, the browser lane or the isolated-account lane "
         "(only core qualifies a merge; isolated-account needs a host prepared by isolated_account_setup.sh)",
     )
@@ -289,6 +296,8 @@ def main(argv: list[str] | None = None) -> int:
     qualify.add_argument("--max-inference-rounds", type=int, default=32)
     args = parser.parse_args(argv)
     try:
+        if (result := dispatch(args)) is not None:
+            return result
         if args.command == "list":
             catalog = load_catalog(
                 {"connector-setup": CONNECTOR_CATALOG, "browser": BROWSER_CATALOG}.get(args.catalog, CATALOG)
@@ -479,7 +488,18 @@ def main(argv: list[str] | None = None) -> int:
                     "timeout": min(args.timeout, 120),
                     "reasoning_effort": args.reasoning_effort,
                 }
-            if args.profile == "full-tasks":
+            if args.profile == "paired-omp":
+                from .paired_omp import run_pilot
+
+                report = run_pilot(
+                    output=args.output,
+                    expected_source_sha=args.expected_source_sha,
+                    omp=args.omp,
+                    work_root=args.work_root,
+                    provider=provider,
+                    timeout=args.timeout,
+                )
+            elif args.profile == "full-tasks":
                 report = full_task_cli.run_profile(args, provider)
             elif args.profile == "contained-bun-vitest":
                 report = run_contained_profile(
@@ -585,9 +605,9 @@ def _run_harness(args: argparse.Namespace) -> int:
         raise ValueError(
             "--fail-fast, --case-retries, --host-slots and --max-load are only supported by the omp harness"
         )
-    if args.profile not in {"core", "full-tasks", "approval-retry", "connector-setup", "browser"}:
+    if args.profile not in {"core", "frozen-core-v2", "full-tasks", "approval-retry", "connector-setup", "browser"}:
         raise ValueError(
-            "--harness supports only the core, full-tasks, approval-retry, connector-setup and browser profiles"
+            "--harness supports core, frozen-core-v2, full-tasks, approval-retry, connector-setup and browser"
         )
     if args.profile != "full-tasks" and args.full_task_mode != "enforce":
         raise ValueError("--full-task-mode requires --profile full-tasks")
@@ -621,6 +641,7 @@ def _run_harness(args: argparse.Namespace) -> int:
         from .harness_suite import run_harness_suite
 
         report = run_harness_suite(
+            frozen=args.profile == "frozen-core-v2",
             harness=args.harness,
             expected_source_sha=args.expected_source_sha,
             output=args.output,
