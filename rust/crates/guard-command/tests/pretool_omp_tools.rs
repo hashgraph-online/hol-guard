@@ -183,6 +183,7 @@ fn artifact_references_are_allowed_only_in_exact_form() {
         "artifact://13:raw",
         "artifact://13:1-20:raw",
         "artifact://13:RAW:1-20",
+        "artifact://1:5",
     ] {
         let result = omp(&f, "read", json!({"path": path}));
         assert!(allowed(&result), "{path}");

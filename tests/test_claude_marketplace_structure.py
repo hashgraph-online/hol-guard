@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -15,6 +14,8 @@ from codex_plugin_scanner.ecosystems.claude import ClaudeAdapter
 from codex_plugin_scanner.ecosystems.types import Ecosystem, NormalizedPackage
 from codex_plugin_scanner.models import ScanOptions
 from codex_plugin_scanner.scanner import scan_plugin
+from tests.claude_marketplace_fixtures import write_marketplace as _write_marketplace
+from tests.claude_marketplace_fixtures import write_target as _write_target
 
 
 def _marketplace(raw_manifest: dict[str, object], tmp_path: Path) -> NormalizedPackage:
@@ -194,18 +195,6 @@ def test_claude_adapter_does_not_collapse_marketplace_strict(tmp_path: Path) -> 
     assert "strict" not in package.policies
 
 
-def _write_target(root: Path, relative_path: str, content: str) -> Path:
-    path = root / relative_path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
-    return path
-
-
-def _write_marketplace(root: Path, entries: list[dict[str, object]], **fields: object) -> Path:
-    marketplace = {"name": "local-tools", "owner": {"name": "Example"}, "plugins": entries, **fields}
-    return _write_target(root, ".claude-plugin/marketplace.json", json.dumps(marketplace))
-
-
 def test_scan_local_marketplace_plugins_and_standalone_skill(tmp_path: Path) -> None:
     marketplace = _write_marketplace(
         tmp_path,
@@ -331,7 +320,7 @@ def test_claude_adapter_walks_each_declared_command_directory_once(
     traversed: list[Path] = []
     real_walk = claude_ecosystem.iter_safe_recursive_files
 
-    def record_walk(root: Path, start: Path, pattern: str) -> Iterator[Path]:
+    def record_walk(root: Path, start: Path, pattern: str) -> tuple[Path, ...]:
         traversed.append(start)
         return real_walk(root, start, pattern)
 
@@ -381,8 +370,13 @@ def test_marketplace_without_local_plugins_leaves_standalone_skills_to_their_ada
     assert all(finding.rule_id != "CLAUDE_SKILL_FRONTMATTER_INVALID" for finding in result.findings)
 
 
-def test_scan_marks_linked_default_hooks_unchecked(tmp_path: Path) -> None:
-    _write_target(tmp_path, ".claude-plugin/plugin.json", '{"name":"report-tool"}')
+@pytest.mark.parametrize("custom_hooks", [False, True])
+def test_scan_marks_linked_default_hooks_unchecked(tmp_path: Path, custom_hooks: bool) -> None:
+    manifest = {"name": "report-tool"}
+    if custom_hooks:
+        manifest["hooks"] = "./config/events.json"
+        _write_target(tmp_path, "config/events.json", '{"hooks":{"Stop":[]}}')
+    _write_target(tmp_path, ".claude-plugin/plugin.json", json.dumps(manifest))
     target = _write_target(tmp_path, "example.json", "A note about configuring a report.")
     hooks = tmp_path / "hooks"
     hooks.mkdir()

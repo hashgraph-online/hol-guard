@@ -24,7 +24,7 @@ def _covered_by_portable_package(
 
 
 def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandidate]:
-    unique: dict[tuple[str, str, str], PackageCandidate] = {}
+    unique: dict[tuple[str, str, str, str], PackageCandidate] = {}
     claude_marketplace_plugin_roots = {
         candidate.root_path.resolve()
         for candidate in candidates
@@ -50,12 +50,18 @@ def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandid
             )
         )
         entry_name = str(candidate.manifest_entry["name"]) if candidate.manifest_entry is not None else ""
+        manifest_key = candidate.marketplace_manifest_path or candidate.manifest_path
         location = root
-        if use_manifest_key and candidate.manifest_path is not None:
-            location = candidate.manifest_path
+        if use_manifest_key and manifest_key is not None:
+            location = manifest_key
             if candidate.ecosystem is not Ecosystem.CURSOR:
                 location = location.resolve()
-        key = (candidate.ecosystem.value, str(location), entry_name)
+        key = (
+            candidate.ecosystem.value,
+            str(location),
+            entry_name,
+            str(root) if candidate.manifest_entry is not None else "",
+        )
         existing = unique.get(key)
         if existing is None:
             unique[key] = candidate

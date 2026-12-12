@@ -66,7 +66,21 @@ def _package_id(package: PackageSummary, scan_root: Path) -> str | None:
     identity = [package.ecosystem, package.package_kind, relative.as_posix()]
     if package.ecosystem == "claude" and package.package_kind == "single-plugin" and path.name == "marketplace.json":
         # Several local packages can take their manifest from the same marketplace file.
-        identity.append(package.name or "")
+        package_root = Path(package.root_path)
+        if not package_root.is_relative_to(scan_root):
+            return None
+        root_relative = package_root.relative_to(scan_root)
+        if ".." in root_relative.parts:
+            return None
+        identity.extend([root_relative.as_posix(), package.name or ""])
+    elif package.marketplace_manifest_path is not None:
+        marketplace = Path(package.marketplace_manifest_path)
+        if not marketplace.is_relative_to(scan_root):
+            return None
+        marketplace_relative = marketplace.relative_to(scan_root)
+        if ".." in marketplace_relative.parts:
+            return None
+        identity.extend([marketplace_relative.as_posix(), package.marketplace_entry_name or ""])
     return "package-" + _hash(identity)
 
 
@@ -112,6 +126,8 @@ def build_artifact_graph(result: ScanResult) -> dict[str, object]:
         package_node = nodes[package_id]
         if name := _public_text(package.name):
             package_node["name"] = name
+        if entry_name := _public_text(package.marketplace_entry_name):
+            package_node["marketplaceEntryName"] = entry_name
         if version := _public_text(package.version):
             package_node["version"] = version
         if package.components:

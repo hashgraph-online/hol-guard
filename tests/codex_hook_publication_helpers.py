@@ -11,16 +11,17 @@ import base64
 import json
 import os
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from codex_plugin_scanner.guard import codex_harness_client as adapter
 from codex_plugin_scanner.guard.codex_config import _Wire
-from codex_plugin_scanner.guard.codex_hook_manifest import (
-    CodexHookManifestSpec,
-    PreparedCodexHookPublication,
+from codex_plugin_scanner.guard.codex_hook_file_integrity import (
+    CodexHookIntegrityError,
     check_hook_validation_deadline,
 )
+from codex_plugin_scanner.guard.codex_hook_manifest import CodexHookManifestSpec
 from codex_plugin_scanner.guard.codex_hook_self_binding import (
     ask_hook_owners,
     install_fields,
@@ -30,6 +31,48 @@ from codex_plugin_scanner.guard.native_owned import codex_install_transaction
 from tests import codex_install_flow_support as flow
 from tests.codex_hook_paths_support import canonical_manifest_bytes, hook_secret_path
 from tests.codex_toml_support import dump_toml
+
+if TYPE_CHECKING:
+    from codex_plugin_scanner.guard.runtime_transition import TransitionFile
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedCodexHookPublication:
+    manifest: dict[str, object]
+    rendered_config: str
+    config_change: TransitionFile
+    manifest_change: TransitionFile
+    authority_dependency: TransitionFile
+    receipt_change: TransitionFile
+
+    @property
+    def files(self) -> tuple[TransitionFile, ...]:
+        return (self.authority_dependency, self.manifest_change, self.receipt_change, self.config_change)
+
+
+def load_hook_manifest_baseline(spec: CodexHookManifestSpec) -> dict[str, object] | None:
+    """Read the baseline from the native publication operation."""
+    from codex_plugin_scanner.guard.native_transition_files import publication
+
+    answer = publication("baseline", spec.guard_home, spec=spec.payload())
+    malformed = CodexHookIntegrityError("native_transition_invalid", "Guard could not read the managed-hook baseline.")
+    if not isinstance(answer, dict) or set(answer) not in ({"manifest"}, {"untrusted"}):
+        raise malformed
+    if "untrusted" in answer:
+        adapter.raise_untrusted(answer["untrusted"])
+    manifest = answer["manifest"]
+    if manifest is not None and not isinstance(manifest, dict):
+        raise malformed
+    return manifest
+
+
+def manifest_bindings(manifest: object) -> list[dict[str, object]]:
+    if not isinstance(manifest, dict):
+        return []
+    events = manifest.get("events")
+    if not isinstance(events, list):
+        return []
+    return [dict(binding) for binding in events if isinstance(binding, dict)]
 
 
 def _spec_payload(spec: CodexHookManifestSpec) -> dict[str, object]:

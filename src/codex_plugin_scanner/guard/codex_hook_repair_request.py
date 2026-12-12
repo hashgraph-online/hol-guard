@@ -11,11 +11,16 @@ import base64
 import time
 from dataclasses import replace
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
-from .codex_hook_authority_record import AuthorityRecordRefusedError, open_authority_record, seal_review_request
+from .codex_hook_authority_record import (
+    AuthorityRecordRefusedError,
+    open_authority_record,
+    read_review_request_file,
+    seal_review_request,
+)
 from .codex_hook_file_integrity import hook_validation_deadline
-from .codex_hook_integrity import load_hook_secret
+from .codex_hook_integrity import hook_key_refusal, load_hook_secret
 from .codex_hook_manifest import (
     CodexHookManifestSpec,
     PreparedCodexHookRepair,
@@ -30,6 +35,7 @@ from .codex_publication_inverse_plan import (
 from .native_runtime import NativeRuntimeIdentity
 from .native_transition_files import publication, request_policy, require_deadline
 from .runtime_transition import (
+    _INVERSE_DEADLINE,
     RuntimeTransition,
     TransitionError,
     inverse_recovery_budget,
@@ -127,6 +133,34 @@ def _read(path: Path, home: Path, expected_sha256: str, deadline: float) -> byte
     return base64.b64decode(raw)
 
 
+def _native_read(
+    path: Path,
+    expected_sha256: str,
+    *,
+    kind: Literal["repair_request", "inverse_request"] | None,
+    home: Path,
+    config: Path,
+    deadline: float,
+) -> dict[str, object] | None:
+    with inverse_recovery_budget(deadline):
+        effective = _INVERSE_DEADLINE.get() or deadline
+        try:
+            answer = read_review_request_file(
+                str(path), expected_sha256, kind=kind, guard_home=str(home), config_path=str(config), deadline=effective
+            )
+        except AuthorityRecordRefusedError as exc:
+            if time.monotonic() >= effective:
+                raise TransitionError("deadline_exceeded") from exc
+            raise TransitionError(f"authority_repair_request_{exc.reason}") from exc
+    if answer is not None:
+        artifact_error, key_error = answer.get("artifact_error"), answer.get("key_error")
+        if isinstance(artifact_error, str):
+            raise TransitionError(artifact_error)
+        if isinstance(key_error, str):
+            raise hook_key_refusal(key_error)
+    return answer
+
+
 _FRAME_TOO_LARGE = "native_runner_authority_request_too_large"
 
 
@@ -191,21 +225,25 @@ def load_codex_hook_repair_request(
     require_deadline(deadline_monotonic)
     if not isinstance(expected_sha256, str):
         raise TransitionError("authority_repair_request_digest_invalid")
-    raw = _read(path, guard_home, expected_sha256, deadline_monotonic)
-    require_deadline(deadline_monotonic)
     home = guard_home.resolve(strict=False)
     config = config_path.parent.resolve(strict=False) / config_path.name
-    inverse = inverse_spec is not None
-    try:
-        payload, signed_at = open_authority_record(
-            "inverse_request" if inverse else "repair_request",
-            raw,
-            load_hook_secret(home),
-            guard_home=str(home),
-            config_path=str(config),
-        )
-    except AuthorityRecordRefusedError as exc:
-        raise TransitionError(f"authority_repair_request_{exc.reason}") from exc
+    kind = "inverse_request" if inverse_spec is not None else "repair_request"
+    answer = _native_read(path, expected_sha256, kind=kind, home=home, config=config, deadline=deadline_monotonic)
+    raw = None
+    if answer is None:
+        raw = _read(path, guard_home, expected_sha256, deadline_monotonic)
+        require_deadline(deadline_monotonic)
+        try:
+            payload, signed_at = open_authority_record(
+                kind, raw, load_hook_secret(home), guard_home=str(home), config_path=str(config)
+            )
+        except AuthorityRecordRefusedError as exc:
+            raise TransitionError(f"authority_repair_request_{exc.reason}") from exc
+    else:
+        require_deadline(deadline_monotonic)
+        payload, signed_at = answer.get("payload"), answer.get("signed_at")
+        if not isinstance(payload, dict) or not isinstance(signed_at, str):
+            raise TransitionError("authority_repair_request_runtime_unavailable")
     plan = (
         _inverse_from_payload(payload["plan"], inverse_spec, deadline_monotonic)
         if inverse_spec is not None
@@ -219,7 +257,11 @@ def load_codex_hook_repair_request(
         plan_subject=plan.subject(),
     )
     _compare(plan, deadline_monotonic)
-    if _read(path, guard_home, expected_sha256, deadline_monotonic) != raw:
+    if raw is None:
+        checked = _native_read(path, expected_sha256, kind=None, home=home, config=config, deadline=deadline_monotonic)
+        if checked is None or checked.get("verified") is not True:
+            raise TransitionError("authority_repair_request_changed")
+    elif _read(path, guard_home, expected_sha256, deadline_monotonic) != raw:
         raise TransitionError("authority_repair_request_changed")
     request_policy(
         "window",

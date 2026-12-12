@@ -103,6 +103,7 @@ _INSTRUCTION_COMPONENTS = (
     "commands",
     "context_files",
     "instructions",
+    "output_styles",
     "prompts",
     "rules",
     "skills",
@@ -136,8 +137,12 @@ def _summarize_package(package: NormalizedPackage) -> PackageSummary:
         manifest_path=str(package.manifest_path) if package.manifest_path is not None else None,
         name=package.name,
         version=package.version,
-        components=tuple(sorted(name for name, values in package.components.items() if values)),
+        components=tuple(
+            sorted({name for name, values in package.components.items() if values}.union(package.inline_components))
+        ),
         declared_capabilities=extract_declared_capabilities((package,)),
+        marketplace_manifest_path=str(package.marketplace_manifest_path) if package.marketplace_manifest_path else None,
+        marketplace_entry_name=package.marketplace_entry_name,
         dependencies=dependencies,
         dependencies_incomplete=dependencies_incomplete,
     )

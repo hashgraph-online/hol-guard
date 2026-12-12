@@ -365,6 +365,10 @@ def native_cli_hook_input(
             # window. An unknown event takes the deciding fail-closed shape.
             return _expired_cli_input(transport_fields, deadline)
         return None
+    if event_file is not None and "input_error" in facts:
+        # The native reader already refused the file. The compatibility
+        # loader would bypass its file-type and size checks.
+        return _expired_cli_input({}, started_at)
     payload = facts.get("payload")
     if payload is None:
         raw_payload = facts.get("payload_json")
