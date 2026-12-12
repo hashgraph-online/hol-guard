@@ -138,6 +138,12 @@ fn split_execution_segments_inner(
                             .is_some_and(crate::parser_brace_command::opens_brace_command))
                 {
                     return Err("command_substitution_not_yet_supported");
+                } else if current == '$'
+                    && chars.get(index + 1) == Some(&'{')
+                    && crate::parser_brace_command::operand_quotes(&chars[index + 2..])
+                {
+                    // See `operand_quotes`: this scan cannot follow its quoting.
+                    return Err("parameter_expansion_not_yet_supported");
                 }
                 index += 1;
                 continue;

@@ -97,3 +97,42 @@ pub(crate) fn brace_runs_a_command_unquoted(text: &str) -> bool {
     }
     false
 }
+
+/// Whether the operand of a `${…}` (the text after its `{`) quotes or escapes
+/// anything before its first `}` the way the shell reads it there.
+///
+/// Inside a double quote the shell reads such an operand with quoting of its
+/// own. In `"${x:-"it's"}"` the inner `"` opens a word inside the expansion
+/// instead of closing the outer one, and a pattern operand (`#`, `%`, `/`
+/// and the case and transform forms) reads `'` as a quote, so `"${x#'"'}"`
+/// keeps its `"` inside. A scan that reads the outer double quote alone would
+/// move in and out of quotes the shell never opened and could hide the
+/// commands after it. A `'` in a substituted word (`"${x:-'a'}"`) is a plain
+/// character there, as it is to the scan.
+pub(crate) fn operand_quotes(rest: &[char]) -> bool {
+    let operand: Vec<char> = rest
+        .iter()
+        .copied()
+        .take_while(|&character| character != '}')
+        .collect();
+    if operand
+        .iter()
+        .any(|character| matches!(character, '"' | '\\'))
+    {
+        return true;
+    }
+    if !operand.contains(&'\'') {
+        return false;
+    }
+    let named = operand.strip_prefix(&['#'][..]).unwrap_or(&operand);
+    let operator = named
+        .iter()
+        .position(|character| !(character.is_ascii_alphanumeric() || *character == '_'))
+        .map_or(&[][..], |end| &named[end..]);
+    let operator = operator.strip_prefix(&[':'][..]).unwrap_or(operator);
+    !matches!(operator.first(), Some('-' | '+' | '?' | '='))
+}
+
+#[cfg(test)]
+#[path = "parser_brace_command_operand_tests.rs"]
+mod operand_tests;
