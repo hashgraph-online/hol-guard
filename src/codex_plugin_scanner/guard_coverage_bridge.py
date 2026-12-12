@@ -26,6 +26,7 @@ _ECOSYSTEM_HARNESSES = {
     "opencode": "opencode",
     "kimi": "kimi",
 }
+_HOST_AGNOSTIC_ECOSYSTEMS = frozenset({"mcp", "skill", "agent-plugins"})
 
 _COMPONENT_SURFACES = {
     "agents": "prompt",
@@ -176,18 +177,25 @@ def build_guard_coverage_bridge(result: ScanResult) -> dict[str, object] | None:
             }
         )
 
-    if not harnesses:
+    has_host_agnostic_surfaces = any(surfaces_by_ecosystem.get(ecosystem) for ecosystem in _HOST_AGNOSTIC_ECOSYSTEMS)
+    if not harnesses and not has_host_agnostic_surfaces:
         return None
     detected_surfaces = sorted({surface for values in surfaces_by_ecosystem.values() for surface in values})
+    boundary = (
+        "This is a static mapping from scanned package surfaces to Guard's declared coverage. "
+        "It does not prove that Guard is installed, that the host version is supported, or that a live "
+        "action was blocked."
+    )
+    if has_host_agnostic_surfaces:
+        boundary += (
+            " For a standalone MCP server, Agent Skill, or portable plugin, "
+            "check the coverage matrix for the host that loads it."
+        )
     return {
         "schemaVersion": GUARD_COVERAGE_BRIDGE_SCHEMA,
         "detectedSurfaces": detected_surfaces,
         "harnesses": harnesses,
-        "boundary": (
-            "This is a static mapping from scanned package surfaces to Guard's declared coverage. "
-            "It does not prove that Guard is installed, that the host version is supported, or that a live "
-            "action was blocked."
-        ),
+        "boundary": boundary,
         "coverageUrl": GUARD_CLAIMS_URL,
         "installUrl": GUARD_INSTALL_URL,
     }
@@ -218,8 +226,8 @@ def guard_coverage_markdown_lines(bridge: dict[str, object]) -> list[str]:
                 or "no matching event claim"
             )
             lines.append(f"  - `{coverage['surface']}`: **{coverage['status']}** via {claim_text}")
-        lines.append(f"  - [View the Guard coverage matrix]({harness['coverageUrl']})")
-        lines.append(f"  - [Install Guard locally]({harness['installUrl']})")
+    lines.append(f"- [View the Guard coverage matrix]({bridge['coverageUrl']})")
+    lines.append(f"- [Install Guard locally]({bridge['installUrl']})")
     return lines
 
 
