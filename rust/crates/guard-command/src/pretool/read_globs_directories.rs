@@ -66,7 +66,7 @@ pub(super) fn directory_glob_matches(
         root => root,
     };
     if !super::super::bounded_read_target(&root, context.home_dir, context.cwd, true)
-        && !crate::pretool::read_paths::home_hidden_directory(&root, context.home_dir, context.cwd)
+        && !listed_hidden_home_root(&root, context)
     {
         return None;
     }
@@ -140,6 +140,30 @@ pub(super) fn directory_glob_matches(
             .then_some(word)
         })
         .collect()
+}
+
+/// A walk root below a hidden home folder that a name-only listing may print,
+/// such as `~/.nvm/versions/node`. The hidden folder itself is no root: a
+/// wildcard right below `~/.config` ranges over every tool's settings. The
+/// Claude Code and Codex homes are no root either; their globs take the
+/// harness note proof.
+fn listed_hidden_home_root(root: &str, context: super::super::super::PathContext<'_>) -> bool {
+    let (Some(home), Some(path)) = (context.home_dir, super::directory_path(root, context)) else {
+        return false;
+    };
+    let (Ok(home), Ok(path)) = (std::fs::canonicalize(home), std::fs::canonicalize(path)) else {
+        return false;
+    };
+    let Ok(below) = path.strip_prefix(&home) else {
+        return false;
+    };
+    let mut components = below.components().map(|part| part.as_os_str().to_str());
+    let (Some(Some(first)), Some(Some(_))) = (components.next(), components.next()) else {
+        return false;
+    };
+    first.starts_with('.')
+        && !crate::pretool::read_paths::harness_notes::HARNESS_HOMES.contains(&first)
+        && crate::pretool::read_paths::home_hidden_directory(root, context.home_dir, context.cwd)
 }
 
 /// A Next.js route keeps a dynamic segment in a directory such as `[id]`.
