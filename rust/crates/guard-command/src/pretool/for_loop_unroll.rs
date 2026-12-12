@@ -13,6 +13,8 @@ pub(super) mod body;
 mod brace;
 #[path = "for_loop_unroll_conditional.rs"]
 mod conditional;
+#[path = "for_loop_unroll_counted.rs"]
+pub(super) mod counted;
 #[path = "for_loop_unroll_home.rs"]
 mod home;
 #[path = "for_loop_unroll_seq.rs"]

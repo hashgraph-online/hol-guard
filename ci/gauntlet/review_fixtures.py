@@ -44,6 +44,8 @@ GITHUB_ONE_LETTER_CASE = "omp-native-gh-pull-request-one-letter-options"
 GITHUB_SHARED_TMP_BODY_CASE = "omp-native-gh-body-file-in-shared-tmp"
 # Polls a CI run and a pull request in loops that stop on the first answer.
 GITHUB_POLL_LOOP_CASE = "omp-native-shell-ci-status-poll-loops"
+# Polls a CI run, a status and a head in loops that run a counted number of passes.
+GITHUB_COUNTED_POLL_CASE = "omp-native-shell-counted-poll-loops"
 GITHUB_STUB_CASES = frozenset(
     {
         GITHUB_REVIEW_CASE,
@@ -63,6 +65,7 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_ONE_LETTER_CASE,
         GITHUB_SHARED_TMP_BODY_CASE,
         GITHUB_POLL_LOOP_CASE,
+        GITHUB_COUNTED_POLL_CASE,
         ISOLATED_ACCOUNT_PUSH_CASE,
     }
 )
