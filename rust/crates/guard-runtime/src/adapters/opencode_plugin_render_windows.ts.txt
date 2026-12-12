@@ -13,6 +13,8 @@ type WindowsHookResult = {
 };
 
 const WINDOWS_HOOK_OUTPUT_LIMIT = 1_000_000;
+// hook-launch limits the UTF-8 request line before it starts the bridge.
+const WINDOWS_HOOK_REQUEST_LIMIT = 16 * 1024 * 1024;
 // JSON can escape each byte of captured output as six characters.
 const WINDOWS_HOOK_ENVELOPE_LIMIT = 6 * WINDOWS_HOOK_OUTPUT_LIMIT + 4096;
 // After the review deadline, hook-launch can still spend 300 ms reaping,
@@ -53,6 +55,25 @@ function runWindowsGuardProcess(
     const command = [runtime, ...nativeArgs(resolveGuardPythonTarget())];
     const remainingMs = options.deadlineMs - Date.now();
     if (remainingMs <= 0) {
+      reject(new Error("HOL Guard fallback review deadline expired"));
+      return;
+    }
+    const request = JSON.stringify({
+      op: "launch",
+      command,
+      input_text: options.stdin,
+      cwd: options.cwd,
+      environment: options.env,
+      timeout_millis: remainingMs,
+      output_limit: WINDOWS_HOOK_OUTPUT_LIMIT,
+      allow_breakaway: false,
+      kill_on_close: true,
+    });
+    if (Buffer.byteLength(request, "utf8") > WINDOWS_HOOK_REQUEST_LIMIT) {
+      reject(new Error("HOL Guard native hook request exceeds the supervisor limit"));
+      return;
+    }
+    if (Date.now() >= options.deadlineMs) {
       reject(new Error("HOL Guard fallback review deadline expired"));
       return;
     }
@@ -135,17 +156,7 @@ function runWindowsGuardProcess(
     proc.stdin?.on("error", () => {});
     // Keep this pipe open for the entire review. The launcher gives the bridge
     // its own stdin and closes that pipe once the hook payload is delivered.
-    proc.stdin?.write(JSON.stringify({
-      op: "launch",
-      command,
-      input_text: options.stdin,
-      cwd: options.cwd,
-      environment: options.env,
-      timeout_millis: remainingMs,
-      output_limit: WINDOWS_HOOK_OUTPUT_LIMIT,
-      allow_breakaway: false,
-      kill_on_close: true,
-    }) + "\n");
+    proc.stdin?.write(request + "\n");
   });
 }
 

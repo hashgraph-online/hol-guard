@@ -104,6 +104,12 @@ function nodeSpawn(command, argv, spawnOptions) {
 assert.deepEqual(await spawnGuardProcess(options), {
   exitCode: 1, stdout: '{"decision":"deny"}', stderr: "hook detail",
 });
+await assert.rejects(
+  spawnGuardProcess({...options, stdin: "é".repeat(8 * 1024 * 1024)}),
+  /request exceeds the supervisor limit/,
+);
+assert.equal(spawns, 1);
+assert.equal(fallbacks, 0);
 behavior = "missing";
 assert.equal((await spawnGuardProcess(options)).stdout, "legacy");
 assert.equal(fallbacks, 1);
