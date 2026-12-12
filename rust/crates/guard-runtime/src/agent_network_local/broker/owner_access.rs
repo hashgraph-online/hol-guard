@@ -263,6 +263,14 @@ impl Cache {
 
 static CACHE: Cache = Cache::new();
 
+pub(super) fn generation() -> u64 {
+    CACHE.generation.load(Ordering::SeqCst)
+}
+
+pub(super) fn check_generation(start: u64) -> Result<(), Failure> {
+    CACHE.check(start)
+}
+
 pub(crate) fn clear_owner_access() {
     CACHE.clear();
 }

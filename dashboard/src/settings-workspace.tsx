@@ -2048,7 +2048,7 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
               </div>
               <SettingsToggleRow
                 label="Enable Agent Networks"
-                description={draft.network_alpha_eligible === true ? "Off by default. Turning this off stops new Network activity and preserves encrypted local state." : "Requires an eligible Guard alpha release. Stable builds keep this unavailable."}
+                description={draft.network_alpha_eligible === true ? "Off by default. Turning this off stops new activity on this device and removes local relay credentials. Encrypted history stays here. Pair again to reconnect. To withdraw permission, open Guard Cloud → Settings → Security → Networks access." : "Requires an eligible Guard alpha release. Stable builds keep this unavailable."}
                 checked={draft.experimental_agent_networks_enabled === true}
                 disabled={draft.network_alpha_eligible !== true || saving || proofModalOpen}
                 onChange={(checked) => setDraft((current) => current ? { ...current, experimental_agent_networks_enabled: checked } : current)}

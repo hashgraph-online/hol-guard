@@ -6,6 +6,9 @@ use std::io::Write;
 mod dir;
 #[path = "guard_config_update_lifecycle_io.rs"]
 pub(super) mod lifecycle;
+#[cfg(feature = "agent_network_mls")]
+#[path = "guard_config_update_networks.rs"]
+mod networks;
 #[path = "guard_config_update_staging.rs"]
 mod staging;
 
@@ -147,6 +150,14 @@ impl WriteLock {
     /// Unknown outcome after rename is surfaced; callers must inspect current
     /// protected bytes, never replay the write or overwrite a concurrent edit.
     pub(crate) fn publish(&self, expected: Option<&str>, text: &str) -> Result<(), Failure> {
+        #[cfg(feature = "agent_network_mls")]
+        if crate::guard_config_load::network_alpha_eligible() {
+            return networks::publish(self, expected, text);
+        }
+        self.publish_config(expected, text)
+    }
+
+    fn publish_config(&self, expected: Option<&str>, text: &str) -> Result<(), Failure> {
         self.check()?;
         if text.len() > MAX_CONFIG_BYTES || read_home_config(&self.home)?.as_deref() != expected {
             return Err(failure("config_file_changed"));
