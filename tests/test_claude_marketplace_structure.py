@@ -407,16 +407,46 @@ def test_scan_marks_linked_default_hooks_unchecked(tmp_path: Path) -> None:
     assert check.passed is False
 
 
-def test_marketplace_discovery_skips_a_path_it_cannot_inspect(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("path", "content", "rule_id"),
+    [
+        ("hooks/hooks.json", b"{}" + b" " * (1024 * 1024), "CLAUDE_HOOKS_UNCHECKED"),
+        ("skills/report/SKILL.md", b"\xff", "CLAUDE_SKILL_UNCHECKED"),
+    ],
+)
+def test_scan_marks_unreadable_claude_components_unchecked(
+    tmp_path: Path, path: str, content: bytes, rule_id: str,
+) -> None:
+    _write_target(tmp_path, ".claude-plugin/plugin.json", '{"name":"report-tool"}')
+    _write_target(tmp_path, path, "").write_bytes(content)
+
+    result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="off", cisco_mcp_scan="off"))
+
+    check = next(
+        check
+        for category in result.categories
+        for check in category.checks
+        if check.name == "Claude hooks and skills are parseable"
+    )
+    assert check.completed is False
+    assert check.passed is False
+    assert any(finding.rule_id == rule_id and finding.file_path == path for finding in check.findings)
+
+
+@pytest.mark.parametrize("unavailable_path", ["unavailable", "unavailable/.claude-plugin"])
+def test_marketplace_discovery_skips_a_path_it_cannot_inspect(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unavailable_path: str,
+) -> None:
     _write_marketplace(
         tmp_path,
         [{"name": "unavailable", "source": "./unavailable"}, {"name": "available", "source": "./available"}],
     )
     (tmp_path / "available").mkdir()
+    (tmp_path / unavailable_path).parent.mkdir(exist_ok=True)
     is_symlink = Path.is_symlink
 
     def check_link(path: Path) -> bool:
-        if path == tmp_path / "unavailable":
+        if path == tmp_path / unavailable_path:
             raise PermissionError("Fixture path cannot be inspected")
         return is_symlink(path)
 

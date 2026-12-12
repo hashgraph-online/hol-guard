@@ -258,10 +258,25 @@ def check_hooks_and_skills(package: NormalizedPackage) -> CheckResult:
     for hook_path in hooks:
         hooks_file = root / hook_path
         try:
-            payload = json.loads(read_text_file_within_root(root, hooks_file))
+            content = read_text_file_within_root(root, hooks_file)
+        except (OSError, UnicodeError):
+            unchecked = True
+            issues.append(
+                _finding(
+                    "CLAUDE_HOOKS_UNCHECKED",
+                    "Claude hooks were not checked",
+                    "The scanner could not read the hook configuration as a bounded UTF-8 file.",
+                    "Use a small, regular UTF-8 JSON file inside the plugin directory.",
+                    file_path=hook_path,
+                    severity=Severity.INFO,
+                )
+            )
+            continue
+        try:
+            payload = json.loads(content)
             if not isinstance(payload, dict):
                 raise ValueError("hooks payload is not an object")
-        except (OSError, ValueError, RecursionError):
+        except (ValueError, RecursionError):
             issues.append(
                 _finding(
                     "CLAUDE_HOOKS_INVALID",
@@ -275,8 +290,19 @@ def check_hooks_and_skills(package: NormalizedPackage) -> CheckResult:
     for skill in package.components.get("skills", ()):
         skill_path = root / skill
         try:
-            content = skill_path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+            content = read_text_file_within_root(root, skill_path)
+        except (OSError, UnicodeError):
+            unchecked = True
+            issues.append(
+                _finding(
+                    "CLAUDE_SKILL_UNCHECKED",
+                    "Claude SKILL.md was not checked",
+                    "The scanner could not read the skill as a bounded UTF-8 file.",
+                    "Use a small, regular UTF-8 SKILL.md file inside the plugin directory.",
+                    file_path=skill,
+                    severity=Severity.INFO,
+                )
+            )
             continue
         if not has_frontmatter(content):
             issues.append(

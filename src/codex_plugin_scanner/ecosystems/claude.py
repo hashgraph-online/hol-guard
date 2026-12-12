@@ -56,11 +56,16 @@ def _marketplace_plugins(manifest_path: Path) -> list[PackageCandidate]:
         if not isinstance(entry, dict) or not isinstance(name := entry.get("name"), str) or not name.strip():
             continue
         plugin_root = _marketplace_plugin_root(root, entry.get("source"), plugin_base)
-        if plugin_root is None or not plugin_root.is_dir():
+        if plugin_root is None:
             continue
         config_dir = plugin_root / ".claude-plugin"
         own_manifest = config_dir / "plugin.json"
-        if config_dir.is_symlink() or own_manifest.is_symlink() or own_manifest.exists():
+        try:
+            if not plugin_root.is_dir() or config_dir.is_symlink():
+                continue
+            if own_manifest.is_symlink() or own_manifest.exists():
+                continue
+        except OSError:
             continue
         candidates.append(
             PackageCandidate(
