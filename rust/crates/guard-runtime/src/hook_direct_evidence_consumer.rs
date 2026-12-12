@@ -90,35 +90,39 @@ impl NativeEvidenceConsumer {
         }
         let queue = store.direct_evidence();
         if store.evidence_consumer_publication().as_deref() != Some(publication) {
-            if !batch.shutdown || handed_off(store, queue, publication).is_none() {
+            if !batch.shutdown {
                 return Err(STALE.to_owned());
             }
             // The attested peer owns the queue, or withdrew with it settled.
             // Wait out any page this publication committed before it lost the
-            // ACK, then hand off.
-            let _state = self.exclusive_until(deadline)?;
-            let Some(handoff) = handed_off(store, queue, publication) else {
-                return Err(STALE.to_owned());
-            };
-            let acknowledged = acknowledge(store, batch);
-            let mut outcome = CommittedBatch::default();
-            let quiesced = match handoff {
-                // The live peer's own drains report its writer's health.
-                Handoff::LivePeer => true,
-                // No publisher is left to report it, so this drain does.
-                Handoff::RetiredPeer => match drained_writer_health(store.guard_home()) {
-                    DrainedWriterHealth::Observed(fatal) => {
-                        outcome.store_fatal = fatal.filter(|fatal| !fatal.is_null());
-                        outcome.store_fatal.is_none() && settled(store, queue)
-                    }
-                    DrainedWriterHealth::Busy => false,
-                },
-            };
-            return outcome.into_wire_with_consumer(
-                queue,
-                acknowledged,
-                Some(self.status(quiesced)),
-            );
+            // ACK, then hand off. Otherwise a publisher another publisher
+            // displaced still drains its own queue below, from the binding
+            // withdrawn with its lease.
+            if handed_off(store, queue, publication).is_some() {
+                let _state = self.exclusive_until(deadline)?;
+                let Some(handoff) = handed_off(store, queue, publication) else {
+                    return Err(STALE.to_owned());
+                };
+                let acknowledged = acknowledge(store, batch);
+                let mut outcome = CommittedBatch::default();
+                let quiesced = match handoff {
+                    // The live peer's own drains report its writer's health.
+                    Handoff::LivePeer => true,
+                    // No publisher is left to report it, so this drain does.
+                    Handoff::RetiredPeer => match drained_writer_health(store.guard_home()) {
+                        DrainedWriterHealth::Observed(fatal) => {
+                            outcome.store_fatal = fatal.filter(|fatal| !fatal.is_null());
+                            outcome.store_fatal.is_none() && settled(store, queue)
+                        }
+                        DrainedWriterHealth::Busy => false,
+                    },
+                };
+                return outcome.into_wire_with_consumer(
+                    queue,
+                    acknowledged,
+                    Some(self.status(quiesced)),
+                );
+            }
         }
         // Observers neither acquire the consumer gate nor start a writer.
         if !batch.shutdown {
