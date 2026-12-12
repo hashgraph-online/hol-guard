@@ -113,6 +113,7 @@ pub(crate) fn brace_runs_a_command_unquoted(text: &str) -> bool {
 /// The operand runs to the `}` that closes it, past any nested `${…}`. A
 /// nested expansion or a command substitution has quoting rules of its own,
 /// so any `'` beside one, or any command substitution at all, is refused.
+/// Arithmetic (`$((1+2))`) is skipped when the arithmetic reader accepts it.
 pub(crate) fn operand_quotes(rest: &[char]) -> bool {
     let mut depth = 1usize;
     let mut nested = false;
@@ -121,7 +122,14 @@ pub(crate) fn operand_quotes(rest: &[char]) -> bool {
     while index < rest.len() {
         match rest[index] {
             '"' | '\\' | '`' => return true,
-            '$' if rest.get(index + 1) == Some(&'(') => return true,
+            // Arithmetic runs no command; the reader refuses any quote,
+            // escape or substitution inside it.
+            '$' if rest.get(index + 1) == Some(&'(') => {
+                match crate::parser_segments::arithmetic_close(rest, index) {
+                    Some(close) => index = close,
+                    None => return true,
+                }
+            }
             '$' if rest.get(index + 1) == Some(&'{') => {
                 depth += 1;
                 nested = true;
