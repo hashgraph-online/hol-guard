@@ -45,14 +45,17 @@ def _check_status(result: ScanResult, name: str) -> str:
     return "evaluated" if any(check.applicable for check in checks) else "not_applicable"
 
 
-def _scan(case: dict[str, Any], root: Path, revision: str, *, behavior: bool = False) -> dict[str, Any]:
+def _scan(
+    case: dict[str, Any], root: Path, revision: str, *, behavior_package_digest: str | None = None
+) -> dict[str, Any]:
+    behavior = behavior_package_digest is not None
     result = scan_plugin(root, BEHAVIOR_SCAN if behavior else STATIC_ONLY)
     bind_source_revision = case.get("bindSourceRevision", case["label"] != "incomplete")
     verification = verify_plugin(root, behavior=True) if behavior else None
     payload = build_json_payload(
         replace(result, timestamp=OBSERVED_AT.isoformat()),
         source_revision=revision if bind_source_revision else None,
-        package_digest=_json_digest({"files": case["files"]}) if behavior else None,
+        package_digest=behavior_package_digest,
         verification=verification,
         now=OBSERVED_AT,
     )
@@ -133,7 +136,7 @@ def _materialize(files: dict[str, str], root: Path) -> None:
 
 def _behavior_cases() -> list[dict[str, Any]]:
     server = CORPUS.with_name("discovery_server.py").read_text(encoding="utf-8")
-    mcp = json.dumps({"mcpServers": {"fixture": {"command": sys.executable, "args": ["-I", "-B", "-c", server]}}})
+    mcp = json.dumps({"mcpServers": {"fixture": {"command": "python", "args": ["-I", "-B", "-c", server]}}})
     return [
         {
             "id": f"discovery-{suffix}",
@@ -183,13 +186,21 @@ def run_calibration(*, include_behavior: bool = False) -> dict[str, Any]:
             raise ValueError(f"invalid not-applicable expectation for {case_id}")
         if "bindSourceRevision" in case and type(case["bindSourceRevision"]) is not bool:
             raise ValueError(f"invalid source binding for {case_id}")
-        revision = _json_digest(case["files"])
+        files = case["files"]
+        revision = _json_digest(files)
+        behavior_package_digest = None
+        if behavior:
+            # Compare the logical fixture across installations while binding the scan to the files it reads.
+            config = json.loads(files[".mcp.json"])
+            config["mcpServers"]["fixture"]["command"] = sys.executable
+            files = {**files, ".mcp.json": json.dumps(config)}
+            behavior_package_digest = _json_digest({"files": files})
         runs = []
         for _ in range(2):
             with TemporaryDirectory(prefix="scanner-calibration-") as directory:
                 root = Path(directory) / case_id
-                _materialize(case["files"], root)
-                runs.append(_scan(case, root, revision, behavior=behavior))
+                _materialize(files, root)
+                runs.append(_scan(case, root, revision, behavior_package_digest=behavior_package_digest))
         results.append(
             {
                 "id": case_id,

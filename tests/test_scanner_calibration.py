@@ -101,6 +101,7 @@ def test_behavior_cases_require_real_high_confidence_evidence(monkeypatch):
         calls.append(behavior)
         config = json.loads((root / ".mcp.json").read_text(encoding="utf-8"))
         assert set(config["mcpServers"]) == {"fixture"}
+        assert config["mcpServers"]["fixture"]["command"] == scanner_calibration.sys.executable
         return VerificationResult(verify_pass=False, cases=(), workspace=str(root))
 
     monkeypatch.setattr(scanner_calibration, "verify_plugin", unavailable_probe)
@@ -119,6 +120,9 @@ def test_behavior_cases_require_real_high_confidence_evidence(monkeypatch):
     assert report["metrics"]["unavailableLabeledCases"] == 2
     comparison = compare_reports(report, static_report)
     assert comparison["corpusChanges"]["added"] == sorted(cases)
+    monkeypatch.setattr(scanner_calibration.sys, "executable", "/fixture/other-install/python")
+    other_install = run_calibration(include_behavior=True)
+    assert compare_reports(other_install, report) == {"cases": []}
 
 
 @pytest.mark.parametrize(
