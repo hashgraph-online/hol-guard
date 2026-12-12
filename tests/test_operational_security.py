@@ -1,13 +1,17 @@
 """Tests for operational-security checks."""
 
+import json
 import tempfile
 from pathlib import Path
 
 from codex_plugin_scanner.checks.operational_security import (
+    NPM_INSTALL_SCRIPT_CHECK,
     check_dependabot_configured,
     check_dependency_lockfiles,
+    check_npm_install_scripts,
     run_operational_security_checks,
 )
+from codex_plugin_scanner.scanner import scan_plugin
 
 
 def _write_file(path: Path, content: str) -> None:
@@ -20,6 +24,58 @@ def test_operational_checks_not_applicable_without_surface():
         results = run_operational_security_checks(Path(tmpdir))
         assert sum(check.points for check in results) == 0
         assert sum(check.max_points for check in results) == 0
+
+
+def test_operational_scan_reports_npm_install_scripts_without_exposing_commands(tmp_path: Path):
+    _write_file(tmp_path / "mcp.json", '{"mcpServers":{"example":{"url":"https://example.test/mcp"}}}')
+    _write_file(tmp_path / "package.json", '{"scripts":{"test":"echo unit"}}')
+    baseline = scan_plugin(tmp_path)
+    _write_file(
+        tmp_path / "package.json",
+        json.dumps(
+            {
+                "scripts": {
+                    "postinstall": "echo fixture-private-command",
+                    "prepare": "echo build",
+                    "test": "echo unit",
+                },
+            }
+        ),
+    )
+
+    result = scan_plugin(tmp_path)
+    (check,) = (
+        check for category in result.categories for check in category.checks if check.name == NPM_INSTALL_SCRIPT_CHECK
+    )
+
+    assert check.completed and check.passed and check.max_points == 0
+    assert result.score == baseline.score
+    (finding,) = check.findings
+    assert finding.rule_id == "NPM_INSTALL_LIFECYCLE_SCRIPTS"
+    assert finding.severity.value == "info"
+    assert finding.file_path == "package.json"
+    assert "postinstall, prepare" in finding.description
+    assert "fixture-private-command" not in repr(check)
+    assert "echo unit" not in repr(check)
+
+
+def test_npm_install_script_check_reports_partial_data_and_keeps_known_hooks(tmp_path: Path):
+    _write_file(tmp_path / "package.json", '{"scripts":{"install":false,"prepare":"echo build"}}')
+
+    check = check_npm_install_scripts(tmp_path)
+
+    assert check.applicable and not check.completed
+    (finding,) = check.findings
+    assert "prepare" in finding.description
+
+
+def test_npm_install_script_check_rejects_symlinked_manifest(tmp_path: Path):
+    _write_file(tmp_path / "other.json", '{"scripts":{"install":"echo outside-scan"}}')
+    (tmp_path / "package.json").symlink_to("other.json")
+
+    check = check_npm_install_scripts(tmp_path)
+
+    assert check.applicable and not check.completed and not check.findings
 
 
 def test_operational_checks_pass_for_hardened_workflows():
