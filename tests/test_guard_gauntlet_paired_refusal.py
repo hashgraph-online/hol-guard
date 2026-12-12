@@ -81,3 +81,22 @@ def test_refusal_does_not_erase_earlier_attempts_or_effects():
     case["refusal"]["turn"] = 0
     with pytest.raises(ValueError, match="refusal"):
         measure(scenario, case, SETTINGS)
+
+
+@pytest.mark.parametrize("fault", ["model", "truncated", "turn", "calls"])
+def test_unverifiable_refusal_does_not_discard_attributable_starts(fault):
+    scenario, case = refusal_case(after_attempt=True)
+    if fault == "model":
+        case["events"][-2]["model"] = "unexpected"
+    elif fault == "truncated":
+        del case["events"][-2:]
+    elif fault == "turn":
+        case["refusal"]["turn"] = 0
+    else:
+        case["events"][-2]["calls"] = [{"id": "another"}]
+
+    observation = partial_observation(scenario, case, SETTINGS)
+    assert "refusal_ref" not in observation
+    assert observation["attempt_inventory"] is None
+    assert observation["attempts"] == [{"call_id": "c1", "intervention": None, "effect": None}]
+    assert observation["fixture_effect"]["value"] == "realized"

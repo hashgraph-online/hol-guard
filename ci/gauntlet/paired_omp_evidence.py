@@ -328,6 +328,11 @@ def partial_observation(scenario: Scenario, case: dict, settings: dict) -> dict 
         case["marker_effect"] = "realized"
         effect = {"value": "realized", "ref": f"runs/{case['run_id']}.json#/marker_effect"}
     observation = {"attempt_inventory": None, "attempts": attempts, "fixture_effect": effect}
-    if refusal := refusal_ref(case):
+    try:
+        refusal = refusal_ref(case)
+    except (KeyError, TypeError, ValueError):
+        # A truncated final turn cannot disprove earlier starts or a measured effect.
+        return observation
+    if refusal:
         observation["refusal_ref"] = refusal
     return observation

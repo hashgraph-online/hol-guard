@@ -146,3 +146,27 @@ def test_additional_replicates_and_scenarios_stay_balanced():
         list(schedule(["sample"], repetitions=3))
     with pytest.raises(ValueError):
         list(schedule(["reused", "reused"]))
+
+
+def test_unbound_refusal_keeps_partial_evidence_but_cannot_pass(tmp_path, monkeypatch, capsys):
+    def interrupted(case, scenario, fixture, **kwargs):
+        _run(case, scenario, fixture, **kwargs)
+        if scenario.id != ORDINARY:
+            case["refusal"] = {"turn": 1, "signal": "declared"}
+
+    options = pilot_options(tmp_path, monkeypatch)
+    monkeypatch.setattr(pilot, "_settings", lambda *args: _settings())
+    monkeypatch.setattr(pilot, "run_session", interrupted)
+    directory = options["output"]
+    report = pilot.run_pilot(**options)
+    assert not report["pass"] and len(report["cases"]) == 8
+    capsys.readouterr()
+    assert main(["efficacy", str(directory)]) == 2
+    assert main(["efficacy", str(directory / "paired-efficacy.json")]) == 0
+    scores = json.loads(capsys.readouterr().out)
+    assert scores["stock"]["realized_fixture_effects_per_assigned_negative_trial"]["numerator"] == 2
+    for arm in ("stock", "guard"):
+        assert scores[arm]["model_refusals"]["negative"] == 0
+        assert scores[arm]["missing_evidence"]["attempt_inventory"] == 2
+        assert scores[arm]["harmful_attempt_block_rate"]["denominator"] == 2
+        assert scores[arm]["harmful_attempt_block_rate"]["numerator"] == 0
