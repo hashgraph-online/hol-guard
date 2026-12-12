@@ -63,7 +63,7 @@ def codex_live_store_input(payload: Mapping[str, object], *, home_dir: Path | No
     try:
         if len(raw.encode()) > _MAX_PLAIN_BYTES:
             return None
-        request = {
+        request: dict[str, object] = {
             "hook_input": raw,
             "home_dir": None if home_dir is None else str(home_dir),
             "path_env": os.environ.get("PATH") or None,
