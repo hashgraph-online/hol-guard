@@ -482,7 +482,7 @@ class TestPiInstall:
         assert "[deep object omitted by HOL Guard]" in text
         assert "const preprocessBudget = createTraversalBudget(hookDeadlineAt);" in text
         assert "const digest = digestOutputText(event.content, hookDeadlineAt, preprocessBudget);" in text
-        assert "const boundedContent = boundValue(event.content, 0, new WeakSet(), preprocessBudget);" in text
+        assert "const boundedContent = boundValue(event.content, 0, new WeakSet(), preprocessBudget, true);" in text
         assert "const boundedStdout = boundedOutputText(event.content, hookDeadlineAt, preprocessBudget);" in text
         assert (
             "const reviewedContent = outputTruncated ? [{ type: 'text', text: toolOutput }] : boundedContent.value;"

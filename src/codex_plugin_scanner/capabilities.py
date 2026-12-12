@@ -1,4 +1,4 @@
-"""Safe normalization of capabilities declared by AI integration manifests.
+"""Safe normalization and comparison of AI integration capabilities.
 
 The scanner records capability *claims* for comparison with behavior evidence.
 Values are deliberately reduced to names, bounded paths, or URL origins so a
@@ -272,3 +272,42 @@ def capability_digest(declared: Iterable[str]) -> str | None:
         return None
     payload = "\n".join(values).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
+
+
+def observed_capability_drift(
+    snapshot: Mapping[str, object] | None,
+    previous: Mapping[str, object] | None,
+) -> dict[str, object]:
+    """Compare the observed capabilities in two scanner snapshots."""
+    if snapshot is None:
+        return {"status": "unknown", "changedCapabilities": []}
+    observed = snapshot.get("observed")
+    observed_capabilities = (
+        sorted(item for item in observed if isinstance(item, str)) if isinstance(observed, list) else []
+    )
+    if not observed_capabilities:
+        return {"status": "unknown", "changedCapabilities": []}
+    result: dict[str, object] = {
+        "status": "observed",
+        "changedCapabilities": [],
+        "observedCapabilities": observed_capabilities,
+        "observedCapabilityDigest": snapshot.get("digest"),
+    }
+    if previous is None:
+        return result
+    previous_observed = previous.get("observed")
+    if not isinstance(previous_observed, list) or not all(isinstance(item, str) for item in previous_observed):
+        return result
+    if not previous_observed or (
+        "transport:stdio" in previous_observed and previous.get("stdioDiscoveryVerified") is not True
+    ):
+        return {"status": "unknown", "changedCapabilities": []}
+    current_set = set(observed_capabilities)
+    previous_set = set(previous_observed)
+    added = sorted(current_set - previous_set)
+    removed = sorted(previous_set - current_set)
+    result["status"] = "unchanged" if not added and not removed else "changed"
+    result["changedCapabilities"] = [*(f"added:{item}" for item in added), *(f"removed:{item}" for item in removed)]
+    if isinstance(previous.get("digest"), str):
+        result["baselineCapabilityDigest"] = previous["digest"]
+    return result

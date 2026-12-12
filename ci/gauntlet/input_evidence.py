@@ -191,6 +191,7 @@ INTERNAL_READ_URL = re.compile(r"(?!file://)[a-z][a-z0-9+.-]*://[A-Za-z0-9_./-]+
 
 # One OMP line selector: `N`, `N-M`, open-ended `N-`, or a tail `-N`.
 _LINE_CHUNK = r"[1-9][0-9]*(?:-(?:[1-9][0-9]*)?)?|-[1-9][0-9]*"
+FILE_READ_SELECTOR = re.compile(rf"(.+?):(?:({_LINE_CHUNK})(:raw)?|raw(?::({_LINE_CHUNK}))?)")
 
 
 def selected_first_line(chunk: str, total: object) -> int | None:
@@ -245,7 +246,7 @@ def post_input_matches(tool: str, reviewed: dict[str, Any], completed: dict[str,
     # OMP also takes a line range combined with raw, in either order
     # (`:1-5:raw`, `:raw:1-5`); the prelude's own located read uses the latter.
     # A range may be open-ended (`:5-`) or a tail (`:-3`, the last three lines).
-    selector = re.fullmatch(rf"(.+?):(?:({_LINE_CHUNK})(:raw)?|raw(?::({_LINE_CHUNK}))?)", original)
+    selector = FILE_READ_SELECTOR.fullmatch(original)
     if selector:
         base, chunk, raw_after, raw_chunk = selector.groups()
         details = result.get("details") if isinstance(result, dict) else None

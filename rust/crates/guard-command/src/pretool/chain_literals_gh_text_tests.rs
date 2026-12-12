@@ -10,6 +10,24 @@ const BODY: &str = "$(cat <<'EOF'\n## Summary\n\nUse `id` and **bold** [docs](x)
 const WRITTEN: &str = "## Summary\n\nUse _id_ and __bold__ _docs_(x).";
 
 #[test]
+fn longer_quoted_prose_still_requires_a_text_flag_and_a_bounded_command() {
+    let body = "Changes to the layout.\n".repeat(200);
+    let value = format!("\"$(cat <<'EOF'\n{body}EOF\n)\"");
+    for prefix in ["gh pr create --body", "gh issue comment 7 -b"] {
+        let command = format!("{prefix} {value}");
+        assert_eq!(
+            projected(&command),
+            Some(format!("{prefix} \"{}\"", body.trim_end()))
+        );
+        assert!(projected(&command.replace("'EOF'", "EOF")).is_none());
+        assert!(projected(&command.replace(&body, &body.repeat(2))).is_none());
+    }
+    for prefix in ["gh pr create --body-file", "git commit -m", "cat"] {
+        assert!(projected(&format!("{prefix} {value}")).is_none());
+    }
+}
+
+#[test]
 fn gh_text_flags_read_a_heredoc_body_as_text() {
     for (prefix, suffix) in [
         ("gh pr create --title \"fix(nav): tidy\" --body", ""),

@@ -24,8 +24,11 @@ from .native_policy_snapshot_constants import (
     POLICY_SNAPSHOT_MAX_BYTES,
     NativePolicySnapshotError,
 )
+from .native_policy_snapshot_policy import GUARD_HOME_SCOPE_FEATURE, materialize_scope_request, policy_scope_fields
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from .native_runtime_values import NativeRuntimeStatus
 
 _DEADLINE: ContextVar[float | None] = ContextVar("business_snapshot_deadline", default=None)
@@ -106,12 +109,6 @@ def _selected_runtime(*, business: bool = True) -> NativeRuntimeStatus:
     ):
         raise NativePolicySnapshotError("native_business_policy_consumer_unavailable")
     return status
-
-
-def require_native_snapshot_runtime(*, business: bool) -> None:
-    """Fail closed unless the selected resident exposes the build/inspect ops."""
-
-    _selected_runtime(business=business)
 
 
 def _native_content_operation(
@@ -212,25 +209,30 @@ def _validate_business_snapshot_content(
 def build_native_business_snapshot(
     request: Mapping[str, object],
     *,
+    guard_home: Path | None = None,
     deadline_monotonic: float | None = None,
 ) -> dict[str, object]:
     token = begin_business_deadline(deadline_monotonic)
     try:
-        return _build_native_business_snapshot(request)
+        return _build_native_business_snapshot(request, guard_home=guard_home)
     finally:
         end_business_deadline(token)
 
 
-def _build_native_business_snapshot(request: Mapping[str, object]) -> dict[str, object]:
+def _build_native_business_snapshot(request: Mapping[str, object], *, guard_home: Path | None) -> dict[str, object]:
     """Forward a typed constructor request, then verify returned binding/content."""
 
-    result = _native_content_operation("policy-snapshot-build", request)
+    status = _selected_runtime(business="business_policy" in request)
+    assert status.capabilities is not None
+    if guard_home is not None:
+        native_scope = GUARD_HOME_SCOPE_FEATURE in status.capabilities.features
+        request = {**request, **policy_scope_fields(guard_home, native_scope=native_scope)}
+    result = _native_content_operation("policy-snapshot-build", request, status=status)
     for field in (
         "generation",
         "runtime_identity",
         "rule_digest",
         "mode",
-        "scope_contract",
         "effective_policy",
         "issued_at_ms",
         "expires_at_ms",
@@ -239,6 +241,8 @@ def _build_native_business_snapshot(request: Mapping[str, object]) -> dict[str, 
     ):
         if (field in result) != (field in request) or result.get(field) != request.get(field):
             raise NativePolicySnapshotError("native_business_policy_content_invalid")
+    if "guard_home" not in request and result.get("scope_contract") != request.get("scope_contract"):
+        raise NativePolicySnapshotError("native_business_policy_content_invalid")
     if "business_policy" in result:
         # The constructor already ran the resident's full validation and the
         # caller re-checks the MAC. A business binding additionally takes the
@@ -261,6 +265,7 @@ def materialize_native_snapshot(request: Mapping[str, object]) -> dict[str, obje
     assert status.identity is not None and status.capabilities is not None
     if "native-policy-snapshot-materialize-v1" not in status.capabilities.features:
         raise NativePolicySnapshotError("native_business_policy_consumer_unavailable")
+    request = materialize_scope_request(request, status.capabilities.features)
     timeout = _remaining_timeout()
     # The runtime gives up on a held generation lock well inside the time this
     # process may run, so contention is reported as such and never cut off

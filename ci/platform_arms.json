@@ -2230,9 +2230,9 @@
    "verdict": "other-platform",
    "note": "Windows locks the gate with `LockFileEx` in its own arm; elsewhere `Unsupported` fails closed, because the store's single-writer rule has no substitute.",
    "file": "rust/crates/guard-runtime/src/hook_evidence_store_gate.rs",
-   "item": "fn open_gate(_path: &Path) -> Result<File, io::Error>",
+   "item": "fn open_gate(_path: &Path, _create: bool) -> Result<File, io::Error>",
    "cfg": "not(any(unix, windows))",
-   "body": "b73be37c214b"
+   "body": "5c9b26254e52"
   },
   {
    "file": "rust/crates/guard-runtime/src/hook_process_spawn.rs",

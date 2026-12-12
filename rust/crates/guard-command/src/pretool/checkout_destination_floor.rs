@@ -385,7 +385,7 @@ impl Screen {
             || (!inside_workspace
                 && self.homes.iter().any(|home| {
                     path.starts_with(home)
-                        && super::screens::home_execution_control_target(path, home, &outside)
+                        && super::screens::home_execution_control_target(path, home, &outside, false)
                 }))
             || (resolved
                 && super::hooks_path::configured_hooks_write(
