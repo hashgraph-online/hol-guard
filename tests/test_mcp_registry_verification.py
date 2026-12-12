@@ -47,6 +47,16 @@ def test_verify_rejects_unsupported_registry_schema(tmp_path: Path) -> None:
     assert not result.traces
 
 
+def test_verify_accepts_registry_metadata_without_optional_distributions(tmp_path: Path) -> None:
+    (tmp_path / "server.json").write_text(
+        '{"name":"test.example/lookup","description":"Lookup example records","version":"1.0.0"}',
+        encoding="utf-8",
+    )
+    result = verify_plugin(tmp_path)
+    assert result.verify_pass
+    assert not result.traces
+
+
 def test_verify_rejects_invalid_registry_fields(tmp_path: Path) -> None:
     manifest = tmp_path / "server.json"
     manifest.write_text(

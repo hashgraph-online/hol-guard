@@ -8,7 +8,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .ecosystems.mcp import is_registry_mcp_manifest, read_mcp_manifest
+from .ecosystems.mcp import read_mcp_manifest
 from .path_support import path_entry_exists
 from .verification_case import VerificationCase, VerificationResult
 
@@ -50,9 +50,6 @@ def _check_registry_manifest(root: Path, path: Path) -> VerificationCase:
     check = "MCP Registry manifest"
     if not readable:
         return VerificationCase("manifest", check, False, "Cannot read server.json as bounded JSON", "invalid-json")
-    if not is_registry_mcp_manifest(manifest):
-        return VerificationCase("manifest", check, False, "server.json is not an MCP Registry declaration", "schema")
-
     schema = manifest.get("$schema", _DEFAULT_SCHEMA)
     version = _SCHEMA_VERSIONS.get(schema) if isinstance(schema, str) else None
     if version is None:
