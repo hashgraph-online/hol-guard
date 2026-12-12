@@ -29,9 +29,17 @@ _EDGE = {
 _LIFECYCLE_EDGE = {"harness_response": {"hookSpecificOutput": {"hookEventName": "PermissionRequest"}}}
 
 
-@pytest.mark.parametrize("sent", [False, True])
+@pytest.mark.parametrize(
+    ("attempted", "failure_code", "uncertain"),
+    [
+        (False, None, False),
+        (True, "native_client_start_failed", False),
+        (True, "native_client_stream_failed", True),
+        (True, None, True),
+    ],
+)
 def test_lost_direct_post_tool_reply_keeps_fallback_review_but_avoids_evidence_replay(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, sent: bool
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, attempted: bool, failure_code: str | None, uncertain: bool
 ) -> None:
     monkeypatch.setattr(
         direct,
@@ -43,11 +51,12 @@ def test_lost_direct_post_tool_reply_keeps_fallback_review_but_avoids_evidence_r
     )
 
     def request(*, on_send, **_kwargs):
-        if sent:
+        if attempted:
             on_send()
         return None
 
     monkeypatch.setattr(direct, "_resident_request", request)
+    monkeypatch.setattr(direct, "native_resident_client_failure_code", lambda: failure_code)
     seen: list[dict[str, object]] = []
 
     def review(**kwargs: object) -> dict[str, object]:
@@ -76,9 +85,9 @@ def test_lost_direct_post_tool_reply_keeps_fallback_review_but_avoids_evidence_r
         post_tool_evidence=evidence,
     ) == (_EDGE, False)
     (fallback,) = seen
-    assert fallback["record_receipt"] is not sent
-    assert fallback["record_activity"] is not sent
-    assert evidence.uncertain is sent
+    assert fallback["record_receipt"] is not uncertain
+    assert fallback["record_activity"] is not uncertain
+    assert evidence.uncertain is uncertain
 
 
 def test_native_hook_direct_decodes_an_answer(monkeypatch, tmp_path: Path) -> None:

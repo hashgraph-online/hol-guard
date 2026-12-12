@@ -1,6 +1,7 @@
 """Daemon availability routes preserve managed structured withholding."""
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -78,8 +79,6 @@ def test_unavailable_event_route_uses_native_projection_and_activity_marker(
     monkeypatch: pytest.MonkeyPatch,
     modern: bool,
 ) -> None:
-    from types import SimpleNamespace
-
     from codex_plugin_scanner.guard.native_post_tool_evidence import POST_TOOL_EVIDENCE_ACK_FEATURE
 
     recorded: list[dict[str, object]] = []
@@ -178,6 +177,12 @@ def test_structured_outage_overlay_does_not_read_python_config(monkeypatch: pyte
 def test_unavailable_event_reuses_resident_structured_outage(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, required: bool, route: str
 ) -> None:
+    # This fixture models the renderer that records evidence inline.
+    monkeypatch.setattr(
+        hook_worker_unavailable,
+        "native_runtime_status",
+        lambda **_kwargs: SimpleNamespace(capabilities=SimpleNamespace(features=())),
+    )
     withhold = hook_worker_unavailable.withhold_structured_destination({})
     worker = hook_worker.HookWorker(store=GuardStore(tmp_path))
     overlay = withhold if required else {}
