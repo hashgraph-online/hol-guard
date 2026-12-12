@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
 import { readSwarm } from "./swarm/api";
-import { NetworkConsentRequired, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, type AgentNetworkLocalStatus } from "./guard-api";
+import { checkEarlierEnrollment, NetworkConsentRequired, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, type AgentNetworkLocalStatus } from "./guard-api";
 import { ActionButton } from "./approval-center-primitives";
 import { AgentNetworkEnrollmentConflictError, checkAgentNetworkEnrollment, confirmAgentNetworkEnrollment, connectAgentNetworkEnrollment, quoteAgentNetworkEnrollment, type AgentNetworkEnrollment, type AgentNetworkEnrollmentConfirmation, type AgentNetworkEnrollmentQuote } from "./guard-api";
 
@@ -14,9 +14,44 @@ const parkedKey = confirmationKey + "-parked";
 function olderReference() {
   try {
     const receipt = JSON.parse(sessionStorage.getItem("guard-network-enrollment-confirmation-v1") ?? "{}");
-    if (runtimeIdPattern.test(receipt.runtime_id)) return "Registration ID " + receipt.runtime_id;
-    if (runtimeIdPattern.test(receipt.quote_id)) return "Quote ID " + receipt.quote_id;
+    if (typeof receipt.runtime_id === "string" && runtimeIdPattern.test(receipt.runtime_id)) return { runtime: receipt.runtime_id };
+    if (typeof receipt.quote_id === "string" && runtimeIdPattern.test(receipt.quote_id)) return { quote: receipt.quote_id };
   } catch { /* A damaged receipt must never trigger a purchase. */ }
+}
+
+function EarlierReceipt() {
+  const [legacy] = useState(olderReference);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const generation = useRef(0);
+  useEffect(() => {
+    const clear = () => { generation.current++; setMessage(""); setBusy(false); };
+    window.addEventListener("blur", clear);
+    return () => { generation.current++; window.removeEventListener("blur", clear); };
+  }, []);
+  if (!legacy) return null;
+  async function check(id: string) {
+    const current = ++generation.current;
+    setBusy(true);
+    setMessage("");
+    try {
+      const result = await checkEarlierEnrollment(id);
+      if (current !== generation.current) return;
+      if (result.runtime_id !== id || !["pending", "registered", "failed"].includes(result.registration)) throw new Error();
+      setMessage("Earlier registration is " + result.registration + ".");
+    } catch {
+      if (current === generation.current) setMessage("Could not verify this receipt. Connect the original owner’s Cloud account and try again.");
+    } finally {
+      if (current === generation.current) setBusy(false);
+    }
+  }
+  const runtime = legacy.runtime;
+  return <details className="mt-3 text-sm"><summary>Earlier registration saved on this device</summary>
+    <p>Check this reference with the original Broker account before paying again.</p>
+    <code className="break-all">{runtime ? "Registration ID " + runtime : "Quote ID " + legacy.quote}</code>
+    {runtime && <ActionButton type="button" variant="quiet" disabled={busy} onClick={() => void check(runtime)}>Check earlier registration</ActionButton>}
+    {message && <p role="status">{message}</p>}
+  </details>;
 }
 
 function moveReceipt(from: string, to: string) {
@@ -98,7 +133,6 @@ function Enrollment({ networks }: { networks: NonNullable<AgentNetworkLocalStatu
   const [locked, setLocked] = useState(false);
   const [replacement, setReplacement] = useState<string>();
   const [parked, setParked] = useState(false);
-  const [legacy] = useState(olderReference);
   const fee = quote?.registration_fee_credits;
   const invalidName = !!name.trim() && !validEnrollmentName(name.trim());
   const validTarget = networks.some(n => n.network_id === network) && agents.some(a => a.ref === agent);
@@ -282,9 +316,7 @@ function Enrollment({ networks }: { networks: NonNullable<AgentNetworkLocalStatu
   }
   return <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby={id}>
     <h3 id={id} className="font-semibold text-brand-dark">Register an agent with Broker</h3>
-    {legacy && <details className="mt-3 text-sm"><summary>Earlier registration saved on this device</summary>
-      <p>Check this reference with the original Broker account before paying again. Cloud sign-in cannot verify an API-key receipt.</p>
-      <code className="break-all">{legacy}</code></details>}
+    <EarlierReceipt />
     {checking ? <p role="status">Checking this device…</p> : <form className="mt-3 space-y-3 text-sm" aria-busy={busy}
       onSubmit={event => { event.preventDefault(); if (!busy && !locked && !connected && !failed && (saved || (validTarget && validEnrollmentName(name.trim())))) void submit(); }}>
       {!saved && !locked && <>

@@ -546,6 +546,9 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
             "quote_id",
             "accepted_fee_credits",
         ]),
+        "/v1/agent-network/broker/registration" if body.get("legacy_runtime_id").is_some() => {
+            exact_fields(&["legacy_runtime_id"])
+        }
         "/v1/agent-network/broker/pair" if body.get("agent_ref").is_some() => {
             exact_fields(&["intent_id", "runtime_id", "agent_ref"])
         }
@@ -588,6 +591,16 @@ fn dashboard_broker_requests_are_limited_to_paid_enrollment_payloads() {
             "/v1/agent-network/broker/registration",
             json!({"intent_id":"intent","runtime_id":"id"}),
             json!({"runtime_id":"id"}),
+        ),
+        (
+            "/v1/agent-network/broker/registration",
+            json!({"legacy_runtime_id":"id"}),
+            json!({"legacy_runtime_id":"id","owner_key":"key"}),
+        ),
+        (
+            "/v1/agent-network/broker/pair",
+            json!({"intent_id":"intent","runtime_id":"id"}),
+            json!({"legacy_runtime_id":"id"}),
         ),
         (
             "/v1/agent-network/broker/pair",

@@ -254,13 +254,15 @@ test("previous API-key references stay local and oversized quotes cannot be acce
   await panel.getByText("Earlier registration saved on this device").click();
   await expect(panel.getByText("Registration ID " + runtimeId)).toBeVisible();
   await expect(panel).not.toContainText("Private old name");
+  await panel.getByRole("button", { name: "Check earlier registration" }).click();
+  await expect(panel.getByText("Earlier registration is pending.")).toBeVisible();
   await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
   await panel.getByLabel("Network for registration").selectOption("alpha");
   await panel.getByLabel("Agent name").fill("Research");
   await panel.getByRole("button", { name: "Get registration quote" }).click();
   await expect(panel.getByRole("alert")).toContainText("could not complete");
   await expect(panel.getByRole("button", { name: /Register for/ })).toHaveCount(0);
-  expect(calls).toEqual([]);
+  expect(calls).toEqual([{ action: "registration", body: { legacy_runtime_id: runtimeId } }]);
 });
 
 test("paid registration requires a recoverable confirmation", async ({ page }) => {

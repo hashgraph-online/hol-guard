@@ -78,6 +78,18 @@ pub(super) fn enroll_runtime(home: &Path, body: &Value) -> Reply {
 
 pub(super) fn enrollment_status(home: &Path, body: &Value) -> Reply {
     gate(home)?;
+    // Old receipts have no local intent. Only allow a read using the current
+    // owner's proof. The Broker checks runtime ownership before returning status.
+    if body.get("legacy_runtime_id").is_some() {
+        exact(body, &["legacy_runtime_id"])?;
+        let id = body["legacy_runtime_id"]
+            .as_str()
+            .filter(|id| is_uuid(id))
+            .ok_or_else(|| (400, json!({"error":"invalid_runtime_id"})))?;
+        let access = Owner::resolve(home)?;
+        let raw = access.request(home, Action::Status(id), &json!({}))?;
+        return registration_view(&raw, Some(id));
+    }
     exact(body, &["intent_id", "runtime_id"])?;
     let Some(id) = body
         .get("runtime_id")

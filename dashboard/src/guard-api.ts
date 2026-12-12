@@ -2615,6 +2615,10 @@ export function checkAgentNetworkEnrollment(intent_id: string, runtime_id: strin
   return enrollmentRequest("registration", { intent_id, runtime_id });
 }
 
+export function checkEarlierEnrollment(legacy_runtime_id: string): Promise<AgentNetworkEnrollment> {
+  return enrollmentRequest("registration", { legacy_runtime_id });
+}
+
 export function connectAgentNetworkEnrollment(intent_id: string, runtime_id: string, agent_ref?: string): Promise<{ relay_uaid: string }> {
   return enrollmentRequest("pair", { intent_id, runtime_id, agent_ref });
 }

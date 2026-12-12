@@ -139,16 +139,27 @@ impl Intent {
             {
                 return Err(stale());
             }
-            if items.len() >= LIMIT {
-                let slot = items
-                    .iter()
-                    .position(|i| i.reclaimable(active))
-                    .ok_or_else(|| (409, json!({"error":"network_enrollment_limit"})))?;
-                items.remove(slot);
-            }
+            Self::make_room(items, active)?;
             items.push(self.clone());
             Ok(())
         })
+    }
+
+    fn make_room(items: &mut Vec<Self>, active: &[String]) -> Result<(), Failure> {
+        if items.len() < LIMIT {
+            return Ok(());
+        }
+        items.retain(|i| !i.reclaimable(active));
+        // A lost response may represent a debit. Reserve a separate bounded
+        // recovery allowance and never evict it just to accept a new purchase.
+        let retained = items
+            .iter()
+            .filter(|i| i.confirmation.is_some() || i.runtime_id.is_some())
+            .count();
+        if items.len() - retained.min(LIMIT) >= LIMIT {
+            return Err((409, json!({"error":"network_enrollment_limit"})));
+        }
+        Ok(())
     }
 
     fn reclaimable(&self, active: &[String]) -> bool {
@@ -365,6 +376,11 @@ mod tests {
         assert!(item.accept("quote", 7, "a".into()).is_ok());
         item.expires = "2001-01-01T00:00:00Z".into();
         assert!(!item.reclaimable(&[]));
+        let mut uncertain = vec![item.clone(); LIMIT];
+        assert!(Intent::make_room(&mut uncertain, &[]).is_ok());
+        assert_eq!(uncertain.len(), LIMIT);
+        uncertain.resize(2 * LIMIT, item.clone());
+        assert!(Intent::make_room(&mut uncertain, &[]).is_err());
         assert!(item.accept("quote", 7, "a".into()).is_ok());
         assert!(item.accept("quote", 7, "b".into()).is_err());
         assert!(item.check_runtime("runtime").is_err());
