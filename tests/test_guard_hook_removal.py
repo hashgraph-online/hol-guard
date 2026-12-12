@@ -364,29 +364,18 @@ def test_cli_hooks_remove_dry_run_changes_nothing(tmp_path: Path, capsys: pytest
 
 
 @pytest.mark.parametrize("native_outcome", [None, 0])
-def test_cli_hooks_remove_reaches_the_removal_handler_after_confirmation(
+def test_cli_hooks_remove_preserves_user_hooks_after_confirmation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], native_outcome: int | None
 ) -> None:
-    from codex_plugin_scanner.guard.cli import commands_remove_hooks
-
     home, guard_home, settings = _write_settings(tmp_path)
-    original = settings.read_bytes()
-    removal_calls: list[bool] = []
-
-    def pretend_remove(*, dry_run: bool, **_kwargs: object) -> dict[str, object]:
-        removal_calls.append(dry_run)
-        return {"status": "removed"}
-
-    monkeypatch.setattr(commands_remove_hooks, "plan_hook_removal", lambda *_args: [])
-    monkeypatch.setattr(commands_remove_hooks, "remove_all_guard_hooks", pretend_remove)
     monkeypatch.setattr(hook_removal_presence, "_native_presence", lambda _affected: native_outcome)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
     monkeypatch.setattr("builtins.input", lambda _prompt="": CONFIRMATION_PHRASE)
     assert main(_remove_args(home, guard_home, "--json")) == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["status"] == "removed"
-    assert removal_calls == [False]
-    assert settings.read_bytes() == original
+    assert GUARD_COMMAND not in settings.read_text(encoding="utf-8")
+    assert USER_COMMAND in settings.read_text(encoding="utf-8")
 
 
 def test_finalize_without_an_answer_reports_only_copies_still_on_disk(
