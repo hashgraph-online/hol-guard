@@ -679,12 +679,13 @@ function EarlierReceipt() {
     message && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: message })
   ] });
 }
-function moveReceipt(from, to) {
+function receiptSlot(other = false) {
+  const swapped = sessionStorage.getItem(confirmationKey + "-slot") === "second";
+  return swapped !== other ? parkedKey : confirmationKey;
+}
+function switchReceipt() {
   try {
-    const receipt = sessionStorage.getItem(from);
-    if (!receipt || sessionStorage.getItem(to)) return false;
-    sessionStorage.setItem(to, receipt);
-    sessionStorage.removeItem(from);
+    sessionStorage.setItem(confirmationKey + "-slot", receiptSlot() === confirmationKey ? "second" : "first");
     return true;
   } catch {
     return false;
@@ -701,7 +702,7 @@ function validEnrollmentName(name) {
 function loadConfirmation() {
   try {
     const { intent_id, display_name, declared_provider, quote_id, accepted_fee_credits, runtime_id } = JSON.parse(
-      window.sessionStorage.getItem(confirmationKey) ?? "{}"
+      window.sessionStorage.getItem(receiptSlot()) ?? "{}"
     );
     if (typeof intent_id === "string" && /^[a-f0-9]{64}$/.test(intent_id) && typeof display_name === "string" && validEnrollmentName(display_name.trim()) && typeof declared_provider === "string" && /^[a-z][a-z0-9_-]{0,31}$/.test(declared_provider) && typeof quote_id === "string" && runtimeIdPattern.test(quote_id) && Number.isInteger(accepted_fee_credits) && accepted_fee_credits >= 0 && accepted_fee_credits <= 2147483647) {
       const confirmation = { intent_id, display_name, declared_provider, quote_id, accepted_fee_credits };
@@ -713,8 +714,8 @@ function loadConfirmation() {
 }
 function saveConfirmation(confirmation) {
   try {
-    if (confirmation) window.sessionStorage.setItem(confirmationKey, JSON.stringify(confirmation));
-    else window.sessionStorage.removeItem(confirmationKey);
+    if (confirmation) window.sessionStorage.setItem(receiptSlot(), JSON.stringify(confirmation));
+    else window.sessionStorage.removeItem(receiptSlot());
     return true;
   } catch {
     return false;
@@ -767,7 +768,7 @@ function Enrollment({ networks }) {
     setLocked(false);
     setReplacement(void 0);
     try {
-      setParked(!!sessionStorage.getItem(parkedKey));
+      setParked(!!sessionStorage.getItem(receiptSlot(true)));
     } catch {
       setParked(false);
     }
@@ -1015,15 +1016,18 @@ function Enrollment({ networks }) {
           locked && !parked && loadConfirmation() && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Setting this receipt aside keeps it in this tab. It won’t cancel a charge." }),
             /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: () => {
-              if (!moveReceipt(confirmationKey, parkedKey)) return setError("Could not set aside this receipt.");
+              if (!switchReceipt()) return setError("Could not set aside this receipt.");
               setName("");
               setAgent("");
               setNetwork("");
               reload();
             }, children: "Set aside receipt" })
           ] }),
-          parked && !saved && !locked && !quote && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: busy, onClick: () => {
-            if (!moveReceipt(parkedKey, confirmationKey)) return setError("Could not restore this receipt.");
+          parked && !saved && !quote && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: busy, onClick: () => {
+            if (!switchReceipt()) return setError("Could not restore this receipt.");
+            setName("");
+            setAgent("");
+            setNetwork("");
             reload();
           }, children: "Check earlier receipt" }),
           error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-amber-900", children: error }),

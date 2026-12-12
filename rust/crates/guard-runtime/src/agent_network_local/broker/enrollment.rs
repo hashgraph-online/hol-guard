@@ -63,10 +63,15 @@ pub(super) fn enroll_runtime(home: &Path, body: &Value) -> Reply {
     let (display_name, provider) = registration_identity(body)?;
     let access = Owner::resolve(home)?;
     let intent = Intent::load(home, body, &access)?;
-    let raw = access.request_checked(home,Action::Register,
-        &json!({"quoteId":quote,"acceptedFeeCredits":fee,"displayName":display_name,"declaredProvider":provider}),
-        || intent.confirm(home, quote, fee, display_name, &provider),
-    )?;
+    let confirmation = json!({"quoteId":quote,"acceptedFeeCredits":fee,"displayName":display_name,"declaredProvider":provider});
+    let raw = if intent.reconcile_only(home, quote, fee, display_name, &provider)? {
+        // Never put charge fields at the top level of a read-only request.
+        access.request(home, Action::Register, &json!({"reconcile":confirmation}))?
+    } else {
+        access.request_checked(home, Action::Register, &confirmation, || {
+            intent.confirm(home, quote, fee, display_name, &provider)
+        })?
+    };
     let response = registration_view(&raw, None)?;
     let id = response["runtime_id"].as_str().ok_or_else(invalid)?;
     intent.attach(home, id)?;

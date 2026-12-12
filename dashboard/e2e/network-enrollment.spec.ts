@@ -443,6 +443,26 @@ test("a different Cloud owner never sees another account's saved confirmation", 
   expect(calls.map(c => c.action)).toEqual(["quote","register"]);
 });
 
+test("switching between two Cloud receipts preserves both and verifies the selected owner", async ({ page }) => {
+  const { panel, openTab, calls } = await enrollFixture(page, "pending");
+  await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
+  await openTab("Activity");
+  const other = { ...confirmation, intent_id: "e".repeat(64), display_name: "Other account" };
+  await page.evaluate(({ key, receipt }) => {
+    sessionStorage.setItem(key + "-parked", JSON.stringify(receipt));
+    sessionStorage.setItem(key + "-slot", "second");
+  }, { key: storageKey, receipt: other });
+  await page.route("**/broker/intent", route => route.request().postDataJSON().intent_id === other.intent_id
+    ? route.fulfill({ status: 409, json: { error: "network_selection_changed" } }) : route.fallback());
+  await openTab("Agents");
+  await expect(panel.getByRole("alert")).toContainText("Cloud workspace");
+  await expect(panel).not.toContainText(other.display_name);
+  await panel.getByRole("button", { name: "Check earlier receipt" }).click();
+  await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
+  expect(await page.evaluate(key => sessionStorage.getItem(key + "-parked"), storageKey)).toEqual(JSON.stringify(other));
+  expect(calls.map(c => c.action)).toEqual(["quote", "register"]);
+});
+
 test("workspace changes during a status check invalidate the response", async ({ page }) => {
   const { panel } = await enrollFixture(page, "pending");
   await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);

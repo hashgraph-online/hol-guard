@@ -213,6 +213,26 @@ impl Intent {
         })
     }
 
+    pub(super) fn reconcile_only(
+        &self,
+        home: &Path,
+        quote: &str,
+        fee: u64,
+        name: &str,
+        provider: &str,
+    ) -> Result<bool, Failure> {
+        let Some(confirmed) = &self.confirmation else {
+            return Ok(false);
+        };
+        let digest =
+            request_digest_with_limit(&(quote, fee, name, provider), 2048).map_err(|_| stale())?;
+        if *confirmed != digest || self.quote_id != quote || self.fee != Some(fee) {
+            return Err(stale());
+        }
+        // Only a receipt lookup is safe when the selected run has ended.
+        Ok(self.live(home).is_err() || !not_expired(&self.expires))
+    }
+
     fn accept(&mut self, quote: &str, fee: u64, digest: String) -> Result<(), Failure> {
         if self.quote_id != quote || self.fee != Some(fee) {
             return Err(stale());
@@ -265,11 +285,15 @@ impl Intent {
         // A replacement is explicit and cannot move an existing relay credential.
         let reference = bounded_ascii(body.get("agent_ref"), 71).ok_or_else(stale)?;
         let replacement = target(home, &reference).ok_or_else(stale)?;
+        if reference == self.agent_ref && replacement == self.agent {
+            return self.live(home);
+        }
         if target(home, &self.agent_ref).as_ref() == Some(&self.agent) {
             return Err(stale());
         }
         let updated = journal(home, Some(&self.network_id), |items, active| {
-            if active.iter().any(|runtime| runtime == id)
+            if (active.iter().any(|runtime| runtime == id)
+                && load_grant(home, &json!({"runtime_id":id})).is_ok())
                 || items
                     .iter()
                     .any(|i| i.id != self.id && i.runtime_id.as_deref() == Some(id))
@@ -383,6 +407,17 @@ mod tests {
         assert!(Intent::make_room(&mut uncertain, &[]).is_err());
         assert!(item.accept("quote", 7, "a".into()).is_ok());
         assert!(item.accept("quote", 7, "b".into()).is_err());
+        let home = tempfile::tempdir().unwrap();
+        let mut lost = item.clone();
+        lost.confirmation =
+            Some(request_digest_with_limit(&("quote", 7u64, "agent", "other"), 2048).unwrap());
+        assert_eq!(
+            lost.reconcile_only(home.path(), "quote", 7, "agent", "other"),
+            Ok(true)
+        );
+        assert!(lost
+            .reconcile_only(home.path(), "quote", 7, "other", "other")
+            .is_err());
         assert!(item.check_runtime("runtime").is_err());
         item.runtime_id = Some("runtime".into());
         assert!(!item.reclaimable(&[]));

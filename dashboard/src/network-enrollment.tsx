@@ -54,12 +54,15 @@ function EarlierReceipt() {
   </details>;
 }
 
-function moveReceipt(from: string, to: string) {
+function receiptSlot(other = false) {
+  const swapped = sessionStorage.getItem(confirmationKey + "-slot") === "second";
+  return swapped !== other ? parkedKey : confirmationKey;
+}
+
+function switchReceipt() {
   try {
-    const receipt = sessionStorage.getItem(from);
-    if (!receipt || sessionStorage.getItem(to)) return false;
-    sessionStorage.setItem(to, receipt);
-    sessionStorage.removeItem(from);
+    // One atomic pointer change. Neither receipt is copied or overwritten.
+    sessionStorage.setItem(confirmationKey + "-slot", receiptSlot() === confirmationKey ? "second" : "first");
     return true;
   } catch {
     return false;
@@ -83,7 +86,7 @@ function validEnrollmentName(name: string): boolean {
 function loadConfirmation(): SavedConfirmation | undefined {
   try {
     const { intent_id, display_name, declared_provider, quote_id, accepted_fee_credits, runtime_id } = JSON.parse(
-      window.sessionStorage.getItem(confirmationKey) ?? "{}",
+      window.sessionStorage.getItem(receiptSlot()) ?? "{}",
     );
     if (typeof intent_id === "string" && /^[a-f0-9]{64}$/.test(intent_id)
       && typeof display_name === "string" && validEnrollmentName(display_name.trim())
@@ -101,8 +104,8 @@ function loadConfirmation(): SavedConfirmation | undefined {
 
 function saveConfirmation(confirmation?: SavedConfirmation): boolean {
   try {
-    if (confirmation) window.sessionStorage.setItem(confirmationKey, JSON.stringify(confirmation));
-    else window.sessionStorage.removeItem(confirmationKey);
+    if (confirmation) window.sessionStorage.setItem(receiptSlot(), JSON.stringify(confirmation));
+    else window.sessionStorage.removeItem(receiptSlot());
     return true;
   } catch {
     return false;
@@ -159,7 +162,7 @@ function Enrollment({ networks }: { networks: NonNullable<AgentNetworkLocalStatu
     setError("");
     setLocked(false);
     setReplacement(undefined);
-    try { setParked(!!sessionStorage.getItem(parkedKey)); } catch { setParked(false); }
+    try { setParked(!!sessionStorage.getItem(receiptSlot(true))); } catch { setParked(false); }
     setSaved(undefined);
     setQuote(undefined);
     setBusy(false);
@@ -349,11 +352,12 @@ function Enrollment({ networks }: { networks: NonNullable<AgentNetworkLocalStatu
       {failed && <p role="status">Registration failed. You can clear this receipt and request a new quote.</p>}
       {locked && !parked && loadConfirmation() && <div><p>Setting this receipt aside keeps it in this tab. It won’t cancel a charge.</p>
         <ActionButton type="button" variant="quiet" onClick={() => {
-          if (!moveReceipt(confirmationKey, parkedKey)) return setError("Could not set aside this receipt.");
+          if (!switchReceipt()) return setError("Could not set aside this receipt.");
           setName(""); setAgent(""); setNetwork(""); reload();
         }}>Set aside receipt</ActionButton></div>}
-      {parked && !saved && !locked && !quote && <ActionButton type="button" variant="quiet" disabled={busy} onClick={() => {
-        if (!moveReceipt(parkedKey, confirmationKey)) return setError("Could not restore this receipt.");
+      {parked && !saved && !quote && <ActionButton type="button" variant="quiet" disabled={busy} onClick={() => {
+        if (!switchReceipt()) return setError("Could not restore this receipt.");
+        setName(""); setAgent(""); setNetwork("");
         reload();
       }}>Check earlier receipt</ActionButton>}
       {error && <p role="alert" className="text-amber-900">{error}</p>}
