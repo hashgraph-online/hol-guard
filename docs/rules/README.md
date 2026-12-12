@@ -45,8 +45,8 @@ The project does not explain its security reporting path. Add a SECURITY.md with
 The project has no discoverable license. Add the intended license before distributing the integration.
 
 ### hardcoded-secret
-Secret-like material was found in source. Remove it, rotate it, and load credentials through an approved runtime
-secret mechanism.
+Secret-like material was found in source. Revoke and rotate the exposed credential, remove the literal from the
+reported file, and load the replacement through an approved runtime secret store.
 
 ### runtime-credential-access
 The integration reads a runtime credential. Confirm the access is required, scoped, and documented.
@@ -60,7 +60,8 @@ An MCP command can execute a risky operation. Make the command read-only or requ
 
 ### mcp-credential-path-access
 An MCP server's arguments, working directory or environment name a credential file or directory, such as
-`~/.aws/credentials` or `~/.ssh`. Grant a narrower directory, or pass a scoped token through a secret manager.
+`~/.aws/credentials` or `~/.ssh`. Remove the path from the server configuration and give the server a
+dedicated credential scoped to the service it needs.
 
 ### mcp-config-invalid-json
 The MCP configuration is not valid JSON. Correct it and rerun protocol discovery.
@@ -105,7 +106,8 @@ Untrusted data reaches a shell command. Use argument arrays and validate values 
 ## Operational security
 
 ### github-action-unpinned
-An action is referenced by a mutable tag. Pin it to a reviewed commit SHA.
+An action is referenced by a mutable tag or branch. Replace the value in the reported `uses` field with the
+full 40-character SHA of a reviewed commit from the action's source repository.
 
 ### github-actions-write-all
 The workflow grants broad write permissions. Grant only the permissions required by each job.
