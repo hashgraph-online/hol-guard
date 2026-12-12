@@ -139,6 +139,14 @@ def run_frozen_cursor_hook(argv: Sequence[str]) -> int:
         )
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
         return _frozen_cursor_unavailable(argv)
+    if completed.returncode not in (0, 2):
+        return _frozen_cursor_unavailable(argv)
+    try:
+        response = json.loads(completed.stdout)
+    except (ValueError, RecursionError):
+        return _frozen_cursor_unavailable(argv)
+    if not isinstance(response, dict):
+        return _frozen_cursor_unavailable(argv)
     sys.stdout.write(completed.stdout)
     return completed.returncode
 
