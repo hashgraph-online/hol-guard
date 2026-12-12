@@ -469,3 +469,33 @@ fn a_displaced_publisher_drains_at_shutdown_after_it_withdraws() {
         );
     }
 }
+
+#[test]
+fn a_released_publisher_drains_while_a_sibling_publisher_owns_the_ack() {
+    // One daemon runs two publishers on the same home. The one that keeps
+    // the lane writes the shared ACK; the other must still drain its queue
+    // when it shuts down first.
+    let fixture = managed_fixture("native-evidence-sibling-ack-drain");
+    let first = bind(&fixture, FIRST);
+    write_ack(&fixture, FIRST);
+    let _second = bind(&fixture, SECOND);
+    write_ack(&fixture, SECOND);
+    let queue = fixture.store.direct_evidence();
+    assert!(queue.offer(json!({"kind": "settled-evidence"})));
+    assert_eq!(
+        request(&fixture, GENERATION, FIRST, true).unwrap_err(),
+        STALE,
+        "a publisher still holding its lease has not withdrawn"
+    );
+    fs2::FileExt::unlock(&first).unwrap();
+    assert_eq!(
+        request(&fixture, GENERATION, FIRST, false).unwrap_err(),
+        STALE,
+        "only the shutdown flush may name a withdrawn consumer"
+    );
+    assert_eq!(queue.pending_len(), 1);
+    let flush = request(&fixture, GENERATION, FIRST, true).unwrap();
+    assert_eq!(flush["consumer"]["quiesced"], true, "{flush}");
+    assert_eq!(flush["record_count"], 1, "{flush}");
+    assert_eq!(queue.pending_len(), 0);
+}

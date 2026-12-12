@@ -380,11 +380,23 @@ impl PolicySnapshotStore {
         };
         let lease = binding.workspace_readiness_lease.as_ref()?;
         if after_withdrawal {
-            // An expired, malformed or foreign ACK is not proof of withdrawal.
-            if !matches!(
-                self.read_direct_lane_ack(),
-                Err(DirectLaneDefer::AckMissing)
-            ) {
+            // An expired or malformed ACK is not proof of withdrawal. A live
+            // ACK naming another consumer is: one daemon can run two
+            // publishers on the same home, and this binding cannot be
+            // admitted again once the ACK names someone else and its own
+            // lease is released.
+            let withdrawn_ack = match self.read_direct_lane_ack() {
+                Err(DirectLaneDefer::AckMissing) => true,
+                Ok(ack) => {
+                    live_publisher_ack(&ack)
+                        && ack
+                            .evidence_consumer
+                            .as_deref()
+                            .is_some_and(|owner| owner != publication)
+                }
+                Err(_) => false,
+            };
+            if !withdrawn_ack {
                 return None;
             }
             if readiness_lease::held(&self.state_base, lease) {
