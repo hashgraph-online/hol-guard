@@ -27,18 +27,22 @@ fn home(name: &str) -> Home {
 /// A keyring that counts its calls; `unreadable`/`unwritable` make that call
 /// fail the way a locked or absent Secret Service does.
 #[derive(Default)]
-struct FakeKeyring {
+struct FakeKeyring<'a> {
     items: RefCell<HashMap<String, String>>,
     unreadable: bool,
     unreadable_after_write: bool,
     unwritable: bool,
     stalled: bool,
     calls: RefCell<usize>,
+    on_get: Option<&'a dyn Fn(&str)>,
 }
 
-impl Primary for FakeKeyring {
+impl Primary for FakeKeyring<'_> {
     fn get(&self, secret_id: &str) -> Result<Option<String>, ()> {
         *self.calls.borrow_mut() += 1;
+        if let Some(on_get) = self.on_get {
+            on_get(secret_id);
+        }
         if self.unreadable || (self.unreadable_after_write && !self.items.borrow().is_empty()) {
             return Err(());
         }
@@ -72,7 +76,7 @@ fn vault(home: &Path) -> EncryptedFileSecretStore {
     EncryptedFileSecretStore::new(home)
 }
 
-fn mint_with(home: &Path, keyring: &FakeKeyring) -> Minted {
+fn mint_with(home: &Path, keyring: &FakeKeyring<'_>) -> Minted {
     locked_mint_mirrored(home, Instant::now() + Duration::from_secs(4), keyring)
 }
 
@@ -131,6 +135,61 @@ fn an_unreadable_keyring_mints_nothing() {
     };
     assert_eq!(mint_with(&home.0, &keyring), Minted::Unavailable);
     assert_eq!(vault(&home.0).get_secret(&key_ref(&home.0)), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn reads_vault_repairs_that_land_during_the_keyring_lookup() {
+    for (name, prefer_vault, keyring_fails) in [
+        ("key-arrives", false, false),
+        ("preference-arrives", true, true),
+    ] {
+        let home = home(name);
+        let repair = |secret_id: &str| {
+            let mut store = vault(&home.0);
+            store.set_secret(secret_id, "fixture retained key").unwrap();
+            if prefer_vault {
+                store.set_secret(&marker(&home.0), "1").unwrap();
+            }
+        };
+        let keyring = FakeKeyring {
+            unreadable: keyring_fails,
+            on_get: Some(&repair),
+            ..FakeKeyring::default()
+        };
+        assert_eq!(mint_with(&home.0, &keyring), Minted::Present);
+        assert_eq!(*keyring.calls.borrow(), 1);
+        assert!(keyring.items.borrow().is_empty());
+        let mut store = vault(&home.0);
+        assert_eq!(
+            store.get_secret(&key_ref(&home.0)).as_deref(),
+            Some("fixture retained key"),
+        );
+        assert_eq!(
+            store.get_secret(&marker(&home.0)).as_deref(),
+            prefer_vault.then_some("1"),
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn refuses_an_unreadable_vault_entry_that_arrives_during_a_failed_keyring_lookup() {
+    let home = home("unreadable-entry-arrives");
+    let put_unreadable = |secret_id: &str| {
+        fs::write(vault(&home.0).path_for(secret_id), b"invalid fixture entry").unwrap();
+    };
+    let keyring = FakeKeyring {
+        unreadable: true,
+        on_get: Some(&put_unreadable),
+        ..FakeKeyring::default()
+    };
+    assert_eq!(mint_with(&home.0, &keyring), Minted::Busy);
+    assert_eq!(*keyring.calls.borrow(), 1);
+    assert_eq!(
+        fs::read(vault(&home.0).path_for(&key_ref(&home.0))).unwrap(),
+        b"invalid fixture entry",
+    );
 }
 
 /// The entry paths are provably absent, but writes fail because the vault's

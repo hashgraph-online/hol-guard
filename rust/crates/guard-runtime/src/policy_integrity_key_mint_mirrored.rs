@@ -49,17 +49,25 @@ pub(super) fn mint(
 ) -> Minted {
     let marker = format!("{FALLBACK_PREFERENCE_PREFIX}{key_ref}");
     let preference = vault.get_secret(&marker);
+    // A reader can repair the vault while the primary lookup is in flight.
+    // Use only the vault state observed after that lookup to decide to mint.
+    let (primary_key, preference) = if preference.as_deref() == Some("1") {
+        (Ok(None), preference)
+    } else {
+        let primary_key = primary.get(key_ref);
+        (primary_key, vault.get_secret(&marker))
+    };
+    let fallback_key = vault.get_secret(key_ref);
     if preference.as_deref() == Some("1") {
-        return if vault.get_secret(key_ref).is_some() {
+        return if fallback_key.is_some() {
             Minted::Present
         } else {
             Minted::Busy
         };
     }
-    let fallback_key = vault.get_secret(key_ref);
     let unreadable_entry = (fallback_key.is_none() && !vault.entry_is_absent(key_ref))
         || (preference.is_none() && !vault.entry_is_absent(&marker));
-    let Ok(primary_key) = primary.get(key_ref) else {
+    let Ok(primary_key) = primary_key else {
         return if unreadable_entry {
             Minted::Busy
         } else {
