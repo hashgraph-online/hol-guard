@@ -67,9 +67,6 @@ pub(super) fn mask_format_options(value: &str) -> String {
     static PSEUDO: OnceLock<Regex> = OnceLock::new();
     static TOOL_SENTENCE: OnceLock<Regex> = OnceLock::new();
     static KEY_STORAGE_ANYWHERE: OnceLock<Regex> = OnceLock::new();
-    static REMOVABLE: OnceLock<Regex> = OnceLock::new();
-    let removable = REMOVABLE
-        .get_or_init(|| Regex::new(code_format::REMOVABLE_MEDIA).expect("bounded removable media"));
     let pseudo = PSEUDO.get_or_init(|| Regex::new(PSEUDO_DEVICE).expect("bounded pseudo device"));
     let key_storage =
         KEY_STORAGE_ANYWHERE.get_or_init(|| Regex::new(KEY_STORAGE).expect("bounded key storage"));
@@ -106,7 +103,7 @@ pub(super) fn mask_format_options(value: &str) -> String {
                 || (joined
                     && (whole.as_str().to_ascii_lowercase().starts_with("re-format")
                         || key_storage.is_match(&pseudo.replace_all(value, "stream"))
-                        || removable.is_match(value)))
+                        || code_format::names_removable_storage(value)))
                 || (key
                     && (tool_sentence
                         .is_match(&pseudo.replace_all(sentence_before(&value[..whole.start()]), "stream"))
