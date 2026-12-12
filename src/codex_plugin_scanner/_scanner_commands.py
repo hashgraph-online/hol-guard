@@ -14,6 +14,7 @@ from pathlib import Path
 
 from .cli_ui import build_plain_text, build_verification_text, emit_hint, emit_scan_provenance
 from .config import DEFAULT_CONFIG_FILES, ConfigError, load_baseline_rule_ids, load_scanner_config
+from .evidence_lifetime import resolve_evidence_max_age_hours
 from .lint_fixes import apply_safe_autofixes
 from .models import ScanOptions, get_grade
 from .policy import POLICY_PROFILES, build_rule_inventory, evaluate_policy, resolve_profile
@@ -25,7 +26,6 @@ from .rules.specs import RuleSpec
 from .safe_output import write_bytes_atomic_no_follow, write_text_atomic_no_follow
 from .scanner import scan_plugin
 from .suppressions import apply_severity_overrides, apply_suppressions, compute_effective_score
-from .universal_result import resolve_evidence_max_age_hours
 from .verification import build_doctor_report, build_verification_payload, verify_plugin
 
 RuleSpecLookup = Callable[[str], RuleSpec | None]
@@ -137,7 +137,8 @@ def run_scan(args: argparse.Namespace) -> int:
     try:
         output_format = "json" if args.json else args.format
         evidence_max_age_hours = _scan_evidence_age_limits(
-            getattr(args, "evidence_max_age_hours", None) or [], output_format,
+            getattr(args, "evidence_max_age_hours", None) or [],
+            output_format,
         )
     except ValueError as exc:
         print(str(exc), file=sys.stderr)

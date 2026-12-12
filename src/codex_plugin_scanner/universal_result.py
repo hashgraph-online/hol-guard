@@ -5,10 +5,11 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any
 
 from .artifact_graph import build_artifact_graph
+from .evidence_lifetime import evidence_expiry, evidence_freshness, parse_timestamp, resolve_evidence_max_age_hours
 from .models import IntegrationResult, ScanResult, Severity
 from .score_registry import (
     PACKAGE_DIGEST_ASSERTED,
@@ -21,48 +22,11 @@ from .verification_evidence import failed_stdio_case, redacted_verification_trac
 from .version import __version__
 
 UNIVERSAL_RESULT_SCHEMA_VERSION = "universal-scan-result.v1"
-EVIDENCE_TTL_DAYS = {"static": 30, "behavior": 7, "remote": 1}
-
-
-def resolve_evidence_max_age_hours(overrides: Mapping[str, int] | None = None) -> dict[str, int]:
-    limits = {kind: days * 24 for kind, days in EVIDENCE_TTL_DAYS.items()}
-    for kind, hours in (overrides or {}).items():
-        ceiling = limits.get(kind)
-        if ceiling is None:
-            raise ValueError("Evidence kind must be static, behavior, or remote.")
-        if type(hours) is not int or not 1 <= hours <= ceiling:
-            raise ValueError(f"Evidence age for {kind} must be a whole number between 1 and {ceiling} hours.")
-        limits[kind] = hours
-    return limits
 
 
 def _json_hash(value: object) -> str:
     encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
-
-
-def _parse_timestamp(value: str) -> datetime | None:
-    try:
-        timestamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return timestamp if timestamp.tzinfo is not None else timestamp.replace(tzinfo=timezone.utc)
-
-
-def _evidence_expiry(collected_at: datetime | None, max_age_hours: int) -> str | None:
-    if collected_at is None:
-        return None
-    expiry = collected_at + timedelta(hours=max_age_hours)
-    return expiry.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
-
-
-def _evidence_freshness(expires_at: str | None, *, now: datetime) -> str:
-    if expires_at is None:
-        return "unknown"
-    expiry = _parse_timestamp(expires_at)
-    if expiry is None:
-        return "unknown"
-    return "fresh" if expiry > now else "stale"
 
 
 def _incomplete_integrations(result: ScanResult) -> list[str]:
@@ -321,21 +285,21 @@ def build_universal_result(
         )
     )
     now = now or datetime.now(timezone.utc)
-    collected_at = _parse_timestamp(result.timestamp)
+    collected_at = parse_timestamp(result.timestamp)
     if collected_at is not None and collected_at > now:
         collected_at = None
     age_limits = resolve_evidence_max_age_hours(evidence_max_age_hours)
-    static_expires_at = _evidence_expiry(collected_at, age_limits["static"])
-    static_freshness = _evidence_freshness(static_expires_at, now=now)
+    static_expires_at = evidence_expiry(collected_at, age_limits["static"])
+    static_freshness = evidence_freshness(static_expires_at, now=now)
     remote_evidence = any(trace.get("transport") == "streamable-http" for trace in traces)
-    behavior_expires_at = _evidence_expiry(collected_at, age_limits["behavior"]) if has_behavior_receipts else None
-    remote_expires_at = _evidence_expiry(collected_at, age_limits["remote"]) if remote_evidence else None
-    evidence_freshness = [static_freshness]
+    behavior_expires_at = evidence_expiry(collected_at, age_limits["behavior"]) if has_behavior_receipts else None
+    remote_expires_at = evidence_expiry(collected_at, age_limits["remote"]) if remote_evidence else None
+    receipt_states = [static_freshness]
     if has_behavior_receipts:
-        evidence_freshness.append(_evidence_freshness(behavior_expires_at, now=now))
+        receipt_states.append(evidence_freshness(behavior_expires_at, now=now))
     if remote_evidence:
-        evidence_freshness.append(_evidence_freshness(remote_expires_at, now=now))
-    freshness = "stale" if "stale" in evidence_freshness else "unknown" if "unknown" in evidence_freshness else "fresh"
+        receipt_states.append(evidence_freshness(remote_expires_at, now=now))
+    freshness = "stale" if "stale" in receipt_states else "unknown" if "unknown" in receipt_states else "fresh"
     checks_complete = coverage["completedCheckCount"] == coverage["applicableCheckCount"]
     coverage_complete = checks_complete and not incomplete_integrations and coverage["analyzerGapCount"] == 0
     confidence = "medium" if has_identity else "low"

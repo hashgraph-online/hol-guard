@@ -318,8 +318,12 @@ def test_universal_behavior_receipts_omit_trace_names() -> None:
     assert behavior["expiresAt"] == "2026-12-05T00:00:00Z"
     assert "private/maintainer-host" not in json.dumps(universal)
     shorter = build_json_payload(
-        result, source_revision=REVISION, package_digest=PACKAGE_DIGEST, verification=verification,
-        now=TEST_NOW, evidence_max_age_hours={"behavior": 48},
+        result,
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
+        verification=verification,
+        now=TEST_NOW,
+        evidence_max_age_hours={"behavior": 48},
     )["universal"]
     assert next(entry for entry in shorter["evidence"] if entry["type"] == "behavior")["expiresAt"] == (
         "2026-11-30T00:00:00Z"
