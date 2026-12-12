@@ -304,6 +304,9 @@ def test_live_decision_releases_only_the_approved_codex_action(
             assert daemon.wait_for_hook_worker()
             publisher = daemon._server.hook_worker.policy_snapshot_publisher
             publisher.register_workspace(workspace)
+            # Workspaces without overlays can stay deferred under an existing
+            # ACK. Request a publication that explicitly covers this fixture.
+            publisher.request_publish()
             assert publisher.wait_until_ready(time.monotonic() + 30, workspace=workspace), publisher.last_error
             request = urllib.request.Request(
                 f"http://127.0.0.1:{daemon.port}/v1/requests/{request_id}/live-decision",
