@@ -15,7 +15,7 @@ struct Start {
     handoff_digest: String,
     #[serde(default)]
     run_digest: Option<String>,
-    launch_key: LaunchKey,
+    launch_key: Option<LaunchKey>,
 }
 
 fn conflict() -> Answer {
@@ -118,7 +118,7 @@ fn check(
     {
         return Err(conflict());
     }
-    {
+    let key = {
         let _lock = NETWORK_STATE_LOCK.lock().map_err(|_| unknown())?;
         let state = load(home);
         let work = state
@@ -128,8 +128,24 @@ fn check(
             .ok_or_else(|| (404, json!({"error":"not_found"})))?;
         if work.approval_digest.as_deref() != Some(&start.approval_digest)
             || work.approved_effect.as_deref() != Some(&start.effect_digest)
-            || effect(work, &start.launch_key)? != start.effect_digest
         {
+            return Err(conflict());
+        }
+        let Some(key) = start.launch_key else {
+            // Older executors recorded all four digests before launch keys
+            // existed. Only return their committed view, never start work.
+            if body.get("launch_key").is_none()
+                && work
+                    .executor
+                    .as_ref()
+                    .is_some_and(|executor| executor.launch_key.is_none())
+                && controls::matches_executor(work, body)
+            {
+                return Ok(controls::view(work));
+            }
+            return Err((400, json!({"error":"validation_failed"})));
+        };
+        if effect(work, &key)? != start.effect_digest {
             return Err(conflict());
         }
         // A committed acknowledgement survives a resident restart.
@@ -144,10 +160,11 @@ fn check(
         if work.state != "approved" {
             return Err(conflict());
         }
-    }
+        key
+    };
     // Do not hold the encrypted journal lock across resident IPC. The
     // transition rechecks approval, effect, deadline and uniqueness under lock.
-    let receipt = read(&start.launch_key)?;
+    let receipt = read(&key)?;
     if !is_digest(&receipt.run_digest)
         || start
             .run_digest
@@ -319,6 +336,27 @@ mod tests {
                 .1["state"],
             "stopped"
         );
+    }
+
+    #[test]
+    fn legacy_start_retry_requires_all_four_committed_digests() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let mut body = fixture(home, "legacy");
+        body.as_object_mut().unwrap().remove("launch_key");
+        assert_eq!(update_work(home, "legacy", "start", &body).0, 200);
+        let retry = |input: &Value| check(home, "legacy", input, |_| panic!());
+        assert_eq!(retry(&body).unwrap().1["state"], "running");
+        for field in [
+            "approval_digest",
+            "effect_digest",
+            "handoff_digest",
+            "run_digest",
+        ] {
+            let mut changed = body.clone();
+            changed[field] = json!("d".repeat(64));
+            assert!(retry(&changed).is_err());
+        }
     }
 
     #[test]

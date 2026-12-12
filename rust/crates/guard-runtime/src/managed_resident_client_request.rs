@@ -60,17 +60,21 @@ fn opportunistic_config_command(envelope: &serde_json::Value) -> bool {
     )
 }
 
+fn needs_same_live_runtime(envelope: &serde_json::Value) -> bool {
+    live_evidence_command(envelope)
+        || opportunistic_config_command(envelope)
+        || (envelope["operation"] == "swarm"
+            && matches!(
+                envelope["request"]["query"]["input"]["action"].as_str(),
+                Some("launch_receipt" | "enrollment_target")
+            ))
+}
+
 /// Diagnostics and publication handoffs need the existing resident. Config
 /// and policy commands can fall back to their one-shot equivalents.
 fn requires_live_resident(payload: &[u8]) -> bool {
     crate::strict_json_value(payload).is_ok_and(|envelope| {
-        envelope["operation"] == "resident_health"
-            // A replacement has a different epoch and cannot verify either receipt.
-            || (envelope["operation"] == "swarm"
-                && matches!(envelope["request"]["query"]["input"]["action"].as_str(),
-                    Some("launch_receipt" | "enrollment_target")))
-            || live_evidence_command(&envelope)
-            || opportunistic_config_command(&envelope)
+        envelope["operation"] == "resident_health" || needs_same_live_runtime(&envelope)
     })
 }
 
@@ -192,9 +196,10 @@ fn try_state(
     let mut foreign_request = (!same_runtime)
         .then(|| crate::strict_json_value(payload).ok())
         .flatten();
-    if foreign_request.as_ref().is_some_and(|envelope| {
-        live_evidence_command(envelope) || opportunistic_config_command(envelope)
-    }) {
+    if foreign_request
+        .as_ref()
+        .is_some_and(needs_same_live_runtime)
+    {
         // These operations require this runtime and must leave other peers running.
         return Ok(StateOutcome::Next);
     }
@@ -698,6 +703,11 @@ mod startup_limit_tests {
         assert!(!requires_live_resident(
             br#"{"operation":"swarm","request":{"query":{"input":{"action":"launch"}}}}"#
         ));
+        for payload in [receipt, enrollment] {
+            assert!(super::needs_same_live_runtime(
+                &crate::strict_json_value(payload).unwrap()
+            ));
+        }
         for payload in [health, drain, config, policy, receipt, enrollment] {
             let result = client_request_with_deadline(
                 &root,
