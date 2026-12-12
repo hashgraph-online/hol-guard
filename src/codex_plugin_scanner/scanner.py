@@ -22,6 +22,7 @@ from .checks.operational_security import run_operational_security_checks
 from .checks.security import run_mcp_static_checks, run_security_checks
 from .checks.skill_file_references import check_skill_file_references
 from .checks.skill_security import resolve_skill_security_context, run_skill_security_checks
+from .dependency_declarations import read_dependency_declarations
 from .ecosystems.base import EcosystemAdapter
 from .ecosystems.detect import detect_packages
 from .ecosystems.registry import get_default_adapters, resolve_ecosystem
@@ -96,7 +97,16 @@ def _category_prefix(scan_root: Path, package: NormalizedPackage, package_count:
 
 
 # Component kinds whose files an agent loads as instructions, by relative path.
-_INSTRUCTION_COMPONENTS = ("agents", "commands", "context_files", "instructions", "prompts", "skills", "system_prompt")
+_INSTRUCTION_COMPONENTS = (
+    "agents",
+    "commands",
+    "context_files",
+    "instructions",
+    "output_styles",
+    "prompts",
+    "skills",
+    "system_prompt",
+)
 
 
 def _declared_instruction_files(package_root: Path, package: NormalizedPackage) -> tuple[Path, ...]:
@@ -117,6 +127,7 @@ def _is_path_within(path: Path, root: Path) -> bool:
 
 
 def _summarize_package(package: NormalizedPackage) -> PackageSummary:
+    dependencies, dependencies_incomplete = read_dependency_declarations(package.root_path)
     return PackageSummary(
         ecosystem=package.ecosystem.value,
         package_kind=package.package_kind,
@@ -124,8 +135,14 @@ def _summarize_package(package: NormalizedPackage) -> PackageSummary:
         manifest_path=str(package.manifest_path) if package.manifest_path is not None else None,
         name=package.name,
         version=package.version,
-        components=tuple(sorted(name for name, values in package.components.items() if values)),
+        components=tuple(
+            sorted({name for name, values in package.components.items() if values}.union(package.inline_components))
+        ),
         declared_capabilities=extract_declared_capabilities((package,)),
+        marketplace_manifest_path=str(package.marketplace_manifest_path) if package.marketplace_manifest_path else None,
+        marketplace_entry_name=package.marketplace_entry_name,
+        dependencies=dependencies,
+        dependencies_incomplete=dependencies_incomplete,
     )
 
 

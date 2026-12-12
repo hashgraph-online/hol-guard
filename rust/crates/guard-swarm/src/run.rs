@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 
 pub(crate) struct Run {
+    pub cutoff: Option<crate::service::Cutoff>,
     pub agent: Agent,
     pub executable: PathBuf,
     pub cli_path: std::ffi::OsString,
@@ -40,7 +41,10 @@ impl Run {
     pub fn controls(&mut self) {
         let stopped = matches!(self.agent.state, AgentState::Stopped | AgentState::Stopping);
         self.agent.controls = Controls {
-            message: !stopped && self.pending.len() < 4 && (self.active || self.session.is_some()),
+            message: self.cutoff.is_none()
+                && !stopped
+                && self.pending.len() < 4
+                && (self.active || self.session.is_some()),
             steer: false,
             interrupt: self.active && !stopped,
             stop: !stopped,

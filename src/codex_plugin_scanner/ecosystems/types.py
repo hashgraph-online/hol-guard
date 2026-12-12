@@ -32,6 +32,7 @@ class PackageCandidate:
     detection_reason: str = ""
     manifest_entry: dict[str, object] | None = None
     manifest_entry_index: int | None = None
+    marketplace_manifest_path: Path | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,3 +53,8 @@ class NormalizedPackage:
     manifest_parse_error_reason: str | None = None
     component_manifests: tuple[dict[str, object], ...] = ()
     manifest_entry_index: int | None = None
+    marketplace_manifest_path: Path | None = None
+    marketplace_entry_name: str | None = None
+    marketplace_conflicting_components: tuple[str, ...] = ()
+    marketplace_hooks_invalid: bool = False
+    inline_components: tuple[str, ...] = ()

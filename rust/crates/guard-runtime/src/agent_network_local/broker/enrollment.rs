@@ -76,7 +76,8 @@ pub(super) fn enroll_runtime(home: &Path, body: &Value) -> Reply {
         answer
     } else {
         access.request_checked(home, Action::Register, &confirmation, || {
-            intent.confirm(home, quote, fee, display_name, &provider)
+            intent.confirm(home, quote, fee, display_name, &provider)?;
+            Ok(None)
         })?
     };
     let response = registration_view(&raw, None)?;

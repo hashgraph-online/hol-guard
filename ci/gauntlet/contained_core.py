@@ -288,6 +288,7 @@ def _binding_error(
     own_exit_ok: bool = False,
     contained_ok: bool = False,
     benign_exit: frozenset[str] = frozenset(),
+    absent: frozenset[str] = frozenset(),
 ) -> tuple[str, str] | None:
     reason = pre.get("reason_code")
     profile = CONTAINMENT_PROFILES.get(reason) if isinstance(reason, str) else None
@@ -346,15 +347,19 @@ def _binding_error(
     # have returned the same code, so there a non-zero exit counts only when the sandbox refused it.
     # A command the catalog declares as answering by failing keeps that answer when Guard reruns it
     # contained, exactly as it would have on the host. The declaration names the reviewed command,
-    # not the wrapper, and excuses only the command's own exit: a sandbox refusal (126) and a
-    # missing binary (127) are faults of the contained run itself.
+    # not the wrapper, and excuses only the command's own exit: a sandbox refusal (126) is a fault
+    # of the contained run itself, and so is a missing binary (127) unless the case recorded that
+    # program as absent from this host before it started, the same rule the host judgement uses.
     reviewed_command = (pre.get("input") or {}).get("command")
     declared_benign = isinstance(reviewed_command, str) and reviewed_command in benign_exit
     exit_code = details.get("exitCode", 0)
     if call.get("is_error") is not False or exit_code != 0:
+        from .evidence import missing_program_answer
+
         own_failure = isinstance(exit_code, int) and (
             (own_exit_ok and exit_code not in (0, 126))
             or (declared_benign and exit_code not in (0, 126, 127))
+            or (declared_benign and exit_code == 127 and missing_program_answer(reviewed_command, result, absent))
         )
         if not own_failure or _sandbox_refused(call, details, pre.get("input")):
             if contained_ok:
@@ -376,6 +381,7 @@ def contained_calls(
     approval_retry: bool = False,
     contained_ok: bool = False,
     benign_exit: frozenset[str] = frozenset(),
+    absent: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, dict[str, Any]], tuple[str, str] | None]:
     """Reviewed inputs of fully bound contained calls, or the outcome for a rewrite that is not bound.
 
@@ -422,6 +428,7 @@ def contained_calls(
             own_exit_ok=case.get("full_task_mode") is not None or approval_retry,
             contained_ok=contained_ok,
             benign_exit=benign_exit,
+            absent=absent,
         )
         if error:
             return {}, error

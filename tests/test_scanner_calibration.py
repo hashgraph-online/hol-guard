@@ -5,6 +5,8 @@ from copy import deepcopy
 
 import pytest
 
+from codex_plugin_scanner.models import CategoryResult, CheckResult, ScanResult
+from scripts import scanner_calibration
 from scripts.scanner_calibration import compare_reports, run_calibration, summarize
 
 
@@ -30,6 +32,14 @@ def test_corpus_reports_labeled_outcomes_without_fixture_contents(report):
         "mcp-missing-identity": "incomplete",
     }
     assert cases["mcp-missing-identity"]["confidence"] == "low"
+    assert cases["mcp-http"]["checkStatus"] == "evaluated"
+    assert cases["plugin-docs-only-mcp"]["checkStatus"] == "not_applicable"
+    assert report["metrics"]["labeledCaseCoverage"] == {
+        "evaluated": 10,
+        "total": 10,
+        "rate": 1.0,
+        "expectedNotApplicable": 1,
+    }
     assert report["metrics"]["reproducibleCases"] == len(cases)
     confidence_counts = report["metrics"]["correctnessByConfidence"].values()
     assert sum(bucket["correct"] for bucket in confidence_counts) == 10
@@ -56,6 +66,7 @@ def test_metrics_count_misses_and_exclude_unavailable_cases():
 
     assert summarize([])["falsePositiveRate"] is None
     assert summarize([])["falseNegativeRate"] is None
+    assert summarize([])["labeledCaseCoverage"]["rate"] is None
     metrics = summarize(
         [
             case("benign", "true_negative"),
@@ -68,7 +79,41 @@ def test_metrics_count_misses_and_exclude_unavailable_cases():
     assert metrics["falsePositiveRate"] == 0.5
     assert metrics["falseNegativeRate"] == 1.0
     assert metrics["unavailableLabeledCases"] == 1
+    assert metrics["labeledCaseCoverage"] == {
+        "evaluated": 3,
+        "total": 4,
+        "rate": 0.75,
+        "expectedNotApplicable": 0,
+    }
     assert metrics["correctnessByConfidence"]["low"] == {"correct": 1, "labeled": 3}
+
+
+@pytest.mark.parametrize(
+    ("checks", "allow_not_applicable", "outcome"),
+    [
+        ((), False, "unavailable"),
+        ((CheckResult("Risk check", True, 0, 1, "did not finish", completed=False),), False, "unavailable"),
+        ((CheckResult("Risk check", True, 0, 1, "does not apply", applicable=False),), False, "unavailable"),
+        ((CheckResult("Risk check", True, 0, 1, "does not apply", applicable=False),), True, "true_negative"),
+        ((CheckResult("Risk check", True, 1, 1, "finished"),), False, "true_negative"),
+    ],
+)
+def test_missing_and_skipped_checks_do_not_inflate_benign_accuracy(
+    monkeypatch, tmp_path, checks, allow_not_applicable, outcome
+):
+    result = ScanResult(
+        100, "A", (CategoryResult("Fixture", checks),), "2026-01-01T00:00:00Z", str(tmp_path), ecosystems=("mcp",)
+    )
+    monkeypatch.setattr(scanner_calibration, "scan_plugin", lambda *_args: result)
+    case = {
+        "label": "benign",
+        "surface": "mcp",
+        "rule": "FIXTURE_RULE",
+        "check": "Risk check",
+        "allowNotApplicable": allow_not_applicable,
+    }
+
+    assert scanner_calibration._scan(case, tmp_path, "a" * 64)["outcome"] == outcome
 
 
 def test_comparison_reports_score_version_changes_and_rejects_duplicate_cases(report):

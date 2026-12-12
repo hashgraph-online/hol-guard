@@ -10,6 +10,12 @@ use crate::{
 
 pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
     if let [command, flag, timeout_millis] = args {
+        if command == hook_cli_input::STDIN_ADMISSION_COMMAND && flag == "--stdin" {
+            return Some(
+                hook_cli_input::run_stdin_admission(timeout_millis)
+                    .and_then(|answer| write_json(&answer)),
+            );
+        }
         if command == hook_cli_input::STDIN_COMMAND && flag == "--stdin" {
             return Some(
                 hook_cli_input::run_stdin(timeout_millis)

@@ -42,14 +42,20 @@ export function NetworkWorkRow({ work, busy, onAction, now = Date.now() }: {
     <li className="flex flex-col gap-3 py-4 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
-          <strong className="break-all text-brand-dark">{work.work_id}</strong>
+          <strong className="break-all text-brand-dark">{work.origin ? "From " + work.origin.sender_key_id : work.work_id}</strong>
           <Tag tone={tone}>{stateLabel}</Tag>
         </div>
+        {work.origin && <details className="mt-1 break-all text-sm text-slate-600">
+          <summary>Request details</summary>
+          <p>Network {work.origin.network_id} · Epoch {work.origin.epoch}</p>
+          <p>Request {work.origin.package_id}</p>
+          <p>Local receipt {work.work_id}</p>
+        </details>}
         {pending && <p role="status" className="mt-1 text-sm text-slate-700">
           {waiting ? "Waiting for the executor to confirm." : requested[pending.action] + " hasn’t been confirmed. Refresh work to check again."}
         </p>}
         <p className="mt-1 text-sm text-slate-600">
-          {work.mode === "run" ? "Run" : "Plan"} · {work.budget_units.toLocaleString()} budget {work.budget_units === 1 ? "unit" : "units"}
+          {work.mode === "run" ? "Run" : "Plan"} · Up to {work.budget_units.toLocaleString()} s
         </p>
         <p className="text-sm text-slate-600">
           {overdue ? "Deadline passed" : "Deadline"} · <time dateTime={work.deadline_at}>{Number.isFinite(deadline)
@@ -70,7 +76,7 @@ export function NetworkWorkRow({ work, busy, onAction, now = Date.now() }: {
   );
 }
 
-export function NetworkWorkPanel({ active }: { active: boolean }) {
+export function NetworkWorkPanel({ active, networkId }: { active: boolean; networkId?: string | null }) {
   const [items, setItems] = useState<AgentNetworkWorkItem[] | null>(null);
   const [pending, setPending] = useState(true);
   const [changing, setChanging] = useState(false);
@@ -105,7 +111,8 @@ export function NetworkWorkPanel({ active }: { active: boolean }) {
     let current = true;
     void fetchAgentNetworkWork().then(response => {
       if (current) {
-        setItems(response.items);
+        if (!Array.isArray(response?.items)) throw new Error("Work unavailable");
+        setItems(networkId ? response.items.filter(item => item.origin?.network_id === networkId) : response.items);
         setLoadFailed(false);
       }
     }).catch(() => {
@@ -115,7 +122,7 @@ export function NetworkWorkPanel({ active }: { active: boolean }) {
       }
     }).finally(() => { if (current) setPending(false); });
     return () => { current = false; };
-  }, [active, changing, revision]);
+  }, [active, changing, revision, networkId]);
 
   async function change(id: string, action: Control) {
     // Keep a local request time until the first authoritative read, even

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from itertools import chain
 from pathlib import Path
 
 from .models import PackageSummary, ScanResult
@@ -65,16 +66,32 @@ def _package_id(package: PackageSummary, scan_root: Path) -> str | None:
     identity = [package.ecosystem, package.package_kind, relative.as_posix()]
     if package.ecosystem == "claude" and package.package_kind == "single-plugin" and path.name == "marketplace.json":
         # Several local packages can take their manifest from the same marketplace file.
-        identity.append(package.name or "")
+        package_root = Path(package.root_path)
+        if not package_root.is_relative_to(scan_root):
+            return None
+        root_relative = package_root.relative_to(scan_root)
+        if ".." in root_relative.parts:
+            return None
+        identity.extend([root_relative.as_posix(), package.name or ""])
+    elif package.marketplace_manifest_path is not None:
+        marketplace = Path(package.marketplace_manifest_path)
+        if not marketplace.is_relative_to(scan_root):
+            return None
+        marketplace_relative = marketplace.relative_to(scan_root)
+        if ".." in marketplace_relative.parts:
+            return None
+        identity.extend([marketplace_relative.as_posix(), package.marketplace_entry_name or ""])
     return "package-" + _hash(identity)
 
 
 def build_artifact_graph(result: ScanResult) -> dict[str, object]:
-    """Associate detected packages with component kinds and hashed declarations."""
+    """Associate detected packages with component kinds, capabilities, and dependency declarations."""
     root = Path(result.plugin_dir)
     packages: dict[str, PackageSummary] = {}
     truncated = False
-    for package in result.packages:
+    child_packages = (package for child in result.plugin_results for package in child.packages)
+    for package in chain(result.packages, child_packages):
+        truncated |= package.dependencies_incomplete
         package_id = _package_id(package, root)
         if package_id is None:
             truncated = True
@@ -84,13 +101,16 @@ def build_artifact_graph(result: ScanResult) -> dict[str, object]:
     nodes: dict[str, dict[str, object]] = {"root": {"id": "root", "kind": "artifact", "artifactKind": result.scope}}
     edges: list[dict[str, str]] = []
 
-    def add(parent: str, edge_type: str, node_id: str, **fields: str) -> bool:
+    def add(parent: str, edge_type: str, node_id: str, *, scope: str | None = None, **fields: str) -> bool:
         nonlocal truncated
         if len(edges) >= _MAX_EDGE_COUNT or (node_id not in nodes and len(nodes) >= _MAX_NODE_COUNT):
             truncated = True
             return False
         nodes.setdefault(node_id, {"id": node_id, **fields})
-        edges.append({"from": parent, "to": node_id, "type": edge_type})
+        edge = {"from": parent, "to": node_id, "type": edge_type}
+        if scope is not None:
+            edge["scope"] = scope
+        edges.append(edge)
         return True
 
     for package_id, package in sorted(packages.items()):
@@ -106,6 +126,8 @@ def build_artifact_graph(result: ScanResult) -> dict[str, object]:
         package_node = nodes[package_id]
         if name := _public_text(package.name):
             package_node["name"] = name
+        if entry_name := _public_text(package.marketplace_entry_name):
+            package_node["marketplaceEntryName"] = entry_name
         if version := _public_text(package.version):
             package_node["version"] = version
         if package.components:
@@ -124,6 +146,22 @@ def build_artifact_graph(result: ScanResult) -> dict[str, object]:
             capability_id = "capability-" + _hash(capability)
             if not add(package_id, "declares", capability_id, kind="capability", value=capability):
                 break
+
+    for package_id, package in sorted(packages.items()):
+        if package_id not in nodes:
+            break
+        for index, dependency in enumerate(package.dependencies):
+            dependency_id = "dependency-" + _hash([package_id, index])
+            for scope in dependency.scopes:
+                if not add(
+                    package_id,
+                    "declaresDependency",
+                    dependency_id,
+                    scope=scope,
+                    kind="dependency",
+                    dependencyEcosystem=dependency.ecosystem,
+                ):
+                    break
 
     return {
         "schemaVersion": "artifact-graph.v1",
