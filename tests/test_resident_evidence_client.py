@@ -528,3 +528,23 @@ def test_a_contained_failure_sends_the_native_sink_shape(
         "exit_code": 126,
     }
     assert "payload" not in request
+
+
+def test_a_contained_failure_record_waits_at_most_half_a_second(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    budgets: list[float] = []
+    respond = _answer({"queued": True})
+
+    def timed(**kwargs: Any) -> dict[str, Any]:
+        budgets.append(kwargs["timeout_seconds"])
+        return respond(**kwargs)
+
+    _install(monkeypatch, timed)
+
+    writer.submit_contained_failure(harness="omp", kind="pytest-v1", reason_code="synthetic", exit_code=126)
+    writer.submit_command_activity(harness="omp", event="PreToolUse", payload={}, succeeded=True)
+
+    # The run already failed; recording it must not hold that failure up,
+    # while every other submission keeps its ordinary budget.
+    assert budgets == [0.5, 5.0]

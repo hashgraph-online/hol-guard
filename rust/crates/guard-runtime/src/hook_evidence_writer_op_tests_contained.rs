@@ -84,3 +84,24 @@ fn a_contained_failure_must_name_its_harness_kind_and_reason() {
         assert_eq!(refused["code"], json!("invalid_contained_failure"));
     }
 }
+
+/// The fallback client recovers from a store failure only when a reply
+/// carries it, so the contained failure's reply hands on the live writer's.
+#[test]
+fn a_contained_failure_carries_the_live_writers_store_failure() {
+    let home = store_home("writer-op-contained-fatal", "record_basic");
+    call(&home, json!({"action": "start"}));
+    {
+        let slot = super::super::slot(&std::fs::canonicalize(&home).unwrap());
+        let held = slot.writer.lock().unwrap();
+        let resident = held.as_ref().expect("the start built a writer");
+        resident.fatal.record("native_guard_store_sqlite_corrupt");
+    }
+    let recorded = call(&home, failure(None));
+    assert_eq!(
+        recorded["payload"]["store_fatal"]["code"],
+        json!("native_guard_store_sqlite_corrupt"),
+        "{recorded}"
+    );
+    call(&home, json!({"action": "stop", "timeout_seconds": 10.0}));
+}

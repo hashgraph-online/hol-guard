@@ -18,7 +18,7 @@ use guard_command::local_supply_chain::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-use super::{idle_signals, queued_payload, record_direct, WriterError};
+use super::{queued_payload, record_live_with_fatal, WriterError};
 use crate::edge_receipt::queue_post_tool_activity;
 
 /// The post-tool event a failed run is recorded as.
@@ -68,15 +68,17 @@ impl ContainedFailure {
             failed.insert("exit_code".to_owned(), json!(self.exit_code));
             failed
         });
-        let recorded = record_direct(home, |writer| {
+        let recorded = record_live_with_fatal(home, |writer| {
             let activity = failed.as_ref().is_some_and(|failed| {
                 queue_post_tool_activity(writer, &self.harness, FAILURE_EVENT, failed)
             });
             let event = writer.submit_guard_event(CONTAINED_RUN_FAILED_EVENT, event, &occurred_at);
             (activity, event)
         });
-        let (activity, event) = recorded.unwrap_or((false, false));
-        let mut reply = queued_payload(event, idle_signals());
+        // The live writer's pending store failure rides on this reply as on
+        // any submission, so the fallback client starts its recovery here.
+        let ((activity, event), fatal) = recorded.unwrap_or(((false, false), Value::Null));
+        let mut reply = queued_payload(event, (0, fatal));
         reply["activity_queued"] = Value::Bool(activity);
         Ok(reply)
     }

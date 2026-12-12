@@ -57,6 +57,9 @@ _MAX_REQUEST_BYTES: Final = 4 * 1024 * 1024 + 4096
 # One round trip queues a record onto an in-process queue. A wait longer than
 # this means the resident is not answering, not that the writer is busy.
 _TIMEOUT_SECONDS: Final = 5.0
+# A failure record is the extra step after a run that already failed, so it
+# never holds that failure up for longer than this.
+_CONTAINED_FAILURE_TIMEOUT_SECONDS: Final = 0.5
 # `RuntimeHookEvidenceWriter.stop` waited for its own thread; the resident
 # waits for the writer it owns and this bounds the transport around that wait.
 _STOP_TRANSPORT_SLACK_SECONDS: Final = 5.0
@@ -264,8 +267,14 @@ class ResidentEvidenceClient:
         self._consume_signals(payload)
         return payload.get("running") is True
 
-    def _queued(self, action: Mapping[str, object], *, required_feature: str = HOOK_EVIDENCE_WRITER_FEATURE) -> bool:
-        payload = self._call(action, timeout_seconds=_TIMEOUT_SECONDS, required_feature=required_feature)
+    def _queued(
+        self,
+        action: Mapping[str, object],
+        *,
+        required_feature: str = HOOK_EVIDENCE_WRITER_FEATURE,
+        timeout_seconds: float = _TIMEOUT_SECONDS,
+    ) -> bool:
+        payload = self._call(action, timeout_seconds=timeout_seconds, required_feature=required_feature)
         # A submission is the one call a daemon always makes, so it is the path
         # that has to carry the signals a running writer raised.
         self._consume_signals(payload)
@@ -386,7 +395,10 @@ class ResidentEvidenceClient:
 
     def submit_contained_failure(self, **fields: object) -> bool:
         """Record a failed contained run: `harness`, `kind`, `reason_code`, `exit_code`, `payload`."""
-        return self._queued({"action": "submit_contained_failure", **fields})
+        return self._queued(
+            {"action": "submit_contained_failure", **fields},
+            timeout_seconds=_CONTAINED_FAILURE_TIMEOUT_SECONDS,
+        )
 
     def submit_post_tool_activity(self, *, harness: str, event: str, payload: Mapping[str, object]) -> bool:
         """Hand the event and its evidence to the same writer as direct hooks."""

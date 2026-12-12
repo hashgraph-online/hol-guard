@@ -55,7 +55,9 @@ finished. Guard does three things so the failure is never silent:
   (retry the action, or only its remaining part when a host step already
   ran), and is told to run `hol-guard doctor` if it fails the same way again;
 - the activity log gets a failed `PostToolUseFailure` row for the call, tagged
-  with the harness;
+  with the harness, when the sandbox could read the call it was running (a
+  failure before that, such as a missing workspace, records only the event
+  below);
 - the local event log gets a `contained_run_failed` event naming the harness,
   the execution profile (`kind`), the reason code and the exit status.
 
