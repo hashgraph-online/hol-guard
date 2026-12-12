@@ -50,24 +50,30 @@ pub(crate) fn walk(
             )
         })
         .flatten();
-    // Each lookup answers on its own, so the files the prompt names still
-    // arrive when the search for its code names runs late.
     let searched = || {
-        let mut found: Vec<String> = Vec::new();
-        while let Some(answer) = search.as_ref() {
-            let wait = until.saturating_duration_since(Instant::now());
-            let Ok(files) = answer.recv_timeout(wait) else {
-                break;
-            };
-            for file in files {
-                if !found.contains(&file) {
-                    found.push(file);
-                }
-            }
-        }
-        found
+        search
+            .as_ref()
+            .map_or_else(Vec::new, |answers| collected(answers, until))
     };
     walk_exact(root, words, quoted, &files, (&exact, &searched), budget)
+}
+
+/// Every answer that arrives by `until`, without repeats. Each lookup answers
+/// on its own, so the files the prompt names still arrive when the search
+/// for its code names runs late.
+fn collected(answers: &mpsc::Receiver<Vec<String>>, until: Instant) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    loop {
+        let wait = until.saturating_duration_since(Instant::now());
+        let Ok(files) = answers.recv_timeout(wait) else {
+            return found;
+        };
+        for file in files {
+            if !found.contains(&file) {
+                found.push(file);
+            }
+        }
+    }
 }
 
 /// Starts the search on its own thread; an answer is dropped if late. The

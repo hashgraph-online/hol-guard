@@ -1,4 +1,4 @@
-use super::{holding, listed_names, searched_names, tracked};
+use super::{collected, holding, listed_names, searched_names, tracked};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -122,4 +122,27 @@ fn files_the_prompt_names_are_found_in_the_index_at_any_depth() {
         names(&["crates/a/src/pretool/sink_peel.rs", "crates/b/src/lib.rs"])
     );
     assert!(tracked(home, root, &asked, Instant::now()).is_empty());
+}
+
+/// The files the prompt names answer first; a code-name search still running
+/// at the deadline does not take that answer with it.
+#[test]
+fn an_answer_in_time_is_kept_when_a_later_one_runs_late() {
+    let (send, answers) = std::sync::mpsc::channel();
+    send.send(vec!["crates/a/src/pretool/sink_peel.rs".to_string()])
+        .unwrap();
+    let until = Instant::now() + Duration::from_millis(50);
+    assert_eq!(
+        collected(&answers, until),
+        ["crates/a/src/pretool/sink_peel.rs"]
+    );
+    send.send(vec!["late.rs".to_string()]).unwrap();
+    drop(send);
+
+    let (send, answers) = std::sync::mpsc::channel();
+    send.send(vec!["a.rs".to_string()]).unwrap();
+    send.send(vec!["a.rs".to_string(), "b.rs".to_string()])
+        .unwrap();
+    drop(send);
+    assert_eq!(collected(&answers, later()), ["a.rs", "b.rs"]);
 }
