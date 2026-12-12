@@ -30,7 +30,7 @@ pub(crate) struct PlanRequest {
 struct PlanRow<'a> {
     harness: &'a str,
     reasons: Vec<&'static str>,
-    files_with_hooks: Vec<PathBuf>,
+    files_with_hooks: Vec<String>,
     hook_count: usize,
 }
 
