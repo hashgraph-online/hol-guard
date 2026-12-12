@@ -8,6 +8,7 @@ use serde_json::{json, Map, Value};
 use super::admission::{truthy, Rejection, LATE_ANSWER_GRACE};
 use super::{hook_scheduler, Hook, READINESS_WAIT};
 use crate::daemon_edge::workspace_preparation;
+use crate::policy_store::policy_store_direct_lane::subdirectory;
 
 impl Hook<'_> {
     pub(super) fn prepare_hook(
@@ -24,22 +25,20 @@ impl Hook<'_> {
         }) {
             return Some(workspace_preparation::HookPreparation::observed());
         }
-        let reply_deadline = deadline + LATE_ANSWER_GRACE;
-        workspace_preparation::prepare_hook(deadline, |step, wait| {
-            let now = Instant::now();
+        workspace_preparation::prepare_hook(deadline, |step, wait, registration_receipt| {
+            let registration_probe = self.registration_probe(workspace, &step, deadline);
+            let (remaining, reply_wait) = preparation_budgets(Instant::now(), deadline, wait)?;
             let args = json!({
                 "workspace": workspace,
-                "remaining_seconds": deadline.saturating_duration_since(now).as_secs_f64(),
+                "remaining_seconds": remaining.as_secs_f64(),
                 "workspace_preparation_version": workspace_preparation::VERSION,
                 "workspace_convergence": step,
+                "workspace_registration_probe": registration_probe,
+                "workspace_registration": {"receipt": registration_receipt},
             });
             #[cfg(unix)]
             let args = request_readiness_proof(args);
-            self.call_within(
-                "hook.prepare",
-                args,
-                (wait + LATE_ANSWER_GRACE).min(reply_deadline.saturating_duration_since(now)),
-            )
+            self.call_within("hook.prepare", args, reply_wait)
         })
     }
 
@@ -129,21 +128,72 @@ impl Hook<'_> {
     }
 
     fn prepare_workspace(&self, workspace: &str, deadline: Instant) -> bool {
-        workspace_preparation::converge(deadline, |step, wait| {
+        workspace_preparation::converge(deadline, |step, wait, registration_receipt| {
+            let registration_probe = self.registration_probe(Some(workspace), &step, deadline);
+            let wait = wait.min(deadline.saturating_duration_since(Instant::now()));
+            if wait.is_zero() {
+                return None;
+            }
             let args = json!({
                 "workspace": workspace,
                 "workspace_preparation_version": workspace_preparation::VERSION,
                 "workspace_convergence": step,
+                "workspace_registration_probe": registration_probe,
+                "workspace_registration": {"receipt": registration_receipt},
             });
             #[cfg(unix)]
             let args = request_readiness_proof(args);
             self.call_within("hook.ready", args, wait)
         })
     }
+
+    fn registration_probe(
+        &self,
+        workspace: Option<&str>,
+        step: &Value,
+        deadline: Instant,
+    ) -> Option<Value> {
+        if step["action"] != "begin" {
+            return None;
+        }
+        subdirectory::probe_registration(self.config.guard_home(), workspace?, deadline)
+    }
+}
+
+/// During reply grace the worker can observe an ACK, with zero time to
+/// register a workspace or wait for publication.
+fn preparation_budgets(
+    now: Instant,
+    deadline: Instant,
+    wait: Duration,
+) -> Option<(Duration, Duration)> {
+    let remaining = deadline.saturating_duration_since(now);
+    let reply_remaining = (deadline + LATE_ANSWER_GRACE).saturating_duration_since(now);
+    let reply_wait = (wait + LATE_ANSWER_GRACE).min(reply_remaining);
+    (!reply_wait.is_zero()).then_some((remaining, reply_wait))
 }
 
 #[cfg(unix)]
 fn request_readiness_proof(mut args: Value) -> Value {
     args["readiness_proof_version"] = super::library::readiness::PROOF_VERSION.into();
     args
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_expired_preparation_can_observe_an_ack_only_during_reply_grace() {
+        let deadline = Instant::now();
+        let now = deadline + Duration::from_millis(1);
+        assert_eq!(
+            preparation_budgets(now, deadline, Duration::ZERO),
+            Some((Duration::ZERO, LATE_ANSWER_GRACE - Duration::from_millis(1)))
+        );
+        assert_eq!(
+            preparation_budgets(deadline + LATE_ANSWER_GRACE, deadline, Duration::ZERO),
+            None
+        );
+    }
 }
