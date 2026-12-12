@@ -22,6 +22,8 @@ pub(crate) fn fresh() -> State {
         hook_effects: Vec::new(),
         work: Vec::new(),
         agents: Vec::new(),
+        #[cfg(feature = "agent_network_mls")]
+        enrollments: Vec::new(),
         audit: Vec::new(),
         recovery: RecoveryState::default(),
         #[cfg(feature = "agent_network_mls")]

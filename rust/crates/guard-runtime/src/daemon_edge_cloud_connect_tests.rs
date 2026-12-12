@@ -10,6 +10,10 @@ struct Run {
 }
 
 fn drive(path: &str, steps: &[(&str, Value)]) -> Run {
+    drive_with(path, steps, Map::new())
+}
+
+fn drive_with(path: &str, steps: &[(&str, Value)], args: Map<String, Value>) -> Run {
     let by_name: HashMap<String, Value> = steps
         .iter()
         .map(|(name, answer)| ((*name).to_owned(), answer.clone()))
@@ -21,7 +25,7 @@ fn drive(path: &str, steps: &[(&str, Value)]) -> Run {
     };
     let mut host = Host {
         call: &mut call,
-        args: Map::new(),
+        args,
     };
     let reply = route_post(path, &mut host);
     Run { reply, seen }
@@ -29,6 +33,31 @@ fn drive(path: &str, steps: &[(&str, Value)]) -> Run {
 
 fn answered(run: Run) -> (u16, Value) {
     run.reply.flatten().unwrap_or_else(|| unreachable!())
+}
+
+#[test]
+fn networks_can_request_optional_consent_on_an_existing_connection() {
+    let args = Map::from_iter([("network_enrollment".to_owned(), json!(true))]);
+    let run = drive_with(
+        CLOUD_PATH,
+        &[
+            ("connect.facts", facts(false, false)),
+            ("connect.begin", json!({"started":true})),
+            ("connect.open", opened()),
+            ("connect.run", json!({"running":true})),
+        ],
+        args,
+    );
+    assert_eq!(run.seen[2].1["network_enrollment"], true);
+    let (_, reply) = answered(run);
+    let mut connected = facts(false, false);
+    connected["cloud_state"] = reply["connect_flow"].clone();
+    let flow = resolve_flow(connected.as_object().unwrap());
+    assert_eq!(flow["purpose"], "network_enrollment");
+    assert_eq!(flow["state"], "running");
+    assert!(!flow["detail"].as_str().unwrap().contains("public sharing"));
+    connected["cloud_state"] = Value::Null;
+    assert!(resolve_flow(connected.as_object().unwrap()).is_null());
 }
 
 fn facts(required: bool, repair: bool) -> Value {

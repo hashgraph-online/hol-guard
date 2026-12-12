@@ -49,6 +49,9 @@ pub(crate) struct State {
     work: Vec<WorkRecord>,
     #[serde(default)]
     agents: Vec<AgentRecord>,
+    #[cfg(feature = "agent_network_mls")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    enrollments: Vec<broker::intent::Intent>,
     #[serde(default)]
     audit: Vec<AuditRecord>,
     #[serde(default)]
@@ -327,9 +330,9 @@ pub(crate) use agents::{
 pub(crate) use broker::context_dispatch::{approve_context_envelope, dispatch_context};
 #[cfg(feature = "agent_network_mls")]
 pub(crate) use broker::{
-    broker_membership_configure, broker_membership_flush, broker_membership_poll,
+    broker_intent, broker_membership_configure, broker_membership_flush, broker_membership_poll,
     broker_membership_queue, broker_pair, broker_quote, broker_register,
-    broker_registration_status, kick_membership_relay,
+    broker_registration_status, clear_owner_access, kick_membership_relay,
 };
 pub(crate) use context::{list_context, propose_context};
 #[cfg(feature = "agent_network_mls")]
@@ -347,6 +350,10 @@ pub(crate) use work::{list_work, work_action, work_request};
 
 #[cfg(not(feature = "agent_network_mls"))]
 pub(crate) fn broker_pair(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn broker_intent(_home: &Path, _body: &Value) -> (u16, Value) {
     (404, json!({"error":"not_found"}))
 }
 #[cfg(not(feature = "agent_network_mls"))]

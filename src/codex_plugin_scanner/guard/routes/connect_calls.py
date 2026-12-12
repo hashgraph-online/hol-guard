@@ -111,6 +111,7 @@ def open_session(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object
             connect_url=connect_url,
             machine_id=str(device["installation_id"]),
             machine_label=str(device["device_label"]),
+            **({"network_enrollment": True} if args.get("network_enrollment") is True else {}),
         )
         browser_opened = open_browser_url(session.authorize_url)
     except Exception as error:
