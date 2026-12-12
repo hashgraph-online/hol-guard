@@ -384,6 +384,15 @@ pub fn repository_git_config_text_free(text: &str) -> bool {
 /// session repository's credential-free `.git/config`, or a linked worktree's
 /// `.git` pointer file. PreToolUse admits the read with this proof; the output
 /// review repeats it, or the file is read and its content withheld.
+/// A plan, memory or evidence file an agent keeps in its home notes folders
+/// (`~/.codex/plans`, `~/.codex/memories`, `~/.claude/plans`,
+/// `~/.grok/memory-v2`), with the extension and credential screens PreToolUse
+/// applies to reading it. PostToolUse uses this to admit the same file to its
+/// full content scan.
+pub fn proven_agent_notes_document(canonical: &std::path::Path, home_dir: Option<&str>) -> bool {
+    codex_notes_document(canonical, home_dir)
+}
+
 pub fn proven_repository_hidden_document(
     canonical: &std::path::Path,
     home_dir: Option<&str>,
