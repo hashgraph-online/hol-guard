@@ -383,9 +383,14 @@ fn older_publication_quiesces_after_the_newer_publisher_withdraws_cleanly() {
     let stale = |shutdown| request(&fixture, GENERATION, SECOND, shutdown).unwrap_err();
     assert_eq!(stale(true), STALE);
 
-    // A clean withdrawal removes the ACK. The queue is settled, so the
-    // older publication's shutdown drain has nothing left to wait for.
+    // A clean withdrawal removes the ACK. No publisher is left to report the
+    // writer's health, so the drain waits while the writer is busy.
     fs::remove_file(ack_path(&fixture)).unwrap();
+    crate::hook_evidence_writer_op::while_slot_busy(fixture.store.guard_home(), || {
+        let reply = request(&fixture, GENERATION, SECOND, true).unwrap();
+        assert_eq!(reply["consumer"]["quiesced"], false);
+    });
+    // The queue is settled, so the drain has nothing left to wait for.
     let reply = request(&fixture, GENERATION, SECOND, true).unwrap();
     assert_eq!(reply["consumer"]["quiesced"], true);
     assert_eq!(reply["record_count"], 0);
