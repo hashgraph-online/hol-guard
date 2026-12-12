@@ -251,12 +251,12 @@ fn call_codex_live_prepared(config: &ReadConfig, message: Value) -> Result<Value
     )
 }
 
-fn wake_outbox_after_settlement(reads: &NativeReads, config: &ReadConfig, generation: i64) {
+fn queue_outbox_wake(reads: &NativeReads, config: &ReadConfig, generation: i64) -> bool {
     let Some(current) = reads
         .config()
         .filter(|current| std::ptr::eq(current.as_ref(), config))
     else {
-        return;
+        return false;
     };
     let wake = reads.codex_live_outbox_wake.get_or_init(|| {
         let (signal, ready) = mpsc::sync_channel(1);
@@ -295,8 +295,12 @@ fn wake_outbox_after_settlement(reads: &NativeReads, config: &ReadConfig, genera
             *pending = Some((current, generation));
         }
         drop(pending);
-        let _ = wake.signal.try_send(());
+        return !matches!(
+            wake.signal.try_send(()),
+            Err(mpsc::TrySendError::Disconnected(()))
+        );
     }
+    false
 }
 
 fn review_only_request(continuation: &Value, projected_payload: Option<Value>) -> Value {
@@ -399,7 +403,7 @@ fn complete_prepared(
                 && body.get("action").and_then(Value::as_str) == Some("allow")
                 && body.get("review_admission_handled") != Some(&Value::Bool(true));
             if let Some(generation) = generation {
-                wake_outbox_after_settlement(reads, config, generation);
+                queue_outbox_wake(reads, config, generation);
             }
             if needs_admission {
                 continuation["settled"] = Value::Object(body.clone());
@@ -527,7 +531,15 @@ fn codex_live_with_native_preparation(
             let projected_payload = original_input
                 .filter(|_| probe["projected_hook_payload"] == true)
                 .and_then(|mut original| original.as_object_mut()?.remove("hook_payload"));
-            let request = review_only_request(&continuation, projected_payload);
+            let mut request = review_only_request(&continuation, projected_payload);
+            if request["payload"]["projected_hook_payload"].is_array()
+                && request["failure"].is_null()
+                && result
+                    .outbox_generation
+                    .is_some_and(|generation| queue_outbox_wake(reads, config, generation))
+            {
+                request["outbox_generation"] = Value::Null;
+            }
             let Ok(answer) = call_codex_live_prepared(config, request) else {
                 return dropped(config, "fresh_review_worker_unavailable");
             };
@@ -538,7 +550,7 @@ fn codex_live_with_native_preparation(
                 return dropped(config, "fresh_review_worker_result_invalid");
             };
             continuation["fresh_review"] = fresh_review.clone();
-            // The worker delivered the preparation wake before reviewing.
+            // The preparation wake was dispatched before this verdict.
             continuation["outbox_generation"] = Value::Null;
         }
         if let Some(answer) = complete_prepared(config, reads, &mut continuation) {

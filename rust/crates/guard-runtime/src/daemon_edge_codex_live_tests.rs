@@ -107,7 +107,7 @@ fn a_codex_block_falls_back_when_the_store_gate_is_unavailable() {
 }
 
 #[test]
-fn a_queued_outbox_wake_keeps_the_latest_settlement_generation() {
+fn a_queued_outbox_wake_keeps_the_latest_generation() {
     let home = tempfile::tempdir().unwrap();
     let handshake = json!({
         "schema": "guard-daemon-edge-handshake.v1",
@@ -130,12 +130,14 @@ fn a_queued_outbox_wake_keeps_the_latest_settlement_generation() {
         }))
         .is_ok());
 
-    wake_outbox_after_settlement(&reads, &config, 3);
-    wake_outbox_after_settlement(&reads, &config, 4);
-    wake_outbox_after_settlement(&reads, &config, 2);
+    assert!(queue_outbox_wake(&reads, &config, 3));
+    assert!(queue_outbox_wake(&reads, &config, 4));
+    assert!(queue_outbox_wake(&reads, &config, 2));
 
     assert_eq!(queued.try_recv(), Ok(()));
     assert_eq!(queued.try_recv(), Err(mpsc::TryRecvError::Empty));
     let (_, generation) = pending.lock().unwrap().take().unwrap();
     assert_eq!(generation, 4);
+    drop(queued);
+    assert!(!queue_outbox_wake(&reads, &config, 5));
 }
