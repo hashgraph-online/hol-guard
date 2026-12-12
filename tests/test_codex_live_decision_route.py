@@ -227,6 +227,7 @@ def test_native_live_decision_leaves_a_resolved_allow_for_fresh_review(
         ("approved", True),
         ("changed-command", True),
         ("changed-session", True),
+        ("witness-retry", True),
     ],
 )
 def test_live_decision_releases_only_the_approved_codex_action(
@@ -314,6 +315,20 @@ def test_live_decision_releases_only_the_approved_codex_action(
                 headers={"Content-Type": "application/json", "X-Guard-Token": daemon.auth_token},
                 method="POST",
             )
+            if hook_input == "witness-retry":
+                with sqlite3.connect(store.guard_home / "guard.db") as connection:
+                    connection.execute(
+                        "CREATE TRIGGER reject_admission BEFORE INSERT ON guard_continuation_effects "
+                        "WHEN NEW.event_name = 'native-review.call-admitted' "
+                        "BEGIN SELECT RAISE(ABORT, 'fixture rejected admission'); END"
+                    )
+                with pytest.raises(http.client.RemoteDisconnected):
+                    urllib.request.urlopen(request, timeout=15)
+                resume = store.get_request_resume(request_id)
+                assert resume is not None and resume["status"] == "pending"
+                assert admission_count() == 0
+                with sqlite3.connect(store.guard_home / "guard.db") as connection:
+                    connection.execute("DROP TRIGGER reject_admission")
             try:
                 with urllib.request.urlopen(request, timeout=15) as response:
                     reply = {"status": response.status, "body": json.load(response)}
@@ -349,7 +364,7 @@ def test_live_decision_releases_only_the_approved_codex_action(
 
     body = reply["body"]
     assert isinstance(body, dict)
-    if hook_input == "approved":
+    if hook_input in {"approved", "witness-retry"}:
         assert reply["status"] == 200, reply
         assert body["completed"] is True
         assert body["action"] == "allow"
