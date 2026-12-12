@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
 import { enrollmentRef, readSwarm } from "./swarm/api";
 import type { AgentNetworkLocalStatus } from "./guard-api";
-import { checkEarlierEnrollment, NetworkConsentRequired, NetworkQuoteUnspent, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, linkNetworkIdentity } from "./network-enrollment-api";
+import { checkEarlierEnrollment, NetworkAlphaAccessRequired, NetworkConsentRequired, NetworkQuoteUnspent, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, linkNetworkIdentity } from "./network-enrollment-api";
 import { ActionButton } from "./approval-center-primitives";
 import { AgentNetworkEnrollmentConflictError, checkAgentNetworkEnrollment, confirmAgentNetworkEnrollment, connectAgentNetworkEnrollment, quoteAgentNetworkEnrollment, type AgentNetworkEnrollment, type AgentNetworkEnrollmentConfirmation, type AgentNetworkEnrollmentQuote } from "./network-enrollment-api";
 
@@ -168,6 +168,8 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
     if (reason instanceof NetworkConsentRequired) {
       setNeedsConsent(true);
       setError("Choose Networks when you connect Guard Cloud. You’ll confirm any fee separately.");
+    } else if (reason instanceof NetworkAlphaAccessRequired) {
+      setError("This device needs current Networks alpha access. Ask your alpha administrator to renew access for this build, then retry here.");
     } else if (reason instanceof NetworkSelectionChanged) {
       setError("Check your Cloud workspace and the selected agent. Guard could not verify this registration.");
     } else if (reason instanceof AgentNetworkEnrollmentConflictError) {
@@ -380,13 +382,13 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
         setError("The original run is unavailable. Choose a managed agent to connect to this registration without paying again.");
         return;
       }
-      if (reason instanceof NetworkSelectionChanged || reason instanceof NetworkConsentRequired) {
+      const accessChanged = reason instanceof NetworkSelectionChanged || reason instanceof NetworkConsentRequired || reason instanceof NetworkAlphaAccessRequired;
+      if (accessChanged) {
         setSaved(undefined); setRuntime(undefined); setQuote(undefined);
-        // A rejected quote request has no payment receipt to protect. Keep
-        // its local selection visible. Never reveal an unverified receipt.
+        // Keep a rejected draft visible, but hide unverified receipts.
         setLocked(reason instanceof NetworkSelectionChanged || !!saved || !!quote);
       }
-      if (quote?.quote_id === null && !locked && !(reason instanceof NetworkSelectionChanged || reason instanceof NetworkConsentRequired)) {
+      if (quote?.quote_id === null && !locked && !accessChanged) {
         setError("Guard could not verify the link. Check its status before continuing.");
       } else failure(reason, !!(saved || quote) && !saved?.runtime_id);
     } finally {
