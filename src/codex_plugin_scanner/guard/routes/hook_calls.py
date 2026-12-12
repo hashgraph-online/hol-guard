@@ -412,6 +412,7 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
             claim_saved_approval=False,
             claimed_saved_allow_hash=claimed_hash,
             claimed_approval_request_id=claimed_request_id,
+            workspace_policy_observed=projected_hook_payload and payload.get("workspace_policy_observed") is True,
         )
         reviewed_payload = dict(hook_payload)
         reviewed_workspace = workspace

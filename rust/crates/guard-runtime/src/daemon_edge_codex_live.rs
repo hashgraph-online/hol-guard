@@ -316,6 +316,7 @@ fn review_only_request(continuation: &Value, projected_payload: Option<Value>) -
                 "event_name": "PreToolUse",
                 "worker_route": crate::hook_worker_route::DEFAULT,
                 "review_budget_ms": FRESH_REVIEW_BUDGET_MS,
+                "workspace_policy_observed": false,
             }),
         );
         // Decide before sending either request. The ordered wire can be larger
@@ -532,7 +533,23 @@ fn codex_live_with_native_preparation(
                 .filter(|_| probe["projected_hook_payload"] == true)
                 .and_then(|mut original| original.as_object_mut()?.remove("hook_payload"));
             let mut request = review_only_request(&continuation, projected_payload);
-            if request["payload"]["projected_hook_payload"].is_array()
+            let projected = request["payload"]["projected_hook_payload"].is_array();
+            #[cfg(any(unix, windows))]
+            if projected
+                && request["projected_review"]["workspace"]
+                    .as_str()
+                    .is_some_and(|workspace| {
+                        library::readiness::workspace_ready(
+                            config,
+                            workspace,
+                            Instant::now() + Duration::from_millis(FRESH_REVIEW_BUDGET_MS),
+                        )
+                    })
+            {
+                // The worker still re-reads the live binding before review.
+                request["payload"]["workspace_policy_observed"] = Value::Bool(true);
+            }
+            if projected
                 && request["failure"].is_null()
                 && result
                     .outbox_generation

@@ -97,6 +97,8 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
         assert kwargs["payload"] == hook_payload
         assert kwargs["event_name"] == ("PreToolUse" if projected_worker else None)
         assert kwargs["worker_route"] == ("hook_review" if projected_worker else None)
+        assert kwargs["workspace"] == (tmp_path if projected_worker else None)
+        assert kwargs["workspace_policy_observed"] is projected_worker
         return fresh_review
 
     monkeypatch.setattr(GuardStore, "prepare_codex_live_decision", unexpected_prepare)
@@ -111,7 +113,7 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
         "original": {"home_dir": str(tmp_path)},
         "prepared": {"request": request, "previous": None, "authority_resolved": False},
         "projected_review": {
-            "workspace": None,
+            "workspace": str(tmp_path) if projected_worker else None,
             "claimed_saved_allow_hash": None,
             "claimed_approval_request_id": request_id,
         },
@@ -131,6 +133,7 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
             "event_name": "PreToolUse",
             "worker_route": "hook_review",
             "review_budget_ms": 750,
+            "workspace_policy_observed": True,
         }
         if projected_worker
         else raw
