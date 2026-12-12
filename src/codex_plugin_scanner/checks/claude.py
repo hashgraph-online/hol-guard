@@ -276,7 +276,7 @@ def check_hooks_and_skills(package: NormalizedPackage) -> CheckResult:
     hooks = package.components.get("hooks", ())
     default_hooks = root / "hooks" / "hooks.json"
     unchecked = False
-    if not hooks:
+    if "hooks/hooks.json" not in hooks:
         try:
             unchecked = default_hooks.parent.is_symlink() or path_entry_exists(default_hooks)
         except OSError:
