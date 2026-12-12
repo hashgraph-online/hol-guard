@@ -2582,6 +2582,7 @@ export type AgentNetworkEnrollmentConfirmation = {
 export class AgentNetworkEnrollmentConflictError extends Error {}
 export class NetworkConsentRequired extends Error {}
 export class NetworkSelectionChanged extends Error {}
+export class NetworkRunEnded extends Error {}
 
 async function enrollmentRequest<T>(action: "quote" | "register" | "registration" | "pair" | "intent", payload: object): Promise<T> {
   const response = await fetchWithGuardAuth(`/v1/agent-network/broker/${action}`, {
@@ -2591,6 +2592,7 @@ async function enrollmentRequest<T>(action: "quote" | "register" | "registration
   const reason = (await response.json().catch(() => null))?.error;
   if (reason === "network_consent_required") throw new NetworkConsentRequired();
   if (reason === "network_selection_changed") throw new NetworkSelectionChanged();
+  if (reason === "network_run_ended") throw new NetworkRunEnded();
   if (reason === "broker_enrollment_conflict") throw new AgentNetworkEnrollmentConflictError();
   throw new Error("Enrollment unavailable");
 }
@@ -2613,8 +2615,8 @@ export function checkAgentNetworkEnrollment(intent_id: string, runtime_id: strin
   return enrollmentRequest("registration", { intent_id, runtime_id });
 }
 
-export function connectAgentNetworkEnrollment(intent_id: string, runtime_id: string): Promise<{ relay_uaid: string }> {
-  return enrollmentRequest("pair", { intent_id, runtime_id });
+export function connectAgentNetworkEnrollment(intent_id: string, runtime_id: string, agent_ref?: string): Promise<{ relay_uaid: string }> {
+  return enrollmentRequest("pair", { intent_id, runtime_id, agent_ref });
 }
 
 export type AgentNetworkInvite = {

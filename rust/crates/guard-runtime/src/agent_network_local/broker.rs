@@ -167,6 +167,9 @@ fn complete_pairing(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     gate(home)?;
+    if let Some((runtime_id, _, _, intent)) = expected_pair {
+        intent.verify_pair_locked(home, runtime_id)?;
+    }
     // Save the index first. A failed secret write leaves an inactive index
     // entry, which readers ignore and a future pairing can reclaim.
     relay_worker::record_membership_runtime(home, &grant.runtime_id)?;
@@ -252,9 +255,15 @@ fn quote(home: &Path, body: &Value) -> Reply {
     let raw = access.request(home, Action::Quote, &json!({}))?;
     let quote: Quote = serde_json::from_slice(&raw)
         .ok()
-        .filter(|quote: &Quote| is_uuid(&quote.quote_id) && not_expired(&quote.expires_at))
+        .filter(|quote: &Quote| {
+            is_uuid(&quote.quote_id)
+                && not_expired(&quote.expires_at)
+                && quote
+                    .registration_fee_credits
+                    .is_some_and(|fee| fee <= i32::MAX as u64)
+        })
         .ok_or_else(|| (502, json!({"error":"broker_quote_invalid"})))?;
-    intent.persist(home, Some(&quote))?;
+    intent.persist_quote(home, &quote)?;
     Ok(
         json!({"intent_id":intent.id,"quote_id":quote.quote_id,"expires_at":quote.expires_at,"registration_fee_credits":quote.registration_fee_credits}),
     )
@@ -305,11 +314,11 @@ fn register_owned(home: &Path, body: &Value) -> Reply {
     let (display_name, provider) = registration_identity(body)?;
     let access = Owner::resolve(home)?;
     let mut intent = Intent::select(home, body, &access)?;
-    intent.persist(home, None)?;
-    let raw = access.request(
+    let raw = access.request_checked(
         home,
         Action::Register,
         &json!({"displayName":display_name,"declaredProvider":provider,"linkExistingUaid":&uaid}),
+        || intent.live(home),
     )?;
     let linked: LinkedRuntime = serde_json::from_slice(&raw)
         .ok()
@@ -317,7 +326,8 @@ fn register_owned(home: &Path, body: &Value) -> Reply {
             is_uuid(&runtime.runtime_id) && runtime.uaid == uaid && runtime.registration == "linked"
         })
         .ok_or_else(|| (502, json!({"error":"broker_runtime_invalid"})))?;
-    intent.attach(home, &linked.runtime_id)?;
+    intent.live(home)?;
+    intent.persist_link(home, &linked.runtime_id)?;
     Ok(
         json!({"intent_id":intent.id,"runtime_id":linked.runtime_id,"uaid":linked.uaid,"registration":"linked"}),
     )

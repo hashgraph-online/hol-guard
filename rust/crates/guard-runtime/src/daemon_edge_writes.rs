@@ -546,6 +546,9 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
             "quote_id",
             "accepted_fee_credits",
         ]),
+        "/v1/agent-network/broker/pair" if body.get("agent_ref").is_some() => {
+            exact_fields(&["intent_id", "runtime_id", "agent_ref"])
+        }
         "/v1/agent-network/broker/registration" | "/v1/agent-network/broker/pair" => {
             exact_fields(&["intent_id", "runtime_id"])
         }
@@ -590,6 +593,11 @@ fn dashboard_broker_requests_are_limited_to_paid_enrollment_payloads() {
             "/v1/agent-network/broker/pair",
             json!({"intent_id":"intent","runtime_id":"id"}),
             json!({"pairing_code":"fixture"}),
+        ),
+        (
+            "/v1/agent-network/broker/pair",
+            json!({"intent_id":"intent","runtime_id":"id","agent_ref":"managed"}),
+            json!({"intent_id":"intent","runtime_id":"id","agent_ref":"managed","network_id":"other"}),
         ),
     ] {
         assert!(dashboard_network_payload_allowed(path, &allowed), "{path}");

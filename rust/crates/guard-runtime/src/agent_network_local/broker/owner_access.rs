@@ -302,7 +302,19 @@ impl Owner {
         action: Action<'_>,
         body: &Value,
     ) -> Result<Zeroizing<Vec<u8>>, Failure> {
+        self.request_checked(home, action, body, || Ok(()))
+    }
+
+    pub(super) fn request_checked(
+        &self,
+        home: &Path,
+        action: Action<'_>,
+        body: &Value,
+        before_send: impl FnOnce() -> Result<(), Failure>,
+    ) -> Result<Zeroizing<Vec<u8>>, Failure> {
         let token = CACHE.get(self.generation, self.binding(), || self.pairing.exchange())?;
+        self.verify(home)?;
+        before_send()?;
         self.verify(home)?;
         let owner = OwnerAuthorization {
             token: &token,

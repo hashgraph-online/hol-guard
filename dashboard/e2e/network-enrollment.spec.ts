@@ -241,6 +241,28 @@ test("one Cloud consent request preserves the selection and never submits a purc
   expect(calls).toEqual([{ action: "quote", body: selection }]);
 });
 
+test("previous API-key references stay local and oversized quotes cannot be accepted", async ({ page }) => {
+  const { openTab, calls } = await openNetwork(page);
+  await page.evaluate(id => sessionStorage.setItem("guard-network-enrollment-confirmation-v1",
+    JSON.stringify({ runtime_id: id, display_name: "Private old name" })), runtimeId);
+  await page.route("**/broker/quote", route => route.fulfill({ json: {
+    intent_id, quote_id: confirmation.quote_id, registration_fee_credits: 2147483648,
+    expires_at: new Date(Date.now() + 60000).toISOString(),
+  } }));
+  await openTab("Agents");
+  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  await panel.getByText("Earlier registration saved on this device").click();
+  await expect(panel.getByText("Registration ID " + runtimeId)).toBeVisible();
+  await expect(panel).not.toContainText("Private old name");
+  await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
+  await panel.getByLabel("Network for registration").selectOption("alpha");
+  await panel.getByLabel("Agent name").fill("Research");
+  await panel.getByRole("button", { name: "Get registration quote" }).click();
+  await expect(panel.getByRole("alert")).toContainText("could not complete");
+  await expect(panel.getByRole("button", { name: /Register for/ })).toHaveCount(0);
+  expect(calls).toEqual([]);
+});
+
 test("paid registration requires a recoverable confirmation", async ({ page }) => {
   await page.addInitScript((key) => {
     const originalSetItem = Storage.prototype.setItem;
@@ -411,7 +433,51 @@ test("a different Cloud owner never sees another account's saved confirmation", 
   await expect(panel.getByRole("alert")).toContainText("Cloud workspace");
   await expect(panel).not.toContainText(confirmation.display_name);
   await expect(panel.getByLabel("Registration ID")).toHaveCount(0);
+  await panel.getByRole("button", { name: "Set aside receipt" }).click();
+  await expect(panel.getByLabel("Managed agent")).toBeVisible();
+  await page.unroute("**/broker/intent");
+  await panel.getByRole("button", { name: "Check earlier receipt" }).click();
+  await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
   expect(calls.map(c => c.action)).toEqual(["quote","register"]);
+});
+
+test("workspace changes during a status check invalidate the response", async ({ page }) => {
+  const { panel } = await enrollFixture(page, "pending");
+  await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/broker/registration", async route => {
+    await held;
+    await route.fulfill({ json: { runtime_id: runtimeId, registration: "registered", uaid, awaiting_credits: false } });
+  });
+  const started = page.waitForRequest("**/broker/registration");
+  await panel.getByRole("button", { name: "Check registration", exact: true }).click();
+  await started;
+  await page.route("**/broker/intent", route => route.fulfill({ status: 409, json: { error: "network_selection_changed" } }));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const settled = page.waitForResponse("**/broker/registration");
+  release();
+  await settled;
+  await expect(panel.getByRole("alert")).toContainText("Cloud workspace");
+  await expect(panel).not.toContainText(uaid);
+  await expect(panel).not.toContainText(confirmation.display_name);
+});
+
+test("an ended run can be replaced explicitly without another registration", async ({ page }) => {
+  const { panel, calls } = await enrollFixture(page, "pending");
+  const check = panel.getByRole("button", { name: "Check registration", exact: true });
+  await check.click();
+  await expect(panel.getByText(/Add credits/)).toBeVisible();
+  await check.click();
+  await page.route("**/broker/pair", route => route.fulfill({ status: 409, json: { error: "network_run_ended" } }), { times: 1 });
+  await panel.getByRole("button", { name: "Connect agent" }).click();
+  const connect = panel.getByRole("button", { name: "Connect replacement agent" });
+  await expect(connect).toBeDisabled();
+  await panel.getByLabel("Replacement agent").selectOption(selection.agent_ref);
+  await connect.click();
+  await expect(panel.getByText(/Agent connected/)).toBeVisible();
+  expect(calls.at(-1)?.body).toEqual({ intent_id, runtime_id: runtimeId, agent_ref: selection.agent_ref });
+  expect(calls.filter(c => c.action === "register")).toHaveLength(1);
 });
 
 test("a change of account while the tab is in the background hides the pending receipt", async ({ page }) => {

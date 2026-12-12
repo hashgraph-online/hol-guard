@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
 import { readSwarm } from "./swarm/api";
-import { NetworkConsentRequired, NetworkSelectionChanged, recoverNetworkIntent, type AgentNetworkLocalStatus } from "./guard-api";
+import { NetworkConsentRequired, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, type AgentNetworkLocalStatus } from "./guard-api";
 import { ActionButton } from "./approval-center-primitives";
 import { AgentNetworkEnrollmentConflictError, checkAgentNetworkEnrollment, confirmAgentNetworkEnrollment, connectAgentNetworkEnrollment, quoteAgentNetworkEnrollment, type AgentNetworkEnrollment, type AgentNetworkEnrollmentConfirmation, type AgentNetworkEnrollmentQuote } from "./guard-api";
 
@@ -9,6 +9,33 @@ const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2
 const label = "block text-sm font-medium text-brand-dark";
 const runtimeIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const confirmationKey = "guard-network-enrollment-confirmation-v2";
+const parkedKey = confirmationKey + "-parked";
+
+function olderReference() {
+  try {
+    const receipt = JSON.parse(sessionStorage.getItem("guard-network-enrollment-confirmation-v1") ?? "{}");
+    if (runtimeIdPattern.test(receipt.runtime_id)) return "Registration ID " + receipt.runtime_id;
+    if (runtimeIdPattern.test(receipt.quote_id)) return "Quote ID " + receipt.quote_id;
+  } catch { /* A damaged receipt must never trigger a purchase. */ }
+}
+
+function moveReceipt(from: string, to: string) {
+  try {
+    const receipt = sessionStorage.getItem(from);
+    if (!receipt || sessionStorage.getItem(to)) return false;
+    sessionStorage.setItem(to, receipt);
+    sessionStorage.removeItem(from);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function managedAgents(signal?: AbortSignal) {
+  const snapshot = await readSwarm(signal);
+  return snapshot.agents.flatMap(a => a.origin === "managed" && a.agent_ref && /^sha256:[a-f0-9]{64}$/.test(a.agent_ref)
+    ? [{ ref: a.agent_ref, label: a.label + " · " + a.harness + " · " + a.id }] : []);
+}
 // The panel can unmount while an enrollment request is still in flight.
 let enrollmentVersion = 0;
 
@@ -69,6 +96,9 @@ function Enrollment({ networks }: { networks: NonNullable<AgentNetworkLocalStatu
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState("");
   const [locked, setLocked] = useState(false);
+  const [replacement, setReplacement] = useState<string>();
+  const [parked, setParked] = useState(false);
+  const [legacy] = useState(olderReference);
   const fee = quote?.registration_fee_credits;
   const invalidName = !!name.trim() && !validEnrollmentName(name.trim());
   const validTarget = networks.some(n => n.network_id === network) && agents.some(a => a.ref === agent);
@@ -94,6 +124,8 @@ function Enrollment({ networks }: { networks: NonNullable<AgentNetworkLocalStatu
     setChecking(true);
     setError("");
     setLocked(false);
+    setReplacement(undefined);
+    try { setParked(!!sessionStorage.getItem(parkedKey)); } catch { setParked(false); }
     setSaved(undefined);
     setQuote(undefined);
     setBusy(false);
@@ -118,10 +150,8 @@ function Enrollment({ networks }: { networks: NonNullable<AgentNetworkLocalStatu
         }
       }
       setRuntime(undefined);
-      const snapshot = await readSwarm(controller.signal);
-      if (!current()) return;
-      setAgents(snapshot.agents.flatMap(a => a.origin === "managed" && a.agent_ref && /^sha256:[a-f0-9]{64}$/.test(a.agent_ref)
-        ? [{ ref: a.agent_ref, label: a.label + " · " + a.harness + " · " + a.id }] : []));
+      const list = await managedAgents(controller.signal);
+      if (current()) setAgents(list);
     }
     void load().catch(reason => {
       if (current()) { setRuntime(undefined); setLocked(true); failure(reason); }
@@ -132,7 +162,8 @@ function Enrollment({ networks }: { networks: NonNullable<AgentNetworkLocalStatu
   useEffect(() => {
     if (!saved || connected) return;
     const recheck = () => {
-      if (submitting.current) return;
+      enrollmentVersion++;
+      setRuntime(undefined);
       setChecking(true);
       setRefresh(value => value + 1);
     };
@@ -155,10 +186,11 @@ function Enrollment({ networks }: { networks: NonNullable<AgentNetworkLocalStatu
     setError("");
     try {
       if (runtime?.registration === "registered" && saved) {
-        const paired = await connectAgentNetworkEnrollment(saved.intent_id, runtime.runtime_id);
+        if (replacement === "") return;
+        const paired = await connectAgentNetworkEnrollment(saved.intent_id, runtime.runtime_id, replacement);
         if (version !== enrollmentVersion) return;
         if (!runtime.uaid || paired.relay_uaid !== runtime.uaid) throw new NetworkSelectionChanged();
-        saveConfirmation();
+        if (!saveConfirmation()) setError("Connected. Guard could not remove the receipt from this tab.");
         setConnected(true);
         return;
       }
@@ -167,6 +199,7 @@ function Enrollment({ networks }: { networks: NonNullable<AgentNetworkLocalStatu
         if (version !== enrollmentVersion) return;
         if (!/^[a-f0-9]{64}$/.test(next.intent_id) || !runtimeIdPattern.test(next.quote_id)
           || !Number.isSafeInteger(next.registration_fee_credits) || (next.registration_fee_credits ?? -1) < 0
+          || (next.registration_fee_credits ?? -1) > 2147483647
           || !Number.isFinite(Date.parse(next.expires_at))) throw new Error();
         setQuote(next);
         return;
@@ -200,6 +233,14 @@ function Enrollment({ networks }: { networks: NonNullable<AgentNetworkLocalStatu
       setRuntime(result);
     } catch (reason) {
       if (version !== enrollmentVersion) return;
+      if (reason instanceof NetworkRunEnded && runtime?.registration === "registered") {
+        const list = await managedAgents().catch(() => []);
+        if (version !== enrollmentVersion) return;
+        setAgents(list);
+        setReplacement("");
+        setError("The original run is unavailable. Choose a managed agent to connect to this registration without paying again.");
+        return;
+      }
       if (reason instanceof NetworkSelectionChanged || reason instanceof NetworkConsentRequired) {
         setSaved(undefined); setRuntime(undefined); setQuote(undefined);
         setLocked(true);
@@ -217,6 +258,7 @@ function Enrollment({ networks }: { networks: NonNullable<AgentNetworkLocalStatu
   const failed = runtime?.registration === "failed";
   function actionLabel() {
     if (busy) return "Working…";
+    if (registered && replacement !== undefined) return "Connect replacement agent";
     if (registered) return "Connect agent";
     if (saved?.runtime_id) return "Check registration";
     if (saved) return "Retry saved registration";
@@ -225,10 +267,13 @@ function Enrollment({ networks }: { networks: NonNullable<AgentNetworkLocalStatu
   }
   function primaryAction() {
     if (needsConsent) return <ConnectGuardCloudButton networkEnrollment label="Continue with Guard Cloud" onConnected={reload} />;
-    if (connected || failed) return <ActionButton key="reset" type="button" onClick={() => { saveConfirmation(); setName(""); setAgent(""); setNetwork(""); reload(); }}>
+    if (connected || failed) return <ActionButton key="reset" type="button" onClick={() => {
+      if (!saveConfirmation()) return setError("Could not clear the receipt. Check storage permissions for this tab.");
+      setName(""); setAgent(""); setNetwork(""); reload();
+    }}>
       {failed ? "Clear saved confirmation" : "Register another agent"}</ActionButton>;
     if (locked) return null;
-    return <ActionButton key="submit" type="submit" disabled={busy || (!saved && (!validTarget || !validEnrollmentName(name.trim())))}>{actionLabel()}</ActionButton>;
+    return <ActionButton key="submit" type="submit" disabled={busy || replacement === "" || (!saved && (!validTarget || !validEnrollmentName(name.trim())))}>{actionLabel()}</ActionButton>;
   }
   function secondaryLabel() {
     if (quote) return "Edit details";
@@ -237,6 +282,9 @@ function Enrollment({ networks }: { networks: NonNullable<AgentNetworkLocalStatu
   }
   return <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby={id}>
     <h3 id={id} className="font-semibold text-brand-dark">Register an agent with Broker</h3>
+    {legacy && <details className="mt-3 text-sm"><summary>Earlier registration saved on this device</summary>
+      <p>Check this reference with the original Broker account before paying again. Cloud sign-in cannot verify an API-key receipt.</p>
+      <code className="break-all">{legacy}</code></details>}
     {checking ? <p role="status">Checking this device…</p> : <form className="mt-3 space-y-3 text-sm" aria-busy={busy}
       onSubmit={event => { event.preventDefault(); if (!busy && !locked && !connected && !failed && (saved || (validTarget && validEnrollmentName(name.trim())))) void submit(); }}>
       {!saved && !locked && <>
@@ -261,7 +309,21 @@ function Enrollment({ networks }: { networks: NonNullable<AgentNetworkLocalStatu
       {runtime?.registration === "pending" && <p role="status">{runtime.awaiting_credits ? "Add credits to your Broker account. Registration will resume when the balance covers the quote." : "Registration is pending."}</p>}
       {registered && <div role="status"><p>{connected ? "Agent connected. It can use the relay when it joins a Network." : "Agent registered. Connect it to Guard to use the relay."}</p>
         <p className="break-all select-all font-mono">{runtime.uaid}</p></div>}
+      {replacement !== undefined && !connected && <label className={label}>Replacement agent
+        <select className={field} disabled={busy} value={replacement} onChange={e => setReplacement(e.target.value)}>
+          <option value="">Choose a managed agent</option>
+          {agents.map(a => <option key={a.ref} value={a.ref}>{a.label}</option>)}
+        </select></label>}
       {failed && <p role="status">Registration failed. You can clear this receipt and request a new quote.</p>}
+      {locked && !parked && loadConfirmation() && <div><p>Setting this receipt aside keeps it in this tab. It won’t cancel a charge.</p>
+        <ActionButton type="button" variant="quiet" onClick={() => {
+          if (!moveReceipt(confirmationKey, parkedKey)) return setError("Could not set aside this receipt.");
+          setName(""); setAgent(""); setNetwork(""); reload();
+        }}>Set aside receipt</ActionButton></div>}
+      {parked && !saved && !locked && !quote && <ActionButton type="button" variant="quiet" disabled={busy} onClick={() => {
+        if (!moveReceipt(parkedKey, confirmationKey)) return setError("Could not restore this receipt.");
+        reload();
+      }}>Check earlier receipt</ActionButton>}
       {error && <p role="alert" className="text-amber-900">{error}</p>}
       <div className="flex flex-wrap gap-3">
         {primaryAction()}

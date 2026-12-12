@@ -63,9 +63,9 @@ pub(super) fn enroll_runtime(home: &Path, body: &Value) -> Reply {
     let (display_name, provider) = registration_identity(body)?;
     let access = Owner::resolve(home)?;
     let intent = Intent::load(home, body, &access)?;
-    intent.confirm(home, quote, fee, display_name, &provider)?;
-    let raw = access.request(home,Action::Register,
+    let raw = access.request_checked(home,Action::Register,
         &json!({"quoteId":quote,"acceptedFeeCredits":fee,"displayName":display_name,"declaredProvider":provider}),
+        || intent.confirm(home, quote, fee, display_name, &provider),
     )?;
     let response = registration_view(&raw, None)?;
     let id = response["runtime_id"].as_str().ok_or_else(invalid)?;
@@ -113,7 +113,11 @@ impl Drop for PendingPair {
 
 pub(super) fn pair_enrollment(home: &Path, body: &Value) -> Reply {
     gate(home)?;
-    exact(body, &["intent_id", "runtime_id"])?;
+    if body.get("agent_ref").is_some() {
+        exact(body, &["intent_id", "runtime_id", "agent_ref"])?;
+    } else {
+        exact(body, &["intent_id", "runtime_id"])?;
+    }
     let Some(runtime_id) = body
         .get("runtime_id")
         .and_then(Value::as_str)
@@ -122,9 +126,8 @@ pub(super) fn pair_enrollment(home: &Path, body: &Value) -> Reply {
         return Err((400, json!({"error":"invalid_runtime_id"})));
     };
     let access = Owner::resolve(home)?;
-    let intent = Intent::load(home, body, &access)?;
-    intent.check_runtime(runtime_id)?;
-    intent.live(home)?;
+    let mut intent = Intent::load(home, body, &access)?;
+    intent.prepare_pair(home, runtime_id, body)?;
     let raw = access.request(home, Action::Pair, &json!({"runtimeId":runtime_id}))?;
     let pending: PendingPair = serde_json::from_slice(&raw)
         .ok()

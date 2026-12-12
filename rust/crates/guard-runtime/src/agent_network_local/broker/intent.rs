@@ -112,13 +112,33 @@ impl Intent {
         })
     }
 
-    pub(super) fn persist(&mut self, home: &Path, quote: Option<&Quote>) -> Result<(), Failure> {
-        if let Some(q) = quote {
-            self.quote_id.clone_from(&q.quote_id);
-            self.fee = q.registration_fee_credits;
-            self.expires.clone_from(&q.expires_at);
-        }
+    pub(super) fn persist_quote(&mut self, home: &Path, q: &Quote) -> Result<(), Failure> {
+        self.quote_id.clone_from(&q.quote_id);
+        self.fee = q.registration_fee_credits;
+        self.expires.clone_from(&q.expires_at);
+        self.persist(home)
+    }
+
+    pub(super) fn persist_link(&mut self, home: &Path, id: &str) -> Result<(), Failure> {
+        self.runtime_id = Some(id.to_owned());
+        self.persist(home)
+    }
+
+    fn conflicts(&self, items: &[Self], id: &str) -> bool {
+        items.iter().any(|i| {
+            i.runtime_id.as_deref() == Some(id) && (i.agent != self.agent || i.owner != self.owner)
+        })
+    }
+
+    fn persist(&self, home: &Path) -> Result<(), Failure> {
         journal(home, Some(&self.network_id), |items, active| {
+            if self
+                .runtime_id
+                .as_deref()
+                .is_some_and(|id| self.conflicts(items, id))
+            {
+                return Err(stale());
+            }
             if items.len() >= LIMIT {
                 let slot = items
                     .iter()
@@ -172,9 +192,7 @@ impl Intent {
     ) -> Result<(), Failure> {
         let digest =
             request_digest_with_limit(&(quote, fee, name, provider), 2048).map_err(|_| stale())?;
-        if self.confirmation.is_none() {
-            self.live(home)?;
-        }
+        self.live(home)?;
         journal(home, None, |items, _| {
             let item = items
                 .iter_mut()
@@ -220,12 +238,72 @@ impl Intent {
         Ok(())
     }
 
+    pub(super) fn prepare_pair(
+        &mut self,
+        home: &Path,
+        id: &str,
+        body: &Value,
+    ) -> Result<(), Failure> {
+        self.check_runtime(id)?;
+        if body.get("agent_ref").is_none() {
+            if target(home, &self.agent_ref).as_ref() != Some(&self.agent) {
+                return Err((409, json!({"error":"network_run_ended"})));
+            }
+            return self.live(home);
+        }
+        // A replacement is explicit and cannot move an existing relay credential.
+        let reference = bounded_ascii(body.get("agent_ref"), 71).ok_or_else(stale)?;
+        let replacement = target(home, &reference).ok_or_else(stale)?;
+        if target(home, &self.agent_ref).as_ref() == Some(&self.agent) {
+            return Err(stale());
+        }
+        let updated = journal(home, Some(&self.network_id), |items, active| {
+            if active.iter().any(|runtime| runtime == id)
+                || items
+                    .iter()
+                    .any(|i| i.id != self.id && i.runtime_id.as_deref() == Some(id))
+            {
+                return Err(stale());
+            }
+            let item = items
+                .iter_mut()
+                .find(|i| {
+                    i.id == self.id
+                        && i.owner == self.owner
+                        && i.agent == self.agent
+                        && !i.finished
+                        && i.confirmation.is_some()
+                })
+                .ok_or_else(stale)?;
+            item.check_runtime(id)?;
+            item.agent_ref = reference;
+            item.agent = replacement;
+            Ok(item.clone())
+        })?;
+        *self = updated;
+        self.live(home)
+    }
+
+    pub(super) fn verify_pair_locked(&self, home: &Path, id: &str) -> Result<(), Failure> {
+        let state = core::load(home);
+        if state.enrollments.iter().any(|i| {
+            i.id == self.id
+                && i.owner == self.owner
+                && i.agent == self.agent
+                && i.runtime_id.as_deref() == Some(id)
+        }) && state
+            .networks
+            .iter()
+            .any(|n| n.network_id == self.network_id)
+        {
+            return Ok(());
+        }
+        Err(stale())
+    }
+
     pub(super) fn attach(&self, home: &Path, id: &str) -> Result<(), Failure> {
         journal(home, None, |items, _| {
-            if items.iter().any(|i| {
-                i.runtime_id.as_deref() == Some(id)
-                    && (i.agent != self.agent || i.owner != self.owner)
-            }) {
+            if self.conflicts(items, id) {
                 return Err(stale());
             }
             let item = items
