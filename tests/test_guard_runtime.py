@@ -10222,21 +10222,19 @@ def test_guard_hook_emits_codex_runtime_denial_with_guard_remediation(tmp_path, 
     assert "approve it in hol guard, then retry." not in reason
 
 
-def test_native_approval_center_context_uses_harness_specific_retry_copy() -> None:
-    payload = {
+@pytest.mark.parametrize(("harness", "label"), [("codex", "Codex"), ("claude-code", "Claude Code")])
+def test_pending_approval_copy_uses_harness_specific_retry_copy(harness: str, label: str) -> None:
+    decision = {"action": "ask", "harness_message": "Held for review."}
+    payload: dict[str, object] = {
+        "decision_v2_json": decision,
         "approval_center_url": "http://127.0.0.1:4455",
         "approval_requests": [{"approval_url": "http://127.0.0.1:4455/requests/request-1"}],
     }
 
-    codex_context = guard_commands_module._native_approval_center_context(payload, harness="codex")
-    claude_context = guard_commands_module._native_approval_center_context(payload, harness="claude-code")
-
-    assert codex_context is not None
-    assert "retry the same Codex action" in codex_context
-    assert "request-1" in codex_context
-    assert claude_context is not None
-    assert "retry the same Claude Code action" in claude_context
-    assert "Codex command" not in claude_context
+    guard_commands_module._localize_pending_approval_copy(payload, harness=harness)
+    message = decision["harness_message"]
+    assert f"retry the same {label} action" in message
+    assert "request-1" in message
 
 
 def test_guard_hook_sends_claude_user_prompt_submit_for_secret_read_with_notice(
