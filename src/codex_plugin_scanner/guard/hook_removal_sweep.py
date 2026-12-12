@@ -264,6 +264,26 @@ def recover_removal_workflow(
     )
 
 
+def retire_removal_workflow(context: HarnessContext, workflow: Mapping[str, object], receipt_id: str) -> None:
+    """Retire completed receipt data after the finish report arrived."""
+    _ = runtime_answer(
+        _PROGRESS_RECEIPT_FEATURE,
+        _COMMAND,
+        {
+            "schema": _SCHEMA,
+            "op": "finish-report",
+            "finish_report": {
+                **_roots(context),
+                "guard_home": str(context.guard_home),
+                "retired_workflow": workflow,
+                "receipt_id": receipt_id,
+            },
+        },
+        output_limit=_OUTPUT_LIMIT,
+        deadline=time.monotonic() + _ABANDONED_REPORT_TIMEOUT_SECONDS,
+    )
+
+
 def sweep_harness(harness: str, context: HarnessContext, *, dry_run: bool) -> dict[str, object]:
     """Sweep this harness and return Rust's counts and per-file errors."""
     scope = _scope(harness, context)

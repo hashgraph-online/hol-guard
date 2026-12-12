@@ -123,6 +123,9 @@ def test_native_abandoned_report_uses_only_the_acknowledged_prefix(
     monkeypatch.setattr(hook_removal_workflow, "ask", step)
     monkeypatch.setattr(hook_removal_workflow, "finish_removal_workflow", finish)
     monkeypatch.setattr(hook_removal_sweep, "runtime_answer", recover)
+    monkeypatch.setattr(
+        hook_removal_workflow, "retire_removal_workflow", lambda *_args: pytest.fail("retired a lost reply")
+    )
     monkeypatch.setattr(hook_removal_workflow, "retained_backups", lambda *_args: pytest.fail("Python reconciled"))
 
     store = cast("GuardStore", SimpleNamespace(guard_source="default"))

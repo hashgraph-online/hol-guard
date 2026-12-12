@@ -225,11 +225,13 @@ def test_remove_all_skips_harness_when_backup_fails(tmp_path: Path) -> None:
 
     store = GuardStore(context.guard_home)
     # A file where the backups folder belongs: no copy can be written.
-    (context.guard_home / "backups").write_text("")
+    backup_root = context.guard_home / "backups"
+    backup_root.write_bytes(b"occupied")
     report = remove_all_guard_hooks(context=context, store=store)
 
     assert report["status"] == "partial"
     assert settings.read_bytes() == original
+    assert backup_root.read_bytes() == b"occupied"
     harnesses = report["harnesses"]
     assert isinstance(harnesses, list)
     claude_entry = next(item for item in harnesses if item["harness"] == "claude-code")

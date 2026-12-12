@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -13,6 +14,7 @@ from .hook_removal_sweep import (
     finish_removal_workflow,
     recover_removal_workflow,
     retained_backups,
+    retire_removal_workflow,
 )
 from .native_failure import failure_from_answer
 from .native_harness_client import ask, describe
@@ -76,13 +78,18 @@ def run_native_workflow(
         return _display_report(finish_removal_workflow(context, workflow, transport_error=transport_error))
 
     try:
-        return finish(error)
+        finished = finish(error)
     except (OSError, RuntimeError, ValueError) as unavailable:
         if error is None:
             try:
                 return finish(_error_text(unavailable))
             except (OSError, RuntimeError, ValueError):
                 pass
+    else:
+        if error is None and harness is None:
+            with suppress(OSError, RuntimeError, ValueError):
+                retire_removal_workflow(context, workflow, receipt_id)
+        return finished
 
     try:
         recovered = abandoned_removal_workflow(context, workflow, harness=harness, error=error)
