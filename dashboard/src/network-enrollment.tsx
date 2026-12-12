@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
-import { readSwarm } from "./swarm/api";
+import { enrollmentRef, readSwarm } from "./swarm/api";
 import { checkEarlierEnrollment, NetworkConsentRequired, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, type AgentNetworkLocalStatus } from "./guard-api";
 import { ActionButton } from "./approval-center-primitives";
 import { AgentNetworkEnrollmentConflictError, checkAgentNetworkEnrollment, confirmAgentNetworkEnrollment, connectAgentNetworkEnrollment, quoteAgentNetworkEnrollment, type AgentNetworkEnrollment, type AgentNetworkEnrollmentConfirmation, type AgentNetworkEnrollmentQuote } from "./guard-api";
@@ -71,8 +71,10 @@ function switchReceipt() {
 
 async function managedAgents(signal?: AbortSignal) {
   const snapshot = await readSwarm(signal);
-  return snapshot.agents.flatMap(a => a.origin === "managed" && a.agent_ref && /^sha256:[a-f0-9]{64}$/.test(a.agent_ref)
-    ? [{ ref: a.agent_ref, label: a.label + " · " + a.harness + " · " + a.id }] : []);
+  return snapshot.agents.flatMap(a => {
+    const ref = enrollmentRef(a);
+    return ref ? [{ ref, label: a.label + " · " + a.harness + " · " + a.id }] : [];
+  });
 }
 // The panel can unmount while an enrollment request is still in flight.
 let enrollmentVersion = 0;

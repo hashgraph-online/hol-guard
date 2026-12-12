@@ -17,6 +17,7 @@ type EnrollmentMode = "recover" | "refuse" | "stale" | "stale-pending" | "manual
 
 async function openNetwork(page: Page, mode: EnrollmentMode = "recover") {
   const calls: Array<{ action: string; body: unknown }> = [];
+  let epoch = "one";
   const expiresAt = new Date(Date.now() + 60_000).toISOString();
   let registrationRequests = 0;
   let associated = false;
@@ -40,9 +41,10 @@ async function openNetwork(page: Page, mode: EnrollmentMode = "recover") {
     else if (path === "/v1/agent-network/status") json = { enabled: true, enrollment_auth: "cloud_dpop_v1",
       networks: 1, local_networks: [{ network_id: "alpha", display_name: "Labs", can_invite: true }] };
     else if (path === "/v1/swarm") json = {
-      schema: "guard-swarm-snapshot.v1", epoch: "one", observed_at_ms: 1, adapters: [],
+      schema: "guard-swarm-snapshot.v1", epoch, observed_at_ms: 1, adapters: [],
       discovery: { state: "ready", limited: false, detail: "" },
-      agents: ["managed", "observed"].map(origin => ({ origin, agent_ref: selection.agent_ref, id: origin, label: "Local", harness: "codex",
+      agents: ["managed", "observed"].map(origin => ({ origin,
+        agent_ref: epoch === "one" ? selection.agent_ref : "sha256:" + "b".repeat(64), id: origin, label: "Local", harness: "codex",
         state: "running", workspace: null, task: "private", model: null, pid: null, activity: null, detail: "", started_at_ms: 1,
         updated_at_ms: 1, revision: 1, queued: 0, context_calls: 0, input_tokens: 0, output_tokens: 0,
         controls: { message: false, stop: false, steer: false, interrupt: false } })),
@@ -87,8 +89,22 @@ async function openNetwork(page: Page, mode: EnrollmentMode = "recover") {
 
   const openTab = (name: "Agents" | "Activity" | "Work") => page.getByRole("navigation", { name: "Network sections" })
     .getByRole("button", { name, exact: true }).click();
-  return { calls, openTab, releaseFirst };
+  return { calls, openTab, releaseFirst, restart: () => { epoch = "two"; } };
 }
+
+test("Swarm rechecks the run epoch before enrollment even when the name and ID match", async ({ page }) => {
+  const { calls, restart } = await openNetwork(page);
+  await page.goto("/swarm?agent=managed&guardDaemon=http://127.0.0.1:4175");
+  const enroll = page.getByRole("button", { name: "Add to Network" });
+  await expect(enroll).toBeVisible();
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 500));
+  restart();
+  await enroll.click();
+  await expect(page.getByText(/That run is no longer available/)).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Managed agent" })).toHaveValue("");
+  expect(calls).toEqual([]);
+});
 
 test("Swarm offers enrollment only for managed runs and keeps the selection on device", async ({ page }) => {
   const { calls } = await openNetwork(page);

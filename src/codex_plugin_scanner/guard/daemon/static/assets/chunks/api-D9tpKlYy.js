@@ -6,6 +6,9 @@ const optionalText = (v) => v === null || text(v, 16384);
 const count = (v) => Number.isSafeInteger(v) && v >= 0;
 const timestamp = (v) => count(v) && v <= 864e13;
 const failure = () => new Error("Guard returned agent information this version of Swarm cannot read. Update Guard and try again.");
+function enrollmentRef(agent) {
+  return agent.origin === "managed" && ["running", "awaiting_input", "needs_attention"].includes(agent.state) && typeof agent.agent_ref === "string" && /^sha256:[a-f0-9]{64}$/.test(agent.agent_ref) ? agent.agent_ref : void 0;
+}
 function parseAgent(value) {
   if (!object(value) || !text(value.id, 128) || !value.id || !text(value.harness, 128) || !text(value.label, 160) || !["managed", "observed"].includes(String(value.origin)) || !AGENT_STATES.includes(value.state) || !optionalText(value.workspace) || !optionalText(value.task) || !optionalText(value.model) || !optionalText(value.activity) || !(value.pid === null || count(value.pid)) || !timestamp(value.started_at_ms) || !timestamp(value.updated_at_ms) || !text(value.detail) || !object(value.controls) || ![value.revision, value.queued, value.context_calls, value.input_tokens, value.output_tokens].every(count) || !["message", "steer", "interrupt", "stop"].every((key) => typeof value.controls[key] === "boolean")) throw failure();
   if (value.blocked !== void 0 && !(Array.isArray(value.blocked) && value.blocked.length <= 32 && value.blocked.every((p) => text(p, 256)))) throw failure();
@@ -73,6 +76,7 @@ export {
   RejectedAction as R,
   readEvents as a,
   directAgent as d,
+  enrollmentRef as e,
   launchAgent as l,
   readSwarm as r
 };

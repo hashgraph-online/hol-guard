@@ -42,7 +42,8 @@ assert(disabled.includes("Open Experimental features"), "eligible disabled build
 const enabled = renderToStaticMarkup(
   <NetworkWorkspace alphaEligible={true} enabled onNavigate={() => undefined} />,
 );
-assert(enabled.includes("Build a trusted space for agents."), "enabled alpha builds show the Network workspace");
+assert(enabled.includes("Your Networks"), "enabled alpha builds show the Network chooser");
+assert(!enabled.includes("Build a trusted space for agents."), "wait for membership before showing first-use guidance");
 assert(enabled.includes("Alpha"), "enabled alpha builds label the workspace as Alpha");
 assert(enabled.includes('aria-label="Network sections"'), "Network tabs expose a screen-reader label");
 assert(!enabled.includes("plaintext"), "the dashboard does not render plaintext Network content");
