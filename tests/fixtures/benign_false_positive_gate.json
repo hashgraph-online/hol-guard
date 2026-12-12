@@ -12653,7 +12653,7 @@
       "mirror_pi": false,
       "tool": "edit",
       "tool_input": {
-        "input": "[${WORKTREE}/src/one.ts]\nPUT >$:\n+export const reportWindow = 7;\n",
+        "input": "[${WORKTREE}/src/one.ts#5C1A]\nPUT >$:\n+export const reportWindow = 7;\n",
         "i": "Add the report window constant"
       },
       "cwd": "worktree",
@@ -12668,7 +12668,7 @@
       "mirror_pi": false,
       "tool": "edit",
       "tool_input": {
-        "input": "[${WORKTREE}/src/one.ts]\nPUT >$:\n+export const reportDays = 7;\n",
+        "input": "[${WORKTREE}/src/one.ts#5C1A]\nPUT >$:\n+export const reportDays = 7;\n",
         "path": "${WORKTREE}/src/one.ts",
         "paths": [
           "${WORKTREE}/src/one.ts"
