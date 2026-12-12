@@ -1,9 +1,6 @@
 //! File-tool writes that put a live credential into a file.
 //!
-//! A key, token or password written into source, configuration or notes is
-//! out of the user's hands from then on: it is committed, synced, pasted into
-//! a review or read back by another tool. Guard reviews such a write instead
-//! of treating it as an ordinary workspace edit.
+//! Review credentials before an ordinary edit can put them into source or notes.
 //!
 //! A credential is recognised by its own shape (a private key body, a JWT, a
 //! vendor token prefix, credentials inside a URL, an `otpauth` secret) or by
@@ -55,6 +52,9 @@ macro_rules! patterns {
 }
 
 patterns! {
+    // Match both the event field and its short numbered label.
+    EVENT_FIELD = r"(?i)^(?:(?:external|internal|source|target|parent|related|previous|next)[_-]?)?event[_-]?key$";
+    EVENT_LABEL = r"^[a-z]{2,6}[-_][0-9]{1,3}[-_][a-z][0-9]{1,2}(?:[-_][a-z]{2,4})?$";
     PRIVATE_KEY_BODY = r#"-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----(?:\s|\\n|["+])*MII[A-Za-z0-9+/]{37,}|-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----\s*(?:\\n)?\s*[A-Za-z0-9+/]{40,}"#;
     JWT = r"eyJ[A-Za-z0-9_\-]{8,}={0,2}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}";
     PGP_BODY = r"\n\s*[A-Za-z0-9+/]{40,}";
@@ -162,8 +162,7 @@ fn is_plain_email_uid(value: &str) -> bool {
         })
 }
 
-/// Only `user.signingkey` accepts a keyring ID or email UID; bare `signingKey`
-/// keeps its literal-secret screen.
+/// Bare `signingKey` keeps its literal-secret screen.
 fn git_signing_key_id(name: &str, value: &str) -> bool {
     name.eq_ignore_ascii_case("user.signingkey") && is_git_signing_key_value(value)
 }
@@ -280,6 +279,7 @@ fn holds_spelled_secret(text: &str) -> bool {
                 (looks_random(value.as_str())
                     || address::generated_address(&found["k"], value.as_str()))
                     && !git_signing_key_id(&found["k"], value.as_str())
+                    && !(EVENT_FIELD.is_match(&found["k"]) && EVENT_LABEL.is_match(value.as_str()))
                     && !address::identity_address(&found["k"], value.as_str())
             })
     }) || strong::holds_proven_secret(text)
