@@ -216,9 +216,10 @@
    "rust/crates/guard-command/src/hook_evidence_writer.rs",
    "rust/crates/guard-command/src/hook_evidence_journal_fs.rs",
    "rust/crates/guard-command/src/hook_evidence_journal_batch.rs",
+   "rust/crates/guard-runtime/src/guard_store_native_receipt_reads.rs",
+   "rust/crates/guard-runtime/src/native_decision_receipt.rs",
    "src/codex_plugin_scanner/guard/resident_evidence_client.py",
    "src/codex_plugin_scanner/guard/route_metrics.py",
-   "src/codex_plugin_scanner/guard/native_decision_receipt.py",
    "src/codex_plugin_scanner/guard/store_native_decision_receipts.py"
   ]
  },
@@ -340,7 +341,6 @@
     "src/codex_plugin_scanner/guard/native_hook_render_posture.py",
     "src/codex_plugin_scanner/guard/native_hook_review_input.py",
     "src/codex_plugin_scanner/guard/hook_review/hook_fail_closed.py",
-    "src/codex_plugin_scanner/guard/native_decision_receipt.py",
     "src/codex_plugin_scanner/guard/native_transport_error.py",
     "src/codex_plugin_scanner/guard/native_command_capability.py",
     "src/codex_plugin_scanner/guard/native_command_envelope.py",
@@ -368,7 +368,6 @@
     "src/codex_plugin_scanner/guard/native_signal_projection.py",
     "src/codex_plugin_scanner/guard/runtime/runner_native_authority.py",
     "src/codex_plugin_scanner/guard/native_approval_proof.py",
-    "src/codex_plugin_scanner/guard/native_hook_authority_state.py",
     "src/codex_plugin_scanner/guard/native_hook_review_binding.py",
     "src/codex_plugin_scanner/guard/native_hook_review_pause.py",
     "src/codex_plugin_scanner/guard/native_policy_fence_window.py",
@@ -577,7 +576,6 @@
    "class": "persistence_only",
    "paths": [
     "src/codex_plugin_scanner/guard/route_metrics.py",
-    "src/codex_plugin_scanner/guard/resident_route_counters.py",
     "rust/crates/guard-command/src/hook_evidence_writer.rs",
     "rust/crates/guard-command/src/hook_evidence_journal_fs.rs",
     "rust/crates/guard-command/src/hook_evidence_batch.rs",

@@ -46,10 +46,11 @@ fn startup_limit(payload: &[u8]) -> Duration {
     }
 }
 
-fn publication_scoped_evidence(envelope: &serde_json::Value) -> bool {
+fn live_evidence_command(envelope: &serde_json::Value) -> bool {
     envelope["operation"] == "hook_direct_evidence_commit"
         && (!envelope["request"]["batch"]["consumer"].is_null()
-            || !envelope["request"]["batch"]["consumer_candidates"].is_null())
+            || !envelope["request"]["batch"]["consumer_candidates"].is_null()
+            || envelope["request"]["batch"]["observe_only"] == true)
 }
 
 fn opportunistic_config_command(envelope: &serde_json::Value) -> bool {
@@ -64,7 +65,7 @@ fn opportunistic_config_command(envelope: &serde_json::Value) -> bool {
 fn requires_live_resident(payload: &[u8]) -> bool {
     crate::strict_json_value(payload).is_ok_and(|envelope| {
         envelope["operation"] == "resident_health"
-            || publication_scoped_evidence(&envelope)
+            || live_evidence_command(&envelope)
             || opportunistic_config_command(&envelope)
     })
 }
@@ -188,9 +189,9 @@ fn try_state(
         .then(|| crate::strict_json_value(payload).ok())
         .flatten();
     if foreign_request.as_ref().is_some_and(|envelope| {
-        publication_scoped_evidence(envelope) || opportunistic_config_command(envelope)
+        live_evidence_command(envelope) || opportunistic_config_command(envelope)
     }) {
-        // Both operations require this runtime and must leave other peers running.
+        // These operations require this runtime and must leave other peers running.
         return Ok(StateOutcome::Next);
     }
     // Hand the home over from an older resident nothing of its runtime
@@ -664,6 +665,7 @@ mod startup_limit_tests {
         ));
         assert!(requires_live_resident(br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"consumer":{"resident_generation":7}}}}"#));
         assert!(requires_live_resident(br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"consumer_candidates":{"attempted":"test"}}}}"#));
+        assert!(requires_live_resident(br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"observe_only":true}}}"#));
         assert!(!requires_live_resident(br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"shutdown":false}}}"#));
         assert!(!requires_live_resident(
             br#"{"operation":"prompt_analyze"}"#

@@ -2,7 +2,7 @@
 
 Run `plugin-scanner scan . --format json` and find `universal.decision` in the result. Start with `safetyGate`, `freshness`, and `confidence`. Use `weightedScore` to compare runs with the same `scoreVersion` and comparable evidence. The report lists check coverage under `universal.coverage` and records when each piece of evidence expires under `universal.evidence`.
 
-## Security score v3
+## Security score v4
 
 The scanner multiplies each dimension's score by its weight and rounds the total. `scoreDimensions` includes the inputs and their evidence labels.
 
@@ -12,12 +12,14 @@ Use `coverage.checkCoveragePercent` for the share of applicable checks with a re
 | --- | --- | --- |
 | Security behavior | 30% | The effective scanner score from its checks and policy. |
 | Package and protocol conformance | 20% | Points earned on applicable checks, as a percentage of available points. |
-| Source and dependency provenance | 15% | Whether a source revision or package digest was supplied. Verify that identity against the artifact you plan to install. |
+| Source and dependency provenance | 15% | 25 points each for a full source commit identifier, a supplied SHA-256 package digest, and a passing check for lockfiles or pinned requirements across the detected dependency manifests. The first two are assertions. The remaining 25 points require independently verified release provenance. |
 | Runtime behavior | 15% | A recorded local stdio behavior receipt and an overall passing verification run. The dimension scores zero if the receipt is missing or any required verification check fails. An HTTP reachability receipt has its own evidence entry. |
-| Maintenance reliability | 10% | Whether applicable scanner integrations completed. This measures the run's integrations. |
+| Maintenance reliability | 10% | The scanner reports zero and `no-maintenance-evidence` until it can verify maintenance history. Integration completion is recorded under check coverage. |
 | Transparency | 10% | Whether the redacted report carries a source revision or package digest. |
 
 Critical findings and a failed policy set the weighted score to zero and block the safety gate. A high-severity finding caps the weighted score at 69 if the gate has not already blocked the result. Check the finding list and reason codes to see what triggered the decision.
+
+The verified scan tier requires fresh, complete checks, a passing local behavior receipt, a full source commit and SHA-256 digest, and at least 90 points in both static security and check conformance. The tier describes the observed scan. Confirm publisher ownership and release integrity separately. The weighted score still reflects missing provenance and maintenance evidence.
 
 ## Check the evidence before relying on a result
 

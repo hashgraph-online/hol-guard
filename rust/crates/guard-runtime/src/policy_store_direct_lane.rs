@@ -243,6 +243,7 @@ impl PolicySnapshotStore {
             Ok(mut current) => {
                 #[cfg(windows)]
                 let next = windows_evidence::retain_ack_state(current.as_ref(), next);
+                self.keep_replaced_consumer(current.as_ref(), next.as_ref());
                 *current = next;
             }
             // A poisoned binding can never be read again, so the lane stays
@@ -355,12 +356,7 @@ impl PolicySnapshotStore {
     }
 
     pub(crate) fn evidence_consumer_publication(&self) -> Option<String> {
-        self.direct_lane
-            .lock()
-            .ok()?
-            .as_ref()?
-            .evidence_consumer
-            .clone()
+        self.attested_direct_binding()?.evidence_consumer.clone()
     }
 
     pub(crate) fn evidence_consumer_generation(&self) -> u64 {
@@ -374,10 +370,14 @@ impl PolicySnapshotStore {
         publication: &str,
         after_withdrawal: bool,
     ) -> Option<Arc<DirectLaneBinding>> {
-        let binding = self.direct_lane.lock().ok()?.as_ref()?.clone();
-        if binding.evidence_consumer.as_deref() != Some(publication) {
+        let bound = self.attested_direct_binding()?;
+        let (binding, withdrawn) = if bound.evidence_consumer.as_deref() == Some(publication) {
+            (bound, false)
+        } else if after_withdrawal {
+            (self.withdrawn_direct_binding(publication)?, true)
+        } else {
             return None;
-        }
+        };
         let lease = binding.workspace_readiness_lease.as_ref()?;
         if after_withdrawal {
             // An expired, malformed or foreign ACK is not proof of withdrawal.
@@ -396,6 +396,9 @@ impl PolicySnapshotStore {
             if !readiness_lease::held(&self.state_base, lease) {
                 return None;
             }
+        }
+        if withdrawn {
+            return self.holds_withdrawn_binding(&binding).then_some(binding);
         }
         // The snapshot check takes the policy-state lock, which a concurrent
         // publication may hold while replacing the direct binding.
@@ -464,10 +467,7 @@ impl PolicySnapshotStore {
         deadline: Option<Instant>,
     ) -> Result<(Arc<AdmittedPolicySnapshot>, Arc<DirectLaneBinding>), DirectLaneDefer> {
         let binding = self
-            .direct_lane
-            .lock()
-            .ok()
-            .and_then(|binding| binding.clone())
+            .attested_direct_binding()
             .ok_or(DirectLaneDefer::Unbound)?;
         let known = binding.workspaces.contains(workspace)
             || (file_less_covered
@@ -490,10 +490,7 @@ impl PolicySnapshotStore {
     /// policy input, such as the Claude permission notice lane.
     pub(crate) fn admit_direct_binding(&self) -> Result<Arc<DirectLaneBinding>, DirectLaneDefer> {
         let binding = self
-            .direct_lane
-            .lock()
-            .ok()
-            .and_then(|binding| binding.clone())
+            .attested_direct_binding()
             .ok_or(DirectLaneDefer::Unbound)?;
         self.admit_binding_lease(&binding, None)?;
         self.note_direct_lane_admitted(&binding);
@@ -508,11 +505,7 @@ impl PolicySnapshotStore {
         policy_digest: &str,
         deadline: Option<Instant>,
     ) -> Option<Option<Value>> {
-        let binding = self
-            .direct_lane
-            .lock()
-            .ok()
-            .and_then(|binding| binding.clone())?;
+        let binding = self.attested_direct_binding()?;
         if binding.generation != generation || binding.policy_digest != policy_digest {
             return None;
         }
@@ -723,6 +716,10 @@ fn filetime_ns(ticks: u64) -> Option<i64> {
 
 #[path = "policy_store_direct_lane_reopen.rs"]
 mod reopen;
+
+#[path = "policy_store_direct_lane_attested.rs"]
+mod attested;
+pub(super) use attested::ReplacedDirectLane;
 
 #[cfg(unix)]
 #[path = "policy_store_direct_lane_readiness_lease.rs"]

@@ -79,6 +79,21 @@ pub(crate) fn load(home: &Path) -> State {
                 && state.agents.len() <= 256
                 && state.audit.len() <= MAX_AUDIT_RECORDS
         })
+        .map(|mut state| {
+            // Pre-upgrade approvals did not identify an effect. Require fresh
+            // review before starting them, preserving already consumed handoffs.
+            for item in &mut state.work {
+                if item.state == "approved"
+                    && item.approved_effect.is_none()
+                    && item.handoff_digest.is_none()
+                    && item.executor.is_none()
+                {
+                    item.state = "awaiting_approval".into();
+                    item.approval_digest = None;
+                }
+            }
+            state
+        })
         .unwrap_or_else(|| recovery_state("local_state_invalid"))
 }
 pub(crate) fn save(home: &Path, state: &State) -> Result<(), &'static str> {

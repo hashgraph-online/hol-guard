@@ -255,45 +255,6 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
     return {"answer": answer if isinstance(answer, dict) else None}
 
 
-def hook_integrity_key(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
-    """The policy-integrity key the daemon signs Claude lifecycle state with.
-
-    The secret store stays in Python; the daemon runs the lifecycle ops
-    itself and only reads the existing key here. ``{}`` when there is none.
-    """
-
-    from ..native_hook_authority_state import hook_authority_integrity_key
-
-    key: dict[str, object] = dict(hook_authority_integrity_key(store) or {})
-    return key
-
-
-def hook_integrity_begin(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
-    """Begin a policy-integrity generation before a Rust hook write."""
-
-    from .policy_write_calls import integrity_begin
-
-    return integrity_begin(store, args)
-
-
-def hook_integrity_finalize(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
-    """Finalize Rust's policy-integrity generation in the secret store."""
-
-    deadline = LIBRARY_CALL_DEADLINE.get()
-    if deadline is None or time.monotonic() >= deadline:
-        return {"finalized": False}
-    next_control_state = args.get("next_control_state")
-    if next_control_state is None:
-        return {"finalized": True}
-    if not isinstance(next_control_state, dict):
-        return {"finalized": False}
-    try:
-        stored = store._finalize_policy_integrity_control_state(next_control_state, deadline=deadline)
-    except (OSError, RuntimeError, TypeError, ValueError):
-        return {"finalized": False}
-    return {"finalized": stored is True}
-
-
 _LIVE_DECISION_REVIEW_SECONDS = 1.45
 
 
@@ -408,9 +369,6 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
 
 HOOK_CALLS = {
     "hook.codex_live_decision": codex_live_decision,
-    "hook.integrity_key": hook_integrity_key,
-    "hook.integrity_begin": hook_integrity_begin,
-    "hook.integrity_finalize": hook_integrity_finalize,
     "hook.prepare": hook_prepare,
     "hook.ready": hook_ready,
     "hook.warm": hook_warm,
