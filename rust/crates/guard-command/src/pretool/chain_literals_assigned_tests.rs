@@ -353,6 +353,8 @@ fn an_assigned_lookup_may_fold_its_errors_into_the_value() {
     for command in [
         "n=$(git status --porcelain & wc -l); echo \"changed: $n\"",
         "n=$(git status --porcelain >& out.txt); echo \"changed: $n\"",
+        // An escaped `>` is text, so the `&` after it ends a background job.
+        "n=$(printf x \\>&1 | wc -l); echo \"changed: $n\"",
     ] {
         assert_eq!(project(command, |_| true), None, "{command}");
     }

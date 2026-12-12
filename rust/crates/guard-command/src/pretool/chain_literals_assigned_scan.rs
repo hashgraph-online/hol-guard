@@ -49,7 +49,11 @@ pub(super) fn one_pipeline(body: &str) -> bool {
     let mut characters = body.chars().peekable();
     while let Some(character) = characters.next() {
         if escaped {
+            // An escaped `>` is a plain character, not a redirection, so it
+            // does not make a following `&` a stream copy.
             escaped = false;
+            previous = '\0';
+            continue;
         } else if single {
             single = character != '\'';
         } else {
