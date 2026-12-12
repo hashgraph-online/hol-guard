@@ -7,7 +7,7 @@ from pathlib import Path
 
 from ..models import CheckResult, Finding, Severity
 
-USES_RE = re.compile(r"^\s*(?:-\s*)?uses:\s*([^\s#]+)", re.MULTILINE)
+USES_RE = re.compile(r"^\s*(?:-\s*)?(?P<key>uses):\s*(?P<reference>[^\s#]+)", re.MULTILINE)
 WRITE_ALL_RE = re.compile(r"^\s*(?P<permissions>permissions):\s*write-all\b", re.MULTILINE)
 PRIVILEGED_TRIGGER_RE = re.compile(r"\bpull_request_target\b|\bworkflow_run\s*:", re.MULTILINE)
 UNTRUSTED_REF_RE = re.compile(
@@ -97,18 +97,19 @@ def check_actions_pinned(plugin_dir: Path) -> CheckResult:
     if not workflow_files:
         return _not_applicable("Third-party GitHub Actions pinned to SHAs", "No GitHub Actions workflows found.")
 
-    unpinned: list[tuple[str, str]] = []
+    unpinned: list[tuple[str, str, int]] = []
     for workflow, content in _read_workflow_text(workflow_files):
-        for match in USES_RE.findall(content):
-            reference = match.strip()
+        line_number = 1
+        last_offset = 0
+        for match in USES_RE.finditer(content):
+            reference = match.group("reference")
             if reference.startswith(("./", "docker://")):
                 continue
-            if "@" not in reference:
-                unpinned.append((str(workflow.relative_to(plugin_dir)), reference))
-                continue
-            _, ref = reference.rsplit("@", 1)
-            if not SHA_PIN_RE.match(ref):
-                unpinned.append((str(workflow.relative_to(plugin_dir)), reference))
+            if "@" not in reference or not SHA_PIN_RE.fullmatch(reference.rsplit("@", 1)[-1]):
+                offset = match.start("key")
+                line_number += content.count("\n", last_offset, offset)
+                last_offset = offset
+                unpinned.append((str(workflow.relative_to(plugin_dir)), reference, line_number))
 
     if not unpinned:
         return CheckResult(
@@ -124,7 +125,7 @@ def check_actions_pinned(plugin_dir: Path) -> CheckResult:
         passed=False,
         points=0,
         max_points=5,
-        message=f"Unpinned GitHub Actions found: {', '.join(f'{path}:{ref}' for path, ref in unpinned[:3])}",
+        message=f"Unpinned GitHub Actions found: {', '.join(f'{path}:{ref}' for path, ref, _ in unpinned[:3])}",
         findings=tuple(
             Finding(
                 rule_id="GITHUB_ACTION_UNPINNED",
@@ -134,9 +135,10 @@ def check_actions_pinned(plugin_dir: Path) -> CheckResult:
                 description=f'{path} references "{reference}" instead of a full 40-character commit SHA.',
                 remediation="Pin third-party GitHub Actions and reusable workflows to a full commit SHA.",
                 file_path=path,
+                line_number=line_number,
                 source="native",
             )
-            for path, reference in unpinned
+            for path, reference, line_number in unpinned
         ),
     )
 

@@ -25,6 +25,18 @@ _PUBLISHED_RULE_LINKS_BY_ID = {
     "UNINSPECTED_PACKAGED_BINARY": "uninspected-packaged-binary",
 }
 _SAFE_EXAMPLES = {
+    "HARDCODED_SECRET": (
+        "Revoke and rotate the exposed credential, remove the literal from the reported file, "
+        "and load the replacement from an approved runtime secret store."
+    ),
+    "MCP_CREDENTIAL_PATH_ACCESS": (
+        "Remove the credential file or directory from the server's arguments, working directory, or environment. "
+        "Use a dedicated credential scoped to the service the server needs."
+    ),
+    "GITHUB_ACTION_UNPINNED": (
+        "Keep the repository and any action subdirectory in the reported uses field. Replace only the tag "
+        "or branch after @ with a reviewed full 40-character commit SHA from that repository."
+    ),
     "SKILL_LOCAL_REFERENCE_UNAVAILABLE": (
         "Bundle the referenced file inside the skill directory and link to it as references/guide.md."
     ),
