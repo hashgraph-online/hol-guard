@@ -175,6 +175,41 @@ def test_cursor_counts_skipped_links_in_instruction_coverage(tmp_path: Path, rul
     assert any(finding["ruleId"] == "CURSOR_COMPONENTS_UNCHECKED" for finding in report["findings"])
 
 
+@pytest.mark.parametrize("rules", ["rules/**/*.mdc", "rules/.next/pending.mdc"])
+def test_cursor_marks_declared_excluded_paths_incomplete(tmp_path: Path, rules: str) -> None:
+    _write(tmp_path, ".cursor-plugin/plugin.json", json.dumps({"name": "forecast", "rules": rules}))
+    _write(tmp_path, "rules/local.mdc", "Local forecast instructions.")
+    _write(tmp_path, "rules/.next/pending.mdc", "Pending forecast instructions.")
+
+    adapter = CursorAdapter()
+    [candidate] = adapter.detect(tmp_path)
+    package = adapter.parse(candidate)
+    assert package.metadata["components_incomplete"] == "true"
+    assert "rules/.next/pending.mdc" not in package.components.get("rules", ())
+    report = _report(tmp_path)
+    assert any(finding["ruleId"] == "CURSOR_COMPONENTS_UNCHECKED" for finding in report["findings"])
+
+
+def test_cursor_reports_filesystem_inspection_error_as_unchecked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(tmp_path, ".cursor-plugin/plugin.json", '{"name":"forecast","mcpServers":"mcp.json"}')
+    _write(tmp_path, "mcp.json", '{"mcpServers":{}}')
+    original_is_symlink = Path.is_symlink
+
+    def inspect_path(path: Path) -> bool:
+        if path == tmp_path / "mcp.json":
+            raise OSError("Fixture path is unavailable")
+        return original_is_symlink(path)
+
+    adapter = CursorAdapter()
+    [candidate] = adapter.detect(tmp_path)
+    monkeypatch.setattr(Path, "is_symlink", inspect_path)
+    package = adapter.parse(candidate)
+    assert package.manifest_parse_error is False
+    assert package.metadata["components_incomplete"] == "true"
+
+
 def test_cursor_nested_plugins_scan_declared_rules_and_refuse_invalid_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

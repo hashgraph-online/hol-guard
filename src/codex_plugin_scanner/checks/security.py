@@ -16,6 +16,7 @@ from ..ecosystems.mcp import is_registry_mcp_manifest
 from ..models import CheckResult, Finding, Severity
 from ..path_support import (
     LICENSE_FILENAMES,
+    SECURITY_SCAN_EXCLUDED_DIRS,
     path_entry_exists,
     read_text_file_within_root,
     resolves_within_root,
@@ -34,8 +35,6 @@ from .security_secret_patterns import (
     _screen_route_map_spans,
 )
 from .security_shell_reads import ShellCredentialRead, _runtime_credential_findings, _shell_credential_reads
-
-EXCLUDED_DIRS = {"node_modules", ".git", "dist", ".next", "coverage", ".turbo", "__pycache__", ".venv", "venv"}
 
 EXAMPLE_PATH_HINTS = {
     "docs",
@@ -251,7 +250,9 @@ def _scan_all_files(
             depth = len(current.relative_to(resolved_root).parts)
             if depth > MAX_SCAN_DEPTH:
                 raise ScanBudgetExceededError(f"directory depth exceeded {MAX_SCAN_DEPTH}")
-            dirs[:] = sorted(name for name in dirs if name not in EXCLUDED_DIRS and not (current / name).is_symlink())
+            dirs[:] = sorted(
+                name for name in dirs if name not in SECURITY_SCAN_EXCLUDED_DIRS and not (current / name).is_symlink()
+            )
             entries_seen += len(dirs) + len(names)
             if entries_seen > MAX_SCAN_ENTRIES:
                 raise ScanBudgetExceededError(f"filesystem entries exceeded {MAX_SCAN_ENTRIES}")

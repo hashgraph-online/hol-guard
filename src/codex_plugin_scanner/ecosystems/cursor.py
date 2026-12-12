@@ -9,8 +9,13 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from ..path_support import path_entry_exists, read_text_file_within_root, resolves_within_root
-from .base import IGNORED_ECOSYSTEM_DIRS, iter_safe_recursive_dirs
+from ..path_support import (
+    SECURITY_SCAN_EXCLUDED_DIRS,
+    path_entry_exists,
+    read_text_file_within_root,
+    resolves_within_root,
+)
+from .base import iter_safe_recursive_dirs
 from .types import Ecosystem, NormalizedPackage, PackageCandidate
 
 PLUGIN = ".cursor-plugin/plugin.json"
@@ -44,11 +49,14 @@ def _local_path(root: Path, reference: object) -> Path | None:
     candidate = root / relative
     if not resolves_within_root(root, candidate):
         return None
-    for parent in (candidate, *candidate.parents):
-        if parent == root:
-            break
-        if parent.is_symlink() or parent.name in IGNORED_ECOSYSTEM_DIRS:
-            return None
+    try:
+        for parent in (candidate, *candidate.parents):
+            if parent == root:
+                break
+            if parent.name in SECURITY_SCAN_EXCLUDED_DIRS or parent.is_symlink():
+                return None
+    except OSError:
+        return None
     return candidate
 
 
@@ -64,9 +72,9 @@ def _files(root: Path) -> tuple[tuple[Path, ...], tuple[Path, ...], bool]:
                     visited += 1
                     if visited > _MAX_ENTRIES:
                         return (), (), False
-                    if entry.name in IGNORED_ECOSYSTEM_DIRS:
-                        continue
-                    if entry.is_symlink():
+                    if entry.is_symlink() or (
+                        entry.name in SECURITY_SCAN_EXCLUDED_DIRS and entry.is_dir(follow_symlinks=False)
+                    ):
                         skipped.append(Path(entry.path))
                         continue
                     if entry.is_dir(follow_symlinks=False):
@@ -162,7 +170,11 @@ def _marketplace(root: Path, manifest: dict[str, object]) -> tuple[list[Path], b
         source = entry.get("source") if isinstance(entry, dict) else None
         target = _local_path(root, source)
         path = _local_path(root, (target / PLUGIN).relative_to(root).as_posix()) if target is not None else None
-        if path is None or not path.is_file():
+        try:
+            readable_candidate = path is not None and path.is_file()
+        except OSError:
+            readable_candidate = False
+        if path is None or not readable_candidate:
             complete = False
             continue
         name = entry.get("name") if isinstance(entry, dict) else None
