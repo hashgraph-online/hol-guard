@@ -71,3 +71,19 @@ def test_opencode_points_to_the_config_that_declared_each_finding(tmp_path: Path
         (".opencode/opencode.json", 'The plugin reference "./missing-nested" does not exist.'),
     }
     assert [f.file_path for f in result.findings if f.rule_id == "OPENCODE_MCP_INVALID"] == ["opencode.json"]
+
+
+def test_opencode_keeps_mcp_security_checks_for_both_config_directories(tmp_path: Path) -> None:
+    hidden = tmp_path / ".opencode"
+    hidden.mkdir()
+    for directory in (tmp_path, hidden):
+        (directory / "opencode.json").write_text("{}", encoding="utf-8")
+        (directory / ".mcp.json").write_text("{", encoding="utf-8")
+
+    result = scan_plugin(tmp_path, OPTIONS)
+
+    assert len(result.packages) == 1
+    assert {f.file_path for f in result.findings if f.rule_id == "MCP_CONFIG_INVALID_JSON"} == {
+        ".mcp.json",
+        ".opencode/.mcp.json",
+    }
