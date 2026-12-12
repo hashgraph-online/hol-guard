@@ -41,7 +41,13 @@ fn live_drift(replacement: Replacement, frozen: bool) {
             crate::runtime_fingerprint::installed_fingerprint(root, version, None).unwrap(),
         )
     };
-    let (guard, listener, state) = live_home("session-start-owned-refresh", |state| {
+    let label = match replacement {
+        Replacement::None if frozen => "session-start-frozen-refresh",
+        Replacement::None => "session-start-source-refresh",
+        Replacement::Settings => "session-start-replaced-settings",
+        Replacement::Core => "session-start-replaced-core",
+    };
+    let (guard, listener, state) = live_home(label, |state| {
         state.insert("executable".into(), json!(executable));
         state.insert("source_root".into(), json!(daemon_root));
         state.insert("runtime_fingerprint".into(), json!(fingerprint));
