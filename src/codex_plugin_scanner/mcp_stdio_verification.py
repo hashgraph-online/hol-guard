@@ -261,6 +261,12 @@ def _complete_list_result(response: dict[str, object], field: str, protocol: str
     ) else None
 
 
+def _lifecycle_result(replies: dict[int, dict[str, object]]) -> dict[str, object] | None:
+    response = replies.get(1, {})
+    result = response.get("result")
+    return result if isinstance(result, dict) and "error" not in response else None
+
+
 def _mcp_probe_messages(process_result: ScannerProcessResult) -> list[dict[str, object]]:
     output = process_result.stdout_bytes or process_result.stdout.encode()
     if len(output) > _MAX_DISCOVERY_OUTPUT_BYTES:
@@ -287,7 +293,7 @@ class _McpDiscoveryPages:
             return b"", False
         if 1 not in replies:
             return b"", False
-        handshake = replies[1].get("result")
+        handshake = _lifecycle_result(replies)
         if self.protocol == MCP_PROTOCOL_VERSIONS[0]:
             if not _valid_modern_mcp_discovery(handshake):
                 return b"", True
@@ -381,8 +387,8 @@ def probe_mcp_stdio_server(
         messages = _mcp_probe_messages(result)
     except (ValueError, RecursionError) as exc:
         return [VerificationCase("mcp", f"stdio protocol:{name}", False, str(exc), "protocol")], None
-    initialize = next((message for message in messages if message.get("id") == 1), None)
-    init_result = initialize.get("result") if isinstance(initialize, dict) else None
+    replies = _mcp_responses_by_id(messages)
+    init_result = _lifecycle_result(replies)
     protocol_version = MCP_PROTOCOL_VERSIONS[0] if _valid_modern_mcp_discovery(init_result) else None
     if protocol_version is None:
         with tempfile.TemporaryDirectory(prefix="hol-guard-mcp-home-") as fallback_home:
@@ -401,9 +407,9 @@ def probe_mcp_stdio_server(
                 messages = _mcp_probe_messages(result)
             except (OSError, RuntimeError, ValueError, RecursionError) as exc:
                 return [VerificationCase("mcp", f"stdio protocol:{name}", False, str(exc), "protocol")], None
-        initialize = next((message for message in messages if message.get("id") == 1), None)
-        init_result = initialize.get("result") if isinstance(initialize, dict) else None
-        negotiated_version = init_result.get("protocolVersion") if isinstance(init_result, dict) else None
+        replies = _mcp_responses_by_id(messages)
+        init_result = _lifecycle_result(replies)
+        negotiated_version = init_result.get("protocolVersion") if init_result is not None else None
         if negotiated_version == MCP_PROTOCOL_VERSIONS[1]:
             protocol_version = MCP_PROTOCOL_VERSIONS[1]
     capabilities = init_result.get("capabilities") if isinstance(init_result, dict) else None
@@ -415,7 +421,6 @@ def probe_mcp_stdio_server(
     )
     advertised_fields = set(capability_names) & set(_DISCOVERY_FIELDS)
     required_fields = advertised_fields or {"tools"}
-    replies = _mcp_responses_by_id(messages)
     successful_fields = pages.completed_fields(replies) if protocol_version else set()
     discovery_complete = required_fields.issubset(successful_fields)
     incomplete_pages = any(

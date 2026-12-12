@@ -10,6 +10,7 @@ import math
 import os
 import platform
 import select
+import selectors
 import signal
 import subprocess
 import sys
@@ -168,29 +169,33 @@ def run_bounded_scanner_process(
         stdout_thread = _start_bounded_drain(cast(BinaryIO | None, process.stdout), stdout_buffer)
         stderr_thread = _start_bounded_drain(cast(BinaryIO | None, process.stderr), stderr_buffer)
         deadline = time.monotonic() + timeout_seconds
-        if process.stdin is not None:
-            try:
-                if input_text is not None and stdin_exchange is not None:
-                    _run_stdin_exchange(
-                        process.stdin.fileno(), input_text.encode("utf-8"), stdout_buffer,
-                        stdout_thread, deadline, stdin_exchange,
-                    )
-                elif input_text is not None:
-                    process.stdin.write(input_text.encode("utf-8"))
-                    process.stdin.flush()
-                    while stdin_close_markers and time.monotonic() < deadline:
-                        captured = _decode_scanner_output(bytes(stdout_buffer))
-                        normalized = captured.replace(": ", ":")
-                        if all(marker in normalized for marker in stdin_close_markers):
-                            break
-                        time.sleep(0.01)
-            except (BrokenPipeError, OSError):
-                pass
-            finally:
-                process.stdin.close()
         timed_out = False
         try:
-            timed_out = not _wait_for_posix_leader_without_reaping(process, deadline)
+            if process.stdin is not None:
+                try:
+                    if input_text is not None and stdin_exchange is not None:
+                        timed_out = _run_stdin_exchange(
+                            process.stdin.fileno(),
+                            input_text.encode("utf-8"),
+                            stdout_buffer,
+                            stdout_thread,
+                            deadline,
+                            stdin_exchange,
+                        )
+                    elif input_text is not None:
+                        process.stdin.write(input_text.encode("utf-8"))
+                        process.stdin.flush()
+                        while stdin_close_markers and time.monotonic() < deadline:
+                            captured = _decode_scanner_output(bytes(stdout_buffer))
+                            normalized = captured.replace(": ", ":")
+                            if all(marker in normalized for marker in stdin_close_markers):
+                                break
+                            time.sleep(0.01)
+                except (BrokenPipeError, OSError):
+                    pass
+                finally:
+                    process.stdin.close()
+            timed_out = timed_out or not _wait_for_posix_leader_without_reaping(process, deadline)
             _terminate_process_group(process)
             process.wait(timeout=1)
         except subprocess.TimeoutExpired:
@@ -204,10 +209,13 @@ def run_bounded_scanner_process(
         finally:
             # A scanner leader may exit while descendants retain the captured
             # pipes. Close the whole sandbox before waiting for EOF.
-            if process.returncode is None:
-                _terminate_process_group(process)
-            _finish_bounded_drain(stdout_thread, cast(BinaryIO | None, process.stdout), deadline)
-            _finish_bounded_drain(stderr_thread, cast(BinaryIO | None, process.stderr), deadline)
+            try:
+                if process.returncode is None:
+                    _terminate_process_group(process)
+                    process.wait(timeout=1)
+            finally:
+                _finish_bounded_drain(stdout_thread, cast(BinaryIO | None, process.stdout), deadline)
+                _finish_bounded_drain(stderr_thread, cast(BinaryIO | None, process.stderr), deadline)
         stdout_bytes = bytes(stdout_buffer)
         stderr_bytes = bytes(stderr_buffer)
         stdout = _decode_scanner_output(stdout_bytes)
@@ -224,30 +232,32 @@ def _run_stdin_exchange(
     stdout_thread: threading.Thread,
     deadline: float,
     exchange: Callable[[bytes], tuple[bytes, bool]],
-) -> None:
-    """Alternate bounded writes and server replies under the child process deadline."""
+) -> bool:
+    """Alternate writes and replies, returning whether the deadline expired."""
     os.set_blocking(input_fd, False)
     captured_size = 0
     done = False
-    while time.monotonic() < deadline:
-        if pending:
-            _, writable, _ = select.select([], [input_fd], [], _remaining_deadline(deadline))
-            if not writable:
-                return
-            try:
-                pending = pending[os.write(input_fd, pending) :]
-            except BlockingIOError:
-                continue
-        elif done:
-            return
-        elif len(stdout_buffer) != captured_size:
-            captured = bytes(stdout_buffer)
-            captured_size = len(captured)
-            pending, done = exchange(captured)
-        elif not stdout_thread.is_alive():
-            return
-        else:
-            time.sleep(min(0.01, _remaining_deadline(deadline)))
+    with selectors.DefaultSelector() as writable:
+        writable.register(input_fd, selectors.EVENT_WRITE)
+        while time.monotonic() < deadline:
+            if pending:
+                if not writable.select(_remaining_deadline(deadline)):
+                    return True
+                try:
+                    pending = pending[os.write(input_fd, pending) :]
+                except BlockingIOError:
+                    continue
+            elif done:
+                return False
+            elif len(stdout_buffer) != captured_size:
+                captured = bytes(stdout_buffer)
+                captured_size = len(captured)
+                pending, done = exchange(captured)
+            elif not stdout_thread.is_alive():
+                return False
+            else:
+                time.sleep(min(0.01, _remaining_deadline(deadline)))
+    return True
 
 
 def _run_windows_scanner_through_native(

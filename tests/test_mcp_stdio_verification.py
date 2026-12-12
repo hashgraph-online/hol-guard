@@ -216,6 +216,31 @@ def test_stdio_paginated_discovery_reports_incomplete_evidence(tmp_path, monkeyp
     assert "hasNextPage" not in json.loads(completed_trace.stdout)[1]
 
 
+def test_duplicate_stdio_lifecycle_replies_do_not_verify_discovery(tmp_path, monkeypatch):
+    def probe(_command, *, input_text, **_kwargs):
+        request = json.loads(input_text.splitlines()[0])
+        handshake: dict[str, object] = {"capabilities": {"tools": {}}}
+        tools: dict[str, object] = {"tools": []}
+        if request["method"] == "server/discover":
+            handshake.update(resultType="complete", supportedVersions=["2026-07-28"])
+            tools["resultType"] = "complete"
+        else:
+            handshake["protocolVersion"] = "2025-11-25"
+        messages = [
+            {"jsonrpc": "2.0", "id": 1, "result": handshake},
+            {"jsonrpc": "2.0", "id": 1, "result": handshake},
+            {"jsonrpc": "2.0", "id": 2, "result": tools},
+        ]
+        return ScannerProcessResult(0, "\n".join(json.dumps(message) for message in messages), "", False)
+
+    monkeypatch.setattr("codex_plugin_scanner.mcp_stdio_verification.run_bounded_scanner_process", probe)
+
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+
+    assert not next(case for case in cases if case.name == "stdio discovery:sample").passed
+    assert trace is not None and trace.protocol_version is None
+
+
 @pytest.mark.skipif(os.name == "nt", reason="network-denied containment is unavailable on Windows")
 @pytest.mark.parametrize("protocol", ["2026-07-28", "2025-11-25"])
 @pytest.mark.parametrize(("mode", "expected_pages"), [("complete", 2), ("repeat", 2), ("overflow", 4)])
