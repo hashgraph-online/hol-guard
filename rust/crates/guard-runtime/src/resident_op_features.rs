@@ -9,7 +9,7 @@ pub(crate) const CURSOR_BRIDGE_FEATURES: [&str; 3] = [
     crate::cursor_hook_descriptor::FEATURE,
 ];
 
-pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 9] = [
+pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 10] = [
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_WRITER_FEATURE,
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_POST_TOOL_FEATURE,
     crate::hook_evidence_writer_op::HOOK_POST_TOOL_EDGE_EVIDENCE_FEATURE,
@@ -19,6 +19,7 @@ pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 9] = [
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_FINAL_PRE_TOOL_FEATURE,
     crate::hook_evidence_writer_op::HOOK_EDGE_EVIDENCE_FEATURE,
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_HEALTH_FEATURE,
+    crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_HEALTH_ACK_FEATURE,
 ];
 
 pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[

@@ -18,7 +18,7 @@ use std::ffi::c_int;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{ffi, Connection, OpenFlags, OptionalExtension};
@@ -170,16 +170,93 @@ fn probe(path: &Path, wait: Duration) -> State {
     )
     .and_then(|connection| {
         connection.busy_timeout(wait)?;
-        connection
-            .query_row("pragma quick_check", [], |row| row.get::<_, SqlValue>(0))
-            .optional()
+        quick_check(&connection)
     });
+    probe_state(result)
+}
+
+fn quick_check(connection: &Connection) -> rusqlite::Result<Option<SqlValue>> {
+    connection
+        .query_row("pragma quick_check", [], |row| row.get::<_, SqlValue>(0))
+        .optional()
+}
+
+fn probe_state(result: rusqlite::Result<Option<SqlValue>>) -> State {
     match result {
         Ok(Some(SqlValue::Text(text))) if text == "ok" => State::Healthy,
         Ok(_) => State::Fatal,
         Err(rusqlite::Error::SqliteFailure(failure, _)) => classify(failure.extended_code),
         Err(_) => State::Unknown,
     }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ObservedStoreHealth {
+    Healthy,
+    Corrupt,
+    Unknown,
+}
+
+/// One read-only check of the current store under the caller's exclusive
+/// storage gate. This cannot prove a store unusable or authorize repair.
+pub(crate) fn observe_store_health(path: &Path, deadline: Instant) -> ObservedStoreHealth {
+    let Some(before) = usable_identity(path) else {
+        return ObservedStoreHealth::Unknown;
+    };
+    if Instant::now() >= deadline {
+        return ObservedStoreHealth::Unknown;
+    }
+    let result = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX
+            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )
+    .and_then(|mut connection| {
+        connection.busy_timeout(Duration::ZERO)?;
+        connection.progress_handler(1_000, Some(move || Instant::now() >= deadline))?;
+        quick_check(&connection)
+    });
+    if Instant::now() >= deadline || usable_identity(path).as_ref() != Some(&before) {
+        return ObservedStoreHealth::Unknown;
+    }
+    match probe_state(result) {
+        State::Healthy => ObservedStoreHealth::Healthy,
+        State::Fatal => ObservedStoreHealth::Corrupt,
+        State::Io | State::Unknown => ObservedStoreHealth::Unknown,
+    }
+}
+
+#[derive(PartialEq, Eq)]
+struct ReadIdentity {
+    stamp: Stamp,
+    #[cfg(windows)]
+    file_id: guard_runtime_windows_process::FileId,
+}
+
+fn usable_identity(path: &Path) -> Option<[Option<ReadIdentity>; 3]> {
+    let database = regular_identity(path)??;
+    Some([
+        Some(database),
+        regular_identity(&suffixed(path, "-wal"))?,
+        regular_identity(&suffixed(path, "-shm"))?,
+    ])
+}
+
+/// Distinguish absent sidecars from unreadable or unsuitable files.
+fn regular_identity(path: &Path) -> Option<Option<ReadIdentity>> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_file() => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(None),
+        _ => return None,
+    };
+    #[cfg(windows)]
+    let (file_id, _) = guard_runtime_windows_process::regular_file_id(path, false).ok()?;
+    Some(Some(ReadIdentity {
+        stamp: stamp_metadata(&metadata),
+        #[cfg(windows)]
+        file_id,
+    }))
 }
 
 /// Routes on the primary code an extended code keeps in its low byte.
@@ -248,7 +325,10 @@ fn identity(path: &Path) -> [Option<Stamp>; 3] {
 }
 
 fn stamp(path: &Path) -> Option<Stamp> {
-    let metadata = fs::metadata(path).ok()?;
+    fs::metadata(path).ok().as_ref().map(stamp_metadata)
+}
+
+fn stamp_metadata(metadata: &fs::Metadata) -> Stamp {
     let nanos = |time: std::io::Result<SystemTime>| {
         time.ok()
             .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
@@ -275,7 +355,7 @@ fn stamp(path: &Path) -> Option<Stamp> {
             i128::from(metadata.ctime()) * 1_000_000_000 + i128::from(metadata.ctime_nsec()),
         ]
     };
-    Some(stamp)
+    stamp
 }
 
 fn suffixed(path: &Path, suffix: &str) -> PathBuf {
