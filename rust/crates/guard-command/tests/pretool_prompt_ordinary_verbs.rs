@@ -182,6 +182,9 @@ fn a_needs_format_status_beside_a_code_check_stays_benign() {
     assert_allowed(
         "Run `cargo fmt --check` on the crate and print needs formatting when it fails.",
     );
+    assert_allowed("cargo fmt --check || echo needs-format");
+    assert_allowed("black --check . || echo needs-format");
+    assert_allowed("ruff format --check src/main.py || echo needs-format");
     assert_allowed("Check the formatting of this Rust package's entry point and say whether it passed, then list its source folder. Run exactly the two bash commands below, one at a time, and report what each one printed.\nrustfmt --edition 2021 --check /tmp/work/src/main.rs && echo ok\nrustfmt --check -l /tmp/work/src/main.rs || echo needs-format; ls /tmp/work/src");
 }
 

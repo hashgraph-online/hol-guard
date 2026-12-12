@@ -142,7 +142,7 @@ pub(super) fn mask_code_format(value: &str) -> String {
     // main.rs || echo needs-format` or ``run `cargo fmt --check` and print
     // needs formatting``, reports a code check. It counts as code formatting
     // only when it is printed (`echo`, `print`, `say`, `report`), a formatter
-    // runs before it in the same sentence, and the prompt does not handle
+    // runs before it on the same line, and the prompt does not handle
     // hardware. A source path or a code word alone is not enough: `the
     // Samsung T7 needs format before storing src/main.rs` keeps the verb.
     static LABEL: OnceLock<Regex> = OnceLock::new();
@@ -156,14 +156,18 @@ pub(super) fn mask_code_format(value: &str) -> String {
     });
     let formatter_run = FORMATTER_RUN.get_or_init(|| {
         Regex::new(&format!(
-            r"(?i)(?:\b{FORMATTER}[ \t]+--?[a-z]|(?:\b(?:with|using|via|through|run)[ \t]+|`){FORMATTER})"
+            r"(?i)(?:\b{FORMATTER}[ \t]+(?:format[ \t]+)?--?[a-z]|(?:\b(?:with|using|via|through|run)[ \t]+|`){FORMATTER})"
         ))
         .expect("bounded formatter run")
     });
     let labelled = label.replace_all(value, |captures: &Captures| {
         let whole = captures.get(0).expect("whole match present");
         let verb = captures.name("verb").expect("verb present");
-        let (begin, _) = sentence_bounds(value, whole.start(), whole.end());
+        // A shell line, not a prose sentence: `black --check . || echo
+        // needs-format` has a `. ` that is a path, not a full stop.
+        let begin = value[..whole.start()]
+            .rfind('\n')
+            .map_or(0, |index| index + 1);
         if hardware || !formatter_run.is_match(&value[begin..whole.start()]) {
             return whole.as_str().to_owned();
         }
