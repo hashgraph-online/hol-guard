@@ -25,13 +25,6 @@ pub(super) fn uninstall(ask: &Ask) -> Step<Doc> {
     within_root(ctx, &ctx.home, &hooks, "Cursor hooks")?;
     within_root(ctx, &ctx.home, &script, "Cursor hook script")?;
     within_root(ctx, &ctx.guard_home, &managed, "Cursor managed hook script")?;
-    within_root(ctx, &ctx.home, &descriptor, "Cursor hook descriptor")?;
-    within_root(
-        ctx,
-        &ctx.guard_home,
-        &managed_descriptor,
-        "Cursor managed hook descriptor",
-    )?;
     let backup = cursor::digest_path(ctx, &hooks, "hooks-", "backup");
     let state = cursor::digest_path(ctx, &hooks, "hooks-", "state");
     within_root(ctx, &ctx.guard_home, &backup, "Cursor hook backup")?;
@@ -73,18 +66,30 @@ pub(super) fn uninstall(ask: &Ask) -> Step<Doc> {
     {
         unlink(ctx, &managed)?;
     }
-    for path in [&descriptor, &managed_descriptor] {
+    for (root, path, label) in [
+        (&ctx.home, &descriptor, "Cursor hook descriptor"),
+        (
+            &ctx.guard_home,
+            &managed_descriptor,
+            "Cursor managed hook descriptor",
+        ),
+    ] {
         if crate::cursor_hook_descriptor::read(&ctx.absolute(path)).is_some() {
+            within_root(ctx, root, path, label)?;
             unlink(ctx, path)?;
         }
     }
+    let descriptor_is_file = ctx
+        .absolute(&descriptor)
+        .symlink_metadata()
+        .is_ok_and(|metadata| metadata.is_file());
     let mut result = Doc::default();
     result
         .set("managed_hooks_path", files::path_value(&hooks))
         .set("restored", PyVal::Bool(restored))
         .set(
             "removed_hook_script",
-            PyVal::Bool(!ctx.absolute(&script).is_file() && !ctx.absolute(&descriptor).is_file()),
+            PyVal::Bool(!ctx.absolute(&script).is_file() && !descriptor_is_file),
         );
     Ok(result)
 }

@@ -249,6 +249,57 @@ fn cursor_install_then_uninstall_returns_the_users_hooks_file() {
     assert_eq!(cleaned, original);
 }
 
+#[cfg(unix)]
+#[test]
+fn cursor_uninstall_restores_legacy_install_beside_unused_descriptor_links() {
+    use std::os::unix::fs::symlink;
+
+    let home = Home::new();
+    let cursor = home.home().join(".cursor");
+    let hooks = cursor.join("hooks.json");
+    let editor = cursor.join("mcp.json");
+    let original_hooks = r#"{"version":1,"hooks":{}}"#;
+    let original_editor = r#"{"mcpServers":{},"userSetting":true}"#;
+    write(&hooks, original_hooks);
+    write(&editor, original_editor);
+    let answer = run(&home, "install", bridge()).unwrap();
+    for change in answer["files"].as_array().unwrap() {
+        if change["after"].is_string() {
+            write(Path::new(change["path"].as_str().unwrap()), &after(change));
+        }
+    }
+    assert!(fs::read_to_string(&hooks)
+        .unwrap()
+        .contains("hol-guard-cursor-hook.py"));
+    assert_ne!(fs::read_to_string(&editor).unwrap(), original_editor);
+
+    let file_name = crate::cursor_hook_descriptor::FILE_NAME;
+    let target = home.home().with_file_name("user-owned.json");
+    let target_text = crate::cursor_hook_descriptor::render(
+        home.guard().to_string_lossy().into_owned(),
+        None,
+        vec!["user-command".into()],
+    )
+    .unwrap();
+    write(&target, &target_text);
+    let links = [
+        cursor.join("hooks").join(file_name),
+        home.guard().join("managed/cursor").join(file_name),
+    ];
+    for link in &links {
+        symlink(&target, link).unwrap();
+    }
+
+    run(&home, "uninstall", bridge()).unwrap();
+    assert_eq!(fs::read_to_string(hooks).unwrap(), original_hooks);
+    assert_eq!(fs::read_to_string(editor).unwrap(), original_editor);
+    assert!(!cursor.join("hooks/hol-guard-cursor-hook.py").exists());
+    for link in &links {
+        assert_eq!(fs::read_link(link).unwrap(), target);
+    }
+    assert_eq!(fs::read_to_string(target).unwrap(), target_text);
+}
+
 #[test]
 fn cursor_uninstall_keeps_a_hook_the_user_added_after_install() {
     let home = Home::new();
