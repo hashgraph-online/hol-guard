@@ -118,6 +118,13 @@ export function NetworkWorkPanel({ active }: { active: boolean }) {
   }, [active, changing, revision]);
 
   async function change(id: string, action: Control) {
+    // Keep a local request time until the first authoritative read, even
+    // when the command response or that first read is lost.
+    const requested_at = new Date().toISOString();
+    setItems(previous => previous?.map(work =>
+      work.work_id === id && (work.state === "running" || work.state === "paused")
+        ? { ...work, pending_control: { action, requested_at } } : work
+    ) ?? null);
     setPending(true);
     setChanging(true);
     setChangeFailed(false);

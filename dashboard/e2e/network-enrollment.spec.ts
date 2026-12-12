@@ -113,6 +113,32 @@ test("work deadlines enable expiry without refreshing or replacing local control
   await expect(expire).toHaveCount(2);
 });
 
+test("work retries a failed first read after a stop without repeating the command", async ({ page }) => {
+  const { openTab } = await openNetwork(page);
+  let sent = 0;
+  let failed = false;
+  await page.route("**/v1/agent-network/work**", route => {
+    if (route.request().method() === "POST") {
+      sent++;
+      return route.fulfill({ status: 202, json: { work_id: "job-1", state: "running" } });
+    }
+    if (sent && !failed) {
+      failed = true;
+      return route.abort();
+    }
+    return route.fulfill({ json: { items: [{
+      work_id: "job-1", state: sent ? "stopped" : "running", mode: "run", budget_units: 1,
+      deadline_at: "2099-01-01T00:00:00Z",
+    }] } });
+  });
+  await openTab("Work");
+  await page.getByRole("button", { name: "Stop job-1" }).click();
+  await expect(page.getByText(/Guard could not load work/)).toBeVisible();
+  await expect(page.getByText("Stop requested", { exact: true })).toBeVisible();
+  await expect(page.getByText("Stopped", { exact: true })).toBeVisible({ timeout: 8000 });
+  expect(sent).toBe(1);
+});
+
 test("a lost stop reply stays uncertain until a receipt arrives and never resends the command", async ({ page }) => {
   const start = Date.now();
   await page.clock.install({ time: start });

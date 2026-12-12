@@ -121,6 +121,10 @@ function NetworkWorkPanel({ active }) {
     };
   }, [active, changing, revision]);
   async function change(id, action) {
+    const requested_at = (/* @__PURE__ */ new Date()).toISOString();
+    setItems((previous) => previous?.map(
+      (work) => work.work_id === id && (work.state === "running" || work.state === "paused") ? { ...work, pending_control: { action, requested_at } } : work
+    ) ?? null);
     setPending(true);
     setChanging(true);
     setChangeFailed(false);

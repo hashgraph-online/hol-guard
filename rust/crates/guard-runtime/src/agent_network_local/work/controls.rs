@@ -41,6 +41,17 @@ pub(super) fn matches_executor(work: &WorkRecord, body: &Value) -> bool {
         && work.handoff_digest.as_deref() == body["handoff_digest"].as_str()
 }
 
+// Older runs persisted a handoff but no executor identity. Keep their
+// original result binding without allowing a newer run to opt out.
+pub(super) fn legacy_handoff(work: &WorkRecord, body: &Value) -> bool {
+    work.executor.is_none()
+        && work.approved_effect.is_none()
+        && work.handoff_digest.as_deref().is_some_and(is_digest)
+        && work.handoff_digest.as_deref() == body["handoff_digest"].as_str()
+        && body.get("run_digest").is_none()
+        && body.get("effect_digest").is_none()
+}
+
 type Answer = (u16, Value);
 
 fn conflict() -> Answer {
@@ -79,7 +90,10 @@ pub(super) fn handle(
     }
     match action {
         "control" | "control-receipt" => {
-            if !matches_executor(work, body) {
+            let legacy = legacy_handoff(work, body)
+                && work.approval_digest.as_deref().is_some_and(is_digest)
+                && work.approval_digest.as_deref() == body["approval_digest"].as_str();
+            if !legacy && !matches_executor(work, body) {
                 return Some(conflict());
             }
             if action == "control" {

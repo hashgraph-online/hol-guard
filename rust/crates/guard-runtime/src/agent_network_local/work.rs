@@ -223,7 +223,8 @@ fn update_work(home: &Path, work_id: &str, action: &str, body: &Value) -> (u16, 
                     .unwrap_or_default();
                 if work.handoff_digest.as_deref() != Some(handoff)
                     || !is_digest(result)
-                    || !controls::matches_executor(work, body)
+                    || !(controls::matches_executor(work, body)
+                        || controls::legacy_handoff(work, body))
                 {
                     return (409, json!({"error":"work_handoff_conflict"}));
                 }
@@ -293,6 +294,34 @@ mod tests {
     }
 
     #[test]
+    fn legacy_runs_retain_handoff_bound_results_and_controls() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let request = work_request_for("2099-01-01T00:00:00Z");
+        assert_eq!(store_work_request(home, &request).0, 202);
+        let mut state = load(home);
+        state.work[0].state = "running".into();
+        state.work[0].approval_digest = Some("a".repeat(64));
+        state.work[0].handoff_digest = Some("b".repeat(64));
+        save(home, &state).unwrap();
+        let call = |action, body: &Value| update_work(home, "reviewed work", action, body);
+        let mut result = json!({"handoff_digest":"c".repeat(64),"result_digest":"d".repeat(64)});
+        assert_eq!(call("result", &result).0, 409);
+        result["handoff_digest"] = json!("b".repeat(64));
+        assert_eq!(call("result", &result).1["state"], "completed");
+
+        state.work[0].state = "paused".into();
+        save(home, &state).unwrap();
+        assert_eq!(call("stop", &json!({})).0, 202);
+        assert_eq!(call("control", &result).0, 409);
+        let mut binding = json!({"handoff_digest":"b".repeat(64),"approval_digest":"a".repeat(64)});
+        binding["control_id"] = call("control", &binding).1["control"]["id"].clone();
+        binding["action"] = json!("stop");
+        binding["state"] = json!("stopped");
+        assert_eq!(call("control-receipt", &binding).1["state"], "stopped");
+    }
+
+    #[test]
     fn control_needs_a_matching_executor_receipt_across_reloads() {
         let home = tempfile::tempdir().unwrap();
         let home = home.path();
@@ -306,6 +335,8 @@ mod tests {
         changed["effect_digest"] = json!("f".repeat(64));
         assert_eq!(call("start", &changed).0, 409);
         assert_eq!(call("start", &binding).0, 200);
+        let legacy = json!({"handoff_digest":"b".repeat(64),"result_digest":"d".repeat(64)});
+        assert_eq!(call("result", &legacy).0, 409);
         request["work_id"] = json!("different");
         assert_eq!(store_work_request(home, &request).0, 202);
         assert_eq!(update_work(home, "different", "approve", &binding).0, 200);
