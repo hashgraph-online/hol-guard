@@ -38,6 +38,12 @@ Share a public example or a redacted reproduction. Follow the [private reporting
 
 From a repository checkout with test dependencies installed, run `uv run --no-sync python -m scripts.scanner_calibration`. Save its JSON and pass `--baseline path/to/report.json` on the next run to see which fields changed for each fixture. When the fixture set changes, the comparison uses only cases with matching digests of their inputs and expected results. It lists new, removed, and redefined cases separately. Older reports without those digests can still be compared against the identical fixture set. Check `scoreVersion` before interpreting a score change.
 
+With the `cisco-mcp` dependency group installed and MCP containment available, add
+`--include-behavior` to measure accuracy in the high-confidence bucket. It runs read-only discovery
+against a bundled local fixture while checking a labeled pair of workflow configurations. If the
+analyzer or contained probe cannot produce high-confidence evidence, the two cases count as unavailable.
+The default run uses static checks only.
+
 Each fixture runs twice in separate temporary directories with a fixed observation time. The report counts false positives and negatives against the designated rule, reports unavailable scans separately, and shows how many labeled cases were correct at each confidence level. Ambiguous and incomplete fixtures stay outside the error-rate denominators. The report contains rule IDs and decision fields. The fixtures use reserved domains, and the run performs no runtime or remote checks.
 
 Read `labeledCaseCoverage` alongside the error rates. A missing, unfinished, or unexpectedly inapplicable check is unavailable. `expectedNotApplicable` counts deliberate exceptions, such as a benign fixture whose MCP URL appears only in documentation. Those cases contribute to coverage because the scanner correctly recognized that the check did not apply. Compare only unchanged cases when the expected checks or corpus change.
