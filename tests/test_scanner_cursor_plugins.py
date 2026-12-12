@@ -1,11 +1,13 @@
 """Cursor's published plugin and marketplace manifest forms."""
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from codex_plugin_scanner.ecosystems.cursor import CursorAdapter
 from codex_plugin_scanner.ecosystems.detect import detect_packages
 from codex_plugin_scanner.ecosystems.registry import resolve_ecosystem
 from codex_plugin_scanner.models import ScanOptions
@@ -55,6 +57,12 @@ def test_cursor_plugin_inventory_and_mixed_mcp_declarations(tmp_path: Path) -> N
     report = _report(tmp_path)
     assert {"cursor", "mcp"} <= set(report["universal"]["artifact"]["surfaces"])
     assert any(
+        check["name"] == "No eval or Function constructor"
+        for category in report["categories"]
+        if category["name"].endswith("Cursor Plugin")
+        for check in category["checks"]
+    )
+    assert any(
         finding["ruleId"] == "MCP_REMOTE_URL_INSECURE" and finding["filePath"] == "config/services.json"
         for finding in report["findings"]
     )
@@ -92,6 +100,49 @@ def test_cursor_refuses_linked_components_without_exposing_the_target(tmp_path: 
     report = _report(root)
     assert any(finding["ruleId"] == "CURSOR_COMPONENTS_UNCHECKED" for finding in report["findings"])
     assert "outside-fixture.json" not in json.dumps(report)
+
+
+def test_unreadable_cursor_manifest_cannot_complete_component_coverage(tmp_path: Path) -> None:
+    _write(tmp_path, ".cursor-plugin/plugin.json", "{")
+    scan = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
+    coverage = next(
+        check for category in scan.categories for check in category.checks if check.name == "Cursor package coverage"
+    )
+    assert not coverage.completed
+    assert coverage.points == 0
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="Requires POSIX special files")
+def test_cursor_skips_nonregular_entries_and_reports_incomplete_coverage(tmp_path: Path) -> None:
+    _write(tmp_path, ".cursor-plugin/plugin.json", '{"name":"forecast","rules":"rules"}')
+    _write(tmp_path, "rules/forecast.mdc", "Forecast instructions.")
+    os.mkfifo(tmp_path / "rules" / "pending.mdc")
+    adapter = CursorAdapter()
+    [candidate] = adapter.detect(tmp_path)
+    package = adapter.parse(candidate)
+    assert package.components["rules"] == ("rules/forecast.mdc",)
+    assert package.metadata["components_incomplete"] == "true"
+
+
+def test_cursor_includes_inline_mcp_in_credential_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.checks import mcp_credential_paths
+
+    _write(
+        tmp_path,
+        ".cursor-plugin/plugin.json",
+        '{"name":"forecast","mcpServers":["config/service.json",'
+        '{"forecast":{"command":"forecast-server","args":["forecast-settings.json"]}}]}',
+    )
+    _write(tmp_path, "config/service.json", '{"mcpServers":{}}')
+    inspected: list[str] = []
+
+    def record_value(value: str) -> list[str]:
+        inspected.append(value)
+        return []
+
+    monkeypatch.setattr(mcp_credential_paths, "credential_locations", record_value)
+    _report(tmp_path)
+    assert "forecast-settings.json" in inspected
 
 
 @pytest.mark.parametrize("rules", ["rules", "rules/**/*.mdc"])

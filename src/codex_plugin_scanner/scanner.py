@@ -462,6 +462,7 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 for config in configs[1:]:
                     cursor_checks += run_mcp_static_checks(package_root, config)
                 cursor_checks += run_operational_security_checks(package_root)
+                cursor_checks += run_code_quality_checks(package_root)
             categories.append(
                 CategoryResult(
                     name=f"{prefix}Cursor Plugin",

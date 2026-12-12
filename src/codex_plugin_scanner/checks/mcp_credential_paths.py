@@ -124,11 +124,13 @@ def _server_entries(payload: dict[str, object]) -> list[tuple[str, list[str]]]:
     entries: list[tuple[str, list[str]]] = []
     # Read every server map: a config may declare both ``mcpServers`` and ``servers``.
     for key in _SERVER_KEYS:
-        servers = payload.get(key)
-        if isinstance(servers, dict):
-            entries.extend(
-                (str(name), _server_strings(server)) for name, server in servers.items() if isinstance(server, dict)
-            )
+        declaration = payload.get(key)
+        maps = declaration if isinstance(declaration, list) else [declaration]
+        for servers in maps:
+            if isinstance(servers, dict):
+                entries.extend(
+                    (str(name), _server_strings(server)) for name, server in servers.items() if isinstance(server, dict)
+                )
     if entries:
         return entries
     server_name = str(payload.get("name") or "server")

@@ -71,6 +71,8 @@ def _files(root: Path) -> tuple[tuple[Path, ...], tuple[Path, ...], bool]:
                         pending.append(Path(entry.path))
                     elif entry.is_file(follow_symlinks=False):
                         paths.append(Path(entry.path))
+                    else:
+                        skipped.append(Path(entry.path))
         except OSError:
             return (), (), False
     return tuple(sorted(paths)), tuple(skipped), True
@@ -89,16 +91,15 @@ def _matches(path: tuple[str, ...], pattern: tuple[str, ...]) -> bool:
     return len(path) in positions
 
 
-def _may_hide_match(root: Path, linked: Path, target: Path, pattern: tuple[str, ...]) -> bool:
-    # A link may be a directory. Check whether it is within the fixed part of a
-    # glob without opening it or assuming that it contains only regular files.
-    if linked == target or target in linked.parents or linked in target.parents:
+def _may_hide_match(root: Path, skipped: Path, target: Path, pattern: tuple[str, ...]) -> bool:
+    # A skipped entry can be a linked directory. Only inspect its path.
+    if skipped == target or target in skipped.parents or skipped in target.parents:
         return True
     fixed_parts = []
     for part in pattern:
         if any(character in part for character in "*?["):
             fixed_root = root.joinpath(*fixed_parts)
-            return linked == fixed_root or fixed_root in linked.parents or linked in fixed_root.parents
+            return skipped == fixed_root or fixed_root in skipped.parents or skipped in fixed_root.parents
         fixed_parts.append(part)
     return False
 
@@ -132,7 +133,7 @@ def _instruction_files(root: Path, manifest: dict[str, object]) -> tuple[dict[st
                 and (target in path.parents or _matches(path.relative_to(root).parts, pattern))
             }
             matches.update(found)
-            if not found or any(_may_hide_match(root, linked, target, pattern) for linked in skipped):
+            if not found or any(_may_hide_match(root, entry, target, pattern) for entry in skipped):
                 complete = False
         if matches:
             result[kind] = tuple(sorted(matches))

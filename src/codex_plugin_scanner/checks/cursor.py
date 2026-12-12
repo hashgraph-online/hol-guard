@@ -32,7 +32,7 @@ def run_cursor_checks(package: NormalizedPackage) -> tuple[CheckResult, ...]:
             ),
         ),
     )
-    complete = package.metadata.get("components_incomplete") != "true"
+    complete = not package.manifest_parse_error and package.metadata.get("components_incomplete") != "true"
     remote = package.metadata.get("remote_entries_unchecked") == "true"
     if remote:
         message = "Remote marketplace entries require separate source evidence."
