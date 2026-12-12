@@ -169,7 +169,8 @@ def _call(request: dict[str, object] | RequestWithFeatures, *, deadline: float |
     from .codex_hook_file_integrity import active_hook_validation_deadline
     from .mdm.runtime_request import runtime_answer
 
-    bounds = [time.monotonic() + _TIMEOUT_SECONDS, active_hook_validation_deadline(), deadline]
+    rpc_deadline = deadline if deadline is not None else time.monotonic() + _TIMEOUT_SECONDS
+    bounds = [rpc_deadline, active_hook_validation_deadline()]
     try:
         answer = runtime_answer(
             _FEATURE,

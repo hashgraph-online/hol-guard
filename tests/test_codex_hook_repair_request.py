@@ -63,8 +63,11 @@ def test_native_file_read_only_negotiates_before_sending(monkeypatch, supports_a
     from codex_plugin_scanner.guard import codex_hook_authority_record as authority
     from codex_plugin_scanner.guard.mdm import runtime_request
 
+    deadline = time.monotonic() + 30
+
     def answer(_feature, command, request, **_limits):
         assert command == "codex-hook-authority-record"
+        assert _limits["deadline"] == deadline
         features = ("codex-hook-review-request-file-v1",) if supports_artifact else ()
         built = request.build(features)
         if not supports_artifact:
@@ -92,7 +95,7 @@ def test_native_file_read_only_negotiates_before_sending(monkeypatch, supports_a
             kind="repair_request",
             guard_home="guard",
             config_path="config.toml",
-            deadline=time.monotonic() + 1,
+            deadline=deadline,
         )
 
     if supports_artifact:
