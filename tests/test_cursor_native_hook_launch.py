@@ -238,3 +238,78 @@ def test_frozen_cursor_launch_reads_the_managed_client_without_running_it(
     refused = run(unmanaged)
     assert refused.returncode == 3, refused.stderr
     assert refused.stdout == ""
+
+
+@pytest.mark.parametrize(
+    "linked_hooks",
+    [False, pytest.param(True, marks=pytest.mark.skipif(os.name == "nt", reason="POSIX symlink"))],
+    ids=["regular", "linked-hooks"],
+)
+def test_cursor_install_launches_a_data_only_descriptor(
+    cursor_hook_context: HarnessContext,
+    native_hook_force: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    linked_hooks: bool,
+) -> None:
+    monkeypatch.delenv("HOL_GUARD_CURSOR_HOOK_BRIDGE")
+    context = cursor_hook_context
+    if linked_hooks:
+        target = context.home_dir / "cursor-hooks"
+        target.mkdir()
+        hooks_dir = context.home_dir / ".cursor" / "hooks"
+        hooks_dir.parent.mkdir()
+        hooks_dir.symlink_to(target, target_is_directory=True)
+    installed = cursor_client.install_cursor_hooks(context)
+    path = Path(str(installed["managed_hook_script_path"]))
+    assert path.name == "hol-guard-cursor.v1.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["schema"] == "cursor-hook-descriptor.v1"
+    assert data["guard_home"] == str(context.guard_home)
+    assert not path.with_name("hol-guard-cursor-hook.py").exists()
+    hooks = json.loads(Path(str(installed["managed_hooks_path"])).read_text(encoding="utf-8"))
+    command = hooks["hooks"]["beforeReadFile"][0]["command"]
+    assert "cursor-hook-bridge" in command
+    assert "--descriptor" in command
+    assert path.name in command
+    if linked_hooks:
+        assert str(path) in command
+        assert path.parent.is_symlink()
+    assert cursor_client.cursor_native_hook_state(context)["protection_active"] is True
+
+    payload_args = [str(path), "--cursor-hook-event", "beforeReadFile"]
+
+    def run_descriptor() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [str(native_hook_force), "cursor-hook-bridge", "--descriptor", *payload_args],
+            input="invalid JSON",
+            text=True,
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+
+    current = run_descriptor()
+    assert current.returncode == 2, current.stderr
+    assert json.loads(current.stdout)["user_message"].startswith("Guard could not process this hook request safely.")
+
+    entry = "import sys; from codex_plugin_scanner.cli import main; sys.frozen = True; raise SystemExit(main())"
+    frozen = subprocess.run(
+        [sys.executable, "-c", entry, "__guard-cursor-hook", *payload_args],
+        input="invalid JSON",
+        text=True,
+        capture_output=True,
+        env={**os.environ, "HOME": str(context.home_dir), "USERPROFILE": str(context.home_dir)},
+        timeout=60,
+        check=False,
+    )
+    assert frozen.returncode == 3, frozen.stderr
+    assert frozen.stdout == ""
+
+    data["schema"] = "cursor-hook-descriptor.v2"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    unsupported = run_descriptor()
+    assert unsupported.returncode == 2, unsupported.stderr
+    assert (
+        json.loads(unsupported.stdout)["user_message"]
+        == "HOL Guard could not complete the native hook decision safely."
+    )
