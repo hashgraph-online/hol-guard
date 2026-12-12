@@ -214,6 +214,9 @@ pub(super) fn run() -> Result<(), String> {
             let response = harness_version_compat::discovery::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
+        [command, affected] if command == hook_removal_presence::COMMAND => {
+            std::process::exit(hook_removal_presence::run(affected))
+        }
         [command, flag] if hook_removal_sweep::is_command(command) && flag == "--stdin" => {
             let response = hook_removal_sweep::run_command(io::stdin().lock())?;
             write_bytes_response(&response)

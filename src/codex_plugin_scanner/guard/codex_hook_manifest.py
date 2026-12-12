@@ -1,9 +1,4 @@
-"""Build and verify authenticated identities for Guard-managed Codex hooks.
-
-This module owns the manifest trust model without importing the Codex adapter.
-The adapter supplies one complete expected specification, which keeps command
-construction at the harness boundary and prevents a circular dependency.
-"""
+"""Send Codex hook installation facts to the native manifest repair operation."""
 
 from __future__ import annotations
 
@@ -13,9 +8,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
-
-from .codex_hook_events import MANAGED_CODEX_HOOK_EVENTS
-from .codex_hook_file_integrity import CodexHookIntegrityError, check_hook_validation_deadline
 
 if TYPE_CHECKING:
     from .native_runtime import NativeRuntimeIdentity
@@ -57,45 +49,6 @@ class CodexHookManifestSpec:
             "event_bindings": [dict(binding) for binding in self.event_bindings],
             "workspace_rebinding_allowed": self.workspace_rebinding_allowed,
         }
-
-
-@dataclass(frozen=True, slots=True)
-class PreparedCodexHookPublication:
-    """Captured authority pair; this is not a complete Codex adapter install."""
-
-    manifest: dict[str, object]
-    rendered_config: str
-    config_change: TransitionFile
-    manifest_change: TransitionFile
-    authority_dependency: TransitionFile
-    receipt_change: TransitionFile
-
-    @property
-    def files(self) -> tuple[TransitionFile, ...]:
-        return (self.authority_dependency, self.manifest_change, self.receipt_change, self.config_change)
-
-
-def load_hook_manifest_baseline(spec: CodexHookManifestSpec) -> dict[str, object] | None:
-    """The runtime loads a prior authenticated baseline or proves a clean install."""
-    from .native_transition_files import publication
-
-    answer = publication("baseline", spec.guard_home, spec=spec.payload())
-    malformed = CodexHookIntegrityError("native_transition_invalid", "Guard could not read the managed-hook baseline.")
-    if not isinstance(answer, dict) or set(answer) not in ({"manifest"}, {"untrusted"}):
-        raise malformed
-    untrusted = answer.get("untrusted")
-    if "untrusted" in answer:
-        if not isinstance(untrusted, dict):
-            raise malformed
-        error = CodexHookIntegrityError(str(untrusted["reason"]), str(untrusted["message"]))
-        cause = untrusted.get("cause")
-        if isinstance(cause, str):
-            raise error from CodexHookIntegrityError(cause, cause)
-        raise error
-    manifest = answer["manifest"]
-    if manifest is not None and not isinstance(manifest, dict):
-        raise malformed
-    return manifest
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -204,43 +157,4 @@ def prepare_authenticated_hook_manifest_repair(spec: CodexHookManifestSpec) -> P
     return PreparedCodexHookRepair(transition_file(change), files, Path(guard_home), Path(config), operation_id)
 
 
-def manifest_bindings(manifest: object) -> list[dict[str, object]]:
-    if not isinstance(manifest, dict):
-        return []
-    events = manifest.get("events")
-    if not isinstance(events, list):
-        return []
-    return [dict(binding) for binding in events if isinstance(binding, dict)]
-
-
-def verify_live_hook_manifest(
-    spec: CodexHookManifestSpec,
-    *,
-    hooks: object,
-) -> dict[str, object]:
-    return _verify_hook_manifest(spec, hooks=hooks)
-
-
-def _verify_hook_manifest(
-    spec: CodexHookManifestSpec,
-    *,
-    hooks: object,
-    captured_text: str | None = None,
-) -> dict[str, object]:
-    """The runtime authenticates the manifest with its own key and decides the state."""
-    from .codex_harness_client import verify_manifest_state
-
-    check_hook_validation_deadline()
-    state = verify_manifest_state(spec, hooks=hooks, captured_text=captured_text)
-    check_hook_validation_deadline()
-    return state
-
-
-__all__ = [
-    "MANAGED_CODEX_HOOK_EVENTS",
-    "CodexHookManifestSpec",
-    "PreparedCodexHookPublication",
-    "load_hook_manifest_baseline",
-    "manifest_bindings",
-    "verify_live_hook_manifest",
-]
+__all__ = ["CodexHookManifestSpec"]

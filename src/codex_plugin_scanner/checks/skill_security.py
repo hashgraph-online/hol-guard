@@ -135,6 +135,17 @@ def _findings_check(summary: CiscoSkillScanSummary) -> CheckResult:
         )
 
     elevated = _elevated_findings(summary.findings)
+    completed = summary.skills_scanned > 0 and not summary.skills_skipped and not summary.analyzer_gaps
+    if not completed and not elevated:
+        return CheckResult(
+            name="No elevated Cisco skill findings",
+            passed=False,
+            points=0,
+            max_points=8,
+            message="Cisco did not complete analysis of the declared skills.",
+            findings=summary.findings,
+            completed=False,
+        )
     if not elevated:
         advisory_count = summary.total_findings
         if advisory_count:
@@ -163,6 +174,7 @@ def _findings_check(summary: CiscoSkillScanSummary) -> CheckResult:
         max_points=8,
         message=f"Elevated Cisco findings detected ({severity.value if severity else 'unknown'}): {top_titles}",
         findings=elevated,
+        completed=completed,
     )
 
 
@@ -178,13 +190,13 @@ def _analyzability_check(summary: CiscoSkillScanSummary) -> CheckResult:
         )
 
     if summary.skills_skipped:
-        skipped = ", ".join(summary.skills_skipped[:3])
         return CheckResult(
             name="Skills analyzable",
             passed=False,
             points=0,
             max_points=4,
-            message=f"Cisco skipped skills: {skipped}",
+            message=f"Cisco skipped {len(summary.skills_skipped)} skill(s).",
+            completed=False,
         )
 
     if summary.skills_scanned > 0:
@@ -202,6 +214,7 @@ def _analyzability_check(summary: CiscoSkillScanSummary) -> CheckResult:
         points=0,
         max_points=4,
         message="Cisco scan ran but did not analyze any skills.",
+        completed=False,
     )
 
 

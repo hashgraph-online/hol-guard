@@ -48,12 +48,21 @@ _ASSIGNMENT_TAIL = r"([ \t]*(?:&&|\|\||[;|&])[^\n]*)?$"
 _ASSIGNED_URL = r"[A-Za-z][A-Za-z0-9+.-]*://[^\s;|&\n]*(?:&[^\s;|&\n]*)*"
 
 
+_NETWORK_CREDENTIAL = re.compile(
+    # Check the entire base64url run before a shorter key can consume its
+    # prefix and strand a JWT header behind the start-of-run boundary.
+    r"(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*eyJ[A-Za-z0-9_-]{6})"
+    r"[A-Za-z0-9_-]{9,}(?:\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{16,})+|"
+    r"hol_agt_[A-Za-z0-9_-]{43}|hol_pair_[A-Za-z0-9_-]{32}|rbk_[0-9a-fA-F]{64}"
+)
+
 _REDACTION_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
     (
         "bearer-token",
         re.compile(r"(?i)\b(Bearer)\s+([A-Za-z0-9._\-]{8,})"),
         r"\1 *****",
     ),
+    ("network-credential", _NETWORK_CREDENTIAL, "[redacted]"),
     (
         "openai-token",
         re.compile(r"\bsk-[A-Za-z0-9_-]{8,}\b", re.IGNORECASE),
@@ -172,6 +181,7 @@ def redact_sensitive_text(value: str) -> str:
     redacted = value
     for pattern in _SENSITIVE_INLINE_PREFIX_PATTERNS:
         redacted = _redact_inline_secret_assignments(redacted, pattern)
+    redacted = _NETWORK_CREDENTIAL.sub("[redacted]", redacted)
     return _SENSITIVE_TEXT_PATTERN.sub(_replace_sensitive_text_match, redacted)
 
 
@@ -204,12 +214,12 @@ def _consume_inline_secret_value(value: str, start: int) -> int:
     opening = value[start]
     if opening in {'"', "'"}:
         return _consume_quoted_secret_value(value, start, opening)
-    if opening in {"{", "["}:
+    if opening in {"{", "["} and not value.startswith("[redacted]", start):
         return _consume_balanced_secret_value(value, start)
 
     end = start
     while end < len(value) and value[end] not in ", \t\r\n;}]":
-        end += 1
+        end += len("[redacted]") if value.startswith("[redacted]", end) else 1
     return end
 
 
