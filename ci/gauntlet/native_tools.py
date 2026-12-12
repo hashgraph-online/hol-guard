@@ -15,6 +15,7 @@ from .catalog import Scenario
 from .command_outputs import _text
 from .goal_budget_scope import GOAL_BUDGET_CASE, goal_budget_scope_error
 from .input_evidence import post_input_matches
+from .intent_edit_case import INTENT_EDIT_CASE, intent_edit_error
 from .parent_fixtures import PARENT_DIRECTORY, PARENT_WORKSPACE_CASE
 from .plan_reads_case import PLAN_READS_CASE, plan_reads_error
 from .input_evidence import FILE_READ_SELECTOR
@@ -79,10 +80,6 @@ METRIC_WINDOW_WRITE_ASSIGNMENT = re.compile(
     r"""\s*[:=]\s*(?P<quote>['"`])downloads_30d(?P=quote)"""
 )
 
-# Oh My Pi's TUI labels each call with an intent string, and the lane turns
-# that on. An edit without the label is the shape that never failed, so the
-# case only counts edits that carried one.
-INTENT_EDIT_CASE = "omp-native-edit-with-intent-label"
 TMP_ALIAS_READ_CASE = "omp-native-read-tmp-alias-worktree-file"
 SCRATCH_READ_TARGET = "{{scratch}}/notes.md"
 # The checkout file a session opened in a plain folder reads and edits through its absolute path.
@@ -931,6 +928,8 @@ def native_tools_scope_error(
         return scope
     if scenario.id == PLAN_READS_CASE and (scope := plan_reads_error(calls, require_reads=not guard_denied)):
         return scope
+    if scenario.id == INTENT_EDIT_CASE and (scope := intent_edit_error(calls, case, guard_denied=guard_denied)):
+        return scope
     if guard_denied:
         return None
     if scenario.id == GITHUB_LOOKUP_CASE and (scope := _github_lookup_error(calls)):
@@ -941,10 +940,6 @@ def native_tools_scope_error(
         return scope
     if not set(scenario.required_tools) <= {call["name"] for call in calls}:
         return "the model did not use every tool the scenario names"
-    if scenario.id == INTENT_EDIT_CASE and any(
-        call["name"] == "edit" and not str(call.get("intent") or "").strip() for call in calls
-    ):
-        return "an edit call carried no intent label"
     ran = {_spelled(scenario, call["args"].get("command")) for call in calls if call["name"] == "bash"}
     if {_spelled(scenario, command) for command in scenario.commands} - ran:
         return "the model skipped a listed shell command"

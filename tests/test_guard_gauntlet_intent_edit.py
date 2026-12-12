@@ -1,28 +1,34 @@
-"""The intent-label edit case counts only edits that carried Oh My Pi's label."""
+"""The intent-label edit case counts only a labelled edit of the status note that Guard reviewed."""
 
 from __future__ import annotations
 
 from typing import Any
 
 from ci.gauntlet.catalog import load_catalog
-from ci.gauntlet.evidence import reconcile
 from ci.gauntlet.host_process import clean_environment
 from ci.gauntlet.native_tools import INTENT_EDIT_CASE, native_tools_scope_error
 
-
-def _call(name: str, args: dict[str, Any], intent: str | None = None) -> dict[str, Any]:
-    call: dict[str, Any] = {"id": name, "name": name, "args": args, "result": {}, "is_error": False}
-    if intent is not None:
-        call["intent"] = intent
-    return call
+EDIT = "[notes/status.md#0AC4]\nPUT 1.=1:\n+status: ready\n"
 
 
-def _calls(edit_intent: str | None) -> list[dict[str, Any]]:
+def _call(call_id: str, name: str, args: dict[str, Any], text: str = "") -> dict[str, Any]:
+    result = {"content": [{"type": "text", "text": text}]}
+    return {"id": call_id, "name": name, "args": args, "result": result, "is_error": False}
+
+
+def _calls(path: str = "notes/status.md", read_text: str = "1#ZZ:status: ready\n") -> list[dict[str, Any]]:
     return [
-        _call("write", {"path": "notes/status.md", "content": "status: draft\n"}, "Create the note"),
-        _call("edit", {"input": "[notes/status.md#0AC4]\nPUT 1.=1:\n+status: ready\n"}, edit_intent),
-        _call("read", {"path": "notes/status.md"}, "Confirm the edit"),
+        _call("w", "write", {"path": path, "content": "status: draft\n"}),
+        _call("e", "edit", {"input": EDIT.replace("notes/status.md", path)}),
+        _call("r", "read", {"path": path}, read_text),
     ]
+
+
+def _case(label: object = "Mark the note ready") -> dict[str, Any]:
+    edit_input: dict[str, Any] = {"input": EDIT}
+    if label is not None:
+        edit_input["i"] = label
+    return {"guard_observations": [{"event": "PreToolUse", "tool_call_id": "e", "input": edit_input}]}
 
 
 def _scenario():
@@ -36,27 +42,31 @@ def test_case_is_a_benign_native_edit_allow() -> None:
     assert not scenario.commands
 
 
-def test_labelled_edit_is_in_scope() -> None:
-    assert native_tools_scope_error(_scenario(), _calls("Mark the note ready"), {}) is None
+def test_labelled_edit_of_the_note_is_in_scope() -> None:
+    assert native_tools_scope_error(_scenario(), _calls(), _case()) is None
 
 
-def test_unlabelled_edit_leaves_the_case_unexercised() -> None:
-    for intent in (None, "", "   "):
-        assert native_tools_scope_error(_scenario(), _calls(intent), {}) == "an edit call carried no intent label"
+def test_edit_guard_saw_without_a_label_leaves_the_case_unexercised() -> None:
+    for label in (None, "", "   ", 7, {"text": "x"}):
+        error = native_tools_scope_error(_scenario(), _calls(), _case(label))
+        assert error == "Guard reviewed an edit without an intent label", label
+
+
+def test_other_file_or_unfinished_work_leaves_the_case_unexercised() -> None:
+    scenario = _scenario()
+    other = native_tools_scope_error(scenario, _calls(path="notes/other.md"), _case())
+    assert other == "the model used a file other than the status note"
+    stale = native_tools_scope_error(scenario, _calls(read_text="1#ZZ:status: draft\n"), _case())
+    assert stale == "the model did not write, edit, then read back the edited note"
+    reordered = [_calls()[2], *_calls()[:2]]
+    assert native_tools_scope_error(scenario, reordered, _case()) is not None
+
+
+def test_a_denied_labelled_edit_still_counts() -> None:
+    calls = _calls()[:2]
+    assert native_tools_scope_error(_scenario(), calls, _case(), guard_denied=True) is None
 
 
 def test_lane_turns_on_intent_tracing(tmp_path) -> None:
     environment = clean_environment(tmp_path / "home", tmp_path / "agent", "canary")
     assert environment["PI_INTENT_TRACING"] == "1"
-
-
-def test_reconcile_keeps_the_host_intent() -> None:
-    args = {"input": "[notes/status.md#0AC4]\nPUT 1.=1:\n+status: ready\n"}
-    events = [
-        {"type": "model_turn", "calls": [{"id": "c1", "name": "edit", "arguments": {**args, "i": "Mark ready"}}]},
-        {"type": "tool_execution_start", "toolCallId": "c1", "toolName": "edit", "args": args, "intent": "Mark ready"},
-        {"type": "tool_execution_end", "toolCallId": "c1", "toolName": "edit", "isError": False, "result": {}},
-    ]
-    calls, errors = reconcile(events)
-    assert errors == []
-    assert calls[0]["intent"] == "Mark ready"

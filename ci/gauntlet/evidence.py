@@ -180,12 +180,9 @@ def reconcile(events: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[
                 errors.append("model-host-arguments-mismatch")
         if type(end.get("isError")) is not bool:
             errors.append("missing-tool-completion-status")
-        call = {"id": call_id, "name": name, "args": args, "is_error": end.get("isError"), "result": end.get("result")}
-        # The intent label the host split off the arguments, which only some
-        # cases check for.
-        if isinstance(start.get("intent"), str):
-            call["intent"] = start["intent"]
-        calls.append(call)
+        calls.append(
+            {"id": call_id, "name": name, "args": args, "is_error": end.get("isError"), "result": end.get("result")}
+        )
     try:
         calls.extend(bridge_calls(events, calls))
     except ValueError:
