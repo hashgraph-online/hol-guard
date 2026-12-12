@@ -20,20 +20,12 @@ from .commands_parser_helpers import *
 # approval-surface versions deliberately do not participate in this identity.
 
 
-def _runtime_artifacts_module():
-    return importlib.import_module(".commands_support_runtime_artifacts", __package__)
-
-
 def _interaction_module():
     return importlib.import_module(".commands_support_interaction", __package__)
 
 
 def _runtime_resolution_module():
     return importlib.import_module(".commands_support_runtime_resolution", __package__)
-
-
-def _optional_string(value: object | None) -> str | None:
-    return _runtime_artifacts_module()._optional_string(value)
 
 
 def _preferred_approval_review_url(response_payload: Mapping[str, object], *, harness: str) -> str | None:
@@ -128,17 +120,6 @@ def _approval_copy(
     if result is not None:
         result["decisions"] = patches + [None] * (sum(len(batch) for batch in batches) - len(patches))
     return result
-
-def _native_approval_center_context(response_payload: dict[str, object], *, harness: str) -> str | None:
-    review_url = _preferred_approval_review_url(response_payload, harness=harness)
-    if review_url is None:
-        from ..approval_hook_copy import approval_review_url_from_payload
-
-        review_url = approval_review_url_from_payload(response_payload)
-    if review_url is None:
-        return None
-    result = _approval_copy(review_url, harness=harness)
-    return None if result is None else _optional_string(result.get("review_context"))
 
 def _localize_pending_approval_copy(response_payload: dict[str, object], *, harness: str) -> None:
     review_url = _preferred_approval_review_url(response_payload, harness=harness)
@@ -321,7 +302,7 @@ __all__ = [
     "_approval_delivery_payload",
     "_guard_cli_settings_payload", "_guard_settings_doctor_payload", "_guard_settings_explain_payload",
     "_guard_settings_payload",
-    "_localize_pending_approval_copy", "_native_approval_center_context",
+    "_localize_pending_approval_copy",
     "_runtime_detector_perf_payload",
     "_runtime_detector_registry_payload",
 ]
