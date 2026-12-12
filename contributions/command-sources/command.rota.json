@@ -10,7 +10,7 @@
     "conflicts": [],
     "delegated_protection": null,
     "dependencies": [],
-    "description": "Reviews Rota commands that change the machine owner's blocked time, job priorities and shared limits, remove Rota's service or agent hooks, or hand a command to Rota's enforcer. Announcing, asking, waiting, checking in and reading status stay on Guard's normal floor.",
+    "description": "Reviews Rota commands that change the machine owner's blocked time, job priorities and shared limits, remove Rota's service or agent hooks, or hand a command to Rota's enforcer. Announcing or booking a job at routine priority, asking, waiting, checking in and reading status stay on Guard's normal floor.",
     "ecosystem_ids": [],
     "executables": [
       "rota"
@@ -59,7 +59,7 @@
         "default_enabled": true,
         "dependencies": [],
         "deprecated": false,
-        "description": "Identifies `rota priority`, `rota resource set` and `rota resource rm`, `rota project rm`, and jobs announced or booked with `--priority high` or `--priority urgent`. These move one job ahead of others or change how many jobs may share a login, port or database, which is the owner's call rather than an agent's.",
+        "description": "Identifies `rota priority`, `rota resource set` and `rota resource rm`, `rota project rm`, and jobs submitted with `rota add`, `rota announce` or `rota book` and a `--priority` other than the routine values `low`, `normal`, `0` and `1`, such as `high`, `urgent`, `2` or `3`. Go's single-dash `-priority` is always reviewed, whatever its value, because Guard does not read the value of that spelling. These move one job ahead of others or change how many jobs may share a login, port or database, which is the owner's call rather than an agent's.",
         "example_command": "rota priority 12 urgent",
         "family": null,
         "fixed_reason": null,
@@ -362,7 +362,7 @@
           "Rota queue control change"
         ],
         "default_mode": "review",
-        "description": "Identifies `rota priority`, `rota resource set` and `rota resource rm`, `rota project rm`, and jobs announced or booked with a `--priority` other than low or normal, including `high`, `urgent`, `2` and `3`. Go's single-dash `-priority` is always reviewed, because Guard does not read its value. These move one job ahead of others or change how many jobs may share a login, port or database, which is the owner's call rather than an agent's.",
+        "description": "Identifies `rota priority`, `rota resource set` and `rota resource rm`, `rota project rm`, and jobs submitted with `rota add`, `rota announce` or `rota book` and a `--priority` other than the routine values `low`, `normal`, `0` and `1`, such as `high`, `urgent`, `2` or `3`. Go's single-dash `-priority` is always reviewed, whatever its value, because Guard does not read the value of that spelling. These move one job ahead of others or change how many jobs may share a login, port or database, which is the owner's call rather than an agent's.",
         "family": null,
         "matcher": {
           "config": {},
