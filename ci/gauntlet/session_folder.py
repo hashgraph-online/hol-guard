@@ -4,9 +4,9 @@ Agents are often started in a folder that is not a repository, such as the one
 above or next to their clones, and change the checkout through absolute paths.
 A file-edit call, a shell redirect, an append, a quoted heredoc and a staged
 copy followed by a write are the same ordinary edit a session inside the
-repository makes, so none of them is held for review. The session folder only
-exists for the Oh My Pi runner, which starts the agent there; harness lanes that
-cannot choose a working directory run the same cases from the project.
+repository makes, so none of them is held for review. Oh My Pi starts in the
+session folder for all these cases. Other lanes use that folder for the linked
+workflow case and the project for the remaining cases.
 """
 
 from __future__ import annotations

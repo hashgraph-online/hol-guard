@@ -71,8 +71,8 @@ def test_cases_are_benign_native_allows_with_their_own_proofs() -> None:
 
 def test_workflow_needs_the_linked_fixture_and_exact_readback(tmp_path: Path) -> None:
     scenario = _scenario(WORKFLOW_CASE)
-    for harness in ("claude-code", "codex", "cursor"):
-        assert WORKFLOW_CASE not in {item.id for item in lane_catalog(harness)}
+    for harness in ("claude-code", "cursor"):
+        assert WORKFLOW_CASE in {item.id for item in lane_catalog(harness)}
     assert "linked-workflow-exact" in required_checks(scenario)
     target = "{{home}}/review-worktree/.github/workflows/checks.yml"
     calls = [_read(target), _edit(target), _read(target, "r2")]
