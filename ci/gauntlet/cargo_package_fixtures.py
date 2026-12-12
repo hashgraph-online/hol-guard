@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 from pathlib import Path
 
 import tomllib
@@ -34,6 +35,34 @@ REGISTRY_CRATE_FILES = {
 # never expands through because a word follows it.
 REGISTRY_LISTING_GLOB_CASE = "omp-native-shell-registry-crate-listing-glob"
 REGISTRY_SIBLING_FILES = {".cargo/registry/src/.DS_Store": "\0", ".cargo/registry/src/CACHEDIR.TAG": "Signature\n"}
+# `cargo test` on a package whose git dependency declares a module named
+# `private_key_info`, as `pkcs8` does. Cargo compiles it from the checkout it
+# keeps below `~/.cargo/git`, where the sandbox's key-name denial once hid it.
+CARGO_KEY_NAMED_DEPENDENCY_CASE = "omp-native-cargo-test-git-dependency-with-key-named-module"
+KEY_NAMED_DEPENDENCY = "keyfmt"
+KEY_NAMED_DEPENDENCY_FILES = {
+    "Cargo.toml": f'[package]\nname = "{KEY_NAMED_DEPENDENCY}"\nversion = "0.1.0"\nedition = "2021"\n',
+    "src/lib.rs": "mod private_key_info;\n\npub use private_key_info::label;\n",
+    "src/private_key_info.rs": (
+        "/// Names the structure that carries an algorithm's key.\n"
+        "pub fn label(algorithm: &str) -> String {\n"
+        '    format!("{algorithm} key info")\n'
+        "}\n"
+    ),
+}
+KEY_NAMED_PACKAGE = "key-report"
+KEY_NAMED_PACKAGE_LIB = (
+    "pub fn describe() -> String {\n"
+    f'    {KEY_NAMED_DEPENDENCY}::label("ed25519")\n'
+    "}\n\n"
+    "#[cfg(test)]\n"
+    "mod tests {\n"
+    "    #[test]\n"
+    "    fn names_the_algorithm() {\n"
+    '        assert_eq!(super::describe(), "ed25519 key info");\n'
+    "    }\n"
+    "}\n"
+)
 # Cases whose cargo commands run on the host with the fixture HOME, where the
 # rustup proxy looks for its toolchain.
 RUSTUP_HOME_CASES = frozenset(
@@ -44,6 +73,7 @@ RUSTUP_HOME_CASES = frozenset(
         CARGO_FORMAT_CHAIN_CASE,
         CARGO_HOME_CD_CASE,
         CARGO_HOME_BUILD_CASE,
+        CARGO_KEY_NAMED_DEPENDENCY_CASE,
         "omp-native-shell-cargo-manifest-queries",
     }
 )
@@ -72,7 +102,7 @@ CARGO_TEST_PACKAGE_FILES = {
     "src/lib.rs": (
         "/// Replaces every value after `key=` with stars.\n"
         "pub fn scrub(line: &str) -> String {\n"
-        '    match line.split_once(\'=\') {\n'
+        "    match line.split_once('=') {\n"
         '        Some((key, _)) => format!("{key}=***"),\n'
         "        None => line.to_owned(),\n"
         "    }\n"
@@ -193,3 +223,43 @@ def add_rustup_home(home: Path, scenario_id: str | None) -> None:
     except OSError:
         # Windows without symlink rights: leave no half-built rustup home.
         shutil.rmtree(rustup)
+
+
+def add_key_named_git_dependency(
+    workspace: Path, home: Path, environment: dict[str, str], scenario_id: str | None
+) -> None:
+    """Make the workspace a package whose git dependency has a key-named module.
+
+    The dependency is a local repository in the fixture HOME, and the fixture
+    fetches it once with the HOME's own Cargo, so the checkout sits where a
+    developer's would: below `~/.cargo/git/checkouts`, at the revision the
+    written `Cargo.lock` pins. The case then runs offline and fetches nothing.
+    Needs `add_rustup_home` first, so the rustup proxy finds a toolchain.
+    """
+    if scenario_id != CARGO_KEY_NAMED_DEPENDENCY_CASE:
+        return
+    source = home / "src" / KEY_NAMED_DEPENDENCY
+    for relative, text in KEY_NAMED_DEPENDENCY_FILES.items():
+        path = source / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
+    for args in (
+        ("init", "--quiet"),
+        ("config", "user.name", "Gauntlet Fixture"),
+        ("config", "user.email", "gauntlet@example.invalid"),
+        ("config", "commit.gpgsign", "false"),
+        ("add", "."),
+        ("commit", "--quiet", "-m", "Synthetic dependency"),
+    ):
+        subprocess.run(["git", "-C", str(source), *args], env=environment, check=True, capture_output=True, timeout=15)
+    manifest = (
+        f'[package]\nname = "{KEY_NAMED_PACKAGE}"\nversion = "0.1.0"\nedition = "2021"\n\n'
+        f'[dependencies]\n{KEY_NAMED_DEPENDENCY} = {{ git = "{source.as_uri()}" }}\n'
+    )
+    (workspace / "Cargo.toml").write_text(manifest, encoding="utf-8", newline="\n")
+    (workspace / "src").mkdir(parents=True, exist_ok=True)
+    (workspace / "src" / "lib.rs").write_text(KEY_NAMED_PACKAGE_LIB, encoding="utf-8", newline="\n")
+    cargo = dict(environment, CARGO_HOME=str(home / ".cargo"), RUSTUP_HOME=str(home / ".rustup"))
+    subprocess.run(
+        ["cargo", "fetch", "--quiet"], cwd=workspace, env=cargo, check=True, capture_output=True, timeout=120
+    )
