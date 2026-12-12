@@ -11,6 +11,10 @@ fn an_operand_with_quotes_of_its_own_refuses_the_command() {
         r#"echo "${x:-\}"y"}"; rm -rf src"#,
         r#"echo "${x#'"'}"; rm -rf src; echo "'"#,
         r#"echo "${x//'"'/y}"; rm -rf src; echo "'"#,
+        r#"echo "${x:-${y}"it's"}"; rm -rf src; echo "${x:-${y}"it's"}""#,
+        r#"echo "${x:-${y}'}"; rm -rf src; echo "${x:-${y}'}""#,
+        r#"echo "${x:-$(echo })"it's"}"; rm -rf src; echo "'"#,
+        r#"echo "${x:-`echo }`"it's"}"; rm -rf src; echo "'"#,
     ] {
         assert_eq!(
             split_execution_segments(command, false).err(),
@@ -27,6 +31,8 @@ fn a_plain_double_quoted_parameter_still_splits() {
         r#"echo "${x:-default}: ${#y}""#,
         r#"echo "${x:-'a'}" && ls"#,
         r#"echo "${x:+'b c'}" && ls"#,
+        r#"echo "${x:-${HOME}/y}" && ls"#,
+        r#"echo "${x:-${y:-z}}/w" && ls"#,
     ] {
         assert!(
             split_execution_segments(command, false).is_ok(),

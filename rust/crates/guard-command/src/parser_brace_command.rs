@@ -99,7 +99,7 @@ pub(crate) fn brace_runs_a_command_unquoted(text: &str) -> bool {
 }
 
 /// Whether the operand of a `${…}` (the text after its `{`) quotes or escapes
-/// anything before its first `}` the way the shell reads it there.
+/// anything up to its closing `}` the way the shell reads it there.
 ///
 /// Inside a double quote the shell reads such an operand with quoting of its
 /// own. In `"${x:-"it's"}"` the inner `"` opens a word inside the expansion
@@ -109,22 +109,43 @@ pub(crate) fn brace_runs_a_command_unquoted(text: &str) -> bool {
 /// move in and out of quotes the shell never opened and could hide the
 /// commands after it. A `'` in a substituted word (`"${x:-'a'}"`) is a plain
 /// character there, as it is to the scan.
+///
+/// The operand runs to the `}` that closes it, past any nested `${…}`. A
+/// nested expansion or a command substitution has quoting rules of its own,
+/// so any `'` beside one, or any command substitution at all, is refused.
 pub(crate) fn operand_quotes(rest: &[char]) -> bool {
-    let operand: Vec<char> = rest
-        .iter()
-        .copied()
-        .take_while(|&character| character != '}')
-        .collect();
-    if operand
-        .iter()
-        .any(|character| matches!(character, '"' | '\\'))
-    {
-        return true;
+    let mut depth = 1usize;
+    let mut nested = false;
+    let mut end = rest.len();
+    let mut index = 0;
+    while index < rest.len() {
+        match rest[index] {
+            '"' | '\\' | '`' => return true,
+            '$' if rest.get(index + 1) == Some(&'(') => return true,
+            '$' if rest.get(index + 1) == Some(&'{') => {
+                depth += 1;
+                nested = true;
+                index += 1;
+            }
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    end = index;
+                    break;
+                }
+            }
+            _ => {}
+        }
+        index += 1;
     }
+    let operand = &rest[..end];
     if !operand.contains(&'\'') {
         return false;
     }
-    let named = operand.strip_prefix(&['#'][..]).unwrap_or(&operand);
+    if nested {
+        return true;
+    }
+    let named = operand.strip_prefix(&['#'][..]).unwrap_or(operand);
     let operator = named
         .iter()
         .position(|character| !(character.is_ascii_alphanumeric() || *character == '_'))
