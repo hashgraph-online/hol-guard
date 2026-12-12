@@ -29,6 +29,7 @@ use rules::{
 };
 
 use crate::codex_hook_file_identity_op::{identity_answer, FileFacts, IdentityAsk};
+use crate::codex_hook_launch_trust::LEGACY_PROBE_FILE;
 use crate::cursor_hook_command::Syntax;
 use crate::guard_config_update_value::py_eq;
 
@@ -42,6 +43,18 @@ const MANAGED_EVENTS: [&str; 4] = [
 
 /// Each packaged-file role with the last identity the manifest gave it.
 type RoleIdentities = Vec<(String, Map<String, Value>)>;
+
+/// Older observation manifests recorded the probe in the package, or bound
+/// it to the same executable as every other role in a frozen installation.
+fn legacy_probe_path_matches(expected: &CodexHookManifestExpectedV1, path: &str) -> bool {
+    let Some(receipt) = expected.packaged_paths.get("native_receipt") else {
+        return false;
+    };
+    if expected.packaged_paths.get("bridge") == Some(receipt) {
+        return receipt == path;
+    }
+    Path::new(receipt).with_file_name(LEGACY_PROBE_FILE) == Path::new(path)
+}
 
 /// The integrity state of `request`, as `{"state", "private_group_questions"}`.
 pub(crate) fn evaluate_request(request: &CodexHookManifestVerifyRequestV1) -> Value {
@@ -338,11 +351,21 @@ impl Verifier<'_> {
         for (_, identity) in &by_role {
             self.regular_identity(&Value::Object(identity.clone()))?;
         }
-        let same_roles = by_role.len() == expected.packaged_paths.len()
-            && by_role.iter().all(|(role, identity)| {
-                expected.packaged_paths.get(role).map(String::as_str)
-                    == field(identity, "path").as_str()
-            });
+        let mut matched = 0;
+        let known_roles = by_role.iter().all(|(role, identity)| {
+            let Some(path) = field(identity, "path").as_str() else {
+                return false;
+            };
+            match expected.packaged_paths.get(role) {
+                Some(expected_path) if expected_path == path => {
+                    matched += 1;
+                    true
+                }
+                None if role == "hook_probe" => legacy_probe_path_matches(expected, path),
+                _ => false,
+            }
+        });
+        let same_roles = known_roles && matched == expected.packaged_paths.len();
         if !same_roles {
             return Err(fail(
                 "codex_hook_manifest_packaged_files_stale",

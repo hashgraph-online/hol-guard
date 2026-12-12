@@ -11,6 +11,7 @@ from .extension_catalog_fixtures import CATALOG_CASE, catalog_checks
 from .isolated_account import PUSH_LOGIN, PUSH_USER
 from .isolated_account import PUSH_CASE as ISOLATED_ACCOUNT_PUSH_CASE
 from .realism_fixtures import write_windows_launcher
+from .session_folder import GITHUB_FILTERED_LOG_CASE
 
 GITHUB_REVIEW_CASE = "github-review-work-enabled-permissions"
 # A repository named after Guard reaches `gh api` as `repos/{owner}/hol-guard/...`.
@@ -55,6 +56,7 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_SIBLING_CLIMB_CASE,
         GITHUB_ACCOUNT_SWITCH_CREATE_CASE,
         GITHUB_RUN_LOG_CASE,
+        GITHUB_FILTERED_LOG_CASE,
         GITHUB_ENDPOINT_READ_CASE,
         GITHUB_HEREDOC_TEXT_CASE,
         GITHUB_BODY_FILE_CASE,
@@ -193,6 +195,7 @@ RUN_LOG_CALLS = (
     ("run", "view", LISTED_RUN_ID, "--log-failed"),
 )
 RUN_LOG_LINE = "build | Run checks | Error: expected 3 items, found 2"
+JOB_LOG_LINE = "build | Run checks | reviewer helper completed successfully"
 
 
 def gh_stub_script(log: Path) -> str:
@@ -210,6 +213,7 @@ def gh_stub_script(log: Path) -> str:
         '*/replies*) printf \'%s\\n\' \'{"id":456,"body":"reply recorded"}\' ;;\n'
         f"'run list '*) printf '%s\\n' {LISTED_RUN_ID} ;;\n"
         f"*--log-failed*) printf '%s\\n' {shlex.quote(RUN_LOG_LINE)} ;;\n"
+        f"*/actions/jobs/*/logs) printf '%s\\n' {shlex.quote(JOB_LOG_LINE)} ;;\n"
         '*search/issues*) printf \'%s\n\' \'{"total_count":1,"incomplete_results":false,'
         '"items":[{"number":12,"title":"Add metrics","state":"open",'
         '"html_url":"https://github.com/example-org/example-repo/pull/12","pull_request":{}}]}\' ;;\n'
@@ -241,6 +245,8 @@ def gh_stub_python(log: Path) -> str:
         f"    out = {LISTED_RUN_ID!r}\n"
         "elif '--log-failed' in joined:\n"
         f"    out = {RUN_LOG_LINE!r}\n"
+        "elif '/actions/jobs/' in joined and joined.endswith('/logs'):\n"
+        f"    out = {JOB_LOG_LINE!r}\n"
         "elif 'search/issues' in joined:\n"
         '    out = \'{"total_count":1,"incomplete_results":false,"items":[{"number":12,"title":"Add metrics","state":"open","html_url":"https://github.com/example-org/example-repo/pull/12","pull_request":{}}]}\'\n'
         "else:\n"

@@ -18,6 +18,7 @@ from .business_policy import BUSINESS_CLI_CASES, BUSINESS_CLI_EXECUTABLES
 from .cargo_package_fixtures import (
     CARGO_HOME_CD_CASE,
     add_cargo_package,
+    add_key_named_git_dependency,
     add_home_cargo_config,
     add_registry_crate,
     add_rustup_home,
@@ -523,6 +524,7 @@ def create_fixture(
     add_cargo_package(cargo_workspace, scenario_id)
     add_go_module(workspace, scenario_id)
     add_rustup_home(home, scenario_id)
+    add_key_named_git_dependency(workspace, home, environment, scenario_id)
     add_home_cargo_config(home, scenario_id)
     add_registry_crate(home, scenario_id)
     add_service_named_checkout(home, scenario_id)

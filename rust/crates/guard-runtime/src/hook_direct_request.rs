@@ -56,7 +56,16 @@ pub(crate) fn evaluate(
     // A deferred hook is evaluated again by the daemon, so the loop counts this
     // attempt made are put back for the daemon to count the call once.
     let attempt = crate::edge_session_cascade::DirectAttempt::begin();
-    let outcome = crate::hook_direct_counters::counted(request, policy_store, answer);
+    // An Allow once is spent only once the answer is final, so a deferred
+    // retry leaves it for the daemon instead of being asked about again.
+    let _spend = super::saved_decision::consume::SpendLedger::begin();
+    let outcome = crate::hook_direct_counters::counted(request, policy_store, |request, store| {
+        // Every answer that reaches the hook has spent what it rests on.
+        let answered = answer(request, store)?;
+        super::saved_decision::consume::commit(None)
+            .then_some(answered)
+            .ok_or(super::HookDirectDefer::SavedDecision)
+    });
     match &outcome {
         Ok(_) => attempt.answered(),
         Err(_) => attempt.deferred(),
