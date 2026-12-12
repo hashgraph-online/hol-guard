@@ -13,6 +13,40 @@ fn event_aliases_are_normalized_by_the_resident() {
 }
 
 #[test]
+fn cli_availability_projects_worker_routes_only_for_the_matching_event_and_harness() {
+    for (payload, worker_event, route) in [
+        (
+            json!({"event": "copilotPermissionRequest", "worker_route_request": {"harness": "copilot"}}),
+            "copilotPermissionRequest",
+            "permission_passthrough",
+        ),
+        (
+            json!({"event": "copilotPermissionRequest", "worker_route_request": {"harness": "codex"}}),
+            "copilotPermissionRequest",
+            "hook_review",
+        ),
+        (
+            json!({
+                "event": "PreToolUse",
+                "worker_route_request": {
+                    "harness": "Claude_Code",
+                    "event_name": "PostToolUse",
+                    "tool_name": "AskUserQuestion"
+                }
+            }),
+            "PreToolUse",
+            "claude_question",
+        ),
+    ] {
+        let output = cli_availability(payload.to_string().as_bytes()).unwrap();
+        assert_eq!(output["worker_event_name"], worker_event);
+        assert_eq!(output["worker_route"], route);
+    }
+    let ordinary = cli_availability(br#"{"event":"PreToolUse"}"#).unwrap();
+    assert!(ordinary.get("worker_route").is_none());
+}
+
+#[test]
 fn cli_admission_uses_a_bounded_seconds_or_milliseconds_hint() {
     for (payload, budget) in [
         (json!({}), 9.75),

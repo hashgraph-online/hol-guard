@@ -198,8 +198,9 @@ def test_pretool_graph_gate_requires_typed_terminal_in_cli_unavailable_helper(tm
     _copy_pretool_graph_sources(tmp_path)
     cli = tmp_path / "src/codex_plugin_scanner/guard/cli/commands_hook_native_authority.py"
     source = cli.read_text(encoding="utf-8")
-    assert "response = availability_harness_response(" in source
-    cli.write_text(source.replace("response = availability_harness_response(", "response = dict("), encoding="utf-8")
+    native_terminal = "availability_harness_response("
+    assert source.count(native_terminal) == 1
+    cli.write_text(source.replace(native_terminal, "dict("), encoding="utf-8")
 
     assert "CLI native route has no fail-safe native terminal" in MODULE._graph_failures(tmp_path)
 

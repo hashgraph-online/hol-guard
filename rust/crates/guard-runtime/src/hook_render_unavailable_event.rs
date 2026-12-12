@@ -55,6 +55,38 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
         .map_err(str::to_owned)
 }
 
+pub(super) fn availability_harness_response(
+    harness: &str,
+    params: &Map<String, Value>,
+) -> Result<Map<String, Value>, &'static str> {
+    let event = params
+        .get("event_name")
+        .and_then(Value::as_str)
+        .ok_or(INVALID)?;
+    let reason = params
+        .get("reason")
+        .and_then(Value::as_str)
+        .ok_or(INVALID)?;
+    let reason_code = params
+        .get("reason_code")
+        .and_then(Value::as_str)
+        .ok_or(INVALID)?;
+    let prompt_reason = params.get("prompt_reason").and_then(Value::as_str);
+    let mut response = guard_command::hook_responses::fail_closed::response(
+        harness,
+        event,
+        reason,
+        reason_code,
+        prompt_reason,
+    )
+    .map_err(|_| INVALID)?;
+    if params.get("missing_worker") == Some(&Value::Bool(true)) {
+        let outage = crate::hook_direct::pi::outage_overlay(harness, event, None);
+        response.insert("structured_outage".to_owned(), Value::Object(outage));
+    }
+    Ok(response)
+}
+
 pub(super) fn render(
     harness: &str,
     payload: &Map<String, Value>,
