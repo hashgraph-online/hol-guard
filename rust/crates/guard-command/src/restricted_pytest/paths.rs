@@ -47,17 +47,16 @@ pub(super) fn restricted_pythonpath(
 /// `PYTHONPATH` the command sets itself still goes through
 /// [`restricted_pythonpath`] and fails closed.
 ///
-/// An entry inside the workspace that holds a startup module is dropped too.
-/// Python imports `sitecustomize` and `usercustomize` from the search path
-/// before the program starts, and Guard never read the inherited value, so no
-/// content scan saw the module such an entry would run.
+/// An entry inside the workspace that holds a module Python could import
+/// while it starts is dropped too (see [`super::startup_modules`]): Guard
+/// never read the inherited value, so no content scan saw that module.
 pub(super) fn inherited_pythonpath(value: &str, workspace: &Path, cwd: &Path) -> Option<String> {
     let mut entries: Vec<String> = Vec::new();
     for raw_entry in value.split(':') {
         let Ok(text) = restricted_pythonpath(raw_entry, workspace, cwd) else {
             continue;
         };
-        if holds_startup_module(Path::new(&text)) {
+        if super::startup_modules::holds_startup_module(Path::new(&text)) {
             continue;
         }
         // A canonical path holding the separator would read as several
@@ -70,26 +69,6 @@ pub(super) fn inherited_pythonpath(value: &str, workspace: &Path, cwd: &Path) ->
         }
     }
     (!entries.is_empty()).then(|| entries.join(":"))
-}
-
-/// Whether `directory` holds a module Python imports at startup from the
-/// search path: `sitecustomize` or `usercustomize`, as a source or compiled
-/// file, an extension module or a package. An unreadable directory counts as
-/// holding one.
-fn holds_startup_module(directory: &Path) -> bool {
-    let Ok(listing) = fs::read_dir(directory) else {
-        return directory.exists();
-    };
-    listing.into_iter().any(|entry| {
-        let Ok(entry) = entry else {
-            return true;
-        };
-        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-        ["sitecustomize", "usercustomize"].iter().any(|module| {
-            name.strip_prefix(module)
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
-        })
-    })
 }
 
 /// `_first_symlink_expansion` (:437-455).

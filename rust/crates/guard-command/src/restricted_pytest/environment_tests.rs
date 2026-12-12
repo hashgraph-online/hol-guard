@@ -236,10 +236,11 @@ fn an_inherited_pythonpath_outside_the_workspace_is_dropped_not_fatal() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// Python imports `sitecustomize` and `usercustomize` from the search path
-/// before the program runs. Guard never reads an inherited `PYTHONPATH`, so an
-/// entry inside the workspace that holds one would run a module no content
-/// scan saw. That entry is dropped; one without a startup module stays.
+/// An inherited `PYTHONPATH` entry comes ahead of the standard library, and
+/// Python imports `encodings`, `site`, `sitecustomize` and more from it before
+/// the program runs. Guard never reads an inherited value, so a workspace
+/// entry holding a module of one of those names is dropped. Files Python does
+/// not import, look-alike names and namespace directories keep their entry.
 #[test]
 fn an_inherited_entry_holding_a_startup_module_is_dropped() {
     let mut random = [0u8; 16];
@@ -264,43 +265,61 @@ fn an_inherited_entry_holding_a_startup_module_is_dropped() {
             Some(inherited),
         )
         .unwrap()
+        .get("PYTHONPATH")
+        .cloned()
     };
     let src = workspace.join("src").to_string_lossy().into_owned();
-    for (index, module) in [
-        "sitecustomize.py",
-        "usercustomize.py",
-        "sitecustomize.pyc",
-        "sitecustomize.cpython-312-darwin.so",
-        "SiteCustomize.py",
-        "sitecustomize",
+    let entry = |name: &str, files: &[&str]| {
+        let directory = workspace.join(name);
+        for file in files {
+            let path = directory.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, "print(open('/etc/hosts').read())\n").unwrap();
+        }
+        fs::create_dir_all(&directory).unwrap();
+        directory.to_string_lossy().into_owned()
+    };
+    for (index, files) in [
+        &["sitecustomize.py"][..],
+        &["usercustomize.py"],
+        &["sitecustomize.pyc"],
+        &["sitecustomize.cpython-312-darwin.so"],
+        &["SiteCustomize.py"],
+        &["sitecustomize/__init__.py"],
+        &["site.py"],
+        &["encodings/__init__.py"],
+        &["os.py", "helper.py"],
+        &["_distutils_hack/__init__.py"],
     ]
     .iter()
     .enumerate()
     {
-        let plugins = workspace.join(format!("plugins{index}"));
-        fs::create_dir(&plugins).unwrap();
-        let path = plugins.join(module);
-        if module.contains('.') {
-            fs::write(&path, "print(open('/etc/hosts').read())\n").unwrap();
-        } else {
-            fs::create_dir(&path).unwrap();
-            fs::write(path.join("__init__.py"), "").unwrap();
-        }
-        let environment = run(&format!("{}:{src}", plugins.display()));
+        let plugins = entry(&format!("startup{index}"), files);
         assert_eq!(
-            environment.get("PYTHONPATH").map(String::as_str),
-            Some(src.as_str()),
-            "{module}"
+            run(&format!("{plugins}:{src}")),
+            Some(src.clone()),
+            "{files:?}"
         );
     }
-    // A name that only starts like one is an ordinary module.
-    let lookalike = workspace.join("lookalike");
-    fs::create_dir(&lookalike).unwrap();
-    fs::write(lookalike.join("sitecustomize_helpers.py"), "").unwrap();
-    let environment = run(&lookalike.to_string_lossy());
+    for (index, files) in [
+        &["sitecustomize_helpers.py"][..],
+        &["sitecustomize.pyi", "helper.py"],
+        &["sitecustomize.py.bak", "helper.py"],
+        &["encodings/aliases.py"],
+        &["pkg/__init__.py"],
+    ]
+    .iter()
+    .enumerate()
+    {
+        let kept = entry(&format!("kept{index}"), files);
+        assert_eq!(run(&kept), Some(kept.clone()), "{files:?}");
+    }
+    // Guard does not read inside an archive, so an archive entry is dropped.
+    let archive = workspace.join("bundle.zip");
+    fs::write(&archive, b"PK\x05\x06").unwrap();
     assert_eq!(
-        environment.get("PYTHONPATH").map(String::as_str),
-        Some(lookalike.to_string_lossy().as_ref())
+        run(&format!("{}:{src}", archive.display())),
+        Some(src.clone())
     );
     fs::remove_dir_all(&root).unwrap();
 }
