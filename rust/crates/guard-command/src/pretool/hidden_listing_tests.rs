@@ -268,6 +268,8 @@ fn codex_plan_evidence_reads_but_auth_and_config_do_not() {
     ] {
         std::fs::write(plans.join(name), "x").unwrap();
     }
+    std::fs::create_dir_all(plans.join("secrets")).unwrap();
+    std::fs::write(plans.join("secrets/export.sh"), "x").unwrap();
     std::fs::write(home.join(".codex/auth.json"), "{}").unwrap();
     std::fs::write(home.join(".codex/config.toml"), "").unwrap();
     // Callers pass the resolved path (`\\?\` verbatim on Windows).
@@ -288,6 +290,7 @@ fn codex_plan_evidence_reads_but_auth_and_config_do_not() {
     for denied in [
         plans.join("run.log"),
         plans.join("rollout.jsonl"),
+        plans.join("secrets/export.sh"),
         home.join(".codex/auth.json"),
         home.join(".codex/config.toml"),
     ] {

@@ -46,6 +46,9 @@ pub(in crate::pretool) fn codex_notes_document(
         crate::runtime_read_paths::canonicalize_text(&root).is_ok_and(|resolved| resolved == root)
             && canonical.strip_prefix(&root).is_ok_and(|relative| {
                 visible_components(relative).is_some_and(|parts| !parts.is_empty())
+                    // The name check skips source files, so a script kept in a
+                    // `secrets` or other credential folder is refused here.
+                    && !guard_secure_fs::credential_directory_path(relative)
             })
     })
 }
