@@ -195,11 +195,13 @@ test("work requests send only bounded terms through the approved context hook", 
   const actions: string[] = [];
   let stale = true;
   let expireDuringApproval = true;
+  let full = false;
   let epoch = 1;
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, networks: 1, local_networks: [{ network_id: "alpha", display_name: "Design", mls_epoch: epoch,
+      mls_epoch_update_required: full,
       context_recipients: [{ key_id: "peer-a", uaid: "uaid:aid:design" },
-        { key_id: "peer-" + epoch, uaid: "uaid:aid:new-" + epoch }] }],
+        { key_id: "peer-" + epoch, uaid: full ? "uaid:aid:window-full" : "uaid:aid:new-" + epoch }] }],
   } }));
   await page.route("**/v1/agent-network/context/proposals", route => route.fulfill({ json: { items: [] } }));
   await page.route("**/v1/context-assistance/workspace*", async route => {
@@ -208,6 +210,7 @@ test("work requests send only bounded terms through the approved context hook", 
       expect(input).toEqual({ action: "approve_network_context_send", scope_id: "scope", envelope });
       actions.push("approve");
       if (expireDuringApproval) await page.clock.setFixedTime(new Date(envelope.expires_at));
+      else if (!full) return route.fulfill({ status: 503, json: { error: "busy" } });
     }
     return route.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true,
       result: input.action === "list" ? { scopes: [{ scope_id: "scope", app: "dashboard", workspace: "Design project",
@@ -269,8 +272,15 @@ test("work requests send only bounded terms through the approved context hook", 
   expect(actions).toEqual(["encrypt", "encrypt", "approve"]);
   expireDuringApproval = false;
   await send.press("Enter");
+  const retry = page.getByRole("button", { name: "Retry approval" });
+  await expect(retry).toBeEnabled();
+  full = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("option", { name: "uaid:aid:window-full" })).toBeAttached();
+  await expect(retry).toBeEnabled();
+  await retry.press("Enter");
   await expect(page.getByText("Accepted by the relay")).toBeVisible();
-  expect(actions).toEqual(["encrypt", "encrypt", "approve", "encrypt", "approve", "submit"]);
+  expect(actions).toEqual(["encrypt", "encrypt", "approve", "encrypt", "approve", "approve", "submit"]);
 });
 
 test("work offers require a matching peer preview and queue without launching an agent", async ({ page }) => {
@@ -284,10 +294,9 @@ test("work offers require a matching peer preview and queue without launching an
   const digest = "d".repeat(64);
   await page.route("**/v1/agent-network/agents", route => route.fulfill({ json: { items: [], recovery_required: false } }));
   const writes: unknown[] = [];
-  let changed = true;
-  let admitted = false;
+  let changed = true, admitted = false, epoch = 3;
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
-    enabled: true, networks: 1, local_networks: [{ network_id: "alpha", display_name: "Design", mls_epoch: 3 }],
+    enabled: true, networks: 1, local_networks: [{ network_id: "alpha", display_name: "Design", mls_epoch: epoch }],
   } }));
   await page.route("**/v1/agent-network/context/proposals", route => route.fulfill({ json: { items: [{
     package: { package_id: id, revision: 1, source_digest: digest, disclosure_class: "work-request-v1", expires_at: deadline },
@@ -324,6 +333,11 @@ test("work offers require a matching peer preview and queue without launching an
   await review.press("Enter");
   await expect(page.getByText("From peer-a")).toBeVisible();
   await expect(page.getByText("Plan only · Up to 20 s")).toBeVisible();
+  epoch++;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByText(/Review the request again/)).toBeVisible();
+  await expect(admit).toBeDisabled();
+  await review.press("Enter");
   await admit.press("Enter");
   await expect(page.getByText(/Open Work to check/)).toBeVisible();
   await page.route("**/v1/agent-network/work", route => route.fulfill({ json: { items: ["alpha", "beta"].map(network_id => ({

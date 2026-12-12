@@ -26,8 +26,9 @@ function isReviewable(proposal?: AgentNetworkContextProposal): boolean {
     && Date.parse(proposal.package.expires_at) > Date.now();
 }
 
-export function NetworkContextPanel({ proposals, networkId, epoch, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }: {
+export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }: {
   epoch?: number | null;
+  rekeyRequired?: boolean;
   proposals: AgentNetworkContextProposal[];
   networkId: string;
   recipients: AgentNetworkContextRecipient[];
@@ -43,7 +44,14 @@ export function NetworkContextPanel({ proposals, networkId, epoch, recipients, p
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [projectStatus, setProjectStatus] = useState<"loading" | "ready" | "unavailable">("loading");
-  const [preview, setPreview] = useState<{ networkId: string; packageId: string; documents: { id: string; text: string }[]; work?: NetworkWorkPreview } | null>(null);
+  const [loadedPreview, setPreview] = useState<{ networkId: string; epoch?: number | null; packageId: string; documents: { id: string; text: string }[]; work?: NetworkWorkPreview } | null>(null);
+  const preview = loadedPreview?.work && (epoch == null || loadedPreview.epoch !== epoch) ? null : loadedPreview;
+  useEffect(() => {
+    if (loadedPreview && !preview) {
+      setPreview(null);
+      setError("Network keys changed. Review the request again before adding it to Work.");
+    }
+  }, [loadedPreview, preview]);
   const previewRequest = useRef<AbortController | null>(null);
   const projectsRequest = useRef<AbortController | null>(null);
   const selectId = useId();
@@ -188,7 +196,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, recipients, p
           setError("This work request changed or expired. Refresh the Network to check it again.");
           return;
         }
-        setPreview({ networkId, packageId, documents: result.documents, work: result.work });
+        setPreview({ networkId, epoch, packageId, documents: result.documents, work: result.work });
       }
     } catch {
       if (!controller.signal.aborted) setError("This package is no longer available to preview.");
@@ -204,7 +212,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, recipients, p
   if (projectStatus === "loading") projectHint = "Checking for saved CIGAR projects…";
   if (projectStatus === "unavailable") projectHint = "Saved CIGAR projects are unavailable.";
   return <div className="mt-5 space-y-3">
-    <NetworkContextComposer epoch={epoch} networkId={networkId} recipients={recipients} pendingSends={pendingSends} onOutboxChange={onOutboxChange}
+    <NetworkContextComposer epoch={epoch} rekeyRequired={rekeyRequired} networkId={networkId} recipients={recipients} pendingSends={pendingSends} onOutboxChange={onOutboxChange}
       workspaces={workspaces.filter((scope) => scope.app === "dashboard")} gate={gate} />
     {visible.length === 0 && <p className="text-sm text-slate-500">No context packages have arrived in this Network.</p>}
     {hasQuarantine && scopes.length > 0 && <div>

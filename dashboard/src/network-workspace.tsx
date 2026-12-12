@@ -94,7 +94,7 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
   const defaultTab = routeNetworkId ? 'swarm' : props.enrollmentAgent && route === '/networks' ? 'agents' : 'activity';
   const activeTab = section?.route === route ? section.tab : defaultTab;
   const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
-  const sendEpoch = selectedNetwork?.mls_epoch_update_required ? null : selectedNetwork?.mls_epoch;
+  const sendEpoch = selectedNetwork?.mls_epoch;
   const [destination, setDestination] = useState('');
   const registrationNetwork = localNetworks.find(network => network.network_id === destination);
   const canRegister = !!registrationNetwork && !!status?.enabled && !status.recovery_required && !statusUnavailable;
@@ -372,7 +372,7 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
       <SectionLabel>{tabs.find(([value]) => value === activeTab)?.[1] ?? "Activity"}</SectionLabel>
       <h2 className="mt-2 text-xl font-semibold text-brand-dark">{sectionTitle}</h2>
       <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">{sectionDescription}</p>
-      {activeTab === "context" && selectedNetwork && <NetworkContextPanel epoch={sendEpoch} key={selectedNetwork.network_id} proposals={proposals} networkId={selectedNetwork.network_id} recipients={selectedNetwork.context_recipients ?? []} pendingSends={selectedNetwork.pending_context_sends} onOutboxChange={refreshNetworkStatus} onRefresh={refreshAfterContextReview} onUpdate={confirmContextReview} />}
+      {activeTab === "context" && selectedNetwork && <NetworkContextPanel epoch={sendEpoch} rekeyRequired={selectedNetwork.mls_epoch_update_required} key={selectedNetwork.network_id} proposals={proposals} networkId={selectedNetwork.network_id} recipients={selectedNetwork.context_recipients ?? []} pendingSends={selectedNetwork.pending_context_sends} onOutboxChange={refreshNetworkStatus} onRefresh={refreshAfterContextReview} onUpdate={confirmContextReview} />}
       <NetworkWorkPanel key={routeNetworkId ?? ""} networkId={routeNetworkId} active={activeTab === 'work' && (!routeNetworkId || !!selectedNetwork)} />
     </section>
     )}

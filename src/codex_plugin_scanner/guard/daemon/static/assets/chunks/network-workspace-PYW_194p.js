@@ -276,7 +276,7 @@ function noteFitsRelay(text) {
   const sealedBytes = encoder.encode(JSON.stringify([document2])).length + 12 + 16;
   return Math.ceil(sealedBytes / 3) * 4 + 1024 <= relayContextByteLimit;
 }
-function NetworkContextComposer({ networkId, epoch, recipients, pendingSends = [], workspaces, gate, onOutboxChange }) {
+function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, gate, onOutboxChange }) {
   const id = reactExports.useId();
   const [recipientKeyId, setRecipient] = reactExports.useState("");
   const [scopeId, setScope] = reactExports.useState("");
@@ -294,7 +294,7 @@ function NetworkContextComposer({ networkId, epoch, recipients, pendingSends = [
   const workspace = workspaces.find((scope) => scope.scope_id === scopeId);
   const size = encoder.encode(text).length;
   const fits = size <= noteByteLimit && noteFitsRelay(text);
-  const canPrepare = chosen && workspace && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
+  const canPrepare = chosen && workspace && (!rekeyRequired || envelope) && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
   const currentEpoch = reactExports.useRef(epoch);
   reactExports.useEffect(() => {
     currentEpoch.current = epoch;
@@ -497,6 +497,7 @@ function NetworkContextComposer({ networkId, epoch, recipients, pendingSends = [
     error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-sm text-amber-800", children: error }),
     message && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: state === "acknowledged" ? "success" : "info", children: message }) }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-3", children: [
+      !binding && rekeyRequired && !envelope && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Update Network keys before preparing another send." }),
       !binding && recipients.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: busy || !canPrepare, onClick: () => {
         if (gate?.enabled) setConfirm(true);
         else void send();
@@ -540,7 +541,7 @@ function currentWork(proposal, work) {
 function isReviewable(proposal) {
   return proposal?.state === "quarantined" && !!proposal.verified_source && Date.parse(proposal.package.expires_at) > Date.now();
 }
-function NetworkContextPanel({ proposals, networkId, epoch, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }) {
+function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }) {
   const [workspaces, setWorkspaces] = reactExports.useState([]);
   const [scopeId, setScopeId] = reactExports.useState("");
   const [busy, setBusy] = reactExports.useState(null);
@@ -548,7 +549,14 @@ function NetworkContextPanel({ proposals, networkId, epoch, recipients, pendingS
   const [gate, setGate] = reactExports.useState(null);
   const [error, setError] = reactExports.useState(null);
   const [projectStatus, setProjectStatus] = reactExports.useState("loading");
-  const [preview, setPreview] = reactExports.useState(null);
+  const [loadedPreview, setPreview] = reactExports.useState(null);
+  const preview = loadedPreview?.work && (epoch == null || loadedPreview.epoch !== epoch) ? null : loadedPreview;
+  reactExports.useEffect(() => {
+    if (loadedPreview && !preview) {
+      setPreview(null);
+      setError("Network keys changed. Review the request again before adding it to Work.");
+    }
+  }, [loadedPreview, preview]);
   const previewRequest = reactExports.useRef(null);
   const projectsRequest = reactExports.useRef(null);
   const selectId = reactExports.useId();
@@ -681,7 +689,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, recipients, pendingS
           setError("This work request changed or expired. Refresh the Network to check it again.");
           return;
         }
-        setPreview({ networkId, packageId, documents: result.documents, work: result.work });
+        setPreview({ networkId, epoch, packageId, documents: result.documents, work: result.work });
       }
     } catch {
       if (!controller.signal.aborted) setError("This package is no longer available to preview.");
@@ -700,6 +708,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, recipients, pendingS
       NetworkContextComposer,
       {
         epoch,
+        rekeyRequired,
         networkId,
         recipients,
         pendingSends,
@@ -1961,7 +1970,7 @@ function NetworkWorkspace(props) {
   const defaultTab = routeNetworkId ? "swarm" : props.enrollmentAgent && route === "/networks" ? "agents" : "activity";
   const activeTab = section?.route === route ? section.tab : defaultTab;
   const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
-  const sendEpoch = selectedNetwork?.mls_epoch_update_required ? null : selectedNetwork?.mls_epoch;
+  const sendEpoch = selectedNetwork?.mls_epoch;
   const [destination, setDestination] = reactExports.useState("");
   const registrationNetwork = localNetworks.find((network) => network.network_id === destination);
   const canRegister = !!registrationNetwork && !!status?.enabled && !status.recovery_required && !statusUnavailable;
@@ -2265,7 +2274,7 @@ function NetworkWorkspace(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: tabs.find(([value]) => value === activeTab)?.[1] ?? "Activity" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "mt-2 text-xl font-semibold text-brand-dark", children: sectionTitle }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-2xl text-sm leading-6 text-slate-500", children: sectionDescription }),
-      activeTab === "context" && selectedNetwork && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkContextPanel, { epoch: sendEpoch, proposals, networkId: selectedNetwork.network_id, recipients: selectedNetwork.context_recipients ?? [], pendingSends: selectedNetwork.pending_context_sends, onOutboxChange: refreshNetworkStatus, onRefresh: refreshAfterContextReview, onUpdate: confirmContextReview }, selectedNetwork.network_id),
+      activeTab === "context" && selectedNetwork && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkContextPanel, { epoch: sendEpoch, rekeyRequired: selectedNetwork.mls_epoch_update_required, proposals, networkId: selectedNetwork.network_id, recipients: selectedNetwork.context_recipients ?? [], pendingSends: selectedNetwork.pending_context_sends, onOutboxChange: refreshNetworkStatus, onRefresh: refreshAfterContextReview, onUpdate: confirmContextReview }, selectedNetwork.network_id),
       /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkWorkPanel, { networkId: routeNetworkId, active: activeTab === "work" && (!routeNetworkId || !!selectedNetwork) }, routeNetworkId ?? "")
     ] }),
     activeTab === "agents" && rosterState === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Guard could not read the live agent roster." }),

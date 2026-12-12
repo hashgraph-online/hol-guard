@@ -24,8 +24,9 @@ function noteFitsRelay(text: string): boolean {
   return Math.ceil(sealedBytes / 3) * 4 + 1024 <= relayContextByteLimit;
 }
 
-export function NetworkContextComposer({ networkId, epoch, recipients, pendingSends = [], workspaces, gate, onOutboxChange }: {
+export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, gate, onOutboxChange }: {
   epoch?: number | null;
+  rekeyRequired?: boolean;
   networkId: string;
   recipients: AgentNetworkContextRecipient[];
   pendingSends?: AgentNetworkPendingContextSend[];
@@ -50,7 +51,7 @@ export function NetworkContextComposer({ networkId, epoch, recipients, pendingSe
   const workspace = workspaces.find((scope) => scope.scope_id === scopeId);
   const size = encoder.encode(text).length;
   const fits = size <= noteByteLimit && noteFitsRelay(text);
-  const canPrepare = chosen && workspace && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
+  const canPrepare = chosen && workspace && (!rekeyRequired || envelope) && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
   const currentEpoch = useRef(epoch);
   useEffect(() => {
     currentEpoch.current = epoch;
@@ -226,6 +227,7 @@ export function NetworkContextComposer({ networkId, epoch, recipients, pendingSe
     {error && <p role="alert" className="text-sm text-amber-800">{error}</p>}
     {message && <div role="status"><Badge tone={state === "acknowledged" ? "success" : "info"}>{message}</Badge></div>}
     <div className="flex flex-wrap items-center gap-3">
+      {!binding && rekeyRequired && !envelope && <p role="status">Update Network keys before preparing another send.</p>}
       {!binding && recipients.length > 0 && <ActionButton disabled={busy || !canPrepare} onClick={() => {
         if (gate?.enabled) setConfirm(true);
         else void send();
