@@ -1,13 +1,51 @@
 use super::super::tests::{binding, fixture, push, write_current_ack, Fixture};
 use super::super::{DirectLaneDefer, DIRECT_LANE_ACK_DIRECTORY, DIRECT_LANE_ACK_FILE_NAME};
-use super::workspace_overlay_readiness;
 use super::WorkspaceOverlayReadiness::{DirectoryAndAncestors, DirectoryOnly, Unproven};
+use super::{
+    evaluate_workspace_overlay_readiness, registration_probe_from_reply,
+    workspace_overlay_readiness, WorkspaceOverlayReadinessRequest, REQUEST_SCHEMA, RESULT_SCHEMA,
+};
 use serde_json::json;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 const OVERLAYS: [&str; 2] = [".ai-plugin-scanner-guard.toml", ".hol-guard.toml"];
+
+#[test]
+fn workspace_registration_probe_binds_the_reply_and_obeys_its_deadline() {
+    let request = WorkspaceOverlayReadinessRequest {
+        schema: REQUEST_SCHEMA.to_owned(),
+        request_id: "registration-probe".to_owned(),
+        workspace: "/example/workspace".to_owned(),
+    };
+    let mut reply = json!({
+        "schema": RESULT_SCHEMA,
+        "status": "ok",
+        "request_id": request.request_id,
+        "reuse_with": ["settled_ancestor"],
+    });
+    let now = Instant::now();
+    let deadline = now + Duration::from_secs(2);
+    let convert = |reply: &serde_json::Value, deadline| {
+        registration_probe_from_reply(&request, &serde_json::to_vec(reply).unwrap(), 100, deadline)
+    };
+    assert_eq!(
+        convert(&reply, deadline),
+        Some(json!({
+            "workspace": "/example/workspace",
+            "observed_at_unix_ns": 100,
+            "reuse_with": ["settled_ancestor"],
+        }))
+    );
+    assert!(convert(&reply, now).is_none());
+    reply["request_id"] = json!("another-request");
+    assert!(convert(&reply, deadline).is_none());
+    reply["request_id"] = json!(request.request_id);
+    reply["reuse_with"] = json!(["unknown-basis"]);
+    assert!(convert(&reply, deadline).is_none());
+}
 
 /// A bound lane whose settled workspaces are `bound`, each a directory under
 /// the fixture's canonical root.
@@ -88,6 +126,36 @@ fn publisher_overlay_readiness_checks_fresh_evidence_and_spelling() {
         workspace_overlay_readiness(Path::new("workspace")),
         Unproven
     );
+}
+
+#[test]
+fn publisher_overlay_response_names_the_eligible_ack_bases() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(directory.path()).unwrap();
+    let workspace = root.join("workspace");
+    fs::create_dir(&workspace).unwrap();
+    let request = WorkspaceOverlayReadinessRequest {
+        schema: REQUEST_SCHEMA.to_owned(),
+        request_id: "request-1".to_owned(),
+        workspace: workspace.to_str().unwrap().to_owned(),
+    };
+    let response = || {
+        serde_json::from_slice::<serde_json::Value>(
+            &evaluate_workspace_overlay_readiness(&request).unwrap(),
+        )
+        .unwrap()
+    };
+
+    assert_eq!(
+        response()["reuse_with"],
+        json!(["settled_ancestor", "acknowledged_snapshot"])
+    );
+    fs::write(root.join(OVERLAYS[0]), "").unwrap();
+    assert_eq!(response()["reuse_with"], json!(["settled_ancestor"]));
+    fs::write(workspace.join(OVERLAYS[0]), "").unwrap();
+    let result = response();
+    assert_eq!(result["reuse_with"], json!([]));
+    assert_eq!(result["readiness"], json!("unproven"));
 }
 
 #[test]

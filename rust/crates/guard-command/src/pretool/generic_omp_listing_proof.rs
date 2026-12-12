@@ -108,15 +108,17 @@ fn listing_target_proven(
             .find(['*', '?', '[', '{'])
             .is_some_and(|index| target[..index].contains('/'));
         let (options, walk) = ((recursive, gitignore), (true, gitignore));
-        return brace_expansions(target).is_some_and(|expansions| {
-            expansions.iter().all(|expansion| {
-                if anchored || expansion.starts_with("**/") {
-                    return listing_target_proven(expansion, signals, options, context);
-                }
-                contained_selector(expansion)
-                    && listing_target_proven(&format!("**/{expansion}"), signals, walk, context)
-            })
-        });
+        return crate::pretool::glob_brace_alternatives::brace_expansions(target).is_some_and(
+            |expansions| {
+                expansions.iter().all(|expansion| {
+                    if anchored || expansion.starts_with("**/") {
+                        return listing_target_proven(expansion, signals, options, context);
+                    }
+                    contained_selector(expansion)
+                        && listing_target_proven(&format!("**/{expansion}"), signals, walk, context)
+                })
+            },
+        );
     }
     let has_glob_selector =
         signals.tool_name.as_deref() == Some("glob") && target.contains(['*', '?', '[', '{']);
@@ -375,46 +377,6 @@ fn missing_listing_entry(target: &str, context: &OmpContext<'_>) -> bool {
         })
 }
 
-/// Maximum patterns proven from one glob's `{a,b}` alternatives.
-const MAX_BRACE_EXPANSIONS: usize = 32;
-
-/// Every pattern a glob's `{a,b}` groups expand to. Nested, unmatched or
-/// escaped groups, and expansions past the bound, return `None`.
-fn brace_expansions(target: &str) -> Option<Vec<String>> {
-    if target.contains('\\') {
-        return None;
-    }
-    let mut expansions = vec![String::new()];
-    let mut rest = target;
-    while let Some(open) = rest.find(['{', '}']) {
-        if rest.as_bytes()[open] == b'}' {
-            return None;
-        }
-        let close = open + 1 + rest[open + 1..].find(['{', '}'])?;
-        if rest.as_bytes()[close] == b'{' {
-            return None;
-        }
-        let alternatives: Vec<&str> = rest[open + 1..close].split(',').collect();
-        if expansions.len() * alternatives.len() > MAX_BRACE_EXPANSIONS {
-            return None;
-        }
-        let literal = &rest[..open];
-        expansions = expansions
-            .iter()
-            .flat_map(|prefix| {
-                alternatives
-                    .iter()
-                    .map(move |alternative| format!("{prefix}{literal}{alternative}"))
-            })
-            .collect();
-        rest = &rest[close + 1..];
-    }
-    for expansion in &mut expansions {
-        expansion.push_str(rest);
-    }
-    Some(expansions)
-}
-
 /// Maximum entries proven from one semicolon-delimited `path`.
 const MAX_SEARCH_TARGETS: usize = 32;
 
@@ -444,7 +406,13 @@ pub(super) fn search_targets<'a>(
             None => std::path::Path::new(context.path.cwd?).join(candidate),
         };
         match std::fs::symlink_metadata(path) {
-            Err(error) => Some(error.kind() == std::io::ErrorKind::NotFound),
+            // A list too long to look up as one path names no entry, and the
+            // host's own lookup of the whole string fails the same way, so it
+            // splits the list.
+            Err(error) => Some(matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidFilename
+            )),
             Ok(_) => Some(false),
         }
     };

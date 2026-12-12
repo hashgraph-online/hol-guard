@@ -146,15 +146,6 @@ def test_pi_extension_denies_every_hook_without_cli_review_during_daemon_outage(
         source,
         count=1,
     )
-    source = source.replace(
-        source[
-            source.index("const GUARD_CLI_WRAPPER_ARGS = ") : source.index(
-                ";\n", source.index("const GUARD_CLI_WRAPPER_ARGS = ")
-            )
-            + 2
-        ],
-        "const GUARD_CLI_WRAPPER_ARGS = [];\n",
-    )
     assert f"const GUARD_DAEMON_RECOVERY_COMMAND = {json.dumps(false_command)};" in source
     _ = extension_path.write_text(source, encoding="utf-8")
     _ = subprocess.run(

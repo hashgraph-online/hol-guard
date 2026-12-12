@@ -8,6 +8,7 @@ with the context only this process knows and raises the error the runtime's answ
 from __future__ import annotations
 
 import os
+import time
 from dataclasses import replace
 from functools import cache
 from pathlib import Path
@@ -90,19 +91,34 @@ class HookOwnershipError(RuntimeError):
 @cache
 def describe() -> dict[str, Any]:
     """The runtime's description of every adapter it answers."""
+    return _read_description()
+
+
+def _read_description(*, resident_home: Path | None = None, deadline_monotonic: float | None = None) -> dict[str, Any]:
     from .native_runner_authority import native_runner_authority
 
-    answer = native_runner_authority(_KIND, {"op": "describe"})
+    answer = native_runner_authority(
+        _KIND, {"op": "describe"}, guard_home=resident_home, deadline_monotonic=deadline_monotonic
+    )
     if not isinstance(answer.get("adapters"), list):
         raise ValueError("Harness adapter description is malformed")
     return answer
 
 
-def _description(harness: str) -> dict[str, Any]:
-    for adapter in describe()["adapters"]:
+def _description(harness: str, description: dict[str, Any] | None = None) -> dict[str, Any]:
+    for adapter in (describe() if description is None else description)["adapters"]:
         if isinstance(adapter, dict) and adapter.get("harness") == harness:
             return adapter
     raise ValueError(f"Unsupported harness: {harness}")
+
+
+def supports_claude_owned_refresh(resident_home: Path, *, deadline_monotonic: float) -> bool:
+    """Negotiate with the same resident that would own the settings refresh."""
+    description = _read_description(resident_home=resident_home, deadline_monotonic=deadline_monotonic)
+    supported = _description("claude-code", description).get("owned_refresh", False)
+    if not isinstance(supported, bool):
+        raise ValueError("Claude owned refresh capability is malformed")
+    return supported
 
 
 def request_environment() -> dict[str, str]:
@@ -113,7 +129,7 @@ def request_environment() -> dict[str, str]:
     return {name: value for name, value in os.environ.items() if name in names or name.startswith(prefixes)}
 
 
-def wire_context(context: HarnessContext) -> dict[str, object]:
+def wire_context(context: HarnessContext, *, include_environment: bool = True) -> dict[str, object]:
     """The context a ``harness_adapter`` request carries."""
     try:
         cwd: str | None = os.getcwd()
@@ -129,7 +145,7 @@ def wire_context(context: HarnessContext) -> dict[str, object]:
         "home_override_explicit": bool(getattr(context, "home_override_explicit", False)),
         "cwd": cwd,
         "user_home": str(Path.home()),
-        "env": request_environment(),
+        "env": request_environment() if include_environment else {},
         "executable_overrides": dict(getattr(context, "executable_overrides", {}) or {}),
         "caller": caller_identity(),
         "probes": command_probes_enabled(),
@@ -162,6 +178,11 @@ def ask(
         bounds["guard_home"] = resident_home
     if deadline_monotonic is not None:
         bounds["deadline_monotonic"] = deadline_monotonic
+        # A fresh owner must share the request deadline even on a facts reply.
+        owner_wait_ms = request.get("deadline_ms")
+        if type(owner_wait_ms) is int:
+            remaining_ms = max(0, int((deadline_monotonic - time.monotonic()) * 1000))
+            request["deadline_ms"] = min(owner_wait_ms, remaining_ms)
     answer = native_runner_authority(_KIND, request, timeout_seconds=timeout_seconds, **bounds)
     if answer.get("ok") is False and "failure" in answer:
         # An install op that ran as the owner of the Guard home answers its failure in the owned shape.

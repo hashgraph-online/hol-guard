@@ -29,13 +29,14 @@ def cloud_json_request_via(transport: Any) -> Callable[..., dict[str, object]]:
         body: bytes | None,
         timeout_seconds: float,
         retry_timeout_seconds: float,
+        capture_revision: str | None = None,
     ) -> dict[str, object]:
         request = transport._guard_sync_request(
             auth_context,
             request_url=url,
             method="GET" if body is None else "POST",
             data=body,
-            extra_headers=None,
+            extra_headers={"X-Guard-Capture-Revision": capture_revision} if capture_revision else None,
         )
         return transport._urlopen_json_with_timeout_retry(
             request=request,
@@ -61,6 +62,7 @@ def cloud_json_request_over_urllib(
     body: bytes | None,
     timeout_seconds: float,
     retry_timeout_seconds: float,
+    capture_revision: str | None = None,
 ) -> dict[str, object]:
     """Send one request the way the Python runner did before the native command."""
 
@@ -72,4 +74,5 @@ def cloud_json_request_over_urllib(
         body=body,
         timeout_seconds=timeout_seconds,
         retry_timeout_seconds=retry_timeout_seconds,
+        capture_revision=capture_revision,
     )

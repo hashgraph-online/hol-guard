@@ -27,8 +27,9 @@ mod crypto;
 mod direct_lane;
 pub use direct_lane::{
     DirectLaneBindingV1, DirectLaneEnvironmentV1, DirectLaneInputV1,
-    DirectLanePolicyIntegrityStateV1, DirectLaneSecretV1, DirectLaneStatV1, DIRECT_LANE_MAX_INPUTS,
-    DIRECT_LANE_MAX_PATH_BYTES, DIRECT_LANE_MAX_WORKSPACES,
+    DirectLanePolicyIntegrityStateV1, DirectLaneSecretV1, DirectLaneStatV1,
+    WorkspaceReadinessLease, DIRECT_LANE_MAX_INPUTS, DIRECT_LANE_MAX_PATH_BYTES,
+    DIRECT_LANE_MAX_WORKSPACES,
 };
 #[path = "policy_snapshot_validation.rs"]
 mod validation;
@@ -212,6 +213,10 @@ pub struct PolicySnapshotAckV1 {
     /// whose in-memory policy was updated, rather than only to the policy
     /// generation shared by successive residents.
     pub resident_generation: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_readiness_publication: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub windows_evidence_publication: Option<String>,
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]

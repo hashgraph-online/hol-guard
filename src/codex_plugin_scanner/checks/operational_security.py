@@ -7,8 +7,8 @@ from pathlib import Path
 
 from ..models import CheckResult, Finding, Severity
 
-USES_RE = re.compile(r"^\s*(?:-\s*)?uses:\s*([^\s#]+)", re.MULTILINE)
-WRITE_ALL_RE = re.compile(r"^\s*permissions:\s*write-all\b", re.MULTILINE)
+USES_RE = re.compile(r"^\s*(?:-\s*)?(?P<key>uses):\s*(?P<reference>[^\s#]+)", re.MULTILINE)
+WRITE_ALL_RE = re.compile(r"^\s*(?P<permissions>permissions):\s*write-all\b", re.MULTILINE)
 PRIVILEGED_TRIGGER_RE = re.compile(r"\bpull_request_target\b|\bworkflow_run\s*:", re.MULTILINE)
 UNTRUSTED_REF_RE = re.compile(
     r"github\.event\.pull_request\.head\.(?:sha|ref)|github\.event\.workflow_run\.head_(?:sha|branch)",
@@ -21,6 +21,7 @@ DEPENDABOT_ECOSYSTEM_RE = re.compile(r'package-ecosystem:\s*["\']?github-actions
 NODE_LOCKFILES = ("package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb")
 PYTHON_LOCKFILES = ("uv.lock", "poetry.lock", "Pipfile.lock", "requirements.lock")
 DEPENDENCY_MANIFESTS = ("package.json", "pyproject.toml", "requirements.txt")
+DEPENDENCY_LOCKFILE_CHECK = "Dependency manifests have lockfiles"
 
 
 def _not_applicable(name: str, message: str) -> CheckResult:
@@ -51,8 +52,12 @@ def _read_workflow_text(workflow_files: tuple[Path, ...]) -> list[tuple[Path, st
     return contents
 
 
+def _is_dependency_file(path: Path) -> bool:
+    return not path.is_symlink() and path.is_file()
+
+
 def _dependency_surface(plugin_dir: Path) -> dict[str, bool]:
-    return {name: (plugin_dir / name).exists() for name in DEPENDENCY_MANIFESTS}
+    return {name: _is_dependency_file(plugin_dir / name) for name in DEPENDENCY_MANIFESTS}
 
 
 def _requirements_exactly_pinned(requirements_file: Path) -> bool:
@@ -73,8 +78,10 @@ def _requirements_exactly_pinned(requirements_file: Path) -> bool:
 
 
 def _has_lockfiles(plugin_dir: Path, dependency_surface: dict[str, bool]) -> bool:
-    node_locked = not dependency_surface["package.json"] or any((plugin_dir / name).exists() for name in NODE_LOCKFILES)
-    python_lock_exists = any((plugin_dir / name).exists() for name in PYTHON_LOCKFILES)
+    node_locked = not dependency_surface["package.json"] or any(
+        _is_dependency_file(plugin_dir / name) for name in NODE_LOCKFILES
+    )
+    python_lock_exists = any(_is_dependency_file(plugin_dir / name) for name in PYTHON_LOCKFILES)
     requirements_pinned = dependency_surface["requirements.txt"] and _requirements_exactly_pinned(
         plugin_dir / "requirements.txt"
     )
@@ -90,18 +97,19 @@ def check_actions_pinned(plugin_dir: Path) -> CheckResult:
     if not workflow_files:
         return _not_applicable("Third-party GitHub Actions pinned to SHAs", "No GitHub Actions workflows found.")
 
-    unpinned: list[tuple[str, str]] = []
+    unpinned: list[tuple[str, str, int]] = []
     for workflow, content in _read_workflow_text(workflow_files):
-        for match in USES_RE.findall(content):
-            reference = match.strip()
+        line_number = 1
+        last_offset = 0
+        for match in USES_RE.finditer(content):
+            reference = match.group("reference")
             if reference.startswith(("./", "docker://")):
                 continue
-            if "@" not in reference:
-                unpinned.append((str(workflow.relative_to(plugin_dir)), reference))
-                continue
-            _, ref = reference.rsplit("@", 1)
-            if not SHA_PIN_RE.match(ref):
-                unpinned.append((str(workflow.relative_to(plugin_dir)), reference))
+            if "@" not in reference or not SHA_PIN_RE.fullmatch(reference.rsplit("@", 1)[-1]):
+                offset = match.start("key")
+                line_number += content.count("\n", last_offset, offset)
+                last_offset = offset
+                unpinned.append((str(workflow.relative_to(plugin_dir)), reference, line_number))
 
     if not unpinned:
         return CheckResult(
@@ -117,7 +125,7 @@ def check_actions_pinned(plugin_dir: Path) -> CheckResult:
         passed=False,
         points=0,
         max_points=5,
-        message=f"Unpinned GitHub Actions found: {', '.join(f'{path}:{ref}' for path, ref in unpinned[:3])}",
+        message=f"Unpinned GitHub Actions found: {', '.join(f'{path}:{ref}' for path, ref, _ in unpinned[:3])}",
         findings=tuple(
             Finding(
                 rule_id="GITHUB_ACTION_UNPINNED",
@@ -127,9 +135,10 @@ def check_actions_pinned(plugin_dir: Path) -> CheckResult:
                 description=f'{path} references "{reference}" instead of a full 40-character commit SHA.',
                 remediation="Pin third-party GitHub Actions and reusable workflows to a full commit SHA.",
                 file_path=path,
+                line_number=line_number,
                 source="native",
             )
-            for path, reference in unpinned
+            for path, reference, line_number in unpinned
         ),
     )
 
@@ -139,10 +148,12 @@ def check_no_write_all_permissions(plugin_dir: Path) -> CheckResult:
     if not workflow_files:
         return _not_applicable("No write-all GitHub Actions permissions", "No GitHub Actions workflows found.")
 
-    issues: list[str] = []
+    issues: list[tuple[str, int]] = []
     for workflow, content in _read_workflow_text(workflow_files):
-        if WRITE_ALL_RE.search(content):
-            issues.append(str(workflow.relative_to(plugin_dir)))
+        match = WRITE_ALL_RE.search(content)
+        if match:
+            line = content.count("\n", 0, match.start("permissions")) + 1
+            issues.append((str(workflow.relative_to(plugin_dir)), line))
 
     if not issues:
         return CheckResult(
@@ -158,7 +169,7 @@ def check_no_write_all_permissions(plugin_dir: Path) -> CheckResult:
         passed=False,
         points=0,
         max_points=4,
-        message=f"Broad workflow permissions found in: {', '.join(issues)}",
+        message=f"Broad workflow permissions found in: {', '.join(path for path, _ in issues)}",
         findings=tuple(
             Finding(
                 rule_id="GITHUB_ACTIONS_WRITE_ALL",
@@ -168,9 +179,10 @@ def check_no_write_all_permissions(plugin_dir: Path) -> CheckResult:
                 description=f"{path} requests write-all permissions for the workflow token.",
                 remediation="Replace write-all with the narrowest required permissions block.",
                 file_path=path,
+                line_number=line,
                 source="native",
             )
-            for path in issues
+            for path, line in issues
         ),
     )
 
@@ -293,11 +305,11 @@ def check_dependabot_configured(plugin_dir: Path) -> CheckResult:
 def check_dependency_lockfiles(plugin_dir: Path) -> CheckResult:
     dependency_surface = _dependency_surface(plugin_dir)
     if not any(dependency_surface.values()):
-        return _not_applicable("Dependency manifests have lockfiles", "No dependency manifests found.")
+        return _not_applicable(DEPENDENCY_LOCKFILE_CHECK, "No dependency manifests found.")
 
     if _has_lockfiles(plugin_dir, dependency_surface):
         return CheckResult(
-            name="Dependency manifests have lockfiles",
+            name=DEPENDENCY_LOCKFILE_CHECK,
             passed=True,
             points=3,
             max_points=3,
@@ -305,15 +317,19 @@ def check_dependency_lockfiles(plugin_dir: Path) -> CheckResult:
         )
 
     missing: list[str] = []
-    if dependency_surface["package.json"] and not any((plugin_dir / name).exists() for name in NODE_LOCKFILES):
+    if dependency_surface["package.json"] and not any(
+        _is_dependency_file(plugin_dir / name) for name in NODE_LOCKFILES
+    ):
         missing.append("package.json")
-    if dependency_surface["pyproject.toml"] and not any((plugin_dir / name).exists() for name in PYTHON_LOCKFILES):
+    if dependency_surface["pyproject.toml"] and not any(
+        _is_dependency_file(plugin_dir / name) for name in PYTHON_LOCKFILES
+    ):
         missing.append("pyproject.toml")
     if dependency_surface["requirements.txt"] and not _requirements_exactly_pinned(plugin_dir / "requirements.txt"):
         missing.append("requirements.txt")
 
     return CheckResult(
-        name="Dependency manifests have lockfiles",
+        name=DEPENDENCY_LOCKFILE_CHECK,
         passed=False,
         points=0,
         max_points=3,

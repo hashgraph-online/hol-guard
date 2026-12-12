@@ -7,6 +7,10 @@ const PATTERN_TOOLS: &[&str] = &[
     "awk", "gawk", "mawk", "nawk", "sed", "grep", "egrep", "fgrep", "rg", "jq",
 ];
 
+/// Programs that never expand `$` in their own arguments: Git records a
+/// commit, tag or merge message as the bytes it receives.
+const LITERAL_ARGUMENT_TOOLS: &[&str] = &["git"];
+
 /// A `$` the shell expands. Inside single quotes it is literal, and a pattern
 /// tool reads it as program text (`awk '/x$/{f=1}'`). Any other tool may hand
 /// its arguments to a shell or expand them itself, so a `$` counts there
@@ -15,13 +19,17 @@ const PATTERN_TOOLS: &[&str] = &[
 pub(in crate::pretool) fn expands_variable(text: &str, name: &str) -> bool {
     let characters: Vec<char> = text.chars().collect();
     let pattern_tool = PATTERN_TOOLS.contains(&name);
+    let literal_tool = LITERAL_ARGUMENT_TOOLS.contains(&name);
     let mut single = false;
     let mut double = false;
     let mut escaped = false;
     for (index, current) in characters.iter().enumerate() {
         if escaped {
             escaped = false;
-            if *current == '$' && !pattern_tool && !trailing_dollar(&characters, index, None) {
+            let literal = pattern_tool
+                || trailing_dollar(&characters, index, None)
+                || (literal_tool && never_expands(&characters, index));
+            if *current == '$' && !literal {
                 return true;
             }
             continue;
@@ -31,6 +39,7 @@ pub(in crate::pretool) fn expands_variable(text: &str, name: &str) -> bool {
             '\'' if !double => single = !single,
             '"' if !single => double = !double,
             '$' if single && pattern_tool => {}
+            '$' if literal_tool && never_expands(&characters, index) => {}
             '$' => {
                 let closing = if single {
                     Some('\'')
@@ -75,6 +84,17 @@ fn trailing_dollar(characters: &[char], index: usize, closing: Option<char>) -> 
         None => true,
         Some(c) => c.is_whitespace() || matches!(*c, ';' | '&' | '|' | ')' | '<' | '>'),
     }
+}
+
+/// Whether no shell reads an expansion at the `$` at `index`: it is followed
+/// by white space or by punctuation that starts no parameter, substitution or
+/// quoting form (`"^\\S+$ to"`, `"costs 5$."`). The program receives that `$`
+/// as written, and a shell the program hands the word to reads it the same
+/// way. Only a program that expands nothing itself may rely on this.
+fn never_expands(characters: &[char], index: usize) -> bool {
+    characters
+        .get(index + 1)
+        .is_some_and(|next| next.is_whitespace() || matches!(next, '.' | ',' | ':' | '/'))
 }
 
 /// `{PIPESTATUS[0]}`, the text after the `$` of a first-stage status

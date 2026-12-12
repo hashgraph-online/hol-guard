@@ -47,7 +47,6 @@ use names::{
     CLAUDE_CODE, CURSOR, EVENT_NAME_FIELDS, GROK, POST_TOOL_EVENT_NAMES, POST_TOOL_USE,
     PRE_TOOL_EVENT_NAMES, PRE_TOOL_USE, QODER, USER_PROMPT_EVENT_NAMES, USER_PROMPT_SUBMIT, ZCODE,
 };
-use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -76,7 +75,6 @@ pub(crate) const HOOK_DIRECT_ACTIVITY_RECORD_FEATURE: &str = "hook-direct-activi
 /// `PostToolUse`'s structured output mediation from it, and answers the hook
 /// with the mediation the edge attaches on the daemon path.
 pub(crate) const HOOK_DIRECT_STRUCTURED_OUTPUT_FEATURE: &str = "hook-direct-structured-output-v1";
-const HOOK_DIRECT_RESULT_SCHEMA: &str = "guard-hook-direct-result.v1";
 const TRANSITION_PROBE_FIELD: &str = "guard_transition_probe";
 pub(crate) const EXECUTION_ENVIRONMENT_FIELD: &str = "guard_execution_environment";
 /// The desktop notice for a connector-setup review the resident queued: the
@@ -92,62 +90,9 @@ const PAYLOAD_REFERENCE_FIELDS: [&str; 2] = [ENCRYPTED_PAYLOAD_FIELD, SOURCE_REF
 pub(crate) const DEFAULT_DEADLINE_BUDGET_MS: u64 = 750;
 pub(crate) const MAX_DEADLINE_BUDGET_MS: u64 = 9_000;
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct HookDirectRequestV1 {
-    pub(crate) harness: String,
-    pub(crate) guard_home: String,
-    /// The `home` query parameter; without one the daemon uses its own.
-    #[serde(default)]
-    pub(crate) home_dir: Option<String>,
-    /// The `workspace` query parameter the daemon path would receive.
-    #[serde(default)]
-    pub(crate) workspace: Option<String>,
-    #[serde(default)]
-    pub(crate) deadline_budget_ms: Option<u64>,
-    /// Wall-clock deadline captured before the bridge sends the request. This
-    /// lets the resident account for transport time before `answer` starts.
-    #[serde(default)]
-    pub(crate) deadline_at_unix_micros: Option<u64>,
-    /// Set by a bridge that has already seen the daemon fail, asking the
-    /// resident to answer only what the emergency-safe profile allows. An
-    /// older bridge sends no such field and is read as `false`, which keeps
-    /// the ordinary lane.
-    #[serde(default)]
-    pub(crate) emergency_safe_only: bool,
-    /// Ask only the Claude approval-question lifecycle path. An unsettled
-    /// question defers so the caller can run the ordinary daemon review once.
-    #[serde(default)]
-    pub(crate) lifecycle_only: bool,
-    pub(crate) payload: Value,
-}
-
-pub(crate) fn evaluate(
-    request: HookDirectRequestV1,
-    policy_store: &PolicySnapshotStore,
-) -> Result<Vec<u8>, String> {
-    // A deferred hook is evaluated again by the daemon, so the loop counts this
-    // attempt made are put back for the daemon to count the call once.
-    let attempt = crate::edge_session_cascade::DirectAttempt::begin();
-    let outcome = crate::hook_direct_counters::counted(request, policy_store, answer);
-    match &outcome {
-        Ok(_) => attempt.answered(),
-        Err(_) => attempt.deferred(),
-    }
-    let body = match outcome {
-        Ok(edge) => json!({
-            "schema": HOOK_DIRECT_RESULT_SCHEMA,
-            "outcome": "answer",
-            "edge": edge,
-        }),
-        Err(defer) => json!({
-            "schema": HOOK_DIRECT_RESULT_SCHEMA,
-            "outcome": "defer",
-            "reason": defer.code(),
-        }),
-    };
-    serde_json::to_vec(&body).map_err(|_| "direct_hook_result_encoding_failed".to_owned())
-}
+#[path = "hook_direct_request.rs"]
+mod request;
+pub(crate) use request::{evaluate, HookDirectRequestV1};
 
 /// Whether this resident still runs the executable on disk. Bridges reach a
 /// resident by its executable path, so after an update replaces that file a
@@ -291,6 +236,7 @@ fn answer(
     let candidate = workspace_candidate(&payload, request.workspace.as_deref(), &request_home)?
         .ok_or(HookDirectDefer::WorkspaceMissing)?;
     let workspace = settled_directory(&candidate)?;
+    let _producer = policy_store.direct_evidence().track_producer();
     // A bridge that has seen the daemon fail asks only about the ratified
     // emergency-safe profile; nothing else is answered on that pass. The
     // home and workspace are settled first so a call the profile continues
@@ -367,7 +313,7 @@ fn answer(
     // apply, ahead of the edge's allow and any saved allow; Watch only
     // records it.
     let exact_command_block = store.exact_command_block && !recording_only;
-    if binding.evidence_drain != Some(true) {
+    if !binding.accepts_evidence() {
         return Err(HookDirectDefer::EvidenceUndrained);
     }
     // The resident owns the direct evidence write. A binding that advertises
@@ -446,6 +392,7 @@ fn answer(
         observe_local_cli: false,
         record_receipt: false,
         record_activity: false,
+        post_tool_evidence_ack: false,
         record_pre_tool_activity: false,
         structured_output_config: None,
         containment_sink: None,
@@ -680,14 +627,13 @@ fn answer(
     {
         return Err(HookDirectDefer::DeadlineMissed);
     }
-    if !crate::edge_receipt::offer_direct(
+    saved_decision::consume::spend_and_offer(
         policy_store.direct_evidence(),
         Path::new(&guard_home),
         evidence,
         binding.resident_activity == Some(true),
-    ) {
-        return Err(HookDirectDefer::EvidenceFull);
-    }
+        caller_waits_for_budget.then(|| defer::answer_by(started, deadline_budget_ms)),
+    )?;
     if let Some(snapshot) = snapshot {
         snapshot.keep();
     }

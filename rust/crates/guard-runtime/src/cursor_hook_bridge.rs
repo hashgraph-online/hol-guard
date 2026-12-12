@@ -1,7 +1,7 @@
 //! Native answers for Cursor's managed hook client.
 //!
 //! Guard installs Cursor's hooks as `guard-runtime cursor-hook-bridge
-//! <python> -I <script> --cursor-hook-event <event>`. For a `PreToolUse`
+//! --descriptor <path> --cursor-hook-event <event>`. For a `PreToolUse`
 //! hook (Cursor's `preToolUse`, `beforeShellExecution`,
 //! `beforeMCPExecution` and `beforeReadFile`) or a prompt the daemon reviews
 //! as a `UserPromptSubmit` that a live resident allows, denies or pauses for
@@ -40,17 +40,17 @@
 //! its `json.dumps` writes it; a path holding one is never a workspace, as
 //! the client's `Path.is_dir()` cannot encode it.
 //!
-//! The client steps named here are those of the Python client the bridge
-//! was ported from. That client is retired: the generated script now
-//! carries only the constants the bridge reads.
+//! The bridge still accepts installed legacy client argv and reads its
+//! constants as data. The client steps named here refer to the Python code
+//! that originally implemented them.
 
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use guard_command::hook_adapter_prepare::{cursor_client_event, first_truthy, prepare_payload};
 use guard_command::hook_adapter_value::{OMap, OValue, PyJsonError};
 
-use crate::bounded_hook_bridge::{read_hook_input, write_stdout, Input, MAX_HOOK_INPUT_BYTES};
+use crate::bounded_hook_bridge::MAX_HOOK_INPUT_BYTES;
 use crate::claude_hook_bridge_render::py_strip;
 #[cfg(unix)]
 use crate::codex_hook_bridge_direct::STATE_DIRECTORY;
@@ -61,15 +61,20 @@ use crate::cursor_hook_bridge_response::{
     python_document, read_python_document, rendered, unavailable_output, unmapped_json,
     unparseable_output, AFTER_EVENTS, AFTER_STDOUT,
 };
-use crate::cursor_hook_bridge_script::read_client_constants;
 #[cfg(unix)]
 use crate::hook_bridge_successor::{self, HandOff};
-use crate::hook_env_stamp::{current_environment, stamp_hook_input_text, Stamp};
+use crate::hook_env_stamp::{stamp_hook_input_text, Stamp};
 use crate::pyjson::in_surrogate_plane;
+#[cfg(all(test, unix))]
+use launch::client;
+use launch::RuntimeInputs;
+pub(crate) use launch::{run, run_frozen};
 
 pub(crate) const BRIDGE_COMMAND: &str = "cursor-hook-bridge";
 pub(crate) const BRIDGE_FEATURE: &str = "cursor-hook-bridge-v1";
-const EVENT_FLAG: &str = "--cursor-hook-event";
+pub(crate) const FROZEN_BRIDGE_COMMAND: &str = "cursor-hook-frozen";
+pub(crate) const FROZEN_BRIDGE_FEATURE: &str = "cursor-hook-frozen-v1";
+pub(crate) const EVENT_FLAG: &str = "--cursor-hook-event";
 /// A frozen Guard with no system Python runs the client script itself:
 /// `<guard> __guard-cursor-hook <script> --cursor-hook-event <event>`.
 const FROZEN_CLIENT_COMMAND: &str = "__guard-cursor-hook";
@@ -96,12 +101,6 @@ const PROBE_FIELD: &str = "cursor_route_probe";
 fn fail_closed(event: &str) -> Reply {
     let (stdout, code) = unavailable_output(event);
     Reply::Answered(stdout.to_owned(), code)
-}
-
-fn unavailable(event: &str) -> i32 {
-    let (stdout, code) = unavailable_output(event);
-    write_stdout(stdout);
-    code
 }
 
 /// `urllib.parse.urlencode` for one value: unreserved bytes kept, a space
@@ -135,11 +134,19 @@ pub(crate) fn hook_query(guard_home: &str, workspace: Option<&str>, home: Option
 /// A stripped, non-blank candidate that `Path(candidate).is_dir()`. With
 /// `mapped`, one holding a lone surrogate is not: `is_dir()` cannot encode
 /// it and answers `False`.
-fn directory_candidate(value: &str, mapped: bool) -> Option<String> {
+fn directory_candidate(value: &str, mapped: bool, cwd: Option<&Path>) -> Option<String> {
     let candidate = py_strip(value);
     let unencodable = mapped && candidate.chars().any(in_surrogate_plane);
-    (!candidate.is_empty() && !unencodable && Path::new(candidate).is_dir())
-        .then(|| candidate.to_owned())
+    if candidate.is_empty() || unencodable {
+        return None;
+    }
+    if let Some(cwd) = cwd {
+        let path = cwd.join(candidate);
+        return (path.is_absolute() && path.is_dir())
+            .then(|| path.into_os_string().into_string().ok())
+            .flatten();
+    }
+    Path::new(candidate).is_dir().then(|| candidate.to_owned())
 }
 
 /// `_workspace_from_cursor_input` for a payload read with lone surrogates
@@ -149,10 +156,11 @@ pub(crate) fn workspace(
     payload: &OMap,
     project_dir: Option<std::ffi::OsString>,
     mapped: bool,
+    cwd: Option<&Path>,
 ) -> Result<Option<String>, ()> {
     if let Some(project_dir) = project_dir {
         let project_dir = project_dir.into_string().map_err(|_| ())?;
-        if let Some(candidate) = directory_candidate(&project_dir, false) {
+        if let Some(candidate) = directory_candidate(&project_dir, false, cwd) {
             return Ok(Some(candidate));
         }
     }
@@ -164,7 +172,7 @@ pub(crate) fn workspace(
         for root in roots {
             let candidate = root
                 .as_str()
-                .and_then(|root| directory_candidate(root, mapped));
+                .and_then(|root| directory_candidate(root, mapped, cwd));
             if let Some(candidate) = candidate {
                 return Ok(Some(candidate));
             }
@@ -172,7 +180,7 @@ pub(crate) fn workspace(
     }
     Ok(payload
         .get_str("cwd")
-        .and_then(|cwd| directory_candidate(cwd, mapped)))
+        .and_then(|value| directory_candidate(value, mapped, cwd)))
 }
 
 /// What the bridge needs of the client.
@@ -263,13 +271,18 @@ fn hook_object(raw: &[u8]) -> Result<(OMap, bool), Unread> {
 #[cfg(all(test, unix))]
 fn prepared_request(client: &Client, raw: &[u8]) -> Option<Request> {
     let (payload, mapped) = hook_object(raw).ok()?;
-    request_for(client, &payload, mapped)
+    request_for(client, &payload, mapped, &RuntimeInputs::current())
 }
 
 /// The request the client would send for a `PreToolUse` hook, a prompt or
 /// an `after*` observer, or `None` to run the client. `mapped` says the
 /// payload holds lone surrogates as their mapped characters.
-fn request_for(client: &Client, payload: &OMap, mapped: bool) -> Option<Request> {
+fn request_for(
+    client: &Client,
+    payload: &OMap,
+    mapped: bool,
+    inputs: &RuntimeInputs,
+) -> Option<Request> {
     // Cursor's `after*` hooks prepare as themselves; one is sent only where
     // the client would also answer it as an observer.
     let event = cursor_client_event(payload)?;
@@ -298,7 +311,13 @@ fn request_for(client: &Client, payload: &OMap, mapped: bool) -> Option<Request>
     if probe {
         prepared.insert(PROBE_FIELD, OValue::Bool(true));
     }
-    let workspace = workspace(&prepared, std::env::var_os(PROJECT_DIR_ENV), mapped).ok()?;
+    let workspace = workspace(
+        &prepared,
+        inputs.project_dir.clone(),
+        mapped,
+        inputs.cwd.as_deref(),
+    )
+    .ok()?;
     let compact = OValue::Map(prepared).compact_json();
     // The stamp writes the surrogates back only when it reads them as such.
     let serialized = if mapped {
@@ -306,7 +325,7 @@ fn request_for(client: &Client, payload: &OMap, mapped: bool) -> Option<Request>
     } else {
         compact
     };
-    let Stamp::Text(data) = stamp_hook_input_text(&serialized, &current_environment()) else {
+    let Stamp::Text(data) = stamp_hook_input_text(&serialized, &inputs.environment) else {
         return None;
     };
     let query = hook_query(
@@ -372,7 +391,7 @@ fn closed_event(client: &Client, payload_event: Option<String>) -> String {
 /// [`reply_to`] for a bridge that never hands its hook on.
 #[cfg(all(test, unix))]
 fn reply(client: &Client, raw: &[u8]) -> Reply {
-    reply_to(client, raw, None)
+    reply_to(client, raw, None, &RuntimeInputs::current())
 }
 
 /// The bridge's reply to the hook: the client's own answer to input it
@@ -382,7 +401,12 @@ fn reply(client: &Client, raw: &[u8]) -> Reply {
 /// exactly, or cannot send as the client would, fails closed: the daemon
 /// is never asked without the exact request. `python_argv` is the client's
 /// command, which a newer bridge is run with.
-fn reply_to(client: &Client, raw: &[u8], python_argv: Option<&[String]>) -> Reply {
+fn reply_to(
+    client: &Client,
+    raw: &[u8],
+    python_argv: Option<&[String]>,
+    inputs: &RuntimeInputs,
+) -> Reply {
     let (payload, mapped) = match hook_object(raw) {
         Ok(read) => read,
         Err(Unread::Unparseable) => {
@@ -391,7 +415,7 @@ fn reply_to(client: &Client, raw: &[u8], python_argv: Option<&[String]>) -> Repl
         }
         Err(Unread::Unported) => return fail_closed(&client.event),
     };
-    let Some(request) = request_for(client, &payload, mapped) else {
+    let Some(request) = request_for(client, &payload, mapped, inputs) else {
         return fail_closed(&closed_event(client, cursor_client_event(&payload)));
     };
     let event_name = match request.kind {
@@ -444,51 +468,8 @@ fn successor_reply(_client: &Client, _python_argv: &[String], _raw: &[u8]) -> Op
     None
 }
 
-/// The client the installer's argv runs, or `None` for any other argv or
-/// for a script whose constants cannot be read.
-fn client(python_argv: &[String], started: Instant) -> Option<Client> {
-    let [_, isolated, script, flag, event] = python_argv else {
-        return None;
-    };
-    if (isolated != "-I" && isolated != FROZEN_CLIENT_COMMAND) || flag != EVENT_FLAG {
-        return None;
-    }
-    let constants = read_client_constants(Path::new(script))?;
-    let budget = Duration::from_secs(constants.timeout_seconds);
-    Some(Client {
-        guard_home: constants.guard_home,
-        home: constants.home,
-        recovery_command: constants.recovery_command,
-        // `sys.argv` starts at the script, so a script named as the flag
-        // is the one the client reads its event after.
-        event: py_strip(if script == EVENT_FLAG { flag } else { event }).to_owned(),
-        deadline: started.checked_add(budget)?,
-    })
-}
-
-/// Answer one Cursor hook. `python_argv` is the client's command.
-pub(crate) fn run(python_argv: &[String]) -> i32 {
-    let started = Instant::now();
-    let event = python_argv
-        .iter()
-        .position(|argument| argument == EVENT_FLAG)
-        .and_then(|index| python_argv.get(index + 1))
-        .map_or("", |event| py_strip(event));
-    // No install writes a client this bridge cannot read, so the hook fails
-    // closed rather than running Python.
-    let Some(client) = client(python_argv, started) else {
-        return unavailable(event);
-    };
-    let raw = match read_hook_input(client.deadline) {
-        Input::Read(raw) => raw,
-        Input::Failed if Instant::now() >= client.deadline => return unavailable(event),
-        // The client reads an empty hook and answers its unparseable input.
-        Input::Failed => Vec::new(),
-    };
-    let Reply::Answered(stdout, code) = reply_to(&client, &raw, Some(python_argv));
-    write_stdout(&stdout);
-    code
-}
+#[path = "cursor_hook_bridge_launch.rs"]
+mod launch;
 
 #[path = "cursor_hook_bridge_daemon.rs"]
 mod daemon;

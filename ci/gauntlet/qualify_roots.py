@@ -1,9 +1,9 @@
 """Default qualification roots and the private-directory rules for them.
 
-The driver owns three roots: the shared cache, the parent folder of case
-fixtures (each case's HOME and projects) and a per-user temporary root for run
-evidence. Only these are ever tightened to mode 0o700; any other folder is
-verified and refused if other users can enter it.
+Only the dedicated shared cache and per-user temporary evidence root are
+ever tightened to mode 0o700. The short default case-work parent may already
+belong to an unrelated project, so it is verified and refused if other users
+can enter it, just like any explicit work parent.
 """
 
 from __future__ import annotations
@@ -18,7 +18,10 @@ from .fixtures import mkdir_private
 
 DEFAULT_CACHE_ROOT = Path.home() / ".cache" / "hol-guard-gauntlet"
 # Case fixtures, and so each case's HOME and project folders, are built here.
-DEFAULT_WORK_PARENT = Path.home() / "hol-guard-gauntlet-work"
+# Keep the name short and plain: the agent copies these paths into commands, and
+# Luna repeatedly misspelled the earlier `hol-guard-gauntlet-work` (`hol-guardlet`,
+# `hol-guard-ganlet`), running an unlisted command and leaving the case not exercised.
+DEFAULT_WORK_PARENT = Path.home() / "gw"
 
 
 def default_tmp_root() -> Path:
@@ -53,9 +56,9 @@ def hidden_component(path: Path) -> str | None:
 
 
 def driver_owned(path: Path) -> bool:
-    """Whether path sits inside one of the driver's own default roots."""
+    """Whether path sits inside a dedicated cache or evidence root."""
     resolved = path.resolve()
-    defaults = (DEFAULT_CACHE_ROOT.resolve(), DEFAULT_WORK_PARENT.resolve(), default_tmp_root().resolve())
+    defaults = (DEFAULT_CACHE_ROOT.resolve(), default_tmp_root().resolve())
     return any(resolved.is_relative_to(root) for root in defaults)
 
 
@@ -64,7 +67,7 @@ def private_dir(path: Path, *, tighten: bool = False) -> Path:
 
     Missing components are created with mode 0o700. An existing directory with
     group or other permissions is only tightened when ``tighten`` is set (the
-    driver's own default roots); every other location is verified, never
+    dedicated cache or evidence roots); every other location is verified, never
     modified, and rejected outright.
     """
     mkdir_private(path)

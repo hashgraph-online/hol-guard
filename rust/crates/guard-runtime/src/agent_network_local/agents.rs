@@ -49,6 +49,9 @@ pub(crate) fn register_agent(home: &Path, body: &Value) -> (u16, Value) {
     if hex::encode(key_digest.finalize()) != fingerprint_sha256 {
         return (400, json!({"error":"fingerprint_mismatch"}));
     }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
     if !state
         .networks
@@ -197,6 +200,9 @@ pub(crate) fn recovery(home: &Path, action: Option<&str>) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
     if let Some(action) = action {
         if action != "acknowledge" {
@@ -233,6 +239,13 @@ pub(crate) fn context_action(
     if package_id.is_empty() || package_id.len() > 256 || !package_id.is_ascii() {
         return (400, json!({"error":"validation_failed"}));
     }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    #[cfg(feature = "agent_network_mls")]
+    if action == "preview" {
+        return super::context_workspace::preview_verified_context(&load(home), package_id);
+    }
     let next_state = match action {
         "admit" => "admitted",
         "reject" => "rejected",
@@ -246,6 +259,13 @@ pub(crate) fn context_action(
         .filter(|value| !value.is_empty())
         .map(|value| value.chars().take(256).collect::<String>());
     let mut state = load(home);
+    if state.context_proposals.iter().any(|proposal| {
+        proposal.package.package_id == package_id
+            && next_state == "admitted"
+            && (proposal.cigar_scope_id.is_some() || proposal.verified_source.is_some())
+    }) {
+        return (409, json!({"error":"context_workspace_review_required"}));
+    }
     if let Err(error) = transition_context(&mut state, package_id, next_state) {
         return error;
     }
@@ -274,12 +294,11 @@ pub(crate) fn transition_context(
         return Err((409, json!({"error":"context_state_conflict"})));
     }
     if next_state == "admitted"
-        && chrono::DateTime::parse_from_rfc3339(&proposal.package.expires_at)
-            .map(|expires| expires.with_timezone(&chrono::Utc) <= chrono::Utc::now())
-            .unwrap_or(true)
+        && !super::context::context_is_current(&proposal.package, chrono::Utc::now())
     {
         return Err((409, json!({"error":"context_expired"})));
     }
     proposal.state = next_state.into();
+    proposal.content_key = None;
     Ok(())
 }

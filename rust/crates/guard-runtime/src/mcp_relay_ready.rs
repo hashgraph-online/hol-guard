@@ -61,7 +61,7 @@ fn readiness(
     let (_snapshot, binding) = policy_store
         .admit_direct_hook_or_subdirectory(&workspace)
         .map_err(|defer| defer.code())?;
-    if binding.evidence_drain != Some(true) {
+    if !binding.accepts_evidence() {
         return Err(EVIDENCE_UNDRAINED);
     }
     if binding.exact_action_control_digest.is_none() {
@@ -74,13 +74,16 @@ fn readiness(
     policy_store.mcp_relay_servers().relayable(&request.server)
 }
 
-/// `Path.resolve(strict=True)` of a directory, as the lane settles it.
-fn settled_directory(candidate: &str) -> Result<String, &'static str> {
+/// `Path.resolve(strict=True)` of a directory, as the lane settles it. On
+/// Windows that is the realpath spelling, without the `\\?\` prefix
+/// `canonicalize` generated, so the relay admits the same workspace text the
+/// direct hook lane and the daemon judge.
+pub(crate) fn settled_directory(candidate: &str) -> Result<String, &'static str> {
     let resolved = std::fs::canonicalize(Path::new(candidate)).map_err(|_| WORKSPACE_INVALID)?;
     if !resolved.is_dir() {
         return Err(WORKSPACE_INVALID);
     }
-    resolved
+    crate::hook_direct::workspace::realpath_spelling(Path::new(candidate), resolved)
         .into_os_string()
         .into_string()
         .map_err(|_| WORKSPACE_INVALID)
@@ -89,3 +92,7 @@ fn settled_directory(candidate: &str) -> Result<String, &'static str> {
 #[cfg(all(test, unix))]
 #[path = "mcp_relay_ready_tests.rs"]
 mod tests;
+
+#[cfg(all(test, windows))]
+#[path = "mcp_relay_ready_windows_tests.rs"]
+mod windows_tests;

@@ -21,7 +21,9 @@ from .native_policy_snapshot_constants import (
     POLICY_SNAPSHOT_MAX_BYTES,
     NativePolicySnapshotError,
 )
+from .native_policy_snapshot_direct_lane_owner import WORKSPACE_READINESS_LEASE_FEATURE
 from .native_policy_snapshot_generation import _clear_request_key, native_policy_snapshot_publish_request_v3
+from .resident_evidence_drain import EVIDENCE_CONSUMER_FEATURE, WINDOWS_EVIDENCE_CONSUMER_FEATURE
 
 _PUBLISH_FEATURE = "native-policy-snapshot-publish-v1"
 _PUBLISH_SCHEMA = "guard-native-policy-publish.v1"
@@ -70,6 +72,9 @@ def _publish_snapshot_v3(
     renew_after_generation: int | None,
     business_policy: Mapping[str, object] | None = None,
     direct_lane: Mapping[str, object] | None = None,
+    readiness_receipt: Callable[[object], None] | None = None,
+    consumer_receipt: Callable[[object], None] | None = None,
+    consumer_attempt: Callable[[str | None], None] | None = None,
 ) -> tuple[dict[str, object], int]:
     """Have the native publisher materialize, push and authenticate a snapshot."""
 
@@ -110,7 +115,11 @@ def _publish_snapshot_v3(
     )
     master_key = b""
 
-    def make_head() -> tuple[bytearray, float]:
+    sent_consumer: str | None = None
+    windows_consumer_sent = False
+
+    def make_head(features: frozenset[str]) -> tuple[bytearray, float]:
+        nonlocal sent_consumer, windows_consumer_sent
         # Count runtime selection and process startup against the shared
         # deadline: Rust starts the budget it is given only after launch.
         build_budget_ms = int((build_deadline - time.monotonic()) * 1_000)
@@ -124,11 +133,28 @@ def _publish_snapshot_v3(
             "startup_timeout_ms": int(_PUBLISH_STARTUP_TIMEOUT_SECONDS * 1_000),
         }
         if direct_lane is not None:
-            settings["direct_lane"] = direct_lane
+            binding = dict(direct_lane)
+            if WORKSPACE_READINESS_LEASE_FEATURE not in features:
+                binding.pop("workspace_readiness_lease", None)
+            windows_consumer_sent = (
+                WINDOWS_EVIDENCE_CONSUMER_FEATURE in features
+                and "workspace_readiness_lease" not in direct_lane
+                and "evidence_consumer" in binding
+            )
+            if EVIDENCE_CONSUMER_FEATURE not in features or (
+                "workspace_readiness_lease" not in binding and not windows_consumer_sent
+            ):
+                binding.pop("evidence_consumer", None)
+            publication = binding.get("evidence_consumer")
+            sent_consumer = publication if isinstance(publication, str) else None
+            windows_consumer_sent = windows_consumer_sent and sent_consumer is not None
+            settings["direct_lane"] = binding
         lifetime = build_budget_ms / 1_000 + publish_timeout + 2 * _PUBLISH_STARTUP_TIMEOUT_SECONDS
         return _publish_head(settings, request), lifetime
 
     def relay(payload: bytes, timeout_ms: int) -> bytes | None:
+        if consumer_attempt is not None:
+            consumer_attempt(sent_consumer)
         return client(
             executable=identity.path,
             guard_home=publisher.guard_home,
@@ -137,8 +163,24 @@ def _publish_snapshot_v3(
             deadline_monotonic=time.monotonic() + timeout_ms / 1_000,
         )
 
+    def receipt(publication: object) -> None:
+        if readiness_receipt is not None:
+            readiness_receipt(publication)
+        if consumer_receipt is not None and sent_consumer is not None and not windows_consumer_sent:
+            consumer_receipt(publication)
+
+    def windows_receipt(publication: object) -> None:
+        if consumer_receipt is not None and windows_consumer_sent:
+            consumer_receipt(publication)
+
     try:
-        return _run_publish(make_head, relay, business=business_policy is not None)
+        return _run_publish(
+            make_head,
+            relay,
+            business=business_policy is not None,
+            readiness_receipt=receipt,
+            windows_evidence_receipt=windows_receipt,
+        )
     finally:
         _clear_request_key(request)
 
@@ -155,10 +197,12 @@ def _publish_head(settings: Mapping[str, object], request: Mapping[str, object])
 
 
 def _run_publish(
-    make_head: Callable[[], tuple[bytearray, float]],
+    make_head: Callable[[frozenset[str]], tuple[bytearray, float]],
     relay: Callable[[bytes, int], bytes | None],
     *,
     business: bool,
+    readiness_receipt: Callable[[object], None] | None = None,
+    windows_evidence_receipt: Callable[[object], None] | None = None,
 ) -> tuple[dict[str, object], int]:
     from .native_policy_snapshot_business_bridge import _selected_runtime
     from .native_policy_snapshot_windows_key import _reported_code
@@ -207,7 +251,7 @@ def _run_publish(
 
     assert process.stdin is not None and process.stdout is not None and process.stderr is not None
     try:
-        head, lifetime = make_head()
+        head, lifetime = make_head(frozenset(status.capabilities.features))
         watchdog = threading.Thread(target=watch, args=(lifetime,), daemon=True)
         watchdog.start()
         try:
@@ -249,7 +293,13 @@ def _run_publish(
             error = message.get("error")
             if isinstance(error, str) and error:
                 raise NativePolicySnapshotError(error)
-            return _published(message.get("published"))
+            published = message.get("published")
+            result = _published(published)
+            if readiness_receipt is not None and isinstance(published, dict):
+                readiness_receipt(published.get("workspace_readiness_publication"))
+            if windows_evidence_receipt is not None and isinstance(published, dict):
+                windows_evidence_receipt(published.get("windows_evidence_publication"))
+            return result
         if stopped.is_set():
             raise NativePolicySnapshotError("native_policy_snapshot_runtime_unavailable")
         if expired.is_set():

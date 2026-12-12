@@ -27,6 +27,11 @@ use crate::guard_store_json::{add_micros_aware_isoformat, add_seconds_utc_isofor
 use crate::guard_store_outbox_identity::{correlation_id, correlation_shaped};
 use crate::policy_store::PolicySnapshotStore;
 
+#[path = "guard_store_codex_live_admission.rs"]
+mod admission;
+#[path = "guard_store_codex_live_review.rs"]
+mod review;
+
 const SUSPENDED: &str = "suspended-response";
 
 /// `complete_codex_live_decision`.
@@ -35,6 +40,29 @@ pub(crate) fn complete(
     guard_home: &str,
     args: &Args<'_>,
     owner: Option<&PolicySnapshotStore>,
+) -> StoreResult<Value> {
+    complete_with_verdict(connection, guard_home, args, owner, None)
+}
+
+/// Complete using the waiting hook worker's fresh verdict. The legacy entry
+/// point takes a boolean because its caller classified the response in a
+/// separate resident call.
+pub(crate) fn complete_review(
+    connection: &Connection,
+    guard_home: &str,
+    args: &Args<'_>,
+    owner: Option<&PolicySnapshotStore>,
+) -> StoreResult<Value> {
+    let verdict = review::verdict(args.opt_str("fresh_review_json")?);
+    complete_with_verdict(connection, guard_home, args, owner, Some(verdict))
+}
+
+fn complete_with_verdict(
+    connection: &Connection,
+    guard_home: &str,
+    args: &Args<'_>,
+    owner: Option<&PolicySnapshotStore>,
+    fresh_review: Option<review::Verdict>,
 ) -> StoreResult<Value> {
     let request_id = args.str("request_id")?;
     let Some(request) = read_request(connection, guard_home, args, owner)? else {
@@ -58,8 +86,18 @@ pub(crate) fn complete(
     } else {
         "blocked_not_resumed"
     };
-    settle_on_fresh_authority(
-        || read_decision(connection, guard_home, args, owner, request_id, action),
+    let mut answer = settle_on_fresh_authority(
+        || {
+            read_decision(
+                connection,
+                guard_home,
+                args,
+                owner,
+                request_id,
+                action,
+                fresh_review.map(review::Verdict::authorizes),
+            )
+        },
         |decision| {
             let completion = record_with(connection, guard_home, args, &request, action, decision)?;
             Ok((completion["continuationStatus"] == expected).then(|| {
@@ -67,7 +105,11 @@ pub(crate) fn complete(
             }))
         },
         |decision| authority_moved(connection, decision),
-    )
+    )?;
+    if action == "allow" && answer["completed"] == true {
+        admission::record_completed_review(connection, guard_home, args, fresh_review, &mut answer);
+    }
+    Ok(answer)
 }
 
 /// How many times one completion reads its allow's authority.
@@ -111,6 +153,7 @@ fn read_decision(
     owner: Option<&PolicySnapshotStore>,
     request_id: &str,
     action: &str,
+    fresh_verdict: Option<bool>,
 ) -> StoreResult<Result<Value, Value>> {
     let previous = resume(connection, request_id)?;
     let replayed = previous
@@ -119,7 +162,11 @@ fn read_decision(
     if action != "allow" {
         return Ok(replayed.map_or(Ok(Value::Null), Err));
     }
-    if !args.flag("fresh_allow_authorized")? {
+    let fresh = match fresh_verdict {
+        Some(authorized) => authorized,
+        None => args.flag("fresh_allow_authorized")?,
+    };
+    if !fresh {
         return Ok(Err(failure("fresh_policy_revalidation_failed")));
     }
     if let Some(replayed) = replayed {

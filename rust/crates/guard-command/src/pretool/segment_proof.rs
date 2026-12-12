@@ -531,16 +531,22 @@ pub(super) fn exact_safe_segment_with_context(
     // A `kubectl` output template selects fields in the object the read
     // returns, so its words are not names on this machine.
     let output_templates = super::kubectl_reads::output_template_positions(segment);
-    let sensitive_text = secret_namespace
-        .map(|index| github_metadata_text::without_namespace(segment, index))
+    // A Guard catalog id or query selects a catalog entry, not a file.
+    let catalog_names = super::guard_catalog_names::segment_without_catalog_names(segment);
+    let catalog_lookup = catalog_names.is_some();
+    let sensitive_text = catalog_names
+        .or_else(|| {
+            secret_namespace.map(|index| github_metadata_text::without_namespace(segment, index))
+        })
         .or_else(|| super::kubectl_reads::without_templates(segment, &output_templates))
         .or_else(|| {
             filter_expression.and_then(|index| jq_filter_text::without_jq_filter(segment, index))
         });
     if (!inert_search
-        && !super::source_file_read_segment(segment)
+        && !super::source_reads::bounded_source_read(segment, context)
         && super::git_search_text::segment_sensitive(model, segment, sensitive_text, context.cwd))
         || (!matches!(basename, "rg" | "grep" | "egrep" | "fgrep" | "fd")
+            && !catalog_lookup
             && segment
                 .arguments
                 .iter()
@@ -938,9 +944,11 @@ pub(super) fn exact_safe_segment_with_context(
                 || super::sed_edits::safe_in_place_segment(model, segment, context)
         }
         "perl" => super::sed_edits::perl::safe_perl_in_place_segment(model, segment, context),
-        // A proof admits a file writer only as the whole command.
+        // A proof admits a file writer only as the whole command. `--check`
+        // writes nothing, so it may also lead a chain: no earlier step can
+        // swap the files it reads after the proof.
         "rustfmt" => {
-            model.segments.len() == 1
+            (model.segments.len() == 1 || super::rustfmt_writes::leading_check(model, segment))
                 && super::rustfmt_writes::safe_rustfmt_arguments(&segment.arguments, context)
         }
         // A piped stage's words must reach awk as written: an unquoted `$` in

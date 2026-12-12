@@ -107,7 +107,23 @@ const MAX_PASSES: usize = 8;
 /// spellings of identifiers (`ｇｅｔａｔｔｒ`) into the ASCII names, which the
 /// patterns here would not see.
 pub(super) fn set_aside(code: &str) -> Cow<'_, str> {
-    if !URLLIB.is_match(code) || !code.is_ascii() || reaches_dynamically(code) {
+    if reaches_dynamically(code) {
+        return code.into();
+    }
+    set_aside_named(code)
+}
+
+/// `code` with its uses of the parse-only parts of `urllib` renamed even
+/// when the script also looks modules up dynamically, or `code` itself when
+/// any other mention of `urllib` remains.
+///
+/// This answers a narrower question than [`set_aside`]: whether the script
+/// names a network client, not whether it could reach one. A program that
+/// only reaches `urllib.request` by a computed lookup gets no network in a
+/// sandbox that withholds it, so deciding where such a program may run can
+/// use this; deciding whether it may send what it reads cannot.
+pub(super) fn set_aside_named(code: &str) -> Cow<'_, str> {
+    if !URLLIB.is_match(code) || !code.is_ascii() {
         return code.into();
     }
     let mut renamed = code.to_owned();

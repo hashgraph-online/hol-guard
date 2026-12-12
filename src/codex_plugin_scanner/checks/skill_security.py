@@ -14,7 +14,8 @@ from ..integrations.cisco_skill_scanner import (
     run_cisco_skill_scan,
 )
 from ..models import SEVERITY_ORDER, CheckResult, Finding, ScanOptions, Severity, max_severity
-from ..path_support import is_safe_relative_path, iter_safe_matching_files, resolves_within_root
+from ..path_support import is_safe_relative_path, iter_safe_matching_files, path_entry_exists, resolves_within_root
+from ..skill_frontmatter import resolve_skill_files
 from .manifest import load_manifest
 from .skill_command_urls import CommandUrlPattern
 from .skill_curl_context import read_only_curl_spans
@@ -134,6 +135,17 @@ def _findings_check(summary: CiscoSkillScanSummary) -> CheckResult:
         )
 
     elevated = _elevated_findings(summary.findings)
+    completed = summary.skills_scanned > 0 and not summary.skills_skipped and not summary.analyzer_gaps
+    if not completed and not elevated:
+        return CheckResult(
+            name="No elevated Cisco skill findings",
+            passed=False,
+            points=0,
+            max_points=8,
+            message="Cisco did not complete analysis of the declared skills.",
+            findings=summary.findings,
+            completed=False,
+        )
     if not elevated:
         advisory_count = summary.total_findings
         if advisory_count:
@@ -162,6 +174,7 @@ def _findings_check(summary: CiscoSkillScanSummary) -> CheckResult:
         max_points=8,
         message=f"Elevated Cisco findings detected ({severity.value if severity else 'unknown'}): {top_titles}",
         findings=elevated,
+        completed=completed,
     )
 
 
@@ -177,13 +190,13 @@ def _analyzability_check(summary: CiscoSkillScanSummary) -> CheckResult:
         )
 
     if summary.skills_skipped:
-        skipped = ", ".join(summary.skills_skipped[:3])
         return CheckResult(
             name="Skills analyzable",
             passed=False,
             points=0,
             max_points=4,
-            message=f"Cisco skipped skills: {skipped}",
+            message=f"Cisco skipped {len(summary.skills_skipped)} skill(s).",
+            completed=False,
         )
 
     if summary.skills_scanned > 0:
@@ -201,6 +214,7 @@ def _analyzability_check(summary: CiscoSkillScanSummary) -> CheckResult:
         points=0,
         max_points=4,
         message="Cisco scan ran but did not analyze any skills.",
+        completed=False,
     )
 
 
@@ -299,31 +313,16 @@ def _local_skill_instruction_check(plugin_dir: Path, skills_dir: Path | None) ->
     )
 
 
-def _resolved_skill_files(plugin_dir: Path, skills_dir: Path) -> tuple[tuple[Path, ...], bool]:
-    try:
-        resolved_root = plugin_dir.resolve()
-    except OSError:
-        return (), True
-    if not resolves_within_root(resolved_root, skills_dir, require_exists=True):
-        return (), True
-    safe_files: list[Path] = []
-    unsafe_entries_detected = False
-    for skill_path in sorted(skills_dir.glob("**/SKILL.md")):
-        if not skill_path.is_file():
-            continue
-        if not resolves_within_root(resolved_root, skill_path, require_exists=True):
-            unsafe_entries_detected = True
-            continue
-        safe_files.append(skill_path)
-    return tuple(safe_files), unsafe_entries_detected
-
-
-def resolve_skill_security_context(plugin_dir: Path, options: ScanOptions | None = None) -> SkillSecurityContext:
+def resolve_skill_security_context(
+    plugin_dir: Path, options: ScanOptions | None = None, *, skills_path: str | None = None
+) -> SkillSecurityContext:
     """Resolve Cisco skill scanning context for a plugin directory."""
 
     scan_options = options or ScanOptions()
-    manifest = load_manifest(plugin_dir)
-    if manifest is None:
+    if skills_path is not None and not path_entry_exists(plugin_dir / skills_path):
+        return SkillSecurityContext(summary=None, skip_message="No skills declared in the portable plugin.")
+    manifest = load_manifest(plugin_dir) if skills_path is None else None
+    if manifest is None and skills_path is None:
         standalone_skill = plugin_dir / "SKILL.md"
         try:
             standalone_safe = (
@@ -348,7 +347,7 @@ def resolve_skill_security_context(plugin_dir: Path, options: ScanOptions | None
             skip_message="plugin.json is unavailable; skill security checks skipped.",
         )
 
-    skills_path_value = manifest.get("skills")
+    skills_path_value = manifest.get("skills") if manifest is not None else skills_path
     if not isinstance(skills_path_value, str) or not skills_path_value.strip():
         return SkillSecurityContext(summary=None, skills_dir=None, skip_message="No skills declared in plugin.json.")
 
@@ -366,7 +365,7 @@ def resolve_skill_security_context(plugin_dir: Path, options: ScanOptions | None
             skills_dir=skills_dir,
             skip_message=f'Skills directory "{skills_path_value}" is missing; see best-practice checks.',
         )
-    safe_skill_files, unsafe_entries_detected = _resolved_skill_files(plugin_dir, skills_dir)
+    safe_skill_files, unsafe_entries_detected = resolve_skill_files(plugin_dir, skills_dir)
     if unsafe_entries_detected:
         return SkillSecurityContext(
             summary=None,

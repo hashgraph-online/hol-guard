@@ -93,7 +93,49 @@ LARGE_LIBRARY_MODULE = _LARGE_LIBRARY_HEAD + "".join(
     _LARGE_LIBRARY_RECIPE.format(n=n) for n in range(90)
 )
 
+# A template-engine style utility module: it quotes URLs with
+# `urllib.parse` and loads objects by dotted name with `__import__`. The
+# dynamic lookup counted the parse-only import as a network client, so
+# inline source calling one of its helpers waited for review instead of
+# running in a sandbox that withholds the network anyway.
+URL_HELPERS_CASE = "omp-native-shell-python-inline-imports-a-url-quoting-lib-that-loads-by-name"
+URL_HELPERS_PATH = "urlkit/__init__.py"
+URL_HELPERS_MODULE = (
+    '"""Text and URL helpers."""\n\n'
+    "from urllib.parse import quote_from_bytes\n\n\n"
+    "def import_string(import_name):\n"
+    '    """Import an object given its dotted name."""\n'
+    "    module, obj = import_name.rsplit('.', 1)\n"
+    "    return getattr(__import__(module, None, None, [obj]), obj)\n\n\n"
+    "def urlize(text):\n"
+    '    """Quote ``text`` for use in a URL path."""\n'
+    "    return quote_from_bytes(text.encode('utf-8'), safe='@/')\n"
+)
+
+# A library of function signatures, the shape of a functional-programming
+# toolkit: it names the `builtins` module and `eval`/`compile` as keys of a
+# registry, compiles a regular expression, and documents a helper in
+# reStructuredText that it reads back through `__doc__`. A heredoc probe that
+# imports it takes the same read-only evaluation route as the `python -c`
+# spelling, since none of that text reaches past the workspace.
+SIGNATURES_CASE = "omp-native-shell-python-heredoc-imports-a-library-that-names-builtins"
+SIGNATURES_PATH = "sigkit/__init__.py"
+SIGNATURES_MODULE = (
+    "import builtins\n"
+    "import re\n\n"
+    "NUMBER = re.compile(r'[0-9]+')\n"
+    "REGISTRY = {builtins: dict(eval=[1], compile=[2])}\n\n\n"
+    "def take(seq):\n"
+    '    """Return the first item.\n\n'
+    "    .. versionadded:: 1.1.0\n"
+    '    """\n'
+    "    return seq[0]\n\n\n"
+    "DOC = take.__doc__\n"
+)
+
 LIBRARY_PROBE_MODULES = {
     COMPUTED_IMPORT_CASE: (COMPUTED_IMPORT_PATH, COMPUTED_IMPORT_MODULE),
+    SIGNATURES_CASE: (SIGNATURES_PATH, SIGNATURES_MODULE),
     LARGE_LIBRARY_CASE: (LARGE_LIBRARY_PATH, LARGE_LIBRARY_MODULE),
+    URL_HELPERS_CASE: (URL_HELPERS_PATH, URL_HELPERS_MODULE),
 }

@@ -341,6 +341,9 @@ pub(crate) fn local_surface_session_allowed(method: &str, path: &str) -> bool {
     if LOCAL_SURFACE_PATHS.contains(&path) || REMOTE_REVIEW_POST_ROUTES.contains(&path) {
         return true;
     }
+    if let Some(network_path) = path.strip_prefix("/v1/agent-network/") {
+        return agent_network_dashboard_path(method, network_path);
+    }
     let parts = segments(path);
     let n = parts.len();
     if (n == 3 && starts_with(&parts, &["v1", "apps"]) && HEADLESS_APP_ACTIONS.contains(&parts[2]))
@@ -385,6 +388,54 @@ pub(crate) fn local_surface_session_allowed(method: &str, path: &str) -> bool {
                 || (n == 4
                     && starts_with(&parts, &["v1", "operations"])
                     && matches!(parts[3], "items" | "status"))
+        }
+        _ => false,
+    }
+}
+
+pub(crate) fn agent_network_dashboard_path(method: &str, path: &str) -> bool {
+    match method {
+        "GET" => matches!(
+            path,
+            "status"
+                | "context/proposals"
+                | "work"
+                | "agents"
+                | "audit"
+                | "recovery"
+                | "membership-updates"
+        ),
+        "POST" => {
+            if matches!(
+                path,
+                "networks"
+                    | "key-package"
+                    | "members"
+                    | "commits"
+                    | "join"
+                    | "agents"
+                    | "recovery"
+                    | "connect-relay"
+                    | "broker/quote"
+                    | "broker/register"
+                    | "broker/registration"
+                    | "broker/pair"
+                    | "encrypt"
+                    | "hooks/effect"
+            ) {
+                return true;
+            }
+            let parts: Vec<_> = path.split('/').collect();
+            match parts.as_slice() {
+                ["context", "proposals", package, "admit" | "reject" | "report" | "preview"] => {
+                    !package.is_empty()
+                }
+                ["agents", agent, "approve" | "pause" | "revoke"] => !agent.is_empty(),
+                ["work", work, "start" | "pause" | "stop" | "cancel" | "expire" | "result"] => {
+                    !work.is_empty()
+                }
+                _ => false,
+            }
         }
         _ => false,
     }

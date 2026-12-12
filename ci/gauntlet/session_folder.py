@@ -29,7 +29,10 @@ STAGED_CASES = frozenset({SHELL_CASE, LISTING_CASE})
 # a write nothing can complete.
 TEE_STAGE_CASE = "omp-native-shell-tee-stage-listing"
 MERGE_STREAM_STAGE_CASE = "omp-native-shell-merge-stream-listing"
-STAGE_DIR_CASES = STAGED_CASES | frozenset({TEE_STAGE_CASE, MERGE_STREAM_STAGE_CASE})
+GITHUB_FILTERED_LOG_CASE = "omp-native-filter-ci-log-to-scratch"
+STAGE_DIR_CASES = STAGED_CASES | frozenset(
+    {TEE_STAGE_CASE, MERGE_STREAM_STAGE_CASE, GITHUB_FILTERED_LOG_CASE}
+)
 
 REPORT_BEFORE = "report-window-marker"
 REPORT_AFTER = "report-window-fixed"

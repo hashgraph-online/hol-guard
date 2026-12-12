@@ -31,7 +31,8 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
     policy_store: Option<&PolicySnapshotStore>,
     cancellation: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 ) -> Result<Vec<u8>, String> {
-    let value = strict_json_value(bytes)?;
+    let mut value = strict_json_value(bytes)?;
+    crate::resident_hook_edge_envelope::materialize(&mut value)?;
     if matches!(
         value.get("operation").and_then(Value::as_str),
         Some(
@@ -142,14 +143,12 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::HookDirect(request) => {
                 crate::hook_direct::evaluate(request, require_policy_store()?)
             }
+            #[cfg(unix)]
+            ResidentOperationV1::HookDirectReadiness(request) => {
+                crate::hook_direct_readiness::evaluate(&request, require_policy_store()?)
+            }
             ResidentOperationV1::HookDirectEvidenceDrain(request) => {
-                let policy_store = require_policy_store()?;
-                let source = policy_store.direct_lane_writer_source();
-                crate::hook_direct_evidence::drain(
-                    &request,
-                    policy_store.direct_evidence(),
-                    source.as_deref(),
-                )
+                crate::hook_direct_evidence::drain_managed(&request, require_policy_store()?)
             }
             ResidentOperationV1::HookDirectEvidenceCommit(request) => {
                 let store =
@@ -178,8 +177,37 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
                 crate::hook_policy_fence_window_op::evaluate(&request)
             }
             ResidentOperationV1::AgentNetworkHook(effect) => {
+                if !crate::guard_config_load::network_alpha_eligible() {
+                    return Err("native_request_schema_unsupported".to_owned());
+                }
+                let store = require_policy_store()?;
+                let home = store.guard_home();
+                if !crate::guard_config_load::agent_networks_enabled(home) {
+                    return Err("native_agent_network_disabled".to_owned());
+                }
                 let review = guard_hook_core::review_agent_network_effect(&effect);
                 let effect_digest = crate::agent_network_local::effect_digest(&effect);
+                #[cfg(feature = "agent_network_mls")]
+                if let guard_contracts::AgentNetworkHookEffectV1::Submit(binding) = &effect {
+                    if binding.content_class == "encrypted_context" && review.decision == "allow" {
+                        let dispatch = crate::agent_network_local::dispatch_context(
+                            home,
+                            || store.network_dispatch_generation(),
+                            binding,
+                        );
+                        let mut response = serde_json::json!({
+                            "schema_version": guard_contracts::AGENT_NETWORK_HOOK_SCHEMA_V1,
+                            "effect": effect,
+                            "effect_digest": effect_digest,
+                            "review": review,
+                        });
+                        match dispatch {
+                            Ok(status) => response["dispatch"] = status,
+                            Err(code) => response["dispatch_error"] = serde_json::json!(code),
+                        }
+                        return crate::resident_protocol::encode_response(&response);
+                    }
+                }
                 crate::resident_protocol::encode_response(&serde_json::json!({
                     "schema_version": guard_contracts::AGENT_NETWORK_HOOK_SCHEMA_V1,
                     "effect": effect,
@@ -200,7 +228,9 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
                 let policy_store =
                     policy_store.ok_or_else(|| "native_policy_snapshot_unavailable".to_owned())?;
                 let pending = policy_store.mcp_relay_pending();
-                crate::mcp_relay_pending::commit(&request, pending, policy_store.direct_evidence())
+                let queue = policy_store.direct_evidence();
+                let _producer = queue.track_producer();
+                crate::mcp_relay_pending::commit(&request, pending, queue)
             }
             ResidentOperationV1::McpRelayClaim(request) => {
                 let policy_store =
@@ -645,6 +675,9 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::HookAdapter(request) => {
                 crate::hook_adapter_op::evaluate_hook_adapter_request(&request)
             }
+            ResidentOperationV1::CodexLiveInput(request) => {
+                crate::hook_adapter_op::codex_live_input::evaluate(&request)
+            }
             ResidentOperationV1::HookArtifactCompose(request) => {
                 crate::hook_artifact_compose_op::evaluate_hook_artifact_compose_request(&request)
             }
@@ -847,11 +880,22 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::ReleaseFeedProject(request) => {
                 crate::release_feed_op::evaluate_release_feed_project(&request)
             }
+            // Pure composition, the same bytes `policy-effective --stdin` prints.
+            ResidentOperationV1::PolicyEffective(request) => {
+                crate::policy_effective::evaluate_resident(&request)
+            }
+            // The home's own configuration only: `guard_home` is pinned to
+            // this resident's home above.
+            ResidentOperationV1::GuardConfigLoad(request) => {
+                policy_store.ok_or_else(|| "native_guard_config_resident_required".to_owned())?;
+                crate::guard_config_load::evaluate_resident(&request)
+            }
             // Owner-private Windows state files inside the pinned Guard home,
             // through the same held handles as `windows-private-state --stdin`.
             ResidentOperationV1::WindowsPrivateState(request) => {
-                policy_store.ok_or_else(|| "native_windows_private_state_resident_required".to_owned())?;
-                crate::windows_private_state::resident::evaluate(&request)
+                let store = policy_store
+                    .ok_or_else(|| "native_windows_private_state_resident_required".to_owned())?;
+                crate::windows_private_state::resident::evaluate(&request, store)
             }
             ResidentOperationV1::DataFlowAnalyze(request) => {
                 crate::data_flow_analyze_op::evaluate_data_flow_analyze(&request)
@@ -926,3 +970,6 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
 #[cfg(test)]
 #[path = "catalog_read_op_tests.rs"]
 mod catalog_read_op_tests;
+#[cfg(test)]
+#[path = "resident_command_op_tests.rs"]
+mod resident_command_op_tests;

@@ -83,6 +83,9 @@ pub(super) fn flatten(command: &str) -> Option<String> {
     if let Some(rest) = keyword(text, "case") {
         return flatten_case(rest);
     }
+    if keyword(text, "for").is_some() {
+        return poll::flatten_counted_poll(text);
+    }
     None
 }
 

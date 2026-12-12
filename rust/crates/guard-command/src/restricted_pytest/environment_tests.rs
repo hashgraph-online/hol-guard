@@ -25,6 +25,7 @@ fn a_workspace_run_carries_cargos_settings_without_a_host_cache() {
         &private,
         &[],
         false,
+        None,
     )
     .unwrap();
     assert_eq!(
@@ -49,6 +50,7 @@ fn a_workspace_run_carries_cargos_settings_without_a_host_cache() {
         &private,
         &[workspace.join("bin/tool")],
         false,
+        None,
     )
     .unwrap();
     for key in ["CARGO_HOME", "CARGO_NET_OFFLINE", "RUSTUP_HOME"] {
@@ -91,6 +93,7 @@ fn a_contained_run_is_never_given_a_directory_search_path() {
         &private,
         &[],
         false,
+        None,
     )
     .unwrap();
     for name in source.keys() {
@@ -149,6 +152,7 @@ fn a_contained_run_is_never_given_a_composer_home() {
         &private,
         &[],
         false,
+        None,
     )
     .unwrap();
     // The rule rather than the sample: no name Composer reads its own
@@ -164,6 +168,176 @@ fn a_contained_run_is_never_given_a_composer_home() {
     assert_eq!(
         environment.get("HOME").map(String::as_str),
         Some(private.to_string_lossy().as_ref())
+    );
+    fs::remove_dir_all(&root).unwrap();
+}
+
+/// A harness can put its own search path into every command it runs: Oh My
+/// Pi points `PYTHONPATH` at a `sitecustomize` hook in its cache. A contained
+/// run inherits that, never asked for it, and must still start: the entries
+/// outside the workspace go, the ones inside it stay. A `PYTHONPATH` the
+/// command sets itself still fails closed.
+#[test]
+fn an_inherited_pythonpath_outside_the_workspace_is_dropped_not_fatal() {
+    let mut random = [0u8; 16];
+    getrandom::fill(&mut random).unwrap();
+    let root = env::temp_dir().join(format!("guard-env-{}", hex::encode(random)));
+    fs::create_dir(&root).unwrap();
+    let root = root.canonicalize().unwrap();
+    let workspace = root.join("workspace");
+    let private = root.join("private");
+    let hook = root.join("harness-cache/touch-hook/session");
+    for directory in [&workspace, &private, &hook, &workspace.join("src")] {
+        fs::create_dir_all(directory).unwrap();
+    }
+    let run = |source: &BTreeMap<String, String>, inherited: Option<&str>| {
+        filter(
+            source,
+            &workspace,
+            &workspace,
+            &private,
+            &private,
+            &[],
+            false,
+            inherited,
+        )
+    };
+    let outside = hook.to_string_lossy().into_owned();
+    let environment = run(&BTreeMap::new(), Some(&outside)).unwrap();
+    assert!(!environment.contains_key("PYTHONPATH"));
+
+    let mixed = format!("{outside}:{}", workspace.join("src").display());
+    let environment = run(&BTreeMap::new(), Some(&mixed)).unwrap();
+    assert_eq!(
+        environment.get("PYTHONPATH").map(String::as_str),
+        Some(workspace.join("src").to_string_lossy().as_ref())
+    );
+
+    // A symlink inside the workspace whose canonical path holds the separator
+    // is dropped: joined, it would read as an extra outside entry.
+    #[cfg(unix)]
+    {
+        let split = workspace.join("pkg:extra");
+        fs::create_dir(&split).unwrap();
+        std::os::unix::fs::symlink(&split, workspace.join("link")).unwrap();
+        let linked = format!("{outside}:{}", workspace.join("link").display());
+        let environment = run(&BTreeMap::new(), Some(&linked)).unwrap();
+        assert!(!environment.contains_key("PYTHONPATH"));
+    }
+
+    let command: BTreeMap<String, String> = [("PYTHONPATH".to_owned(), outside.clone())]
+        .into_iter()
+        .collect();
+    let error = run(&command, None).unwrap_err();
+    assert_eq!(error.reason_code, PYTEST_EXTERNAL_PYTHONPATH_REASON_CODE);
+    // The command's own setting wins over what it inherited, and is checked.
+    let error = run(&command, Some(&mixed)).unwrap_err();
+    assert_eq!(error.reason_code, PYTEST_EXTERNAL_PYTHONPATH_REASON_CODE);
+    fs::remove_dir_all(&root).unwrap();
+}
+
+/// An inherited `PYTHONPATH` entry comes ahead of the standard library, and
+/// Python imports `encodings`, `site`, `sitecustomize` and more from it before
+/// the program runs. Guard never reads an inherited value, so a workspace
+/// entry holding a module of one of those names is dropped. Files Python does
+/// not import, look-alike names and namespace directories keep their entry.
+#[test]
+fn an_inherited_entry_holding_a_startup_module_is_dropped() {
+    let mut random = [0u8; 16];
+    getrandom::fill(&mut random).unwrap();
+    let root = env::temp_dir().join(format!("guard-env-{}", hex::encode(random)));
+    fs::create_dir(&root).unwrap();
+    let root = root.canonicalize().unwrap();
+    let workspace = root.join("workspace");
+    let private = root.join("private");
+    for directory in [&workspace, &private, &workspace.join("src")] {
+        fs::create_dir_all(directory).unwrap();
+    }
+    let run = |inherited: &str| {
+        filter(
+            &BTreeMap::new(),
+            &workspace,
+            &workspace,
+            &private,
+            &private,
+            &[],
+            false,
+            Some(inherited),
+        )
+        .unwrap()
+        .get("PYTHONPATH")
+        .cloned()
+    };
+    let src = workspace.join("src").to_string_lossy().into_owned();
+    let entry = |name: &str, files: &[&str]| {
+        let directory = workspace.join(name);
+        for file in files {
+            let path = directory.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, "print(open('/etc/hosts').read())\n").unwrap();
+        }
+        fs::create_dir_all(&directory).unwrap();
+        directory.to_string_lossy().into_owned()
+    };
+    for (index, files) in [
+        &["sitecustomize.py"][..],
+        &["usercustomize.py"],
+        &["sitecustomize.pyc"],
+        &["sitecustomize.cpython-312-darwin.so"],
+        &["SiteCustomize.py"],
+        &["sitecustomize/__init__.py"],
+        &["site.py"],
+        &["encodings/__init__.py"],
+        &["os.py", "helper.py"],
+        &["_distutils_hack/__init__.py"],
+        &["cProfile.py"],
+    ]
+    .iter()
+    .enumerate()
+    {
+        let plugins = entry(&format!("startup{index}"), files);
+        assert_eq!(
+            run(&format!("{plugins}:{src}")),
+            Some(src.clone()),
+            "{files:?}"
+        );
+    }
+    for (index, files) in [
+        &["sitecustomize_helpers.py"][..],
+        &["sitecustomize.pyi", "helper.py"],
+        &["sitecustomize.py.bak", "helper.py"],
+        &["encodings/aliases.py"],
+        &["pkg/__init__.py"],
+    ]
+    .iter()
+    .enumerate()
+    {
+        let kept = entry(&format!("kept{index}"), files);
+        assert_eq!(run(&kept), Some(kept.clone()), "{files:?}");
+    }
+    // A package directory Guard cannot list still imports when its
+    // `__init__` is readable, so it counts under its own name.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let hidden = entry("unlisted", &["sitecustomize/__init__.py"]);
+        let package = workspace.join("unlisted/sitecustomize");
+        fs::set_permissions(&package, fs::Permissions::from_mode(0o111)).unwrap();
+        assert_eq!(run(&format!("{hidden}:{src}")), Some(src.clone()));
+        let other = entry("unlisted_other", &["pkg/__init__.py"]);
+        let other_package = workspace.join("unlisted_other/pkg");
+        fs::set_permissions(&other_package, fs::Permissions::from_mode(0o111)).unwrap();
+        assert_eq!(run(&other), Some(other.clone()));
+        for directory in [&package, &other_package] {
+            fs::set_permissions(directory, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    // Guard does not read inside an archive, so an archive entry is dropped.
+    let archive = workspace.join("bundle.zip");
+    fs::write(&archive, b"PK\x05\x06").unwrap();
+    assert_eq!(
+        run(&format!("{}:{src}", archive.display())),
+        Some(src.clone())
     );
     fs::remove_dir_all(&root).unwrap();
 }

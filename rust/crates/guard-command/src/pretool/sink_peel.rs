@@ -147,6 +147,15 @@ pub(super) fn peel(
         characters[tilde] = '.';
     }
     let text: String = characters.iter().collect();
+    if report.is_none()
+        && log.is_none()
+        && quiet.is_none()
+        && !rewritten_home
+        && home_program.is_none()
+        && lexer::unwrapped_python_heredoc(&text)
+    {
+        return Ok(None);
+    }
     // The core runs in `workspace`, so a glob is only read there: names
     // matched from another directory would point the core at other files.
     let base = Path::new(workspace);
@@ -371,18 +380,7 @@ pub(super) fn peel(
 /// outside the workspace it is in. A prefix the caller spelled is left alone,
 /// as `resolve` leaves it.
 pub(in crate::pretool) fn python_resolved(spelled: &Path, resolved: PathBuf) -> PathBuf {
-    let _ = spelled;
-    #[cfg(windows)]
-    let resolved = PathBuf::from(
-        crate::launch_identity_common::strip_generated_extended_prefix(
-            &spelled.to_string_lossy(),
-            resolved
-                .into_os_string()
-                .into_string()
-                .unwrap_or_else(|path| path.to_string_lossy().into_owned()),
-        ),
-    );
-    resolved
+    crate::windows_path_spelling::realpath_spelling(spelled, resolved)
 }
 
 /// Output passed through untouched, which a merge, a chain or a status label
@@ -984,3 +982,7 @@ fn require_blanks(characters: &[char], index: usize) -> Option<usize> {
 #[cfg(all(test, unix))]
 #[path = "sink_peel_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "sink_peel_heredoc_tests.rs"]
+mod heredoc_tests;

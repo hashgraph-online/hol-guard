@@ -2,13 +2,17 @@
 
 The native ``harness_adapter`` kind owns Cursor's hooks, their health and the
 rebind decision. This module asks it, publishes the hooks-only plan under the
-install transaction, and runs the installed hook script from a frozen Guard
-binary once the runtime accepts its path.
+install transaction, and hands the legacy frozen launch to the native bridge
+after the runtime verifies the managed hook path.
 """
 
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -17,6 +21,14 @@ from .harness_context import HarnessContext
 from .native_harness_client import ask
 
 _HARNESS = "cursor"
+_FROZEN_BRIDGE = "cursor-hook-frozen"
+_FROZEN_BRIDGE_FEATURE = "cursor-hook-frozen-v1"
+_FROZEN_ENV_PREFIX = "HOL_GUARD_CURSOR_CAPTURED_"
+_FROZEN_CWD_ENV = "HOL_GUARD_CURSOR_FROZEN_CWD"
+_FROZEN_BUDGET_ENV = "HOL_GUARD_CURSOR_FROZEN_BUDGET_MS"
+# The installed Cursor entry gives its hook 45 seconds.
+_HOOK_TIMEOUT_SECONDS = 45.0
+_FROZEN_EXIT_GRACE_SECONDS = 0.25
 
 
 def _cursor_ask(
@@ -50,6 +62,10 @@ def rebind_stale_cursor_hooks(guard_home: Path, *, home_dir: Path) -> dict[str, 
     if answer.get("install") is not True:
         return answer
     try:
+        if answer.get("owned_rebind") is True:
+            from .cli.native_managed_install import ask_managed
+
+            return ask_managed("cursor_hooks_rebind", context, [], actor="cursor-hook-rebind")
         install_cursor_hooks(context, actor="cursor-hook-rebind")
     except (OSError, RuntimeError, ValueError, TransitionError) as error:
         return {"rebound": False, "reason": "cursor_hook_script_rebind_failed", "error": str(error)}
@@ -67,30 +83,72 @@ def cursor_runtime_hooks_verified(context: HarnessContext) -> bool | None:
     return verified if isinstance(verified, bool) else None
 
 
+def _frozen_cursor_unavailable(argv: Sequence[str]) -> int:
+    event = argv[2] if len(argv) >= 3 and argv[1] == "--cursor-hook-event" else ""
+    event = event.strip().lower().replace("_", "").replace("-", "")
+    if event in {"aftershellexecution", "aftermcpexecution"}:
+        print("{}")
+        return 0
+    message = "HOL Guard could not complete the native hook decision safely."
+    print(json.dumps({"permission": "deny", "user_message": message}))
+    return 2
+
+
 def run_frozen_cursor_hook(argv: Sequence[str]) -> int:
-    """Execute the installed Cursor hook script from a frozen Guard binary."""
-    import runpy
+    """Hand a legacy frozen Cursor launch to the native bridge."""
+    from .native_hook_bridge import native_hook_bridge_executable
+    from .native_runtime import _isolated_environment_with
 
     if not argv:
         return 2
+    deadline = time.monotonic() + _HOOK_TIMEOUT_SECONDS
     home = Path.home()
     context = HarnessContext(home_dir=home, guard_home=home / ".hol-guard", workspace_dir=None)
-    # A runtime that cannot answer refuses the script the way a bad path does.
-    # Gated events are ``failClosed``, so Cursor still blocks them.
     try:
-        accepted = ask("frozen_hook_script", context, harness=_HARNESS, script=str(argv[0])).get("accepted")
-    except (OSError, RuntimeError, ValueError):
+        accepted = _cursor_ask(
+            "frozen_hook_script", context, script=str(argv[0]), timeout_seconds=deadline - time.monotonic()
+        ).get("accepted")
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
         return 3
     if accepted is not True:
         return 3
     try:
-        runpy.run_path(str(argv[0]), run_name="__main__")
-    except SystemExit as error:
-        code = error.code
-        if code is None:
-            return 0
-        return code if isinstance(code, int) else 1
-    return 0
+        native = native_hook_bridge_executable(
+            _FROZEN_BRIDGE_FEATURE, guard_home=context.guard_home, deadline_monotonic=deadline
+        )
+        if native is None:
+            return _frozen_cursor_unavailable(argv)
+        # The loader sees the isolated environment. The bridge reads the
+        # original variables as data when it stamps the hook.
+        environment = _isolated_environment_with(("HOL_GUARD_DESKTOP", "HOL_GUARD_DESKTOP_HOOK_PROXY"))
+        environment.update((f"{_FROZEN_ENV_PREFIX}{name}", value) for name, value in os.environ.items())
+        environment[_FROZEN_CWD_ENV] = os.getcwd()
+        remaining = deadline - time.monotonic()
+        budget_ms = int((remaining - _FROZEN_EXIT_GRACE_SECONDS) * 1_000)
+        if budget_ms <= 0:
+            return _frozen_cursor_unavailable(argv)
+        environment[_FROZEN_BUDGET_ENV] = str(budget_ms)
+        completed = subprocess.run(
+            [str(native), _FROZEN_BRIDGE, sys.executable, "__guard-cursor-hook", *argv],
+            cwd=native.parent,
+            env=environment,
+            stdout=subprocess.PIPE,
+            encoding="utf-8",
+            timeout=remaining,
+            check=False,
+        )
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+        return _frozen_cursor_unavailable(argv)
+    if completed.returncode not in (0, 2):
+        return _frozen_cursor_unavailable(argv)
+    try:
+        response = json.loads(completed.stdout)
+    except (ValueError, RecursionError):
+        return _frozen_cursor_unavailable(argv)
+    if not isinstance(response, dict):
+        return _frozen_cursor_unavailable(argv)
+    sys.stdout.write(completed.stdout)
+    return completed.returncode
 
 
 __all__ = [

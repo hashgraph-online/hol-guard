@@ -13,16 +13,17 @@ def complete_codex_live_decision(
     request_id: str,
     now: str,
     fresh_allow_authorized: bool = False,
+    fresh_review: Mapping[str, object] | None = None,
+    review_admission: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
     """Consume exact authority and persist terminal continuation evidence."""
 
-    request = store.get_approval_request(request_id)
-    if not isinstance(request, Mapping):
-        return _failure("request_not_found")
     return store.complete_codex_live_decision(
-        request,
+        request_id,
         now=now,
         fresh_allow_authorized=fresh_allow_authorized,
+        fresh_review=fresh_review,
+        review_admission=review_admission,
     )
 
 
@@ -42,10 +43,6 @@ def resolve_codex_live_allow_authority(
 
 def _optional_text(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
-
-
-def _failure(code: str) -> dict[str, object]:
-    return {"completed": False, "error": code}
 
 
 __all__ = ["complete_codex_live_decision", "resolve_codex_live_allow_authority"]

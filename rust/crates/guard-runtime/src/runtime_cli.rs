@@ -139,6 +139,9 @@ pub(super) fn run() -> Result<(), String> {
         {
             std::process::exit(cursor_hook_bridge::run(python_argv))
         }
+        [command, python_argv @ ..] if command == cursor_hook_bridge::FROZEN_BRIDGE_COMMAND => {
+            std::process::exit(cursor_hook_bridge::run_frozen(python_argv))
+        }
         [command, config] if command == cline_hook_worker::WORKER_COMMAND => {
             std::process::exit(cline_hook_worker::run(config))
         }
@@ -210,6 +213,14 @@ pub(super) fn run() -> Result<(), String> {
         {
             let response = harness_version_compat::discovery::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
+        }
+        [command, affected] if command == hook_removal_presence::COMMAND => {
+            std::process::exit(hook_removal_presence::run(affected))
+        }
+        [command, flag, payload]
+            if command == hook_removal_presence::COMMAND && flag == "--plan" =>
+        {
+            std::process::exit(hook_removal_presence::run_planned(payload))
         }
         [command, flag] if hook_removal_sweep::is_command(command) && flag == "--stdin" => {
             let response = hook_removal_sweep::run_command(io::stdin().lock())?;
@@ -349,6 +360,14 @@ pub(super) fn run() -> Result<(), String> {
         }
         [command, flag] if hook_exit_code_op::is_command(command) && flag == "--stdin" => {
             let response = hook_exit_code_op::run_command(io::stdin().lock())?;
+            write_bytes_response(&response)
+        }
+        [command, flag]
+            if command == crate::hook_evidence_writer_op::contained_failure::RECORD_COMMAND
+                && flag == "--stdin" =>
+        {
+            let response =
+                crate::hook_evidence_writer_op::contained_failure::run_record_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
         [command, flag] if codex_mcp_setup::is_command(command) && flag == "--stdin" => {

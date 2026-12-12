@@ -21,6 +21,11 @@ runs:
           throw "Windows runner image identity is required for native cache reuse"
         }
         "image=$($env:ImageOS)" >> $env:GITHUB_OUTPUT
+        $version = python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])'
+        if ($LASTEXITCODE -ne 0 -or -not $version) {
+          throw "Windows runtime package version is unavailable"
+        }
+        "package-version=$version" >> $env:GITHUB_OUTPUT
         python -m scripts.ci.native_cache_environment >> $env:GITHUB_OUTPUT
         if ($LASTEXITCODE -ne 0) {
           throw "Windows compiler environment fingerprint failed"
@@ -34,7 +39,7 @@ runs:
         # build.rs reads contributions/ and contracts/extensions/trust, and
         # guard-policy-snapshot include_str!s spec/. A test asserts this key
         # stays complete.
-        key: windows-hol-guard-runtime-v2-${{ runner.arch }}-${{ steps.runtime-platform.outputs.image }}-${{ steps.runtime-platform.outputs.compiler-env }}-lto-${{ env.CARGO_PROFILE_RELEASE_LTO }}-cgu-${{ env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS }}-${{ hashFiles('rust/**', 'integrations/cigar/**', 'contributions/**', 'contracts/**', 'spec/**', 'src/codex_plugin_scanner/guard/contracts/**', 'src/codex_plugin_scanner/guard/schemas/**', '.cargo/**', '.github/actions/setup-rust/action.yml', '.github/actions/ci-job-windows-native-runtime/action.yml', 'scripts/ci/native_cache_environment.py', 'scripts/refresh_extension_artifacts.py') }}
+        key: windows-hol-guard-runtime-v3-${{ runner.arch }}-${{ steps.runtime-platform.outputs.image }}-${{ steps.runtime-platform.outputs.compiler-env }}-${{ steps.runtime-platform.outputs.package-version }}-lto-${{ env.CARGO_PROFILE_RELEASE_LTO }}-cgu-${{ env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS }}-${{ hashFiles('rust/**', 'integrations/cigar/**', 'contributions/**', 'contracts/**', 'spec/**', 'src/codex_plugin_scanner/guard/contracts/**', 'src/codex_plugin_scanner/guard/schemas/**', '.cargo/**', '.github/actions/setup-rust/action.yml', '.github/actions/ci-job-windows-native-runtime/action.yml', 'scripts/ci/native_cache_environment.py', 'scripts/refresh_extension_artifacts.py') }}
     - uses: ./.github/actions/setup-rust
       if: steps.runtime-cache.outputs.cache-hit != 'true'
       with:
@@ -47,6 +52,8 @@ runs:
     - name: Build the Windows native runtime
       if: steps.runtime-cache.outputs.cache-hit != 'true'
       env:
+        HOL_GUARD_PACKAGE_VERSION: ${{ steps.runtime-platform.outputs.package-version }}
+        HOL_GUARD_BUILD_SHA: ${{ github.sha }}
         # PRs can read trusted compiler objects but cannot poison shared
         # entries. Source/flags/toolchain remain part of sccache's key.
         RUSTC_WRAPPER: sccache
@@ -73,6 +80,13 @@ runs:
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $true
         cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib directory_trust::hook_workspace_windows_tests -- --nocapture
+    - name: Test Windows encrypted secret initialization and reads
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib -- --exact encrypted_secret_store::tests::parallel_secret_initialization_uses_the_same_key encrypted_secret_store::tests::legacy_keystream_fallback encrypted_secret_store::entries::windows_tests::windows_authenticated_vault_read_does_not_create_or_repair_state
+        cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib -- --exact agent_network_local::journal::tests::inherited_journal_is_protected_without_replacing_ciphertext agent_network_local::journal::tests::journal_repair_refuses_multiple_links
     - name: Test Windows compound command routing
       shell: pwsh
       run: |
@@ -85,6 +99,12 @@ runs:
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $true
         cargo test --manifest-path rust/Cargo.toml --locked --release -p guard-command --test integration pretool_python_heredoc_workspace_path -- --nocapture
+    - name: Test Windows hook removal progress recovery
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib -- --exact hook_removal_sweep::progress::receipt::tests::occupied_backup_root_skips_and_acknowledged_finish_retires_only_receipt_data
     - name: Upload the Windows native runtime
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:

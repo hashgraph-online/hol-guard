@@ -3,6 +3,18 @@
 use super::{prefix, split_unquoted};
 use crate::pretool::PathContext;
 
+/// What a list of interpreter launches hands the owner scan.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ListedSources {
+    /// The inline program of each launch that carries one.
+    pub programs: Vec<String>,
+    /// A syntax check ran where an exported loader or npm variable could make
+    /// Node load a module before it parses the file. Whatever that module
+    /// starts is not in this text, so a program the user turned off cannot be
+    /// ruled out as one it launches.
+    pub startup_unproven: bool,
+}
+
 /// The inline program of every interpreter launch in a list or a loop, read
 /// as each launch is read standing alone, or `None` when one of them is not
 /// an inline program this scan reads.
@@ -19,7 +31,7 @@ pub(crate) fn listed_inline_sources(
     shell: &str,
     sources_files: bool,
     context: PathContext<'_>,
-) -> Option<Vec<String>> {
+) -> Option<ListedSources> {
     let commands: Vec<&str> = split_unquoted(shell, |character| {
         matches!(
             character,
@@ -34,6 +46,7 @@ pub(crate) fn listed_inline_sources(
     }
     let mut sources = Vec::new();
     let mut checked = false;
+    let mut startup_unproven = false;
     let mut unproved_peer = false;
     for launch in commands {
         if !prefix::interpreter_launch_reads_a_file(launch, false) {
@@ -45,11 +58,24 @@ pub(crate) fn listed_inline_sources(
         }
         // `node --check app.js` parses the file and runs none of it, so the
         // file names no program the launch starts.
+        //
+        // An exported loader or npm variable (`LD_LIBRARY_PATH`,
+        // `NODE_OPTIONS`, `npm_config_*`) can make Node load a module first,
+        // which is why `npm_config_inert` is false then. That only means this
+        // text cannot prove the launch inert, not that it cannot be read:
+        // the check names no program of its own either way, so the floor
+        // starts at review and the user decides. Refusing here ended in an
+        // evaluation failure with no approval to give, for any shell profile
+        // that exports a loader path. What such a module starts is not in
+        // the text, though, so the caller is told, and a program the user
+        // turned off still blocks the command, as it blocks anything that
+        // might start it. A preload the text
+        // spells out (`--require`, `--import`) is not this shape and is
+        // still refused below, as is any command beside the check that is
+        // not a known listing or Git peer.
         if node_syntax_check(launch) {
-            if !context.npm_config_inert {
-                return None;
-            }
             checked = true;
+            startup_unproven |= !context.npm_config_inert;
             continue;
         }
         let request = serde_json::from_value(serde_json::json!({ "command": launch })).ok()?;
@@ -59,7 +85,10 @@ pub(crate) fn listed_inline_sources(
     if checked && unproved_peer {
         return None;
     }
-    (checked || !sources.is_empty()).then_some(sources)
+    (checked || !sources.is_empty()).then_some(ListedSources {
+        programs: sources,
+        startup_unproven,
+    })
 }
 
 /// A syntax check supplies no program source. It cannot vouch for other
@@ -381,26 +410,37 @@ mod tests {
     }
 
     #[test]
-    fn syntax_check_requires_inert_startup_and_known_peers() {
-        let inert = PathContext {
-            npm_config_inert: true,
-            ..Default::default()
-        };
+    fn syntax_check_supplies_no_source_and_needs_known_peers() {
         let syntax = "node --check src/main.js";
-        assert_eq!(
-            listed_inline_sources(syntax, false, inert),
-            Some(Vec::new())
-        );
-        assert!(listed_inline_sources(syntax, false, PathContext::default()).is_none());
-        assert!(
-            listed_inline_sources("node --check src/main.js; rm -rf example", false, inert)
-                .is_none()
-        );
-        assert!(listed_inline_sources(
-            "node --check src/main.js; trap 'echo example' EXIT",
-            false,
-            inert
-        )
-        .is_none());
+        // Whether the environment is provably inert changes nothing here: the
+        // check names no program either way, and the floor reviews the text.
+        for npm_config_inert in [true, false] {
+            let context = PathContext {
+                npm_config_inert,
+                ..Default::default()
+            };
+            let expected = Some(ListedSources {
+                programs: Vec::new(),
+                startup_unproven: !npm_config_inert,
+            });
+            assert_eq!(listed_inline_sources(syntax, false, context), expected);
+            assert_eq!(
+                listed_inline_sources("node --check src/main.js; git add -A", false, context),
+                expected
+            );
+            for refused in [
+                "node --check src/main.js; rm -rf example",
+                "node --check src/main.js; trap 'echo example' EXIT",
+                "node --require ./hook.js --check src/main.js",
+                "node --import ./hook.mjs --check src/main.js",
+                "node --check \"$file\"",
+            ] {
+                assert!(
+                    listed_inline_sources(refused, false, context).is_none(),
+                    "{refused}"
+                );
+            }
+            assert!(listed_inline_sources(syntax, true, context).is_none());
+        }
     }
 }

@@ -60,6 +60,9 @@ pub(crate) struct JsonRequest {
     /// as an extension catalog page. Read once, byte for byte.
     #[serde(default)]
     body_file: Option<String>,
+    /// Bind inventory content to the permission checked before reading it.
+    #[serde(default)]
+    capture_revision: Option<String>,
     timeout_seconds: f64,
     retry_timeout_seconds: f64,
     /// How the success is reported: Guard Cloud's object answer, or the status
@@ -99,13 +102,27 @@ pub(crate) fn send(
         SyncError::NotConfigured("A Guard Cloud request needs a resolved sign-in.".to_owned())
     })?;
     check_endpoint(auth, &request.url)?;
+    let mut headers = Map::new();
+    if let Some(revision) = &request.capture_revision {
+        if request.method != Method::Post
+            || !request.url.ends_with("/content-upload")
+            || revision.len() != 64
+            || !revision.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(SyncError::Failed("Invalid capture revision.".to_owned()));
+        }
+        headers.insert(
+            "X-Guard-Capture-Revision".to_owned(),
+            Value::String(revision.clone()),
+        );
+    }
     let body = request_body(request)?;
     let signed = gst::guard_sync_request(
         &Value::Object(auth.clone()),
         &request.url,
         request.method.as_str(),
         body.as_deref(),
-        None,
+        (!headers.is_empty()).then_some(&headers),
         None,
     )
     .map_err(|error| SyncError::Failed(error.to_string()))?;

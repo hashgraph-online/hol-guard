@@ -96,7 +96,9 @@ jobs:
       cancel-in-progress: false
       queue: max
     # Dispatches run the main workflow file, already linted by its push run.
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && (needs.validate.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.validate.result == 'skipped')) }}
+    # Publication is upstream-only: on a fork this job skips instead of
+    # failing the trusted-invocation check below.
+    if: ${{ !cancelled() && github.repository == 'hashgraph-online/hol-guard' && github.event_name != 'pull_request' && (needs.validate.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.validate.result == 'skipped')) }}
     needs: validate
     runs-on: macos-15
     timeout-minutes: 90

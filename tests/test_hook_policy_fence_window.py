@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
 from codex_plugin_scanner.guard import native_policy_fence_window as fence
+from codex_plugin_scanner.guard.hook_review import hook_worker_native_review as review
 
 
 class Clock:
@@ -20,6 +22,34 @@ class Clock:
     def sleep(self, seconds: float) -> None:
         self.sleeps.append(seconds)
         self.now += seconds + self.oversleep
+
+
+def test_review_reacquires_its_binding_after_a_source_fence_wait(monkeypatch, tmp_path: Path) -> None:
+    wait = Mock(attempt_deadline=12.0, elapsed_ms=0, request_id="test")
+    wait.pause.return_value = True
+    monkeypatch.setattr(review, "PolicySourceFenceWait", lambda *_args, **_kwargs: wait)
+    monkeypatch.setattr(review, "native_review_retry_decision", lambda **_kwargs: None)
+    attempt = Mock(side_effect=[fence.PolicySourceFenceBusyError(), {"policy_action": "allow"}])
+    monkeypatch.setattr(review, "_review_native_edge_once", attempt)
+
+    result = review.review_native_edge(
+        Mock(),
+        payload={},
+        harness="pi",
+        event_name="PreToolUse",
+        default_harness="pi",
+        home_dir=tmp_path,
+        guard_home=tmp_path,
+        workspace=tmp_path,
+        deadline=12.0,
+        workspace_policy_observed=True,
+    )
+
+    assert result == {"policy_action": "allow"}
+    assert [call.kwargs["workspace_policy_observed"] for call in attempt.call_args_list] == [True, False]
+    assert all(call.kwargs["policy_snapshot"] is None for call in attempt.call_args_list)
+    wait.pause.assert_called_once_with()
+    wait.finish.assert_called_once_with()
 
 
 def test_bridge_follows_the_native_plan_and_reports_completion(monkeypatch, tmp_path: Path) -> None:
@@ -105,7 +135,16 @@ def test_review_fence_routes_enter_and_leave_through_the_resident_owner(monkeypa
     assert all(call["required_feature"] == "hook-review-fence-v1" for call in calls)
 
 
-def test_resident_review_retry_decision_adapts_the_protocol(monkeypatch, tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("event", "action", "feature", "diagnostic"),
+    [
+        ("UserPromptSubmit", "review_decide", "hook-review-fence-v1", False),
+        ("PostToolUse", "review_post_tool_decide", "hook-post-tool-review-refresh-v1", True),
+    ],
+)
+def test_resident_review_retry_decision_adapts_the_protocol(
+    monkeypatch, tmp_path: Path, event: str, action: str, feature: str, diagnostic: bool
+) -> None:
     calls = []
 
     def request(**kwargs):
@@ -123,7 +162,7 @@ def test_resident_review_retry_decision_adapts_the_protocol(monkeypatch, tmp_pat
         guard_home=tmp_path,
         request_id="review-retry",
         failure_code="native_policy_snapshot_not_current",
-        event_name="UserPromptSubmit",
+        event_name=event,
         elapsed_ms=0,
         remaining_ms=900,
         refreshed_once=False,
@@ -134,15 +173,16 @@ def test_resident_review_retry_decision_adapts_the_protocol(monkeypatch, tmp_pat
         deadline=None,
     )
     assert decision == {"decision": "refresh", "generation": 7}
-    assert calls[0]["required_feature"] == "hook-review-fence-v1"
+    assert calls[0]["required_feature"] == feature
+    assert calls[0]["diagnostic"] is diagnostic
     assert calls[0]["request"] == {
         "schema": "guard-hook-policy-fence-window-request.v1",
         "request_id": "review-retry",
         "guard_home": str(tmp_path.resolve()),
-        "action": "review_decide",
+        "action": action,
         "persist_events": True,
         "failure_code": "native_policy_snapshot_not_current",
-        "event_name": "UserPromptSubmit",
+        "event_name": event,
         "elapsed_ms": 0,
         "remaining_ms": 900,
         "refreshed_once": False,

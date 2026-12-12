@@ -1,11 +1,17 @@
 #![forbid(unsafe_code)]
 
+#[cfg(unix)]
+use std::borrow::Cow;
 use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[path = "managed_resident_evidence_route.rs"]
+mod evidence_route;
 #[path = "managed_resident_store_fallback.rs"]
 mod fallback;
+#[path = "managed_resident_client_restart_wait.rs"]
+mod restart_wait;
 #[path = "managed_resident_start_wait.rs"]
 mod start_wait;
 
@@ -42,17 +48,40 @@ fn startup_limit(payload: &[u8]) -> Duration {
     }
 }
 
-/// Operations that only observe a resident, and so must never cause one to
-/// exist. A resident that is not already serving answers nothing, and the
-/// caller reads that silence as the whole answer: starting one to produce a
-/// reply would make the diagnostic the event it is reporting on, and would
-/// spend restart budget that belongs to real work.
-fn observes_only(payload: &[u8]) -> bool {
-    crate::strict_json_value(payload)
-        .ok()
-        .as_ref()
-        .and_then(|value| value.get("operation")?.as_str())
-        .is_some_and(|operation| operation == "resident_health")
+fn live_evidence_command(envelope: &serde_json::Value) -> bool {
+    envelope["operation"] == "hook_direct_evidence_commit"
+        && (!envelope["request"]["batch"]["consumer"].is_null()
+            || !envelope["request"]["batch"]["consumer_candidates"].is_null()
+            || envelope["request"]["batch"]["observe_only"] == true)
+}
+
+fn opportunistic_config_command(envelope: &serde_json::Value) -> bool {
+    matches!(
+        envelope["operation"].as_str(),
+        Some("guard_config_load" | "policy_effective")
+    )
+}
+
+fn needs_same_live_runtime(envelope: &serde_json::Value) -> bool {
+    live_evidence_command(envelope) || opportunistic_config_command(envelope)
+}
+
+fn swarm_lookup(envelope: &serde_json::Value) -> bool {
+    envelope["operation"] == "swarm"
+        && matches!(
+            envelope["request"]["query"]["input"]["action"].as_str(),
+            Some("launch_receipt" | "enrollment_target" | "sync_network_work")
+        )
+}
+
+/// Diagnostics and publication handoffs need the existing resident. Config
+/// and policy commands can fall back to their one-shot equivalents.
+fn requires_live_resident(payload: &[u8]) -> bool {
+    crate::strict_json_value(payload).is_ok_and(|envelope| {
+        envelope["operation"] == "resident_health"
+            || needs_same_live_runtime(&envelope)
+            || swarm_lookup(&envelope)
+    })
 }
 
 fn try_live_or_restart(
@@ -169,9 +198,30 @@ fn try_state(
     if deadline.saturating_duration_since(Instant::now()).is_zero() {
         return Ok(StateOutcome::Expired);
     }
+    let same_runtime = runtime_digest == state.runtime_sha256;
+    let mut foreign_request = (!same_runtime)
+        .then(|| crate::strict_json_value(payload).ok())
+        .flatten();
+    if foreign_request
+        .as_ref()
+        .is_some_and(needs_same_live_runtime)
+    {
+        // These operations require this runtime and must leave other peers running.
+        return Ok(StateOutcome::Next);
+    }
+    // An authenticated older resident may own the snapshot or launch.
+    // Query it without retiring it, even if it rejects the lookup.
+    let foreign_lookup = foreign_request.as_ref().is_some_and(swarm_lookup);
     // Hand the home over from an older resident nothing of its runtime
     // still uses; this client then starts its own resident.
-    if handoff::retire_orphaned_foreign_resident(state_base, scope, state, runtime_digest, deadline)
+    if !foreign_lookup
+        && handoff::retire_orphaned_foreign_resident(
+            state_base,
+            scope,
+            state,
+            runtime_digest,
+            deadline,
+        )
     {
         note("client_state_foreign_retired", 1);
         handoff_record::record(
@@ -182,7 +232,6 @@ fn try_state(
         );
         return Ok(StateOutcome::Next);
     }
-    let same_runtime = runtime_digest == state.runtime_sha256;
     if observe(Phase::ClientIdentity, || {
         if same_runtime {
             validate_package_process_identity(state.process_id, &state.process_start_marker)
@@ -208,6 +257,14 @@ fn try_state(
             crate::resident_client::ExpectedRuntime::Digest(&state.runtime_sha256)
         },
     };
+    // The launcher advertised its own capability. A live peer owned by an
+    // older launcher still needs the established request schema.
+    let foreign_hook = foreign_request
+        .as_mut()
+        .map(crate::resident_hook_edge_envelope::for_foreign_peer)
+        .transpose()?
+        .flatten();
+    let payload = foreign_hook.as_deref().unwrap_or(payload);
     if !same_runtime && handoff::requires_own_runtime(payload) {
         // Never let another runtime's resident judge this request: ask it
         // to make way so this client starts a resident of its own.
@@ -234,18 +291,51 @@ fn try_state(
             handoff::SHUTDOWN_REFUSED_IN_USE
         ));
     }
+    #[cfg(unix)]
+    let compatible_payload = if same_runtime {
+        Cow::Borrowed(payload)
+    } else {
+        foreign_publication_payload(payload)?
+    };
+    #[cfg(unix)]
+    let payload = compatible_payload.as_ref();
+    let submission = evidence_route::Submission::prepare(payload)?;
+    let payload = submission
+        .as_ref()
+        .map_or(payload, |submission| submission.payload.as_slice());
     let timeout = deadline.saturating_duration_since(Instant::now());
     if timeout.is_zero() {
         return Ok(StateOutcome::Expired);
     }
-    match crate::resident_client::send_request_for_digest_detailed(
+    let reply = crate::resident_client::send_request_for_digest_detailed(
         &state.transport,
         &state.endpoint,
         &token,
         payload,
         timeout,
         &identity,
-    ) {
+    );
+    if let Some(submission) = &submission {
+        match reply {
+            Ok(reply) => return submission.bind_reply(&reply).map(StateOutcome::Answered),
+            Err(ref error) if !containment::is_retryable_live_request_error(error) => {
+                // A missing reply cannot prove that the evidence or ACK was
+                // not applied. Stop before rediscovery or restart.
+                return Err("native_evidence_submission_uncertain".to_owned());
+            }
+            Err(_) => {}
+        }
+    }
+    if reply
+        .as_ref()
+        .err()
+        .is_some_and(|error| !containment::is_retryable_live_request_error(error))
+        && evidence_route::may_record_post_tool(payload)
+    {
+        return Err("native_evidence_submission_uncertain".to_owned());
+    }
+    match reply {
+        Ok(reply) if foreign_lookup => return Ok(StateOutcome::Answered(reply)),
         // A foreign resident that rejects this runtime's policy snapshot or
         // a request it predates never will admit it; replace it with a
         // resident of our runtime.
@@ -291,6 +381,33 @@ fn try_state(
         }
     }
     Ok(StateOutcome::Next)
+}
+
+/// A runtime advertising readiness can still be talking to a foreign live
+/// resident. Send that peer only the legacy binding fields it understands.
+#[cfg(unix)]
+fn foreign_publication_payload(payload: &[u8]) -> Result<Cow<'_, [u8]>, String> {
+    let Ok(mut envelope) = crate::strict_json_value(payload) else {
+        return Ok(Cow::Borrowed(payload));
+    };
+    if envelope["operation"] != "policy_snapshot_push" {
+        return Ok(Cow::Borrowed(payload));
+    }
+    let Some(binding) = envelope
+        .get_mut("request")
+        .and_then(|request| request.get_mut("direct_lane"))
+        .and_then(serde_json::Value::as_object_mut)
+    else {
+        return Ok(Cow::Borrowed(payload));
+    };
+    let readiness = binding.remove("workspace_readiness_lease");
+    let consumer = binding.remove("evidence_consumer");
+    if readiness.is_none() && consumer.is_none() {
+        return Ok(Cow::Borrowed(payload));
+    }
+    serde_json::to_vec(&envelope)
+        .map(Cow::Owned)
+        .map_err(|_| "native_client_frame_invalid".to_owned())
 }
 
 /// What holds the home-wide owner lock, as far as discovery can tell.
@@ -394,14 +511,28 @@ pub(super) fn client_request_with_deadline(
     client_lease: &lease::ClientLease,
 ) -> Result<Vec<u8>, String> {
     let mut last_failure = None;
-    client_request_with_deadline_inner(
+    let mut result = client_request_with_deadline_inner(
         state_base,
         payload,
         overall_deadline,
         client_lease,
         &mut last_failure,
-    )
-    .inspect_err(|_| {
+    );
+    let retry_deadline = result
+        .as_ref()
+        .err()
+        .filter(|error| error.as_str() == restart_budget::CIRCUIT_OPEN)
+        .and_then(|_| restart_wait::wait_if_budgeted(state_base, payload, overall_deadline));
+    if let Some(deadline) = retry_deadline {
+        result = client_request_with_deadline_inner(
+            state_base,
+            payload,
+            deadline,
+            client_lease,
+            &mut last_failure,
+        );
+    }
+    result.inspect_err(|_| {
         if let Some(cause) = last_failure.as_deref() {
             // Keep the finite wire error vocabulary unchanged. The native CLI
             // exposes this bounded diagnostic separately on stderr, followed
@@ -447,7 +578,7 @@ fn client_request_with_deadline_inner(
     })? {
         return Ok(response);
     }
-    if observes_only(payload) {
+    if requires_live_resident(payload) {
         // Nothing is serving, which is the answer. Stop before the startup
         // lock, the restart budget and the spawn below them.
         return Err("native_resident_not_serving".to_owned());
@@ -568,19 +699,33 @@ fn client_request_with_deadline_inner(
 
 #[cfg(test)]
 mod startup_limit_tests {
-    use super::{client_request_with_deadline, lease, observes_only, startup_limit};
+    use super::{client_request_with_deadline, lease, requires_live_resident, startup_limit};
     use std::time::{Duration, Instant};
 
     #[test]
-    fn only_the_health_question_observes_without_starting_anything() {
-        assert!(observes_only(br#"{"operation":"resident_health"}"#));
-        assert!(!observes_only(br#"{"operation":"prompt_analyze"}"#));
-        assert!(!observes_only(br"{}"));
-        assert!(!observes_only(br"not json"));
+    fn diagnostics_publication_handoffs_and_config_commands_require_a_live_resident() {
+        assert!(requires_live_resident(
+            br#"{"operation":"resident_health"}"#
+        ));
+        assert!(requires_live_resident(
+            br#"{"operation":"guard_config_load"}"#
+        ));
+        assert!(requires_live_resident(
+            br#"{"operation":"policy_effective"}"#
+        ));
+        assert!(requires_live_resident(br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"consumer":{"resident_generation":7}}}}"#));
+        assert!(requires_live_resident(br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"consumer_candidates":{"attempted":"test"}}}}"#));
+        assert!(requires_live_resident(br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"observe_only":true}}}"#));
+        assert!(!requires_live_resident(br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"shutdown":false}}}"#));
+        assert!(!requires_live_resident(
+            br#"{"operation":"prompt_analyze"}"#
+        ));
+        assert!(!requires_live_resident(br"{}"));
+        assert!(!requires_live_resident(br"not json"));
     }
 
     #[test]
-    fn a_health_question_with_no_resident_serving_is_answered_by_the_silence() {
+    fn live_only_requests_do_not_prepare_a_replacement_resident() {
         let root = std::env::temp_dir().join(format!(
             "hol-guard-observe-{}-{}",
             std::process::id(),
@@ -588,18 +733,37 @@ mod startup_limit_tests {
         ));
         std::fs::create_dir(&root).unwrap();
         let client_lease = lease::acquire(&root).unwrap();
-        let result = client_request_with_deadline(
-            &root,
-            br#"{"operation":"resident_health"}"#,
-            Instant::now() + Duration::from_secs(4),
-            &client_lease,
-        );
+        let health = br#"{"operation":"resident_health"}"#.as_slice();
+        let drain = br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"shutdown":true,"consumer":{"resident_generation":7}}}}"#.as_slice();
+        let config = br#"{"operation":"guard_config_load"}"#.as_slice();
+        let policy = br#"{"operation":"policy_effective"}"#.as_slice();
+        let receipt =
+            br#"{"operation":"swarm","request":{"query":{"input":{"action":"launch_receipt"}}}}"#
+                .as_slice();
+        let enrollment = br#"{"operation":"swarm","request":{"query":{"input":{"action":"enrollment_target"}}}}"#.as_slice();
+        let sync = br#"{"operation":"swarm","request":{"query":{"input":{"action":"sync_network_work"}}}}"#.as_slice();
+        assert!(!requires_live_resident(
+            br#"{"operation":"swarm","request":{"query":{"input":{"action":"launch"}}}}"#
+        ));
+        for payload in [receipt, enrollment, sync] {
+            let envelope = crate::strict_json_value(payload).unwrap();
+            assert!(super::swarm_lookup(&envelope));
+            assert!(!super::needs_same_live_runtime(&envelope));
+            assert!(!super::handoff::requires_own_runtime(payload));
+        }
+        for payload in [health, drain, config, policy, receipt, enrollment, sync] {
+            let result = client_request_with_deadline(
+                &root,
+                payload,
+                Instant::now() + Duration::from_secs(4),
+                &client_lease,
+            );
+            // A work request on this empty root reaches the verifier-key
+            // check. These stop before the startup lock or restart budget.
+            assert_eq!(result.unwrap_err(), "native_resident_not_serving");
+        }
         drop(client_lease);
         std::fs::remove_dir_all(&root).unwrap();
-        // A work request on this empty root reaches the spawn admission gate
-        // and fails there with `native_policy_verifier_key_missing`. The health
-        // question stops earlier, before the startup lock and the budget.
-        assert_eq!(result.unwrap_err(), "native_resident_not_serving");
     }
 
     #[test]
@@ -613,6 +777,39 @@ mod startup_limit_tests {
             Duration::from_secs(9)
         );
         assert_eq!(startup_limit(br"{}"), Duration::from_secs(9));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn foreign_policy_snapshot_receives_the_legacy_binding() {
+        use super::foreign_publication_payload;
+
+        let envelope = serde_json::json!({
+            "operation": "policy_snapshot_push",
+            "deadline_budget_ms": 500,
+            "request": {
+                "schema": "guard-policy-snapshot-push.v1",
+                "snapshot": {"generation": 1, "policy_digest": "a".repeat(64)},
+                "direct_lane": {
+                    "workspaces": ["/example"],
+                    "inputs": [],
+                    "evidence_consumer": "a".repeat(32),
+                    "workspace_readiness_lease": {"publication": "a".repeat(32), "device": 4, "inode": 2}
+                }
+            }
+        });
+        let payload = serde_json::to_vec(&envelope).unwrap();
+        let legacy_payload = foreign_publication_payload(&payload).unwrap();
+        let legacy: serde_json::Value = serde_json::from_slice(&legacy_payload).unwrap();
+        let mut expected = envelope;
+        let binding = expected["request"]["direct_lane"].as_object_mut().unwrap();
+        binding.remove("workspace_readiness_lease");
+        binding.remove("evidence_consumer");
+        assert_eq!(legacy, expected);
+        assert!(matches!(
+            foreign_publication_payload(&legacy_payload).unwrap(),
+            std::borrow::Cow::Borrowed(_)
+        ));
     }
 }
 

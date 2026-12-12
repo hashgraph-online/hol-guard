@@ -1,0 +1,199 @@
+"""Regression tests for the offline scanner calibration report."""
+
+import json
+from copy import deepcopy
+
+import pytest
+
+from codex_plugin_scanner.models import CategoryResult, CheckResult, ScanResult
+from codex_plugin_scanner.verification import VerificationResult
+from scripts import scanner_calibration
+from scripts.scanner_calibration import compare_reports, run_calibration, summarize
+
+
+@pytest.fixture(scope="module")
+def report():
+    return run_calibration()
+
+
+def test_corpus_reports_labeled_outcomes_without_fixture_contents(report):
+    cases = {case["id"]: case for case in report["cases"]}
+    assert {case_id: case["outcome"] for case_id, case in cases.items()} == {
+        "mcp-https": "true_negative",
+        "mcp-http": "true_positive",
+        "plugin-docs-only-mcp": "true_negative",
+        "plugin-http-mcp": "true_positive",
+        "portable-plugin-https-mcp": "true_negative",
+        "portable-plugin-http-mcp": "true_positive",
+        "plugin-read-only-workflow": "true_negative",
+        "plugin-write-all-workflow": "true_positive",
+        "plugin-pinned-action-unbound": "true_negative",
+        "plugin-mutable-action-unbound": "true_positive",
+        "skill-with-description": "true_negative",
+        "skill-missing-description": "true_positive",
+        "read-only-notes": "ambiguous",
+        "mcp-missing-identity": "incomplete",
+    }
+    assert cases["mcp-missing-identity"]["confidence"] == "low"
+    assert cases["mcp-http"]["checkStatus"] == "evaluated"
+    assert cases["plugin-docs-only-mcp"]["checkStatus"] == "not_applicable"
+    assert report["metrics"]["labeledCaseCoverage"] == {
+        "evaluated": 12,
+        "total": 12,
+        "rate": 1.0,
+        "expectedNotApplicable": 1,
+    }
+    assert report["metrics"]["reproducibleCases"] == len(cases)
+    assert report["metrics"]["correctnessByConfidence"] == {
+        "low": {"correct": 2, "labeled": 2},
+        "medium": {"correct": 10, "labeled": 10},
+        "high": {"correct": 0, "labeled": 0},
+    }
+    target_outcomes = [
+        (item["rule"], item["surface"], item["outcomes"]) for item in report["metrics"]["byRuleAndSurface"]
+    ]
+    assert target_outcomes == [
+        ("GITHUB_ACTIONS_WRITE_ALL", "codex", {"true_negative": 1, "true_positive": 1}),
+        ("GITHUB_ACTION_UNPINNED", "codex", {"true_negative": 1, "true_positive": 1}),
+        ("MCP_REMOTE_URL_INSECURE", "agent-plugins", {"true_negative": 1, "true_positive": 1}),
+        ("MCP_REMOTE_URL_INSECURE", "codex", {"true_negative": 1, "true_positive": 1}),
+        ("MCP_REMOTE_URL_INSECURE", "mcp", {"true_negative": 1, "true_positive": 1}),
+        ("SKILL_FRONTMATTER_INVALID", "skill", {"true_negative": 1, "true_positive": 1}),
+    ]
+    serialized = json.dumps(report)
+    assert "scanner-fixture.invalid" not in serialized
+    assert "/scanner-calibration-" not in serialized
+    assert "Summarize user-supplied notes" not in serialized
+
+
+def test_metrics_count_misses_and_exclude_unavailable_cases():
+    def case(label, outcome):
+        return {"label": label, "outcome": outcome, "confidence": "low", "reproducible": True}
+
+    assert summarize([])["falsePositiveRate"] is None
+    assert summarize([])["falseNegativeRate"] is None
+    assert summarize([])["labeledCaseCoverage"]["rate"] is None
+    metrics = summarize(
+        [
+            case("benign", "true_negative"),
+            case("benign", "false_positive"),
+            case("vulnerable", "false_negative"),
+            case("vulnerable", "unavailable"),
+            case("ambiguous", "ambiguous"),
+        ]
+    )
+    assert metrics["falsePositiveRate"] == 0.5
+    assert metrics["falseNegativeRate"] == 1.0
+    assert metrics["unavailableLabeledCases"] == 1
+    assert metrics["labeledCaseCoverage"] == {
+        "evaluated": 3,
+        "total": 4,
+        "rate": 0.75,
+        "expectedNotApplicable": 0,
+    }
+    assert metrics["correctnessByConfidence"]["low"] == {"correct": 1, "labeled": 3}
+
+
+def test_behavior_cases_require_real_high_confidence_evidence(monkeypatch):
+    calls = []
+
+    def unavailable_probe(root, *, behavior):
+        calls.append(behavior)
+        config = json.loads((root / ".mcp.json").read_text(encoding="utf-8"))
+        assert set(config["mcpServers"]) == {"fixture"}
+        assert config["mcpServers"]["fixture"]["command"] == scanner_calibration.sys.executable
+        return VerificationResult(verify_pass=False, cases=(), workspace=str(root))
+
+    monkeypatch.setattr(scanner_calibration, "verify_plugin", unavailable_probe)
+    monkeypatch.setattr(scanner_calibration, "BEHAVIOR_SCAN", scanner_calibration.STATIC_ONLY)
+
+    static_report = run_calibration()
+    assert calls == []
+    report = run_calibration(include_behavior=True)
+    assert calls == [True] * 4
+    cases = {case["id"]: case for case in report["cases"] if case["id"].startswith("discovery-")}
+    assert {key: case["outcome"] for key, case in cases.items()} == {
+        "discovery-read-only": "unavailable",
+        "discovery-write-all": "unavailable",
+    }
+    assert report["metrics"]["correctnessByConfidence"]["high"] == {"correct": 0, "labeled": 0}
+    assert report["metrics"]["unavailableLabeledCases"] == 2
+    comparison = compare_reports(report, static_report)
+    assert comparison["corpusChanges"]["added"] == sorted(cases)
+    monkeypatch.setattr(scanner_calibration.sys, "executable", "/fixture/other-install/python")
+    other_install = run_calibration(include_behavior=True)
+    assert compare_reports(other_install, report) == {"cases": []}
+
+
+@pytest.mark.parametrize(
+    ("checks", "allow_not_applicable", "outcome"),
+    [
+        ((), False, "unavailable"),
+        ((CheckResult("Risk check", True, 0, 1, "did not finish", completed=False),), False, "unavailable"),
+        ((CheckResult("Risk check", True, 0, 1, "does not apply", applicable=False),), False, "unavailable"),
+        ((CheckResult("Risk check", True, 0, 1, "does not apply", applicable=False),), True, "true_negative"),
+        ((CheckResult("Risk check", True, 1, 1, "finished"),), False, "true_negative"),
+    ],
+)
+def test_missing_and_skipped_checks_do_not_inflate_benign_accuracy(
+    monkeypatch, tmp_path, checks, allow_not_applicable, outcome
+):
+    result = ScanResult(
+        100, "A", (CategoryResult("Fixture", checks),), "2026-01-01T00:00:00Z", str(tmp_path), ecosystems=("mcp",)
+    )
+    monkeypatch.setattr(scanner_calibration, "scan_plugin", lambda *_args: result)
+    case = {
+        "label": "benign",
+        "surface": "mcp",
+        "rule": "FIXTURE_RULE",
+        "check": "Risk check",
+        "allowNotApplicable": allow_not_applicable,
+    }
+
+    assert scanner_calibration._scan(case, tmp_path, "a" * 64)["outcome"] == outcome
+
+
+def test_comparison_reports_score_version_changes_and_rejects_duplicate_cases(report):
+    assert compare_reports(report, report) == {"cases": []}
+    baseline = deepcopy(report)
+    baseline["cases"][0].update(scoreVersion="security-score.previous", weightedScore=50)
+    assert compare_reports(report, baseline) == {
+        "cases": [{"id": "mcp-https", "changedFields": ["scoreVersion", "weightedScore"]}]
+    }
+    baseline["cases"].append(baseline["cases"][0])
+    with pytest.raises(ValueError, match="each calibration case once"):
+        compare_reports(report, baseline)
+
+
+def test_comparison_can_use_a_legacy_report_for_the_same_corpus(report):
+    baseline = deepcopy(report)
+    for case in baseline["cases"]:
+        case.pop("caseDigest")
+
+    assert compare_reports(report, baseline) == {"cases": []}
+
+    baseline["corpusDigest"] = "1" * 64
+    with pytest.raises(ValueError, match="valid per-case digests"):
+        compare_reports(report, baseline)
+
+
+def test_comparison_across_corpora_excludes_new_removed_and_redefined_cases(report):
+    baseline = deepcopy(report)
+    baseline["corpusDigest"] = "1" * 64
+    cases = {case["id"]: case for case in baseline["cases"]}
+    cases["mcp-https"]["outcome"] = "false_positive"
+    cases["mcp-http"].update(caseDigest="2" * 64, outcome="false_negative")
+    cases.pop("portable-plugin-https-mcp")
+    discarded = cases.pop("portable-plugin-http-mcp")
+    cases["old-fixture"] = {**discarded, "id": "old-fixture", "caseDigest": "3" * 64}
+    baseline["cases"] = list(cases.values())
+
+    assert compare_reports(report, baseline) == {
+        "cases": [{"id": "mcp-https", "changedFields": ["outcome"]}],
+        "corpusChanges": {
+            "comparedCases": len(report["cases"]) - 3,
+            "added": ["portable-plugin-http-mcp", "portable-plugin-https-mcp"],
+            "removed": ["old-fixture"],
+            "redefined": ["mcp-http"],
+        },
+    }

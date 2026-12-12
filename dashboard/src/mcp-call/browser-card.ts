@@ -1,15 +1,19 @@
 import type {
   GuardBrowserCardV1,
   GuardBrowserProfileLineV1,
+  GuardBrowserSiteAddressFlagV1,
   GuardBrowserSurfaceV1,
   GuardBrowserVerbV1,
 } from "../guard-types";
 import { parseProviderFindings } from "../browser-call/browser-provider-finding-model";
 import type { McpCallBody } from "./composio-calls";
 import { THOUGHT_CAPTION } from "./composio-calls";
-import type { McpFact } from "./mcp-call-types";
+import type { McpConsequence, McpFact } from "./mcp-call-types";
 import type { McpEffectKind } from "./mcp-effects";
 import { codeOf, textOf } from "./mcp-input";
+import { MASKED_VALUE, maskScriptSecrets } from "./script-mask";
+import { cookieFacts } from "./browser-cookie-scope";
+import { localTargetFacts } from "./browser-local-target";
 
 /**
  * A browser review drawn from Core's native card (`BrowserCardV1`). Core built
@@ -30,7 +34,8 @@ const VERBS: Record<GuardBrowserVerbV1, { title: string; effect: McpEffectKind }
   upload: { title: "Upload a file to a website", effect: "send" },
   download: { title: "Download a file", effect: "write" },
   evaluate: { title: "Run code on the page", effect: "run-code" },
-  cookie_read: { title: "Read the site's cookies", effect: "read" },
+  // Cookies carry sign-ins, so whoever reads them can act as you on the site.
+  cookie_read: { title: "Read the site's cookies", effect: "act-as-you" },
   cookie_write: { title: "Change the site's cookies", effect: "act-as-you" },
   storage_read: { title: "Read the site's stored data", effect: "read" },
   storage_write: { title: "Change the site's stored data", effect: "act-as-you" },
@@ -62,7 +67,23 @@ const SURFACES: Record<GuardBrowserSurfaceV1, string> = {
   password_field: "Password field",
 };
 
+const ADDRESS_FLAGS: Record<GuardBrowserSiteAddressFlagV1, string> = {
+  international: "Uses international letters. Check the spelling",
+  ip_address: "A bare IP address, not a site name",
+  local_network: "On a private network, not the public web",
+};
+
+/** A plain host name (letters, digits, dots, hyphens), or null. */
+function hostOrNull(value: unknown): string | null {
+  return typeof value === "string" && /^[a-z0-9.-]{1,253}$/i.test(value) ? value.toLowerCase() : null;
+}
+
+export function browserAddressFlagLabel(flag: GuardBrowserSiteAddressFlagV1): string {
+  return ADDRESS_FLAGS[flag];
+}
+
 const INPUT_NOUNS = { text: "text", key: "keys", file: "file path", script: "code" } as const;
+const INPUT_FACT_LABELS = { text: "What it types", key: "What it types", file: "File", script: "Code" } as const;
 const CODE_KEYS = ["function", "script", "expression", "code", "text"];
 const BASIS = "Read from Guard's browser driver profile for this tool.";
 
@@ -98,6 +119,11 @@ export function parseBrowserCard(value: unknown): GuardBrowserCardV1 | null {
       origin: stringOrNull(site.origin),
       first_visit_in_task: site.first_visit_in_task === true,
       left_granted_site: site.left_granted_site === true,
+      registrable_domain: hostOrNull(site.registrable_domain),
+      address_flags: Array.isArray(site.address_flags)
+        ? [...new Set(site.address_flags.filter((flag): flag is GuardBrowserSiteAddressFlagV1 =>
+            typeof flag === "string" && Object.hasOwn(ADDRESS_FLAGS, flag)))]
+        : [],
     },
     profile_line: profile as GuardBrowserProfileLineV1,
     detail: {
@@ -127,8 +153,111 @@ export function browserInputSummary(card: GuardBrowserCardV1): string | null {
   const { input_kind: kind, input_length: length, input_masked: masked } = card.detail;
   if (kind === null) return null;
   const size = length === null ? null : `${length} ${length === 1 ? "character" : "characters"}`;
+  if (masked && kind === "script") return size === null ? "Code · secret values hidden" : `${size} of code · secret values hidden`;
   if (masked) return size === null ? "Hidden" : `Hidden · ${size}`;
   return size === null ? INPUT_NOUNS[kind] : `${size} of ${INPUT_NOUNS[kind]}`;
+}
+
+/**
+ * Every code field the call carries. The driver may run any of them, so a
+ * harmless decoy in one field must not hide the code in another: when more
+ * than one holds code, each is shown under its field name.
+ */
+function scriptText(input: Record<string, unknown> | null): string | null {
+  if (input === null) return null;
+  const fields = CODE_KEYS.flatMap((key) => {
+    const text = codeOf(input[key]);
+    return text === null ? [] : [{ key, text }];
+  });
+  if (fields.length === 0) return null;
+  if (fields.length === 1) return fields[0].text;
+  return fields.map(({ key, text }) => `// ${key}\n${text}`).join("\n\n");
+}
+
+export { MASKED_VALUE, maskScriptSecrets };
+
+const ACT_AS_YOU = "Where you are signed in, it can do what you can, like buy, post or change settings.";
+
+/**
+ * What approving lets happen, from the verb Core read in the driver profile.
+ * Unlike a tool read by its name, Guard knows what a profiled browser step
+ * does, so the note says it plainly and is worded for the site it acts on.
+ */
+/**
+ * An upload whose files look like keys or sign-in data. The card leads with that,
+ * because a sent key works for whoever receives it and cannot be called back.
+ */
+export function browserSecretUploadConsequence(site: string | null): McpConsequence {
+  return {
+    tone: "danger",
+    text: `Sends what looks like a key or sign-in file to ${site ?? "the page"}. Whoever receives it may be able to sign in as you, and it cannot be taken back once sent.`,
+  };
+}
+
+export function browserConsequence(
+  verb: GuardBrowserVerbV1,
+  site: string | null,
+  hasCode = true,
+  inputShown = true,
+  runsCode = false,
+): McpConsequence {
+  const on = site ?? "the page";
+  switch (verb) {
+    case "navigate":
+      // A `javascript:` address runs code in the open page instead of opening a new one.
+      if (runsCode) {
+        return {
+          tone: "danger",
+          text: `Runs code from the address in ${on}. Page code can read what you see there and act as you. ${ACT_AS_YOU}`,
+        };
+      }
+      // A visit carries the user's sign-in, but opening a page does not itself buy, post or change settings.
+      return {
+        tone: "care",
+        text: `Opens ${site ?? "a page"} in the browser. Where you are signed in, the site sees the visit as you.`,
+      };
+    case "read":
+    case "screenshot":
+      return { tone: "calm", text: `Lets the agent see ${on}, including anything private shown there.` };
+    case "cookie_read":
+      return {
+        tone: "danger",
+        text: `Reads the cookies for ${site ?? "the site"}. Cookies can hold your sign-in, so the agent could act as you there.`,
+      };
+    case "storage_read":
+      return { tone: "care", text: `Reads data ${site ?? "the site"} keeps in the browser, which can include sign-in tokens.` };
+    case "cookie_write":
+    case "storage_write":
+      return {
+        tone: "care",
+        text: `Changes what ${site ?? "the site"} keeps in the browser. That can sign you in or out, or change how the site treats you.`,
+      };
+    case "evaluate":
+      return {
+        tone: "danger",
+        text: hasCode
+          ? inputShown
+            ? `Runs code on ${on}. Page code can read what you see there and act as you, so check the code below.`
+            : `Runs code on ${on}. Page code can read what you see there and act as you, so check the code below. Guard hid some values in it, so what runs can differ from what is shown.`
+          : inputShown
+            ? `Runs code on ${on}. Page code can read what you see there and act as you. Guard could not show this code, so check the exact input before you allow it.`
+            : `Runs code on ${on}. Page code can read what you see there and act as you. Guard could not show this code, so allow it only if you know what the agent is running.`,
+      };
+    case "upload":
+      return { tone: "danger", text: `Sends a file from this computer to ${on}. Once sent, it may not be possible to take back.` };
+    case "download":
+      return { tone: "care", text: `Saves a file from ${on} onto this computer.` };
+    case "intercept":
+      return { tone: "danger", text: "Watches or changes the browser's network traffic, which can include your sign-in headers." };
+    case "permission":
+      return { tone: "care", text: `Changes what ${site ?? "the site"} may use, such as camera, location or notifications.` };
+    case "attach":
+      return { tone: "care", text: `Takes control of a running browser. ${ACT_AS_YOU}` };
+    case "other":
+      return { tone: "care", text: "Guard knows this step controls the browser but not exactly how. Check the details below." };
+    default:
+      return { tone: "care", text: `Works on ${on} as if it were you. ${ACT_AS_YOU}` };
+  }
 }
 
 function fact(label: string, value: string | null, key: string, kind: McpFact["kind"] = "text"): McpFact[] {
@@ -144,21 +273,23 @@ export function browserSiteLabel(origin: string | null): string | null {
 
 export function explainBrowserCard(
   card: GuardBrowserCardV1,
-  context: { connector: string; input: Record<string, unknown> | null },
+  context: { connector: string; input: Record<string, unknown> | null; inputUnread?: boolean; harness?: string | null; mcpServer?: string | null },
 ): McpCallBody {
   const { title, effect } = VERBS[card.verb];
   const { input } = context;
+  const harness = context.harness ?? null;
+  const mcpServer = context.mcpServer ?? null;
   const facts = [
     ...fact("Web page", card.site.origin, "browser_site", "url"),
+    ...localTargetFacts(card.verb, input, card.site.origin, harness, mcpServer),
     ...fact("On", card.detail.element_preview, "browser_element"),
-    ...fact(card.detail.input_kind === "script" ? "Code" : "What it types", browserInputSummary(card), "browser_input"),
+    ...cookieFacts(card.verb, input, card.site.origin, context.inputUnread === true, harness, mcpServer),
+    ...fact(INPUT_FACT_LABELS[card.detail.input_kind ?? "text"], browserInputSummary(card), "browser_input"),
     ...fact("Browser", PROFILES[card.profile_line], "browser_profile"),
     ...fact("Touches", card.risk_chips.map((chip) => SURFACES[chip]).join(", "), "browser_surfaces"),
   ];
-  const codeKey = card.verb === "evaluate" && input !== null && card.detail.input_masked !== true
-    ? (CODE_KEYS.find((key) => typeof input[key] === "string" && (input[key] as string).trim().length > 0) ?? null)
-    : null;
-  const code = codeKey !== null ? codeOf(input?.[codeKey]) : null;
+  const script = card.verb === "evaluate" ? scriptText(input) : null;
+  const code = script !== null && card.detail.input_masked ? maskScriptSecrets(script) : script;
   const thought = textOf(input?.thought, 300);
   const site = browserSiteLabel(card.site.origin);
   const rowTitle = card.verb === "navigate" && site !== null ? `Open ${site}` : title;
@@ -168,6 +299,13 @@ export function explainBrowserCard(
     aside: null,
     effect,
     effectBasis: BASIS,
+    consequence: browserConsequence(
+      card.verb,
+      site,
+      code !== null,
+      !card.detail.input_masked,
+      card.risk_chips.includes("script_eval"),
+    ),
     facts,
     steps: [],
     quotes: thought !== null ? { caption: THOUGHT_CAPTION, items: [thought] } : null,

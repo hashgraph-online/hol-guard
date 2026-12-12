@@ -7,6 +7,7 @@ direct-lane binding.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, cast
@@ -18,6 +19,8 @@ from ..native_hook_render import (
     native_render_cli,
     native_unavailable_event_response,
 )
+from ..native_post_tool_evidence import POST_TOOL_EVIDENCE_ACK_FEATURE
+from ..native_runtime import native_runtime_status
 
 if TYPE_CHECKING:
     from .hook_worker import HookWorker
@@ -26,6 +29,28 @@ _PERMISSION_PASSTHROUGH_HARNESSES = frozenset({"codex", "copilot", "devin", "zco
 MEDIATION_FIELD = "structured_content_mediation"
 _MEDIATION_SCHEMA = "guard-structured-content-mediation.v1"
 _PI_ALIASES = {"pi-agent": "pi", "pi-coding-agent": "pi", "oh-my-pi": "omp"}
+
+
+def legacy_worker_route(harness: str, event: str, payload: Mapping[str, object]) -> str:
+    """Keep worker routing compatible with a peer that sends no Rust route."""
+    stripped_harness = harness.strip().lower()
+    canonical_harness = stripped_harness.replace("_", "-")
+    tool_name = payload.get("tool_name")
+    if (
+        canonical_harness == "claude-code"
+        and event.strip().lower().replace("_", "") == "posttooluse"
+        and isinstance(tool_name, str)
+        and tool_name.strip().lower() == "askuserquestion"
+    ):
+        return "claude_question"
+    if (
+        event in {"PermissionRequest", "copilotPermissionRequest"}
+        and canonical_harness in _PERMISSION_PASSTHROUGH_HARNESSES
+    ):
+        return "permission_passthrough"
+    if event == "PreToolUse" and stripped_harness == "cursor":
+        return "cursor_pretool"
+    return "hook_review"
 
 
 def withholds_structured_destination(*, harness: str, event_name: str) -> bool:
@@ -56,6 +81,7 @@ def structured_outage_overlay(
     guard_home: Path,
     deadline: float | None,
     load_config: object | None = None,
+    projection: object = None,
 ) -> dict[str, object]:
     # Let the resident choose the harness alias and event disposition. The
     # Python alias table remains only as the compatibility fallback when the
@@ -63,16 +89,19 @@ def structured_outage_overlay(
     withhold = withhold_structured_destination({})
     if deadline is not None and monotonic() >= deadline:
         return withhold if withholds_structured_destination(harness=harness, event_name=event_name) else {}
-    try:
-        rendered = native_render_cli(
-            "structured_outage",
-            harness,
-            {"event_name": event_name},
-            guard_home=guard_home,
-            deadline=deadline,
-        )
-    except (OSError, RuntimeError, TypeError, ValueError):
-        rendered = None
+    if isinstance(projection, dict):
+        rendered = ("document", projection)
+    else:
+        try:
+            rendered = native_render_cli(
+                "structured_outage",
+                harness,
+                {"event_name": event_name},
+                guard_home=guard_home,
+                deadline=deadline,
+            )
+        except (OSError, RuntimeError, TypeError, ValueError):
+            rendered = None
     if deadline is not None and monotonic() >= deadline:
         native_overlay = rendered[1] if rendered is not None and rendered[0] == "document" else None
         if native_overlay:
@@ -114,13 +143,18 @@ def unavailable_event_response(
 ) -> dict[str, object]:
     """Return a fail-safe response after the resident misses event identity."""
 
+    capabilities = native_runtime_status(deadline_monotonic=deadline).capabilities
+    # Capable writers get one ordered submission after event identification.
+    # Keep the renderer read-only so a lost rendering reply cannot replay discovery.
+    render_records_activity = capabilities is None or POST_TOOL_EVIDENCE_ACK_FEATURE not in capabilities.features
     try:
         native = native_unavailable_event_response(
             payload,
             harness,
             guard_home=guard_home,
             deadline=deadline,
-            record_post_tool_activity=True,
+            record_post_tool_activity=render_records_activity,
+            include_structured_outage=True,
         )
     except (OSError, RuntimeError, TypeError, ValueError):
         native = None
@@ -146,6 +180,7 @@ def unavailable_event_response(
                 guard_home=guard_home,
                 workspace=workspace,
                 deadline=deadline,
+                projection=native.get("structured_outage"),
             )
 
     # A missing renderer leaves only the bounded compatibility response. This

@@ -18,8 +18,8 @@ use crate::policy_store::policy_snapshot_materialize::{
     materialize, parse_request, runtime_directory,
 };
 use guard_policy_snapshot::{
-    canonical_json_bytes, POLICY_SNAPSHOT_ACK_REQUIRES_NEW_GENERATION, POLICY_SNAPSHOT_MAX_BYTES,
-    POLICY_SNAPSHOT_PUSH_SCHEMA,
+    canonical_json_bytes, WorkspaceReadinessLease, POLICY_SNAPSHOT_ACK_REQUIRES_NEW_GENERATION,
+    POLICY_SNAPSHOT_MAX_BYTES, POLICY_SNAPSHOT_PUSH_SCHEMA,
 };
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -68,6 +68,8 @@ struct Ack {
     generation: u64,
     policy_digest: String,
     resident_generation: u64,
+    workspace_readiness_publication: Option<String>,
+    windows_evidence_publication: Option<String>,
 }
 
 pub(crate) fn is_command(command: &str) -> bool {
@@ -88,10 +90,19 @@ pub(crate) fn run(mut input: impl BufRead, mut output: impl Write) -> Result<(),
     }
     let request = read_line(&mut input)?;
     let answer = match publish(&settings, &request, started, &mut input, &mut output) {
-        Ok((snapshot, resident_generation)) => json!({"published": {
-            "snapshot": snapshot,
-            "resident_generation": resident_generation,
-        }}),
+        Ok((snapshot, ack)) => {
+            let mut published = json!({
+                "snapshot": snapshot,
+                "resident_generation": ack.resident_generation,
+            });
+            if let Some(publication) = ack.workspace_readiness_publication {
+                published["workspace_readiness_publication"] = publication.into();
+            }
+            if let Some(publication) = ack.windows_evidence_publication {
+                published["windows_evidence_publication"] = publication.into();
+            }
+            json!({"published": published})
+        }
         Err(code) => json!({"error": code}),
     };
     write_line(&mut output, &answer)
@@ -103,7 +114,7 @@ fn publish(
     started: Instant,
     input: &mut impl BufRead,
     output: &mut impl Write,
-) -> Result<(Value, u64), String> {
+) -> Result<(Value, Ack), String> {
     let mut renewal: Option<u64> = None;
     loop {
         let mut request = parse_request(request_bytes)?;
@@ -172,7 +183,31 @@ fn publish(
         if ack.generation != generation || ack.policy_digest != policy_digest {
             return Err(ACK_MISMATCH.into());
         }
-        return Ok((snapshot, ack.resident_generation));
+        if ack
+            .workspace_readiness_publication
+            .as_deref()
+            .is_some_and(|actual| {
+                settings.direct_lane.as_ref().and_then(|binding| {
+                    binding["workspace_readiness_lease"]["publication"].as_str()
+                }) != Some(actual)
+            })
+        {
+            return Err(ACK_MISMATCH.into());
+        }
+        if ack
+            .windows_evidence_publication
+            .as_deref()
+            .is_some_and(|actual| {
+                settings
+                    .direct_lane
+                    .as_ref()
+                    .and_then(|binding| binding["evidence_consumer"].as_str())
+                    != Some(actual)
+            })
+        {
+            return Err(ACK_MISMATCH.into());
+        }
+        return Ok((snapshot, ack));
     }
 }
 
@@ -249,7 +284,15 @@ fn decode_ack(value: &Value) -> Option<Ack> {
         "idempotent",
         "resident_generation",
     ];
-    if object.len() != KEYS.len() || !KEYS.iter().all(|key| object.contains_key(*key)) {
+    let publication = object.get("workspace_readiness_publication");
+    let windows_evidence = object.get("windows_evidence_publication");
+    if publication.is_some() && windows_evidence.is_some() {
+        return None;
+    }
+    if object.len()
+        != KEYS.len() + usize::from(publication.is_some()) + usize::from(windows_evidence.is_some())
+        || !KEYS.iter().all(|key| object.contains_key(*key))
+    {
         return None;
     }
     let renew = match object.get("status")?.as_str()? {
@@ -261,6 +304,26 @@ fn decode_ack(value: &Value) -> Option<Ack> {
     let resident_generation = positive(object.get("resident_generation")?)?;
     let policy_digest = object.get("policy_digest")?.as_str()?;
     let idempotent = object.get("idempotent")?.as_bool()?;
+    let workspace_readiness_publication = match publication {
+        Some(value) => {
+            let publication = value.as_str()?;
+            if renew || !WorkspaceReadinessLease::valid_publication(publication) {
+                return None;
+            }
+            Some(publication.to_owned())
+        }
+        None => None,
+    };
+    let windows_evidence_publication = match windows_evidence {
+        Some(value) => {
+            let publication = value.as_str()?;
+            if renew || !WorkspaceReadinessLease::valid_publication(publication) {
+                return None;
+            }
+            Some(publication.to_owned())
+        }
+        None => None,
+    };
     if !valid_digest(policy_digest) || (renew && idempotent) {
         return None;
     }
@@ -269,6 +332,8 @@ fn decode_ack(value: &Value) -> Option<Ack> {
         generation,
         policy_digest: policy_digest.to_owned(),
         resident_generation,
+        workspace_readiness_publication,
+        windows_evidence_publication,
     })
 }
 

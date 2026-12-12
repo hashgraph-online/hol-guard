@@ -20,6 +20,93 @@ fn host() -> Value {
 }
 
 #[test]
+fn codex_live_precheck_uses_the_adapter_payload_and_rebuilds_the_envelope() {
+    use super::{envelope_map, OValue};
+
+    let adapter = json!({
+        "harness": "codex", "event_name": "PreToolUse", "workspace": null,
+        "home_dir": null, "path_env": null, "devin_project_dir": null, "host": host(),
+        "payload": ["d", "hook_event_name", "PreToolUse", "tool_name", "Bash",
+                    "tool_input", ["d", "command", "echo original"]],
+    });
+    let typed = serde_json::from_value(adapter.clone()).unwrap();
+    let (stored, _) = envelope_map(&typed).ok().unwrap();
+    let stored: Value = serde_json::from_str(&OValue::Map(stored).compact_json()).unwrap();
+    let mut query = json!({
+        "kind": "codex_live_precheck", "adapter": adapter,
+        "facts": {
+            "resolution_action": "allow", "artifact_hash": "fixture-approval-hash",
+            "row_request_id": "fixture-live-request", "stored_envelope": stored,
+            "previous_resolution_action": null, "previous_status": null,
+            "request_id": "fixture-live-request", "authority_resolved": true,
+            "hook_event_name": "PreToolUse", "fresh_envelope": stored,
+        },
+    });
+    let check = |query: Value| {
+        resident(envelope(HOOK_ADAPTER_REQUEST_SCHEMA, query)).unwrap()["payload"]
+            ["review_required"]
+            .as_bool()
+            .unwrap()
+    };
+    assert!(check(query.clone()));
+
+    let mut raw_query = query.clone();
+    raw_query["adapter"]["payload"] = json!(["d"]);
+    let raw_input = |command: &str| {
+        format!(
+            r#"{{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{{"command":"echo shadowed","command":"{command}"}}}}"#
+        )
+    };
+    raw_query["hook_input"] = json!(raw_input("echo original"));
+    let raw_check = |query| {
+        let mut packet = envelope(HOOK_ADAPTER_REQUEST_SCHEMA, query);
+        packet["operation"] = json!("codex_live_input");
+        resident(packet).unwrap()
+    };
+    let matching = raw_check(raw_query.clone());
+    assert_eq!(matching["payload"]["precheck"]["review_required"], true);
+    assert_eq!(
+        matching["payload"]["hook_payload"],
+        query["adapter"]["payload"]
+    );
+    let mut store_input =
+        json!({"adapter": raw_query["adapter"], "hook_input": raw_query["hook_input"]});
+    store_input["adapter"]["workspace"] = json!("/caller-supplied-workspace");
+    let row_facts = json!({"facts": raw_query["facts"], "workspace": null});
+    assert_eq!(
+        super::codex_live_input::store_projection(&store_input, &row_facts),
+        Some(matching["payload"].clone())
+    );
+    let mut raw_store_input = json!({"hook_input": raw_query["hook_input"], "host": host()});
+    assert_eq!(
+        super::codex_live_input::store_projection(&raw_store_input, &row_facts),
+        Some(matching["payload"].clone())
+    );
+    raw_store_input["workspace"] = json!("/caller-supplied-workspace");
+    assert!(super::codex_live_input::store_projection(&raw_store_input, &row_facts).is_none());
+    raw_query["hook_input"] = json!(raw_input("echo changed"));
+    let changed = raw_check(raw_query.clone());
+    assert_eq!(changed["payload"]["precheck"]["review_required"], false);
+    assert_eq!(changed["payload"]["hook_payload"], Value::Null);
+    raw_query["hook_input"] = json!("[1, 2]");
+    assert_eq!(
+        raw_check(raw_query.clone())["payload"],
+        json!({"hook_payload": null})
+    );
+    raw_query["hook_input"] = json!(r#"{"tool_name":"\ud800"}"#);
+    assert_eq!(
+        raw_check(raw_query)["code"],
+        "native_hook_adapter_raw_input_unrepresentable"
+    );
+
+    query["adapter"]["payload"][6][2] = json!("echo changed");
+    assert!(!check(query.clone()));
+    query["adapter"]["payload"][6][2] = json!("echo original");
+    query["adapter"]["payload"][2] = json!("PostToolUse");
+    assert!(!check(query));
+}
+
+#[test]
 fn binds_the_request_and_answers_command_detail() {
     let reply = resident(envelope(
         HOOK_ADAPTER_REQUEST_SCHEMA,

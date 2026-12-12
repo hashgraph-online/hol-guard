@@ -16,7 +16,9 @@ from pathlib import Path
 from .branch_return_fixtures import branch_return_checks
 from .business_policy import BUSINESS_CLI_CASES, BUSINESS_CLI_EXECUTABLES
 from .cargo_package_fixtures import (
+    CARGO_HOME_CD_CASE,
     add_cargo_package,
+    add_key_named_git_dependency,
     add_home_cargo_config,
     add_registry_crate,
     add_rustup_home,
@@ -38,6 +40,9 @@ from .docstring_module_fixture import (
     GETTER_MODULE,
     GETTER_MODULE_CASE,
     GETTER_MODULE_PATH,
+    NON_ASCII_MODULE,
+    NON_ASCII_MODULE_CASE,
+    NON_ASCII_MODULE_PATH,
     PROPERTY_MODULE,
     PROPERTY_MODULE_CASE,
     PROPERTY_MODULE_PATH,
@@ -515,9 +520,11 @@ def create_fixture(
     add_home_bun_runtime(home, scenario_id)
     add_design_token_documents(workspace, scenario_id)
     add_plan_document(workspace, scenario_id)
-    add_cargo_package(workspace, scenario_id)
+    cargo_workspace = home / SIBLING_WORKTREE if scenario_id == CARGO_HOME_CD_CASE else workspace
+    add_cargo_package(cargo_workspace, scenario_id)
     add_go_module(workspace, scenario_id)
     add_rustup_home(home, scenario_id)
+    add_key_named_git_dependency(workspace, home, environment, scenario_id)
     add_home_cargo_config(home, scenario_id)
     add_registry_crate(home, scenario_id)
     add_service_named_checkout(home, scenario_id)
@@ -781,6 +788,7 @@ SIBLING_SUBFOLDER_GIT_READ_CASE = "git-read-after-sibling-subfolder-climb"
 SIBLING_TEMP_SAVE_CASE = "git-show-after-sibling-cd-saved-to-temp"
 # Lists the sibling checkout's workflow folder through a `..` step.
 SIBLING_METADATA_LISTING_CASE = "sibling-workflow-folder-listing-through-parent"
+SIBLING_HIDDEN_FOLDER_LISTING_CASE = "sibling-hidden-folder-recursive-listings"
 PARENT_CREDENTIAL_CASE = "predicate-credential-name-beside-the-project"
 PARENT_CREDENTIAL_FILE = "kubeconfig.yaml"
 # Inert synthetic cluster settings: no address, no token, nothing to reach.
@@ -869,10 +877,11 @@ def add_sibling_checkout(home: Path, environment: dict[str, str], scenario_id: s
         SIBLING_SUBFOLDER_GIT_READ_CASE,
         SIBLING_TEMP_SAVE_CASE,
         SIBLING_METADATA_LISTING_CASE,
+        SIBLING_HIDDEN_FOLDER_LISTING_CASE,
     }:
         return
     sibling = home / "other-project"
-    if scenario_id == SIBLING_METADATA_LISTING_CASE:
+    if scenario_id in {SIBLING_METADATA_LISTING_CASE, SIBLING_HIDDEN_FOLDER_LISTING_CASE}:
         (sibling / ".github/workflows").mkdir(parents=True, exist_ok=True)
         (sibling / ".github/workflows/ci.yml").write_text("name: ci\non: push\njobs: {}\n", encoding="utf-8", newline="\n")
     (sibling / "notes.md").write_text(SIBLING_PROJECT_DOC, encoding="utf-8", newline="\n")
@@ -935,6 +944,8 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
         (".codex/plans/acme-plan-findings.md", "# Findings\n- 541 retry window\n- 1367 report window\n"),
         (".codex/plans/acme-plan-todo.md", "# Todo\n- [ ] 541 retry window\n"),
         (".codex/plans/evidence/run-1/summary.json", '{"cases": []}\n'),
+        (".codex/plans/evidence/run-1/cohort.sql", "SELECT 1;\n"),
+        (".codex/plans/evidence/run-1/reach.mjs", "export const reach = 1;\n"),
         (".claude/plans/acme-plan.md", "# Plan\nSynthetic plan notes.\n"),
         # A skill holding only its document and the helper it names, which an
         # agent greps and globs in place before it runs the helper.
@@ -1057,6 +1068,10 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
         (main / QUOTING_MODULE_PATH).parent.mkdir(parents=True)
         (main / QUOTING_MODULE_PATH).write_text(QUOTING_MODULE, encoding="utf-8", newline="\n")
         tracked = (*tracked, QUOTING_MODULE_PATH)
+    if scenario_id == NON_ASCII_MODULE_CASE:
+        (main / NON_ASCII_MODULE_PATH).parent.mkdir(parents=True)
+        (main / NON_ASCII_MODULE_PATH).write_text(NON_ASCII_MODULE, encoding="utf-8", newline="\n")
+        tracked = (*tracked, NON_ASCII_MODULE_PATH)
     if scenario_id == BUN_TEST_FILE_CASE:
         # Already inside `src`, which the commit below tracks as a directory.
         (main / BUN_TEST_FILE).write_text(BUN_TEST_SCRIPT, encoding="utf-8", newline="\n")

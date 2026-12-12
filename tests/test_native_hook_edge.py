@@ -8,13 +8,13 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.hook_execution_environment import (
+    HOOK_EXECUTION_ENVIRONMENT_KEY,
     LIBRARY_SEARCH_PATH_NAMES,
     collect_hook_execution_environment,
 )
 from codex_plugin_scanner.guard.hook_review.hook_worker_native import _edge_harness_response
 from codex_plugin_scanner.guard.native_hook_edge import _decode_edge, review_raw_hook_native
 from codex_plugin_scanner.guard.native_hook_render import canonical_hook_event_name
-from codex_plugin_scanner.guard.native_route_receipt import native_hook_route
 from codex_plugin_scanner.guard.native_runtime import (
     NativeRuntimeCapabilities,
     NativeRuntimeIdentity,
@@ -57,7 +57,11 @@ def test_execution_lookup_context_is_feature_gated_and_omits_environment_values(
     monkeypatch.setenv("XDG_CONFIG_HOME", "/verified/user/config")
     monkeypatch.setenv("GIT_EXTERNAL_DIFF", "synthetic-secret-must-not-serialize")
     arguments = dict(
-        payload={"tool_name": "bash", "command": "git status --short"},
+        payload={
+            "tool_name": "bash",
+            "command": "git status --short",
+            HOOK_EXECUTION_ENVIRONMENT_KEY: collect_hook_execution_environment(),
+        },
         harness="omp",
         event="PreToolUse",
         guard_home=Path("/guard"),
@@ -77,21 +81,22 @@ def test_execution_lookup_context_is_feature_gated_and_omits_environment_values(
     assert "GIT_EXTERNAL_DIFF" in context["environment_names"]
     assert b"synthetic-secret-must-not-serialize" not in encoded
     monkeypatch.setenv("GIT_EXTERNAL_DIFF", "different-synthetic-value")
+    arguments["payload"][HOOK_EXECUTION_ENVIRONMENT_KEY] = collect_hook_execution_environment()
     changed = json.loads(_encode_hook_envelope(**arguments, execution_context_supported=True))
     assert changed["source"]["execution_environment"]["environment_digest"] != context["environment_digest"]
     forwarded = {**context, "path": "/actual/caller/bin"}
-    arguments["payload"]["guard_execution_environment"] = forwarded
+    arguments["payload"][HOOK_EXECUTION_ENVIRONMENT_KEY] = forwarded
     encoded = json.loads(_encode_hook_envelope(**arguments, execution_context_supported=True))
     assert encoded["source"]["execution_environment"] == forwarded
     assert "guard_execution_environment" not in encoded["raw_payload"]
     monkeypatch.setenv("XDG_CONFIG_HOME", "")
-    arguments["payload"].pop("guard_execution_environment", None)
+    arguments["payload"][HOOK_EXECUTION_ENVIRONMENT_KEY] = collect_hook_execution_environment()
     empty_xdg = json.loads(_encode_hook_envelope(**arguments, execution_context_supported=True))
     empty_context = empty_xdg["source"]["execution_environment"]
     assert empty_context["xdg_config_home"] is None
     assert empty_context["git_config_no_system"] is False
     assert "XDG_CONFIG_HOME" not in empty_context["environment_names"]
-    arguments["payload"]["guard_execution_environment"] = None
+    arguments["payload"][HOOK_EXECUTION_ENVIRONMENT_KEY] = None
     unavailable = json.loads(_encode_hook_envelope(**arguments, execution_context_supported=True))
     assert "execution_environment" not in unavailable["source"]
 
@@ -398,7 +403,6 @@ def test_raw_hook_bridge_refuses_a_resident_whose_edge_does_not_check_itself(
         policy_snapshot={"generation": 1},
     )
     assert result is None
-    assert native_hook_route() == "native_fail_safe"
     assert not calls
 
 
@@ -445,6 +449,14 @@ def test_raw_hook_bridge_preserves_payload_for_rust_parsing(
         ),
     )
     captured: dict[str, object] = {}
+    projected = {"path": "/caller/bin", "environment_names": [], "environment_digest": "e" * 64}
+    projection_deadlines: list[float] = []
+
+    def project(*, deadline: float) -> dict[str, object]:
+        projection_deadlines.append(deadline)
+        return projected
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_edge.current_hook_execution_environment", project)
 
     def fake_client(**kwargs: object) -> bytes:
         captured.update(kwargs)
@@ -474,12 +486,15 @@ def test_raw_hook_bridge_preserves_payload_for_rust_parsing(
     if not execution_context_supported:
         assert result is None
         assert not captured
+        assert not projection_deadlines
         return
     assert result == (_edge_result() if request_id != "different-request" else None)
     encoded = captured["payload"]
     assert isinstance(encoded, bytes)
     envelope = json.loads(encoded)
     assert envelope["raw_payload"] == raw_payload
+    assert envelope["source"]["execution_environment"] == projected
+    assert projection_deadlines == [captured["deadline_monotonic"]]
     assert envelope["harness"] == "claude"
     assert envelope["event"] == "PreToolUse"
     assert envelope["request_id"] == request_id
@@ -747,6 +762,62 @@ def test_the_envelope_can_request_pre_tool_activity_without_a_receipt(
     )
     assert sent.get("record_activity") is (record_receipt or None)
     assert sent.get("record_pre_tool_activity") is (record_receipt or record_pre_tool_activity or None)
+
+
+def test_current_resident_derives_policy_generation_and_receipt_activity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured = _advertise(tmp_path, monkeypatch, "native-hook-edge-envelope-v1")
+    sent = _sent_envelope(tmp_path, captured, record_receipt=True)
+
+    assert sent["schema"] == "guard-hook-edge-client.v1"
+    assert sent["policy_snapshot"] == {"generation": 1, "policy_digest": None, "runtime_identity": None}
+    assert sent["record_receipt"] is True
+    assert not {"policy_generation", "record_activity", "record_pre_tool_activity"} & sent.keys()
+
+
+@pytest.mark.parametrize("modern", [False, True])
+def test_lost_post_tool_edge_reply_only_marks_a_capable_attempt_uncertain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, modern: bool
+) -> None:
+    from codex_plugin_scanner.guard.native_post_tool_evidence import (
+        POST_TOOL_EVIDENCE_ACK_FEATURE,
+        PostToolEvidenceAttempt,
+    )
+
+    features = ["native-hook-edge-envelope-v1", "edge-activity-record-v1"]
+    if modern:
+        features.append(POST_TOOL_EVIDENCE_ACK_FEATURE)
+    _advertise(tmp_path, monkeypatch, *features)
+    seen: list[dict[str, object]] = []
+
+    def lose_reply(**kwargs: object) -> None:
+        payload = kwargs["payload"]
+        assert isinstance(payload, bytes)
+        seen.append(json.loads(payload))
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_edge.native_resident_client_request", lose_reply)
+    evidence = PostToolEvidenceAttempt()
+    assert (
+        review_raw_hook_native(
+            payload={"hook_event_name": "PostToolUse"},
+            harness="claude",
+            event="PostToolUse",
+            guard_home=tmp_path,
+            home_dir=tmp_path,
+            cwd=tmp_path,
+            source_ref_external_allowed=False,
+            observe_mode=False,
+            deadline=None,
+            policy_snapshot={"generation": 1},
+            record_activity=True,
+            post_tool_evidence=evidence,
+        )
+        is None
+    )
+    (request,) = seen
+    assert request.get("post_tool_evidence_ack") is (True if modern else None)
+    assert evidence.uncertain is modern
 
 
 @pytest.mark.parametrize(

@@ -113,7 +113,7 @@ zbus = { version = "=5.19.0", default-features = false }
 fuzzing = []
 # Alpha-only MLS group state. This is intentionally opt-in so stable builds
 # cannot accidentally advertise or execute Agent Networks.
-agent_network_mls = ["dep:openmls", "dep:openmls_basic_credential", "dep:openmls_rust_crypto", "dep:openmls_traits"]
+agent_network_mls = ["dep:openmls", "dep:openmls_basic_credential", "dep:openmls_rust_crypto", "dep:openmls_traits", "guard-context-assistance/agent_network_context"]
 
 [dev-dependencies]
 guard-provider-integrations = { path = "../guard-provider-integrations", features = ["testkit"] }

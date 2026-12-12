@@ -42,8 +42,8 @@ FIXTURE_SOURCES = (
     "tests/test_guard_orphan_module_gate.py",
 )
 
-# Modules that are deliberately unreferenced. Each entry needs a reason; an entry
-# without one is residue wearing an exemption.
+# Modules deliberately unreferenced by the sources scanned here. Each entry
+# needs a reason to remain packaged.
 ALLOWLIST: tuple[str, ...] = ()
 
 

@@ -7,10 +7,16 @@
 //! outranking a block or a saved decision.
 
 use guard_command::hook_responses::{pre_tool, Object};
+use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::guard_store_args::Args;
+use crate::guard_store_db::{StoreError, StoreResult};
+use crate::guard_store_native_review_consume;
+
 pub(crate) const FEATURE: &str = "hook-review-pause-v1";
+pub(crate) const REUSE_FALLBACK_FEATURE: &str = "hook-review-pause-reuse-fallback-v1";
 const REQUEST_SCHEMA: &str = "guard-hook-review-pause-request.v1";
 const RESULT_SCHEMA: &str = "guard-hook-review-pause-result.v1";
 
@@ -28,6 +34,58 @@ pub(crate) struct Request {
     pub(crate) containment_receipt_only: bool,
     pub(crate) package_response: bool,
     pub(crate) retry_peek: bool,
+    #[serde(default)]
+    pub(crate) include_reuse_fallback: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PauseContinuation {
+    saved_decision: bool,
+    custom_response: bool,
+    containment_receipt_only: bool,
+    package_response: bool,
+}
+
+impl PauseContinuation {
+    pub(crate) fn action(&self, has_reuse: bool) -> &'static str {
+        if self.saved_decision {
+            "saved_decision"
+        } else if self.custom_response {
+            "custom_response"
+        } else if has_reuse {
+            "reuse"
+        } else if self.containment_receipt_only {
+            "containment"
+        } else if self.package_response {
+            "package_response"
+        } else {
+            "queue"
+        }
+    }
+}
+
+/// Let a read-only reuse lookup also choose the disposition in the same store call.
+pub(crate) fn settle_reuse(connection: &Connection, args: &Args<'_>) -> StoreResult<Value> {
+    let Some(raw_plan) = args.raw("pause_plan") else {
+        return guard_store_native_review_consume::settle(connection, args);
+    };
+    let invalid = || StoreError::Invalid("native_hook_review_pause_plan_invalid");
+    if args.flag("spend")? || !args.flag("peek")? || args.raw("spend_before_ms").is_some() {
+        return Err(invalid());
+    }
+    let plan = PauseContinuation::deserialize(raw_plan).map_err(|_| invalid())?;
+    let reuse = guard_store_native_review_consume::settle(connection, args)?;
+    let action = plan.action(!reuse.is_null());
+    let mut reply = json!({
+        "reuse": reuse,
+        "action": action,
+        "without_reuse": (action == "reuse").then(|| plan.action(false)),
+    });
+    if args.flag("include_terminal_reuse")? {
+        reply["terminal_reuse"] = json!(true);
+    }
+    Ok(reply)
 }
 
 pub(crate) fn evaluate(request: &Request) -> Result<Vec<u8>, String> {
@@ -41,29 +99,33 @@ pub(crate) fn evaluate(request: &Request) -> Result<Vec<u8>, String> {
     {
         return Err("hook_review_pause_payload_invalid".to_owned());
     }
-    let action = if request.custom_blocked {
+    let action = disposition(request, request.retry_peek || request.reuse.is_some());
+    let mut result = json!({"request_id": request.request_id, "action": action});
+    if request.include_reuse_fallback && action == "reuse" {
+        result["without_reuse"] = json!(disposition(request, false));
+    }
+    crate::resident_protocol::encode_response(&json!({
+        "schema": RESULT_SCHEMA,
+        "result": result,
+    }))
+}
+
+fn disposition(request: &Request, has_reuse: bool) -> &'static str {
+    if request.custom_blocked {
         "custom_block"
     } else if !request.policy_binding_valid {
         "policy_binding"
     } else if request.exact_command_blocked {
         "exact_command_block"
-    } else if request.saved_decision {
-        "saved_decision"
-    } else if request.custom_response {
-        "custom_response"
-    } else if request.retry_peek || request.reuse.is_some() {
-        "reuse"
-    } else if request.containment_receipt_only {
-        "containment"
-    } else if request.package_response {
-        "package_response"
     } else {
-        "queue"
-    };
-    crate::resident_protocol::encode_response(&json!({
-        "schema": RESULT_SCHEMA,
-        "result": {"request_id": request.request_id, "action": action},
-    }))
+        PauseContinuation {
+            saved_decision: request.saved_decision,
+            custom_response: request.custom_response,
+            containment_receipt_only: request.containment_receipt_only,
+            package_response: request.package_response,
+        }
+        .action(has_reuse)
+    }
 }
 
 /// Render a disposition that the pause planner has already selected.
@@ -73,6 +135,17 @@ pub(crate) fn render_response(harness: &str, verdict: &Object, status: &str) -> 
     let mut response = pre_tool(harness, verdict);
     response.insert("approval_reuse_status".to_owned(), json!(status));
     Value::Object(response)
+}
+
+pub(crate) fn containment_response(harness: &str, verdict: &Object) -> Object {
+    let mut response = pre_tool(harness, verdict);
+    // The sink needs the review marker to re-ask as the issued call.
+    if verdict.get("policy_action").and_then(Value::as_str) == Some("review")
+        && response.get("decision").and_then(Value::as_str) != Some("allow")
+    {
+        response.insert("policy_action".into(), json!("review"));
+    }
+    response
 }
 
 #[cfg(test)]

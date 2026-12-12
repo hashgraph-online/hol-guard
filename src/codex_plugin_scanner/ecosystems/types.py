@@ -11,7 +11,9 @@ class Ecosystem(str, Enum):
     """Supported plugin ecosystems."""
 
     CODEX = "codex"
+    AGENT_PLUGINS = "agent-plugins"
     CLAUDE = "claude"
+    CURSOR = "cursor"
     DEEPSEEK_HARNESS = "deepseek-harness"
     GEMINI = "gemini"
     KIMI = "kimi"
@@ -29,6 +31,9 @@ class PackageCandidate:
     root_path: Path
     manifest_path: Path | None = None
     detection_reason: str = ""
+    manifest_entry: dict[str, object] | None = None
+    manifest_entry_index: int | None = None
+    marketplace_manifest_path: Path | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,3 +52,10 @@ class NormalizedPackage:
     raw_manifest: dict[str, object] = field(default_factory=dict)
     manifest_parse_error: bool = False
     manifest_parse_error_reason: str | None = None
+    component_manifests: tuple[dict[str, object], ...] = ()
+    manifest_entry_index: int | None = None
+    marketplace_manifest_path: Path | None = None
+    marketplace_entry_name: str | None = None
+    marketplace_conflicting_components: tuple[str, ...] = ()
+    marketplace_hooks_invalid: bool = False
+    inline_components: tuple[str, ...] = ()

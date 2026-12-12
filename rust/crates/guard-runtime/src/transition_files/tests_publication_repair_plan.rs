@@ -2,11 +2,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
+use guard_policy_snapshot::local_authority_integrity::sign_local_authority_payload;
 use serde_json::{json, Value};
 
 use super::dispatch;
 use super::inspect::sha256_hex;
 use super::publication::Call;
+use super::publication_io::write_private;
+use crate::codex_hook_key;
 
 pub(super) struct Home(pub(super) PathBuf);
 
@@ -19,7 +22,7 @@ impl Home {
         ));
         fs::create_dir_all(root.join("guard/managed/codex")).unwrap();
         fs::create_dir_all(root.join("home/.codex")).unwrap();
-        Self(fs::canonicalize(root).unwrap())
+        Self(super::inspect::resolve_lenient(&root))
     }
 
     pub(super) fn guard(&self) -> PathBuf {
@@ -70,6 +73,77 @@ impl Home {
             None => Ok(answer["value"].clone()),
         })
     }
+
+    fn verify(&self, files: Vec<Value>) -> Value {
+        dispatch(&json!({
+            "op": "publication_repair_plan",
+            "home": self.guard(),
+            "config": self.config(),
+            "operation_id": OPERATION,
+            "change": files[0],
+            "files": files,
+            "verify_before": true,
+        }))
+        .unwrap()
+    }
+
+    fn live_files(&self) -> Vec<Value> {
+        let home = self.guard();
+        let config = self.config();
+        let config_bytes = b"fixture config";
+        write_private(&config, config_bytes, &mut Vec::new()).unwrap();
+        let home_text = home.to_str().unwrap();
+        codex_hook_key::answer("key_ensure", home_text).unwrap();
+        let key = codex_hook_key::read_matching(home_text, None, None).unwrap();
+        let generated_at = "2026-07-17T12:00:00+00:00";
+        let mut manifest = json!({
+            "schema_version": 2,
+            "harness": "codex",
+            "installation_id": key.installation_id,
+            "generated_at": generated_at,
+            "context": {"guard_home": home},
+            "config": {"scope": "global", "target": config},
+        });
+        let signed = sign_local_authority_payload(
+            &manifest,
+            key.key.as_slice(),
+            &key.key_id,
+            "codex-managed-hook-manifest",
+            generated_at,
+        )
+        .unwrap();
+        manifest["authentication"] = json!({
+            "algorithm": "hmac-sha256",
+            "integrity_version": signed.integrity_version,
+            "payload_hash": signed.payload_hash,
+            "payload_mac": signed.payload_mac,
+            "integrity_key_id": signed.integrity_key_id,
+            "signed_at": signed.signed_at,
+        });
+        let manifest_bytes = STANDARD.encode(serde_json::to_vec(&manifest).unwrap());
+        let built = dispatch(&json!({
+            "op": "publication_receipt_build",
+            "home": home,
+            "config": config,
+            "config_bytes": STANDARD.encode(config_bytes),
+            "manifest_bytes": manifest_bytes,
+        }))
+        .unwrap();
+        let (_, receipt) = Call::targets(&home, &config.to_string_lossy());
+        write_private(
+            &receipt,
+            built["value"].as_str().expect("sealed receipt").as_bytes(),
+            &mut Vec::new(),
+        )
+        .unwrap();
+        let mut files = self.files();
+        files[0]["after"] = json!(manifest_bytes);
+        for file in &mut files[1..] {
+            let bytes = fs::read(file["path"].as_str().unwrap()).unwrap();
+            file["expected_digest"] = json!(sha256_hex(&bytes));
+        }
+        files
+    }
 }
 
 impl Drop for Home {
@@ -93,6 +167,69 @@ pub(super) fn dependency(path: &Path) -> Value {
 
 pub(super) const OPERATION: &str = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";
 
+#[cfg(unix)]
+#[test]
+fn the_launcher_binds_an_exact_repair_verifier_without_publishing() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    let home = Home::new();
+    let runtime = home.0.join("native-verifier");
+    let bytes = b"#!/bin/sh\nexit 99\n";
+    fs::write(&runtime, bytes).unwrap();
+    fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).unwrap();
+    let meta = fs::metadata(&runtime).unwrap();
+    let manifest_files = home.live_files();
+    let request = json!({
+        "schema": "codex-hook-authority-record.v1",
+        "op": "bind_repair_verification",
+        "payload": {
+            "plan": {
+                "home": home.guard(),
+                "config": home.config(),
+                "operation_id": OPERATION,
+                "change": manifest_files[0],
+                "files": manifest_files,
+            },
+            "native_runtime": {
+                "path": runtime,
+                "size": meta.len(),
+                "mtime_ns": meta.mtime() * 1_000_000_000 + meta.mtime_nsec(),
+                "sha256": sha256_hex(bytes),
+            },
+            "verification_workspace": home.0,
+            "now": 100.0,
+            "deadline": 105.0,
+        },
+    });
+    let ask = |request| crate::codex_hook_authority_record::ask(request).unwrap();
+    let answer = ask(request.clone());
+    let bound = &answer["payload"];
+    assert_eq!(
+        bound["native_runtime"],
+        request["payload"]["native_runtime"]
+    );
+    assert_eq!(bound["verification_workspace"], json!(home.0));
+    let pins = bound["files"].as_array().unwrap();
+    assert_eq!(pins.len(), manifest_files.len() + 1);
+    let manifest = manifest_files[0]["path"].as_str().unwrap();
+    assert!(!Path::new(manifest).exists());
+    assert_eq!(fs::read(&runtime).unwrap(), bytes);
+
+    let mut shared = request.clone();
+    shared["payload"]["plan"]["files"] = bound["files"].clone();
+    assert_eq!(ask(shared)["payload"], *bound);
+
+    let mut wrong = request.clone();
+    wrong["payload"]["native_runtime"]["sha256"] = json!("0".repeat(64));
+    assert_eq!(
+        ask(wrong)["artifact_error"]["transition"],
+        "native_runtime_generation_changed"
+    );
+    write_private(&home.config(), b"changed fixture config", &mut Vec::new()).unwrap();
+    assert!(ask(request)["artifact_error"].is_object());
+    assert!(!Path::new(manifest).exists());
+}
+
 #[test]
 fn a_restore_of_the_missing_manifest_answers_its_subject() {
     let home = Home::new();
@@ -108,6 +245,95 @@ fn a_restore_of_the_missing_manifest_answers_its_subject() {
     assert!(payload.get("native_runtime").is_none());
     let subject = answer["subject"].as_str().unwrap();
     assert!(subject.starts_with(&format!("codex-authority-repair:{OPERATION}:")));
+}
+
+#[test]
+fn a_verified_plan_refuses_a_replaced_manifest_before_reading_the_receipt() {
+    let home = Home::new();
+    let files = home.files();
+    fs::write(files[0]["path"].as_str().unwrap(), b"replacement").unwrap();
+    let answer = home.verify(files);
+    assert_eq!(answer["error"]["transition"], "generation_changed");
+}
+
+#[test]
+fn a_verified_plan_matches_an_authenticated_receipt_without_returning_it() {
+    let home = Home::new();
+    let files = home.live_files();
+    let manifest_path = PathBuf::from(files[0]["path"].as_str().unwrap());
+    let answer = home.verify(files);
+    assert_eq!(answer["ok"], true, "{answer}");
+    assert_eq!(answer["value"]["before_verified"], true);
+    assert_eq!(answer["value"].as_object().unwrap().len(), 3);
+    assert_eq!(answer["events"], json!([]));
+    assert!(!manifest_path.exists());
+}
+
+#[test]
+fn a_verified_plan_refuses_a_manifest_different_from_its_authenticated_receipt() {
+    let home = Home::new();
+    let mut files = home.live_files();
+    files[0]["after"] = json!(STANDARD.encode(b"unrelated plan manifest"));
+    let answer = home.verify(files);
+    assert_eq!(
+        answer["error"]["transition"], "authority_repair_request_plan_invalid",
+        "{answer}"
+    );
+}
+
+#[test]
+fn a_verified_plan_rechecks_runtime_metadata_after_authenticating_the_receipt() {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    use super::{publication_receipt, publication_repair_plan::checked_before, Ask};
+    use crate::codex_hook_file_identity_op::FileFacts;
+
+    let home = Home::new();
+    let mut files = home.live_files();
+    let runtime_path = home.0.join("runtime");
+    let bytes = b"fixture runtime";
+    write_private(&runtime_path, bytes, &mut Vec::new()).unwrap();
+    let metadata = fs::metadata(&runtime_path).unwrap();
+    let modified = metadata.modified().unwrap();
+    let mtime_ns = u64::try_from(modified.duration_since(UNIX_EPOCH).unwrap().as_nanos()).unwrap();
+    let digest = sha256_hex(bytes);
+    let owner = FileFacts::of(&runtime_path, &metadata).uid;
+    let mut runtime = dependency(&runtime_path);
+    runtime["expected_digest"] = json!(digest);
+    runtime["artifact_identity"] = json!({"size": bytes.len(), "owner_uid": owner});
+    files.push(runtime);
+    let request = json!({
+        "home": home.guard(),
+        "config": home.config(),
+        "operation_id": OPERATION,
+        "change": files[0],
+        "files": files,
+        "native_runtime": {
+            "path": runtime_path,
+            "size": bytes.len(),
+            "mtime_ns": mtime_ns,
+            "sha256": digest,
+        },
+        "verification_workspace": home.0,
+    });
+    let args = request.as_object().unwrap();
+    let ask = Ask::parse(args).unwrap();
+    let result = checked_before(args, &ask, |call| {
+        let receipt = publication_receipt::load(call)?;
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&runtime_path)
+            .unwrap()
+            .set_modified(modified + Duration::from_secs(5))
+            .unwrap();
+        Ok(receipt)
+    });
+    let fault = result.expect_err("the bound runtime timestamp changed");
+    assert_eq!(
+        fault.to_json()["transition"],
+        "native_runtime_generation_changed"
+    );
+    assert_eq!(fs::read(runtime_path).unwrap(), bytes);
 }
 
 #[test]

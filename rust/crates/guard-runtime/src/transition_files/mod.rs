@@ -15,6 +15,7 @@
 //! owning transaction's journal. One fact stays with the asking interpreter:
 //! which directories are its own package roots (`package_roots`).
 
+mod adapter_publication;
 mod config_scope;
 mod digest_cache;
 mod inspect;
@@ -53,6 +54,7 @@ mod publication_pin_stamp;
 mod publication_prepare_request;
 mod publication_proof;
 mod publication_receipt;
+mod publication_repair_binding;
 mod publication_repair_files;
 mod publication_repair_plan;
 mod publication_repair_prepare;
@@ -102,6 +104,7 @@ use serde_json::{json, Map, Value};
 
 use crate::runner_authority_op::{KindResult, ERR_INVALID};
 
+pub(crate) use adapter_publication::{publish_request, AdapterPublication};
 pub(crate) use config_scope::{within as within_config_scope, HeldDirectory};
 pub(crate) use inspect::resolve_lenient;
 pub(crate) use lease::{hold_install_lock, hold_opencode_lock};
@@ -109,6 +112,9 @@ pub(crate) use output::{managed_write, remove_no_follow, write_no_follow};
 pub(crate) use owned::{recover as recover_publication, with_owned, Owner, Spec as OwnedSpec};
 pub(crate) use owned_locks::Failure as OwnedFailure;
 pub(crate) use owned_ops::with_registered;
+pub(crate) use publication_repair_binding::bind_repair_verification;
+pub(crate) use publication_repair_request::rebuild_reviewed_inverse;
+pub(crate) use publication_request::{read_review_artifact, write_review_artifact};
 pub(crate) use publication_short_replies::first_ask_due as short_replies_first_ask_due;
 
 /// The plan sizes `_record_files` accepts, with room for an install that
@@ -138,7 +144,7 @@ impl From<std::io::Error> for Fault {
 }
 
 impl Fault {
-    fn to_json(&self) -> Value {
+    pub(crate) fn to_json(&self) -> Value {
         match self {
             Self::Transition(reason) => json!({ "transition": reason }),
             Self::Refused(reason, None) => json!({ "transition": reason }),
@@ -255,6 +261,10 @@ impl Ask {
 /// `runner_authority` kind `transition_files`.
 pub(crate) fn dispatch(args: &Value) -> KindResult {
     let args = args.as_object().ok_or(ERR_INVALID)?;
+    let op = args.get("op").and_then(Value::as_str).ok_or(ERR_INVALID)?;
+    if op == "publish" {
+        return publish_request(args).map(|publication| publication.answer);
+    }
     let ask = Ask::parse(args)?;
     let generation = |key: &str| match args.get(key).and_then(Value::as_str) {
         Some(value @ ("before" | "after")) => Ok(value),
@@ -271,7 +281,7 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
         }
         Ok(files)
     };
-    match args.get("op").and_then(Value::as_str).ok_or(ERR_INVALID)? {
+    match op {
         "compare" => {
             if let Err(fault) = checked(files()?) {
                 return Ok(settle(Err(fault)));
@@ -289,11 +299,8 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
                 .and_then(|()| write(change, generation, &ask));
             Ok(settle(written))
         }
-        "publish" => {
-            if let Err(fault) = checked(files()?) {
-                return Ok(settle(Err(fault)));
-            }
-            Ok(publish(files()?, flag("removals"), flag("rollback"), &ask))
+        "publication_repair_plan" if flag("verify_before") => {
+            Ok(publication_repair_plan::verify_before(args, &ask))
         }
         "journal" => journal::dispatch(args),
         op if op.starts_with("owned_") => owned_ops::dispatch(op, args, &ask.budget),
@@ -327,6 +334,51 @@ pub(crate) fn change_path(change: &Map<String, Value>) -> Step<PathBuf> {
         .and_then(Value::as_str)
         .map(PathBuf::from)
         .ok_or(Fault::Transition("files_invalid"))
+}
+
+const FROZEN_EXECUTABLE_ROLE: &str = "frozen_executable";
+
+/// Verify a frozen core by its authenticated digest and retain it as a read-only
+/// publication dependency. Both verification passes stream the executable.
+pub(crate) fn frozen_executable_dependency(
+    executable: &Path,
+    digest: &str,
+    deadline: Instant,
+) -> Step<Value> {
+    let path = crate::grok_executable_paths::strip_verbatim(executable.to_path_buf());
+    if !path.is_absolute() || inspect::resolve_lenient(&path) != path {
+        return Err(Fault::Transition("file_target_changed"));
+    }
+    let parent = path
+        .parent()
+        .ok_or(Fault::Transition("file_target_invalid"))?;
+    let metadata = std::fs::symlink_metadata(&path)?;
+    let facts = crate::codex_hook_file_identity_op::FileFacts::of(&path, &metadata);
+    let identity = json!({
+        "path": path,
+        "mode": facts.mode & 0o777,
+        "size": facts.size,
+        "owner_uid": facts.uid,
+        "sha256": digest,
+        "role": FROZEN_EXECUTABLE_ROLE,
+    });
+    let dependency = publication_repair_files::artifact(
+        identity
+            .as_object()
+            .ok_or(Fault::Transition("artifact_dependency_invalid"))?,
+        None,
+    )?;
+    let dependency = Value::Object(dependency);
+    let ask = Ask {
+        budget: Budget {
+            inverse: Some(deadline),
+            forward: Some(deadline),
+            hook: Some(deadline),
+        },
+        package_roots: vec![parent.to_path_buf()],
+    };
+    compare(std::slice::from_ref(&dependency), "before", false, &ask)?;
+    Ok(dependency)
 }
 
 fn mode_field(change: &Map<String, Value>, key: &str) -> Option<u32> {
@@ -406,12 +458,15 @@ fn compare_dependency(change: &Map<String, Value>, target: &Path, ask: &Ask) -> 
     Ok(())
 }
 
+fn changes_file(change: &Map<String, Value>) -> bool {
+    change.get("before") != change.get("after")
+        || change.get("before_mode") != change.get("after_mode")
+}
+
 /// `RuntimeTransition._write_file`: the mutation records it produced.
 pub(crate) fn write(change: &Map<String, Value>, generation: &str, ask: &Ask) -> Step<Vec<Value>> {
     ask.budget.inverse()?;
-    if change.get("before") == change.get("after")
-        && change.get("before_mode") == change.get("after_mode")
-    {
+    if !changes_file(change) {
         // Retained backups are compared as dependencies, never replaced.
         return Ok(Vec::new());
     }
@@ -429,61 +484,4 @@ pub(crate) fn write(change: &Map<String, Value>, generation: &str, ask: &Ask) ->
     }
     ask.budget.inverse()?;
     Ok(events)
-}
-
-fn plan_invalid(files: &[Value], removals: bool) -> bool {
-    files.iter().any(|change| {
-        let Some(change) = change.as_object() else {
-            return true;
-        };
-        let removes = change.get("after").is_none_or(Value::is_null);
-        change.get("kind").and_then(Value::as_str) != Some("binding")
-            || (!removals && removes && change.get("before") != change.get("after"))
-    })
-}
-
-fn write_one(change: &Value, from: &str, to: &str, ask: &Ask) -> Step<Vec<Value>> {
-    compare(std::slice::from_ref(change), from, false, ask)?;
-    let object = change
-        .as_object()
-        .ok_or(Fault::Transition("files_invalid"))?;
-    write(object, to, ask)
-}
-
-/// `PreparedHarnessInstall.publish`.
-fn publish(files: &[Value], removals: bool, rollback: bool, ask: &Ask) -> Value {
-    if plan_invalid(files, removals) {
-        return settle(Err(Fault::Transition("adapter_install_plan_invalid")));
-    }
-    if let Err(fault) = compare(files, "before", false, ask) {
-        return settle(Err(fault));
-    }
-    let mut events = Vec::new();
-    let mut written = Vec::new();
-    let forward = (|| -> Step<()> {
-        for (index, change) in files.iter().enumerate() {
-            events.extend(write_one(change, "before", "after", ask)?);
-            written.push(index);
-            events.push(json!({ "written": index }));
-        }
-        compare(files, "after", false, ask)
-    })();
-    let Err(fault) = forward else {
-        return json!({ "ok": true, "events": events });
-    };
-    let mut answer = json!({ "error": fault.to_json() });
-    if rollback {
-        let mut restore_fault = None;
-        for index in written.into_iter().rev() {
-            match write_one(&files[index], "after", "before", ask) {
-                Ok(records) => events.extend(records),
-                Err(failure) => restore_fault = Some(failure),
-            }
-        }
-        if let Some(failure) = restore_fault {
-            answer["restore_error"] = failure.to_json();
-        }
-    }
-    answer["events"] = Value::Array(events);
-    answer
 }

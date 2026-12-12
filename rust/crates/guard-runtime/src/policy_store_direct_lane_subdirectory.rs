@@ -25,12 +25,14 @@ use serde_json::json;
 use std::collections::BTreeSet;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub(crate) const WORKSPACE_OVERLAY_READINESS_FEATURE: &str = "hook-workspace-overlay-readiness-v1";
 const REQUEST_SCHEMA: &str = "guard-hook-workspace-overlay-readiness-request.v1";
 const RESULT_SCHEMA: &str = "guard-hook-workspace-overlay-readiness-result.v1";
+const REGISTRATION_PROBE_WAIT: Duration = Duration::from_millis(150);
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct WorkspaceOverlayReadinessRequest {
     schema: String,
@@ -44,6 +46,94 @@ enum WorkspaceOverlayReadiness {
     Unproven,
     DirectoryOnly,
     DirectoryAndAncestors,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum WorkspaceAckBasis {
+    SettledAncestor,
+    AcknowledgedSnapshot,
+}
+
+impl WorkspaceOverlayReadiness {
+    /// Each listed basis can cover the workspace on its own. Returning all
+    /// applicable bases lets the publisher check its state after the probe.
+    fn reuse_with(self) -> &'static [WorkspaceAckBasis] {
+        use WorkspaceAckBasis::{AcknowledgedSnapshot, SettledAncestor};
+        match self {
+            Self::Unproven => &[],
+            Self::DirectoryOnly => &[SettledAncestor],
+            Self::DirectoryAndAncestors => &[SettledAncestor, AcknowledgedSnapshot],
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct RegistrationProbeReply {
+    schema: String,
+    status: String,
+    request_id: String,
+    reuse_with: Vec<WorkspaceAckBasis>,
+}
+
+/// Read the publisher's overlay evidence through an already running resident.
+/// The worker still applies the evidence to its current publication state and
+/// observes it again before using the ACK for a deferred workspace.
+pub(crate) fn probe_registration(
+    guard_home: &Path,
+    workspace: &str,
+    deadline: Instant,
+) -> Option<serde_json::Value> {
+    let deadline = deadline.min(Instant::now() + REGISTRATION_PROBE_WAIT);
+    if Instant::now() >= deadline || !Path::new(workspace).is_absolute() {
+        return None;
+    }
+    let mut nonce = [0; 16];
+    getrandom::fill(&mut nonce).ok()?;
+    let request = WorkspaceOverlayReadinessRequest {
+        schema: REQUEST_SCHEMA.to_owned(),
+        request_id: hex::encode(nonce),
+        workspace: workspace.to_owned(),
+    };
+    let payload = serde_json::to_vec(&json!({
+        "operation": "hook_workspace_overlay_readiness", "request": request,
+    }))
+    .ok()?;
+    let observed_at_unix_ns = u64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()?
+            .as_nanos(),
+    )
+    .ok()?;
+    let state_base = guard_home.join(crate::codex_hook_bridge_direct::STATE_DIRECTORY);
+    let reply = crate::codex_hook_bridge_direct_resident::send_to_live_resident_reporting(
+        &state_base,
+        &payload,
+        deadline,
+    )
+    .ok()?;
+    registration_probe_from_reply(&request, &reply, observed_at_unix_ns, deadline)
+}
+
+fn registration_probe_from_reply(
+    request: &WorkspaceOverlayReadinessRequest,
+    reply: &[u8],
+    observed_at_unix_ns: u64,
+    deadline: Instant,
+) -> Option<serde_json::Value> {
+    let reply: RegistrationProbeReply = serde_json::from_slice(reply).ok()?;
+    (Instant::now() < deadline
+        && reply.schema == RESULT_SCHEMA
+        && reply.status == "ok"
+        && reply.request_id == request.request_id)
+        .then(|| {
+            json!({
+                "workspace": request.workspace,
+                "observed_at_unix_ns": observed_at_unix_ns,
+                "reuse_with": reply.reuse_with,
+            })
+        })
 }
 
 pub(crate) fn evaluate_workspace_overlay_readiness(
@@ -61,6 +151,7 @@ pub(crate) fn evaluate_workspace_overlay_readiness(
         "status": "ok",
         "request_id": request.request_id,
         "readiness": readiness,
+        "reuse_with": readiness.reuse_with(),
     }))
     .map_err(|_| "native_workspace_overlay_readiness_encoding_failed".to_owned())
 }

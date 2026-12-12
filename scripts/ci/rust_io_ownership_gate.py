@@ -48,6 +48,7 @@ from scripts.ci.rust_io_ownership_policy import (
     COMPATIBILITY_MODES,
     NATIVE_MODES,
     SCHEMA,
+    is_hook_cli_transport_capture,
 )
 from scripts.ci.rust_io_ownership_resolver import (
     FunctionIndex,
@@ -284,7 +285,12 @@ def _observations(record: FunctionRecord, shadowed: frozenset[str] = frozenset()
             elif name in _ARCHIVE_MODULES:
                 kind, operation = "archive", name
             if kind is not None and operation is not None:
-                yield IoObservation(path, node.lineno, operation, kind, _category(path, kind), True)
+                category = (
+                    "transport_identity"
+                    if is_hook_cli_transport_capture(path, record.qualname, node, chain)
+                    else _category(path, kind)
+                )
+                yield IoObservation(path, node.lineno, operation, kind, category, True)
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 module = alias.name.split(".", maxsplit=1)[0]

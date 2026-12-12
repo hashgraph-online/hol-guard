@@ -120,10 +120,6 @@ def _exception_handler(node: ast.FunctionDef, exception_name: str) -> ast.Except
     )
 
 
-def _keyword_value(call: ast.Call, name: str) -> ast.AST | None:
-    return next((keyword.value for keyword in call.keywords if keyword.arg == name), None)
-
-
 def _server_graph_failures(root: Path) -> list[str]:
     # The native daemon owns the hook route; the resident library steps it
     # calls must not hydrate a payload or answer without a fail-safe.
@@ -182,16 +178,15 @@ def _hook_cli_graph_failures(root: Path) -> list[str]:
     if hook_command is None:
         failures.append("CLI hook command entrypoint is missing")
         return failures
-    load_call = _called_node(hook_command, "_load_hook_payload")
+    load_call = _called_node(hook_command, "load_hook_payload")
     native_call = _called_node(hook_command, "route_native_hook")
-    normalize_value = _keyword_value(load_call, "normalize") if load_call is not None else None
-    if load_call is None or normalize_value is None:
+    if load_call is None:
         failures.append("CLI hook command does not load an explicit raw payload")
-    elif not isinstance(normalize_value, ast.Constant) or normalize_value.value is not False:
+    elif any(keyword.arg in {"normalize", "harness"} for keyword in load_call.keywords):
         failures.append("CLI hook command normalizes payload before native authority")
     if native_call is None:
         failures.append("CLI hook command does not route through native authority")
-    for retired in ("hydrate_hook_payload_reference", "_normalize_hook_payload"):
+    for retired in ("hydrate_hook_payload_reference", "_normalize_hook_payload", "normalize_harness_payload"):
         if _called_node(hook_command, retired) is not None:
             failures.append(f"CLI hook command still calls retired Python helper {retired}")
     return failures
@@ -199,12 +194,14 @@ def _hook_cli_graph_failures(root: Path) -> list[str]:
 
 def _payload_graph_failures(root: Path) -> list[str]:
     failures: list[str] = []
-    payload_support = root / "src/codex_plugin_scanner/guard/cli/commands_support_hook_payload.py"
-    payload_loader = _function_node_or_none(payload_support, "_load_hook_payload")
+    payload_support = root / "src/codex_plugin_scanner/guard/cli/commands_support_hook_payload_loader.py"
+    payload_loader = _function_node_or_none(payload_support, "load_hook_payload")
     if payload_loader is None:
         failures.append("CLI hook payload loader is missing")
-    elif _called_node(payload_loader, "hydrate_hook_payload_reference") is not None:
-        failures.append("CLI hook payload loader still hydrates payload references in Python")
+    else:
+        for retired in ("hydrate_hook_payload_reference", "_normalize_hook_payload", "normalize_harness_payload"):
+            if _called_node(payload_loader, retired) is not None:
+                failures.append(f"CLI hook payload loader still calls retired Python helper {retired}")
     return failures
 
 

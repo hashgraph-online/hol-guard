@@ -173,12 +173,34 @@ fn decision_in(
     home: &std::path::Path,
     command: &str,
 ) -> (String, String) {
-    let cwd = home.join("project");
+    decision_with_names(controls, home, command, &[])
+}
+
+/// [`decision_in`] for an agent whose stamped environment also names
+/// `exported`, such as a loader search path or an npm setting.
+fn decision_with_names(
+    controls: &super::CompiledNativeCommandControls,
+    home: &std::path::Path,
+    command: &str,
+    exported: &[&str],
+) -> (String, String) {
+    decision_at(controls, home, &home.join("project"), command, exported)
+}
+
+/// [`decision_with_names`] from a working directory of the caller's choosing.
+fn decision_at(
+    controls: &super::CompiledNativeCommandControls,
+    home: &std::path::Path,
+    cwd: &std::path::Path,
+    command: &str,
+    exported: &[&str],
+) -> (String, String) {
     // The agent's stamped environment stands in for the test process's own,
     // which carries loader variables (cargo sets `LD_LIBRARY_PATH` on Linux)
     // that rightly keep `node --check` from counting as an inert launch.
     let environment = guard_contracts::GuardExecutionEnvironmentV1 {
         path: std::env::var("PATH").unwrap_or_default(),
+        environment_names: exported.iter().map(|name| (*name).to_owned()).collect(),
         environment_digest: "0".repeat(64),
         home: home.to_str().map(str::to_owned),
         ..Default::default()
@@ -274,6 +296,102 @@ fn commit_check_and_inventory_readings_stay_narrow() {
     ] {
         let (action, code) = decision_in(&controls, home.path(), command);
         assert_eq!(action, "block", "{command}: {code}");
+    }
+}
+
+/// A loader or npm variable in the agent's environment means Guard cannot
+/// prove `node --check` inert, because Node may load a module before it
+/// parses the file. That is a reason to ask, not a reason the command cannot
+/// be read, so the chain reaches review, where the user can Allow once or
+/// Always allow, instead of an evaluation failure with nothing to approve.
+/// What the text itself spells out stays refused whatever the environment
+/// holds.
+#[test]
+fn a_loader_or_npm_variable_sends_the_syntax_check_chain_to_review() {
+    let controls = controls(github("enabled", None), false);
+    let home = project_home();
+    let chain = "node --check src/main.js && echo SYNTAX_OK && git add -A && git -c user.name=\"${GIT_AUTHOR_NAME:-App Developer}\" commit -q -F - <<'EOF'\nAdd game\n\nCo-Authored-By: Example <dev@example.invalid>\nEOF\ngit log --stat --oneline | head -20";
+    for exported in [
+        &["LD_LIBRARY_PATH"][..],
+        &["DYLD_LIBRARY_PATH"],
+        &["LD_PRELOAD"],
+        &["NODE_OPTIONS"],
+        &["NODE_PATH"],
+        &["npm_config_registry"],
+        &["LD_LIBRARY_PATH", "NODE_OPTIONS", "npm_config_registry"],
+    ] {
+        let (action, code) = decision_with_names(&controls, home.path(), chain, exported);
+        assert_ne!(code, FAILED, "{exported:?}");
+        assert_eq!(action, "review", "{exported:?}: {code}");
+    }
+    let mut moved = Vec::new();
+    // A destructive neighbour the text spells out (a delete, an expansion in
+    // command position, a pipe to a shell) stays refused with nothing to
+    // approve, and the exported variable cannot soften that.
+    for command in [
+        "node --check src/main.js && rm -rf ~/notes",
+        "node --check src/main.js && ${X:-$(echo rm)} -rf ~/notes",
+        "node --check src/main.js && git -c user.name=\"$(git config user.name)\" commit -q -F - | sh <<'EOF'\nrm -rf ~/notes\nEOF",
+    ] {
+        let plain = decision_in(&controls, home.path(), command);
+        let exported = decision_with_names(&controls, home.path(), command, &["LD_LIBRARY_PATH"]);
+        if exported != plain || !matches!(plain.0.as_str(), "block" | "sandbox-required") {
+            moved.push(format!("{command}: {plain:?} / {exported:?}"));
+        }
+    }
+    // A preload or a trap is a program the text itself runs, so the variable
+    // must not move its answer or lift it to an allow. Which review or refusal
+    // it gets depends on the host (a host that cannot run the sandbox from
+    // its install root answers from the workspace layer), so the refusal
+    // itself is pinned where it does not: `listed_inline_sources` supplies no
+    // source for these whatever the environment holds.
+    for command in [
+        "node --check src/main.js; trap 'echo example' EXIT",
+        "node --require ./hook.js --check src/main.js && git add -A",
+        "node --import ./hook.mjs --check src/main.js && git add -A",
+    ] {
+        let plain = decision_in(&controls, home.path(), command);
+        let exported = decision_with_names(&controls, home.path(), command, &["LD_LIBRARY_PATH"]);
+        if exported != plain || plain.0 == "allow" {
+            moved.push(format!("{command}: {plain:?} / {exported:?}"));
+        }
+    }
+    assert!(moved.is_empty(), "{moved:#?}");
+}
+
+/// Whatever a loader or npm variable makes Node load first is not in the
+/// text, so it may start a program the user turned off. The chain still
+/// reaches review for the user to decide when nothing is turned off, and a
+/// permission the user disabled for a program the text never names blocks it.
+/// With a clean environment the same chain cannot start that program, so it
+/// is only a review.
+#[test]
+fn a_loader_variable_keeps_the_block_of_a_disabled_permission() {
+    let home = project_home();
+    // Outside a workspace the sandbox does not claim the chain, so the
+    // extension floor decides it.
+    let cwd = home.path();
+    let chain = "node --check src/main.js && echo SYNTAX_OK && git add -A && git -c user.name=\"${GIT_AUTHOR_NAME:-App Developer}\" commit -q -F - <<'EOF'\nAdd game\nEOF\ngit log --stat --oneline | head -20";
+    let enabled = controls(github("enabled", None), false);
+    let disabled = controls(
+        github("enabled", Some("command.github.permission.merge-remote")),
+        false,
+    );
+    // The chain does not name `gh`, and with a clean environment nothing
+    // starts it, so the disabled permission is not its owner's to judge.
+    let plain = decision_at(&disabled, home.path(), cwd, chain, &[]);
+    assert_eq!(plain.0, "review", "{plain:?}");
+    for exported in [
+        &["LD_LIBRARY_PATH"][..],
+        &["LD_PRELOAD"],
+        &["NODE_OPTIONS"],
+        &["npm_config_registry"],
+    ] {
+        let (action, code) = decision_at(&disabled, home.path(), cwd, chain, exported);
+        assert_eq!(action, "block", "{exported:?}: {code}");
+        assert_ne!(code, FAILED, "{exported:?}: the block names its owner");
+        let (action, code) = decision_at(&enabled, home.path(), cwd, chain, exported);
+        assert_eq!(action, "review", "{exported:?}: {code}");
     }
 }
 

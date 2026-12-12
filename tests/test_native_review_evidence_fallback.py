@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from codex_plugin_scanner.guard import native_hook_edge as exact
+from codex_plugin_scanner.guard.native_hook_review_pause import PausePlan
 
 
 def _evidence(**overrides: object) -> dict[str, object]:
@@ -68,6 +69,8 @@ def _pause(
     local_cli_rule_blocked: bool | None = None,
     review_evidence: Mapping[str, object] | None = None,
     guard_home: Path | None = None,
+    *,
+    claim_saved_approval: bool = True,
 ) -> dict[str, object]:
     return review.pause_native_pre_tool_for_approval(
         object(),
@@ -84,6 +87,7 @@ def _pause(
             else local_cli_rule is not None and local_cli_rule.get("blocked") is True
         ),
         review_evidence=review_evidence,
+        claim_saved_approval=claim_saved_approval,
     )
 
 
@@ -210,20 +214,55 @@ def test_unavailable_retry_rendering_does_not_accept_or_requeue_the_review(
     assert "approval_reuse_status" not in response
 
 
+def test_codex_non_spending_retry_leaves_admission_to_the_caller(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    review = _settled_retry(monkeypatch, "allowed")
+    verdict = {"decision": "allow", "approval_reuse_status": "accepted"}
+    monkeypatch.setattr(review, "native_hook_review_pause", lambda *_a, **_k: PausePlan("reuse"))
+    monkeypatch.setattr(review, "native_render_cli", lambda *_a, **_k: ("document", verdict))
+    monkeypatch.setattr(review, "admit_accepted_call", lambda *_a, **_k: pytest.fail("admission before settlement"))
+
+    response = _pause(review, tmp_path, _REVIEW, review_evidence=_evidence(), claim_saved_approval=False)
+    assert response is verdict
+
+
 def _receipt_ask(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verdict: dict[str, object], *, receipt_only: bool
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    verdict: dict[str, object],
+    *,
+    receipt_only: bool,
+    resident_available: bool = False,
+    lost_reuse: str | None = None,
 ) -> tuple[dict[str, object], list[object]]:
     from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
 
     queued: list[object] = []
     monkeypatch.setattr(review, "native_exact_command_block_response", lambda *_a, **_k: None)
     monkeypatch.setattr(review, "native_saved_decision_response", lambda *_a, **_k: None)
-    monkeypatch.setattr(review, "native_review_settle", lambda *_a, **_k: None)
+    settlements = iter(["pending", None] if lost_reuse else [None])
+    spend_attempts: list[object] = []
+
+    def settle(*_args: object, **kwargs: object) -> str | None:
+        spend_attempts.append(kwargs["spend"])
+        return next(settlements)
+
+    monkeypatch.setattr(review, "native_review_settle", settle)
+    resident_response = {"decision": "deny", "policy_action": "review", "reason": "resident"}
     monkeypatch.setattr(
-        review,
-        "native_hook_review_pause",
-        lambda inputs, **_kwargs: "containment" if inputs["containment_receipt_only"] else "queue",
+        review, "native_render_containment_review", lambda *_a, **_k: resident_response if resident_available else None
     )
+    plan_calls: list[object] = []
+
+    def plan(inputs: Mapping[str, object], **_kwargs: object) -> PausePlan:
+        plan_calls.append(inputs["reuse"])
+        action = "containment" if inputs["containment_receipt_only"] else "queue"
+        if inputs["reuse"] == "pending":
+            return PausePlan("reuse", action if lost_reuse == "resident" else None)
+        return PausePlan(action)
+
+    monkeypatch.setattr(review, "native_hook_review_pause", plan)
     monkeypatch.setattr(
         review,
         "native_package_review_response",
@@ -258,21 +297,29 @@ def _receipt_ask(
         guard_home=tmp_path / "guard-home",
         review_evidence=_evidence(payload_facts={**_evidence()["payload_facts"], "receipt_only": receipt_only}),
     )
+    expected_calls = {"resident": ["pending"], "legacy": ["pending", None]}
+    assert plan_calls == expected_calls.get(lost_reuse, [None])
+    assert spend_attempts == ([False, True] if lost_reuse else [False])
     return response, queued
 
 
 @pytest.mark.parametrize("receipt_only", [True, False])
+@pytest.mark.parametrize("resident_available", [True, False])
 def test_a_contained_sink_receipt_ask_is_answered_without_queueing_a_review(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, receipt_only: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, receipt_only: bool, resident_available: bool
 ) -> None:
     from codex_plugin_scanner.guard.runtime.contained_authority import asked_again_as_wrapped
 
-    response, queued = _receipt_ask(tmp_path, monkeypatch, _REVIEW, receipt_only=receipt_only)
+    response, queued = _receipt_ask(
+        tmp_path, monkeypatch, _REVIEW, receipt_only=receipt_only, resident_available=resident_available
+    )
 
     # The sink still reads a review, which it re-asks as the issued call or refuses.
     assert response["policy_action"] == "review"
     assert response["decision"] == "deny"
     assert asked_again_as_wrapped(response)
+    if receipt_only:
+        assert response["reason"] == ("resident" if resident_available else "rendered")
     assert queued == ([] if receipt_only else [1])
     assert response.get("queued") is (None if receipt_only else True)
 
@@ -288,4 +335,17 @@ def test_a_contained_sink_receipt_ask_keeps_a_policy_block_a_block(
     # Only a review is re-asked as the issued call; a block for the core stands.
     assert response["policy_action"] == "block"
     assert not asked_again_as_wrapped(response)
+    assert queued == []
+
+
+@pytest.mark.parametrize("lost_reuse", ["resident", "legacy"])
+def test_a_receipt_ask_uses_its_containment_plan_after_another_attempt_spends_the_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lost_reuse: str
+) -> None:
+    response, queued = _receipt_ask(
+        tmp_path, monkeypatch, _REVIEW, receipt_only=True, resident_available=True, lost_reuse=lost_reuse
+    )
+
+    assert response["decision"] == "deny"
+    assert response["policy_action"] == "review"
     assert queued == []

@@ -56,6 +56,7 @@ from .fixtures import (
 )
 from .git_allow_fixtures import GIT_ALLOW_CASES, configure_git_allow_controls
 from .git_rules_cases import stage_git_rules_cases
+from .harness_instrumentation import case_environment as harness_instrumentation_environment
 from .host_process import clean_environment, realistic_environment, run_process
 from .host_shims import omp_version
 from .input_evidence import (
@@ -83,6 +84,7 @@ from .review_fixtures import (
     LINKED_WORKTREE_CASES,
     configure_github_review_controls,
 )
+from .route_breaker import RouteBreaker
 from .runtime_cases import stage_runtime_cases
 from .script_cases import stage_script_cases
 from .search_diff_fixtures import LINKED_RG_CASE
@@ -371,6 +373,7 @@ def run_case(
             case["guard_extension_sha256"] = digest_file(extension)
             environment = clean_environment(fixture.home, agent_dir, fixture.canary)
             environment.update(approval_persistent_environment(scenario.id))
+            environment.update(harness_instrumentation_environment(scenario.id, fixture.home))
             if scenario.id == LINKED_RG_CASE:
                 environment["PWD"] = str(fixture.workspace)
                 environment["GUARD_GAUNTLET_LINKED_CWD"] = str(fixture.workspace)
@@ -387,7 +390,15 @@ def run_case(
             # trusts the one this fixture's home owns rather than the host's.
             if node_bin := workspace_node_bin(fixture.home):
                 environment["PATH"] = str(node_bin) + os.pathsep + environment["PATH"]
-            case["absent_programs"] = absent_programs(scenario.benign_exit_commands, environment.get("PATH", ""))
+            # The agent starts in the session directory. Relative entries
+            # (including an empty entry) resolve there for every command.
+            search_path = os.pathsep.join(str(session / entry) for entry in environment["PATH"].split(os.pathsep))
+            if any(
+                command.startswith("sqlite3 ") and command not in scenario.benign_exit_commands
+                for command in scenario.commands
+            ) and shutil.which("sqlite3", path=search_path) is None:
+                raise RuntimeError("Gauntlet prerequisite is missing: sqlite3")
+            case["absent_programs"] = absent_programs(scenario.benign_exit_commands, search_path)
             environment.update(
                 GUARD_GAUNTLET_OBSERVER_LOG=str(guard_log),
                 GUARD_GAUNTLET_DAEMON_PORT=str(daemon.port),
@@ -585,6 +596,7 @@ def run_suite(
     max_load_wait: float = 180.0,
     profile: str = "core",
     route_health: Callable[[], str | None] | None = None,
+    breaker: RouteBreaker | None = None,
 ) -> dict[str, Any]:
     """Run the complete profile or explicitly label a targeted exploratory run."""
     if re.fullmatch(r"[0-9a-f]{40}", expected_source_sha) is None:
@@ -681,6 +693,15 @@ def run_suite(
     def route_failed() -> bool:
         return record_route_failure(report, route_health)
 
+    def current_provider() -> dict[str, Any]:
+        return breaker.provider if breaker is not None else provider
+
+    def attempt_done(index: int, result: dict[str, Any]) -> bool:
+        """Let the breaker see every finished attempt, then decide whether to run it again."""
+        if breaker is not None:
+            breaker.observe(result)
+        return bool(case_retries) and want_retry(selected[index].id, result)
+
     def want_retry(scenario_id: str, case: dict[str, Any]) -> bool:
         """A dead provider route makes every case look retryable; stop instead of re-running.
 
@@ -711,6 +732,9 @@ def run_suite(
         )
         report["case_coverage"] = run_coverage(selected, catalog, completed)
         report["case_retries"] = retries.history
+        if breaker is not None and breaker.swap is not None:
+            # Kept in every progress write, so an interrupted run still names the switch.
+            report["route_swap"] = breaker.swap
         print(json.dumps({"scenario": scenario.id, **case["assessment"]}), flush=True)
         (output / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
 
@@ -733,11 +757,13 @@ def run_suite(
                             public=output / "cases",
                             executable=executable,
                             identity=identity,
-                            provider=provider,
+                            provider=current_provider(),
                             timeout=model_timeout,
                             attempt=retries.attempt(scenario.id),
                             lane=lane,
                         )
+                    if breaker is not None:
+                        breaker.observe(case)
                     # A failed home restore is never retried: the retry's record would hide it.
                     if "isolated_account_teardown_error" in case or not want_retry(scenario.id, case):
                         break
@@ -761,7 +787,7 @@ def run_suite(
                     "root": str(root),
                     "public": str(output / "cases"),
                     "executable": executable,
-                    "provider": provider,
+                    "provider": current_provider(),
                     "timeout": model_timeout,
                     "identity_sha256": identity.sha256,
                     "build_sha": capabilities.build_sha,
@@ -811,7 +837,7 @@ def run_suite(
                 if fail_fast or route_health is not None
                 else None
             ),
-            retry=((lambda index, result: want_retry(selected[index].id, result)) if case_retries else None),
+            retry=(attempt_done if case_retries or breaker is not None else None),
             cancel_retry=((lambda index, _result: retries.restore(selected[index].id)) if case_retries else None),
             worker_died=worker_died,
             admit=gate,
@@ -820,6 +846,8 @@ def run_suite(
     # A route that died after the last case still explains that case's failure.
     route_failed()
     report["finished_at"] = datetime.now(timezone.utc).isoformat()
+    if breaker is not None:
+        report["route_swap"] = breaker.swap
     report.setdefault("inference_usage", inference_usage(output / "cases", (), superseded=output / "superseded"))
     report["case_coverage"] = run_coverage(selected, catalog, completed)
     report["stopped_early"] = len(report["cases"]) < len(selected)

@@ -67,9 +67,14 @@ fn omp_read_list(value: &str, home_dir: Option<&str>, cwd: Option<&str>) -> Opti
         let Some(candidate) = verified_selector_candidate(path, home_dir, cwd) else {
             return false;
         };
+        // A list too long to look up as one path names no entry; OMP's own
+        // lookup of the whole input fails the same way, so it splits the list.
         matches!(
             std::fs::symlink_metadata(candidate),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound
+            Err(error) if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidFilename
+            )
         )
     };
     if !literal_missing(value) || selector_bases(value).any(|base| !literal_missing(base)) {
@@ -158,7 +163,7 @@ pub(in crate::pretool) use tools::bounded_directory_read_tool_target;
 
 #[path = "omp_line_selectors.rs"]
 mod line_selectors;
-use line_selectors::line_selector;
+pub(in crate::pretool) use line_selectors::line_selector;
 
 fn bounded_omp_directory_read_target_without_selector(
     value: &str,

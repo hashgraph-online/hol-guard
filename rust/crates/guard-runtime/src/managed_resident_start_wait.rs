@@ -203,7 +203,10 @@ mod tests {
         let invalid_scope = root.join("not-a-directory");
         std::fs::write(&invalid_scope, b"invalid scope").unwrap();
         for scope in [&root, &invalid_scope] {
-            let mut child = std::process::Command::new("/bin/false").spawn().unwrap();
+            let mut child = std::process::Command::new("/bin/sh")
+                .args(["-c", "exit 1"])
+                .spawn()
+                .unwrap();
             // Synchronize the fixture, avoiding a scheduler-dependent exit race.
             assert!(!child.wait().unwrap().success());
             let request_result = wait_for_response(&mut child, deadline(), || Ok(None));

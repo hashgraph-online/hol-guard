@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import time
 import uuid
+from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -16,7 +18,43 @@ if TYPE_CHECKING:
 
 
 _OVERLAY_READINESS_BUDGET_SECONDS = 0.15
-_FILE_LESS_READINESS = ("directory_only", "directory_and_ancestors")
+_SETTLED_ANCESTOR = "settled_ancestor"
+_ACKNOWLEDGED_SNAPSHOT = "acknowledged_snapshot"
+_LEGACY_REUSE_BASES = {
+    "directory_only": frozenset({_SETTLED_ANCESTOR}),
+    "directory_and_ancestors": frozenset({_SETTLED_ANCESTOR, _ACKNOWLEDGED_SNAPSHOT}),
+}
+_REUSE_BASES = _LEGACY_REUSE_BASES["directory_and_ancestors"]
+
+
+@dataclass(frozen=True, slots=True)
+class _MonitoredReadiness:
+    bases: object
+
+
+def _input_stats_show_no_overlay(
+    publisher: NativePolicySnapshotPublisher, workspace: Path, stats: Iterable[tuple[str, object]]
+) -> bool:
+    paths = {str(path) for path in publisher._overlay_paths((workspace,))}
+    return paths <= {path for path, metadata in stats if path in paths and metadata is None}
+
+
+def _decode_reuse_bases(value: object) -> frozenset[str] | None:
+    if isinstance(value, list) and all(isinstance(basis, str) and basis in _REUSE_BASES for basis in value):
+        return frozenset(value)
+    return None
+
+
+def _registration_readiness(candidate: Path, probe: object) -> frozenset[str] | None:
+    # The daemon attaches this observation only to its internal begin call.
+    # An older worker ignores it. An expired or mismatched answer takes the
+    # normal probe path, including after time spent in the worker queue.
+    if not isinstance(probe, dict) or probe.get("workspace") != str(candidate):
+        return None
+    observed_at = probe.get("observed_at_unix_ns")
+    if type(observed_at) is not int or not 0 <= time.time_ns() - observed_at < 150_000_000:
+        return None
+    return _decode_reuse_bases(probe.get("reuse_with"))
 
 
 def _workspace_overlay_readiness(
@@ -53,7 +91,12 @@ def _workspace_overlay_readiness(
         )
     except (OSError, RuntimeError, TypeError, ValueError):
         return None
-    return result.get("readiness") if result and result.get("request_id") == request_id else None
+    if not result or result.get("request_id") != request_id:
+        return None
+    if "reuse_with" not in result:
+        return result.get("readiness") or frozenset()
+    # An answered probe with a malformed plan clears previously proved coverage.
+    return _decode_reuse_bases(result["reuse_with"]) or frozenset()
 
 
 def _readiness_or_last_proven(publisher: NativePolicySnapshotPublisher, candidate: Path, readiness: object) -> object:
@@ -71,7 +114,14 @@ def _readiness_or_last_proven(publisher: NativePolicySnapshotPublisher, candidat
 
     if readiness is not None or candidate not in publisher._deferred_workspace_paths:
         return readiness
-    return publisher._deferred_workspace_readiness.get(candidate)
+    cached = publisher._deferred_workspace_readiness.get(candidate)
+    if isinstance(cached, _MonitoredReadiness):
+        fingerprint = publisher._input_fingerprint
+        if fingerprint is not None and _input_stats_show_no_overlay(publisher, candidate, fingerprint[0]):
+            return cached.bases
+        publisher._deferred_workspace_readiness.pop(candidate, None)
+        return None
+    return cached
 
 
 def _drop_deferred_locked(publisher: NativePolicySnapshotPublisher, candidate: Path) -> None:
@@ -90,7 +140,24 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
     in-flight ACKs so a stream of new workspaces can starve readiness.
     """
 
-    def register_workspace(self, workspace: Path | None, *, deadline: float | None = None) -> bool:
+    def workspace_registration_receipt(self, workspace: Path | None) -> dict[str, str] | None:
+        """Bind a convergence step to this publisher's registered workspace."""
+        if workspace is None:
+            return None
+        publisher = cast("NativePolicySnapshotPublisher", self)
+        candidate = publisher._resolved_workspace(workspace)
+        with publisher._condition:
+            if publisher._closed or candidate not in publisher._workspace_paths:
+                return None
+            return {"publisher": publisher._workspace_registration_owner, "workspace": str(candidate)}
+
+    def register_workspace(
+        self,
+        workspace: Path | None,
+        *,
+        deadline: float | None = None,
+        registration_probe: object = None,
+    ) -> bool:
         """Track workspace override files without reading them on a hook."""
 
         publisher = cast("NativePolicySnapshotPublisher", self)
@@ -102,15 +169,19 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
             if candidate in publisher._workspace_paths and candidate not in publisher._deferred_workspace_paths:
                 return False
             can_reuse_snapshot = publisher._acked or publisher._under_settled_workspace_locked(candidate)
-        readiness = _workspace_overlay_readiness(publisher, candidate, deadline) if can_reuse_snapshot else None
+        registration_readiness = None
+        readiness: object = None
+        if can_reuse_snapshot:
+            if deadline is None or time.monotonic() < deadline:
+                registration_readiness = _registration_readiness(candidate, registration_probe)
+            readiness = registration_readiness
+            if readiness is None:
+                readiness = _workspace_overlay_readiness(publisher, candidate, deadline)
         with publisher._condition:
             readiness = _readiness_or_last_proven(publisher, candidate, readiness)
-            file_less = readiness in _FILE_LESS_READINESS
-            free_ancestors = readiness == "directory_and_ancestors"
+            covered = publisher._covered_by_ack_locked(candidate, readiness)
             if candidate in publisher._workspace_paths:
-                if candidate not in publisher._deferred_workspace_paths or (
-                    file_less and publisher._covered_by_ack_locked(candidate, free_ancestors=free_ancestors)
-                ):
+                if candidate not in publisher._deferred_workspace_paths or covered:
                     return False
                 # A deferred workspace gained an overlay; it now needs its own ACK.
                 _drop_deferred_locked(publisher, candidate)
@@ -121,12 +192,15 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
                 # Re-read input files including this workspace's overlays.
                 publisher._input_fingerprint = None
                 registered = True
-                if file_less and publisher._covered_by_ack_locked(candidate, free_ancestors=free_ancestors):
+                if covered:
                     # The current ACK already carries this workspace's policy.
                     # A publish now would supersede the generation its hooks
                     # are presenting, so it compiles with the next publish.
                     publisher._deferred_workspace_paths.add(candidate)
-                    publisher._deferred_workspace_readiness[candidate] = readiness
+                    # The registration hint predates this publisher's overlay
+                    # baseline. A fresh admission probe must confirm it first.
+                    if registration_readiness is None:
+                        publisher._deferred_workspace_readiness[candidate] = readiness
                     return True
             if publisher._closed:
                 return registered
@@ -144,6 +218,20 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
         candidate = publisher._resolved_workspace(workspace)
         with publisher._condition:
             return candidate in publisher._pending_workspace_paths
+
+    def current_covered_workspace_binding(self, workspace: Path) -> dict[str, object] | None:
+        """Read the current ACK using only the publisher's established coverage."""
+
+        publisher = cast("NativePolicySnapshotPublisher", self)
+        candidate = publisher._resolved_workspace(workspace)
+        with publisher._condition:
+            if candidate not in publisher._workspace_paths:
+                return None
+            if candidate in publisher._pending_workspace_paths:
+                readiness = _readiness_or_last_proven(publisher, candidate, None)
+                if not publisher._covered_by_ack_locked(candidate, readiness):
+                    return None
+            return publisher.current_snapshot_binding()
 
     def workspace_admissible_without_overlay(self, workspace: Path | None, *, deadline: float | None = None) -> bool:
         """True when the ACKed snapshot already holds this pending workspace's policy.
@@ -166,15 +254,25 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
         with publisher._condition:
             if candidate not in publisher._deferred_workspace_paths:
                 return False
-        readiness = _workspace_overlay_readiness(publisher, candidate, deadline)
+            fingerprint = publisher._input_fingerprint
+        observed = _workspace_overlay_readiness(publisher, candidate, deadline)
         with publisher._condition:
-            readiness = _readiness_or_last_proven(publisher, candidate, readiness)
-        if readiness in _FILE_LESS_READINESS:
-            with publisher._condition:
-                if candidate in publisher._deferred_workspace_paths and publisher._covered_by_ack_locked(
-                    candidate, free_ancestors=readiness == "directory_and_ancestors"
+            readiness = _readiness_or_last_proven(publisher, candidate, observed)
+            if candidate in publisher._deferred_workspace_paths and publisher._covered_by_ack_locked(
+                candidate, readiness
+            ):
+                cached = publisher._deferred_workspace_readiness.get(candidate)
+                # A hinted registration can establish no timeout fallback until
+                # the watcher has sampled both absent overlay paths.
+                if (
+                    observed is not None
+                    and (cached is None or isinstance(cached, _MonitoredReadiness))
+                    and fingerprint is not None
+                    and fingerprint is publisher._input_fingerprint
+                    and _input_stats_show_no_overlay(publisher, candidate, fingerprint[0])
                 ):
-                    return True
+                    publisher._deferred_workspace_readiness[candidate] = _MonitoredReadiness(readiness)
+                return True
         # The hook now waits for an ACK that compiles this workspace. A
         # deferred workspace queues no publish of its own, so without this the
         # wait would sit out the whole hook budget, as it would when the probe
@@ -193,11 +291,17 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
             publisher._condition.notify_all()
         publisher._publish_event.set()
 
-    def _covered_by_ack_locked(self, candidate: Path, *, free_ancestors: bool) -> bool:
+    def _covered_by_ack_locked(self, candidate: Path, readiness: object) -> bool:
+        """Apply the returned reuse conditions to the current publisher state."""
+
         publisher = cast("NativePolicySnapshotPublisher", self)
-        if publisher._under_settled_workspace_locked(candidate):
-            return True
-        return free_ancestors and publisher._acked and publisher._snapshot is not None
+        if isinstance(readiness, str):
+            readiness = _LEGACY_REUSE_BASES.get(readiness)
+        if not isinstance(readiness, frozenset):
+            return False
+        return (_ACKNOWLEDGED_SNAPSHOT in readiness and publisher._acked and publisher._snapshot is not None) or (
+            _SETTLED_ANCESTOR in readiness and publisher._under_settled_workspace_locked(candidate)
+        )
 
     def _under_settled_workspace_locked(self, candidate: Path) -> bool:
         publisher = cast("NativePolicySnapshotPublisher", self)

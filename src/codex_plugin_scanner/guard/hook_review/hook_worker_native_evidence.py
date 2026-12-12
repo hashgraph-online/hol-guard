@@ -29,6 +29,13 @@ class ReviewDelivery:
     capture: bool = False
     receipt_recorded: bool = False
     activity_recorded: bool = False
+    post_tool_evidence_uncertain: bool = False
+
+
+@dataclass(frozen=True)
+class StructuredOutage:
+    workspace: Path | None
+    deadline: float | None
 
 
 def final_pre_tool_handoff_supported(host: _HookWorkerNativeHost) -> bool:
@@ -70,6 +77,36 @@ def submit_edge_receipt(host: _HookWorkerNativeHost, receipt: Mapping[str, objec
         _handoff(host, receipt=receipt, receipt_recorded=recorded, activity=None)
 
 
+def submit_post_tool_edge(
+    host: _HookWorkerNativeHost,
+    *,
+    harness: str,
+    payload: Mapping[str, object],
+    receipt: Mapping[str, object] | None,
+    receipt_recorded: bool,
+    activity_recorded: bool,
+    discovery_recorded: bool = False,
+) -> None:
+    submit = getattr(host.activity_writer, "submit_post_tool_edge_evidence", None)
+    if not callable(submit):
+        submit_edge_receipt(host, receipt, recorded=receipt_recorded)
+        if not activity_recorded and not discovery_recorded:
+            host._record_post_tool_activity(harness=harness, event="PostToolUse", payload=payload)
+        return
+    outstanding_receipt = None if receipt_recorded else receipt
+    outstanding_payload = None if activity_recorded else payload
+    if outstanding_receipt is not None or outstanding_payload is not None:
+        run_resident_evidence(
+            host,
+            lambda: submit(
+                harness=harness,
+                payload=outstanding_payload,
+                receipt=outstanding_receipt,
+                **({"discovery_recorded": True} if discovery_recorded else {}),
+            ),
+        )
+
+
 def _record_native_pre_activity(
     host: _HookWorkerNativeHost,
     harness: str,
@@ -107,6 +144,7 @@ def _record_unavailable_native(
     watch_continue: bool = False,
     deadline: float | None = None,
     reason: str | None = None,
+    structured_outage: StructuredOutage | None = None,
 ) -> dict[str, object]:
     failure_code = native_resident_client_failure_code()
     submit = getattr(host.activity_writer, "submit_pre_tool_activity", None)
@@ -121,6 +159,7 @@ def _record_unavailable_native(
             deadline=deadline,
             record_post_tool_activity=False,
             record_pre_tool_activity=event_name == "PreToolUse" and callable(submit) and not watch_continue,
+            include_structured_outage=structured_outage is not None,
             reason_code=reason_code,
             reason=resolved_reason,
             prompt_reason=prompt_reason,
@@ -169,5 +208,18 @@ def _record_unavailable_native(
             response,
             settled=False,
             recorded=isinstance(native, dict) and native.get("activity_recorded") is True,
+        )
+    if structured_outage is not None:
+        # The renderer derives its own event. Only reuse an overlay for the
+        # event that this route would have sent to the standalone projection.
+        projection = native.get("structured_outage") if native and native.get("event_name") == event_name else None
+        return host._apply_structured_unavailable_overlay(
+            response,
+            harness=harness,
+            event_name=event_name,
+            guard_home=guard_home,
+            workspace=structured_outage.workspace,
+            deadline=structured_outage.deadline,
+            projection=projection,
         )
     return response

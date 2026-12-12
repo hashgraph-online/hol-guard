@@ -4,12 +4,44 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from .agent_plugins import portable_skill_files
+from .mcp import is_registry_mcp_manifest, read_mcp_manifest
 from .registry import get_default_adapters
 from .types import Ecosystem, PackageCandidate
 
 
+def _covered_by_portable_package(
+    candidate: PackageCandidate, portable_roots: set[Path], covered_skills: set[Path]
+) -> bool:
+    if candidate.ecosystem is Ecosystem.MCP:
+        return (
+            candidate.manifest_path is not None
+            and candidate.manifest_path.name == "mcp.json"
+            and candidate.root_path.resolve() in portable_roots
+        )
+    if candidate.ecosystem is Ecosystem.SKILL:
+        return candidate.manifest_path is not None and candidate.manifest_path.resolve() in covered_skills
+    return False
+
+
+def _covered_by_host_package(candidate: PackageCandidate, host_roots: tuple[Path, ...]) -> bool:
+    root = candidate.root_path.resolve()
+    if not any(root == host_root or host_root in root.parents for host_root in host_roots):
+        return False
+    manifest_path = candidate.manifest_path
+    if candidate.ecosystem is Ecosystem.MCP and manifest_path is not None and manifest_path.name == "server.json":
+        manifest, _ = read_mcp_manifest(candidate.root_path, manifest_path)
+        return not is_registry_mcp_manifest(manifest)
+    return True
+
+
 def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandidate]:
-    unique: dict[tuple[str, str], PackageCandidate] = {}
+    unique: dict[tuple[str, str, str, str], PackageCandidate] = {}
+    claude_marketplace_plugin_roots = {
+        candidate.root_path.resolve()
+        for candidate in candidates
+        if candidate.ecosystem is Ecosystem.CLAUDE and candidate.manifest_entry is not None
+    }
     priority = {
         "single-plugin": 0,
         "extension": 0,
@@ -17,13 +49,30 @@ def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandid
         "marketplace": 2,
     }
     for candidate in candidates:
+        root = candidate.root_path.resolve()
+        use_manifest_key = (
+            candidate.ecosystem is Ecosystem.MCP
+            or (candidate.ecosystem is Ecosystem.CURSOR and candidate.package_kind == "marketplace")
+            or (
+                candidate.ecosystem is Ecosystem.CLAUDE
+                and (
+                    candidate.manifest_entry is not None
+                    or (candidate.package_kind == "marketplace" and root in claude_marketplace_plugin_roots)
+                )
+            )
+        )
+        entry_name = str(candidate.manifest_entry["name"]) if candidate.manifest_entry is not None else ""
+        manifest_key = candidate.marketplace_manifest_path or candidate.manifest_path
+        location = root
+        if use_manifest_key and manifest_key is not None:
+            location = manifest_key
+            if candidate.ecosystem is not Ecosystem.CURSOR:
+                location = location.resolve()
         key = (
             candidate.ecosystem.value,
-            str(
-                candidate.manifest_path.resolve()
-                if candidate.ecosystem is Ecosystem.MCP and candidate.manifest_path
-                else candidate.root_path.resolve()
-            ),
+            str(location),
+            entry_name,
+            str(root) if candidate.manifest_entry is not None else "",
         )
         existing = unique.get(key)
         if existing is None:
@@ -37,15 +86,24 @@ def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandid
     host_roots = tuple(
         candidate.root_path.resolve()
         for candidate in values
-        if candidate.ecosystem not in {Ecosystem.MCP, Ecosystem.SKILL}
+        if candidate.ecosystem not in {Ecosystem.AGENT_PLUGINS, Ecosystem.CURSOR, Ecosystem.MCP, Ecosystem.SKILL}
+        and not (candidate.ecosystem is Ecosystem.CLAUDE and candidate.package_kind == "marketplace")
     )
+    portable_roots = {
+        candidate.root_path.resolve() for candidate in values if candidate.ecosystem is Ecosystem.AGENT_PLUGINS
+    }
+    covered_portable_skills: set[Path] = set()
+    for portable_root in portable_roots:
+        skills, unsafe_entries = portable_skill_files(portable_root)
+        if not unsafe_entries:
+            covered_portable_skills.update(skill.resolve() for skill in skills)
     values = [
         candidate
         for candidate in values
         if candidate.ecosystem not in {Ecosystem.MCP, Ecosystem.SKILL}
-        or not any(
-            candidate.root_path.resolve() == host_root or host_root in candidate.root_path.resolve().parents
-            for host_root in host_roots
+        or (
+            not _covered_by_portable_package(candidate, portable_roots, covered_portable_skills)
+            and not _covered_by_host_package(candidate, host_roots)
         )
     ]
     return sorted(

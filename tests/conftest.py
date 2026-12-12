@@ -619,19 +619,33 @@ def _isolate_hook_cli_loader_search_paths(monkeypatch: pytest.MonkeyPatch) -> No
     override, so hook tests would answer for the runner rather than the fixture.
     Child processes still inherit the variable.
     """
+    from codex_plugin_scanner.guard import hook_execution_environment
     from codex_plugin_scanner.guard.cli import commands_hook_native_authority as hook_authority
-    from codex_plugin_scanner.guard.hook_execution_environment import LIBRARY_SEARCH_PATH_NAMES
 
+    loader_paths = hook_execution_environment.LIBRARY_SEARCH_PATH_NAMES
     collect = hook_authority.collect_hook_execution_environment
+    capture = hook_execution_environment.cli_hook_environment_inputs
+
+    def remove_runner_loader_names(stamped: dict[str, object]) -> None:
+        names = stamped.get("environment_names")
+        if isinstance(names, list):
+            stamped["environment_names"] = [name for name in names if name not in loader_paths]
 
     def collect_without_runner_loader_paths() -> dict[str, object]:
         stamped = collect()
-        names = stamped.get("environment_names")
-        if isinstance(names, list):
-            stamped["environment_names"] = [name for name in names if name not in LIBRARY_SEARCH_PATH_NAMES]
+        remove_runner_loader_names(stamped)
         return {**stamped, "library_search_paths": {}}
 
+    def capture_without_runner_loader_paths() -> tuple[dict[str, str], dict[str, object]] | None:
+        captured = capture()
+        if captured is None:
+            return None
+        inputs, identity = captured
+        remove_runner_loader_names(identity)
+        return {name: value for name, value in inputs.items() if name not in loader_paths}, identity
+
     monkeypatch.setattr(hook_authority, "collect_hook_execution_environment", collect_without_runner_loader_paths)
+    monkeypatch.setattr(hook_execution_environment, "cli_hook_environment_inputs", capture_without_runner_loader_paths)
 
 
 @pytest.fixture(autouse=True)

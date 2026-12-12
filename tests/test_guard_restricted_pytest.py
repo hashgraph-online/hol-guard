@@ -16,6 +16,7 @@ import pytest
 from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.runtime import restricted_pytest as restricted_pytest_module
+from codex_plugin_scanner.guard.runtime.contained_command_prefix import _assignments_applied
 from codex_plugin_scanner.guard.runtime.restricted_pytest import (
     PYTEST_EXTERNAL_PYTHONPATH_REASON_CODE,
     PYTEST_INVALID_COMMAND_REASON_CODE,
@@ -414,7 +415,9 @@ def test_restricted_pytest_rejects_external_pythonpath_before_backend_runs(tmp_p
     external = tmp_path.resolve()
     if external.is_relative_to(workspace):
         pytest.skip("pytest temporary directory unexpectedly lies inside the repository")
-    with pytest.raises(RestrictedPytestError) as error:
+    # The command set this PYTHONPATH itself, so it stays strict; an inherited
+    # one is filtered instead (tests/test_guard_contained_inherited_pythonpath.py).
+    with pytest.raises(RestrictedPytestError) as error, _assignments_applied({"PYTHONPATH": str(external)}):
         run_restricted_pytest(
             [sys.executable, "-m", "pytest", "-q"],
             workspace=workspace,

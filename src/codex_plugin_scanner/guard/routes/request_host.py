@@ -222,20 +222,18 @@ def _replay_server_class() -> type:
             from ..hook_review.hook_worker import HookWorker
             from ..resident_evidence_client import ResidentEvidenceClient
             from ..resident_evidence_dispatch import ResidentEvidenceDispatch
-            from ..resident_route_counters import bind_route_counter_sink
 
             self.runtime_hook_evidence_writer = ResidentEvidenceClient(store=self.store)
             self.runtime_resident_evidence_dispatch = ResidentEvidenceDispatch()
-            worker = HookWorker(
+            return HookWorker(
                 store=self.store,
                 workspace=self.workspace_dir,
                 home_dir=self.home_dir,
                 activity_writer=self.runtime_hook_evidence_writer,
                 evidence_dispatch=self.runtime_resident_evidence_dispatch,
                 capture_writer=None,
+                daemon_origin=True,
             )
-            bind_route_counter_sink(worker, self.diagnostics)
-            return worker
 
         def classify_connection(self, request: Any) -> None:
             del request

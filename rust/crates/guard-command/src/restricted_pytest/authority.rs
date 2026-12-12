@@ -25,6 +25,7 @@ struct Input {
     search_path: String,
     read_only_workspace: bool,
     source: BTreeMap<String, String>,
+    inherited_pythonpath: Option<String>,
     user_site_root: Option<PathBuf>,
 }
 
@@ -110,7 +111,8 @@ fn evaluate_inner(operation: &str, input: &Input) -> Result<Value, RestrictedPyt
             input
                 .user_site_root
                 .as_deref()
-                .is_some_and(super::user_site::grantable)
+                .is_some_and(super::user_site::grantable),
+            input.inherited_pythonpath.as_deref(),
         )?),
         "user_site_link_target" => json!(super::user_site::link_target(&input.source)),
         "private_links" => json!(super::toolchains::private_links(

@@ -149,9 +149,11 @@
         "path": [
           "src/codex_plugin_scanner/scanner.py",
           "src/codex_plugin_scanner/scanner_support.py",
+          "src/codex_plugin_scanner/dependency_declarations.py",
           "src/codex_plugin_scanner/checks/*",
           "src/codex_plugin_scanner/ecosystems/*",
           "src/codex_plugin_scanner/_scanner_commands.py",
+          "src/codex_plugin_scanner/ci_scaffold.py",
           "src/codex_plugin_scanner/verification.py",
           "src/codex_plugin_scanner/reporting.py",
           "src/codex_plugin_scanner/trust_*.py",
@@ -498,11 +500,11 @@
       {
         "path": [
           "src/codex_plugin_scanner/guard/resident_evidence_client.py",
+          "src/codex_plugin_scanner/guard/resident_evidence_contained.py",
           "src/codex_plugin_scanner/guard/resident_evidence_edge.py",
           "src/codex_plugin_scanner/guard/route_metrics.py",
           "src/codex_plugin_scanner/guard/resident_evidence_drain.py",
-          "src/codex_plugin_scanner/guard/resident_evidence_dispatch.py",
-          "src/codex_plugin_scanner/guard/resident_route_counters.py"
+          "src/codex_plugin_scanner/guard/resident_evidence_dispatch.py"
         ],
         "reason": "Reviewed generic evidence adapters: the resident owns evidence persistence and native route decisions, while these callers carry bounded requests, acknowledgements, counters, and sanitized route dimensions. Count the complete adapters in runtime scope rather than treating their Python transport code as a decision implementation."
       },
@@ -612,11 +614,10 @@
       },
       {
         "path": [
-          "src/codex_plugin_scanner/guard/codex_hook_registration.py",
           "src/codex_plugin_scanner/guard/codex_hook_runtime_trust.py",
           "src/codex_plugin_scanner/guard/codex_hook_self_binding.py"
         ],
-        "reason": "Reviewed: codex hook registration, runtime trust and self-binding modules: runtime_trust is used by frozen_codex_runtime.trusted_hook_launch. codex_hook_self_binding asks the native runtime whether an existing Codex handler belongs to this installation, which registration consults before it will replace or refuse one (the native runtime also writes the refusal that decision produces); both are reached from the same adapter and stay in scope with it."
+        "reason": "Reviewed: Codex runtime trust and self-binding. The frozen runtime uses the launch trust client, and the Codex adapter uses the self-binding client to ask the native runtime about the installed hooks."
       },
       {
         "path": "src/codex_plugin_scanner/guard/store_policy_decision.py",
@@ -655,14 +656,13 @@
           "src/codex_plugin_scanner/guard/inventory_item_description.py",
           "src/codex_plugin_scanner/guard/local_cli_hook.py",
           "src/codex_plugin_scanner/guard/local_cli_trust.py",
-          "src/codex_plugin_scanner/guard/runtime_transition_hook_probe.py",
           "src/codex_plugin_scanner/guard/skill_document_evidence.py",
           "src/codex_plugin_scanner/guard/store_extension_control_manifest.py",
           "src/codex_plugin_scanner/guard/store_policy_list.py",
           "src/codex_plugin_scanner/guard/trust_metadata_boundary.py",
           "src/codex_plugin_scanner/guard/policy_bundle_decisions.py"
         ],
-        "reason": "Reviewed: shared policy, inventory, store and consumer modules: consumer/service (runtime runner), capabilities, local_cli_* trust decisions (native_mcp_tool_policy), business_policy_document_import (policy snapshot publisher and recovery), store_* mixins on the policy/MCP/extension paths, skill_document_evidence, trust_metadata_boundary, inventory_item_description, runtime_transition_hook_probe (daemon/server) and policy_bundle_decisions (local_supply_chain policy-bundle handling)."
+        "reason": "Reviewed: shared policy, inventory, store and consumer modules: consumer/service (runtime runner), capabilities, local_cli_* trust decisions (native_mcp_tool_policy), business_policy_document_import (policy snapshot publisher and recovery), store_* mixins on the policy/MCP/extension paths, skill_document_evidence, trust_metadata_boundary, inventory_item_description and policy_bundle_decisions (local_supply_chain policy-bundle handling)."
       },
       {
         "path": [
@@ -750,14 +750,12 @@
       {
         "path": [
           "src/codex_plugin_scanner/guard/codex_hook_authority_record.py",
-          "src/codex_plugin_scanner/guard/codex_hook_command_line.py",
-          "src/codex_plugin_scanner/guard/codex_hook_events.py",
           "src/codex_plugin_scanner/guard/codex_hook_file_integrity.py",
           "src/codex_plugin_scanner/guard/codex_hook_integrity.py",
           "src/codex_plugin_scanner/guard/codex_hook_manifest.py",
           "src/codex_plugin_scanner/guard/local_authority_integrity.py"
         ],
-        "reason": "Reviewed: Codex hook event names, manifest, integrity and compatibility modules. The Codex hook bridge no longer imports them at load; launch validation and the installer load them lazily. The event-name tuple was previously imported eagerly by the Python binding-capture modules, which now run natively, and the manifest still loads it when launch trust reads the hook manifest. They stay counted as runtime because launch trust still runs them until the native resident owns that lane. local_authority_integrity.py signs and verifies the local authority payloads those modules write and read, and codex_hook_recovery, codex_hook_repair_request, codex_publication_inverse and runtime_transition reach it the same way; it is now reached only lazily because the one-shot approval mint moved into the native store, so it is named here to stay counted rather than drop out of the measurement. codex_hook_authority_record.py is the thin client codex_hook_integrity uses to ask the runtime for the Codex hook key identity; the runtime holds the key. The bridge config argument decoder lives in the native runtime (codex_hook_bridge.rs); the Python module that duplicated it is gone."
+        "reason": "Codex launch validation and installer operations load the manifest and integrity clients lazily. codex_hook_integrity uses codex_hook_authority_record to request the key identity from the Rust runtime. codex_hook_recovery, codex_hook_repair_request, codex_publication_inverse, and runtime_transition call local_authority_integrity for record authentication. These calls keep the modules in runtime scope even though the bridge imports them on demand."
       },
       {
         "path": "src/codex_plugin_scanner/guard/protection_coverage.py",
@@ -804,6 +802,12 @@
           "src/codex_plugin_scanner/guard/cli/command_extension_listing.py"
         ],
         "reason": "Reviewed and retained in runtime scope: the CLI reaches it lazily when `command extensions` runs, so the import graph counts it as lazy. It is transport and presentation only -- it asks the daemon for the delivered catalog over the same route `command controls` uses, falls back to the packaged catalog when nothing answers, and renders what comes back. The native read model still owns the catalog, so nothing here re-derives an extension."
+      },
+      {
+        "path": [
+          "src/codex_plugin_scanner/guard/cli/contained_failure_note.py"
+        ],
+        "reason": "Reviewed and retained in runtime scope: the Python fallback contained-test sink reaches it lazily from cli/commands_dispatch_contained when a contained run fails. It is transport and presentation only -- it forwards the failure's harness, kind, reason code and exit status to the resident's submit_contained_failure operation and prints whether the record was kept. The resident owns the receipt and activity row, and nothing here decides or changes the run's outcome."
       },
       {
         "path": [
@@ -1385,17 +1389,6 @@
         "entry_points": [],
         "reason": "Resolving queued approval requests (approve, deny, bulk allow-once) and building the dashboard runtime snapshot. These run when a person acts in the approval center, the dashboard or the guard approvals command; no hook or MCP proxy call reaches them.",
         "evidence": "Every caller of apply_approval_resolution, build_runtime_snapshot and bulk_allow_read_only_once is outside runtime scope: the daemon control-plane routes (server_control_routes_post.py, server_control_policy.py), the dashboard read routes (server_dashboard_runtime_read.py) and the guard approvals command (cli/approval_commands.py). The remaining symbols are reached only from apply_approval_resolution, build_runtime_snapshot and bulk_allow_read_only_once. The retained in-scope part of approvals.py (request queueing, build_approval_request_url, primary_approval_request, silent_review_center_url) does not reference them, and the report validates this reference closure on every run."
-      },
-      {
-        "id": "codex-hook-health-intercept-check",
-        "category": "install_config",
-        "path": "src/codex_plugin_scanner/guard/codex_hook_registration.py",
-        "symbols": [
-          "live_guard_codex_hooks_intercept"
-        ],
-        "entry_points": [],
-        "reason": "Checked whether the installed Codex hooks still route shell tool calls through Guard. The hook health report was its former caller; it now has no caller on the request path. It inspects installed configuration and never runs on a hook call.",
-        "evidence": "No runtime module calls live_guard_codex_hooks_intercept. The retained hook registration and doctor-finalization code does not reference these symbols, and the report validates this reference closure on every run."
       },
       {
         "id": "unlisted-cli-check-for-mcp-probe",

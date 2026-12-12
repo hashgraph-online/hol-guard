@@ -4,14 +4,10 @@
 queue, a journal and a draining thread per Guard home. All of that now lives in
 the resident, which builds one writer per Guard home from its own store,
 correlation, receipt, Composio and journal seams. This module is the client:
-it shapes the same calls Python made on the writer object, sends them to the
-resident, and keeps the two concerns the resident has no handle on.
+it shapes the same calls Python made on the writer object and sends them to the
+resident.
 
-The first is waking the in-process snapshot publishers after a write that moved
-provider policy. The resident counts those mutations and reports them; the
-caller wakes its own publishers.
-
-The second is fatal-store recovery. ``GuardStore._recover_fatal_sqlite_store``
+Fatal-store recovery uses ``GuardStore._recover_fatal_sqlite_store``, which
 quarantines a store a probe has proven unusable, writes the forensics beside it
 and rebuilds the database. That belongs to the ``GuardStore`` object this
 process owns, so the resident reports the failure instead and the recovery runs
@@ -23,10 +19,6 @@ counters would otherwise keep writing to a store it has already lost. It holds
 the failure until this client acknowledges the identifier it recovered from, so
 a reply lost in transport, or a recovery that itself fails, is retried rather
 than forgotten.
-
-A resident that is unavailable, replies unbound, or violates the contract never
-yields a silent default: the call raises ``ResidentEvidenceUnavailableError``
-rather than reporting evidence as queued when nothing was.
 """
 
 from __future__ import annotations
@@ -42,15 +34,21 @@ from uuid import uuid4
 from .native_context import _canonical_request_sha256, ensure_resident_prerequisite
 from .native_execution import _resident_request
 from .native_guard_store import _raise_for_code
+from .native_post_tool_evidence import POST_TOOL_EVIDENCE_ACK_FEATURE
 from .native_resident_prerequisite_reason import prerequisite_unavailable_code
 from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
+from .resident_evidence_edge import activity_response, post_tool_edge_request_too_large
 
 if TYPE_CHECKING:
+    from .native_runtime import NativeRuntimeStatus
     from .store_connection_schema import GuardStore
 
 HOOK_EVIDENCE_WRITER_FEATURE: Final = "hook-evidence-writer-v1"
 _POST_TOOL_FEATURE: Final = "hook-evidence-post-tool-v1"
+_POST_TOOL_EDGE_FEATURE: Final = "hook-post-tool-edge-evidence-v1"
+_POST_TOOL_EDGE_V2_FEATURE: Final = "hook-post-tool-edge-evidence-v2"
+_POST_TOOL_SINGLE_ROUTE_FEATURE: Final = "hook-post-tool-single-evidence-route-v1"
 _PRE_TOOL_FEATURE: Final = "hook-evidence-pre-tool-v1"
 _FINAL_PRE_TOOL_FEATURE: Final = "hook-evidence-final-pre-tool-v1"
 _EDGE_EVIDENCE_FEATURE: Final = "hook-edge-evidence-v1"
@@ -81,14 +79,14 @@ class ResidentEvidenceUnavailableError(RuntimeError):
     reason: str = "resident_evidence_client_unavailable"
 
 
+class _PostToolEdgeRequestTooLargeError(ResidentEvidenceUnavailableError):
+    reason = "resident_evidence_client_post_tool_edge_request_too_large"
+
+
 def _unavailable(reason: str) -> ResidentEvidenceUnavailableError:
     error = ResidentEvidenceUnavailableError(f"Resident evidence client unavailable ({reason}).")
     error.reason = reason
     return error
-
-
-def _activity_response(response: Mapping[str, object]) -> dict[str, object]:
-    return {key: response[key] for key in ("policy_action", "prompted", "approval_reuse_status") if key in response}
 
 
 def unreachable_writer_stats() -> dict[str, Any]:
@@ -153,11 +151,32 @@ class ResidentEvidenceClient:
         *,
         timeout_seconds: float,
         required_feature: str = HOOK_EVIDENCE_WRITER_FEATURE,
+        runtime_status: NativeRuntimeStatus | None = None,
     ) -> dict[str, object]:
         if not ensure_resident_prerequisite(self._guard_home):
             raise _unavailable(
                 prerequisite_unavailable_code("resident_evidence_client_prerequisite_unavailable", self._guard_home)
             )
+        runtime = runtime_status if runtime_status is not None else native_runtime_status()
+        capabilities = runtime.capabilities
+        post_tool_edge = required_feature in (_POST_TOOL_EDGE_FEATURE, _POST_TOOL_EDGE_V2_FEATURE)
+        single_route = required_feature == _POST_TOOL_SINGLE_ROUTE_FEATURE
+        modern_route = required_feature == POST_TOOL_EVIDENCE_ACK_FEATURE
+        operation = {
+            _POST_TOOL_SINGLE_ROUTE_FEATURE: "hook_post_tool_single_evidence",
+            POST_TOOL_EVIDENCE_ACK_FEATURE: "hook_post_tool_evidence",
+        }.get(required_feature, "hook_evidence_writer")
+        if capabilities is not None and required_feature not in capabilities.features:
+            if post_tool_edge or modern_route:
+                raise _unavailable("resident_evidence_client_post_tool_edge_feature_missing")
+            activity_kind = {
+                _PRE_TOOL_FEATURE: "pre_tool",
+                _FINAL_PRE_TOOL_FEATURE: "final_pre_tool",
+                _EDGE_EVIDENCE_FEATURE: "hook_edge_evidence",
+                _POST_TOOL_FEATURE: "post_tool",
+            }.get(required_feature)
+            if activity_kind is not None:
+                raise _unavailable(f"resident_evidence_client_{activity_kind}_feature_missing")
         request: dict[str, object] = {
             "schema": _REQUEST_SCHEMA,
             "request_id": f"hook-evidence-writer-{uuid4().hex}",
@@ -171,10 +190,14 @@ class ResidentEvidenceClient:
         }
         try:
             digest = "sha256:" + _canonical_request_sha256(request)
+            if (post_tool_edge or single_route or modern_route) and post_tool_edge_request_too_large(
+                operation, request, timeout_seconds, _MAX_REQUEST_BYTES
+            ):
+                raise _PostToolEdgeRequestTooLargeError("Resident evidence request exceeds the transport limit.")
         except (TypeError, ValueError):
             raise _unavailable("resident_evidence_client_request_invalid") from None
         response = _resident_request(
-            operation="hook_evidence_writer",
+            operation=operation,
             request=request,
             guard_home=self._guard_home,
             timeout_seconds=timeout_seconds,
@@ -182,22 +205,9 @@ class ResidentEvidenceClient:
             response_schema=_RESULT_SCHEMA,
             max_request_bytes=_MAX_REQUEST_BYTES,
             record_success=False,
+            status=runtime,
         )
-        runtime = native_runtime_status()
         identity = runtime.identity
-        activity_kind = {
-            _PRE_TOOL_FEATURE: "pre_tool",
-            _FINAL_PRE_TOOL_FEATURE: "final_pre_tool",
-            _EDGE_EVIDENCE_FEATURE: "hook_edge_evidence",
-            _POST_TOOL_FEATURE: "post_tool",
-        }.get(required_feature)
-        if (
-            response is None
-            and activity_kind is not None
-            and runtime.capabilities is not None
-            and required_feature not in runtime.capabilities.features
-        ):
-            raise _unavailable(f"resident_evidence_client_{activity_kind}_feature_missing")
         if (
             response is None
             or response.get("request_id") != request["request_id"]
@@ -253,8 +263,16 @@ class ResidentEvidenceClient:
         self._consume_signals(payload)
         return payload.get("running") is True
 
-    def _queued(self, action: Mapping[str, object], *, required_feature: str = HOOK_EVIDENCE_WRITER_FEATURE) -> bool:
-        payload = self._call(action, timeout_seconds=_TIMEOUT_SECONDS, required_feature=required_feature)
+    def _queued(
+        self,
+        action: Mapping[str, object],
+        *,
+        required_feature: str = HOOK_EVIDENCE_WRITER_FEATURE,
+        runtime_status: NativeRuntimeStatus | None = None,
+    ) -> bool:
+        payload = self._call(
+            action, timeout_seconds=_TIMEOUT_SECONDS, required_feature=required_feature, runtime_status=runtime_status
+        )
         # A submission is the one call a daemon always makes, so it is the path
         # that has to carry the signals a running writer raised.
         self._consume_signals(payload)
@@ -304,7 +322,7 @@ class ResidentEvidenceClient:
                 "action": "submit_pre_tool_activity",
                 "harness": harness,
                 "payload": dict(payload),
-                "response": _activity_response(response),
+                "response": activity_response(response),
                 "receipt_id": receipt_id,
                 "settled": settled,
             },
@@ -327,7 +345,7 @@ class ResidentEvidenceClient:
                 "action": "submit_final_pre_tool_activity",
                 "harness": harness,
                 "payload": dict(payload),
-                "response": _activity_response(response),
+                "response": activity_response(response),
                 "receipt": dict(receipt) if isinstance(receipt, Mapping) else None,
                 "receipt_id": receipt_id,
                 "settled": settled,
@@ -373,12 +391,36 @@ class ResidentEvidenceClient:
     def submit_native_decision_receipt(self, receipt: Mapping[str, object]) -> bool:
         return self._queued({"action": "submit_native_decision_receipt", "receipt": dict(receipt)})
 
+    def submit_contained_failure(self, **fields: object) -> bool:
+        """Record a failed contained run; see `resident_evidence_contained`."""
+        from .resident_evidence_contained import submit_contained_failure
+
+        return submit_contained_failure(self, **fields)
+
     def submit_post_tool_activity(self, *, harness: str, event: str, payload: Mapping[str, object]) -> bool:
         """Hand the event and its evidence to the same writer as direct hooks."""
 
+        runtime = native_runtime_status()
+        features = runtime.capabilities.features if runtime.capabilities is not None else ()
+        feature = POST_TOOL_EVIDENCE_ACK_FEATURE if POST_TOOL_EVIDENCE_ACK_FEATURE in features else _POST_TOOL_FEATURE
         return self._queued(
             {"action": "submit_post_tool_activity", "harness": harness, "event": event, "payload": dict(payload)},
-            required_feature=_POST_TOOL_FEATURE,
+            required_feature=feature,
+            runtime_status=runtime,
+        )
+
+    def submit_post_tool_edge_evidence(
+        self,
+        *,
+        harness: str,
+        payload: Mapping[str, object] | None,
+        receipt: Mapping[str, object] | None,
+        discovery_recorded: bool = False,
+    ) -> bool:
+        from .resident_evidence_edge import submit_post_tool_edge_evidence
+
+        return submit_post_tool_edge_evidence(
+            self, harness=harness, payload=payload, receipt=receipt, discovery_recorded=discovery_recorded
         )
 
     def stats(self) -> dict[str, Any]:
@@ -392,6 +434,13 @@ class ResidentEvidenceClient:
         payload = self._call({"action": "stats"}, timeout_seconds=_TIMEOUT_SECONDS)
         self._consume_signals(payload)
         return payload
+
+    def recover_drain_store_fatal(self, fatal: Mapping[str, object]) -> str | None:
+        """Recover a failure the live direct drain reported and return its ACK."""
+        identifier, code = fatal.get("id"), fatal.get("code")
+        if not isinstance(identifier, str) or not isinstance(code, str):
+            return None
+        return identifier if self._try_recover_store(code, require_recovery=True) else None
 
     def stop(self, *, timeout_seconds: float = 1.0) -> bool:
         """Drain the resident's writer for this home and drop it.
@@ -430,33 +479,30 @@ class ResidentEvidenceClient:
         self._recover_store()
 
     def _recover_store(self) -> None:
-        """Run the store's own recovery for the failure the resident reported.
-
-        The resident names the failure in the ``native_guard_store_*`` codes the
-        store client already maps, so the exception the recovery inspects is
-        built by that same mapping rather than a second classifier here.
-
-        A recovery that raises leaves the failure pending, so the next reply
-        tries it again. Only a recovery that returns acknowledges the failure,
-        and only the acknowledgement lets the resident drop it.
-        """
-
+        """Acknowledge a writer reply only when its local recovery returns."""
         pending = self._pending_fatal
         if pending is None:
             return
         identifier, code = pending
+        if self._try_recover_store(code):
+            self._pending_fatal, self._fatal_ack = None, identifier
+
+    def _try_recover_store(self, code: str, *, require_recovery: bool = False) -> bool:
+        """Use the store's own error mapping and recovery."""
         if code in _FATAL_STORE_CODES:
             try:
                 _raise_for_code(code, None)
             except sqlite3.DatabaseError as error:
                 try:
+                    if require_recovery:
+                        return self._store._recover_fatal_sqlite_store(error, accept_healthy=True)
                     self._store._recover_fatal_sqlite_store(error)
                 except Exception:
                     # The store is still broken. Keep the failure pending; the
                     # next reply from the resident asks for it again.
                     _LOGGER.exception("Guard store recovery failed for %s.", code)
-                    return
-        self._pending_fatal, self._fatal_ack = None, identifier
+                    return False
+        return not require_recovery
 
 
 __all__ = [

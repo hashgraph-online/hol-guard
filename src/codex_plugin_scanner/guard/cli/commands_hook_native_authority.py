@@ -16,7 +16,6 @@ from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY, collect
 from ..hook_failure_bridge import native_hook_failure, native_stderr_hook_failure, outage_stderr_failure
 from ..hook_review.hook_fail_closed import CLI_BRIDGE_OUTAGE, fail_closed_response
 from ..hook_review.hook_worker import HookWorker
-from ..hook_review.hook_worker_unavailable import withhold_structured_destination, withholds_structured_destination
 from ..native_hook_availability import (
     availability_harness_response,
     canonical_hook_event_name,
@@ -26,7 +25,7 @@ from ..native_hook_direct import native_hook_direct
 from ..native_hook_render import (
     native_cli_hook_emit,
 )
-from ..native_payload_facts import native_cli_hook_admission
+from ..native_payload_facts import CliAdmission, native_cli_hook_admission
 from ..resident_evidence_client import ResidentEvidenceClient
 from ..runtime_health.diagnostics import DaemonDiagnostics
 from ..store import GuardStore
@@ -89,7 +88,13 @@ def _bridge_hook_output(
     """
 
     rendered = native_cli_hook_emit(
-        canonical, response, event_name=event_name, guard_home=guard_home, deadline=deadline, document=True
+        canonical,
+        response,
+        event_name=event_name,
+        guard_home=guard_home,
+        deadline=deadline,
+        document=True,
+        deliver_failure=True,
     )
     if rendered is not None:
         stdout, stderr, exit_code = rendered.get("stdout"), rendered.get("stderr"), rendered.get("exit_code")
@@ -109,11 +114,8 @@ def _bridge_hook_output(
             and not isinstance(exit_code, bool)
         ):
             return stdout, stderr, exit_code
-    # The review is over; what is left is writing the refusal the harness
-    # reads, on the same delivery floor a decided answer gets. ``deadline``
-    # already carries that floor - ``emit_hook_review`` applies it before this
-    # runs - so flooring it again here would hand the fail-closed render a
-    # second full budget and let it land past the hook's own deadline.
+    # An unavailable or earlier resident still needs the fixed outage
+    # adapter. Keep the one delivery deadline set by emit_hook_review.
     mode = CLI_BRIDGE_OUTAGE.get(canonical)
     if mode is None:
         pauses = hook_event_pauses_when_unavailable(event_name, guard_home=guard_home, deadline=deadline)
@@ -169,18 +171,15 @@ def _unavailable_cli_response(
     guard_home: Path | None = None,
     deadline: float | None = None,
 ) -> dict[str, object]:
-    response = availability_harness_response(
+    return availability_harness_response(
         harness=harness,
         event_name=event_name,
         reason_code=reason_code,
         reason="HOL Guard could not complete the native hook decision safely.",
+        missing_worker=not worker_available,
         guard_home=guard_home,
         deadline=deadline,
     )
-    # Without a worker the managed destination cannot be resolved.
-    if not worker_available and withholds_structured_destination(harness=harness, event_name=event_name):
-        return withhold_structured_destination(response)
-    return response
 
 
 def try_native_hook_authority(
@@ -226,6 +225,7 @@ def try_native_hook_authority(
             store=store,
             activity_writer=ResidentEvidenceClient(store=store),
         )
+        worker_route = direct.get("worker_route") if isinstance(direct, dict) else None
         return worker.review_http_payload(
             payload=payload,
             params={},
@@ -235,6 +235,7 @@ def try_native_hook_authority(
             workspace=workspace,
             deadline=deadline,
             event_name=event_name,
+            worker_route=worker_route if isinstance(worker_route, str) else None,
         )
     except Exception as error:
         _record_native_hook_exception(
@@ -339,6 +340,8 @@ def route_native_hook(
     runtime_workspace: Path | None,
     store: GuardStore,
     output_stream: TextIO | None = None,
+    admission: CliAdmission | None = None,
+    started_at: float | None = None,
 ) -> int:
     """Review a hook through the daemon's review path and emit its result.
 
@@ -349,13 +352,22 @@ def route_native_hook(
     deadline: float | None = None
     event_name: str | None = None
     try:
-        event_name, deadline = native_cli_hook_admission(payload, started_at=time.monotonic())
+        capture_environment = HOOK_EXECUTION_ENVIRONMENT_KEY not in payload
+        if admission is None:
+            admission = native_cli_hook_admission(
+                payload,
+                started_at=time.monotonic() if started_at is None else started_at,
+                capture_environment=capture_environment,
+            )
+        event_name, deadline, environment = admission
         response = None
         if time.monotonic() < deadline:
             payload = dict(payload)
             # Capture the caller's context from the shell the command would run in.
-            if HOOK_EXECUTION_ENVIRONMENT_KEY not in payload:
-                payload[HOOK_EXECUTION_ENVIRONMENT_KEY] = collect_hook_execution_environment()
+            if capture_environment:
+                payload[HOOK_EXECUTION_ENVIRONMENT_KEY] = (
+                    environment if environment is not None else collect_hook_execution_environment()
+                )
             response = try_native_hook_authority(
                 payload=payload,
                 harness=args.harness,

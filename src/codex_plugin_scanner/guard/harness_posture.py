@@ -206,21 +206,20 @@ def effective_harness_postures(config: GuardConfig) -> dict[str, str]:
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
+def watch_deadline_input(config: GuardConfig) -> dict[str, object]:
+    return {
+        "auto_revert_hours": config.watch_auto_revert_hours,
+        "protection_posture": config.protection_posture,
+        "watch_entered_at": config.watch_entered_at,
+        "harness_postures": dict(config.harness_postures or {}),
+        "harness_watch_entered_at": dict(config.harness_watch_entered_at or {}),
+    }
+
+
 def watch_revert_deadlines(config: GuardConfig) -> tuple[int | None, dict[str, int]]:
     """When the machine-wide Watch and each harness Watch override revert, in epoch microseconds."""
 
-    result = resolve_native_guard_config(
-        "watch_auto_revert_deadlines",
-        {
-            "watch": {
-                "auto_revert_hours": config.watch_auto_revert_hours,
-                "protection_posture": config.protection_posture,
-                "watch_entered_at": config.watch_entered_at,
-                "harness_postures": dict(config.harness_postures or {}),
-                "harness_watch_entered_at": dict(config.harness_watch_entered_at or {}),
-            }
-        },
-    )
+    result = resolve_native_guard_config("watch_auto_revert_deadlines", {"watch": watch_deadline_input(config)})
     posture_at = result.get("protection_posture")
     harness_at = result.get("harnesses")
     deadlines = cast("dict[object, object]", harness_at) if isinstance(harness_at, dict) else None

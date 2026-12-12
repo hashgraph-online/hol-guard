@@ -1,4 +1,4 @@
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, ErrorKind, Read};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::thread::JoinHandle;
@@ -24,6 +24,13 @@ pub(crate) enum Reply {
     Refuse(u16),
     /// Answer `/healthz`, then optionally rewrite the daemon state.
     Health(u16, &'static str, Option<(PathBuf, String)>),
+    /// Answer the manager's authenticated details probe.
+    Details(String),
+    /// Replace a frozen core after the caller verified it and before health succeeds.
+    HealthAfterReplacement {
+        source: PathBuf,
+        destination: PathBuf,
+    },
 }
 
 /// The request target and body; unlike the bridge fixture's reader this
@@ -65,7 +72,7 @@ fn live_state(home: &GuardHome, port: u16) -> Map<String, Value> {
     state
 }
 
-fn signed_text(state: &Map<String, Value>) -> String {
+pub(crate) fn signed_text(state: &Map<String, Value>) -> String {
     let mut signed = state.clone();
     signed.insert("state_signature".to_owned(), json!(sign(state)));
     serde_json::to_string(&Value::Object(signed)).unwrap()
@@ -77,11 +84,14 @@ pub(crate) fn serve(
     script: Vec<Reply>,
 ) -> JoinHandle<Vec<String>> {
     std::thread::spawn(move || {
+        listener.set_nonblocking(true).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
         let mut targets = Vec::new();
         for reply in script {
-            let Ok((stream, _)) = listener.accept() else {
+            let Some(stream) = accept_before(&listener, deadline) else {
                 break;
             };
+            stream.set_nonblocking(false).unwrap();
             stream
                 .set_read_timeout(Some(Duration::from_secs(10)))
                 .unwrap();
@@ -110,10 +120,37 @@ pub(crate) fn serve(
                     }
                     write_response(&mut writer, status, body, true);
                 }
+                Reply::Details(body) => write_response(&mut writer, 200, &body, true),
+                Reply::HealthAfterReplacement {
+                    source,
+                    destination,
+                } => {
+                    std::fs::rename(source, destination).unwrap();
+                    write_response(&mut writer, 200, CURRENT_HEALTH, true);
+                }
             }
         }
         targets
     })
+}
+
+fn accept_before(listener: &TcpListener, deadline: Instant) -> Option<TcpStream> {
+    loop {
+        match listener.accept() {
+            Ok((stream, _)) => return Some(stream),
+            Err(error) if error.kind() == ErrorKind::WouldBlock && Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(_) => return None,
+        }
+    }
+}
+
+#[test]
+fn claude_session_start_fixture_stops_waiting_for_absent_requests() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    assert!(accept_before(&listener, Instant::now()).is_none());
 }
 
 /// A Guard home with a bound token and a signed live state for a daemon on
@@ -154,6 +191,59 @@ fn verified_live_daemon_yields_its_loopback_url() {
         daemon.join().unwrap(),
         ["/v1/daemon/identity-challenge", "/healthz"]
     );
+}
+
+#[test]
+fn owned_refresh_facts_require_the_installed_tree_and_the_same_daemon_generation() {
+    let root = tempfile::tempdir().unwrap();
+    let site = root.path().join("site");
+    let package = site.join("codex_plugin_scanner");
+    std::fs::create_dir_all(&package).unwrap();
+    let module = package.join("__init__.py");
+    std::fs::write(&module, "# installed fixture\n").unwrap();
+    let source = site.to_str().unwrap();
+    let executable = root.path().join("python");
+    let executable = executable.to_str().unwrap();
+    let version = crate::PACKAGE_VERSION;
+    let fingerprint =
+        crate::runtime_fingerprint::installed_fingerprint(source, version, None).unwrap();
+    let (home, listener, state) = live_home("ss-owned-refresh", |state| {
+        state.insert("executable".into(), json!(executable));
+        state.insert("source_root".into(), json!(source));
+        state.insert("runtime_fingerprint".into(), json!(fingerprint));
+    });
+    let derived = || {
+        verified_installed_daemon(
+            &home.state_path,
+            executable,
+            source,
+            version,
+            false,
+            Instant::now() + Duration::from_secs(5),
+        )
+    };
+
+    std::fs::write(&module, "# distinct local in-place change\n").unwrap();
+    assert!(derived().is_none());
+    std::fs::write(&module, "# installed fixture\n").unwrap();
+
+    let port = listener.local_addr().unwrap().port();
+    let daemon = serve(
+        listener,
+        state.clone(),
+        vec![Reply::Challenge, Reply::Health(200, CURRENT_HEALTH, None)],
+    );
+    let installed = derived().expect("the verified daemon supplies the URL");
+    assert_eq!(installed.url, format!("http://127.0.0.1:{port}"));
+    assert_eq!(
+        daemon.join().unwrap(),
+        ["/v1/daemon/identity-challenge", "/healthz"]
+    );
+    assert!(installed.still_current(&home.state_path));
+    let mut replaced = state;
+    replaced.insert("state_id".into(), json!("replacement-generation"));
+    home.write_state(&replaced);
+    assert!(!installed.still_current(&home.state_path));
 }
 
 #[test]
