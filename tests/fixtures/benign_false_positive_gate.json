@@ -17392,7 +17392,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "mkdir -p node_modules/.cache/run && ./node_modules/.bin/vitest run --maxWorkers=1 src/a.test.ts > node_modules/.cache/run/vitest-1.log 2>&1; echo \"exit=$?\""
+        "command": "mkdir -p node_modules/.cache/run && ./node_modules/.bin/vitest run --maxWorkers=1 portal/src/lib/attribution-token.test.ts > node_modules/.cache/run/vitest-1.log 2>&1; echo \"exit=$?\""
       },
       "cwd": "worktree",
       "expect": "allow"

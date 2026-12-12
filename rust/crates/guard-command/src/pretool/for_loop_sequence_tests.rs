@@ -210,6 +210,11 @@ fn a_comma_brace_header_unrolls_to_its_words() {
             "for f in {a,b}{c,d}; do cat $f; done",
             "cat ac; cat ad; cat bc; cat bd",
         ),
+        // Commas outside every brace are literal text.
+        (
+            "for f in src/{one,two},,old.ts; do cat $f; done",
+            "cat src/one,,old.ts; cat src/two,,old.ts",
+        ),
     ] {
         assert_eq!(
             super::for_loop_unroll::unroll(looped).as_deref(),
@@ -223,6 +228,8 @@ fn a_comma_brace_header_unrolls_to_its_words() {
         "for f in src/{one}.ts; do cat $f; done",
         "for f in {a,{b,c}}; do cat $f; done",
         "for f in src/{,one}.ts; do cat $f; done",
+        "for f in src/{one,}.ts; do cat $f; done",
+        "for f in src/{one,,two}.ts; do cat $f; done",
     ] {
         assert_ne!(
             super::for_loop_unroll::unroll(kept).as_deref(),

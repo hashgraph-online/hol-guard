@@ -24,7 +24,7 @@ pub(super) fn list_words(prefix: &str, text: &str) -> Option<(Vec<String>, usize
     }
     // An empty alternative, as in `{,x}`, is dropped by bash but kept as an
     // empty word by zsh, and a brace inside another is not followed.
-    if ["{,", ",}", ",,"].iter().any(|empty| raw.contains(empty)) || nested(raw) {
+    if unfollowed_brace(raw) {
         return None;
     }
     // The reader hands its words back last first.
@@ -33,15 +33,21 @@ pub(super) fn list_words(prefix: &str, text: &str) -> Option<(Vec<String>, usize
     (words.len() > 1 && !words.iter().any(|word| word.contains(['{', '}']))).then_some((words, end))
 }
 
-fn nested(text: &str) -> bool {
-    let mut depth = 0usize;
+/// Whether `text` holds a brace inside another, or an empty alternative
+/// inside a brace. Commas outside every brace are literal text, so
+/// `src/{one,two},,old.ts` is followed.
+fn unfollowed_brace(text: &str) -> bool {
+    let (mut depth, mut previous) = (0usize, None);
     for character in text.chars() {
         match character {
             '{' if depth > 0 => return true,
             '{' => depth += 1,
+            ',' if depth > 0 && matches!(previous, Some('{' | ',')) => return true,
+            '}' if depth > 0 && previous == Some(',') => return true,
             '}' => depth = depth.saturating_sub(1),
             _ => {}
         }
+        previous = Some(character);
     }
     false
 }
