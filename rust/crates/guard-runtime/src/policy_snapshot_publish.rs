@@ -188,7 +188,11 @@ fn publish(
             .as_deref()
             .is_some_and(|actual| {
                 settings.direct_lane.as_ref().and_then(|binding| {
-                    binding["workspace_readiness_lease"]["publication"].as_str()
+                    binding["workspace_readiness_lease"]["publication"]
+                        .as_str()
+                        .or_else(|| {
+                            binding["windows_workspace_readiness_lease"]["publication"].as_str()
+                        })
                 }) != Some(actual)
             })
         {

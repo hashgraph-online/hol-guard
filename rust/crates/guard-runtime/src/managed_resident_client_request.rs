@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use std::borrow::Cow;
 use std::path::Path;
 use std::thread;
@@ -291,13 +291,13 @@ fn try_state(
             handoff::SHUTDOWN_REFUSED_IN_USE
         ));
     }
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     let compatible_payload = if same_runtime {
         Cow::Borrowed(payload)
     } else {
         foreign_publication_payload(payload)?
     };
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     let payload = compatible_payload.as_ref();
     let submission = evidence_route::Submission::prepare(payload)?;
     let payload = submission
@@ -385,7 +385,7 @@ fn try_state(
 
 /// A runtime advertising readiness can still be talking to a foreign live
 /// resident. Send that peer only the legacy binding fields it understands.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn foreign_publication_payload(payload: &[u8]) -> Result<Cow<'_, [u8]>, String> {
     let Ok(mut envelope) = crate::strict_json_value(payload) else {
         return Ok(Cow::Borrowed(payload));
@@ -400,9 +400,17 @@ fn foreign_publication_payload(payload: &[u8]) -> Result<Cow<'_, [u8]>, String> 
     else {
         return Ok(Cow::Borrowed(payload));
     };
-    let readiness = binding.remove("workspace_readiness_lease");
-    let consumer = binding.remove("evidence_consumer");
-    if readiness.is_none() && consumer.is_none() {
+    #[cfg(unix)]
+    let changed = {
+        let readiness = binding.remove("workspace_readiness_lease");
+        let consumer = binding.remove("evidence_consumer");
+        readiness.is_some() || consumer.is_some()
+    };
+    #[cfg(windows)]
+    let changed = binding
+        .remove("windows_workspace_readiness_lease")
+        .is_some();
+    if !changed {
         return Ok(Cow::Borrowed(payload));
     }
     serde_json::to_vec(&envelope)
@@ -810,6 +818,28 @@ mod startup_limit_tests {
             foreign_publication_payload(&legacy_payload).unwrap(),
             std::borrow::Cow::Borrowed(_)
         ));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_workspace_readiness_keeps_foreign_evidence_consumer() {
+        let mut envelope = serde_json::json!({
+            "operation": "policy_snapshot_push",
+            "request": {"direct_lane": {
+                "windows_workspace_readiness_lease": {"publication": "a".repeat(32)},
+                "evidence_consumer": "b".repeat(32),
+            }}
+        });
+        let payload = serde_json::to_vec(&envelope).unwrap();
+        let legacy = super::foreign_publication_payload(&payload).unwrap();
+        envelope["request"]["direct_lane"]
+            .as_object_mut()
+            .unwrap()
+            .remove("windows_workspace_readiness_lease");
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&legacy).unwrap(),
+            envelope
+        );
     }
 }
 

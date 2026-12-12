@@ -21,7 +21,10 @@ from .native_policy_snapshot_constants import (
     POLICY_SNAPSHOT_MAX_BYTES,
     NativePolicySnapshotError,
 )
-from .native_policy_snapshot_direct_lane_owner import WORKSPACE_READINESS_LEASE_FEATURE
+from .native_policy_snapshot_direct_lane_owner import (
+    WINDOWS_WORKSPACE_READINESS_LEASE_FEATURE,
+    WORKSPACE_READINESS_LEASE_FEATURE,
+)
 from .native_policy_snapshot_generation import _clear_request_key, native_policy_snapshot_publish_request_v3
 from .resident_evidence_drain import EVIDENCE_CONSUMER_FEATURE, WINDOWS_EVIDENCE_CONSUMER_FEATURE
 
@@ -136,6 +139,8 @@ def _publish_snapshot_v3(
             binding = dict(direct_lane)
             if WORKSPACE_READINESS_LEASE_FEATURE not in features:
                 binding.pop("workspace_readiness_lease", None)
+            if WINDOWS_WORKSPACE_READINESS_LEASE_FEATURE not in features:
+                binding.pop("windows_workspace_readiness_lease", None)
             windows_consumer_sent = (
                 WINDOWS_EVIDENCE_CONSUMER_FEATURE in features
                 and "workspace_readiness_lease" not in direct_lane
