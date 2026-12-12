@@ -23,12 +23,24 @@ pub(super) fn uninstall(ask: &Ask) -> Step<Doc> {
     let descriptor = cursor::script_path(ctx, HookFormat::Descriptor);
     let managed_descriptor = cursor::managed_script_path(ctx, HookFormat::Descriptor);
     within_root(ctx, &ctx.home, &hooks, "Cursor hooks")?;
-    within_root(ctx, &ctx.home, &script, "Cursor hook script")?;
-    within_root(ctx, &ctx.guard_home, &managed, "Cursor managed hook script")?;
     let backup = cursor::digest_path(ctx, &hooks, "hooks-", "backup");
     let state = cursor::digest_path(ctx, &hooks, "hooks-", "state");
     within_root(ctx, &ctx.guard_home, &backup, "Cursor hook backup")?;
     within_root(ctx, &ctx.guard_home, &state, "Cursor hook state")?;
+    let format = cursor::installed_format(ctx);
+    let legacy_active = format == HookFormat::Legacy;
+    if legacy_active {
+        within_root(ctx, &ctx.home, &script, "Cursor hook script")?;
+        within_root(ctx, &ctx.guard_home, &managed, "Cursor managed hook script")?;
+    }
+    // A descriptor installation can leave a regular legacy copy to clean up.
+    // An unrelated link at the old path must survive the descriptor uninstall.
+    let check_legacy_script = legacy_active
+        || (ctx
+            .absolute(&script)
+            .symlink_metadata()
+            .is_ok_and(|metadata| metadata.is_file())
+            && within_root(ctx, &ctx.home, &script, "Cursor hook script").is_ok());
     // Strip Guard's own entries first: the file may hold hooks the user added
     // after install, which a restore of the pre-install backup would discard.
     // The backup is the fallback only when the hooks file is missing or
@@ -36,12 +48,7 @@ pub(super) fn uninstall(ask: &Ask) -> Step<Doc> {
     // cleaned by an earlier uninstall that could not delete the backup) is
     // already the user's file and is left as it is.
     let outcome = if ctx.absolute(&hooks).is_file() {
-        remove_managed(
-            ask,
-            &hooks,
-            &registered_script_path(ctx, cursor::installed_format(ctx)),
-            &backup,
-        )?
+        remove_managed(ask, &hooks, &registered_script_path(ctx, format), &backup)?
     } else {
         Removal::Unreadable
     };
@@ -54,13 +61,15 @@ pub(super) fn uninstall(ask: &Ask) -> Step<Doc> {
         unlink_file(ctx, &backup)?;
         unlink_file(ctx, &state)?;
     }
-    if ctx.absolute(&script).is_file() {
+    if check_legacy_script && ctx.absolute(&script).is_file() {
         let source = read_text(ctx, &script, "The Cursor hook script")?.unwrap_or_default();
         if owns_legacy_script(source.as_bytes()) {
             unlink(ctx, &script)?;
         }
     }
     if super::cursor_files::live_script(ctx, &managed)
+        && (legacy_active
+            || within_root(ctx, &ctx.guard_home, &managed, "Cursor managed hook script").is_ok())
         && read_text(ctx, &managed, "The Cursor managed hook script")
             .is_ok_and(|source| source.is_some_and(|text| owns_legacy_script(text.as_bytes())))
     {
@@ -89,7 +98,9 @@ pub(super) fn uninstall(ask: &Ask) -> Step<Doc> {
         .set("restored", PyVal::Bool(restored))
         .set(
             "removed_hook_script",
-            PyVal::Bool(!ctx.absolute(&script).is_file() && !descriptor_is_file),
+            PyVal::Bool(
+                !(check_legacy_script && ctx.absolute(&script).is_file()) && !descriptor_is_file,
+            ),
         );
     Ok(result)
 }

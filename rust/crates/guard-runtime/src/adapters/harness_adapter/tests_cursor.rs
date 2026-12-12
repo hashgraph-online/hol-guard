@@ -251,7 +251,14 @@ fn cursor_install_then_uninstall_returns_the_users_hooks_file() {
 
 #[cfg(unix)]
 #[test]
-fn cursor_uninstall_restores_legacy_install_beside_unused_descriptor_links() {
+fn cursor_uninstall_restores_settings_beside_unused_hook_links() {
+    for descriptor in [false, true] {
+        uninstall_beside_unused_hook_links(descriptor);
+    }
+}
+
+#[cfg(unix)]
+fn uninstall_beside_unused_hook_links(descriptor: bool) {
     use std::os::unix::fs::symlink;
 
     let home = Home::new();
@@ -262,18 +269,39 @@ fn cursor_uninstall_restores_legacy_install_beside_unused_descriptor_links() {
     let original_editor = r#"{"mcpServers":{},"userSetting":true}"#;
     write(&hooks, original_hooks);
     write(&editor, original_editor);
-    let answer = run(&home, "install", bridge()).unwrap();
+    let mut caller = stamped(&home, &bridge());
+    if descriptor {
+        caller["native_runtime"]["features"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!(crate::cursor_hook_descriptor::FEATURE));
+    }
+    let mut request = json!({
+        "harness": "cursor",
+        "op": "install",
+        "context": home.context(json!({"PATH": ""})),
+    });
+    request["context"]["caller"] = caller;
+    let answer = dispatch(&request).unwrap();
     for change in answer["files"].as_array().unwrap() {
         if change["after"].is_string() {
             write(Path::new(change["path"].as_str().unwrap()), &after(change));
         }
     }
-    assert!(fs::read_to_string(&hooks)
-        .unwrap()
-        .contains("hol-guard-cursor-hook.py"));
+    let (active_name, unused_name) = if descriptor {
+        (
+            crate::cursor_hook_descriptor::FILE_NAME,
+            "hol-guard-cursor-hook.py",
+        )
+    } else {
+        (
+            "hol-guard-cursor-hook.py",
+            crate::cursor_hook_descriptor::FILE_NAME,
+        )
+    };
+    assert!(fs::read_to_string(&hooks).unwrap().contains(active_name));
     assert_ne!(fs::read_to_string(&editor).unwrap(), original_editor);
 
-    let file_name = crate::cursor_hook_descriptor::FILE_NAME;
     let target = home.home().with_file_name("user-owned.json");
     let target_text = crate::cursor_hook_descriptor::render(
         home.guard().to_string_lossy().into_owned(),
@@ -283,8 +311,8 @@ fn cursor_uninstall_restores_legacy_install_beside_unused_descriptor_links() {
     .unwrap();
     write(&target, &target_text);
     let links = [
-        cursor.join("hooks").join(file_name),
-        home.guard().join("managed/cursor").join(file_name),
+        cursor.join("hooks").join(unused_name),
+        home.guard().join("managed/cursor").join(unused_name),
     ];
     for link in &links {
         symlink(&target, link).unwrap();
@@ -293,7 +321,7 @@ fn cursor_uninstall_restores_legacy_install_beside_unused_descriptor_links() {
     run(&home, "uninstall", bridge()).unwrap();
     assert_eq!(fs::read_to_string(hooks).unwrap(), original_hooks);
     assert_eq!(fs::read_to_string(editor).unwrap(), original_editor);
-    assert!(!cursor.join("hooks/hol-guard-cursor-hook.py").exists());
+    assert!(!cursor.join("hooks").join(active_name).exists());
     for link in &links {
         assert_eq!(fs::read_link(link).unwrap(), target);
     }
