@@ -88,6 +88,23 @@ fn a_fresh_key_goes_to_the_keyring_and_the_vault() {
     assert_eq!(vault(&home.0).get_secret(&marker(&home.0)), None);
 }
 
+#[test]
+fn an_unreadable_vault_entry_or_marker_prevents_minting_in_both_backends() {
+    let home = home("unreadable-vault-record");
+    let mut store = vault(&home.0);
+    store.ensure_ready().unwrap();
+    for reference in [key_ref(&home.0), marker(&home.0)] {
+        let keyring = FakeKeyring::default();
+        let path = store.path_for(&reference);
+        fs::write(&path, b"invalid fixture entry").unwrap();
+
+        assert_eq!(mint_with(&home.0, &keyring), Minted::Unavailable);
+        assert!(keyring.items.borrow().is_empty());
+        assert_eq!(fs::read(&path).unwrap(), b"invalid fixture entry");
+        fs::remove_file(path).unwrap();
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_refused_keyring_write_leaves_the_vault_authoritative() {

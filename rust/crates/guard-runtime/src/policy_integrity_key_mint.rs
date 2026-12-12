@@ -331,6 +331,9 @@ fn locked_mint(home: &Path, deadline: Instant) -> Minted {
     if armed(home) {
         return Minted::Armed;
     }
+    if !store.entry_is_absent(&key_ref) {
+        return Minted::Unavailable;
+    }
     if Instant::now() >= deadline {
         return Minted::Busy;
     }

@@ -51,6 +51,20 @@ fn a_stored_key_is_never_replaced() {
 }
 
 #[test]
+fn an_unreadable_vault_entry_is_never_replaced() {
+    let home = home("unreadable-entry");
+    let resolved = resolved_home(&home.0).unwrap();
+    let mut store = EncryptedFileSecretStore::new(&resolved);
+    store.ensure_ready().unwrap();
+    let reference = build_scoped_secret_ref(POLICY_INTEGRITY_KEY_REF, &resolved);
+    let path = store.path_for(&reference);
+    fs::write(&path, b"invalid fixture entry").unwrap();
+
+    assert_eq!(mint_once(&home.0), Minted::Unavailable);
+    assert_eq!(fs::read(path).unwrap(), b"invalid fixture entry");
+}
+
+#[test]
 fn an_expired_caller_budget_does_not_initialize_the_vault() {
     let home = home("expired");
     let absent = home.0.join("uninitialized");

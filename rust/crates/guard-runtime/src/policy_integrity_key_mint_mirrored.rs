@@ -48,7 +48,8 @@ pub(super) fn mint(
     primary: &dyn Primary,
 ) -> Minted {
     let marker = format!("{FALLBACK_PREFERENCE_PREFIX}{key_ref}");
-    if vault.get_secret(&marker).as_deref() == Some("1") {
+    let preference = vault.get_secret(&marker);
+    if preference.as_deref() == Some("1") {
         return if vault.get_secret(key_ref).is_some() {
             Minted::Present
         } else {
@@ -63,6 +64,10 @@ pub(super) fn mint(
     }
     if armed(home) {
         return Minted::Armed;
+    }
+    let marker_unreadable = preference.is_none() && !vault.entry_is_absent(&marker);
+    if !vault.entry_is_absent(key_ref) || marker_unreadable {
+        return Minted::Unavailable;
     }
     let Some(key) = fresh_key() else {
         return Minted::Unavailable;

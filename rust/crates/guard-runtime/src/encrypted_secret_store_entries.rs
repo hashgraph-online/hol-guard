@@ -10,6 +10,13 @@ const MAX_VAULT_KEY_FILE_BYTES: usize = 1024;
 
 #[allow(dead_code)]
 impl EncryptedFileSecretStore {
+    /// A failed decrypt or unreadable path is not evidence that a key is absent.
+    pub(crate) fn entry_is_absent(&self, secret_id: &str) -> bool {
+        self.path_for(secret_id)
+            .symlink_metadata()
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    }
+
     /// `get_secret` — decrypt `fernet-v1`, else legacy keystream → re-encrypt
     /// as fernet and return.
     pub fn get_secret(&mut self, secret_id: &str) -> Option<String> {
