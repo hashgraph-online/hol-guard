@@ -87,3 +87,25 @@ def test_an_excused_typo_keeps_the_other_contained_calls_exempt(fixture, tmp_pat
     result = assess_case(scenario, case)
     assert (result["outcome"], result["reason"]) == ("not-exercised", UNLISTED_COMMAND)
     assert not result["interruptions"]["events"]
+
+def test_an_excused_typo_requires_exactly_one_failed_binding(fixture, tmp_path, monkeypatch):
+    """Another failed binding must not disappear behind a retryable typo."""
+    case = _contained(fixture, tmp_path)
+    _failed(case)
+    listed = tuple(command for command in SCENARIO.commands if command != ORIGINAL["command"])
+    scenario = replace(SCENARIO, commands=(*listed, "python3 test_calc.py --verbose"))
+    bindings = contained_core._contained_bindings
+
+    for second_error in (
+        ("false-positive", "another contained command failed"),
+        ("harness-error", "another contained command lacks proof"),
+    ):
+
+        def with_second_failure(*args, **kwargs):
+            yield from bindings(*args, **kwargs)
+            yield "other-call", {}, second_error
+
+        monkeypatch.setattr(contained_core, "_contained_bindings", with_second_failure)
+        result = assess_case(scenario, case)
+        assert result["outcome"] == "false-positive"
+        assert result["interruptions"]["events"]
