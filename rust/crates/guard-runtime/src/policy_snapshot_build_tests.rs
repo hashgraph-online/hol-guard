@@ -42,6 +42,23 @@ fn builds_scope_for_the_same_home_as_resident_admission() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn scope_for_missing_home_matches_resident_after_creation_at_symlinked_parent() {
+    let root = tempfile::tempdir().unwrap();
+    let real = root.path().join("actual");
+    let alias = root.path().join("alias");
+    std::fs::create_dir(&real).unwrap();
+    std::os::unix::fs::symlink(&real, &alias).unwrap();
+    let home = alias.join("guard-home");
+    let scope = guard_home_scope(&home).unwrap();
+    std::fs::create_dir(&home).unwrap();
+    assert_eq!(
+        scope.scope_digest,
+        crate::policy_store::scope_digest_for_test(&home.join("native-runtime"))
+    );
+}
+
 #[test]
 fn generated_business_snapshot_is_native_valid_and_key_is_not_output() {
     let value = request();

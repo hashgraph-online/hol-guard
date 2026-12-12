@@ -118,8 +118,8 @@ pub(crate) fn scope_digest_for_test(state_base: &Path) -> String {
     scope_binding_for_state_base(state_base).1
 }
 
-pub(crate) fn snapshot_scope_digest(guard_home: &str) -> String {
-    scope_digest(guard_home)
+pub(crate) fn snapshot_scope_digest(resolved_guard_home: &str) -> String {
+    scope_digest_string(&normalize_scope_text(resolved_guard_home))
 }
 
 #[derive(Clone, Copy)]

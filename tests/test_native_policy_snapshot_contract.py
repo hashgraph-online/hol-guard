@@ -16,6 +16,7 @@ from codex_plugin_scanner.guard.native_policy_snapshot import (
     POLICY_SNAPSHOT_VERIFIER_DERIVATION_DOMAIN,
     build_policy_snapshot_v3,
     derive_native_policy_verifier_key,
+    native_policy_snapshot_v3,
     provision_native_policy_verifier_key,
 )
 
@@ -69,6 +70,28 @@ def test_v3_builder_derives_and_provisions_verifier_before_snapshot_push(tmp_pat
     ).hexdigest()
     assert integrity["mac"] == expected_mac
     assert master not in key_path.read_bytes()
+
+
+def test_materialization_keeps_the_provisioned_home_for_a_literal_tilde(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    user_home = tmp_path / "user-home"
+    monkeypatch.setenv("HOME", str(user_home))
+    monkeypatch.setenv("USERPROFILE", str(user_home))
+    guard_home = Path("~") / "guard-home"
+
+    snapshot = native_policy_snapshot_v3(
+        config=_config(),
+        guard_home=guard_home,
+        runtime_identity="a" * 64,
+        rule_digest="b" * 64,
+        policy_integrity_key=b"m" * 32,
+    )
+
+    assert snapshot["generation"] == 1
+    assert (tmp_path / guard_home / "native-runtime" / "policy-verifier.key").is_file()
+    assert not (user_home / "guard-home").exists()
 
 
 # Vectors recorded from the removed Python builder; the resident must reproduce

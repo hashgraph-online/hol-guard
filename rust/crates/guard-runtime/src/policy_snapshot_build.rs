@@ -10,7 +10,7 @@ use guard_policy_snapshot::{
     POLICY_SNAPSHOT_VERSION,
 };
 use serde::Deserialize;
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -69,10 +69,22 @@ pub(crate) fn present_scope_contract<'de, D: serde::Deserializer<'de>>(
 }
 
 pub(crate) fn guard_home_scope(guard_home: &Path) -> Result<ScopeContractV3, String> {
-    let path = guard_home
-        .to_str()
-        .filter(|_| guard_home.is_absolute())
-        .ok_or_else(|| ERROR.to_owned())?;
+    if !guard_home.is_absolute() {
+        return Err(ERROR.into());
+    }
+    let resolved = match guard_home.canonicalize() {
+        Ok(path) => path,
+        // A stateless build may precede home creation. Resolve symlinked
+        // ancestors now so the resident later sees the same scope identity.
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            let path =
+                crate::compound_git_paths::resolve(guard_home).ok_or_else(|| ERROR.to_owned())?;
+            crate::package_manager_launch_path::canonical_prefix(&path)
+                .ok_or_else(|| ERROR.to_owned())?
+        }
+        Err(_) => return Err(ERROR.into()),
+    };
+    let path = resolved.to_str().ok_or_else(|| ERROR.to_owned())?;
     Ok(ScopeContractV3 {
         schema: "guard-native-scope.v1".into(),
         kind: "guard-home".into(),

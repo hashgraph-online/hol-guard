@@ -89,6 +89,7 @@ def _snapshot_request_v3(
         expires_at_ms,
         renew_after_generation,
     )
+    guard_home = guard_home.absolute()
     if business_policy is not None:
         business_policy = capture_business_binding(business_policy)
     verifier_key = derive_native_policy_verifier_key(policy_integrity_key)
@@ -113,12 +114,13 @@ def _snapshot_request_v3(
         "runtime_identity": runtime_identity,
         "rule_digest": rule_digest,
         "mode": mode,
-        **policy_scope_fields(guard_home, native_scope=native_scope),
         "effective_policy": effective_policy,
         "issued_at_ms": issued,
         "expires_at_ms": expires,
         "renew_after_generation": renew_after_generation,
     }
+    if not native_scope:
+        request.update(policy_scope_fields(guard_home, native_scope=False))
     if binding is not None:
         request["command_extensions"] = binding
     if business_policy is not None:
