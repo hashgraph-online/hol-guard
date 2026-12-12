@@ -10,7 +10,7 @@ export type WorkDraft = {
 export const initialWork: WorkDraft = { mode: "plan", budget: "", minutes: 60, digest: "" };
 
 function validBudget(value: string) {
-  return /^[1-9][0-9]*$/.test(value) && Number.isSafeInteger(Number(value));
+  return /^[1-9][0-9]*$/.test(value) && Number(value) <= 86400;
 }
 
 export function validWork(draft: WorkDraft, epoch?: number | null) {
@@ -71,10 +71,10 @@ export function WorkFields({ draft, onChange }: {
       {draft.digest && <code className="break-all text-xs">{draft.digest}</code>}
       {error && <p role="alert">{error}</p>}
     </div>
-    <label className="grid min-w-0 gap-1">Budget units
+    <label className="grid min-w-0 gap-1">Runtime limit (seconds)
       <input inputMode="numeric" className={field} maxLength={16} value={draft.budget} aria-invalid={!!draft.budget && !validBudget(draft.budget)}
         onChange={e => onChange({ budget: e.target.value })} />
-      {draft.budget && !validBudget(draft.budget) && <span role="alert">Enter a whole number from 1 to 9,007,199,254,740,991.</span>}
+      {draft.budget && !validBudget(draft.budget) && <span role="alert">Enter a whole number from 1 to 86,400.</span>}
     </label>
     <label className="grid min-w-0 gap-1">Deadline
       <select className={field} value={draft.minutes} onChange={e => onChange({ minutes: Number(e.target.value) })}>

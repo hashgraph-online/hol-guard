@@ -5,9 +5,9 @@ use super::*;
 mod controls;
 pub(super) use controls::{Control, Executor};
 mod incoming;
-#[cfg(feature = "agent_network_mls")]
-pub(super) use incoming::reviewed_request;
 pub(super) use incoming::Origin;
+#[cfg(feature = "agent_network_mls")]
+pub(super) use incoming::{offer_deadline, reviewed_request};
 
 pub(crate) fn work_request(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
@@ -22,7 +22,7 @@ fn store_work_request(home: &Path, body: &Value) -> (u16, Value) {
             Ok(request) => request,
             Err(_) => return (400, json!({"error":"validation_failed"})),
         };
-    if request.validate().is_err() || request.work_id.starts_with("peer-") {
+    if request.validate().is_err() {
         return (400, json!({"error":"validation_failed"}));
     }
     let _state_lock = NETWORK_STATE_LOCK
@@ -34,7 +34,7 @@ fn store_work_request(home: &Path, body: &Value) -> (u16, Value) {
         .iter()
         .find(|item| item.request.work_id == request.work_id)
     {
-        if existing.request != request {
+        if existing.origin.is_some() || existing.request != request {
             return (409, json!({"error":"work_idempotency_conflict"}));
         }
         return (
@@ -49,6 +49,9 @@ fn store_work_request(home: &Path, body: &Value) -> (u16, Value) {
                 "plaintext": false,
             }),
         );
+    }
+    if request.work_id.starts_with("peer-") {
+        return (400, json!({"error":"validation_failed"}));
     }
     match chrono::DateTime::parse_from_rfc3339(&request.deadline_at) {
         Ok(deadline) if deadline > chrono::Utc::now() => {}

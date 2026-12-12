@@ -59,10 +59,9 @@ function NetworkWorkRow({ work, busy, onAction, now = Date.now() }) {
       pending && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "mt-1 text-sm text-slate-700", children: waiting ? "Waiting for the executor to confirm." : requested[pending.action] + " hasn’t been confirmed. Refresh work to check again." }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-slate-600", children: [
         work.mode === "run" ? "Run" : "Plan",
-        " · ",
+        " · Up to ",
         work.budget_units.toLocaleString(),
-        " budget ",
-        work.budget_units === 1 ? "unit" : "units"
+        " s"
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-600", children: [
         overdue ? "Deadline passed" : "Deadline",
@@ -180,7 +179,7 @@ function NetworkWorkPanel({ active, networkId }) {
 }
 const initialWork = { mode: "plan", budget: "", minutes: 60, digest: "" };
 function validBudget(value) {
-  return /^[1-9][0-9]*$/.test(value) && Number.isSafeInteger(Number(value));
+  return /^[1-9][0-9]*$/.test(value) && Number(value) <= 86400;
 }
 function validWork(draft, epoch) {
   return Number.isSafeInteger(epoch) && Number(epoch) >= 0 && /^[a-f0-9]{64}$/.test(draft.digest) && validBudget(draft.budget) && [15, 60, 240, 1440].includes(draft.minutes);
@@ -239,7 +238,7 @@ function WorkFields({ draft, onChange }) {
       error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: error })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid min-w-0 gap-1", children: [
-      "Budget units",
+      "Runtime limit (seconds)",
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         "input",
         {
@@ -251,7 +250,7 @@ function WorkFields({ draft, onChange }) {
           onChange: (e) => onChange({ budget: e.target.value })
         }
       ),
-      draft.budget && !validBudget(draft.budget) && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { role: "alert", children: "Enter a whole number from 1 to 9,007,199,254,740,991." })
+      draft.budget && !validBudget(draft.budget) && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { role: "alert", children: "Enter a whole number from 1 to 86,400." })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid min-w-0 gap-1", children: [
       "Deadline",
@@ -360,8 +359,12 @@ function NetworkContextComposer({ networkId, epoch, recipients, pendingSends = [
         if (currentEpoch.current !== epoch || work && (packet.epoch !== epoch || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId)) {
           throw new Error("Network keys changed. Refresh the Network before sending.");
         }
+        const relayExpiry = typeof packet.expires_at === "string" ? packet.expires_at : "";
+        if (work && !(Date.parse(relayExpiry) > Date.now() && Date.parse(relayExpiry) <= Date.parse(content.expiresAt))) {
+          throw new Error("The encrypted request needs a valid deadline. Refresh Guard and try again.");
+        }
         setEnvelope(packet);
-        setExpiresAt(content.expiresAt);
+        setExpiresAt(relayExpiry || content.expiresAt);
       }
       const approved = await ask("workspace-grant", {
         action: "approve_network_context_send",
@@ -373,6 +376,13 @@ function NetworkContextComposer({ networkId, epoch, recipients, pendingSends = [
         throw new Error("Guard did not confirm the approval. Try again with this draft.");
       }
       exact = candidate;
+      if (work && Date.parse(String(packet.expires_at)) <= Date.now()) {
+        finish(exact);
+        resetSend();
+        setConfirm(false);
+        onOutboxChange?.();
+        throw new Error("This request expired during approval. Review the deadline before sending again.");
+      }
       setBinding(exact);
       setConfirm(false);
       onOutboxChange?.();
@@ -510,7 +520,7 @@ function NetworkContextComposer({ networkId, epoch, recipients, pendingSends = [
         mode: "verify-save",
         gate,
         title: "Approve encrypted context",
-        detail: `Send ${work ? "a " + work.mode + " request for " + work.budget + " units within " + work.minutes + " minutes" : "this note"} to ${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`,
+        detail: `Send ${work ? "a " + work.mode + " request for up to " + work.budget + " seconds within " + work.minutes + " minutes" : "this note"} to ${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`,
         confirmLabel: "Approve and send",
         error,
         pending: busy,
@@ -793,9 +803,9 @@ function NetworkContextPanel({ proposals, networkId, epoch, recipients, pendingS
         work && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 space-y-2 rounded-lg bg-slate-50 p-3 text-sm", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "font-medium", children: [
             work.mode === "plan" ? "Plan only" : "Run requested",
-            " · ",
+            " · Up to ",
             work.budget_units.toLocaleString(),
-            " budget units"
+            " s"
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
             "Due ",

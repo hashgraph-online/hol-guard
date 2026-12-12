@@ -650,6 +650,7 @@ test("a failed focus refresh hides the draft until status returns and recovery f
   await page.route("**/agent-network/status", route => route.fulfill({ json: { enabled: true, recovery_required: true } }));
   await page.route("**/agent-network/recovery", route => route.fulfill({ json: { required: true } }));
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByText("Recover the local keys before opening a Network.")).toBeVisible();
   await expect(panel).toBeHidden();
   await openTab("Audit");
   await expect(page.getByRole("button", { name: "Acknowledge recovery" })).toBeVisible();

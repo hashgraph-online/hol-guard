@@ -278,7 +278,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, recipients, p
         {proposal.state === "quarantined" && proposal.cigar_scope_id && !restoredScope &&
           <p className="mt-2 text-sm text-slate-600">Reopen the original CIGAR project to retry admission.</p>}
         {work && <div className="mt-3 space-y-2 rounded-lg bg-slate-50 p-3 text-sm">
-          <p className="font-medium">{work.mode === "plan" ? "Plan only" : "Run requested"} · {work.budget_units.toLocaleString()} budget units</p>
+          <p className="font-medium">{work.mode === "plan" ? "Plan only" : "Run requested"} · Up to {work.budget_units.toLocaleString()} s</p>
           <p>Due <time dateTime={work.deadline_at}>{new Date(work.deadline_at).toLocaleString()}</time></p>
           <details><summary>Capability pack digest</summary><code className="break-all">{work.capability_pack_digest}</code></details>
           <p>Adding this request shares its details with the selected CIGAR project. No agent starts until you approve execution separately.</p>

@@ -33,7 +33,8 @@ fn only_reviewed_peer_work_reaches_the_journal_once() {
     save(home, &recipient).unwrap();
 
     let package_id = "0123456789abcdef0123456789abcdef";
-    let deadline = "2099-01-01T00:00:00Z";
+    let deadline = (chrono::Utc::now() + chrono::Duration::minutes(15))
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let offer = json!({"epoch":group.current_epoch(),"request":{
         "schema_version":guard_contracts::AGENT_NETWORK_WORK_SCHEMA_V1,
         "work_id":package_id,"mode":"plan","capability_pack_digest":"a".repeat(64),
@@ -50,6 +51,7 @@ fn only_reviewed_peer_work_reaches_the_journal_once() {
         }),
     );
     assert_eq!(code, 200, "{prepared}");
+    assert_eq!(prepared["envelope"]["expires_at"], deadline);
     assert!(!prepared.to_string().contains("budget_units"));
     let envelope = serde_json::from_value(prepared["envelope"].clone()).unwrap();
     assert_eq!(apply_relay_context_enabled(home, &envelope, None).0, 202);

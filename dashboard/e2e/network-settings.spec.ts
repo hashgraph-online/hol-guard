@@ -191,9 +191,10 @@ test("work requests send only bounded terms through the approved context hook", 
   await networks.first().click();
   const digest = "d".repeat(64);
   const binding = { effect_digest: digest };
-  const envelope = { network_id: "alpha", epoch: 3, recipient_key_id: "peer-a", ciphertext: "sealed" };
+  const envelope = { network_id: "alpha", epoch: 3, recipient_key_id: "peer-a", ciphertext: "sealed", expires_at: "" };
   const actions: string[] = [];
   let stale = true;
+  let expireDuringApproval = true;
   let epoch = 1;
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, networks: 1, local_networks: [{ network_id: "alpha", display_name: "Design", mls_epoch: epoch,
@@ -201,11 +202,12 @@ test("work requests send only bounded terms through the approved context hook", 
         { key_id: "peer-" + epoch, uaid: "uaid:aid:new-" + epoch }] }],
   } }));
   await page.route("**/v1/agent-network/context/proposals", route => route.fulfill({ json: { items: [] } }));
-  await page.route("**/v1/context-assistance/workspace*", route => {
+  await page.route("**/v1/context-assistance/workspace*", async route => {
     const input = route.request().postDataJSON().input;
     if (input.action !== "list") {
       expect(input).toEqual({ action: "approve_network_context_send", scope_id: "scope", envelope });
       actions.push("approve");
+      if (expireDuringApproval) await page.clock.setFixedTime(new Date(envelope.expires_at));
     }
     return route.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true,
       result: input.action === "list" ? { scopes: [{ scope_id: "scope", app: "dashboard", workspace: "Design project",
@@ -222,6 +224,7 @@ test("work requests send only bounded terms through the approved context hook", 
       cancellation_digest: expect.stringMatching(/^[a-f0-9]{64}$/), deadline_at: draft.expires_at, budget_units: 25,
     } });
     actions.push("encrypt");
+    envelope.expires_at = draft.expires_at;
     return route.fulfill({ json: { envelope: stale ? { ...envelope, epoch: 4 } : envelope } });
   });
   await page.route("**/v1/agent-network/hooks/effect", route => {
@@ -249,12 +252,12 @@ test("work requests send only bounded terms through the approved context hook", 
     name: "private-pack", mimeType: "application/octet-stream", buffer: Buffer.from("abc"),
   });
   const send = page.getByRole("button", { name: "Approve and send" });
-  await page.getByLabel("Budget units").fill("9007199254740992");
+  await page.getByLabel("Runtime limit (seconds)").fill("86401");
   await expect(send).toBeDisabled();
-  await page.getByLabel("Budget units").fill("25");
+  await page.getByLabel("Runtime limit (seconds)").fill("25");
   await expect(send).toBeEnabled();
   await refresh(3);
-  await expect(page.getByLabel("Budget units")).toHaveValue("25");
+  await expect(page.getByLabel("Runtime limit (seconds)")).toHaveValue("25");
   await expect(send).toBeEnabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await send.press("Enter");
@@ -262,8 +265,12 @@ test("work requests send only bounded terms through the approved context hook", 
   expect(actions).toEqual(["encrypt"]);
   stale = false;
   await send.press("Enter");
+  await expect(page.getByText(/expired during approval/)).toBeVisible();
+  expect(actions).toEqual(["encrypt", "encrypt", "approve"]);
+  expireDuringApproval = false;
+  await send.press("Enter");
   await expect(page.getByText("Accepted by the relay")).toBeVisible();
-  expect(actions).toEqual(["encrypt", "encrypt", "approve", "submit"]);
+  expect(actions).toEqual(["encrypt", "encrypt", "approve", "encrypt", "approve", "submit"]);
 });
 
 test("work offers require a matching peer preview and queue without launching an agent", async ({ page }) => {
@@ -316,7 +323,7 @@ test("work offers require a matching peer preview and queue without launching an
   changed = false;
   await review.press("Enter");
   await expect(page.getByText("From peer-a")).toBeVisible();
-  await expect(page.getByText("Plan only · 20 budget units")).toBeVisible();
+  await expect(page.getByText("Plan only · Up to 20 s")).toBeVisible();
   await admit.press("Enter");
   await expect(page.getByText(/Open Work to check/)).toBeVisible();
   await page.route("**/v1/agent-network/work", route => route.fulfill({ json: { items: ["alpha", "beta"].map(network_id => ({

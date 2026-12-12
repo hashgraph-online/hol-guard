@@ -26,10 +26,21 @@ fn relayed_work_never_accepts_a_digest_as_execution_authority() {
     .unwrap();
     let mut state = load(home);
     state.work.push(incoming::pending(
-        serde_json::from_value(request).unwrap(),
+        serde_json::from_value(request.clone()).unwrap(),
         Some(origin),
     ));
     save(home, &state).unwrap();
+    assert_eq!(store_work_request(home, &request).0, 409);
+    let legacy = tempfile::tempdir().unwrap();
+    let mut older = load(legacy.path());
+    older.work.push(incoming::pending(
+        serde_json::from_value(request.clone()).unwrap(),
+        None,
+    ));
+    save(legacy.path(), &older).unwrap();
+    let (status, retry) = store_work_request(legacy.path(), &request);
+    assert_eq!(status, 202);
+    assert_eq!(retry["deduplicated"], true);
     let grant = json!({"approval_digest":"a".repeat(64),"effect_digest":"b".repeat(64)});
     assert_eq!(update_work(home, "peer-reserved", "approve", &grant).0, 409);
     assert_eq!(

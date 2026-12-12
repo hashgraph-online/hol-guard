@@ -119,8 +119,12 @@ export function NetworkContextComposer({ networkId, epoch, recipients, pendingSe
         if (currentEpoch.current !== epoch || (work && (packet.epoch !== epoch || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId))) {
           throw new Error("Network keys changed. Refresh the Network before sending.");
         }
+        const relayExpiry = typeof packet.expires_at === "string" ? packet.expires_at : "";
+        if (work && !(Date.parse(relayExpiry) > Date.now() && Date.parse(relayExpiry) <= Date.parse(content.expiresAt))) {
+          throw new Error("The encrypted request needs a valid deadline. Refresh Guard and try again.");
+        }
         setEnvelope(packet);
-        setExpiresAt(content.expiresAt);
+        setExpiresAt(relayExpiry || content.expiresAt);
       }
       const approved = await requestContextWorkspace("workspace-grant", {
         action: "approve_network_context_send", scope_id: scopeId, envelope: packet,
@@ -130,6 +134,13 @@ export function NetworkContextComposer({ networkId, epoch, recipients, pendingSe
         throw new Error("Guard did not confirm the approval. Try again with this draft.");
       }
       exact = candidate as AgentNetworkContextApproval;
+      if (work && Date.parse(String(packet.expires_at)) <= Date.now()) {
+        finish(exact);
+        resetSend();
+        setConfirm(false);
+        onOutboxChange?.();
+        throw new Error("This request expired during approval. Review the deadline before sending again.");
+      }
       setBinding(exact);
       setConfirm(false);
       onOutboxChange?.();
@@ -232,7 +243,7 @@ export function NetworkContextComposer({ networkId, epoch, recipients, pendingSe
         }}>{work ? "Start another request" : "Write another note"}</ActionButton>}
     </div>
     <SettingsSaveProofModal open={confirm} mode="verify-save" gate={gate} title="Approve encrypted context"
-      detail={`Send ${work ? "a " + work.mode + " request for " + work.budget + " units within " + work.minutes + " minutes" : "this note"} to ${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`}
+      detail={`Send ${work ? "a " + work.mode + " request for up to " + work.budget + " seconds within " + work.minutes + " minutes" : "this note"} to ${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`}
       confirmLabel="Approve and send" error={error} pending={busy} onCancel={() => { if (!busy) setConfirm(false); }}
       onConfirm={(proof) => { void send(proof); }} />
   </div>;

@@ -32,6 +32,41 @@ pub(super) fn pending(request: AgentNetworkWorkRequestV1, origin: Option<Origin>
 }
 
 #[cfg(feature = "agent_network_mls")]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Offer {
+    epoch: u64,
+    request: AgentNetworkWorkRequestV1,
+}
+
+#[cfg(feature = "agent_network_mls")]
+fn parse_offer(
+    documents: &[guard_context_assistance::ContextDocument],
+    package_id: &str,
+) -> Option<Offer> {
+    let [document] = documents else { return None };
+    let offer: Offer = serde_json::from_str(&document.text).ok()?;
+    offer.request.validate().ok()?;
+    (document.start_line == 1
+        && offer.request.work_id == package_id
+        && package_id.len() == 32
+        && package_id
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()))
+    .then_some(offer)
+}
+
+#[cfg(feature = "agent_network_mls")]
+pub(in crate::agent_network_local) fn offer_deadline(
+    documents: &[guard_context_assistance::ContextDocument],
+    package_id: &str,
+    epoch: u64,
+) -> Option<String> {
+    let offer = parse_offer(documents, package_id)?;
+    (offer.epoch == epoch).then_some(offer.request.deadline_at)
+}
+
+#[cfg(feature = "agent_network_mls")]
 pub(in crate::agent_network_local) fn reviewed_request(
     state: &State,
     proposal: &ContextProposal,
@@ -47,28 +82,8 @@ pub(in crate::agent_network_local) fn reviewed_request(
     if source.relay_envelope_digest.is_none() || state.work.len() >= 1000 {
         return Err(ContextConflict);
     }
-    let Some([document]) = documents else {
-        return Err(RequestInvalid);
-    };
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Offer {
-        epoch: u64,
-        request: AgentNetworkWorkRequestV1,
-    }
     let Offer { epoch, mut request } =
-        serde_json::from_str(&document.text).map_err(|_| RequestInvalid)?;
-    request.validate().map_err(|_| RequestInvalid)?;
-    if document.start_line != 1
-        || request.work_id != package.package_id
-        || request.work_id.len() != 32
-        || !request
-            .work_id
-            .bytes()
-            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-    {
-        return Err(RequestInvalid);
-    }
+        parse_offer(documents.ok_or(RequestInvalid)?, &package.package_id).ok_or(RequestInvalid)?;
     let deadline =
         chrono::DateTime::parse_from_rfc3339(&request.deadline_at).map_err(|_| RequestInvalid)?;
     let expiry =

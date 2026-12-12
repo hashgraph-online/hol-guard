@@ -55,7 +55,7 @@ export function NetworkWorkRow({ work, busy, onAction, now = Date.now() }: {
           {waiting ? "Waiting for the executor to confirm." : requested[pending.action] + " hasn’t been confirmed. Refresh work to check again."}
         </p>}
         <p className="mt-1 text-sm text-slate-600">
-          {work.mode === "run" ? "Run" : "Plan"} · {work.budget_units.toLocaleString()} budget {work.budget_units === 1 ? "unit" : "units"}
+          {work.mode === "run" ? "Run" : "Plan"} · Up to {work.budget_units.toLocaleString()} s
         </p>
         <p className="text-sm text-slate-600">
           {overdue ? "Deadline passed" : "Deadline"} · <time dateTime={work.deadline_at}>{Number.isFinite(deadline)
