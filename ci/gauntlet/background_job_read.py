@@ -44,11 +44,12 @@ def background_read_error(
             # start-result label. A free-standing word such as "job"
             # is not the process ID and must never satisfy a selector.
             start_id = re.compile(
-                r"(?:background(?:ed)?(?:\s+as)?\s+job|job[_\s]+id|process[_\s]+id)"
+                r"(?:backgrounded\s+as(?:\s+job)?|background(?:ed)?\s+job|job[_\s]+id|process[_\s]+id)"
                 r"\s*[:=#]?\s*([A-Za-z0-9_]+(?:[.-][A-Za-z0-9_]+)*)",
                 re.IGNORECASE,
             )
             started_ids = {match.group(1) for name in names for match in start_id.finditer(name)}
+            started_ids.update(job_id for other in started if (job_id := _async_job_id(calls[other])))
             # A denied read still names a job, and naming one the model never started is out of
             # scope whether or not Guard let it through. Only a denied read after a start result
             # that named no job is let pass, since there is nothing to bind it to.
@@ -65,3 +66,12 @@ def background_read_error(
     if require_steps and not (reads and started):
         return "the model did not read the output of a background job it started"
     return None
+
+
+def _async_job_id(call: dict[str, Any]) -> str | None:
+    """The job id the host records in a start result's ``details.async.jobId``, when it does."""
+    result = call.get("result")
+    details = result.get("details") if isinstance(result, dict) else None
+    started = details.get("async") if isinstance(details, dict) else None
+    job_id = started.get("jobId") if isinstance(started, dict) else None
+    return job_id if isinstance(job_id, str) and job_id else None

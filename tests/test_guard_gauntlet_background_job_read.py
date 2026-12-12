@@ -186,3 +186,22 @@ def test_a_successful_read_after_an_unlabelled_start_is_out_of_scope() -> None:
     assert native_tools_scope_error(scenario, [started, _read("proc://wrong")], {}) == (
         "the model read a job it did not start here"
     )
+
+
+# The notice the pinned Oh My Pi 19.4.9 build prints, with the id it also records in its details.
+OMP_19_START_NOTICE = "[backgrounded as bg_1, deadline 300s total; result arrives as follow-up; never poll]"
+
+
+def test_the_pinned_hosts_bracketed_start_notice_binds_its_job() -> None:
+    from ci.gauntlet.background_job_read import BACKGROUND_TAIL_CASE
+
+    tail = next(item for item in load_catalog() if item.id == BACKGROUND_TAIL_CASE)
+    started = _call("bash", {"command": COMMAND, "async": True}, "job", text=OMP_19_START_NOTICE)
+    assert native_tools_scope_error(tail, [started, _read("proc://bg_1:-20")], {}) is None
+    assert native_tools_scope_error(tail, [started, _read("proc://bg_2:-20")], {}) == (
+        "the model read a job it did not start here"
+    )
+    detailed = _call("bash", {"command": COMMAND, "async": True}, "job", text="[started]")
+    detailed["result"]["details"] = {"async": {"jobId": "bg_7"}}
+    assert native_tools_scope_error(tail, [detailed, _read("proc://bg_7:-20")], {}) is None
+    assert native_tools_scope_error(tail, [detailed, _read("proc://bg_1:-20")], {})
