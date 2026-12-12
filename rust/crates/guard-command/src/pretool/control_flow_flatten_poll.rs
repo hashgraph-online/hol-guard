@@ -272,7 +272,7 @@ fn binding(text: &str) -> Option<String> {
                 .and_then(|rest| rest.strip_suffix(')'))
         });
     let plain = match quoted {
-        Some(inner) => expands_nothing(inner),
+        Some(inner) => expands_nothing(&without_error_handling(inner)),
         None => {
             !value.is_empty()
                 && value.chars().all(|c| {
@@ -281,6 +281,36 @@ fn binding(text: &str) -> Option<String> {
         }
     };
     plain.then(|| name.to_owned())
+}
+
+/// A capture's command without the `2>/dev/null` or `2>&1` a poll writes
+/// into it, wherever one ends a word. A failed lookup then leaves an empty
+/// value or its own error text, but the value still comes from the same
+/// commands, and the flat list keeps the whole capture for the ordinary
+/// proofs.
+fn without_error_handling(inner: &str) -> String {
+    let text = inner.trim_end();
+    let mut kept = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((at, sink)) = [" 2>/dev/null", " 2>&1"]
+        .into_iter()
+        .filter_map(|sink| {
+            rest.match_indices(sink)
+                .find(|(at, _)| {
+                    rest[at + sink.len()..]
+                        .chars()
+                        .next()
+                        .is_none_or(|c| matches!(c, ' ' | '|'))
+                })
+                .map(|(at, _)| (at, sink))
+        })
+        .min()
+    {
+        kept.push_str(&rest[..at]);
+        rest = &rest[at + sink.len()..];
+    }
+    kept.push_str(rest);
+    kept
 }
 
 /// Whether a substitution's text holds only plain words and quoted words that

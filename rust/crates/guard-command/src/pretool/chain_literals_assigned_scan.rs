@@ -46,7 +46,8 @@ pub(super) fn expands(body: &str) -> bool {
 pub(super) fn one_pipeline(body: &str) -> bool {
     let (mut single, mut double, mut escaped) = (false, false, false);
     let mut previous = ' ';
-    for character in body.chars() {
+    let mut characters = body.chars().peekable();
+    while let Some(character) = characters.next() {
         if escaped {
             escaped = false;
         } else if single {
@@ -56,6 +57,11 @@ pub(super) fn one_pipeline(body: &str) -> bool {
                 '\\' => escaped = true,
                 '\'' if !double => single = true,
                 '"' => double = !double,
+                // `2>&1` copies one stream onto another: it opens nothing and
+                // runs nothing in the background.
+                '&' if !double
+                    && previous == '>'
+                    && characters.peek().is_some_and(char::is_ascii_digit) => {}
                 ';' | '&' | '(' | ')' | '{' | '}' | '#' | '*' | '?' | '[' if !double => {
                     return false
                 }

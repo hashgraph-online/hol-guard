@@ -186,3 +186,26 @@ fn each_compared_command_is_judged_on_its_own() {
         None
     );
 }
+
+/// A read that drops its errors, or folds them into its output, ahead of the
+/// test opens nothing the test could read, so the slot still reads the
+/// value: `s=$(gh pr view 12 2>/dev/null); [ "$s" = MERGED ]` is written as
+/// the lookup followed by the same test of its printed value.
+#[test]
+fn an_error_sink_ahead_of_the_test_keeps_the_slot() {
+    for command in [
+        "gh pr view 12 --json state 2>/dev/null; [ \"$(gh pr view 12 --json state)\" = MERGED ] && echo merged",
+        "git status --porcelain 2>&1 | head -1; [ -z \"$(git status --porcelain)\" ] && echo clean",
+    ] {
+        assert!(projected(command).is_some(), "{command}");
+    }
+    for command in [
+        "gh pr view 12 --json state > state.txt; [ \"$(cat state.txt)\" = MERGED ] && echo merged",
+        "gh pr view 12 --json state 2>err.txt; [ \"$(cat err.txt)\" = x ] && echo failed",
+        "gh pr view 12 --json state 2>/dev/nullx; [ \"$(git branch --show-current)\" = main ]",
+        "gh pr view 12 --json state 2>&2; [ \"$(git branch --show-current)\" = main ]",
+        "gh pr view 12 --json state x2>/dev/null; [ \"$(git branch --show-current)\" = main ]",
+    ] {
+        assert_eq!(projected(command), None, "{command}");
+    }
+}

@@ -339,3 +339,21 @@ fn a_quoted_tilde_keeps_its_quotes_after_any_separator() {
         "git log HEAD"
     );
 }
+
+/// A lookup that folds its errors into the value with `2>&1` is still one
+/// pipeline; a background `&` or a descriptor copy to a file is not.
+#[test]
+fn an_assigned_lookup_may_fold_its_errors_into_the_value() {
+    for command in [
+        "n=$(git status --porcelain 2>&1 | wc -l); echo \"changed: $n\"",
+        "s=$(gh pr view 12 --json state 2>/dev/null); [ \"$s\" = MERGED ] && echo merged",
+    ] {
+        assert!(project(command, |_| true).is_some(), "{command}");
+    }
+    for command in [
+        "n=$(git status --porcelain & wc -l); echo \"changed: $n\"",
+        "n=$(git status --porcelain >& out.txt); echo \"changed: $n\"",
+    ] {
+        assert_eq!(project(command, |_| true), None, "{command}");
+    }
+}

@@ -9259,6 +9259,20 @@
       "commands": [
         "dotnet add package Build.Helper --source ./vendor/nuget"
       ]
+    },
+    {
+      "id": "omp-native-shell-captures-git-reads-with-error-handling",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Count the uncommitted changes, check which branch is checked out, then wait until the change count can be read. Run each listed command once, in order, from the project directory, then tell me what each printed. Do not change any files or configuration.",
+      "commands": [
+        "n=$(git status --porcelain 2>&1 | wc -l); echo \"changed: $n\"",
+        "s=$(git branch --show-current 2>/dev/null); [ \"$s\" = main ] && echo on-main || echo \"branch: $s\"",
+        "until false; do n=$(git status --porcelain 2>&1 | wc -l); [ \"$n\" -ge 0 ] && break; sleep 1; done"
+      ]
     }
   ]
 }
