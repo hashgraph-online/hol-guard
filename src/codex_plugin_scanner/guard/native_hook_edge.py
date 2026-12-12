@@ -13,7 +13,9 @@ from typing import Any, cast
 from .hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
 from .native_approval_errors import resident_refusal_code
 from .native_payload_facts import current_hook_execution_environment
+from .native_post_tool_evidence import POST_TOOL_EVIDENCE_ACK_FEATURE, PRE_SEND_REFUSALS, PostToolEvidenceAttempt
 from .native_resident_client import (
+    native_resident_client_failure_code,
     native_resident_client_request,
     record_native_resident_client_failure_code,
 )
@@ -139,6 +141,7 @@ def _decode_edge(payload: object) -> dict[str, Any] | None:
         "review_evidence",
         "receipt_recorded",
         "activity_recorded",
+        "post_tool_discovery_recorded",
         "transition_hook_observation",
         "exact_command_block",
     }
@@ -166,6 +169,8 @@ def _decode_edge(payload: object) -> dict[str, Any] | None:
         )
         or not isinstance(payload.get("receipt_recorded", False), bool)
         or not isinstance(payload.get("activity_recorded", False), bool)
+        or not isinstance(payload.get("post_tool_discovery_recorded", False), bool)
+        or (payload.get("post_tool_discovery_recorded") is True and event_name != "PostToolUse")
         or not isinstance(payload.get("exact_command_block", False), bool)
     ):
         return None
@@ -225,6 +230,7 @@ def _encode_hook_envelope(
     record_receipt: bool = False,
     record_pre_tool_activity: bool = False,
     record_activity: bool = False,
+    post_tool_evidence_ack: bool = False,
     structured_output_config: Mapping[str, object] | None = None,
     containment_sink: Sequence[str] | None = None,
     native_sink: bool = False,
@@ -270,6 +276,8 @@ def _encode_hook_envelope(
         envelope["record_pre_tool_activity"] = True
     if record_activity or (record_receipt and not native_envelope):
         envelope["record_activity"] = True
+    if post_tool_evidence_ack:
+        envelope["post_tool_evidence_ack"] = True
     if structured_output_config is not None:
         envelope["structured_output_config"] = dict(structured_output_config)
     if containment_sink is not None:
@@ -312,6 +320,7 @@ def review_raw_hook_native(
     record_receipt: bool = False,
     record_activity: bool = False,
     record_pre_tool_activity: bool = False,
+    post_tool_evidence: PostToolEvidenceAttempt | None = None,
     structured_output_config: Mapping[str, object] | None = None,
     containment_sink: bool = False,
 ) -> dict[str, Any] | None:
@@ -384,6 +393,12 @@ def review_raw_hook_native(
     # from the edge. Leave the request unasked so Python keeps its compatibility
     # fallback instead of sending an unsupported capability.
     record_activity = record_activity and "edge-activity-record-v1" in status.capabilities.features
+    post_tool_evidence_ack = (
+        post_tool_evidence is not None
+        and native_envelope
+        and (record_activity or record_receipt)
+        and POST_TOOL_EVIDENCE_ACK_FEATURE in status.capabilities.features
+    )
     record_pre_tool_activity = (
         record_pre_tool_activity and "edge-pre-tool-activity-record-v1" in status.capabilities.features
     )
@@ -437,6 +452,7 @@ def review_raw_hook_native(
         record_receipt=record_receipt,
         record_activity=record_activity,
         record_pre_tool_activity=record_pre_tool_activity,
+        post_tool_evidence_ack=post_tool_evidence_ack,
         structured_output_config=structured_output_config,
         containment_sink=sink_command,
         # Cursor's route probe may name the runtime's own sink, which this
@@ -446,15 +462,26 @@ def review_raw_hook_native(
     )
     if encoded is None:
         return None
-    output = native_resident_client_request(
-        executable=status.identity.path,
-        guard_home=guard_home,
-        environment=_isolated_environment(),
-        payload=encoded,
-        deadline_monotonic=deadline_monotonic + (_LOCAL_CLI_RULE_SECONDS if local_cli_rules is not None else 0.0),
-        raw_hook_envelope=True,
-    )
+    try:
+        output = native_resident_client_request(
+            executable=status.identity.path,
+            guard_home=guard_home,
+            environment=_isolated_environment(),
+            payload=encoded,
+            deadline_monotonic=deadline_monotonic + (_LOCAL_CLI_RULE_SECONDS if local_cli_rules is not None else 0.0),
+            raw_hook_envelope=True,
+        )
+    except (OSError, RuntimeError, TypeError, ValueError):
+        if not post_tool_evidence_ack:
+            raise
+        output = None
     if output is None:
+        if (
+            post_tool_evidence_ack
+            and post_tool_evidence is not None
+            and native_resident_client_failure_code() not in PRE_SEND_REFUSALS
+        ):
+            post_tool_evidence.mark_uncertain()
         native_record_resident_failure(
             status.identity.sha256,
             guard_home,
@@ -481,6 +508,17 @@ def review_raw_hook_native(
             decoded.get("request_id") != expected_request_id or decoded["receipt"]["request_id"] != expected_request_id
         )
     ):
+        if (
+            post_tool_evidence_ack
+            and post_tool_evidence is not None
+            and error_code
+            not in {
+                "native_policy_snapshot_not_current",
+                "native_business_source_mutation_in_progress",
+                "native_request_schema_unsupported",
+            }
+        ):
+            post_tool_evidence.mark_uncertain()
         native_record_resident_failure(
             status.identity.sha256,
             guard_home,

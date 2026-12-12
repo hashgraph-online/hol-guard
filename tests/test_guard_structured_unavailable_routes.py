@@ -72,11 +72,24 @@ def test_daemon_unavailable_routes_withhold_only_required_structured_content(
         assert "structured_content_mediation" not in result
 
 
+@pytest.mark.parametrize("modern", [False, True])
 def test_unavailable_event_route_uses_native_projection_and_activity_marker(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    modern: bool,
 ) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner.guard.native_post_tool_evidence import POST_TOOL_EVIDENCE_ACK_FEATURE
+
     recorded: list[dict[str, object]] = []
+
+    features = [POST_TOOL_EVIDENCE_ACK_FEATURE] if modern else []
+    monkeypatch.setattr(
+        hook_worker_unavailable,
+        "native_runtime_status",
+        lambda **_kwargs: SimpleNamespace(capabilities=SimpleNamespace(features=features)),
+    )
 
     class StubWorker:
         def _apply_structured_unavailable_overlay(self, response, **_kwargs):
@@ -88,19 +101,25 @@ def test_unavailable_event_route_uses_native_projection_and_activity_marker(
     native = {
         "event_name": "PostToolUse",
         "response": {"decision": "allow"},
-        "activity_recorded": True,
+        "activity_recorded": not modern,
     }
-    monkeypatch.setattr(hook_worker_unavailable, "native_unavailable_event_response", lambda *args, **kwargs: native)
+
+    def render(*_args, record_post_tool_activity, **_kwargs):
+        assert record_post_tool_activity is not modern
+        return native
+
+    monkeypatch.setattr(hook_worker_unavailable, "native_unavailable_event_response", render)
+    payload = {"hook_event_name": "post_toolcall"}
     result = hook_worker_unavailable.unavailable_event_response(
         StubWorker(),
-        payload={"hook_event_name": "post_toolcall"},
+        payload=payload,
         harness="pi",
         guard_home=tmp_path,
         workspace=None,
         deadline=None,
     )
     assert result == {"decision": "allow"}
-    assert recorded == []
+    assert recorded == ([{"harness": "pi", "payload": payload, "event": "PostToolUse"}] if modern else [])
 
 
 def test_unavailable_event_uses_standalone_rust_without_sending_tool_contents(

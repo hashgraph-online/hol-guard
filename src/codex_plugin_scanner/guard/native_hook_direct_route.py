@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .native_hook_direct import native_hook_direct
+from .native_post_tool_evidence import PostToolEvidenceAttempt
 
 if TYPE_CHECKING:
     from .hook_review.hook_worker_native import _HookWorkerNativeHost
@@ -27,6 +28,7 @@ def native_or_daemon_edge(
     recording_only: bool,
     defer_accepted_recording: bool,
     claim_saved_approval: bool,
+    post_tool_evidence: PostToolEvidenceAttempt | None = None,
 ) -> tuple[dict[str, object] | None, bool]:
     """Return a direct Rust edge, or the established daemon edge fallback."""
 
@@ -39,12 +41,16 @@ def native_or_daemon_edge(
             home_dir=home_dir,
             deadline=deadline,
             via_daemon=getattr(worker, "daemon_origin", False) is True,
+            **({"post_tool_evidence": post_tool_evidence} if post_tool_evidence is not None else {}),
         )
         if claim_saved_approval
         else None
     )
     if direct_edge is not None and direct_edge.get("outcome") != "defer":
         return direct_edge, True
+    defer_accepted_recording = defer_accepted_recording or (
+        post_tool_evidence is not None and post_tool_evidence.uncertain
+    )
     edge = worker._review_raw_hook_native(
         payload=payload,
         harness=harness,
@@ -69,6 +75,7 @@ def native_or_daemon_edge(
         # the decision to record only an answer it rendered and a writer took.
         record_pre_tool_activity=event_name == "PreToolUse" and not defer_accepted_recording,
         containment_sink=True,
+        **({"post_tool_evidence": post_tool_evidence} if post_tool_evidence is not None else {}),
     )
     return edge, False
 

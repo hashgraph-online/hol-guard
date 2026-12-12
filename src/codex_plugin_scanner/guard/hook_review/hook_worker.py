@@ -42,6 +42,7 @@ from ..native_hook_edge import review_raw_hook_native
 from ..native_policy_snapshot import get_native_policy_snapshot_publisher
 from ..native_policy_snapshot_acked import acked_snapshot_binding_for_store as acked_snapshot_binding_for_store
 from ..native_policy_snapshot_constants import _PUBLISH_TIMEOUT_SECONDS, TRANSIENT_PUBLICATION_ERRORS
+from ..native_post_tool_evidence import PostToolEvidenceAttempt
 from ..native_runtime import NativeRuntimeStatus, native_runtime_status
 from ..native_runtime_status_share import share_verified_runtime_status
 from ..resident_evidence_dispatch import ResidentEvidenceDispatch, run_resident_evidence
@@ -173,6 +174,7 @@ class HookWorker(HookWorkerNativeMixin):
         record_receipt: bool = False,
         record_activity: bool = False,
         record_pre_tool_activity: bool = False,
+        post_tool_evidence: PostToolEvidenceAttempt | None = None,
         structured_output_config: Mapping[str, object] | None = None,
         containment_sink: bool = False,
     ) -> dict[str, object] | None:
@@ -194,6 +196,7 @@ class HookWorker(HookWorkerNativeMixin):
             record_receipt=record_receipt,
             record_activity=record_activity,
             record_pre_tool_activity=record_pre_tool_activity,
+            **({"post_tool_evidence": post_tool_evidence} if post_tool_evidence is not None else {}),
             **({"request_id": request_id} if request_id is not None else {}),
             # The edge settles the daemon's custom extension rules and proves a
             # review's evidence; a launch resolves against the daemon's home and

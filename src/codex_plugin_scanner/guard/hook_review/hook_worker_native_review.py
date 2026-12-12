@@ -390,7 +390,7 @@ def _review_native_edge_once(
             from .hook_worker_native import _record_native_pre_activity
 
             separate_receipt = event_name != "PreToolUse" or not final_pre_tool_handoff_supported(worker)
-            if separate_receipt:
+            if separate_receipt and not delivery.post_tool_evidence_uncertain:
                 submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)
             if claim_saved_approval:
                 spent = native_review_settle_claimed_payload(
@@ -423,15 +423,16 @@ def _review_native_edge_once(
                         guard_home=guard_home,
                         structured_outage=StructuredOutage(workspace, deadline),
                     )
-            response = _record_native_pre_activity(
-                worker,
-                harness,
-                payload,
-                response,
-                delivery.receipt,
-                recorded=delivery.activity_recorded,
-                receipt_recorded=delivery.receipt_recorded or separate_receipt,
-            )
+            if not delivery.post_tool_evidence_uncertain:
+                response = _record_native_pre_activity(
+                    worker,
+                    harness,
+                    payload,
+                    response,
+                    delivery.receipt,
+                    recorded=delivery.activity_recorded,
+                    receipt_recorded=delivery.receipt_recorded or separate_receipt,
+                )
         if delivery.capture and delivery.receipt is not None and worker.capture_writer is not None:
             with suppress(Exception):
                 _ = worker.capture_writer.submit_native_capture(

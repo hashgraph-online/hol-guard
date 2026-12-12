@@ -15,7 +15,7 @@ import os
 import threading
 import time
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast, get_args
@@ -95,6 +95,7 @@ def _resident_request(
     status: NativeRuntimeStatus | None = None,
     diagnostic: bool = False,
     deadline_monotonic: float | None = None,
+    on_send: Callable[[], None] | None = None,
 ) -> dict[str, object] | None:
     """Envelope + transport shared by all contained-execution ops.
 
@@ -141,6 +142,8 @@ def _resident_request(
     send = native_resident_client_request
     if restart_deadline is not None:
         send = partial(send, deadline_monotonic=restart_deadline, native_restart_wait=True)
+    if on_send is not None:
+        on_send()
     response = send(
         executable=status.identity.path,
         guard_home=guard_home,
@@ -238,6 +241,7 @@ def _resident_request(
             "guard_store",
             "hook_evidence_writer",
             "hook_post_tool_single_evidence",
+            "hook_post_tool_evidence",
             "local_mcp_grant_decide",
             "contributed_mcp_decide",
             "approval_proof_decide",

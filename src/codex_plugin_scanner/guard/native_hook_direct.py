@@ -9,6 +9,8 @@ from typing import cast
 
 from .native_execution import _resident_request
 from .native_hook_edge import _decode_edge
+from .native_post_tool_evidence import POST_TOOL_EVIDENCE_ACK_FEATURE, PRE_SEND_REFUSALS, PostToolEvidenceAttempt
+from .native_resident_client import native_resident_client_failure_code
 from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
 
@@ -29,6 +31,7 @@ def native_hook_direct(
     emergency_safe_only: bool = False,
     lifecycle_only: bool = False,
     via_daemon: bool = False,
+    post_tool_evidence: PostToolEvidenceAttempt | None = None,
 ) -> dict[str, object] | None:
     """Ask Rust to answer or defer one direct hook request."""
 
@@ -58,6 +61,13 @@ def native_hook_direct(
         request["lifecycle_only"] = True
     if via_daemon and _VIA_DAEMON_FEATURE in features:
         request["via_daemon"] = True
+    attempted = False
+
+    def mark_sent() -> None:
+        nonlocal attempted
+        attempted = True
+
+    record_attempt = post_tool_evidence is not None and POST_TOOL_EVIDENCE_ACK_FEATURE in features
     try:
         response = _resident_request(
             operation="hook_direct",
@@ -67,10 +77,17 @@ def native_hook_direct(
             required_feature=HOOK_DIRECT_FEATURE,
             record_success=False,
             status=status,
+            **({"on_send": mark_sent} if record_attempt else {}),
         )
     except (OSError, RuntimeError, TypeError, ValueError):
-        return None
+        response = None
     if not isinstance(response, Mapping):
+        if (
+            attempted
+            and post_tool_evidence is not None
+            and native_resident_client_failure_code() not in PRE_SEND_REFUSALS
+        ):
+            post_tool_evidence.mark_uncertain()
         return None
     outcome = response.get("outcome")
     if outcome == "defer":
@@ -96,6 +113,8 @@ def native_hook_direct(
             native_record_resident_success(status.identity.sha256, guard_home)
             return decoded
     native_record_resident_failure(status.identity.sha256, guard_home, reason="native_hook_direct_schema")
+    if attempted and post_tool_evidence is not None:
+        post_tool_evidence.mark_uncertain()
     return None
 
 

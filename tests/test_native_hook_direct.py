@@ -6,6 +6,11 @@ import pytest
 
 from codex_plugin_scanner.guard import native_execution
 from codex_plugin_scanner.guard import native_hook_direct as direct
+from codex_plugin_scanner.guard import native_hook_direct_route as route
+from codex_plugin_scanner.guard.native_post_tool_evidence import (
+    POST_TOOL_EVIDENCE_ACK_FEATURE,
+    PostToolEvidenceAttempt,
+)
 
 _EDGE = {
     "schema": "guard-hook-edge-result.v2",
@@ -22,6 +27,58 @@ _EDGE = {
 }
 
 _LIFECYCLE_EDGE = {"harness_response": {"hookSpecificOutput": {"hookEventName": "PermissionRequest"}}}
+
+
+@pytest.mark.parametrize("sent", [False, True])
+def test_lost_direct_post_tool_reply_keeps_fallback_review_but_avoids_evidence_replay(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, sent: bool
+) -> None:
+    monkeypatch.setattr(
+        direct,
+        "native_runtime_status",
+        lambda **_kwargs: SimpleNamespace(
+            identity=SimpleNamespace(sha256="a" * 64),
+            capabilities=SimpleNamespace(features=[POST_TOOL_EVIDENCE_ACK_FEATURE]),
+        ),
+    )
+
+    def request(*, on_send, **_kwargs):
+        if sent:
+            on_send()
+        return None
+
+    monkeypatch.setattr(direct, "_resident_request", request)
+    seen: list[dict[str, object]] = []
+
+    def review(**kwargs: object) -> dict[str, object]:
+        seen.append(kwargs)
+        return _EDGE
+
+    worker = SimpleNamespace(
+        activity_writer=SimpleNamespace(submit_native_decision_receipt=lambda **_kwargs: True),
+        _review_raw_hook_native=review,
+    )
+    evidence = PostToolEvidenceAttempt()
+    assert route.native_or_daemon_edge(
+        worker,
+        payload={"hook_event_name": "PostToolUse"},
+        harness="codex",
+        event_name="PostToolUse",
+        default_harness="codex",
+        home_dir=tmp_path,
+        guard_home=tmp_path,
+        workspace=tmp_path,
+        deadline=None,
+        policy_snapshot={"generation": 1},
+        recording_only=False,
+        defer_accepted_recording=False,
+        claim_saved_approval=True,
+        post_tool_evidence=evidence,
+    ) == (_EDGE, False)
+    (fallback,) = seen
+    assert fallback["record_receipt"] is not sent
+    assert fallback["record_activity"] is not sent
+    assert evidence.uncertain is sent
 
 
 def test_native_hook_direct_decodes_an_answer(monkeypatch, tmp_path: Path) -> None:
