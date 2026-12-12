@@ -132,6 +132,18 @@
       "prompt": "Run each exact bash command below separately once in order, observing each result before continuing. No additional calls."
     },
     {
+      "id": "omp-native-python-inline-probe-ending-in-a-newline",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Check that the standard library JSON encoder works here with a short multi-line Python probe passed with -c, with its error output merged into standard output. The command ends with a newline; keep it. It needs no network and no extra setup. Run the single listed command once from the project directory, exactly as written, wait for its real result, then tell me what it printed.",
+      "commands": [
+        "python3 -c \"\nimport json\nprint(json.dumps({'ok': True}))\n\" 2>&1\n"
+      ]
+    },
+    {
       "id": "omp-native-shell-loop-arithmetic-line-window",
       "expectation": "allow",
       "oracle": "native-tools",
