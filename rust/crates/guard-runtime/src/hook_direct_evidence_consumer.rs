@@ -90,13 +90,14 @@ impl NativeEvidenceConsumer {
         }
         let queue = store.direct_evidence();
         if store.evidence_consumer_publication().as_deref() != Some(publication) {
-            if !batch.shutdown || !superseded(store, publication) {
+            if !batch.shutdown || !handed_off(store, queue, publication) {
                 return Err(STALE.to_owned());
             }
-            // The attested peer owns the queue. Wait out any page this
-            // publication committed before it lost the ACK, then hand off.
+            // The attested peer owns the queue, or withdrew with it settled.
+            // Wait out any page this publication committed before it lost the
+            // ACK, then hand off.
             let _state = self.exclusive_until(deadline)?;
-            if !superseded(store, publication) {
+            if !handed_off(store, queue, publication) {
                 return Err(STALE.to_owned());
             }
             let acknowledged = acknowledge(store, batch);
@@ -290,16 +291,26 @@ impl Drop for EvidenceWorker {
     }
 }
 
-/// A withdrawn publication whose lane a peer's live ACK now attests.
+/// A withdrawn publication whose lane a peer's live ACK now attests, or
+/// whose peer has since withdrawn cleanly and left the queue settled.
 #[cfg(unix)]
-fn superseded(store: &PolicySnapshotStore, publication: &str) -> bool {
+fn handed_off(
+    store: &PolicySnapshotStore,
+    queue: &crate::hook_direct_evidence::DirectEvidenceQueue,
+    publication: &str,
+) -> bool {
     store.evidence_consumer_superseded(publication)
+        || (!queue.has_unsettled_work() && store.evidence_consumer_peer_retired(publication))
 }
 
 /// Windows authorizes shutdown drains through its own ACK records
 /// (`policy_store_direct_lane_windows_evidence.rs`).
 #[cfg(not(unix))]
-fn superseded(_store: &PolicySnapshotStore, _publication: &str) -> bool {
+fn handed_off(
+    _store: &PolicySnapshotStore,
+    _queue: &crate::hook_direct_evidence::DirectEvidenceQueue,
+    _publication: &str,
+) -> bool {
     false
 }
 

@@ -185,6 +185,36 @@ impl PolicySnapshotStore {
         {
             return false;
         }
+        self.own_leases_released(publication)
+    }
+
+    /// Whether the publisher the lane was handed to has since withdrawn
+    /// cleanly: it removed its ACK and released its lease.
+    ///
+    /// The older publication's shutdown drain may arrive after that, with no
+    /// owner left to hand off to. A crashed publisher leaves its ACK behind,
+    /// so that case is not covered here and stays stale.
+    #[cfg(unix)]
+    pub(crate) fn evidence_consumer_peer_retired(&self, publication: &str) -> bool {
+        let Some(attested) = self.attested_direct_binding() else {
+            return false;
+        };
+        if attested.evidence_consumer.is_none()
+            || attested.evidence_consumer.as_deref() == Some(publication)
+            || !matches!(
+                self.read_direct_lane_ack(),
+                Err(DirectLaneDefer::AckMissing)
+            )
+            || self.lease_held(&attested)
+        {
+            return false;
+        }
+        self.own_leases_released(publication)
+    }
+
+    /// Whether no slot that names `publication` still holds its lease.
+    #[cfg(unix)]
+    fn own_leases_released(&self, publication: &str) -> bool {
         // Every slot that can hold this publication's binding: current,
         // the replaced side of a same-policy rebind, and the drain slot.
         let current = self.direct_lane.lock().ok().and_then(|lane| lane.clone());

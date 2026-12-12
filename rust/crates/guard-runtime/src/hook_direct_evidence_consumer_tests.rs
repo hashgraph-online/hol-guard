@@ -371,6 +371,39 @@ fn withdrawn_publisher_quiesces_while_a_peer_ack_owns_the_queue() {
 }
 
 #[test]
+fn older_publication_quiesces_after_the_newer_publisher_withdraws_cleanly() {
+    let fixture = managed_fixture("native-evidence-retired-peer");
+    let older = bind(&fixture, SECOND);
+    let newer = bind(&fixture, FIRST);
+    write_ack(&fixture, FIRST);
+    drop(older);
+    // FIRST crashed: its ACK stays behind with no lease, so the older
+    // publication may not claim the queue is settled on its behalf.
+    drop(newer);
+    let stale = |shutdown| request(&fixture, GENERATION, SECOND, shutdown).unwrap_err();
+    assert_eq!(stale(true), STALE);
+
+    // A clean withdrawal removes the ACK. The queue is settled, so the
+    // older publication's shutdown drain has nothing left to wait for.
+    fs::remove_file(ack_path(&fixture)).unwrap();
+    let reply = request(&fixture, GENERATION, SECOND, true).unwrap();
+    assert_eq!(reply["consumer"]["quiesced"], true);
+    assert_eq!(reply["record_count"], 0);
+    assert_eq!(stale(false), STALE);
+    assert_eq!(
+        request(&fixture, GENERATION + 1, SECOND, true).unwrap_err(),
+        STALE
+    );
+
+    // Evidence nobody can drain still holds the drain open.
+    assert!(fixture
+        .store
+        .direct_evidence()
+        .offer(json!({"kind": "late"})));
+    assert_eq!(stale(true), STALE);
+}
+
+#[test]
 fn relay_settles_its_queued_receipt_after_the_publication_is_withdrawn() {
     use crate::guard_store_tool_call_evidence_tests::{build_database, count, vectors};
 
