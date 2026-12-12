@@ -82,6 +82,22 @@ fn swarm_needs_the_scoped_resident_and_binds_each_reply() {
         answer["payload"]["snapshot"]["schema"],
         "guard-swarm-snapshot.v1"
     );
+    let mut lookup = frame.clone();
+    lookup["request"]["query"]["input"] = json!({"action":"launch_receipt","key":{
+        "request_id":"original","epoch":"stale","fingerprint":"a".repeat(64)
+    }});
+    let reply = crate::resident_protocol::evaluate_resident_bytes(
+        lookup.to_string().as_bytes(),
+        Some(&store),
+    );
+    #[cfg(feature = "agent_network_mls")]
+    {
+        let refused: Value = serde_json::from_slice(&reply.unwrap()).unwrap();
+        assert_eq!(refused["code"], "swarm_network_disabled");
+        assert!(refused["payload"].is_null());
+    }
+    #[cfg(not(feature = "agent_network_mls"))]
+    assert!(reply.is_err());
     let mut foreign = frame.clone();
     foreign["request"]["query"]["guard_home"] = json!(temp.path().join("foreign"));
     assert_eq!(

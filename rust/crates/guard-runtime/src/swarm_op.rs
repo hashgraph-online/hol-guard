@@ -52,9 +52,19 @@ pub(crate) struct Query {
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Input {
     Snapshot {},
-    Launch { launch: guard_swarm::Launch },
-    Direct { request: guard_swarm::Action },
-    Events { run_id: String },
+    #[cfg(feature = "agent_network_mls")]
+    LaunchReceipt {
+        key: guard_swarm::LaunchKey,
+    },
+    Launch {
+        launch: guard_swarm::Launch,
+    },
+    Direct {
+        request: guard_swarm::Action,
+    },
+    Events {
+        run_id: String,
+    },
 }
 
 pub(crate) fn evaluate(request: &Request, store: &PolicySnapshotStore) -> Result<Vec<u8>, String> {
@@ -67,6 +77,18 @@ pub(crate) fn evaluate(request: &Request, store: &PolicySnapshotStore) -> Result
         }
         store.require_guard_home(&request.query.guard_home)?;
         let swarm = store.swarm();
+        #[cfg(feature = "agent_network_mls")]
+        if let Input::LaunchReceipt { key } = &request.query.input {
+            // Recovery reads only the live resident. It cannot reconfigure
+            // the CLI search path, restore history, or start another worker.
+            crate::agent_network_local::require_networks(std::path::Path::new(
+                &request.query.guard_home,
+            ))
+            .map_err(|_| "swarm_network_disabled")?;
+            return Ok(
+                json!({"receipt":swarm.service.launch_receipt(key).map_err(str::to_owned)?}),
+            );
+        }
         let _ = swarm.service.configure_cli_path(&request.query.cli_path);
         let home = std::path::Path::new(&request.query.guard_home);
         let history_path = home.join("swarm-history.v1.json");
@@ -89,6 +111,8 @@ pub(crate) fn evaluate(request: &Request, store: &PolicySnapshotStore) -> Result
             }
         }
         let payload = match &request.query.input {
+            #[cfg(feature = "agent_network_mls")]
+            Input::LaunchReceipt { .. } => return Err("native_swarm_request_invalid".into()),
             Input::Snapshot {} => {
                 json!({"snapshot": swarm.service.snapshot().map_err(str::to_owned)?})
             }

@@ -340,6 +340,8 @@ pub(crate) use broker::{
 pub(crate) use context::{list_context, propose_context};
 #[cfg(feature = "agent_network_mls")]
 pub(crate) use context_workspace::{admit_verified_context, reviewed_workspace_sources};
+#[cfg(feature = "agent_network_mls")]
+pub(crate) use core::gate as require_networks;
 pub(crate) use core::{create, join};
 pub(crate) use delivery::{admit, effect_digest, hook_effect, hook_effect_action, list};
 #[cfg(feature = "agent_network_mls")]

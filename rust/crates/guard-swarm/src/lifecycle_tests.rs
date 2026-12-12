@@ -65,12 +65,19 @@ fn action(request: &Launch, agent: &Agent, id: &str, kind: &str, text: Option<&s
 #[test]
 fn lost_launch_response_reconciles_without_resubmitting_local_work() {
     let (dir, service, request) = fixture("");
-    assert_eq!(service.launch_receipt(&request).unwrap(), None);
+    let key = request.receipt_key().unwrap();
+    let journal = serde_json::to_value(key).unwrap();
+    assert_eq!(journal.as_object().unwrap().len(), 3);
+    assert_eq!(journal["epoch"], request.epoch);
+    assert_eq!(journal["request_id"], request.request_id);
+    assert_eq!(journal["fingerprint"].as_str().unwrap().len(), 64);
+    let key = serde_json::from_value(journal).unwrap();
+    assert_eq!(service.launch_receipt(&key).unwrap(), None);
     let first = service.launch(request.clone()).unwrap();
     wait(&service, &first.id, |a| {
         a.state == AgentState::AwaitingInput
     });
-    let receipt = service.launch_receipt(&request).unwrap().unwrap();
+    let receipt = service.launch_receipt(&key).unwrap().unwrap();
     assert_eq!(receipt.state, AgentState::AwaitingInput);
     assert_eq!(receipt.run_digest.len(), 64);
     assert_eq!(
@@ -79,17 +86,14 @@ fn lost_launch_response_reconciles_without_resubmitting_local_work() {
             "run_digest": receipt.run_digest, "state": "awaiting_input"
         })
     );
-    assert_eq!(service.launch_receipt(&request), Ok(Some(receipt)));
+    assert_eq!(service.launch_receipt(&key), Ok(Some(receipt)));
     let mut changed = request.clone();
     changed.task.push('!');
     assert_eq!(
-        service.launch_receipt(&changed),
+        service.launch_receipt(&changed.receipt_key().unwrap()),
         Err("swarm_request_conflict")
     );
-    assert_eq!(
-        Service::default().launch_receipt(&request),
-        Err("swarm_stale")
-    );
+    assert_eq!(Service::default().launch_receipt(&key), Err("swarm_stale"));
     assert_eq!(
         fs::read_to_string(dir.path().join("prompts.txt")).unwrap(),
         request.task
