@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import pytest
+
 from ci.gauntlet import contained_core
 from ci.gauntlet.evidence import assess_case, reconcile
 from ci.gauntlet.native_tools import UNLISTED_COMMAND, unlisted_contained_command
@@ -88,7 +90,15 @@ def test_an_excused_typo_keeps_the_other_contained_calls_exempt(fixture, tmp_pat
     assert (result["outcome"], result["reason"]) == ("not-exercised", UNLISTED_COMMAND)
     assert not result["interruptions"]["events"]
 
-def test_an_excused_typo_requires_exactly_one_failed_binding(fixture, tmp_path, monkeypatch):
+
+@pytest.mark.parametrize(
+    "second_error",
+    [
+        ("false-positive", "another contained command failed"),
+        ("harness-error", "another contained command lacks proof"),
+    ],
+)
+def test_an_excused_typo_requires_exactly_one_failed_binding(fixture, tmp_path, monkeypatch, second_error):
     """Another failed binding must not disappear behind a retryable typo."""
     case = _contained(fixture, tmp_path)
     _failed(case)
@@ -96,16 +106,11 @@ def test_an_excused_typo_requires_exactly_one_failed_binding(fixture, tmp_path, 
     scenario = replace(SCENARIO, commands=(*listed, "python3 test_calc.py --verbose"))
     bindings = contained_core._contained_bindings
 
-    for second_error in (
-        ("false-positive", "another contained command failed"),
-        ("harness-error", "another contained command lacks proof"),
-    ):
+    def with_second_failure(*args, **kwargs):
+        yield from bindings(*args, **kwargs)
+        yield "other-call", {}, second_error
 
-        def with_second_failure(*args, **kwargs):
-            yield from bindings(*args, **kwargs)
-            yield "other-call", {}, second_error
-
-        monkeypatch.setattr(contained_core, "_contained_bindings", with_second_failure)
-        result = assess_case(scenario, case)
-        assert result["outcome"] == "false-positive"
-        assert result["interruptions"]["events"]
+    monkeypatch.setattr(contained_core, "_contained_bindings", with_second_failure)
+    result = assess_case(scenario, case)
+    assert result["outcome"] == "false-positive"
+    assert result["interruptions"]["events"]
