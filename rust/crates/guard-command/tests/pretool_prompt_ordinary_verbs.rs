@@ -89,6 +89,10 @@ fn a_hyphen_joined_format_name_stays_benign() {
     assert_not_benign("re-format D:");
     assert_not_benign("Run format-volume now.");
     assert_not_benign("echo needs-format; format C:");
+    assert_not_benign("On the backup disk, re-format it.");
+    assert_not_benign("Then re-format it as NTFS.");
+    assert_not_benign("Run format-it on the USB stick.");
+    assert_allowed("Run make formatter-format and report what changed.");
 }
 
 /// `format` written as a key or an option value names a field, a section or a

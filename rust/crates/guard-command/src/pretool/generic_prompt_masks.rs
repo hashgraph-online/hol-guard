@@ -57,8 +57,9 @@ const PSEUDO_DEVICE: &str =
 /// named on the line before `format=quick`). Only the word itself is masked, so a flag or a
 /// command before it stays visible to the action scan. A hyphen-joined name
 /// with `format` as one part (`needs-format`, `format-check`) is a label,
-/// script or target, not the verb, unless its own parts or the rest of its
-/// sentence name storage (`disk-format`, `re-format D:`).
+/// script or target, not the verb, unless anything [`KEY_STORAGE`] reads as
+/// storage appears anywhere in the prompt (`disk-format`, `on the backup disk,
+/// re-format it`, `format-volume as NTFS`). `re-format` is always the verb.
 /// `format` applied to source
 /// code is masked first, by [`code_format::mask_code_format`].
 pub(super) fn mask_format_options(value: &str) -> String {
@@ -102,8 +103,8 @@ pub(super) fn mask_format_options(value: &str) -> String {
                 || (verb && sentence.is_match(&rest))
                 || (tool && tool_sentence.is_match(&rest))
                 || (joined
-                    && tool_sentence
-                        .is_match(&pseudo.replace_all(&value[whole.start()..], "stream")))
+                    && (whole.as_str().to_ascii_lowercase().starts_with("re-format")
+                        || key_storage.is_match(&pseudo.replace_all(value, "stream"))))
                 || (key
                     && (tool_sentence
                         .is_match(&pseudo.replace_all(sentence_before(&value[..whole.start()]), "stream"))
@@ -111,9 +112,17 @@ pub(super) fn mask_format_options(value: &str) -> String {
             {
                 return whole.as_str().to_owned();
             }
-            if key || joined {
-                // Only the word is replaced, so the quote and `=` or `:` stay,
-                // and so do the other parts of a hyphen-joined name.
+            if joined {
+                // Only the parts that are exactly `format` are replaced.
+                return whole
+                    .as_str()
+                    .split('-')
+                    .map(|part| if part.eq_ignore_ascii_case("format") { "output-layout" } else { part })
+                    .collect::<Vec<_>>()
+                    .join("-");
+            }
+            if key {
+                // Only the word is replaced, so the quote and `=` or `:` stay.
                 let text = whole.as_str();
                 let at = text.to_ascii_lowercase().find("format").unwrap_or(0);
                 return format!("{}output-layout{}", &text[..at], &text[at + 6..]);
