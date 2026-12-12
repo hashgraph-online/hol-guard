@@ -14,6 +14,37 @@
 
 use super::looks_random;
 
+/// An author identifier can occur inside a label such as `book_author_index:UUID`.
+/// Only a whole author word accounts for the apparent `auth` marker. A second
+/// credential marker, even in another component, keeps the assignment in review.
+pub(super) fn author_uuid(name: &str, value: &str) -> bool {
+    static UUID: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        super::pattern(r"(?i)^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
+    });
+    if value.len() != 36 || !UUID.is_match(value) {
+        return false;
+    }
+    const MARKERS: &[&str] = &[
+        "auth",
+        "pass",
+        "pwd",
+        "key",
+        "credential",
+        "secret",
+        "token",
+    ];
+    let mut author = false;
+    let lower = name.to_ascii_lowercase();
+    for part in lower.split(['.', '_', '-']) {
+        if matches!(part, "author" | "authors") {
+            author = true;
+        } else if MARKERS.iter().any(|marker| part.contains(marker)) {
+            return false;
+        }
+    }
+    author
+}
+
 /// Longest local part an address may have (RFC 5321).
 const MAX_LOCAL: usize = 64;
 

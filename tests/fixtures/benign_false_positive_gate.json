@@ -11951,6 +11951,22 @@
       "expect": "allow"
     },
     {
+      "id": "write-author-index-label",
+      "fix_area": "write",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "write",
+      "tool_input": {
+        "path": "${WORKTREE}/src/books.ts",
+        "content": "export const tag = 'book_author_index:0000ab12-0000-4abc-8def-0abc00000000';\n"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "write-numbered-event-labels",
       "fix_area": "write",
       "harnesses": [

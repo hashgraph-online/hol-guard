@@ -124,8 +124,7 @@ fn url_password(found: &regex::Captures<'_>) -> bool {
 
 /// Whether `value` is an OpenPGP key ID/fingerprint (8, 16 or 40 hex digits
 /// with optional `0x` and `!`) or a plain email UID (`local@domain.tld`).
-/// An address whose local part or a domain label looks generated is not a
-/// UID: it may be a key written in the shape of one.
+/// A generated-looking address may itself be a key.
 pub(super) fn is_git_signing_key_value(value: &str) -> bool {
     let id = value
         .strip_prefix("0x")
@@ -276,11 +275,12 @@ fn holds_spelled_secret(text: &str) -> bool {
         !text[whole.end()..].starts_with('(')
             && !NOT_A_SECRET_NAME.is_match(&found["k"])
             && value.is_some_and(|value| {
-                (looks_random(value.as_str())
-                    || address::generated_address(&found["k"], value.as_str()))
-                    && !git_signing_key_id(&found["k"], value.as_str())
-                    && !(EVENT_FIELD.is_match(&found["k"]) && EVENT_LABEL.is_match(value.as_str()))
-                    && !address::identity_address(&found["k"], value.as_str())
+                let (name, value) = (&found["k"], value.as_str());
+                (looks_random(value) || address::generated_address(name, value))
+                    && !(git_signing_key_id(name, value)
+                        || address::author_uuid(name, value)
+                        || EVENT_FIELD.is_match(name) && EVENT_LABEL.is_match(value)
+                        || address::identity_address(name, value))
             })
     }) || strong::holds_proven_secret(text)
         || oauth::holds_oauth_credential(text)
