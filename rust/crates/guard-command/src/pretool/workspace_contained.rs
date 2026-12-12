@@ -47,6 +47,8 @@ mod compiled;
 mod credential_names;
 #[path = "workspace_contained_cwd.rs"]
 mod cwd;
+#[path = "workspace_contained_environment_reads.rs"]
+mod environment_reads;
 #[path = "workspace_contained_find_delete.rs"]
 mod find_delete;
 #[path = "workspace_contained_git.rs"]
@@ -570,7 +572,10 @@ pub(super) fn convert(
             result.action.action_type,
             PreToolActionTypeV1::Command | PreToolActionTypeV1::Package
         )
-        || result.action.sensitive_target
+        // The sandbox's allowlisted environment holds no secret, so a program
+        // that only reads its own environment no longer counts as sensitive.
+        || (result.action.sensitive_target
+            && !environment_reads::only_environment_reads(command_text))
         // A spelled-out key, token or password is already in the transcript,
         // and the sandbox still lets the command write it into the workspace.
         || model.is_some_and(|model| super::literal_secrets::holds_literal_secret(&model.normalized_text))
