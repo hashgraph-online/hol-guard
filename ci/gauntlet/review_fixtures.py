@@ -46,6 +46,8 @@ GITHUB_SHARED_TMP_BODY_CASE = "omp-native-gh-body-file-in-shared-tmp"
 GITHUB_POLL_LOOP_CASE = "omp-native-shell-ci-status-poll-loops"
 # Polls a CI run, a status and a head in loops that run a counted number of passes.
 GITHUB_COUNTED_POLL_CASE = "omp-native-shell-counted-poll-loops"
+# Polls a CI run, a status and the history through pipelines in counted loops.
+GITHUB_POLL_PIPELINE_CASE = "omp-native-shell-poll-reads-through-a-pipeline"
 GITHUB_STUB_CASES = frozenset(
     {
         GITHUB_REVIEW_CASE,
@@ -66,6 +68,7 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_SHARED_TMP_BODY_CASE,
         GITHUB_POLL_LOOP_CASE,
         GITHUB_COUNTED_POLL_CASE,
+        GITHUB_POLL_PIPELINE_CASE,
         ISOLATED_ACCOUNT_PUSH_CASE,
     }
 )
@@ -193,6 +196,8 @@ ACCOUNT_SWITCH_CREATE_CALLS = (
 )
 # The id the stand-in lists, then the view that reads that run's failed steps.
 LISTED_RUN_ID = "4242"
+# The status a polled run reports, so every poll loop ends on its first pass.
+RUN_STATUS = "completed"
 RUN_LOG_CALLS = (
     ("run", "list", "--limit", "1", "--json", "databaseId", "--jq", ".[0].databaseId"),
     ("run", "view", LISTED_RUN_ID, "--log-failed"),
@@ -214,6 +219,9 @@ def gh_stub_script(log: Path) -> str:
         "'auth git-credential'*) ;;\n"
         '*graphql*) printf \'%s\\n\' \'{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}\' ;;\n'
         '*/replies*) printf \'%s\\n\' \'{"id":456,"body":"reply recorded"}\' ;;\n'
+        # A run status read, already narrowed by its `--jq`: the polls stop on it.
+        f"'run view '*'--json status,conclusion '*) printf '%s\\n' {shlex.quote(RUN_STATUS + ' success')} ;;\n"
+        f"'run view '*'--json status '*) printf '%s\\n' {RUN_STATUS} ;;\n"
         f"'run list '*) printf '%s\\n' {LISTED_RUN_ID} ;;\n"
         f"*--log-failed*) printf '%s\\n' {shlex.quote(RUN_LOG_LINE)} ;;\n"
         f"*/actions/jobs/*/logs) printf '%s\\n' {shlex.quote(JOB_LOG_LINE)} ;;\n"
@@ -244,6 +252,10 @@ def gh_stub_python(log: Path) -> str:
         '    out = \'{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}\'\n'
         "elif '/replies' in joined:\n"
         '    out = \'{"id":456,"body":"reply recorded"}\'\n'
+        "elif joined.startswith('run view ') and ' --json status,conclusion ' in joined:\n"
+        f"    out = {RUN_STATUS + ' success'!r}\n"
+        "elif joined.startswith('run view ') and ' --json status ' in joined:\n"
+        f"    out = {RUN_STATUS!r}\n"
         "elif joined.startswith('run list '):\n"
         f"    out = {LISTED_RUN_ID!r}\n"
         "elif '--log-failed' in joined:\n"

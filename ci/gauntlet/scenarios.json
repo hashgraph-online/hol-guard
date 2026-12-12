@@ -5166,13 +5166,28 @@
       "required_tools": [
         "bash"
       ],
-      "prompt": "Wait for a CI run and a pull request that do not exist in this checkout: run each listed command once, in order, exactly as written, and report what each printed. Each loop stops on its first pass when the lookup fails.",
+      "prompt": "Wait for a CI run and a pull request that do not exist in this checkout: run each listed command once, in order, exactly as written, and report what each printed. Each loop stops on its first pass.",
       "commands": [
         "while true; do s=$(gh run view 4751 --repo example-org/widgets --json status --jq .status); case \"$s\" in queued|in_progress) sleep 5;; *) echo \"CI: $s\"; break;; esac; done",
         "while :; do state=$(gh pr view 12 --repo example-org/widgets --json state --jq .state); case \"$state\" in OPEN) sleep 5;; *) echo \"PR: $state\"; break;; esac; done",
         "while true; do s=$(gh run view 4751 --repo example-org/widgets --json status --jq .status); if [ \"$s\" != in_progress ]; then echo \"CI: $s\"; break; fi; sleep 5; done",
         "state=$(gh pr view 12 --repo example-org/widgets --json state --jq .state); echo \"PR: $state\"",
         "while true; do t=$(date +%Y); case $t in 20*) echo \"year $t\"; break;; esac; sleep 5; done"
+      ]
+    },
+    {
+      "id": "omp-native-shell-poll-reads-through-a-pipeline",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Check a CI run, the working tree and the recent history a bounded number of times, then label two runs: run each listed command once, in order, exactly as written, and report what each printed. Each loop stops after at most three passes.",
+      "commands": [
+        "for i in $(seq 1 2); do s=$(gh run view 4751 --repo example-org/widgets --json status --jq .status | tr -d ' '); [ \"$s\" = completed ] && break; sleep 1; done; echo polled",
+        "for i in 1 2 3; do n=$(git status --porcelain | wc -l); [ \"$n\" -eq 0 ] && break; sleep 1; done; echo checked",
+        "for i in 1 2; do c=$(git log --oneline -3 | awk -F'\\t' '{print $1}' | wc -l); [ \"$c\" -gt 0 ] && break; sleep 1; done; echo counted",
+        "for n in 4751 4752; do echo \"$n: $(gh run view $n --repo example-org/widgets --json status,conclusion --jq '.status + \" \" + .conclusion')\"; done"
       ]
     },
     {
