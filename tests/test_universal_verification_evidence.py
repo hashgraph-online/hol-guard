@@ -12,6 +12,52 @@ from codex_plugin_scanner.verification import RuntimeTrace, VerificationCase, Ve
 TEST_NOW = datetime(2026, 11, 30, tzinfo=timezone.utc)
 
 
+@pytest.mark.parametrize("static_is_baseline", [False, True])
+def test_declared_only_scan_cannot_establish_observed_drift(static_is_baseline):
+    result = ScanResult(
+        score=100,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        declared_capabilities=("tools:fixture-reader",),
+    )
+    verification = VerificationResult(
+        verify_pass=True,
+        cases=(),
+        workspace="plugin",
+        traces=(
+            RuntimeTrace(
+                "mcp",
+                "stdio",
+                (),
+                0,
+                "{}",
+                "",
+                transport="stdio",
+                evidence_hash="a" * 64,
+                capabilities=("tools",),
+                discovery_complete=True,
+            ),
+        ),
+    )
+    baseline_verification = None if static_is_baseline else verification
+    current_verification = verification if static_is_baseline else None
+    baseline = build_json_payload(result, verification=baseline_verification, now=TEST_NOW)["universal"]
+    current = build_json_payload(
+        result,
+        verification=current_verification,
+        now=TEST_NOW,
+        previous_capability_snapshot=baseline["capabilitySnapshot"],
+    )["universal"]
+
+    static = baseline if static_is_baseline else current
+    assert static["capabilitySnapshot"]["declared"] == ["tools:fixture-reader"]
+    assert static["capabilitySnapshot"]["observed"] == []
+    assert current["drift"]["status"] == "unknown"
+    assert current["drift"]["changedCapabilities"] == []
+
+
 def test_stdio_failure_without_trace_does_not_publish_a_capability_snapshot():
     result = ScanResult(
         score=100,

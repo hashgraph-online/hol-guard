@@ -91,7 +91,7 @@ def test_universal_result_includes_declared_capabilities_without_behavior() -> N
     assert snapshot["declared"] == ["network_destinations:example.test/mcp", "tools:search"]
     assert snapshot["observed"] == []
     assert len(snapshot["digest"]) == 64
-    assert universal["drift"]["status"] == "observed"
+    assert universal["drift"] == {"status": "unknown", "changedCapabilities": []}
 
 
 def test_universal_result_exposes_a_public_artifact_graph_for_mixed_surfaces() -> None:

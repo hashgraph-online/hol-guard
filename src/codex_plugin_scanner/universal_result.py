@@ -238,6 +238,8 @@ def _capability_drift(
     observed_capabilities = (
         sorted(item for item in observed if isinstance(item, str)) if isinstance(observed, list) else []
     )
+    if not observed_capabilities:
+        return {"status": "unknown", "changedCapabilities": []}
     result: dict[str, object] = {
         "status": "observed",
         "changedCapabilities": [],
@@ -249,7 +251,9 @@ def _capability_drift(
     previous_observed = previous.get("observed")
     if not isinstance(previous_observed, list) or not all(isinstance(item, str) for item in previous_observed):
         return result
-    if "transport:stdio" in previous_observed and previous.get("stdioDiscoveryVerified") is not True:
+    if not previous_observed or (
+        "transport:stdio" in previous_observed and previous.get("stdioDiscoveryVerified") is not True
+    ):
         return {"status": "unknown", "changedCapabilities": []}
     current_set = set(observed_capabilities)
     previous_set = set(previous_observed)
