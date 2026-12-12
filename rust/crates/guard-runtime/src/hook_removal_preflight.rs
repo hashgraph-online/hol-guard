@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use serde_json::{json, Value};
 
-use super::{invalid, plans, PlanRequest, PlanRow, MAX_HARNESSES};
+use super::{invalid, scan_plans, PlanRequest, PlanRow, MAX_HARNESSES};
 
 pub(crate) const FEATURE: &str = "native-hook-removal-preflight-v1";
 pub(super) const REINSTALL_COMMAND: &str = "hol-guard install --all";
@@ -13,9 +13,11 @@ pub(super) fn answer(request: &PlanRequest, dry_run: bool) -> Result<Value, Stri
     if request.harnesses.len() > MAX_HARNESSES {
         return Err(invalid());
     }
-    let scan = plans(request);
-    let unavailable = scan.is_err();
-    let rows = scan.unwrap_or_else(|_| unknown_scope(request));
+    let (rows, unavailable) =
+        scan_plans(request, true).unwrap_or_else(|_| (unknown_scope(request), true));
+    if unavailable && !dry_run {
+        return Ok(json!({ "report": incomplete_report(&rows) }));
+    }
     if dry_run || rows.is_empty() {
         let status = if rows.is_empty() {
             "nothing_to_remove"
@@ -33,9 +35,6 @@ pub(super) fn answer(request: &PlanRequest, dry_run: bool) -> Result<Value, Stri
             report["backup_dir"] = Value::Null;
         }
         return Ok(json!({ "report": report }));
-    }
-    if unavailable {
-        return Ok(json!({ "report": incomplete_report(&rows) }));
     }
     Ok(json!({ "plans": rows }))
 }
@@ -192,5 +191,63 @@ mod tests {
             },
         });
         assert!(run_command(oversized.to_string().as_bytes()).is_err());
+    }
+
+    #[test]
+    fn an_invalid_config_blocks_removal_even_when_another_harness_is_active() {
+        let directory = tempfile::tempdir().unwrap();
+        let home = directory.path();
+        let settings = home.join(".claude/settings.json");
+        fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        fs::write(&settings, "{").unwrap();
+
+        for active in [&[][..], &["codex"][..]] {
+            let answer = preflight(home, active, false);
+            assert!(answer.get("plans").is_none());
+            assert_eq!(answer["report"]["status"], "partial");
+            assert_eq!(answer["report"]["harnesses"][0]["harness"], "claude-code");
+            assert_eq!(
+                answer["report"]["harnesses"][0]["reasons"],
+                json!(["hook_scan_unavailable"])
+            );
+            assert_eq!(
+                answer["report"]["harnesses"][0]["adapter_uninstall"],
+                "skipped"
+            );
+            assert_eq!(
+                answer["report"]["harnesses"].as_array().unwrap().len(),
+                1 + active.len()
+            );
+        }
+
+        let dry_run = preflight(home, &[], true);
+        assert_eq!(dry_run["report"]["status"], "planned");
+        assert_eq!(
+            dry_run["report"]["harnesses"][0]["reasons"],
+            json!(["hook_scan_unavailable"])
+        );
+        assert_eq!(fs::read_to_string(settings).unwrap(), "{");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_invalid_symlink_target_is_an_incomplete_scan() {
+        let directory = tempfile::tempdir().unwrap();
+        let home = directory.path();
+        let settings = home.join(".claude/settings.json");
+        let target = home.join("target.json");
+        fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        fs::write(&target, "{").unwrap();
+        std::os::unix::fs::symlink(&target, &settings).unwrap();
+
+        let answer = preflight(home, &[], false);
+        assert!(answer.get("plans").is_none());
+        assert_eq!(answer["report"]["status"], "partial");
+        assert_eq!(
+            answer["report"]["harnesses"][0]["reasons"],
+            json!(["hook_scan_unavailable"])
+        );
+        assert_eq!(fs::read_to_string(&target).unwrap(), "{");
+        assert!(fs::symlink_metadata(settings).unwrap().is_symlink());
     }
 }
