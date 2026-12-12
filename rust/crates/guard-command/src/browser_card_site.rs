@@ -56,6 +56,23 @@ fn ipv6_is_local_network(address: Ipv6Addr) -> bool {
     (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80
 }
 
+/// Address facts for the host of a display origin. A host shown with any non-ASCII character is
+/// flagged even when its ASCII form has no `xn--` label: a full-width or ideographic full stop
+/// (`。`, `．`, `｡`) maps to `.`, so `bank.example。other.test` reads like `bank.example` while it
+/// opens `other.test`.
+pub(crate) fn origin_address_flags(origin: &str) -> Vec<BrowserSiteAddressFlagV1> {
+    let Some(host) = origin_host(origin) else {
+        return Vec::new();
+    };
+    let mut flags = address_flags(&host);
+    let rest = origin.split_once("://").map_or(origin, |(_, rest)| rest);
+    let shown = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if !shown.is_ascii() && !flags.contains(&BrowserSiteAddressFlagV1::International) {
+        flags.insert(0, BrowserSiteAddressFlagV1::International);
+    }
+    flags
+}
+
 /// Address facts for `host`, in the contract's order. Loopback hosts are the person's own
 /// computer and carry no flag.
 pub(crate) fn address_flags(host: &str) -> Vec<BrowserSiteAddressFlagV1> {
@@ -111,6 +128,25 @@ mod tests {
             Some("example.test")
         );
         assert_eq!(origin_host("https://"), None);
+    }
+
+    #[test]
+    fn a_unicode_full_stop_is_flagged_though_it_maps_to_ascii() {
+        use BrowserSiteAddressFlagV1::International;
+        for dot in ['\u{3002}', '\u{FF0E}', '\u{FF61}'] {
+            let origin = format!("https://bank.example{dot}other.test");
+            let host = origin_host(&origin).expect("host");
+            assert_eq!(host, "bank.example.other.test");
+            assert!(address_flags(&host).is_empty());
+            assert_eq!(origin_address_flags(&origin), vec![International]);
+            assert_eq!(registrable_domain(&host).as_deref(), Some("other.test"));
+        }
+        assert_eq!(
+            origin_address_flags("https://login.ex\u{e4}mple.test"),
+            vec![International]
+        );
+        assert!(origin_address_flags("https://shop.example.test/caf\u{e9}").is_empty());
+        assert!(origin_address_flags("https://").is_empty());
     }
 
     #[test]

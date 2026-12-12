@@ -224,9 +224,9 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
             registrable_domain: host
                 .as_deref()
                 .and_then(browser_card_site::registrable_domain),
-            address_flags: host
+            address_flags: origin
                 .as_deref()
-                .map(browser_card_site::address_flags)
+                .map(browser_card_site::origin_address_flags)
                 .unwrap_or_default(),
         },
         profile_line: action.session.profile_mode.into(),
