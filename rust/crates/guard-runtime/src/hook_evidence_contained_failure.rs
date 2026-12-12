@@ -98,8 +98,11 @@ fn report(
 ) -> Recording {
     let home = Path::new(&request.guard_home);
     let budget_ms = request.budget_ms.min(RECORD_BUDGET_MS);
-    if !home.is_absolute() || budget_ms == 0 {
+    if !home.is_absolute() {
         return Recording::Unrecorded;
+    }
+    if budget_ms == 0 {
+        return Recording::LegacyRoute;
     }
     let deadline = Instant::now() + Duration::from_millis(budget_ms);
     let mut nonce = [0; 16];
@@ -138,13 +141,18 @@ fn report(
     })) else {
         return Recording::Unrecorded;
     };
-    if body.len() > MAX_REQUEST_BYTES || Instant::now() >= deadline {
+    if body.len() > MAX_REQUEST_BYTES {
         return Recording::Unrecorded;
+    }
+    if Instant::now() >= deadline {
+        return Recording::LegacyRoute;
     }
     match send(&state_base, &body, deadline) {
         // Discovery did not send anything. The existing managed Python
         // client may still be able to reach a resident from another build.
-        Err(DirectMiss::NoState | DirectMiss::NoResident) => Recording::LegacyRoute,
+        Err(DirectMiss::NoState | DirectMiss::NoResident | DirectMiss::Late) => {
+            Recording::LegacyRoute
+        }
         Ok(reply)
             if crate::strict_json_value(&reply).is_ok_and(|reply| {
                 reply["schema"] == HOOK_EVIDENCE_WRITER_RESULT_SCHEMA
@@ -244,6 +252,12 @@ mod tests {
                 json!({}),
                 "unauthorized",
                 Err(DirectMiss::NoResident),
+                Recording::LegacyRoute,
+            ),
+            (
+                json!({}),
+                "unauthorized",
+                Err(DirectMiss::Late),
                 Recording::LegacyRoute,
             ),
         ] {

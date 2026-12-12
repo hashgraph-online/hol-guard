@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from codex_plugin_scanner.guard import native_runtime
 from codex_plugin_scanner.guard import resident_evidence_client as resident
 from codex_plugin_scanner.guard.cli import commands_dispatch_local as cli
 from codex_plugin_scanner.guard.cli import contained_failure_note as note
@@ -91,10 +92,11 @@ def test_an_unrecorded_failure_still_says_what_to_do(tmp_path, monkeypatch, caps
 def test_a_capable_launcher_allows_fallback_only_before_sending(tmp_path, monkeypatch, capsys, reply):
     captured = []
 
-    def native(feature, command, request, **_kwargs):
+    def native(feature, command, request, *, on_dispatch, **_kwargs):
         assert feature == "hook-evidence-writer-v1"
         assert command == "contained-failure-record"
         captured.append(request.build(("native-contained-failure-record-v1",)))
+        on_dispatch()
         return {
             "recorded": {"note": note.RECORDED},
             "lost": None,
@@ -123,3 +125,28 @@ def test_a_capable_launcher_allows_fallback_only_before_sending(tmp_path, monkey
         "synthetic_denial: denied",
         note.UNRECORDED if reply in {"lost", "ambiguous"} else note.RECORDED,
     ]
+
+
+def test_a_request_expiring_during_preflight_can_use_the_legacy_recorder(tmp_path, monkeypatch, capsys):
+    runtime_answer = runtime_request.runtime_answer
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(path=tmp_path / "runtime"),
+        capabilities=SimpleNamespace(features=("hook-evidence-writer-v1", "native-contained-failure-record-v1")),
+    )
+    monkeypatch.setattr(native_runtime, "native_runtime_status", lambda **_kwargs: status)
+    monkeypatch.setattr(native_runtime, "_run_native_process", lambda *_args, **_kwargs: pytest.fail("spawned"))
+
+    def expire(feature, command, request, **kwargs):
+        deadline = kwargs["deadline"]
+        times = iter((deadline - 0.1, deadline))
+        monkeypatch.setattr(runtime_request, "time", SimpleNamespace(monotonic=lambda: next(times)))
+        return runtime_answer(feature, command, request, **kwargs)
+
+    receipt = {"required_execution_profile": "pytest-v1"}
+    result, legacy_sent, _ = _fail_in_sink(tmp_path, monkeypatch, True, receipt, native=expire)
+    assert result == 126
+    assert len(legacy_sent) == 1
+    assert legacy_sent[0]["kind"] == "pytest-v1"
+    assert capsys.readouterr().err.splitlines() == ["synthetic_denial: denied", note.RECORDED]

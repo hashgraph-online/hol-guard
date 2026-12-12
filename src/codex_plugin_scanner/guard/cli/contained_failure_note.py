@@ -40,11 +40,13 @@ def record_contained_failure(
     dispatched = False
     deadline = time.monotonic() + _RECORD_BUDGET_SECONDS
 
-    def build(features: tuple[str, ...]) -> dict[str, object] | None:
+    def mark_dispatched() -> None:
         nonlocal dispatched
+        dispatched = True
+
+    def build(features: tuple[str, ...]) -> dict[str, object] | None:
         if _FEATURE not in features:
             return None
-        dispatched = True
         return {
             "guard_home": str(store.guard_home),
             "source": store.guard_source,
@@ -63,6 +65,7 @@ def record_contained_failure(
             RequestWithFeatures(build),
             output_limit=2048,
             deadline=deadline,
+            on_dispatch=mark_dispatched,
         )
     except Exception:
         answer = None
