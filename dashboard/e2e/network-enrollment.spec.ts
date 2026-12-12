@@ -361,6 +361,11 @@ test("declined consent keeps the selection private and never repeats sign-in or 
   let decline!: () => void;
   const decision = new Promise<void>(resolve => { decline = resolve; });
   let quotes = 0;
+  let sessionRefreshes = 0;
+  await page.route("**/v1/initialize", route => {
+    sessionRefreshes++;
+    return route.fulfill({ json: { auth_token: "rotated-session" } });
+  });
   await page.route("**/broker/quote", route => {
     quotes++;
     return route.fulfill({ status: 401, json: { error: "network_consent_required" } });
@@ -400,6 +405,7 @@ test("declined consent keeps the selection private and never repeats sign-in or 
   await expect(panel.getByLabel("Agent name")).toHaveValue("Research");
   expect(starts).toBe(1);
   expect(quotes).toBe(1);
+  expect(sessionRefreshes).toBe(0);
   expect(calls).toEqual([]);
   expect(await page.evaluate(() => JSON.stringify([document.documentElement.outerHTML, history.state,
     location.href, sessionStorage, localStorage]))).not.toContain(marker);
@@ -504,6 +510,7 @@ test("paid agent enrollment resumes an expired confirmation and its pending iden
   await panel.getByRole("button", { name: "Connect agent" }).click();
   await expect.poll(readSaved).toBeNull();
   await expect(panel.getByText("Agent connected.", { exact: false })).toBeVisible();
+  await expect(panel).not.toContainText(uaid);
   await panel.getByRole("button", { name: "Register another agent" }).click();
   await expect(panel.getByRole("button", { name: "Get registration quote" })).toBeDisabled();
   await expect(panel.getByLabel("Broker API key")).toHaveCount(0);
@@ -601,7 +608,7 @@ test("a withdrawn unspent quote frees the selection before expiry", async ({ pag
   expect(calls.map(c => c.action)).toEqual(["quote", "register"]);
 });
 
-test("focus during pairing recovers the stored connection once", async ({ page }) => {
+for (const focus of [true, false]) test(`pairing recovers a stored connection once after ${focus ? "focus" : "a lost reply"}`, async ({ page }) => {
   const { panel, readSaved } = await enrollFixture(page, "pending");
   const check = panel.getByRole("button", { name: "Check registration", exact: true });
   await check.click();
@@ -610,14 +617,20 @@ test("focus during pairing recovers the stored connection once", async ({ page }
   let pairs = 0;
   await page.route("**/broker/pair", async route => {
     pairs++;
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    if (focus) await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await page.route("**/broker/intent", intent => intent.fulfill({ json: {
       runtime_id: runtimeId, confirmed: true, expired: false, connected: true,
     } }));
+    if (!focus) return route.fulfill({ status: 503, json: { error: "lost" } });
     await route.fulfill({ json: { runtime_id: runtimeId, state: "paired", relay_uaid: uaid } });
   });
   await panel.getByRole("button", { name: "Connect agent" }).click();
+  if (!focus) {
+    await expect(panel.getByRole("alert")).toBeVisible();
+    await panel.getByRole("button", { name: "Connect agent" }).click();
+  }
   await expect(panel.getByText(/Agent connected/)).toBeVisible();
+  await expect(panel).not.toContainText(uaid);
   expect(await readSaved()).toBeNull();
   expect(pairs).toBe(1);
 });

@@ -77,6 +77,11 @@ fn networks_can_request_optional_consent_on_an_existing_connection() {
     assert_eq!(flow["purpose"], "network_enrollment");
     assert_eq!(flow["state"], "running");
     assert!(!flow["detail"].as_str().unwrap().contains("public sharing"));
+    connected["cloud_state"]["state"] = json!("failed");
+    connected["package_state"] = json!({"state":"running","browser_opened":true});
+    let displayed = resolve_flow(connected.as_object().unwrap());
+    assert!(!displayed["detail"].as_str().unwrap().contains("Networks"));
+    connected["package_state"] = Value::Null;
     connected["cloud_state"] = Value::Null;
     assert!(resolve_flow(connected.as_object().unwrap()).is_null());
 }

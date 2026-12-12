@@ -240,7 +240,10 @@ fn resolve_flow(facts: &Map<String, Value>) -> Value {
     flow.extend(current.clone());
     match state.as_str() {
         "starting" | "running" => {
-            let detail = if enrolling && flow.get("browser_opened") == Some(&Value::Bool(true)) {
+            let detail = if flow.get("purpose").and_then(Value::as_str)
+                == Some("network_enrollment")
+                && flow.get("browser_opened") == Some(&Value::Bool(true))
+            {
                 "Choose Networks in your browser. Registration fees require separate approval."
             } else if flow.get("browser_opened") == Some(&Value::Bool(true)) {
                 "HOL Guard opened the secure sign-in flow in your browser. Finish sign-in there and \

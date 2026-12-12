@@ -74,6 +74,13 @@ fn restart_reconciles_same_name_agents_and_reversed_replies_without_another_debi
 }
 
 #[test]
+fn an_unreachable_resident_is_not_an_ended_run() {
+    let home = tempfile::tempdir().unwrap();
+    let reference = format!("sha256:{}", "a".repeat(64));
+    assert_eq!(target(home.path(), &reference).unwrap_err().0, 503);
+}
+
+#[test]
 fn only_the_exact_confirmed_receipt_survives_quote_expiry() {
     let mut item = quoted();
     assert!(item.accept("quote", 6, "a".into()).is_err());

@@ -27,41 +27,52 @@ fn stale() -> Failure {
     (409, json!({"error":"network_selection_changed"}))
 }
 
-fn target(home: &Path, reference: &str) -> Option<String> {
+fn target(home: &Path, reference: &str) -> Result<Option<String>, Failure> {
     if reference.len() != 71 || !reference.starts_with("sha256:") {
-        return None;
+        return Err(stale());
     }
-    let home = home.canonicalize().ok()?;
-    let state_dir = home.join("native-runtime").canonicalize().ok()?;
+    let unavailable = || (503, json!({"error":"network_run_lookup_unavailable"}));
+    let home = home.canonicalize().map_err(|_| unavailable())?;
+    let state_dir = home
+        .join("native-runtime")
+        .canonicalize()
+        .map_err(|_| unavailable())?;
     let id = hex::encode(crate::encrypted_secret_store::random_bytes(16));
     let request = json!({"request_id":id, "schema":"guard-swarm-request.v1",
         "query":{"guard_home":home,"cli_path":"","input":{"action":"enrollment_target","agent_ref":reference}}});
-    let digest = request_digest_with_limit(&request, 32768).ok()?;
-    let frame = serde_json::to_vec(&json!({"operation":"swarm","request":request})).ok()?;
+    let digest = request_digest_with_limit(&request, 32768).map_err(|_| unavailable())?;
+    let frame = serde_json::to_vec(&json!({"operation":"swarm","request":request}))
+        .map_err(|_| unavailable())?;
     let bytes = crate::managed_resident::client_request(
         &state_dir,
         &frame,
         std::time::Duration::from_secs(5),
     )
-    .ok()?;
-    let reply: Value = serde_json::from_slice(&bytes).ok()?;
+    .map_err(|_| unavailable())?;
+    let reply: Value = serde_json::from_slice(&bytes).map_err(|_| unavailable())?;
     if reply["schema"] != "guard-swarm-result.v1"
         || reply["request_id"] != id
         || reply["request_sha256"] != digest
-        || reply["status"] != "ok"
     {
-        return None;
+        return Err(unavailable());
+    }
+    if reply["status"] == "error" && reply["code"] == "swarm_unknown_run" {
+        return Ok(None);
+    }
+    if reply["status"] != "ok" {
+        return Err(unavailable());
     }
     let agent = &reply["payload"];
     request_digest_with_limit(
         &(
-            agent["id"].as_str()?,
-            agent["harness"].as_str()?,
-            agent["started"].as_u64()?,
+            agent["id"].as_str().ok_or_else(unavailable)?,
+            agent["harness"].as_str().ok_or_else(unavailable)?,
+            agent["started"].as_u64().ok_or_else(unavailable)?,
         ),
         1024,
     )
-    .ok()
+    .map(Some)
+    .map_err(|_| unavailable())
 }
 
 fn journal<T>(
@@ -86,7 +97,7 @@ impl Intent {
     pub(super) fn select(home: &Path, body: &Value, owner: &Owner) -> Result<Self, Failure> {
         let network_id = bounded_ascii(body.get("network_id"), 128).ok_or_else(stale)?;
         let agent_ref = bounded_ascii(body.get("agent_ref"), 71).ok_or_else(stale)?;
-        let agent = target(home, &agent_ref).ok_or_else(stale)?;
+        let agent = target(home, &agent_ref)?.ok_or_else(stale)?;
         {
             let _lock = NETWORK_STATE_LOCK.lock().map_err(|_| stale())?;
             if !core::load(home)
@@ -238,7 +249,7 @@ impl Intent {
         }
         // A concurrent request can have loaded the same unconfirmed snapshot.
         // Only the first writer under NETWORK_STATE_LOCK may send a purchase.
-        if self.confirmation.is_some() || !not_expired(&self.expires) {
+        if self.finished || self.confirmation.is_some() || !not_expired(&self.expires) {
             return Err(stale());
         }
         self.confirmation = Some(digest);
@@ -246,7 +257,7 @@ impl Intent {
     }
 
     pub(super) fn live(&self, home: &Path) -> Result<(), Failure> {
-        if target(home, &self.agent_ref).as_ref() != Some(&self.agent) {
+        if target(home, &self.agent_ref)?.as_ref() != Some(&self.agent) {
             return Err(stale());
         }
         let _lock = NETWORK_STATE_LOCK.lock().map_err(|_| stale())?;
@@ -275,18 +286,18 @@ impl Intent {
     ) -> Result<(), Failure> {
         self.check_runtime(id)?;
         if body.get("agent_ref").is_none() {
-            if target(home, &self.agent_ref).as_ref() != Some(&self.agent) {
+            if target(home, &self.agent_ref)?.as_ref() != Some(&self.agent) {
                 return Err((409, json!({"error":"network_run_ended"})));
             }
             return self.live(home);
         }
         // A replacement is explicit and cannot move an existing relay credential.
         let reference = bounded_ascii(body.get("agent_ref"), 71).ok_or_else(stale)?;
-        let replacement = target(home, &reference).ok_or_else(stale)?;
+        let replacement = target(home, &reference)?.ok_or_else(stale)?;
         if reference == self.agent_ref && replacement == self.agent {
             return self.live(home);
         }
-        if target(home, &self.agent_ref).as_ref() == Some(&self.agent) {
+        if target(home, &self.agent_ref)?.as_ref() == Some(&self.agent) {
             return Err(stale());
         }
         let updated = journal(home, Some(&self.network_id), |items, active| {
@@ -338,6 +349,39 @@ impl Intent {
         journal(home, None, |items, _| self.attach_to(items, id))
     }
 
+    pub(super) fn retire_unspent(&self, home: &Path) -> Result<(), Failure> {
+        journal(home, None, |items, _| {
+            let item = items
+                .iter_mut()
+                .find(|i| {
+                    i.id == self.id
+                        && i.owner == self.owner
+                        && i.runtime_id.is_none()
+                        && i.confirmation == self.confirmation
+                        && i.confirmation.is_some()
+                        && i.quote_id == self.quote_id
+                })
+                .ok_or_else(stale)?;
+            item.finished = true;
+            item.expires = chrono::Utc::now().to_rfc3339();
+            item.confirmation = None;
+            Ok(())
+        })
+    }
+
+    pub(super) fn repair_connection(&self, home: &Path) -> Result<bool, Failure> {
+        let Some(id) = &self.runtime_id else {
+            return Ok(false);
+        };
+        if load_grant(home, &json!({"runtime_id":id})).is_err() {
+            return Ok(false);
+        }
+        if !self.finished {
+            self.finish(home, id)?;
+        }
+        Ok(true)
+    }
+
     fn attach_to(&self, items: &mut [Self], id: &str) -> Result<(), Failure> {
         if self.conflicts(items, id) {
             return Err(stale());
@@ -380,7 +424,11 @@ pub(crate) fn broker_intent(home: &Path, body: &Value) -> (u16, Value) {
         let cancelled = !expired
             && intent.confirmation.is_none()
             && intent.runtime_id.is_none()
-            && intent.live(home).is_err();
+            && match intent.live(home) {
+                Ok(()) => false,
+                Err((409, _)) => true,
+                Err(error) => return Err(error),
+            };
         if cancelled {
             journal(home, None, |items, _| {
                 let item = items
@@ -397,10 +445,7 @@ pub(crate) fn broker_intent(home: &Path, body: &Value) -> (u16, Value) {
                 Ok(())
             })?;
         }
-        let connected = intent
-            .runtime_id
-            .as_ref()
-            .is_some_and(|id| load_grant(home, &json!({"runtime_id":id})).is_ok());
+        let connected = intent.repair_connection(home)?;
         access.verify(home)?;
         Ok(
             json!({"runtime_id":intent.runtime_id,"confirmed":intent.confirmation.is_some(),

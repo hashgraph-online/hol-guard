@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
 import { enrollmentRef, readSwarm } from "./swarm/api";
-import { checkEarlierEnrollment, NetworkConsentRequired, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, type AgentNetworkLocalStatus } from "./guard-api";
+import { checkEarlierEnrollment, NetworkConsentRequired, NetworkQuoteUnspent, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, type AgentNetworkLocalStatus } from "./guard-api";
 import { ActionButton } from "./approval-center-primitives";
 import { AgentNetworkEnrollmentConflictError, checkAgentNetworkEnrollment, confirmAgentNetworkEnrollment, connectAgentNetworkEnrollment, quoteAgentNetworkEnrollment, type AgentNetworkEnrollment, type AgentNetworkEnrollmentConfirmation, type AgentNetworkEnrollmentQuote } from "./guard-api";
 
@@ -244,10 +244,19 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
       if (runtime?.registration === "registered" && saved) {
         if (replacement === "") return;
         pairing.current = "sending";
-        const paired = await connectAgentNetworkEnrollment(saved.intent_id, runtime.runtime_id, replacement);
+        const verified = await recoverNetworkIntent(saved.intent_id, saved.quote_id);
         if (version !== enrollmentVersion || needsPairCheck()) return;
-        if (!runtime.uaid || paired.relay_uaid !== runtime.uaid) throw new NetworkSelectionChanged();
+        if (!verified.confirmed || verified.runtime_id !== runtime.runtime_id) throw new NetworkSelectionChanged();
+        if (!verified.connected) {
+          const paired = await connectAgentNetworkEnrollment(saved.intent_id, runtime.runtime_id, replacement);
+          if (version !== enrollmentVersion || needsPairCheck()) return;
+          if (!runtime.uaid || paired.relay_uaid !== runtime.uaid) throw new NetworkSelectionChanged();
+          if (paired.journal_pending) { reload(); return; }
+        }
         if (!saveConfirmation()) setError("Connected. Guard could not remove the receipt from this tab.");
+        setRuntime(undefined);
+        setSaved(undefined);
+        setReplacement(undefined);
         setConnected(true);
         return;
       }
@@ -305,6 +314,10 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
       setRuntime(result);
     } catch (reason) {
       if (version !== enrollmentVersion) return;
+      if (reason instanceof NetworkQuoteUnspent) {
+        reload();
+        return;
+      }
       if (reason instanceof NetworkRunEnded && runtime?.registration === "registered") {
         const list = await managedAgents().catch(() => []);
         if (version !== enrollmentVersion) return;

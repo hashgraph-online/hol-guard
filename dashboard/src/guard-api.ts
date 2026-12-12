@@ -1195,6 +1195,10 @@ async function fetchWithGuardAuthOnce(input: RequestInfo, init?: RequestInit): P
   if (response.status !== 401 || !guardToken || input instanceof Request) {
     return response;
   }
+  if (typeof input === "string" && input.startsWith("/v1/agent-network/broker/")
+    && (await response.clone().json().catch(() => null))?.error === "network_consent_required") {
+    return response;
+  }
   const refreshedGuardToken = await refreshGuardDashboardSession(guardToken, init?.signal);
   if (!refreshedGuardToken || refreshedGuardToken === guardToken) {
     return response;
@@ -2583,6 +2587,7 @@ export class AgentNetworkEnrollmentConflictError extends Error {}
 export class NetworkConsentRequired extends Error {}
 export class NetworkSelectionChanged extends Error {}
 export class NetworkRunEnded extends Error {}
+export class NetworkQuoteUnspent extends Error {}
 
 async function enrollmentRequest<T>(action: "quote" | "register" | "registration" | "pair" | "intent", payload: object): Promise<T> {
   const response = await fetchWithGuardAuth(`/v1/agent-network/broker/${action}`, {
@@ -2593,6 +2598,7 @@ async function enrollmentRequest<T>(action: "quote" | "register" | "registration
   if (reason === "network_consent_required") throw new NetworkConsentRequired();
   if (reason === "network_selection_changed") throw new NetworkSelectionChanged();
   if (reason === "network_run_ended") throw new NetworkRunEnded();
+  if (reason === "network_quote_unspent") throw new NetworkQuoteUnspent();
   if (reason === "broker_enrollment_conflict") throw new AgentNetworkEnrollmentConflictError();
   throw new Error("Enrollment unavailable");
 }
@@ -2619,7 +2625,7 @@ export function checkEarlierEnrollment(legacy_runtime_id: string): Promise<Agent
   return enrollmentRequest("registration", { legacy_runtime_id });
 }
 
-export function connectAgentNetworkEnrollment(intent_id: string, runtime_id: string, agent_ref?: string): Promise<{ relay_uaid: string }> {
+export function connectAgentNetworkEnrollment(intent_id: string, runtime_id: string, agent_ref?: string): Promise<{ relay_uaid: string; journal_pending?: boolean }> {
   return enrollmentRequest("pair", { intent_id, runtime_id, agent_ref });
 }
 

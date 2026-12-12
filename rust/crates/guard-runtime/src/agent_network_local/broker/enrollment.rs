@@ -66,7 +66,14 @@ pub(super) fn enroll_runtime(home: &Path, body: &Value) -> Reply {
     let confirmation = json!({"quoteId":quote,"acceptedFeeCredits":fee,"displayName":display_name,"declaredProvider":provider});
     let raw = if intent.reconcile_only(quote, fee, display_name, &provider)? {
         // Never put charge fields at the top level of a read-only request.
-        access.request(home, Action::Register, &json!({"reconcile":confirmation}))?
+        let answer = access.request(home, Action::Register, &json!({"reconcile":confirmation}))?;
+        if serde_json::from_slice::<Value>(&answer)
+            .is_ok_and(|value| value == json!({"registration":"unspent","quoteId":quote}))
+        {
+            intent.retire_unspent(home)?;
+            return Err((409, json!({"error":"network_quote_unspent"})));
+        }
+        answer
     } else {
         access.request_checked(home, Action::Register, &confirmation, || {
             intent.confirm(home, quote, fee, display_name, &provider)
@@ -144,19 +151,27 @@ pub(super) fn pair_enrollment(home: &Path, body: &Value) -> Reply {
     };
     let access = Owner::resolve(home)?;
     let mut intent = Intent::load(home, body, &access)?;
+    intent.check_runtime(runtime_id)?;
+    if intent.repair_connection(home)? {
+        let grant = load_grant(home, &json!({"runtime_id":runtime_id}))?;
+        access.verify(home)?;
+        return Ok(json!({"state":"paired","runtime_id":runtime_id,"relay_uaid":grant.relay_uaid}));
+    }
     intent.prepare_pair(home, runtime_id, body)?;
     let raw = access.request(home, Action::Pair, &json!({"runtimeId":runtime_id}))?;
     let pending: PendingPair = serde_json::from_slice(&raw)
         .ok()
         .filter(|pair: &PendingPair| is_uuid(&pair.grant_id) && not_expired(&pair.expires_at))
         .ok_or_else(|| (502, json!({"error":"broker_pairing_invalid"})))?;
-    let paired = complete_pairing(
+    let mut paired = complete_pairing(
         home,
         &pending.pairing_code,
         Some((runtime_id, &pending.grant_id, &access, &intent)),
     )?;
     // A housekeeping write failure cannot undo an already stored credential.
-    let _ = intent.finish(home, runtime_id);
+    if intent.finish(home, runtime_id).is_err() {
+        paired["journal_pending"] = json!(true);
+    }
     Ok(paired)
 }
 
