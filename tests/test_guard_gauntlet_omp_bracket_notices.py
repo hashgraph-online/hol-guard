@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from ci.gauntlet.evidence import assess_case
+from ci.gauntlet.omp_bash_notices import without_bash_notices
 from tests.test_guard_gauntlet_command_outputs import CATALOG, OUTPUTS, _observed
 
 _CASE = "stdin-sed-transformation"
@@ -78,3 +79,37 @@ def test_bracketed_notices_cannot_hide_other_output(suffix, details):
 )
 def test_one_result_never_mixes_notice_spellings(suffix, details):
     assert _outcome(suffix, details) == "task-incomplete"
+
+
+@pytest.mark.parametrize(
+    "suffix,details",
+    [
+        ("\n\nWall time: 1.50 seconds\n\n[took 1.50s]", {"wallTimeMs": 1500}),
+        ("\n\n[took 1.50s]\n\nWall time: 1.50 seconds", {"wallTimeMs": 1500}),
+        ("\n\n[took 1.50s]\n\n[took 1.50s]", {"wallTimeMs": 1500}),
+        (
+            "\n\nReset before the next call: cwd → /elsewhere.",
+            {"wallTimeMs": 70, "wallTimeNoticeEmitted": False},
+        ),
+        ("\n\n[next call: cwd → /elsewhere]", {"wallTimeMs": 70, "wallTimeNoticeEmitted": False}),
+        ("\n\n[next call: nope]", {"wallTimeMs": 70, "wallTimeNoticeEmitted": False}),
+        (
+            "\n\nReset before the next call: cwd → {{workspace}}.\n\n[next call: cwd → {{workspace}}]",
+            {"wallTimeMs": 70, "wallTimeNoticeEmitted": False},
+        ),
+    ],
+)
+def test_invalid_terminal_notices_fail_before_substring_output_matching(suffix, details):
+    # Some build oracles only search stdout for a success marker.
+    assert without_bash_notices(details, "VITE_BUILD_MARKER" + suffix) is None
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        "\n\nWall time: 1.50 seconds\nReset before the next call: cwd → {{workspace}}." + _OLD_FORK,
+        "\n\n[took 1.50s]" + _RESET + _FORK,
+    ],
+)
+def test_complete_terminal_notice_dialect_preserves_build_stdout(suffix):
+    assert without_bash_notices({"wallTimeMs": 1500}, "VITE_BUILD_MARKER" + suffix) == "VITE_BUILD_MARKER"
