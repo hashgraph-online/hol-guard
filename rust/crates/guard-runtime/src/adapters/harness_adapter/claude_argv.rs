@@ -290,9 +290,26 @@ fn native_session_start_argv(
     }
     let marker = &contract.daemon_hook_marker;
     let template = template(ctx, facts, query(ctx))?;
+    let refresh_identity = if facts.frozen {
+        String::new()
+    } else if let (Ok(executable), Ok(version)) = (
+        super::caller::resolved_executable(ctx),
+        super::caller::version(ctx),
+    ) {
+        format!(
+            ",\"refresh_identity\":{}",
+            json!({
+                "executable": executable,
+                "package_root": facts.package_root,
+                "version": version,
+            })
+        )
+    } else {
+        String::new()
+    };
     let config = format!(
         "{{\"fallback_command\":{},\"home\":{},\"home_dir\":{},\"runtime_build\":{},\
-         \"daemon_hook_command\":{},\"bridge_config\":{}}}",
+         \"daemon_hook_command\":{},\"bridge_config\":{}{refresh_identity}}}",
         list(python_argv),
         json_string(&path_text(&ctx.user_home), false, false),
         json_string(&path_text(&ctx.home), false, false),

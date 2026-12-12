@@ -15,6 +15,10 @@
 //! resident before any daemon review leaves it unset and is counted under
 //! the harness as before.
 //!
+//! A receipt-only question from Guard's contained sink is counted in a third
+//! table, projected as `receipt_only`. The sink asks it while running a call
+//! the harness hook already settled, so it is not another hook answer.
+//!
 //! The counts are diagnostics only. Nothing in the resident or the daemon
 //! reads them to decide a hook. The daemon receives them on each evidence
 //! drain page and logs when they change. They run from the start of the
@@ -101,6 +105,8 @@ const OUTCOMES: [Option<HookDirectDefer>; OUTCOME_SLOTS] = [
 ];
 const OUTCOME_SLOTS: usize = 43;
 const ANSWER: &str = "answer";
+/// The field the contained sink stamps on its receipt-only question.
+const RECEIPT_ONLY_FIELD: &str = "guard_containment_receipt_only";
 const BATCH_COUNTER_SCHEMA: &str = "guard-hook-direct-route-counters.v1";
 
 /// The counting slot of a harness name.
@@ -192,6 +198,7 @@ fn outcome_code(outcome: Option<HookDirectDefer>) -> &'static str {
 pub(crate) struct DirectHookCounters {
     cells: [AtomicU64; HARNESS_SLOTS * OUTCOME_SLOTS],
     via_daemon: [AtomicU64; HARNESS_SLOTS * OUTCOME_SLOTS],
+    receipt_only: [AtomicU64; HARNESS_SLOTS * OUTCOME_SLOTS],
 }
 
 impl Default for DirectHookCounters {
@@ -199,6 +206,7 @@ impl Default for DirectHookCounters {
         Self {
             cells: std::array::from_fn(|_| AtomicU64::new(0)),
             via_daemon: std::array::from_fn(|_| AtomicU64::new(0)),
+            receipt_only: std::array::from_fn(|_| AtomicU64::new(0)),
         }
     }
 }
@@ -211,6 +219,15 @@ impl DirectHookCounters {
     /// Count a request the daemon sent while reviewing the hook itself.
     pub(crate) fn record_via_daemon(&self, harness: HarnessSlot, outcome: Option<HookDirectDefer>) {
         Self::add(&self.via_daemon, harness, outcome);
+    }
+
+    /// Count a receipt-only question from the contained sink.
+    pub(crate) fn record_receipt_only(
+        &self,
+        harness: HarnessSlot,
+        outcome: Option<HookDirectDefer>,
+    ) {
+        Self::add(&self.receipt_only, harness, outcome);
     }
 
     fn add(cells: &[AtomicU64], harness: HarnessSlot, outcome: Option<HookDirectDefer>) {
@@ -257,13 +274,19 @@ impl DirectHookCounters {
         self.projection(json!({ "schema": BATCH_COUNTER_SCHEMA, "by_harness": self.by_harness() }))
     }
 
-    /// Add the daemon's own requests beside `by_harness` when there are any,
-    /// so a projection without them keeps its earlier shape.
+    /// Add the daemon's own requests and the sink's receipt-only questions
+    /// beside `by_harness` when there are any, so a projection without them
+    /// keeps its earlier shape.
     fn projection(&self, mut value: Value) -> Value {
-        let via_daemon = Self::table(&self.via_daemon);
-        if !via_daemon.is_empty() {
-            if let Some(object) = value.as_object_mut() {
-                object.insert("via_daemon".to_owned(), json!(via_daemon));
+        for (key, cells) in [
+            ("via_daemon", &self.via_daemon),
+            ("receipt_only", &self.receipt_only),
+        ] {
+            let table = Self::table(cells);
+            if !table.is_empty() {
+                if let Some(object) = value.as_object_mut() {
+                    object.insert(key.to_owned(), json!(table));
+                }
             }
         }
         value
@@ -271,29 +294,23 @@ impl DirectHookCounters {
 }
 
 /// Settle one direct hook with `answer` and count how it was settled.
-///
-/// A containment sink's receipt-only question is not a hook: the sink asks
-/// it again for a call whose hook was already answered, before it runs
-/// anything. Counting it would show one hook answered twice, so it is
-/// settled without a count.
 pub(crate) fn counted(
     request: HookDirectRequestV1,
     policy_store: &PolicySnapshotStore,
     answer: fn(HookDirectRequestV1, &PolicySnapshotStore) -> Result<Value, HookDirectDefer>,
 ) -> Result<Value, HookDirectDefer> {
     let harness = HarnessSlot::of(&request.harness);
-    let receipt_only = request
-        .payload
-        .as_object()
-        .is_some_and(crate::hook_payload_facts_op::receipt_only);
-    let request_via_daemon = request.via_daemon;
+    let via_daemon = request.via_daemon;
+    let receipt_only = request.payload.get(RECEIPT_ONLY_FIELD) == Some(&Value::Bool(true));
     let outcome = answer(request, policy_store);
     let counters = policy_store.direct_evidence().counters();
     let settled = outcome.as_ref().err().copied();
-    match (receipt_only, request_via_daemon) {
-        (true, _) => {}
-        (false, true) => counters.record_via_daemon(harness, settled),
-        (false, false) => counters.record(harness, settled),
+    if via_daemon {
+        counters.record_via_daemon(harness, settled);
+    } else if receipt_only {
+        counters.record_receipt_only(harness, settled);
+    } else {
+        counters.record(harness, settled);
     }
     outcome
 }

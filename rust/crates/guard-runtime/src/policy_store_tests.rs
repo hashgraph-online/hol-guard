@@ -128,7 +128,7 @@ pub(crate) fn test_root(label: &str) -> PathBuf {
     root
 }
 
-pub(crate) fn install_test_key(root: &Path, value: u8) -> [u8; VERIFIER_KEY_BYTES] {
+pub(super) fn install_test_key(root: &Path, value: u8) -> [u8; VERIFIER_KEY_BYTES] {
     let key = [value; VERIFIER_KEY_BYTES];
     let path = root.join(VERIFIER_KEY_FILE_NAME);
     fixture_file(&path, &key);

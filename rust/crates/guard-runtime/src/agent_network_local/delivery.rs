@@ -68,6 +68,44 @@ pub(crate) fn admit(home: &Path, body: &Value) -> (u16, Value) {
     (status, body)
 }
 
+#[cfg(feature = "agent_network_mls")]
+pub(super) fn stamp_envelope(
+    envelope: &mut AgentNetworkCiphertextEnvelopeV1,
+    expires_at: Option<&str>,
+) -> Result<(), (u16, Value)> {
+    let mut random = [0u8; 28];
+    getrandom::fill(&mut random)
+        .map_err(|_| (500, json!({"error":"network_random_unavailable"})))?;
+    random[6] = (random[6] & 0x0f) | 0x40;
+    random[8] = (random[8] & 0x3f) | 0x80;
+    let hex = hex::encode(&random[..16]);
+    envelope.message_id = format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..],
+    );
+    envelope.idempotency_key.clone_from(&envelope.message_id);
+    envelope.nonce = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&random[16..]);
+    let now = chrono::Utc::now();
+    envelope.created_at = now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let mut expiry = now + chrono::Duration::days(1);
+    if let Some(value) = expires_at {
+        let deadline = chrono::DateTime::parse_from_rfc3339(value)
+            .map_err(|_| (400, json!({"error":"network_context_package_invalid"})))?;
+        expiry = expiry.min(deadline.to_utc());
+        if expiry.timestamp() <= now.timestamp() {
+            return Err((409, json!({"error":"network_context_expired"})));
+        }
+    }
+    envelope.expires_at = expiry.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    envelope.aad_sha256.clear();
+    envelope.aad_sha256 = hex::encode(Sha256::digest(envelope_signing_bytes(envelope)));
+    Ok(())
+}
+
 pub(crate) fn envelope_signing_bytes(envelope: &AgentNetworkCiphertextEnvelopeV1) -> Vec<u8> {
     let mut unsigned = envelope.clone();
     unsigned.signature.clear();

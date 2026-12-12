@@ -13,13 +13,13 @@ from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from codex_plugin_scanner.models import ScanOptions
+from codex_plugin_scanner.models import ScanOptions, ScanResult
 from codex_plugin_scanner.reporting import build_json_payload
 from codex_plugin_scanner.scanner import scan_plugin
 from codex_plugin_scanner.version import __version__
 
 CORPUS = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "scanner-calibration" / "corpus.json"
-CORPUS_VERSION = "scanner-calibration-corpus.v1"
+CORPUS_VERSION = "scanner-calibration-corpus.v2"
 REPORT_VERSION = "scanner-calibration-report.v1"
 OBSERVED_AT = datetime(2026, 1, 1, tzinfo=timezone.utc)
 STATIC_ONLY = ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off")
@@ -33,6 +33,15 @@ def _json_digest(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def _check_status(result: ScanResult, name: str) -> str:
+    checks = [check for category in result.categories for check in category.checks if check.name == name]
+    if not checks:
+        return "missing"
+    if any(not check.completed for check in checks):
+        return "incomplete"
+    return "evaluated" if any(check.applicable for check in checks) else "not_applicable"
+
+
 def _scan(case: dict[str, Any], root: Path, revision: str) -> dict[str, Any]:
     result = scan_plugin(root, STATIC_ONLY)
     payload = build_json_payload(
@@ -42,7 +51,13 @@ def _scan(case: dict[str, Any], root: Path, revision: str) -> dict[str, Any]:
     )
     decision = payload["universal"]["decision"]
     rule_ids = {finding.rule_id for finding in result.findings}
-    if rule_ids & INCOMPLETE_SCAN_RULES or case["surface"] not in result.ecosystems:
+    check_status = _check_status(result, case["check"]) if case["label"] in LABELED_CASES else None
+    expected_skip = check_status == "not_applicable" and case.get("allowNotApplicable") is True
+    if (
+        rule_ids & INCOMPLETE_SCAN_RULES
+        or case["surface"] not in result.ecosystems
+        or (check_status not in {None, "evaluated"} and not expected_skip)
+    ):
         outcome = "unavailable"
     elif case["label"] == "vulnerable":
         outcome = "true_positive" if case["rule"] in rule_ids else "false_negative"
@@ -61,6 +76,7 @@ def _scan(case: dict[str, Any], root: Path, revision: str) -> dict[str, Any]:
         "safetyGate": decision["safetyGate"],
         "tier": decision["tier"],
         "coveragePercent": payload["universal"]["coverage"]["coveragePercent"],
+        **({"checkStatus": check_status} if check_status is not None else {}),
     }
 
 
@@ -75,6 +91,8 @@ def summarize(cases: list[dict[str, Any]]) -> dict[str, Any]:
         }
     benign = outcomes["true_negative"] + outcomes["false_positive"]
     vulnerable = outcomes["true_positive"] + outcomes["false_negative"]
+    labeled_total = sum(case["label"] in LABELED_CASES for case in cases)
+    evaluated = benign + vulnerable
     return {
         "outcomes": dict(sorted(outcomes.items())),
         "falsePositiveRate": outcomes["false_positive"] / benign if benign else None,
@@ -82,6 +100,14 @@ def summarize(cases: list[dict[str, Any]]) -> dict[str, Any]:
         "unavailableLabeledCases": sum(
             case["outcome"] == "unavailable" and case["label"] in LABELED_CASES for case in cases
         ),
+        "labeledCaseCoverage": {
+            "evaluated": evaluated,
+            "total": labeled_total,
+            "rate": evaluated / labeled_total if labeled_total else None,
+            "expectedNotApplicable": sum(
+                case["outcome"] == "true_negative" and case.get("checkStatus") == "not_applicable" for case in cases
+            ),
+        },
         "correctnessByConfidence": by_confidence,
         "reproducibleCases": sum(case["reproducible"] for case in cases),
     }
@@ -112,6 +138,10 @@ def run_calibration() -> dict[str, Any]:
             raise ValueError(f"invalid calibration label for {case_id}")
         if case["label"] in LABELED_CASES and not case.get("rule"):
             raise ValueError(f"missing expected rule for {case_id}")
+        if case["label"] in LABELED_CASES and (not isinstance(case.get("check"), str) or not case["check"].strip()):
+            raise ValueError(f"missing expected check for {case_id}")
+        if "allowNotApplicable" in case and (case["label"] != "benign" or type(case["allowNotApplicable"]) is not bool):
+            raise ValueError(f"invalid not-applicable expectation for {case_id}")
         revision = _json_digest(case["files"])
         runs = []
         for _ in range(2):
@@ -125,6 +155,7 @@ def run_calibration() -> dict[str, Any]:
                 "caseDigest": _json_digest(case),
                 "label": case["label"],
                 "expectedRule": case.get("rule"),
+                "expectedCheck": case.get("check"),
                 "expectedSurface": case["surface"],
                 **runs[0],
                 "reproducible": runs[0] == runs[1],

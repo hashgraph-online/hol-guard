@@ -14,6 +14,7 @@ import uuid
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import TypedDict
 
 from .codex_hook_file_integrity import (
     active_hook_validation_deadline,
@@ -33,6 +34,12 @@ from .runtime_transition import (
 )
 
 PUBLICATION_INVERSE_ACTION = "apps.repair.codex-publication-inverse"
+
+
+class _InversePrepareArguments(TypedDict):
+    config: str
+    spec: dict[str, object]
+    context: dict[str, object]
 
 
 def _inverse_budget():
@@ -215,23 +222,62 @@ def prepare_authenticated_hook_publication_inverse(spec: CodexHookManifestSpec) 
     pins its dependencies and checks the plan. This sends the facts of this
     process and keeps the answer.
     """
+    home, arguments = inverse_prepare_context(spec)
+    operation_id = str(uuid.uuid4())
+    answer = publication("inverse_prepare", home, operation_id=operation_id, **arguments)
+    return _prepared_inverse_plan(answer, operation_id)
+
+
+def check_inverse_prepare_scope(home: Path) -> None:
+    require_codex_install_owner(home)
+    assert_transition_mutation_allowed(home)
+    check_hook_validation_deadline()
+
+
+def inverse_prepare_context(spec: CodexHookManifestSpec) -> tuple[Path, _InversePrepareArguments]:
     from .harness_context import HarnessContext
     from .native_harness_client import wire_context
 
     home = spec.guard_home.resolve(strict=False)
-    require_codex_install_owner(home)
-    assert_transition_mutation_allowed(home)
-    check_hook_validation_deadline()
+    check_inverse_prepare_scope(home)
     context = HarnessContext(home_dir=spec.home_dir, workspace_dir=spec.workspace_dir, guard_home=spec.guard_home)
-    operation_id = str(uuid.uuid4())
-    answer = publication(
-        "inverse_prepare",
-        home,
-        config=os.path.abspath(spec.config_path),
-        operation_id=operation_id,
-        spec=spec.payload(),
-        context=wire_context(context),
+    return home, {
+        "config": os.path.abspath(spec.config_path),
+        "spec": spec.payload(),
+        "context": wire_context(context),
+    }
+
+
+def inverse_plan_from_rebuilt_payload(payload: object) -> PreparedCodexPublicationInverse:
+    if not isinstance(payload, dict):
+        raise TransitionError("native_transition_invalid")
+    operation_id, native, workspace = (
+        payload.get("operation_id"),
+        payload.get("native_runtime"),
+        payload.get("verification_workspace"),
     )
+    if not isinstance(operation_id, str) or not isinstance(native, dict) or not isinstance(workspace, str):
+        raise TransitionError("native_transition_invalid")
+    path, size, mtime, digest = native.get("path"), native.get("size"), native.get("mtime_ns"), native.get("sha256")
+    if not isinstance(path, str) or type(size) is not int or type(mtime) is not int or not isinstance(digest, str):
+        raise TransitionError("native_transition_invalid")
+    plan = _prepared_inverse_plan(
+        {
+            **payload,
+            "config": payload.get("config_path"),
+            "changes": payload.get("files"),
+            "change_identities": payload.get("file_identities"),
+        },
+        operation_id,
+    )
+    return replace(
+        plan,
+        native_runtime=NativeRuntimeIdentity(Path(path), size, mtime, digest),
+        verification_workspace=Path(workspace),
+    )
+
+
+def _prepared_inverse_plan(answer: object, operation_id: str) -> PreparedCodexPublicationInverse:
     prepared: dict[str, object] = answer if isinstance(answer, dict) else {}
     guard_home, config = prepared.get("guard_home"), prepared.get("config")
     interrupted, journal_sha256 = prepared.get("interrupted_operation_id"), prepared.get("journal_sha256")

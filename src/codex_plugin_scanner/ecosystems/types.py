@@ -13,6 +13,7 @@ class Ecosystem(str, Enum):
     CODEX = "codex"
     AGENT_PLUGINS = "agent-plugins"
     CLAUDE = "claude"
+    CURSOR = "cursor"
     DEEPSEEK_HARNESS = "deepseek-harness"
     GEMINI = "gemini"
     KIMI = "kimi"

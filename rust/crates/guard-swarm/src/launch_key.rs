@@ -59,6 +59,61 @@ impl LaunchKey {
 }
 
 impl Service {
+    /// The local digest binds the terminal event window to one managed turn.
+    pub fn bounded_result_digest(&self, key: &LaunchKey) -> Result<String, &'static str> {
+        self.check_epoch(&key.epoch)?;
+        let id = key.run_id()?;
+        let registry = self.registry.lock().map_err(|_| "swarm_unavailable")?;
+        let agent = replay(&registry, &key.request_id, &key.fingerprint, true)?
+            .ok_or("swarm_unknown_run")?;
+        let run = registry.runs.get(&id).ok_or("swarm_unknown_run")?;
+        if agent.id != id
+            || run.active
+            || run.cutoff.is_none()
+            || !matches!(
+                agent.state,
+                crate::AgentState::Completed | crate::AgentState::AwaitingInput
+            )
+        {
+            return Err("swarm_request_conflict");
+        }
+        digest(&(
+            "guard-swarm-bounded-result/v1",
+            key,
+            agent.state,
+            &run.events,
+        ))
+    }
+
+    /// Authenticate the receipt, check liveness and commit the control
+    /// under one registry lock. A bounded turn cannot resume, so a retry
+    /// sees either a stopping worker or the immutable terminal outcome.
+    pub fn control_bounded(
+        &self,
+        key: &LaunchKey,
+        interrupt: bool,
+    ) -> Result<crate::LaunchReceipt, &'static str> {
+        self.check_epoch(&key.epoch)?;
+        let id = key.run_id()?;
+        let mut registry = self.registry.lock().map_err(|_| "swarm_unavailable")?;
+        let agent = replay(&registry, &key.request_id, &key.fingerprint, true)?
+            .ok_or("swarm_unknown_run")?;
+        let run = registry.runs.get_mut(&id).ok_or("swarm_unknown_run")?;
+        if agent.id != id || run.cutoff.is_none() {
+            return Err("swarm_request_conflict");
+        }
+        let run_digest = digest(&("guard-swarm-run/v1", &self.epoch, &id))?;
+        if run.active && run.cancel == 0 {
+            run.request_control(interrupt);
+            run.agent.revision += 1;
+            run.controls();
+        }
+        Ok(crate::LaunchReceipt {
+            run_digest,
+            state: run.agent.state,
+        })
+    }
+
     /// Called only by the native host after its approval and handoff checks.
     /// No new Dashboard launch verb is exposed.
     pub fn launch_bounded(

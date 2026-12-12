@@ -174,6 +174,47 @@ def test_stdio_input_required_does_not_count_as_completed_modern_discovery(tmp_p
     assert json.loads(completed_trace.stdout)[1]["resultComplete"] is True
 
 
+@pytest.mark.parametrize("protocol_version", ["2026-07-28", "2025-11-25"])
+@pytest.mark.parametrize("cursor", ["private-fixture-page-token", ""])
+def test_stdio_paginated_discovery_reports_incomplete_evidence(tmp_path, monkeypatch, protocol_version, cursor):
+    if protocol_version == "2026-07-28":
+        handshake = {
+            "resultType": "complete",
+            "supportedVersions": [protocol_version],
+            "capabilities": {"resources": {}},
+        }
+        page = {"resultType": "complete", "resources": [], "nextCursor": cursor}
+    else:
+        handshake = {"protocolVersion": protocol_version, "capabilities": {"resources": {}}}
+        page = {"resources": [], "nextCursor": cursor}
+
+    messages = [
+        {"jsonrpc": "2.0", "id": 1, "result": handshake},
+        {"jsonrpc": "2.0", "id": 3, "result": page},
+    ]
+    monkeypatch.setattr(
+        "codex_plugin_scanner.mcp_stdio_verification.run_bounded_scanner_process",
+        lambda *_args, **_kwargs: ScannerProcessResult(
+            0, "\n".join(json.dumps(message) for message in messages), "", False
+        ),
+    )
+
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+    discovery = next(case for case in cases if case.name == "stdio discovery:sample")
+    assert not discovery.passed
+    assert "additional pages" in discovery.message
+    assert trace is not None and trace.protocol_version == protocol_version
+    assert json.loads(trace.stdout)[1]["hasNextPage"] is True
+    if cursor:
+        assert cursor not in trace.stdout
+
+    page["nextCursor"] = None
+    completed_cases, completed_trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+    assert next(case for case in completed_cases if case.name == "stdio discovery:sample").passed
+    assert completed_trace is not None and completed_trace.evidence_hash != trace.evidence_hash
+    assert "hasNextPage" not in json.loads(completed_trace.stdout)[1]
+
+
 @pytest.mark.skipif(os.name == "nt", reason="network-denied containment is unavailable on Windows")
 def test_behavior_verification_runs_redacted_read_only_stdio_probe(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

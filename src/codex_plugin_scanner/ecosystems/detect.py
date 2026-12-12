@@ -38,18 +38,27 @@ def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandid
     }
     for candidate in candidates:
         root = candidate.root_path.resolve()
-        use_manifest_key = candidate.ecosystem is Ecosystem.MCP or (
-            candidate.ecosystem is Ecosystem.CLAUDE
-            and (
-                candidate.manifest_entry is not None
-                or (candidate.package_kind == "marketplace" and root in claude_marketplace_plugin_roots)
+        use_manifest_key = (
+            candidate.ecosystem is Ecosystem.MCP
+            or (candidate.ecosystem is Ecosystem.CURSOR and candidate.package_kind == "marketplace")
+            or (
+                candidate.ecosystem is Ecosystem.CLAUDE
+                and (
+                    candidate.manifest_entry is not None
+                    or (candidate.package_kind == "marketplace" and root in claude_marketplace_plugin_roots)
+                )
             )
         )
         entry_name = str(candidate.manifest_entry["name"]) if candidate.manifest_entry is not None else ""
         manifest_key = candidate.marketplace_manifest_path or candidate.manifest_path
+        location = root
+        if use_manifest_key and manifest_key is not None:
+            location = manifest_key
+            if candidate.ecosystem is not Ecosystem.CURSOR:
+                location = location.resolve()
         key = (
             candidate.ecosystem.value,
-            str(manifest_key.resolve() if use_manifest_key and manifest_key else root),
+            str(location),
             entry_name,
             str(root) if candidate.manifest_entry is not None else "",
         )
@@ -65,7 +74,7 @@ def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandid
     host_roots = tuple(
         candidate.root_path.resolve()
         for candidate in values
-        if candidate.ecosystem not in {Ecosystem.AGENT_PLUGINS, Ecosystem.MCP, Ecosystem.SKILL}
+        if candidate.ecosystem not in {Ecosystem.AGENT_PLUGINS, Ecosystem.CURSOR, Ecosystem.MCP, Ecosystem.SKILL}
         and not (candidate.ecosystem is Ecosystem.CLAUDE and candidate.package_kind == "marketplace")
     )
     portable_roots = {

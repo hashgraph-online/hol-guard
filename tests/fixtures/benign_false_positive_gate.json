@@ -281,6 +281,91 @@
       "expect": "allow"
     },
     {
+      "id": "guard-doctor-native-report",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "claude-code",
+        "codex",
+        "zcode",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard doctor --native --json"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "guard-doctor-native-json-first",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "claude-code",
+        "codex",
+        "zcode",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard doctor --json --native"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "guard-doctor-harness-contracts",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "claude-code",
+        "codex",
+        "zcode",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard doctor --harnesses | head -30"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-guard-doctor-native-with-repair",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "claude-code",
+        "codex",
+        "zcode",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard doctor --native --repair"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-guard-doctor-native-other-home",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "claude-code",
+        "codex",
+        "zcode",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard doctor --native --guard-home /tmp/other"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-guard-command-controls-show-then-credentials",
       "fix_area": "shell",
       "harnesses": [
@@ -55605,6 +55690,46 @@
       "expect": "allow"
     },
     {
+      "id": "omp-read-public-web-page",
+      "fix_area": "network",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "https://docs.example.test/guides/install"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-read-web-page-with-credential-query",
+      "fix_area": "network",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "https://docs.example.test/guides/install?api_key=synthetic"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-omp-read-loopback-web-page",
+      "fix_area": "network",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "http://127.0.0.1:8080/admin"
+      },
+      "cwd": "worktree",
+      "mirror_pi": false,
+      "expect": "not_allow"
+    },
+    {
       "id": "web-fetch-camel-case-docs-slug",
       "fix_area": "network",
       "harnesses": [
@@ -92830,6 +92955,84 @@
       },
       "cwd": "worktree",
       "expect": "not_allow"
+    },
+    {
+      "id": "grep-committed-hidden-notes-folder",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "change|cargo",
+        "path": "${HIDDEN_FOLDERS}/.notes"
+      },
+      "cwd": "hidden_folders",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-committed-hidden-review-subfolder",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "change|cargo",
+        "path": "${HIDDEN_FOLDERS}/.notes/review"
+      },
+      "cwd": "hidden_folders",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-committed-hidden-fuzz-build-folder",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "change|cargo",
+        "path": "${HIDDEN_FOLDERS}/.fuzz"
+      },
+      "cwd": "hidden_folders",
+      "expect": "allow"
+    },
+    {
+      "id": "read-committed-hidden-folder-dockerfile",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "${HIDDEN_FOLDERS}/.fuzz/Dockerfile"
+      },
+      "cwd": "hidden_folders",
+      "expect": "allow"
+    },
+    {
+      "id": "read-committed-hidden-folder-requirements-list",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "${HIDDEN_FOLDERS}/.fuzz/requirements-extra.txt"
+      },
+      "cwd": "hidden_folders",
+      "expect": "allow"
     }
   ],
   "mcp_cases": [

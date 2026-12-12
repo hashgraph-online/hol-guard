@@ -31,6 +31,7 @@ fn encryption_input(body: &Value) -> Result<EncryptionInput, (u16, Value)> {
         let delivery: guard_contracts::AgentNetworkContextDeliveryV1 =
             serde_json::from_value(input.clone()).map_err(|_| invalid())?;
         if delivery.content_key.is_some()
+            || delivery.package.disclosure_class == "work-request-v1"
             || delivery.package.validate().is_err()
             || !super::super::context::context_is_current(&delivery.package, chrono::Utc::now())
         {
@@ -69,6 +70,16 @@ pub(super) fn encrypt_enabled(home: &Path, body: &Value) -> (u16, Value) {
             409,
             json!({"error":"network_mls_epoch_update_required","mls_epoch":epoch}),
         );
+    };
+    let expiry = match &input {
+        EncryptionInput::Payload(_) => None,
+        EncryptionInput::OpaqueContext(delivery) => Some(delivery.package.expires_at.clone()),
+        EncryptionInput::ContextDocuments(draft) => {
+            let Some(expiry) = draft.relay_expiry(epoch) else {
+                return (400, json!({"error":"network_context_package_invalid"}));
+            };
+            Some(expiry.to_owned())
+        }
     };
     let recipient = match &input {
         EncryptionInput::Payload(_) => None,
@@ -123,6 +134,7 @@ pub(super) fn encrypt_enabled(home: &Path, body: &Value) -> (u16, Value) {
             recipient,
             &group,
             &ciphertext,
+            expiry.as_deref(),
         ) {
             Ok(envelope) => envelope,
             Err(answer) => return answer,

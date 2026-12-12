@@ -6,6 +6,7 @@ from .agent_plugins import AgentPluginsAdapter
 from .base import EcosystemAdapter
 from .claude import ClaudeAdapter
 from .codex import CodexAdapter
+from .cursor import CursorAdapter
 from .deepseek_harness import DeepSeekHarnessAdapter
 from .gemini import GeminiAdapter
 from .kimi import KimiAdapter
@@ -22,6 +23,7 @@ def get_default_adapters() -> tuple[EcosystemAdapter, ...]:
         AgentPluginsAdapter(),
         CodexAdapter(),
         ClaudeAdapter(),
+        CursorAdapter(),
         DeepSeekHarnessAdapter(),
         GeminiAdapter(),
         KimiAdapter(),

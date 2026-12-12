@@ -436,6 +436,7 @@ pub(super) fn prepare_context_envelope(
     recipient_key_id: String,
     group: &crate::agent_network_mls::LocalMlsGroup,
     ciphertext: &[u8],
+    expires_at: Option<&str>,
 ) -> Result<AgentNetworkCiphertextEnvelopeV1, (u16, Value)> {
     if ciphertext.len() > guard_contracts::AGENT_NETWORK_MAX_CIPHERTEXT_BYTES {
         return Err((400, json!({"error":"network_context_ciphertext_too_large"})));
@@ -459,7 +460,7 @@ pub(super) fn prepare_context_envelope(
         expires_at: String::new(),
         signature: String::new(),
     };
-    super::broker::membership_outbox::stamp_envelope(&mut envelope)?;
+    super::delivery::stamp_envelope(&mut envelope, expires_at)?;
     let signature = group
         .sign_context_envelope(&context_envelope_signing_bytes(&envelope))
         .map_err(|_| (500, json!({"error":"network_context_signature_failed"})))?;
