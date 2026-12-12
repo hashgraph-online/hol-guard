@@ -133,6 +133,55 @@ def test_skill_scan_incomplete_coverage_is_never_a_clean_findings_check(
     assert all(path not in json.dumps(payload) for path in skipped)
 
 
+@pytest.mark.parametrize("severity", [Severity.LOW, Severity.HIGH])
+def test_partial_skill_scan_keeps_findings_in_the_json_report(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    severity: Severity,
+) -> None:
+    skill = tmp_path / "report"
+    skill.mkdir()
+    (skill / "SKILL.md").write_text("---\nname: report\ndescription: Summarize reports.\n---\n", encoding="utf-8")
+    finding = Finding(
+        rule_id="CISCO-FIXTURE-1",
+        severity=severity,
+        category="skill-security",
+        title="Report fixture finding",
+        description="A synthetic finding returned for a skill that was analyzed.",
+        remediation="Review the reported skill.",
+        file_path="report/SKILL.md",
+        source="cisco-skill-scanner",
+    )
+    summary = replace(
+        _summary_with_status(CiscoIntegrationStatus.ENABLED, "Cisco scan completed"),
+        findings=(finding,),
+        skills_scanned=1,
+        skills_skipped=("unreported/SKILL.md",),
+        total_findings=1,
+        findings_by_severity={severity.value: 1},
+    )
+    monkeypatch.setattr(
+        "codex_plugin_scanner.checks.skill_security.run_cisco_skill_scan", lambda *args, **kwargs: summary
+    )
+
+    result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="on", cisco_mcp_scan="off"))
+    payload = build_json_payload(result)
+
+    check = next(
+        check
+        for category in result.categories
+        for check in category.checks
+        if check.name == "No elevated Cisco skill findings"
+    )
+    assert check.completed is False
+    assert check.points == 0
+    assert any(
+        entry["ruleId"] == finding.rule_id and entry["severity"] == severity.value for entry in payload["findings"]
+    )
+    if severity == Severity.HIGH:
+        assert payload["universal"]["decision"]["safetyGate"] == "review"
+
+
 def test_skill_security_auto_mode_unavailable_is_not_applicable(monkeypatch):
     monkeypatch.setattr(
         "codex_plugin_scanner.checks.skill_security.run_cisco_skill_scan",
