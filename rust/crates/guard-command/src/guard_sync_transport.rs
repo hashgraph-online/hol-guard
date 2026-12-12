@@ -675,7 +675,7 @@ fn http_header_value<'a>(headers: &'a BTreeMap<String, String>, name: &str) -> O
 /// `DPoP-Nonce` header is present (and whose `error` field, when JSON, is one
 /// of `use_dpop_nonce` / `invalid_dpop_proof`) carries the nonce for the
 /// retry.
-fn dpop_nonce_from_http_error(
+pub(crate) fn dpop_nonce_from_http_error(
     status: u16,
     headers: &BTreeMap<String, String>,
     payload: Option<&Value>,
@@ -1251,7 +1251,7 @@ pub fn is_network_outage_reason(reason: &str) -> bool {
 
 /// `urllib.parse.urlencode` parity — percent-encode every byte outside the
 /// unreserved RFC 3986 set so the form body matches the Python byte-for-byte.
-fn form_urlencode_field(name: &str, value: &str) -> String {
+pub(crate) fn form_urlencode_field(name: &str, value: &str) -> String {
     let mut out = String::with_capacity(value.len() + name.len() + 2);
     let push = |out: &mut String, s: &str| {
         for &b in s.as_bytes() {

@@ -333,6 +333,10 @@ export function App() {
   const [approvalGate, setApprovalGate] = useState<GuardApprovalGatePublicConfig | null>(null);
   const [networkAccess, setNetworkAccess] = useState({ alphaEligible: false, enabled: false });
   const networkAvailable = networkAccess.alphaEligible && networkAccess.enabled;
+  const [enrollmentAgent, setEnrollmentAgent] = useState<string>();
+  useEffect(() => {
+    if (!networkAvailable || pathname !== "/networks") setEnrollmentAgent(undefined);
+  }, [networkAvailable, pathname]);
   const wasAvailable = useRef(false);
   const [returnedToDevice, setReturnedToDevice] = useState(false);
   useEffect(() => {
@@ -1135,7 +1139,10 @@ export function App() {
       onRetryResume={handleRetryResume}
       swarmContent={<>
         {returnedToDevice && <p role="status">Networks is off. Local Swarm agents are still available.</p>}
-        <Suspense fallback={<LazyFallback />}><SwarmWorkspace onNavigate={navigate} onOpenRequest={handleOpenRequest} reviews={requests.kind === "ready" ? requests.items : null} /></Suspense>
+        <Suspense fallback={<LazyFallback />}><SwarmWorkspace onEnroll={networkAvailable ? ref => {
+          setEnrollmentAgent(ref);
+          navigate("/networks");
+        } : undefined} onNavigate={navigate} onOpenRequest={handleOpenRequest} reviews={requests.kind === "ready" ? requests.items : null} /></Suspense>
       </>}
       homeContent={
         <Suspense fallback={<LazyFallback />}>
@@ -1227,7 +1234,7 @@ export function App() {
             contextOnly={view === "cigar"} onNavigate={navigate} onApprovalGateChange={setApprovalGate} performSettingsWrite={performSettingsWrite} />
         </Suspense>
       }
-      networkContent={<Suspense fallback={<LazyFallback />}><NetworkWorkspace route={pathname} alphaEligible={networkAccess.alphaEligible} enabled={networkAccess.enabled} onNavigate={navigate} /></Suspense>}
+      networkContent={<Suspense fallback={<LazyFallback />}><NetworkWorkspace enrollmentAgent={enrollmentAgent} route={pathname} alphaEligible={networkAccess.alphaEligible} enabled={networkAccess.enabled} onNavigate={navigate} /></Suspense>}
       networkAvailable={networkAvailable}
       vaultContent={
         <Suspense fallback={<LazyFallback />}>

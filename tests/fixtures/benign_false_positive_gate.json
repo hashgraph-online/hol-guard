@@ -7986,6 +7986,24 @@
       "requires_sandbox": true
     },
     {
+      "id": "python-inline-reads-an-attribute-named-environment",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c \"import types; cfg = types.SimpleNamespace(environment=lambda: 'dev'); print(cfg.environment())\""
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "python-heredoc-imports-a-library-with-a-cached-attribute",
       "fix_area": "shell",
       "harnesses": [
@@ -90519,6 +90537,136 @@
       },
       "cwd": "org",
       "expect": "not_allow"
+    },
+    {
+      "id": "omp-read-local-scratch-last-lines",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "local://14.log:-120"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-read-artifact-line-list-raw",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "artifact://7:raw:5-16,960-973"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-read-local-scratch-tail-escapes-root",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "local://14.log:-5/../../.ssh/id_rsa"
+      },
+      "cwd": "org",
+      "expect": "not_allow"
+    },
+    {
+      "id": "omp-read-skill-line-range-raw",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "skill://example-review-loop:1-48:raw"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-read-skill-open-range-raw",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "skill://example-review-loop:49-:raw"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-read-agent-output",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "agent://SampleProbe"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-read-agent-output-json-field",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "agent://SampleProbe/model"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-read-agent-traversal-stays-reviewed",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "agent://SampleProbe/../../.ssh/id_rsa"
+      },
+      "cwd": "org",
+      "expect": "not_allow"
+    },
+    {
+      "id": "omp-read-settings-tree",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "cfg://"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-read-settings-namespace",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "cfg://models"
+      },
+      "cwd": "org",
+      "expect": "allow"
     },
     {
       "id": "queue-sleep-cd-sibling-gh-pr-view-jq",

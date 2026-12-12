@@ -167,6 +167,40 @@ impl PolicySnapshotStore {
             .is_some_and(|lease| readiness_lease::held(&self.state_base, lease))
     }
 
+    /// Whether `publication` released its lease while another publisher's
+    /// live ACK attests a different consumer.
+    ///
+    /// A peer publisher leaves that ACK in place when it withdraws. Pages are
+    /// admitted only for the attested consumer, so the withdrawn publication
+    /// has none in flight and its shutdown drain has nothing left to settle.
+    #[cfg(unix)]
+    pub(crate) fn evidence_consumer_superseded(&self, publication: &str) -> bool {
+        let Some(attested) = self.attested_direct_binding() else {
+            return false;
+        };
+        if attested.evidence_consumer.is_none()
+            || attested.evidence_consumer.as_deref() == Some(publication)
+            || !self.ack_names(&attested)
+            || !self.lease_held(&attested)
+        {
+            return false;
+        }
+        // Every slot that can hold this publication's binding: current,
+        // the replaced side of a same-policy rebind, and the drain slot.
+        let current = self.direct_lane.lock().ok().and_then(|lane| lane.clone());
+        let replaced = self
+            .direct_lane_replaced
+            .lock()
+            .ok()
+            .and_then(|kept| kept.as_ref().map(|kept| Arc::clone(&kept.binding)));
+        current
+            .into_iter()
+            .chain(replaced)
+            .filter(|own| own.evidence_consumer.as_deref() == Some(publication))
+            .chain(self.withdrawn_direct_binding(publication))
+            .all(|own| !self.lease_held(&own))
+    }
+
     /// Whether the live ACK names `binding`'s policy and consumer.
     #[cfg(unix)]
     fn ack_names(&self, binding: &DirectLaneBinding) -> bool {

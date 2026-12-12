@@ -189,7 +189,7 @@ fn resident_drain_stops_swarm_even_when_another_request_retains_the_store() {
         let launch: guard_swarm::Launch = serde_json::from_value(launch.clone()).unwrap();
         let key = launch.receipt_key().unwrap();
         let request = json!({"schema":"guard-swarm-request.v1", "request_id":"lookup",
-            "query":{"guard_home":home,"cli_path":"","input":{"action":"launch_receipt","key":key}}});
+            "query":{"guard_home":home,"cli_path":home.join("unused"),"input":{"action":"launch_receipt","key":key}}});
         let frame = json!({"operation":"swarm","request":request});
         let history = home.join("swarm-history.v1.json");
         let before = fs::read(&history).ok();

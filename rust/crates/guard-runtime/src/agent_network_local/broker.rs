@@ -3,11 +3,18 @@ use super::delivery::bounded_ascii;
 use super::*;
 use crate::cloud_bundle_fetch::{brokered, SyncError};
 use crate::encrypted_secret_store::EncryptedFileSecretStore;
+use guard_command::agent_network_transport::enrollment::OwnerAuthorization;
 use guard_command::agent_network_transport::{self, is_uuid, BrokerOperation, BrokerResponse};
 use zeroize::Zeroize;
 
 pub(super) mod context_dispatch;
 mod enrollment;
+pub(super) mod intent;
+pub(crate) use intent::broker_intent;
+use intent::Intent;
+use owner_access::{Action, Owner};
+mod owner_access;
+pub(crate) use owner_access::clear_owner_access;
 mod membership;
 pub(crate) use membership::broker_membership_poll;
 pub(super) mod membership_outbox;
@@ -115,13 +122,18 @@ fn exchange(
 
 fn pair(home: &Path, body: &Value) -> Reply {
     gate(home)?;
+    exact(body, &["pairing_code"])?;
     let Some(code) = bounded_ascii(body.get("pairing_code"), 128).map(Zeroizing::new) else {
         return Err((400, json!({"error":"pairing_code_required"})));
     };
     complete_pairing(home, &code, None)
 }
 
-fn complete_pairing(home: &Path, code: &str, expected_pair: Option<(&str, &str)>) -> Reply {
+fn complete_pairing(
+    home: &Path,
+    code: &str,
+    expected_pair: Option<(&str, &str, &Owner, &Intent)>,
+) -> Reply {
     if !valid_bearer(code, "hol_pair_", 32) {
         return Err((400, json!({"error":"pairing_code_invalid"})));
     }
@@ -140,17 +152,24 @@ fn complete_pairing(home: &Path, code: &str, expected_pair: Option<(&str, &str)>
         .ok()
         .filter(|grant: &PairedGrant| {
             grant.validate()
-                && expected_pair.is_none_or(|(runtime_id, grant_id)| {
+                && expected_pair.is_none_or(|(runtime_id, grant_id, _, _)| {
                     grant.runtime_id == runtime_id
                         && grant.grant_id == grant_id
                         && grant.relay_uaid.is_some()
                 })
         })
         .ok_or_else(|| (502, json!({"error":"broker_grant_invalid"})))?;
+    if let Some((_, _, owner, intent)) = expected_pair {
+        owner.verify(home)?;
+        intent.live(home)?;
+    }
     let _state_lock = NETWORK_STATE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     gate(home)?;
+    if let Some((runtime_id, _, _, intent)) = expected_pair {
+        intent.verify_pair_locked(home, runtime_id)?;
+    }
     // Save the index first. A failed secret write leaves an inactive index
     // entry, which readers ignore and a future pairing can reclaim.
     relay_worker::record_membership_runtime(home, &grant.runtime_id)?;
@@ -218,26 +237,35 @@ struct Quote {
     registration_fee_credits: Option<u64>,
 }
 
-fn owner_key(body: &Value) -> Result<Zeroizing<String>, (u16, Value)> {
-    let Some(key) = bounded_ascii(body.get("owner_key"), 512).map(Zeroizing::new) else {
-        return Err((400, json!({"error":"owner_key_required"})));
-    };
-    if !key.bytes().all(|byte| byte.is_ascii_graphic()) {
-        return Err((400, json!({"error":"owner_key_invalid"})));
+fn exact(body: &Value, fields: &[&str]) -> Result<(), (u16, Value)> {
+    if body
+        .as_object()
+        .is_some_and(|m| m.len() == fields.len() && fields.iter().all(|k| m.contains_key(*k)))
+    {
+        return Ok(());
     }
-    Ok(key)
+    Err((400, json!({"error":"invalid_enrollment_request"})))
 }
 
 fn quote(home: &Path, body: &Value) -> Reply {
     gate(home)?;
-    let key = owner_key(body)?;
-    let raw = exchange(home, BrokerOperation::Quote { owner_key: &key }, &json!({}))?;
+    exact(body, &["agent_ref", "network_id"])?;
+    let access = Owner::resolve(home)?;
+    let mut intent = Intent::select(home, body, &access)?;
+    let raw = access.request(home, Action::Quote, &json!({}))?;
     let quote: Quote = serde_json::from_slice(&raw)
         .ok()
-        .filter(|quote: &Quote| is_uuid(&quote.quote_id) && not_expired(&quote.expires_at))
+        .filter(|quote: &Quote| {
+            is_uuid(&quote.quote_id)
+                && not_expired(&quote.expires_at)
+                && quote
+                    .registration_fee_credits
+                    .is_some_and(|fee| fee <= i32::MAX as u64)
+        })
         .ok_or_else(|| (502, json!({"error":"broker_quote_invalid"})))?;
+    intent.persist_quote(home, &quote)?;
     Ok(
-        json!({"quote_id":quote.quote_id,"expires_at":quote.expires_at,"registration_fee_credits":quote.registration_fee_credits}),
+        json!({"intent_id":intent.id,"quote_id":quote.quote_id,"expires_at":quote.expires_at,"registration_fee_credits":quote.registration_fee_credits}),
     )
 }
 
@@ -268,17 +296,29 @@ fn registration_identity(body: &Value) -> Result<(&str, String), (u16, Value)> {
 
 fn register_owned(home: &Path, body: &Value) -> Reply {
     gate(home)?;
-    let key = owner_key(body)?;
+    exact(
+        body,
+        &[
+            "agent_ref",
+            "network_id",
+            "display_name",
+            "declared_provider",
+            "link_existing_uaid",
+        ],
+    )?;
     let Some(uaid) = bounded_ascii(body.get("link_existing_uaid"), 512)
         .filter(|value| membership_outbox::valid_recipient_uaid(value))
     else {
         return Err((400, json!({"error":"owned_uaid_required"})));
     };
     let (display_name, provider) = registration_identity(body)?;
-    let raw = exchange(
+    let access = Owner::resolve(home)?;
+    let mut intent = Intent::select(home, body, &access)?;
+    let raw = access.request_checked(
         home,
-        BrokerOperation::Register { owner_key: &key },
+        Action::Register,
         &json!({"displayName":display_name,"declaredProvider":provider,"linkExistingUaid":&uaid}),
+        || intent.live(home),
     )?;
     let linked: LinkedRuntime = serde_json::from_slice(&raw)
         .ok()
@@ -286,11 +326,15 @@ fn register_owned(home: &Path, body: &Value) -> Reply {
             is_uuid(&runtime.runtime_id) && runtime.uaid == uaid && runtime.registration == "linked"
         })
         .ok_or_else(|| (502, json!({"error":"broker_runtime_invalid"})))?;
-    Ok(json!({"runtime_id":linked.runtime_id,"uaid":linked.uaid,"registration":"linked"}))
+    intent.live(home)?;
+    intent.persist_link(home, &linked.runtime_id)?;
+    Ok(
+        json!({"intent_id":intent.id,"runtime_id":linked.runtime_id,"uaid":linked.uaid,"registration":"linked"}),
+    )
 }
 
 pub(crate) fn broker_pair(home: &Path, body: &Value) -> (u16, Value) {
-    let result = if body.get("owner_key").is_some() {
+    let result = if body.get("intent_id").is_some() {
         enrollment::pair_enrollment(home, body)
     } else {
         pair(home, body)
