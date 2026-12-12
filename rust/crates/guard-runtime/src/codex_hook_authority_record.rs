@@ -156,6 +156,7 @@ struct Request {
     text: Option<String>,
     path: Option<String>,
     expected_sha256: Option<String>,
+    budget_ms: Option<u64>,
     #[serde(default)]
     verify_only: bool,
     guard_home: Option<String>,
@@ -205,6 +206,7 @@ fn answer(request: &Request) -> Result<Value, String> {
         "seal" | "seal_review_request" => seal(request)?,
         "open" => open(request)?,
         "review_request_file" => review_file::answer(request)?,
+        "create_review_request_file" => review_file::create(request)?,
         "receipt_manifest" => receipt_manifest(request)?,
         "manifest_build" => match secret(request)? {
             Ok(held) => crate::codex_hook_manifest_build::answer(
@@ -303,11 +305,20 @@ fn seal(request: &Request) -> Result<Value, String> {
         Ok(secret) => secret,
         Err(reason) => return Ok(refused(reason)),
     };
-    let mut payload = if request.op == "seal_review_request" {
+    let payload = if request.op == "seal_review_request" {
         review_request::payload(request, kind, &secret)?
     } else {
         request.payload.clone().ok_or_else(invalid)?
     };
+    seal_payload(request, kind, &secret, payload)
+}
+
+fn seal_payload(
+    request: &Request,
+    kind: Kind,
+    secret: &Secret,
+    mut payload: Map<String, Value>,
+) -> Result<Value, String> {
     if payload.contains_key("authentication")
         || text(payload.get("schema")) != Some(kind.schema())
         || text(payload.get("installation_id")) != Some(secret.installation_id.as_str())

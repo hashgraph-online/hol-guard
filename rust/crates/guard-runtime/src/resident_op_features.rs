@@ -375,6 +375,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-codex-hook-authority-record-v1",
     crate::codex_hook_authority_record::REVIEW_REQUEST_ASSEMBLY_FEATURE,
     "codex-hook-review-request-file-v1",
+    "codex-hook-review-request-create-v1",
     "native-runtime-transition-record-v1",
     "native-storage-retention-v1",
     "native-resident-state-prune-v1",

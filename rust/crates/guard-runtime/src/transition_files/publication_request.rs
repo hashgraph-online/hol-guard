@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use super::inspect::sha256_hex;
 use super::publication::Call;
 use super::publication_io::{private_metadata, read_private};
-use super::{Fault, Step};
+use super::{Budget, Fault, Step};
 
 const MAX_REQUEST: usize = 8 * 1024 * 1024;
 const CHUNK: usize = 64 * 1024;
@@ -96,10 +96,21 @@ pub(super) fn create_op(call: &mut Call<'_>) -> Step<Value> {
     call.budget.inverse()?;
     let path = Path::new(call.text("path")?);
     validate_path(path)?;
-    let parent = path.parent().ok_or(PATH_INVALID)?;
     let encoded = STANDARD
         .decode(call.text("encoded")?)
         .map_err(|_| Fault::Transition("files_invalid"))?;
+    Ok(json!(write_checked(path, &encoded, call.budget)?))
+}
+
+/// Exclusively create the exact sealed bytes and verify their private readback.
+pub(crate) fn write_review_artifact(path: &Path, encoded: &[u8], budget: &Budget) -> Step<String> {
+    budget.inverse()?;
+    validate_path(path)?;
+    write_checked(path, encoded, budget)
+}
+
+fn write_checked(path: &Path, encoded: &[u8], budget: &Budget) -> Step<String> {
+    let parent = path.parent().ok_or(PATH_INVALID)?;
     if encoded.len() > MAX_REQUEST {
         return Err(Fault::Transition("authority_repair_request_too_large"));
     }
@@ -110,7 +121,7 @@ pub(super) fn create_op(call: &mut Call<'_>) -> Step<Value> {
     let name = path.file_name().ok_or(PATH_INVALID)?;
     let mut file = create(parent, &before, name)?;
     for chunk in encoded.chunks(CHUNK) {
-        call.budget.inverse()?;
+        budget.inverse()?;
         file.write_all(chunk)?;
     }
     file.sync_all()?;
@@ -119,10 +130,10 @@ pub(super) fn create_op(call: &mut Call<'_>) -> Step<Value> {
         return Err(PATH_INVALID);
     }
     sync_directory(parent)?;
-    if read_private(path, MAX_REQUEST, true).as_deref() != Some(encoded.as_slice()) {
+    if read_private(path, MAX_REQUEST, true).as_deref() != Some(encoded) {
         return Err(CHANGED);
     }
-    Ok(json!(sha256_hex(&encoded)))
+    Ok(sha256_hex(encoded))
 }
 
 /// `publication_request_read`: the artifact's bytes, only when they still
@@ -179,6 +190,23 @@ mod tests {
             Some(error) => Err(error.to_string()),
             None => Ok(answer["value"].clone()),
         }
+    }
+
+    #[test]
+    fn an_expired_or_oversized_artifact_is_never_created() {
+        let root = private_directory();
+        let path = root.join("request.json");
+        let expired = Budget::parse(Some(&json!({"inverse_ms": 0}))).unwrap();
+        assert!(matches!(
+            write_review_artifact(&path, b"sealed", &expired),
+            Err(Fault::Transition("deadline_exceeded"))
+        ));
+        assert!(matches!(
+            write_review_artifact(&path, &vec![b'x'; MAX_REQUEST + 1], &Budget::none()),
+            Err(Fault::Transition("authority_repair_request_too_large"))
+        ));
+        assert!(!path.exists());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
