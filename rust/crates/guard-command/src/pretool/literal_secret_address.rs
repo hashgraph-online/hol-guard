@@ -15,7 +15,12 @@
 use super::looks_random;
 use std::sync::LazyLock;
 
-pub(super) fn identifier(text: &str, start: usize, name: &str, value: &str) -> bool {
+pub(super) fn identifier(
+    text: &str,
+    span: std::ops::Range<usize>,
+    name: &str,
+    value: &str,
+) -> bool {
     static EVENT_FIELD: LazyLock<regex::Regex> = LazyLock::new(|| {
         super::pattern(
             r"(?i)^(?:(?:external|internal|source|target|parent|related|previous|next)[_-]?)?event[_-]?key$",
@@ -26,7 +31,13 @@ pub(super) fn identifier(text: &str, start: usize, name: &str, value: &str) -> b
     });
     // ASSIGN can start inside a larger field. Only grant the exception at
     // the start of a field or a quoted label, never after a path separator.
+    let start = span.start;
     let prefix = &text[..start];
+    let argument = prefix.ends_with(['\'', '"'])
+        && prefix[..prefix.len() - 1].ends_with([' ', '\t'])
+        && text[span.end..]
+            .strip_prefix(&prefix[prefix.len() - 1..])
+            .is_some_and(|tail| tail.is_empty() || tail.starts_with(char::is_whitespace));
     let before = if let Some(unquoted) = prefix.strip_suffix(['\'', '"']) {
         unquoted.trim_end_matches([' ', '\t'])
     } else {
@@ -35,7 +46,7 @@ pub(super) fn identifier(text: &str, start: usize, name: &str, value: &str) -> b
         }
         prefix.trim_end_matches([' ', '\t'])
     };
-    (before.is_empty() || before.ends_with(['{', '[', ',', '\n', '=', '(', ':']))
+    (argument || before.is_empty() || before.ends_with(['{', '[', ',', '\n', '=', '(', ':']))
         && (author_uuid(name, value) || EVENT_FIELD.is_match(name) && EVENT_LABEL.is_match(value))
 }
 

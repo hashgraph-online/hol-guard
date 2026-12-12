@@ -275,7 +275,7 @@ fn holds_spelled_secret(text: &str) -> bool {
                 let (name, value) = (&found["k"], value.as_str());
                 (looks_random(value) || address::generated_address(name, value))
                     && !(git_signing_key_id(name, value)
-                        || address::identifier(text, whole.start(), name, value)
+                        || address::identifier(text, whole.range(), name, value)
                         || address::identity_address(name, value))
             })
     }) || strong::holds_proven_secret(text)

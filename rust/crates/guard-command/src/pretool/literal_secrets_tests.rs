@@ -372,6 +372,9 @@ fn author_identifiers_do_not_exempt_auth_fields() {
 fn numbered_event_labels_require_both_the_field_and_the_complete_shape() {
     for text in [
         "eventKey: 'batch-42-v2'",
+        r#"printf '%s\n' "eventKey: 'batch-42-v2'""#,
+        r#"printf '%s\n' "source_event_key: 'ab_12_r3_end'""#,
+        r"printf '%s\n' 'book_author_index:0000ab12-0000-4abc-8def-0abc00000000'",
         "source_event_key = 'ab_12_r3_end'",
         r#"{"externalEventKey": "route-17-p4"}"#,
     ] {
@@ -379,6 +382,7 @@ fn numbered_event_labels_require_both_the_field_and_the_complete_shape() {
     }
     for text in [
         "apiKey: 'batch-42-v2'",
+        r#"printf '%s\n' "eventKey: 'batch-42-v2'"suffix"#,
         "authEventKey: 'batch-42-v2'",
         "eventKey: 'batch-421799-v2'",
         "eventKey: 'batch-42-v2-Z7q6Mm9x'",
