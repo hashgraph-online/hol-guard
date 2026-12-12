@@ -252,13 +252,13 @@ fn cursor_install_then_uninstall_returns_the_users_hooks_file() {
 #[cfg(unix)]
 #[test]
 fn cursor_uninstall_restores_settings_beside_unused_hook_links() {
-    for descriptor in [false, true] {
-        uninstall_beside_unused_hook_links(descriptor);
+    for (descriptor, symlink) in [(false, true), (true, true), (true, false)] {
+        uninstall_beside_unused_hook_files(descriptor, symlink);
     }
 }
 
 #[cfg(unix)]
-fn uninstall_beside_unused_hook_links(descriptor: bool) {
+fn uninstall_beside_unused_hook_files(descriptor: bool, use_symlink: bool) {
     use std::os::unix::fs::symlink;
 
     let home = Home::new();
@@ -314,16 +314,24 @@ fn uninstall_beside_unused_hook_links(descriptor: bool) {
         cursor.join("hooks").join(unused_name),
         home.guard().join("managed/cursor").join(unused_name),
     ];
-    for link in &links {
-        symlink(&target, link).unwrap();
+    for path in &links {
+        if use_symlink {
+            symlink(&target, path).unwrap();
+        } else {
+            fs::write(path, [0xff]).unwrap();
+        }
     }
 
     run(&home, "uninstall", bridge()).unwrap();
     assert_eq!(fs::read_to_string(hooks).unwrap(), original_hooks);
     assert_eq!(fs::read_to_string(editor).unwrap(), original_editor);
     assert!(!cursor.join("hooks").join(active_name).exists());
-    for link in &links {
-        assert_eq!(fs::read_link(link).unwrap(), target);
+    for path in &links {
+        if use_symlink {
+            assert_eq!(fs::read_link(path).unwrap(), target);
+        } else {
+            assert_eq!(fs::read(path).unwrap(), [0xff]);
+        }
     }
     assert_eq!(fs::read_to_string(target).unwrap(), target_text);
 }

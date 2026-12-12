@@ -61,11 +61,11 @@ pub(super) fn uninstall(ask: &Ask) -> Step<Doc> {
         unlink_file(ctx, &backup)?;
         unlink_file(ctx, &state)?;
     }
-    if check_legacy_script && ctx.absolute(&script).is_file() {
-        let source = read_text(ctx, &script, "The Cursor hook script")?.unwrap_or_default();
-        if owns_legacy_script(source.as_bytes()) {
-            unlink(ctx, &script)?;
-        }
+    if check_legacy_script
+        && ctx.absolute(&script).is_file()
+        && std::fs::read(ctx.absolute(&script)).is_ok_and(|source| owns_legacy_script(&source))
+    {
+        unlink(ctx, &script)?;
     }
     if super::cursor_files::live_script(ctx, &managed)
         && (legacy_active
