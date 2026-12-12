@@ -17,6 +17,8 @@ pub(crate) struct Registry {
     // Receipts never expire within an epoch, preventing uncertain retries from
     // running twice. A new resident epoch rejects previous mutations.
     receipts: BTreeMap<String, (String, String)>,
+    // At most one compact terminal record per bounded admission in this epoch.
+    retired: BTreeMap<LaunchKey, (AgentState, Option<String>)>,
     pub shutdown: bool,
 }
 
@@ -210,7 +212,7 @@ impl Service {
                 .min_by_key(|(_, r)| r.agent.updated_at_ms)
                 .map(|(id, _)| id.clone());
             if let Some(id) = old {
-                registry.runs.remove(&id);
+                registry.evict_inactive(&id)?;
             } else {
                 return Err("swarm_run_limit");
             }
@@ -246,6 +248,7 @@ impl Service {
             activity: None,
         };
         let mut run = Run {
+            bounded_key: cutoff.map(|_| key.clone()),
             cutoff,
             agent,
             executable,

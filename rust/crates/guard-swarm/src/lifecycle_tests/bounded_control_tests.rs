@@ -54,6 +54,19 @@ fn completion_wins_a_late_stop_and_preserves_the_bound_result() {
         completed.state
     );
     assert_eq!(service.bounded_result_digest(&key).unwrap(), digest);
+    let receipt = service.launch_receipt(&key).unwrap();
+    service
+        .registry
+        .lock()
+        .unwrap()
+        .evict_inactive(&run.id)
+        .unwrap();
+    assert_eq!(service.launch_receipt(&key).unwrap(), receipt);
+    assert_eq!(service.bounded_result_digest(&key).unwrap(), digest);
+    assert_eq!(
+        service.control_bounded(&key, false).unwrap().state,
+        completed.state
+    );
 }
 
 #[test]
@@ -91,6 +104,18 @@ fn peer_controls_are_scoped_and_terminal_retries_are_read_only() {
             expected
         );
         assert_eq!(wait(&service, &run.id, |_| true).revision, settled.revision);
+        service
+            .registry
+            .lock()
+            .unwrap()
+            .evict_inactive(&run.id)
+            .unwrap();
+        let (receipt, live) = service.launch_observation(&key).unwrap().unwrap();
+        assert!(!live);
+        assert_eq!(service.control_bounded(&key, false).unwrap(), receipt);
+        assert_eq!(receipt.state, expected);
+        assert!(service.launch_observation(&wrong).is_err());
+        assert!(service.launch_bounded(request, limits).is_err());
     }
 }
 

@@ -1,9 +1,9 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-D1xZS457.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-CKYheKNE.js","assets/chunks/composer-B20kxRVi.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-GPgKdEWf.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-CKYheKNE.js","assets/chunks/composer-B20kxRVi.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, n as fetchAgentNetworkWork, j as jsxRuntimeExports, A as ActionButton, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, B as Badge, S as SettingsSaveProofModal, p as prepareAgentNetworkContext, o as ask, s as submitAgentNetworkHookEffect, q as AgentNetworkContextApprovalStaleError, l as listContextWorkspaces, t as fetchSettings, v as previewAgentNetworkContext, w as updateAgentNetworkContextProposal, x as fetchWithGuardAuth, y as createAgentNetworkJoinRequest, z as joinAgentNetwork, C as prepareAgentNetworkInvite, D as refreshAgentNetworkKeys, E as listAgentNetworkMembershipUpdates, F as applyAgentNetworkMembershipUpdate, G as connectAgentNetworkRelay, I as fetchAgentNetworkStatus, J as fetchAgentNetworkContextProposals, K as fetchAgentNetworkAgents, L as fetchAgentNetworkAudit, M as fetchAgentNetworkRecovery, N as EmptyState, W as WorkspacePageHeader, O as HiMiniBeaker, P as HiMiniLockClosed, Q as HiMiniShieldCheck, R as SectionLabel, U as registerAgentNetworkAgent, V as acknowledgeAgentNetworkRecovery, X as createAgentNetwork, Y as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { Q as QRCode } from "./index-BP7Ohe_Y.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-C62WPkro.js";
 import { r as readSwarm, e as enrollmentRef } from "./api-CKYheKNE.js";
-const NetworkRun = reactExports.lazy(() => __vitePreload(() => import("./network-run-D1xZS457.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8]) : void 0));
+const NetworkRun = reactExports.lazy(() => __vitePreload(() => import("./network-run-GPgKdEWf.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8]) : void 0));
 const controls = {
   awaiting_approval: ["cancel"],
   approved: ["cancel"],
@@ -145,7 +145,6 @@ function NetworkWorkPanel({ active, networkId, onNavigate }) {
       }
     }).catch(() => {
       if (current) {
-        setItems((previous) => previous?.some((item) => item.pending_control) ? previous : null);
         setLoadFailed(true);
       }
     }).finally(() => {
@@ -158,7 +157,7 @@ function NetworkWorkPanel({ active, networkId, onNavigate }) {
   async function change(id, action) {
     const requested_at = (/* @__PURE__ */ new Date()).toISOString();
     setItems((previous) => previous?.map(
-      (work) => work.work_id === id && (work.state === "running" || work.state === "paused") ? { ...work, pending_control: { action, requested_at } } : work
+      (work) => work.work_id === id && (work.state === "running" || work.state === "paused" || work.state === "dispatching") ? { ...work, pending_control: { action, requested_at } } : work
     ) ?? null);
     setPending(true);
     setChanging(true);
@@ -250,8 +249,8 @@ function WorkFields({ draft, onChange }) {
     onChange({ digest: "" });
     setError("");
     if (!file) return;
-    if (!file.size || file.size > 1024 * 1024) {
-      setError("Choose a nonempty capability pack up to 1 MiB.");
+    if (!file.size || file.size > 256 * 1024) {
+      setError("Choose a nonempty capability pack up to 256 KiB.");
       return;
     }
     try {

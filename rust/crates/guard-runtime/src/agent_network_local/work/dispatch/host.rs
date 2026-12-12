@@ -240,8 +240,12 @@ pub(crate) fn launch_reviewed(
                 && origin.current(state, &local.workspace_id)
         },
     )?;
-    // From here even an IPC or persistence failure means lookup only.
-    gate(home)?;
+    // Until launch is called we know nothing started. Close this exact
+    // reservation even if the operator just disabled Networks.
+    if let Err(denial) = gate(home) {
+        refused_before_start(home, id, &key)?;
+        return Err(denial);
+    }
     if !actor.is_active() || !local.fence.is_current() || !current() {
         return refused_before_start(home, id, &key);
     }
@@ -252,6 +256,11 @@ pub(crate) fn launch_reviewed(
     };
     // Only these errors precede worker registration. On any ambiguity,
     // including a lost reply, continue with receipt lookup only.
+    // A request ID owned by another fingerprint also makes receipt lookup
+    // return swarm_request_conflict. Never adopt that other run.
+    if matches!(outcome, Err("swarm_request_conflict")) {
+        return refused_before_start(home, id, &key);
+    }
     if matches!(
         outcome,
         Err("swarm_cli_missing"
@@ -261,7 +270,6 @@ pub(crate) fn launch_reviewed(
             | "swarm_request_limit")
     ) && matches!(service.launch_observation(&key), Ok(None))
     {
-        gate(home)?;
         return refused_before_start(home, id, &key);
     }
     recover(home, id, |key| {

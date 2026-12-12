@@ -28,6 +28,8 @@ export default function NetworkRun({ work, onClose, onSubmitted, onNavigate }: {
   const [pending, setPending] = useState(false);
   const [proofError, setProofError] = useState<string | null>(null);
   const sent = useRef(false);
+  const submission = useRef<AbortController | null>(null);
+  useEffect(() => () => submission.current?.abort(), []);
   const deadline = Date.parse(work.deadline_at);
   const plan = work.mode === "plan";
   useEffect(() => {
@@ -66,11 +68,17 @@ export default function NetworkRun({ work, onClose, onSubmitted, onNavigate }: {
   }, [work.origin?.scope_id, work.capability_pack_digest, plan]);
 
   useEffect(() => {
-    if (!review || pending) return;
-    const timer = window.setTimeout(() => setNotice("This review expired. Close it and prepare the run again."),
-      Math.max(0, Math.min(review.expires, deadline) - Date.now()));
+    if (!review) return;
+    const timer = window.setTimeout(() => {
+      submission.current?.abort();
+      if (sent.current) {
+        onSubmitted(true);
+        return;
+      }
+      setNotice("This review expired. Close it and prepare the run again.");
+    }, Math.max(0, Math.min(review.expires, deadline) - Date.now()));
     return () => window.clearTimeout(timer);
-  }, [deadline, review, pending]);
+  }, [deadline, review, onSubmitted]);
 
   if (notice || !setup) return <GuardModalLayer ariaLabel="Local run setup" panelClassName="swarm-composer" onClose={onClose}>
     <h2>{plan ? "Set up plan" : "Set up run"}</h2>
@@ -96,14 +104,17 @@ export default function NetworkRun({ work, onClose, onSubmitted, onNavigate }: {
   const confirm = async (proof: ContextProof) => {
     if (sent.current || Date.now() >= Math.min(deadline, review.expires)) return;
     sent.current = true;
+    const controller = new AbortController();
+    submission.current = controller;
     setPending(true);
     setProofError(null);
     try {
       await requestContextWorkspace("workspace-grant", {
         action: "launch_network_work", scope_id: setup.scopeId, review_id: review.id, review_digest: review.digest,
-      }, proof);
-      onSubmitted(false);
+      }, proof, controller.signal);
+      if (!controller.signal.aborted) onSubmitted(false);
     } catch (error) {
+      if (controller.signal.aborted) return;
       // Only an explicit proof refusal precedes candidate consumption.
       // Transport failures must reconcile through Work without a second launch.
       if (error instanceof ContextAssistanceApiError && error.code.startsWith("approval_gate_")) {

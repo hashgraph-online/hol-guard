@@ -134,7 +134,7 @@ export function NetworkWorkPanel({ active, networkId, onNavigate }: { active: bo
       }
     }).catch(() => {
       if (current) {
-        setItems(previous => previous?.some(item => item.pending_control) ? previous : null);
+        // Keep the mounted draft and pending receipts. Stale rows are read-only.
         setLoadFailed(true);
       }
     }).finally(() => { if (current) setPending(false); });
@@ -146,7 +146,7 @@ export function NetworkWorkPanel({ active, networkId, onNavigate }: { active: bo
     // when the command response or that first read is lost.
     const requested_at = new Date().toISOString();
     setItems(previous => previous?.map(work =>
-      work.work_id === id && (work.state === "running" || work.state === "paused")
+      work.work_id === id && (work.state === "running" || work.state === "paused" || work.state === "dispatching")
         ? { ...work, pending_control: { action, requested_at } } : work
     ) ?? null);
     setPending(true);

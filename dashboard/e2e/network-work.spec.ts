@@ -4,6 +4,7 @@ import { defaultSettingsPayload } from "./fixture-states";
 
 for (const mode of ["plan", "run"]) test("peer work uses a local draft without replay after a lost " + mode + " response", async ({ page }) => {
   const plan = mode === "plan";
+  if (plan) await page.clock.install();
   const approve = plan ? "Approve plan once" : "Approve and run once";
   await page.setViewportSize({ width: 375, height: 740 });
   const { openTab } = await openNetwork(page);
@@ -23,11 +24,25 @@ for (const mode of ["plan", "run"]) test("peer work uses a local draft without r
     ...defaultSettingsPayload.settings, network_alpha_eligible: true, experimental_agent_networks_enabled: true,
     approval_gate: { enabled: true, configured: true, fail_closed: false, cooldown_active: false },
   } } }));
-  await page.route("**/v1/agent-network/work", route => route.fulfill({ json: { items: [{
-    work_id: "peer-job", state: submissions ? "dispatching" : "awaiting_approval", mode, budget_units: 30,
-    deadline_at: "2099-01-01T00:00:00Z", updated_at: new Date().toISOString(), capability_pack_digest: pack,
-    origin: { network_id: "alpha", sender_key_id: "e".repeat(64), epoch: 2, package_id: "p1", scope_id: "admitted" },
-  }] } }));
+  let failPoll = false;
+  let failedPolls = 0;
+  let pulseChecks = 0;
+  await page.route("**/v1/approval-gate/pulse/poll", route => {
+    pulseChecks++;
+    return route.fulfill({ json: { status: "pending" } });
+  });
+  await page.route("**/v1/agent-network/work", route => {
+    if (failPoll) {
+      failedPolls++;
+      return route.abort();
+    }
+    return route.fulfill({ json: { items: [{
+      work_id: "peer-job", state: submissions && !plan ? "dispatching" : "awaiting_approval", mode, budget_units: 30,
+      deadline_at: "2099-01-01T00:00:00Z", updated_at: new Date().toISOString(), capability_pack_digest: pack,
+      origin: { network_id: "alpha", sender_key_id: "e".repeat(64), epoch: 2, package_id: "p1", scope_id: "admitted" },
+    }, { work_id: "other", state: "running", mode: "run", budget_units: 60,
+      deadline_at: "2099-01-01T00:00:00Z", origin: { network_id: "alpha", sender_key_id: "other" } }] } });
+  });
   await page.route("**/v1/swarm", route => route.fulfill({ json: {
     schema: "guard-swarm-snapshot.v1", epoch: "local", observed_at_ms: 1, agents: [],
     discovery: { state: "ready", limited: false, detail: "" },
@@ -56,6 +71,7 @@ for (const mode of ["plan", "run"]) test("peer work uses a local draft without r
     }
     submissions++;
     expect(input).toEqual({ action: "launch_network_work", scope_id: "live", review_id: id, review_digest: digest });
+    if (plan) return route.fulfill({ status: 202, json: { error: "approval_gate_pulse_pending", pulse_request_id: "pending" } });
     return route.abort();
   });
   await openTab("Work");
@@ -70,6 +86,14 @@ for (const mode of ["plan", "run"]) test("peer work uses a local draft without r
   await expect(page.getByLabel("Project directory")).toHaveAttribute("readonly", "");
   await expect(page.getByLabel("Goal", { exact: true })).toHaveValue("");
   await page.getByLabel("Goal", { exact: true }).fill("Private goal");
+  if (plan) {
+    failPoll = true;
+    await page.clock.fastForward(3500);
+    await expect.poll(() => failedPolls).toBeGreaterThan(0);
+    await expect(page.getByText(/Guard could not load work/)).toBeAttached();
+    await expect(page.getByLabel("Goal", { exact: true })).toHaveValue("Private goal");
+    failPoll = false;
+  }
   await page.getByRole("button", { name: plan ? "Review plan" : "Review local run" }).click();
   await expect(page.getByText(/Capability file · pack.md/)).toBeVisible();
   const dialog = page.getByRole("dialog", { name: plan ? "Approve one planning turn" : "Approve one local turn" });
@@ -80,10 +104,35 @@ for (const mode of ["plan", "run"]) test("peer work uses a local draft without r
   expect(submissions).toBe(0);
   await page.locator('input[type="password"]:visible').fill("fixture approval");
   await page.getByRole("button", { name: approve }).click();
+  if (plan) {
+    await expect(page.getByText("Yanez Pulse", { exact: true }).first()).toBeVisible();
+    await page.clock.fastForward(11000);
+    await expect.poll(() => pulseChecks).toBeGreaterThan(0);
+    await page.clock.fastForward(121000);
+    await expect(dialog).toHaveCount(0);
+  }
   await expect(page.getByText(/Guard could not confirm the launch/)).toBeVisible();
   await page.getByRole("button", { name: "Refresh work" }).click();
-  await expect(page.getByText("Starting", { exact: true })).toBeVisible();
+  if (!plan) await expect(page.getByText("Starting", { exact: true })).toBeVisible();
   expect({ prepared, submissions, leaked }).toEqual({ prepared: 1, submissions: 1, leaked: [] });
+});
+
+test("a lost dispatch cancellation keeps its pending receipt until refresh", async ({ page }) => {
+  const { openTab } = await openNetwork(page);
+  let cancel = false;
+  await page.route("**/v1/agent-network/work**", route => {
+    if (route.request().method() === "POST") cancel = true;
+    if (cancel) return route.abort();
+    return route.fulfill({ json: { items: [{
+      work_id: "job", state: "dispatching", mode: "run", budget_units: 30,
+      deadline_at: "2099-01-01T00:00:00Z", updated_at: new Date().toISOString(),
+    }] } });
+  });
+  await openTab("Work");
+  await page.getByRole("button", { name: "Cancel job" }).click();
+  await expect(page.getByText(/Guard could not load work/)).toBeVisible();
+  await expect(page.getByText("Cancellation requested")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cancel job" })).toHaveCount(0);
 });
 
 test("a missing launch receipt only refreshes the original request", async ({ page }) => {

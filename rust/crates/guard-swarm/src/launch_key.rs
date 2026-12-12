@@ -40,7 +40,7 @@ impl RunLimits {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LaunchKey {
     epoch: String,
@@ -60,31 +60,60 @@ impl LaunchKey {
     }
 }
 
+fn result_digest(key: &LaunchKey, run: &super::Run) -> Result<String, &'static str> {
+    if run.active
+        || run.bounded_key.as_ref() != Some(key)
+        || !matches!(
+            run.agent.state,
+            crate::AgentState::Completed | crate::AgentState::AwaitingInput
+        )
+    {
+        return Err("swarm_request_conflict");
+    }
+    digest(&(
+        "guard-swarm-bounded-result/v1",
+        key,
+        run.agent.state,
+        &run.events,
+    ))
+}
+
+impl super::Registry {
+    pub(crate) fn evict_inactive(&mut self, id: &str) -> Result<(), &'static str> {
+        let run = self.runs.get(id).ok_or("swarm_unknown_run")?;
+        if run.active {
+            return Err("swarm_run_limit");
+        }
+        if let Some(key) = &run.bounded_key {
+            let result = match run.agent.state {
+                crate::AgentState::Completed | crate::AgentState::AwaitingInput => {
+                    Some(result_digest(key, run)?)
+                }
+                _ => None,
+            };
+            self.retired.insert(key.clone(), (run.agent.state, result));
+        }
+        self.runs.remove(id);
+        Ok(())
+    }
+}
+
 impl Service {
     /// The local digest binds the terminal event window to one managed turn.
     pub fn bounded_result_digest(&self, key: &LaunchKey) -> Result<String, &'static str> {
         self.check_epoch(&key.epoch)?;
         let id = key.run_id()?;
         let registry = self.registry.lock().map_err(|_| "swarm_unavailable")?;
+        if let Some((_, result)) = registry.retired.get(key) {
+            return result.clone().ok_or("swarm_request_conflict");
+        }
         let agent = replay(&registry, &key.request_id, &key.fingerprint, true)?
             .ok_or("swarm_unknown_run")?;
         let run = registry.runs.get(&id).ok_or("swarm_unknown_run")?;
-        if agent.id != id
-            || run.active
-            || run.cutoff.is_none()
-            || !matches!(
-                agent.state,
-                crate::AgentState::Completed | crate::AgentState::AwaitingInput
-            )
-        {
+        if agent.id != id {
             return Err("swarm_request_conflict");
         }
-        digest(&(
-            "guard-swarm-bounded-result/v1",
-            key,
-            agent.state,
-            &run.events,
-        ))
+        result_digest(key, run)
     }
 
     /// Authenticate the receipt, check liveness and commit the control
@@ -98,6 +127,12 @@ impl Service {
         self.check_epoch(&key.epoch)?;
         let id = key.run_id()?;
         let mut registry = self.registry.lock().map_err(|_| "swarm_unavailable")?;
+        if let Some((state, _)) = registry.retired.get(key) {
+            return Ok(crate::LaunchReceipt {
+                run_digest: digest(&("guard-swarm-run/v1", &self.epoch, &id))?,
+                state: *state,
+            });
+        }
         let agent = replay(&registry, &key.request_id, &key.fingerprint, true)?
             .ok_or("swarm_unknown_run")?;
         let run = registry.runs.get_mut(&id).ok_or("swarm_unknown_run")?;
@@ -153,6 +188,15 @@ impl Service {
         self.check_epoch(&key.epoch)?;
         let run_id = key.run_id()?;
         let registry = self.registry.lock().map_err(|_| "swarm_unavailable")?;
+        if let Some((state, _)) = registry.retired.get(key) {
+            return Ok(Some((
+                crate::LaunchReceipt {
+                    run_digest: digest(&("guard-swarm-run/v1", &self.epoch, &run_id))?,
+                    state: *state,
+                },
+                false,
+            )));
+        }
         let Some(agent) = replay(&registry, &key.request_id, &key.fingerprint, true)? else {
             return Ok(None);
         };

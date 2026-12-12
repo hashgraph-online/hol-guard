@@ -12,6 +12,8 @@ function NetworkRun({ work, onClose, onSubmitted, onNavigate }) {
   const [pending, setPending] = reactExports.useState(false);
   const [proofError, setProofError] = reactExports.useState(null);
   const sent = reactExports.useRef(false);
+  const submission = reactExports.useRef(null);
+  reactExports.useEffect(() => () => submission.current?.abort(), []);
   const deadline = Date.parse(work.deadline_at);
   const plan = work.mode === "plan";
   reactExports.useEffect(() => {
@@ -49,13 +51,17 @@ function NetworkRun({ work, onClose, onSubmitted, onNavigate }) {
     return () => controller.abort();
   }, [work.origin?.scope_id, work.capability_pack_digest, plan]);
   reactExports.useEffect(() => {
-    if (!review || pending) return;
-    const timer = window.setTimeout(
-      () => setNotice("This review expired. Close it and prepare the run again."),
-      Math.max(0, Math.min(review.expires, deadline) - Date.now())
-    );
+    if (!review) return;
+    const timer = window.setTimeout(() => {
+      submission.current?.abort();
+      if (sent.current) {
+        onSubmitted(true);
+        return;
+      }
+      setNotice("This review expired. Close it and prepare the run again.");
+    }, Math.max(0, Math.min(review.expires, deadline) - Date.now()));
     return () => window.clearTimeout(timer);
-  }, [deadline, review, pending]);
+  }, [deadline, review, onSubmitted]);
   if (notice || !setup) return /* @__PURE__ */ jsxRuntimeExports.jsxs(GuardModalLayer, { ariaLabel: "Local run setup", panelClassName: "swarm-composer", onClose, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { children: plan ? "Set up plan" : "Set up run" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "my-4", role: notice ? "alert" : "status", children: notice || "Checking local project access…" }),
@@ -88,6 +94,8 @@ function NetworkRun({ work, onClose, onSubmitted, onNavigate }) {
   const confirm = async (proof) => {
     if (sent.current || Date.now() >= Math.min(deadline, review.expires)) return;
     sent.current = true;
+    const controller = new AbortController();
+    submission.current = controller;
     setPending(true);
     setProofError(null);
     try {
@@ -96,9 +104,10 @@ function NetworkRun({ work, onClose, onSubmitted, onNavigate }) {
         scope_id: setup.scopeId,
         review_id: review.id,
         review_digest: review.digest
-      }, proof);
-      onSubmitted(false);
+      }, proof, controller.signal);
+      if (!controller.signal.aborted) onSubmitted(false);
     } catch (error) {
+      if (controller.signal.aborted) return;
       if (error instanceof ContextAssistanceApiError && error.code.startsWith("approval_gate_")) {
         sent.current = false;
         setPending(false);
