@@ -318,6 +318,63 @@ def test_drain_reuses_the_live_transport_for_fatal_acknowledgements(tmp_path: Pa
     ]
 
 
+@pytest.mark.parametrize("corrupt,shutdown", [(False, False), (True, False), (False, True)])
+def test_native_health_check_only_delegates_an_exact_corrupt_failure(
+    tmp_path: Path, corrupt: bool, shutdown: bool
+) -> None:
+    executable = tmp_path / "runtime"
+    host = _host(tmp_path)
+    host.policy_snapshot_publisher = SimpleNamespace(
+        direct_evidence_consumer=lambda: (7, "fixture-publication"),
+        _last_runtime_status=SimpleNamespace(
+            identity=SimpleNamespace(path=executable),
+            capabilities=SimpleNamespace(
+                features=[
+                    resident_evidence_drain.EVIDENCE_CONSUMER_FEATURE,
+                    resident_evidence_drain.EVIDENCE_HEALTH_FEATURE,
+                    resident_evidence_drain.EVIDENCE_HEALTH_ACK_FEATURE,
+                ]
+            ),
+        ),
+    )
+    fatal = {"id": "fatal", "code": "native_guard_store_sqlite_corrupt"}
+    first = _batch(record_count=0, store_fatal=fatal)
+    confirmed = _batch(
+        record_count=0,
+        store_fatal_ack="fatal",
+        consumer={"quiesced": True, "totals": {"pages": 0, "records": 0, "failures": 0}},
+    )
+    repair = _batch(record_count=0, store_fatal=fatal, store_fatal_repair="fatal")
+    replies = [first, None, _batch(record_count=0, store_fatal=fatal, store_fatal_repair="old")]
+    replies.extend([repair, confirmed] if corrupt else [confirmed, _batch(record_count=0)])
+    requests: list[dict[str, object]] = []
+    recoveries: list[tuple[object, bool]] = []
+
+    def client(*, payload: bytes, **_kwargs: object) -> bytes | None:
+        requests.append(json.loads(payload)["request"]["batch"])
+        return replies.pop(0)
+
+    def recover(failure: object, *, accept_healthy: bool) -> str:
+        recoveries.append((failure, accept_healthy))
+        return "fatal"
+
+    host.activity_writer = SimpleNamespace(recover_drain_store_fatal=recover)
+    drain = ResidentEvidenceDrain(host, transport=lambda: (executable, client))
+    for _ in range(3 if shutdown else 5):
+        assert drain.drain_once() is False
+    if shutdown:
+        assert drain.stop(timeout_seconds=0.1)
+        assert requests[-1]["shutdown"] is True
+    expected = {"epoch": "e1", "id": "fatal"}
+    checks = [None, expected, expected, expected]
+    if not shutdown:
+        checks.append(expected if corrupt else None)
+    assert [request.get("store_fatal_check") for request in requests] == checks
+    assert all("store_fatal_ack" not in request for request in requests)
+    assert recoveries == ([(fatal, False)] if corrupt else [])
+    assert drain._pending_store_fatal is None
+
+
 @pytest.mark.parametrize("recovered,acknowledged", [(False, False), (True, False), (True, True)])
 def test_legacy_shutdown_waits_for_the_recovered_fatal_acknowledgement(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recovered: bool, acknowledged: bool

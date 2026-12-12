@@ -415,30 +415,16 @@ def _extract_rule_id(details: object, threat_category: str) -> str:
     return f"CISCO-MCP-{_normalize_rule_fragment(threat_category)}"
 
 
-def _extract_description(summary: str, details: object) -> str:
-    if isinstance(details, dict):
-        evidence = details.get("evidence")
-        if isinstance(evidence, str) and evidence.strip():
-            return evidence.strip()
-    return summary or "Cisco MCP scanner reported a potential issue."
-
-
-def _extract_title(summary: str, threat_category: str) -> str:
-    if summary:
-        return summary
-    return threat_category.replace("_", " ").title() or "Cisco MCP scanner finding"
-
-
 def _normalize_finding(plugin_dir: Path, file_path: Path, finding: object) -> Finding:
-    summary = str(getattr(finding, "summary", "") or "")
     details = getattr(finding, "details", {})
     threat_category = str(getattr(finding, "threat_category", "") or "mcp-security")
+    # Analyzer prose can quote the scanned configuration.
     return Finding(
         rule_id=_extract_rule_id(details, threat_category),
         severity=severity_from_value(str(getattr(finding, "severity", "info") or "info")),
         category="security",
-        title=_extract_title(summary, threat_category),
-        description=_extract_description(summary, details),
+        title="Cisco MCP Scanner finding",
+        description="Review the reported rule and the MCP configuration at the listed location.",
         file_path=_relative_path(plugin_dir, file_path),
         source="cisco-mcp-scanner",
     )

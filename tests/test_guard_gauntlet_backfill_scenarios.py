@@ -46,6 +46,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-grouped-wait-loops",
     "omp-native-shell-clock-poll-loops",
     "omp-native-shell-counted-poll-loops",
+    "omp-native-shell-quoted-dollar-in-printed-reads",
     "omp-native-shell-poll-reads-through-a-pipeline",
     "omp-native-shell-clock-compares-and-branches",
     "omp-native-shell-interpreter-version-substitutions",
@@ -101,9 +102,27 @@ def test_every_listed_command_exits_cleanly(tmp_path: Path, scenario_id: str) ->
     # the live runner's PATH does, and must reach it.
     calls_gh = any("gh " in command for command in scenario.commands)
     stub_dir = fixture.root / "bin" if calls_gh else None
-    for command in scenario.commands:
+    expected_outputs: list[str] | None = None
+    if scenario_id == "omp-native-shell-quoted-dollar-in-printed-reads":
+        for program in ("git", "awk", "grep"):
+            assert shutil.which(program) is not None, f"missing required program: {program}"
+        revision = _run("git rev-parse --short HEAD", fixture.workspace, fixture.home)
+        tracked = _run("git ls-files", fixture.workspace, fixture.home)
+        assert revision.returncode == tracked.returncode == 0
+        paths = tracked.stdout.splitlines()
+        expected_outputs = [
+            f"head: {revision.stdout.strip()}",
+            f"markdown: {sum(path.endswith('.md') for path in paths)}",
+            f"json: {sum(path.endswith('json') for path in paths)}",
+            "literal: $HOME",
+        ]
+        assert len(scenario.commands) == len(expected_outputs)
+    for index, command in enumerate(scenario.commands):
         completed = _run(command, fixture.workspace, fixture.home, stub_dir)
         assert completed.returncode == 0, (command, completed.stderr)
+        if expected_outputs is not None:
+            assert not completed.stderr, (command, completed.stderr)
+            assert completed.stdout.splitlines() == [expected_outputs[index]], (command, completed.stdout)
     if calls_gh:
         assert recorded_gh_calls(fixture.gh_log_root), scenario_id
 

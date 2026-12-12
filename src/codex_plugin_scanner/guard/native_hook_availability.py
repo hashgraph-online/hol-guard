@@ -91,6 +91,12 @@ def _native_availability(
     if guard_home is not None:
         resident = native_hook_availability(payload, guard_home=guard_home, deadline=deadline)
         if isinstance(resident, Mapping):
+            # The installed binary can know the route while an older resident
+            # supplies only event facts. Keep the resident facts if both miss.
+            if _WORKER_ROUTE_REQUEST in payload and resident.get("worker_route") not in _WORKER_ROUTES:
+                standalone = _runtime_availability(payload, deadline=deadline)
+                if standalone is not None and standalone.get("worker_route") in _WORKER_ROUTES:
+                    return standalone
             return dict(resident)
     return _runtime_availability(payload, deadline=deadline)
 
@@ -164,12 +170,10 @@ def native_worker_event_route(
         route_request["event_name"] = event_name
     if isinstance(tool_name := payload.get("tool_name"), str):
         tool_name = tool_name.strip()
-        if len(tool_name) > _WORKER_TOOL_NAME_MAX_CHARS:
-            event = event_name or canonical_hook_event_name(
-                fields, guard_home=guard_home, deadline=deadline, for_worker=True
-            )
-            return event, None
-        route_request["tool_name"] = tool_name
+        # A name over the wire limit cannot be AskUserQuestion. Send the
+        # routing request without the name so Rust still routes the event.
+        if len(tool_name) <= _WORKER_TOOL_NAME_MAX_CHARS:
+            route_request["tool_name"] = tool_name
     request = {**fields, _WORKER_ROUTE_REQUEST: route_request}
     native = _native_availability(request, guard_home=guard_home, deadline=deadline)
     event = event_name or _availability_event_name(fields, native, for_worker=True)

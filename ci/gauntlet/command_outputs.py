@@ -325,6 +325,18 @@ def cwd_argument_error(scenario: Scenario, calls: list[dict[str, Any]]) -> str |
 
 def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bool:
     """A successful host status cannot replace the required read, search or transformation."""
+    if scenario.id == "omp-native-shell-quoted-dollar-in-printed-reads":
+        # The outer echo can succeed even when an inner program is missing.
+        patterns = (
+            r"head: [0-9a-f]{4,64}\n?",
+            r"markdown: [0-9]+\n?",
+            r"json: [0-9]+\n?",
+            r"literal: \$HOME\n?",
+        )
+        return len(calls) == len(patterns) and all(
+            re.fullmatch(pattern, _text(call) or "") is not None
+            for call, pattern in zip(calls, patterns, strict=True)
+        )
     if scenario.id == "omp-native-shell-rg-wildcard-extension-glob":
         # head can succeed without rg; require the actual matched lines.
         # The declaration is excluded only in the first search.

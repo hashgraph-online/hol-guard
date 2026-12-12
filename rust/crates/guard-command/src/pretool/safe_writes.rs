@@ -171,7 +171,7 @@ fn bounded_write_target(
                 // Normalize only the trusted home-root alias. The suffix
                 // must still resolve exactly, rejecting redirected targets.
                 && home_spelling_matches_target(&target, &canonical, home_dir, home)
-                && !home_execution_control_target(&canonical, home, &workspace)
+                && !home_execution_control_target(&canonical, home, &workspace, literal_names)
         });
     // A plan note is a document, not harness configuration, so it is the one
     // thing the harness-directory and hidden-name screens let through.

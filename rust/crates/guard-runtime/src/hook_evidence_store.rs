@@ -182,14 +182,16 @@ impl StoreFatalSignal {
 
     /// Drop the pending failure when `id` names it. An acknowledgement for a
     /// failure that has already been replaced leaves the newer one waiting.
-    pub(crate) fn acknowledge(&self, id: &str) {
+    pub(crate) fn acknowledge(&self, id: &str) -> bool {
         let mut slot = self
             .0
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if slot.as_ref().is_some_and(|pending| pending.id == id) {
             *slot = None;
+            return true;
         }
+        false
     }
 }
 

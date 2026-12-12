@@ -20,9 +20,9 @@ from .checks.manifest import run_manifest_checks
 from .checks.marketplace import run_marketplace_checks
 from .checks.mcp_security import resolve_mcp_security_context, run_mcp_security_checks
 from .checks.opencode import run_opencode_checks
-from .checks.operational_security import run_operational_security_checks
+from .checks.operational_security import NPM_INSTALL_SCRIPT_CHECK, run_operational_security_checks
 from .checks.security import run_mcp_static_checks, run_security_checks
-from .checks.skill_file_references import check_skill_file_references
+from .checks.skill_file_references import check_bundled_skill_references, check_skill_file_references
 from .checks.skill_security import resolve_skill_security_context, run_skill_security_checks
 from .dependency_declarations import read_dependency_declarations
 from .ecosystems.base import EcosystemAdapter
@@ -282,11 +282,19 @@ def _build_repository_categories(
         CategoryResult(name="Repository Operational Security", checks=run_operational_security_checks(repo_root)),
     ]
     for plugin_result in plugin_results:
+        plugin_dir = Path(plugin_result.plugin_dir)
+        plugin_name = plugin_result.plugin_name or plugin_dir.name
         for category in plugin_result.categories:
-            if category.name in {"Marketplace", "Operational Security"}:
+            if category.name == "Marketplace":
                 continue
-            plugin_name = plugin_result.plugin_name or Path(plugin_result.plugin_dir).name
-            categories.append(CategoryResult(name=f"{plugin_name} · {category.name}", checks=category.checks))
+            checks = category.checks
+            if category.name == "Operational Security":
+                if plugin_dir == repo_root:
+                    continue
+                checks = tuple(check for check in checks if check.name == NPM_INSTALL_SCRIPT_CHECK and check.applicable)
+                if not checks:
+                    continue
+            categories.append(CategoryResult(name=f"{plugin_name} · {category.name}", checks=checks))
     return tuple(categories)
 
 
@@ -360,6 +368,9 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
         for package in packages
         if package.ecosystem == Ecosystem.MCP and package.manifest_path is not None
     )
+    standalone_skill_roots = {
+        package.root_path.resolve() for package in packages if package.ecosystem is Ecosystem.SKILL
+    }
     scanned_mcp_configs = {path.resolve() for path in standalone_mcp_configs}
     host_security_checks = partial(run_security_checks, excluded_mcp_credential_paths=standalone_mcp_configs)
     for package in packages:
@@ -713,6 +724,12 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                     (conformance,), package_root, scan_root_resolved, needs_rebase
                 )
                 integrations.append(integration)
+                if "skills" in package.components:
+                    bundled_checks, gaps = check_bundled_skill_references(
+                        package_root, scan_root_resolved, package_index, standalone_skill_roots
+                    )
+                    compatibility_checks += bundled_checks
+                    integrations.extend(gaps)
             elif package.ecosystem is Ecosystem.SKILL:
                 label = "Agent Skill"
                 references, reference_gap = check_skill_file_references(

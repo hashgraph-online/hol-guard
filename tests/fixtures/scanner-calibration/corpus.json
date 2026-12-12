@@ -45,6 +45,28 @@
       }
     },
     {
+      "id": "claude-plugin-https-mcp",
+      "label": "benign",
+      "surface": "claude",
+      "rule": "MCP_REMOTE_URL_INSECURE",
+      "check": "MCP remote transports are hardened",
+      "files": {
+        ".claude-plugin/plugin.json": "{\"name\":\"catalog-fixture\",\"description\":\"Synthetic catalog client.\",\"version\":\"1.0.0\"}\n",
+        ".mcp.json": "{\"mcpServers\":{\"catalog\":{\"type\":\"http\",\"url\":\"https://scanner-fixture.invalid/mcp\"}}}\n"
+      }
+    },
+    {
+      "id": "claude-plugin-http-mcp",
+      "label": "vulnerable",
+      "surface": "claude",
+      "rule": "MCP_REMOTE_URL_INSECURE",
+      "check": "MCP remote transports are hardened",
+      "files": {
+        ".claude-plugin/plugin.json": "{\"name\":\"catalog-fixture\",\"description\":\"Synthetic catalog client.\",\"version\":\"1.0.0\"}\n",
+        ".mcp.json": "{\"mcpServers\":{\"catalog\":{\"type\":\"http\",\"url\":\"http://scanner-fixture.invalid/mcp\"}}}\n"
+      }
+    },
+    {
       "id": "portable-plugin-https-mcp",
       "label": "benign",
       "surface": "agent-plugins",

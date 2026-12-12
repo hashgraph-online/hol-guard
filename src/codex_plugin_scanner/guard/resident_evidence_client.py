@@ -435,12 +435,12 @@ class ResidentEvidenceClient:
         self._consume_signals(payload)
         return payload
 
-    def recover_drain_store_fatal(self, fatal: Mapping[str, object]) -> str | None:
+    def recover_drain_store_fatal(self, fatal: Mapping[str, object], *, accept_healthy: bool = True) -> str | None:
         """Recover a failure the live direct drain reported and return its ACK."""
         identifier, code = fatal.get("id"), fatal.get("code")
         if not isinstance(identifier, str) or not isinstance(code, str):
             return None
-        return identifier if self._try_recover_store(code, require_recovery=True) else None
+        return identifier if self._try_recover_store(code, accept_healthy=accept_healthy) else None
 
     def stop(self, *, timeout_seconds: float = 1.0) -> bool:
         """Drain the resident's writer for this home and drop it.
@@ -487,22 +487,22 @@ class ResidentEvidenceClient:
         if self._try_recover_store(code):
             self._pending_fatal, self._fatal_ack = None, identifier
 
-    def _try_recover_store(self, code: str, *, require_recovery: bool = False) -> bool:
+    def _try_recover_store(self, code: str, *, accept_healthy: bool | None = None) -> bool:
         """Use the store's own error mapping and recovery."""
         if code in _FATAL_STORE_CODES:
             try:
                 _raise_for_code(code, None)
             except sqlite3.DatabaseError as error:
                 try:
-                    if require_recovery:
-                        return self._store._recover_fatal_sqlite_store(error, accept_healthy=True)
+                    if accept_healthy is not None:
+                        return self._store._recover_fatal_sqlite_store(error, accept_healthy=accept_healthy)
                     self._store._recover_fatal_sqlite_store(error)
                 except Exception:
                     # The store is still broken. Keep the failure pending; the
                     # next reply from the resident asks for it again.
                     _LOGGER.exception("Guard store recovery failed for %s.", code)
                     return False
-        return not require_recovery
+        return accept_healthy is None
 
 
 __all__ = [

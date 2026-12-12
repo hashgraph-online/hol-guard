@@ -24,6 +24,7 @@ pub(super) struct CommittedBatch {
     pub(super) remaining: usize,
     pub(super) failure: Option<String>,
     pub(super) store_fatal: Option<Value>,
+    pub(super) store_fatal_repair: Option<String>,
     pub(super) legacy_quiesced: Option<bool>,
     pub(super) native_totals: Option<Value>,
 }
@@ -56,6 +57,9 @@ impl CommittedBatch {
         });
         if let Some(id) = acknowledged {
             page["store_fatal_ack"] = json!(id);
+        }
+        if let Some(id) = self.store_fatal_repair {
+            page["store_fatal_repair"] = json!(id);
         }
         if let Some(consumer) = consumer {
             page["consumer"] = consumer;

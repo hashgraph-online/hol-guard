@@ -10,7 +10,7 @@ pub(in crate::pretool) use read_path_git::{
 };
 
 #[path = "read_path_agent_notes.rs"]
-mod agent_notes;
+pub(in crate::pretool) mod agent_notes;
 
 pub(in crate::pretool) use agent_notes::{codex_notes_document, AGENT_NOTE_ROOTS};
 

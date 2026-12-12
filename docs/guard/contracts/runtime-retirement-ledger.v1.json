@@ -923,14 +923,14 @@
   {
    "old_node": "ci/native_runtime/test_guard_native_runtime_windows_resident.py::test_invalid_loopback_server_proof_receives_no_authenticated_payload",
    "replacement_nodes": [
-    "rust/crates/guard-runtime/src/resident_client_tests.rs::rejected_server_proof_never_receives_client_proof_or_request_payload"
+    "rust/crates/guard-runtime/src/resident_client_auth_tests.rs::rejected_server_proof_never_receives_client_proof_or_request_payload"
    ],
    "status": "native_behavior_ported_requires_ci"
   },
   {
    "old_node": "ci/native_runtime/test_guard_native_runtime_windows_resident.py::test_loopback_proof_is_role_bound_and_matches_known_vector",
    "replacement_nodes": [
-    "rust/crates/guard-runtime/src/resident_client_tests.rs::resident_proofs_are_role_bound_and_match_fixed_hmac_vectors"
+    "rust/crates/guard-runtime/src/resident_client_auth_tests.rs::resident_proofs_are_role_bound_and_match_fixed_hmac_vectors"
    ],
    "status": "native_behavior_ported_requires_ci"
   },
@@ -959,7 +959,7 @@
   {
    "old_node": "tests/test_native_runtime_admission.py::test_native_resident_path_does_not_retry_refused_start",
    "replacement_nodes": [
-    "rust/crates/guard-runtime/src/resident_client_tests.rs::truncated_server_proof_is_never_retryable",
+    "rust/crates/guard-runtime/src/resident_client_auth_tests.rs::truncated_server_proof_is_never_retryable",
     "ci/native_runtime/test_native_hook_client.py::test_native_hook_client_rejects_self_authenticated_forged_state"
    ],
    "status": "native_behavior_ported_requires_ci"

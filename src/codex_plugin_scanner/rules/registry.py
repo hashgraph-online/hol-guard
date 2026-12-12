@@ -19,6 +19,7 @@ _DOC_ROOT = "https://github.com/hashgraph-online/hol-guard/blob/main/docs/rules"
 _PUBLISHED_RULE_DOCS = {
     "gcloud-service-account-impersonation",
     "runtime-credential-access",
+    "npm-install-lifecycle-scripts",
     "uninspected-packaged-binary",
 }
 _PUBLISHED_RULE_LINKS_BY_ID = {
@@ -130,6 +131,7 @@ RULE_SPECS: tuple[RuleSpec, ...] = (
         "dependabot-github-actions-missing",
     ),
     _rule("DEPENDENCY_LOCKFILE_MISSING", "operational-security", Severity.MEDIUM, 2, "dependency-lockfile-missing"),
+    _rule("NPM_INSTALL_LIFECYCLE_SCRIPTS", "operational-security", Severity.INFO, 0, "npm-install-lifecycle-scripts"),
     _rule("CISCO-SCANNER-UNAVAILABLE", "skill-security", Severity.LOW, 3, "cisco-scanner-unavailable"),
 )
 
