@@ -5,19 +5,19 @@ from __future__ import annotations
 import importlib
 import json
 import os
-import re
 import sys
 import tempfile
 from dataclasses import dataclass
 from enum import Enum
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from ..models import Finding, Severity, severity_from_value
-from ..path_support import read_text_file_within_root
+from ..path_support import read_text_file_within_root, resolves_within_root
+from .cisco_skill_coverage import extract_analyzer_gaps, extract_analyzers_used
+from .cisco_skill_rule_ids import CISCO_SKILL_RULE_IDS
 from .scanner_subprocess import MAX_SCANNER_OUTPUT_BYTES, run_bounded_scanner_process, scrubbed_scanner_env
 
 DEFAULT_CISCO_SKILL_TIMEOUT_SECONDS = 30.0
-_ANALYZER_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 
 
 class CiscoIntegrationStatus(str, Enum):
@@ -66,7 +66,7 @@ def _normalize_string_items(value: object) -> tuple[str, ...]:
             items.append(entry.strip())
             continue
         if isinstance(entry, dict):
-            for key in ("skill_path", "path", "name", "skill_name"):
+            for key in ("skill_path", "skill", "path", "name", "skill_name"):
                 candidate = entry.get(key)
                 if isinstance(candidate, str) and candidate.strip():
                     items.append(candidate.strip())
@@ -98,6 +98,14 @@ def _scan_directory_payload(skills_dir: Path, policy_name: str) -> dict[str, obj
 
     scanner = scanner_type(policy=policy_type(preset_base=policy_name))
     report = scanner.scan_directory(skills_dir)
+    # The vendor's directory scan starts at child directories and skips a root skill.
+    manifest = skills_dir / "SKILL.md"
+    if not manifest.is_symlink() and manifest.is_file():
+        loader_module = importlib.import_module("skill_scanner.core.loader")
+        try:
+            report.add_scan_result(scanner.scan_skill(skills_dir))
+        except loader_module.SkillLoadError:
+            report.skills_skipped.append({"skill_path": str(manifest)})
     payload = report.to_dict()
     return payload if isinstance(payload, dict) else {}
 
@@ -289,47 +297,52 @@ def _scan_directory_with_timeout(
         output_path.unlink(missing_ok=True)
 
 
-def _to_local_finding(plugin_dir: Path, skill_result: dict[str, object], finding: dict[str, object]) -> Finding:
-    skill_path = Path(str(skill_result.get("skill_path", "")))
-    relative_skill_path = skill_path
-    if skill_path.is_absolute():
-        try:
-            relative_skill_path = skill_path.relative_to(plugin_dir)
-        except ValueError:
-            relative_skill_path = Path(skill_path.name)
+def _finding_location(root: Path, value: object) -> Path | None:
+    if not isinstance(value, str) or not value or "\x00" in value:
+        return None
+    path = Path(value)
+    if (PureWindowsPath(value).anchor and not path.is_absolute()) or ".." in path.parts:
+        return None
+    candidate = root / path
+    if not candidate.is_relative_to(root) or not resolves_within_root(root, candidate):
+        return None
+    return candidate
 
-    finding_path = str(finding.get("file_path") or "").strip()
-    full_path = relative_skill_path / finding_path if finding_path else relative_skill_path
+
+def _to_local_finding(
+    plugin_dir: Path,
+    skill_result: dict[str, object],
+    finding: dict[str, object],
+    *,
+    scan_root: Path | None = None,
+) -> Finding:
+    root = scan_root or plugin_dir
+    skill_path = _finding_location(root, skill_result.get("skill_path"))
+    finding_path = finding.get("file_path")
+    location = skill_path
+    if skill_path is not None and finding_path:
+        location = _finding_location(skill_path, finding_path)
+    relative_location = None
+    if location is not None and location.is_relative_to(plugin_dir):
+        relative_location = location.relative_to(plugin_dir).as_posix()
     line_number = finding.get("line_number")
+    reported_rule = finding.get("rule_id")
+    rule_id = reported_rule if isinstance(reported_rule, str) and reported_rule in CISCO_SKILL_RULE_IDS else None
 
     # Analyzer prose can quote instructions and bundled files.
     return Finding(
-        rule_id=str(finding.get("rule_id") or finding.get("id") or "CISCO-SKILL-SCANNER"),
+        rule_id=rule_id or "CISCO-SKILL-SCANNER",
         severity=severity_from_value(str(finding.get("severity") or "info")),
         category="skill-security",
         title="Cisco Skill Scanner finding",
         description="Review the reported rule and the skill file at the listed location.",
-        file_path=str(full_path),
+        file_path=relative_location,
         line_number=int(line_number) if isinstance(line_number, int) else None,
         source="cisco-skill-scanner",
     )
 
 
-def _extract_analyzers_used(results: object) -> tuple[str, ...]:
-    if not isinstance(results, list):
-        return ()
-
-    analyzers: list[str] = []
-    for result in results:
-        if not isinstance(result, dict):
-            continue
-        result_analyzers = result.get("analyzers_used", [])
-        if isinstance(result_analyzers, list):
-            analyzers.extend(str(analyzer) for analyzer in result_analyzers if str(analyzer).strip())
-    return tuple(dict.fromkeys(analyzers))
-
-
-def _extract_skipped_skills(summary: object, results: object) -> tuple[str, ...]:
+def _extract_skipped_skills(summary: object, results: object, report_root: Path) -> tuple[str, ...]:
     skipped: list[str] = []
 
     if isinstance(summary, dict):
@@ -348,36 +361,11 @@ def _extract_skipped_skills(summary: object, results: object) -> tuple[str, ...]
                     )
                 )
 
-    return tuple(dict.fromkeys(skipped))
-
-
-def _extract_analyzer_gaps(summary: object, results: object) -> tuple[str, ...]:
-    """Keep failed analyzer names structured while omitting diagnostic text."""
-
-    gaps: list[str] = []
-
-    def add_names(value: object) -> None:
-        entries = value.keys() if isinstance(value, dict) else value if isinstance(value, list | tuple) else ()
-        for entry in entries:
-            if isinstance(entry, dict):
-                entry = entry.get("analyzer") or entry.get("analyzer_name") or entry.get("name")
-            if isinstance(entry, str):
-                candidate = entry.strip()
-                if _ANALYZER_NAME_RE.fullmatch(candidate):
-                    gaps.append(candidate)
-
-    if isinstance(summary, dict):
-        for key in ("failed_analyzers", "analyzers_failed", "analyzer_errors"):
-            add_names(summary.get(key))
-    if isinstance(results, list):
-        for result in results:
-            if not isinstance(result, dict):
-                continue
-            status = str(result.get("status") or "").strip().lower()
-            if status in {"failed", "error", "timed_out", "timeout"}:
-                name = result.get("analyzer") or result.get("analyzer_name") or result.get("name")
-                add_names([name])
-    return tuple(dict.fromkeys(gaps))
+    locations = [_finding_location(report_root, item) for item in dict.fromkeys(skipped)]
+    return tuple(
+        location.relative_to(report_root).as_posix() if location is not None else "Unknown skill"
+        for location in locations
+    )
 
 
 def run_cisco_skill_scan(
@@ -385,6 +373,8 @@ def run_cisco_skill_scan(
     mode: str = "auto",
     policy_name: str = "balanced",
     timeout_seconds: float | None = DEFAULT_CISCO_SKILL_TIMEOUT_SECONDS,
+    *,
+    report_root: Path | None = None,
 ) -> CiscoSkillScanSummary:
     """Run Cisco skill-scanner against a skills directory when available."""
 
@@ -415,7 +405,8 @@ def run_cisco_skill_scan(
         )
 
     try:
-        payload = _scan_directory_with_timeout(skills_dir.resolve(), policy_name, timeout_seconds)
+        scan_root = skills_dir.resolve()
+        payload = _scan_directory_with_timeout(scan_root, policy_name, timeout_seconds)
     except TimeoutError:
         return _build_unavailable_summary(
             "Cisco skill scanner timed out before it could finish.",
@@ -427,6 +418,7 @@ def run_cisco_skill_scan(
             status=CiscoIntegrationStatus.FAILED,
         )
 
+    plugin_dir = report_root.resolve() if report_root is not None else scan_root.parent
     findings: list[Finding] = []
     results = payload.get("results", [])
     if not isinstance(results, list):
@@ -439,7 +431,7 @@ def run_cisco_skill_scan(
             continue
         for finding in skill_findings:
             if isinstance(finding, dict):
-                findings.append(_to_local_finding(skills_dir.parent, result, finding))
+                findings.append(_to_local_finding(plugin_dir, result, finding, scan_root=scan_root))
 
     summary = payload.get("summary", {})
     if not isinstance(summary, dict):
@@ -451,19 +443,32 @@ def run_cisco_skill_scan(
             if key in counts and isinstance(value, int):
                 counts[key] = value
 
-    analyzers_used = _extract_analyzers_used(results)
-    skills_skipped = _extract_skipped_skills(summary, results)
-    analyzer_gaps = _extract_analyzer_gaps(summary, results)
+    analyzers_used = extract_analyzers_used(results)
+    skills_skipped = _extract_skipped_skills(summary, results, plugin_dir)
+    analyzer_gaps = extract_analyzer_gaps(summary, results)
+    skills_scanned = summary.get("total_skills_scanned", 0)
+    total_findings = summary.get("total_findings", len(findings))
+    valid_counts = (
+        type(skills_scanned) is int and skills_scanned >= 0 and type(total_findings) is int and total_findings >= 0
+    )
+    if not valid_counts:
+        skills_scanned = 0
+        total_findings = len(findings)
+        analyzer_gaps = (*analyzer_gaps, "invalid-report-counts")
 
     return CiscoSkillScanSummary(
         status=CiscoIntegrationStatus.ENABLED,
-        message=f"Cisco skill scanner completed using the {policy_name} policy preset.",
+        message=(
+            f"Cisco skill scanner completed using the {policy_name} policy preset."
+            if valid_counts
+            else "Cisco skill scanner reported findings without valid coverage counts."
+        ),
         findings=tuple(findings),
-        skills_scanned=int(summary.get("total_skills_scanned", 0)),
+        skills_scanned=skills_scanned,
         skills_skipped=skills_skipped,
         analyzers_used=analyzers_used,
         policy_name=policy_name,
-        total_findings=int(summary.get("total_findings", len(findings))),
+        total_findings=total_findings,
         findings_by_severity=counts,
         analyzer_gaps=analyzer_gaps,
     )

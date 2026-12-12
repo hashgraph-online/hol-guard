@@ -14,16 +14,23 @@ from codex_plugin_scanner.models import CategoryResult, CheckResult, ScanResult,
 @pytest.mark.parametrize("output_format", ["json", "markdown", "sarif"])
 def test_external_finding_prose_does_not_reach_action_reports(tmp_path: Path, output_format: str) -> None:
     marker = "SyntheticReportPrivacyMarker"
+    tmp_path = tmp_path.resolve()
     mcp_finding = _normalize_finding(
         tmp_path,
         tmp_path / "mcp.json",
-        SimpleNamespace(summary=marker, details={"evidence": marker}, threat_category="example", severity="low"),
+        SimpleNamespace(
+            summary=marker,
+            details={"evidence": marker, "raw_response": {"rule": "prompt_injection"}},
+            threat_category=marker,
+            severity="low",
+        ),
+        analyzer="yara",
     )
     skill_finding = _to_local_finding(
         tmp_path,
         {"skill_path": str(tmp_path / "skills" / "demo")},
         {
-            "rule_id": "EXAMPLE-SKILL-RULE",
+            "rule_id": "MANIFEST_MISSING_LICENSE",
             "title": marker,
             "description": marker,
             "remediation": marker,
@@ -32,9 +39,10 @@ def test_external_finding_prose_does_not_reach_action_reports(tmp_path: Path, ou
             "severity": "low",
         },
     )
-    assert mcp_finding.rule_id == "CISCO-MCP-EXAMPLE"
+    assert mcp_finding.rule_id == "CISCO-MCP-PROMPT-INJECTION"
     assert mcp_finding.file_path == "mcp.json"
-    assert skill_finding.rule_id == "EXAMPLE-SKILL-RULE"
+    assert skill_finding.rule_id == "MANIFEST_MISSING_LICENSE"
+    assert skill_finding.file_path == "skills/demo/SKILL.md"
     assert skill_finding.line_number == 4
     assert skill_finding.severity is mcp_finding.severity is Severity.LOW
     findings = (mcp_finding, skill_finding)

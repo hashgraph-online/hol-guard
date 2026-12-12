@@ -339,6 +339,7 @@ def resolve_skill_security_context(
                     skills_dir=plugin_dir,
                     mode=scan_options.cisco_skill_scan,
                     policy_name=scan_options.cisco_policy,
+                    report_root=plugin_dir,
                 ),
             )
         return SkillSecurityContext(
@@ -385,6 +386,7 @@ def resolve_skill_security_context(
             skills_dir=skills_dir,
             mode=scan_options.cisco_skill_scan,
             policy_name=scan_options.cisco_policy,
+            report_root=plugin_dir,
         ),
     )
 

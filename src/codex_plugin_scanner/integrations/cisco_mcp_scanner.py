@@ -47,6 +47,38 @@ CISCO_MCP_SETUP_GUIDANCE = (
     "with Python 3.11.4 or later, then rerun the scan."
 )
 _CISCO_MCP_SECRET_ENV_NAMES = frozenset({"MCP_SCANNER_API_KEY", "MCP_SCANNER_LLM_API_KEY"})
+# Public identifiers from the pinned Cisco MCP Scanner rule catalog and threat mappings.
+# A remote response can contain values outside these vocabularies.
+_CISCO_MCP_RULE_NAMES = {
+    "yara": frozenset(
+        {
+            "coercive_injection",
+            "command_injection",
+            "code_execution",
+            "credential_harvesting",
+            "data_exfiltration",
+            "prompt_injection",
+            "script_injection",
+            "sql_injection",
+            "system_manipulation",
+            "tool_poisoning",
+        }
+    ),
+    "llm": frozenset({"DATA EXFILTRATION", "PROMPT INJECTION", "TOOL POISONING", "TOOL SHADOWING"}),
+    "api": frozenset(
+        {
+            "CODE_DETECTION",
+            "HARASSMENT",
+            "HATE_SPEECH",
+            "PROFANITY",
+            "PROMPT_INJECTION",
+            "SECURITY_VIOLATION",
+            "SEXUAL_CONTENT_AND_EXPLOITATION",
+            "SOCIAL_DIVISION_AND_POLARIZATION",
+            "VIOLENCE_AND_PUBLIC_SAFETY_THREATS",
+        }
+    ),
+}
 T = TypeVar("T")
 
 
@@ -395,32 +427,24 @@ def _relative_path(plugin_dir: Path, file_path: Path) -> str:
         return file_path.as_posix()
 
 
-def _normalize_rule_fragment(value: str) -> str:
-    normalized = []
-    for character in value.upper():
-        normalized.append(character if character.isalnum() else "-")
-    return "".join(normalized).strip("-") or "FINDING"
-
-
-def _extract_rule_id(details: object, threat_category: str) -> str:
-    if isinstance(details, dict):
+def _extract_rule_id(details: object, analyzer: str) -> str:
+    if not isinstance(details, dict) or analyzer not in _CISCO_MCP_RULE_NAMES:
+        return "CISCO-MCP-SCANNER"
+    if analyzer == "yara":
         raw_response = details.get("raw_response")
-        if isinstance(raw_response, dict):
-            candidate = raw_response.get("rule")
-            if isinstance(candidate, str) and candidate.strip():
-                return f"CISCO-MCP-{_normalize_rule_fragment(candidate)}"
+        candidate = raw_response.get("rule") if isinstance(raw_response, dict) else None
+    else:
         candidate = details.get("threat_type")
-        if isinstance(candidate, str) and candidate.strip():
-            return f"CISCO-MCP-{_normalize_rule_fragment(candidate)}"
-    return f"CISCO-MCP-{_normalize_rule_fragment(threat_category)}"
+    if isinstance(candidate, str) and candidate in _CISCO_MCP_RULE_NAMES[analyzer]:
+        return "CISCO-MCP-" + candidate.upper().replace("_", "-").replace(" ", "-")
+    return "CISCO-MCP-SCANNER"
 
 
-def _normalize_finding(plugin_dir: Path, file_path: Path, finding: object) -> Finding:
+def _normalize_finding(plugin_dir: Path, file_path: Path, finding: object, *, analyzer: str) -> Finding:
     details = getattr(finding, "details", {})
-    threat_category = str(getattr(finding, "threat_category", "") or "mcp-security")
     # Analyzer prose can quote the scanned configuration.
     return Finding(
-        rule_id=_extract_rule_id(details, threat_category),
+        rule_id=_extract_rule_id(details, analyzer),
         severity=severity_from_value(str(getattr(finding, "severity", "info") or "info")),
         category="security",
         title="Cisco MCP Scanner finding",
@@ -662,7 +686,7 @@ async def _scan_targets_multi(
                 continue
             successful_analyzers.add(analyzer_name)
             for finding in external_findings:
-                normalized = _normalize_finding(plugin_dir, target.read_path, finding)
+                normalized = _normalize_finding(plugin_dir, target.read_path, finding, analyzer=analyzer_name)
                 findings.append(normalized)
     # Preserve configured order for deterministic output
     ordered_successful = tuple(name for name, _ in analyzers if name in successful_analyzers)
