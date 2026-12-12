@@ -65,10 +65,10 @@ def test_frozen_hook_uses_verified_spawn_with_environment_as_data(
         assert env["HOL_GUARD_CURSOR_CAPTURED_CURSOR_PROJECT_DIR"] == "project"
         assert "LD_PRELOAD" not in env
         assert "DYLD_LIBRARY_PATH" not in env
-        return subprocess.CompletedProcess(command, 13, stdout="")
+        return subprocess.CompletedProcess(command, 2, stdout='{"permission":"deny"}\n')
 
     monkeypatch.setattr(cursor_client.subprocess, "run", spawn)
-    assert cursor_client.run_frozen_cursor_hook(argv) == 13
+    assert cursor_client.run_frozen_cursor_hook(argv) == 2
 
 
 @pytest.mark.parametrize(("event", "exit_code"), [("beforeReadFile", 2), ("After-MCP_Execution", 0)])
@@ -142,6 +142,32 @@ def test_frozen_cursor_discovery_failure_requires_an_accepted_script(
         assert json.loads(output) == {}
     else:
         assert output == ""
+
+
+@pytest.mark.parametrize(("child_code", "child_output"), [(-9, ""), (2, '{"permission":'), (0, "[]")])
+def test_frozen_cursor_incomplete_reply_uses_the_event_fallback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    child_code: int,
+    child_output: str,
+) -> None:
+    from codex_plugin_scanner.guard import native_hook_bridge
+
+    monkeypatch.setattr(cursor_client, "ask", lambda *_args, **_kwargs: {"accepted": True})
+    runtime = tmp_path / "runtime"
+    monkeypatch.setattr(native_hook_bridge, "native_hook_bridge_executable", lambda *_args, **_kwargs: runtime)
+    monkeypatch.setattr(
+        cursor_client.subprocess,
+        "run",
+        lambda command, **_kwargs: subprocess.CompletedProcess(command, child_code, stdout=child_output),
+    )
+
+    assert cursor_client.run_frozen_cursor_hook(["hook.py", "--cursor-hook-event", "beforeReadFile"]) == 2
+    assert json.loads(capsys.readouterr().out) == {
+        "permission": "deny",
+        "user_message": "HOL Guard could not complete the native hook decision safely.",
+    }
 
 
 def test_frozen_cursor_launch_reads_the_managed_client_without_running_it(
