@@ -49,7 +49,7 @@ pub(super) fn flatten_poll(rest: &str, until: bool) -> Option<String> {
     if !forever || *separator != "; " {
         return None;
     }
-    poll_body(after_test, true, None)
+    poll_body(after_test, true, None, true)
 }
 
 /// `for NAME in WORD...; do BODY; done`, a poll that gives up after a
@@ -60,14 +60,20 @@ pub(super) fn flatten_poll(rest: &str, until: bool) -> Option<String> {
 /// never leaves early still stops, and one that never pauses only asks its
 /// question as many times as the words allow.
 pub(super) fn flatten_counted_poll(command: &str) -> Option<String> {
-    let (name, after_do) = super::super::for_loop_unroll::counted::counted_body(command)?;
-    poll_body(after_do, false, Some(name))
+    let (name, after_do, enters) = super::super::for_loop_unroll::counted::counted_body(command)?;
+    poll_body(after_do, false, Some(name), enters)
 }
 
 /// The flat list of a poll body, the text after `do`. `forever` says the
 /// loop never ends on its own, so it needs exactly one exit and a pause.
 /// `loop_name` is a counted loop's variable, which the body may not bind.
-fn poll_body(after_test: &str, forever: bool, loop_name: Option<&str>) -> Option<String> {
+/// `enters` says the loop takes at least one pass.
+fn poll_body(
+    after_test: &str,
+    forever: bool,
+    loop_name: Option<&str>,
+    enters: bool,
+) -> Option<String> {
     let (body_text, mut case_exit) = match case::lift(after_test) {
         Some((text, exit)) => (Cow::Owned(text), Some(exit)),
         None => (Cow::Borrowed(after_test), None),
@@ -151,9 +157,9 @@ fn poll_body(after_test: &str, forever: bool, loop_name: Option<&str>) -> Option
     }
     let after = trailing_list(tail)?;
     // A counted loop may take no pass at all: a glob that matches nothing
-    // or a `seq` that counts nothing leaves its names as they were. The
-    // commands after it may not read a name the body binds.
-    if !forever
+    // leaves its names as they were. Unless its header names at least one
+    // pass, the commands after it may not read a name the body binds.
+    if !enters
         && bound
             .iter()
             .any(|name| after.iter().any(|(item, _)| reads_name(item, name)))
