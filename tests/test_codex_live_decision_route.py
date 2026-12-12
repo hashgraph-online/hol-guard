@@ -7,8 +7,11 @@ the bridge printed the original deny, so an approved command never ran.
 
 from __future__ import annotations
 
+import hmac
+import http.client
 import json
 import sqlite3
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Iterator, Mapping
@@ -60,6 +63,72 @@ def test_malformed_arguments_are_refused(tmp_path: Path) -> None:
         error = _call(guard_home, args)["error"]
         assert isinstance(error, Mapping)
         assert error["message"] == "invalid_arguments"
+
+
+def test_prepared_route_uses_bound_facts_without_preparing_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, resident_servers: None
+) -> None:
+    request_id = "request-edge-prepared-block"
+    store, _ = _seed_resolved_request(tmp_path, request_id=request_id, action="block", with_exact_allow=False)
+    request = store.get_approval_request(request_id)
+
+    token = "edge-preparation-fixture"
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.native_daemon_manage.load_guard_daemon_auth_token", lambda _home: token
+    )
+
+    def authenticated(args: dict[str, object]) -> dict[str, object]:
+        message = json.dumps(args)
+        sig = hmac.digest(token.encode(), b"hol-guard:codex-live-prepared:v1\0" + message.encode(), "sha256")
+        return {"message": message, "signature": sig.hex()}
+
+    def unexpected_prepare(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("The continuation repeated authority preparation")
+
+    review_calls = 0
+    fresh_review = {"decision": "block"}
+
+    def review_once(*_args: object, **_kwargs: object) -> dict[str, object]:
+        nonlocal review_calls
+        review_calls += 1
+        return fresh_review
+
+    monkeypatch.setattr(GuardStore, "prepare_codex_live_decision", unexpected_prepare)
+    monkeypatch.setattr(HookWorker, "review_http_payload", review_once)
+    args = {
+        "home_dir": str(tmp_path),
+        "request_id": request_id,
+        "payload": {"hook_input": "{}"},
+        "now": "2026-01-01T00:00:00.000000+00:00",
+        "original": {"home_dir": str(tmp_path)},
+        "prepared": {"request": request, "previous": None, "authority_resolved": False},
+        "projected_review": {
+            "workspace": None,
+            "claimed_saved_allow_hash": None,
+            "claimed_approval_request_id": request_id,
+        },
+    }
+    probe = authenticated({"home_dir": str(tmp_path), "probe": True})
+    assert hook_calls.codex_live_prepared(store, probe)["prepared_protocol"] == 1
+    continuation = authenticated(args)
+    request_bytes = json.dumps(
+        {"call": "hook.codex_live_prepared", "args": {**continuation, "signature": "0" * 64}}
+    ).encode()
+    error = run_library_call(store.guard_home, request_bytes)["error"]
+    assert isinstance(error, Mapping)
+    assert error["message"] == "invalid_arguments"
+    reviewed = hook_calls.codex_live_prepared(store, authenticated({**args, "review_only": True}))
+    assert reviewed == {"fresh_review": fresh_review}
+    resume = store.get_request_resume(request_id)
+    assert resume is not None
+    assert resume["status"] == "pending"
+    reply = hook_calls.codex_live_prepared(store, authenticated({**args, **reviewed}))
+    assert review_calls == 1
+    assert reply["status"] == 200
+    body = reply["body"]
+    assert isinstance(body, Mapping)
+    assert body["completed"] is True
+    assert body["action"] == "block"
 
 
 def test_native_live_decision_completes_and_replays_a_block_without_the_worker(
@@ -114,6 +183,7 @@ def test_native_live_decision_leaves_a_resolved_allow_for_fresh_review(
         return {"status": 409, "body": {"completed": False, "error": "fresh_review_fixture"}, "no_store": False}
 
     monkeypatch.setitem(REGISTRY, "hook.codex_live_decision", review)
+    monkeypatch.delitem(REGISTRY, "hook.codex_live_prepared")
     daemon = GuardDaemonServer(
         store,
         host="127.0.0.1",
@@ -148,12 +218,24 @@ def test_native_live_decision_leaves_a_resolved_allow_for_fresh_review(
         daemon.stop()
 
 
-@pytest.mark.parametrize("hook_input", ["approved", "changed-command", "changed-session"])
+@pytest.mark.parametrize(
+    ("hook_input", "native_http"),
+    [
+        ("approved", False),
+        ("changed-command", False),
+        ("changed-session", False),
+        ("approved", True),
+        ("changed-command", True),
+        ("changed-session", True),
+        ("witness-retry", True),
+    ],
+)
 def test_live_decision_releases_only_the_approved_codex_action(
     live_hook_root: Path,
     monkeypatch: pytest.MonkeyPatch,
     resident_servers: None,
     hook_input: str,
+    native_http: bool,
 ) -> None:
     home = live_hook_root / "home"
     workspace = home / "workspace"
@@ -198,8 +280,11 @@ def test_live_decision_releases_only_the_approved_codex_action(
         return int(count)
 
     complete = codex_live_decision.complete_codex_live_decision
+    python_settlements = 0
 
     def complete_after_review(*args, **kwargs):
+        nonlocal python_settlements
+        python_settlements += 1
         assert admission_count() == 0
         return complete(*args, **kwargs)
 
@@ -210,17 +295,76 @@ def test_live_decision_releases_only_the_approved_codex_action(
         posted["tool_input"] = {"command": f"rm -rf {workspace / 'another-dir'}"}
     elif hook_input == "changed-session":
         posted["session_id"] = "another-session"
-    answer = _call(
-        store.guard_home,
-        {"request_id": request_id, "home_dir": str(home), "payload": {"hook_input": json.dumps(posted)}},
-    )
+    request_payload = {"hook_input": json.dumps(posted)}
+    if native_http:
+        daemon = GuardDaemonServer(store, home_dir=home)
+        daemon.start()
+        try:
+            # Exercise native settlement after the daemon has published the
+            # workspace policy it needs to validate saved approval evidence.
+            assert daemon.wait_for_hook_worker()
+            publisher = daemon._server.hook_worker.policy_snapshot_publisher
+            publisher.register_workspace(workspace)
+            # Workspaces without overlays can stay deferred under an existing
+            # ACK. Request a publication that explicitly covers this fixture.
+            publisher.request_publish()
+            assert publisher.wait_until_ready(time.monotonic() + 30, workspace=workspace), publisher.last_error
+            request = urllib.request.Request(
+                f"http://127.0.0.1:{daemon.port}/v1/requests/{request_id}/live-decision",
+                data=json.dumps(request_payload).encode(),
+                headers={"Content-Type": "application/json", "X-Guard-Token": daemon.auth_token},
+                method="POST",
+            )
+            if hook_input == "witness-retry":
+                with sqlite3.connect(store.guard_home / "guard.db") as connection:
+                    connection.execute(
+                        "CREATE TRIGGER reject_admission BEFORE INSERT ON guard_continuation_effects "
+                        "WHEN NEW.event_name = 'native-review.call-admitted' "
+                        "BEGIN SELECT RAISE(ABORT, 'fixture rejected admission'); END"
+                    )
+                with pytest.raises(http.client.RemoteDisconnected):
+                    urllib.request.urlopen(request, timeout=15)
+                resume = store.get_request_resume(request_id)
+                assert resume is not None and resume["status"] == "pending"
+                assert admission_count() == 0
+                with sqlite3.connect(store.guard_home / "guard.db") as connection:
+                    connection.execute("DROP TRIGGER reject_admission")
+            try:
+                with urllib.request.urlopen(request, timeout=15) as response:
+                    reply = {"status": response.status, "body": json.load(response)}
+            except urllib.error.HTTPError as refusal:
+                with refusal:
+                    if refusal.code != 409:
+                        raise
+                    reply = {"status": refusal.code, "body": json.load(refusal)}
+            except http.client.RemoteDisconnected as error:
+                log = store.guard_home / "logs" / "daemon.log"
+                phases = []
+                if log.is_file():
+                    for line in log.read_text(encoding="utf-8").splitlines():
+                        try:
+                            entry = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        if isinstance(entry, dict) and entry.get("event") == "codex_live_decision_dropped":
+                            phases.append(entry.get("detail"))
+                error.add_note(f"Rust live-decision failure phases: {phases}")
+                raise
+        finally:
+            daemon.stop()
+        assert python_settlements == 0, "The native route fell back to Python settlement"
+    else:
+        answer = _call(
+            store.guard_home,
+            {"request_id": request_id, "home_dir": str(home), "payload": request_payload},
+        )
+        reply = answer["ok"]
+        assert isinstance(reply, dict), answer
+        assert reply["no_store"] is False
 
-    reply = answer["ok"]
-    assert isinstance(reply, dict), answer
-    assert reply["no_store"] is False
     body = reply["body"]
     assert isinstance(body, dict)
-    if hook_input == "approved":
+    if hook_input in {"approved", "witness-retry"}:
         assert reply["status"] == 200, reply
         assert body["completed"] is True
         assert body["action"] == "allow"

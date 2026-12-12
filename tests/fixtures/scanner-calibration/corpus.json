@@ -67,6 +67,46 @@
       }
     },
     {
+      "id": "gemini-streamable-https-mcp",
+      "label": "benign",
+      "surface": "gemini",
+      "rule": "MCP_REMOTE_URL_INSECURE",
+      "check": "MCP remote transports are hardened",
+      "files": {
+        "gemini-extension.json": "{\"name\":\"catalog-fixture\",\"version\":\"1.0.0\",\"mcpServers\":{\"catalog\":{\"httpUrl\":\"https://scanner-fixture.invalid/mcp\"}}}\n"
+      }
+    },
+    {
+      "id": "gemini-streamable-http-mcp",
+      "label": "vulnerable",
+      "surface": "gemini",
+      "rule": "MCP_REMOTE_URL_INSECURE",
+      "check": "MCP remote transports are hardened",
+      "files": {
+        "gemini-extension.json": "{\"name\":\"catalog-fixture\",\"version\":\"1.0.0\",\"mcpServers\":{\"catalog\":{\"httpUrl\":\"http://scanner-fixture.invalid/mcp\"}}}\n"
+      }
+    },
+    {
+      "id": "gemini-sse-https-mcp",
+      "label": "benign",
+      "surface": "gemini",
+      "rule": "MCP_REMOTE_URL_INSECURE",
+      "check": "MCP remote transports are hardened",
+      "files": {
+        "gemini-extension.json": "{\"name\":\"catalog-fixture\",\"version\":\"1.0.0\",\"mcpServers\":{\"catalog\":{\"url\":\"https://scanner-fixture.invalid/sse\"}}}\n"
+      }
+    },
+    {
+      "id": "gemini-sse-http-mcp",
+      "label": "vulnerable",
+      "surface": "gemini",
+      "rule": "MCP_REMOTE_URL_INSECURE",
+      "check": "MCP remote transports are hardened",
+      "files": {
+        "gemini-extension.json": "{\"name\":\"catalog-fixture\",\"version\":\"1.0.0\",\"mcpServers\":{\"catalog\":{\"url\":\"http://scanner-fixture.invalid/sse\"}}}\n"
+      }
+    },
+    {
       "id": "portable-plugin-https-mcp",
       "label": "benign",
       "surface": "agent-plugins",

@@ -49,7 +49,7 @@ pub(super) fn flatten_poll(rest: &str, until: bool) -> Option<String> {
     if !forever || *separator != "; " {
         return None;
     }
-    poll_body(after_test, true, None)
+    poll_body(after_test, true, None, true)
 }
 
 /// `for NAME in WORD...; do BODY; done`, a poll that gives up after a
@@ -60,14 +60,20 @@ pub(super) fn flatten_poll(rest: &str, until: bool) -> Option<String> {
 /// never leaves early still stops, and one that never pauses only asks its
 /// question as many times as the words allow.
 pub(super) fn flatten_counted_poll(command: &str) -> Option<String> {
-    let (name, after_do) = super::super::for_loop_unroll::counted::counted_body(command)?;
-    poll_body(after_do, false, Some(name))
+    let (name, after_do, enters) = super::super::for_loop_unroll::counted::counted_body(command)?;
+    poll_body(after_do, false, Some(name), enters)
 }
 
 /// The flat list of a poll body, the text after `do`. `forever` says the
 /// loop never ends on its own, so it needs exactly one exit and a pause.
 /// `loop_name` is a counted loop's variable, which the body may not bind.
-fn poll_body(after_test: &str, forever: bool, loop_name: Option<&str>) -> Option<String> {
+/// `enters` says the loop takes at least one pass.
+fn poll_body(
+    after_test: &str,
+    forever: bool,
+    loop_name: Option<&str>,
+    enters: bool,
+) -> Option<String> {
     let (body_text, mut case_exit) = match case::lift(after_test) {
         Some((text, exit)) => (Cow::Owned(text), Some(exit)),
         None => (Cow::Borrowed(after_test), None),
@@ -151,9 +157,9 @@ fn poll_body(after_test: &str, forever: bool, loop_name: Option<&str>) -> Option
     }
     let after = trailing_list(tail)?;
     // A counted loop may take no pass at all: a glob that matches nothing
-    // or a `seq` that counts nothing leaves its names as they were. The
-    // commands after it may not read a name the body binds.
-    if !forever
+    // leaves its names as they were. Unless its header names at least one
+    // pass, the commands after it may not read a name the body binds.
+    if !enters
         && bound
             .iter()
             .any(|name| after.iter().any(|(item, _)| reads_name(item, name)))
@@ -272,7 +278,7 @@ fn binding(text: &str) -> Option<String> {
                 .and_then(|rest| rest.strip_suffix(')'))
         });
     let plain = match quoted {
-        Some(inner) => expands_nothing(inner),
+        Some(inner) => expands_nothing(&without_error_handling(inner)),
         None => {
             !value.is_empty()
                 && value.chars().all(|c| {
@@ -281,6 +287,36 @@ fn binding(text: &str) -> Option<String> {
         }
     };
     plain.then(|| name.to_owned())
+}
+
+/// A capture's command without the `2>/dev/null` or `2>&1` a poll writes
+/// into it, wherever one ends a word. A failed lookup then leaves an empty
+/// value or its own error text, but the value still comes from the same
+/// commands, and the flat list keeps the whole capture for the ordinary
+/// proofs.
+fn without_error_handling(inner: &str) -> String {
+    let text = inner.trim_end();
+    let mut kept = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((at, sink)) = [" 2>/dev/null", " 2>&1"]
+        .into_iter()
+        .filter_map(|sink| {
+            rest.match_indices(sink)
+                .find(|(at, _)| {
+                    rest[at + sink.len()..]
+                        .chars()
+                        .next()
+                        .is_none_or(|c| matches!(c, ' ' | '|'))
+                })
+                .map(|(at, _)| (at, sink))
+        })
+        .min()
+    {
+        kept.push_str(&rest[..at]);
+        rest = &rest[at + sink.len()..];
+    }
+    kept.push_str(rest);
+    kept
 }
 
 /// Whether a substitution's text holds only plain words and quoted words that

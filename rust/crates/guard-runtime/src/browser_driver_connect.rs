@@ -76,6 +76,13 @@ pub(crate) const HARNESSES: [(&str, &str); 3] = [
 /// The variables that move an AI tool's settings file.
 const SETTINGS_VARIABLES: [&str; 2] = ["CLAUDE_CONFIG_DIR", "CODEX_HOME"];
 
+impl Driver {
+    /// Whether the entry runs the driver with its own temporary profile.
+    pub(crate) fn isolated(&self) -> bool {
+        self.args.contains(&"--isolated")
+    }
+}
+
 /// A driver by profile id or by its server name.
 pub(crate) fn driver(name: &str) -> Option<&'static Driver> {
     let name = name.trim();
@@ -245,7 +252,7 @@ impl Plan {
             "action": self.server.action,
             "connected_as": self.server.connected_as,
             "problem": self.server.problem,
-            "isolated_profile": self.driver.args.contains(&"--isolated"),
+            "isolated_profile": self.driver.isolated(),
             "before_sha256": self.before_sha256(),
             "restart_required": true,
             "restart_note": restart_note(self.harness),
@@ -359,24 +366,4 @@ pub(crate) fn connect_page_path(driver: &Driver, harness: &str) -> String {
     format!("/extensions/browser/connect/{}/{harness}", driver.id)
 }
 
-/// A signed link to the connect page on the running daemon; `None` when Guard
-/// is not running or the link cannot be signed. The session it opens reaches
-/// only the connect page and its routes, and may preview and connect only
-/// this driver in this AI tool.
-pub(crate) fn connect_link(guard_home: &Path, driver: &Driver, harness: &str) -> Option<String> {
-    use crate::native_review_link::{signed_bound_page_url, RepairPage, BROWSER_CONNECT_SURFACE};
-    let daemon = crate::daemon_policy_authority::approval_center_daemon_url(guard_home)
-        .filter(|url| !url.is_empty())?;
-    let page = format!(
-        "{}{}",
-        daemon.trim_end_matches('/'),
-        connect_page_path(driver, harness)
-    );
-    let now = crate::native_review_link::now_micros()?;
-    let load = || crate::daemon_policy_authority::load_guard_daemon_auth_token(guard_home);
-    let bindings = [("driver", driver.id), ("harness", harness)];
-    match signed_bound_page_url(&page, BROWSER_CONNECT_SURFACE, &bindings, load, now) {
-        RepairPage::Signed(url) => Some(url),
-        RepairPage::Absent | RepairPage::Unreproducible => None,
-    }
-}
+pub(crate) use crate::browser_connect_link::{connect_link, locator_connect_link};

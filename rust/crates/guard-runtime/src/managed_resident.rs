@@ -37,6 +37,7 @@ use lease::client_request_with_lease;
 pub(crate) use lease::{client_request, HeldLease};
 #[path = "managed_resident_client_request.rs"]
 mod client_request_flow;
+pub(crate) use client_request_flow::request_existing_owner;
 #[path = "managed_resident_transport.rs"]
 mod managed_resident_transport;
 #[cfg(windows)]

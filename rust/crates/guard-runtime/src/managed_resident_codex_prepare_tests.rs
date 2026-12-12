@@ -3,12 +3,25 @@ use super::*;
 
 #[test]
 fn lost_codex_prepare_reply_does_not_reach_another_resident() {
+    assert_lost_reply_stops_delivery("prepare_codex_live_decision", false);
+}
+
+#[test]
+fn lost_codex_completion_reply_does_not_reach_another_owner() {
+    assert_lost_reply_stops_delivery("complete_codex_live_review", true);
+}
+
+fn assert_lost_reply_stops_delivery(method: &str, existing_only: bool) {
     use std::io::{Read, Write};
     use std::net::TcpListener;
 
-    const PAYLOAD: &[u8] =
-        br#"{"operation":"guard_store","request":{"method":"prepare_codex_live_decision"}}"#;
-    let root = private_live_root("codex-prepare-reply-lost");
+    let payload = serde_json::to_vec(&serde_json::json!({
+        "operation": "guard_store",
+        "request": {"method": method},
+    }))
+    .unwrap();
+    let delivered = payload.clone();
+    let root = private_live_root(method);
     let digest = runtime_digest().unwrap();
     let scope = state_scope(&root, &digest).unwrap();
     let first = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -65,11 +78,15 @@ fn lost_codex_prepare_reply_does_not_reach_another_resident() {
             .unwrap();
         let mut header = [0; crate::AUTH_PROOF_BYTES + crate::FRAME_HEADER_BYTES];
         stream.read_exact(&mut header).unwrap();
-        let mut payload = [0; PAYLOAD.len()];
-        stream.read_exact(&mut payload).unwrap();
-        assert_eq!(payload.as_slice(), PAYLOAD);
+        let mut received = vec![0; delivered.len()];
+        stream.read_exact(&mut received).unwrap();
+        assert_eq!(received, delivered);
     });
-    let result = client_request_with_deadline(&root, PAYLOAD, deadline, &client_lease);
+    let result = if existing_only {
+        super::delivery::try_home_states(&root, &payload, deadline, &digest, &client_lease, true)
+    } else {
+        client_request_with_deadline(&root, &payload, deadline, &client_lease).map(Some)
+    };
     stop.send(()).unwrap();
     worker.join().unwrap();
     let second_connections = second_worker.join().unwrap();

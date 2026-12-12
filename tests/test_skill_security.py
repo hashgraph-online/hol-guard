@@ -8,7 +8,8 @@ from types import ModuleType
 
 import pytest
 
-from codex_plugin_scanner.checks.skill_security import run_skill_security_checks
+from codex_plugin_scanner.action_scan_reports import render_action_scan_output
+from codex_plugin_scanner.checks.skill_security import resolve_skill_security_context, run_skill_security_checks
 from codex_plugin_scanner.integrations.cisco_skill_scanner import (
     CiscoIntegrationStatus,
     CiscoSkillScanSummary,
@@ -240,7 +241,7 @@ def test_scan_plugin_runs_cisco_scan_once(monkeypatch):
     assert len(calls) == 1
 
 
-def test_run_cisco_skill_scan_populates_skipped_skills(monkeypatch):
+def test_run_cisco_skill_scan_populates_skipped_skills(monkeypatch, tmp_path):
     skill_scanner_module = ModuleType("skill_scanner")
     skill_scanner_core_module = ModuleType("skill_scanner.core")
     scan_policy_module = ModuleType("skill_scanner.core.scan_policy")
@@ -279,10 +280,161 @@ def test_run_cisco_skill_scan_populates_skipped_skills(monkeypatch):
         lambda *_args, **_kwargs: FakeReport().to_dict(),
     )
 
-    summary = run_cisco_skill_scan(FIXTURES / "good-plugin" / "skills", mode="on", policy_name="strict")
+    skipped_skill = tmp_path / "skills" / "skipped"
+    skipped_skill.mkdir(parents=True)
+    (skipped_skill / "SKILL.md").touch()
+    summary = run_cisco_skill_scan(tmp_path / "skills", mode="on", policy_name="strict")
 
     assert summary.status == CiscoIntegrationStatus.ENABLED
     assert summary.skills_skipped == ("skills/skipped/SKILL.md",)
+
+
+@pytest.mark.parametrize(
+    "bad_count", [{"total_skills_scanned": True}, {"total_findings": -1}, {"total_findings": "PRIVATE-MARKER"}]
+)
+def test_cisco_skill_malformed_summary_keeps_findings_without_coverage(tmp_path, monkeypatch, bad_count):
+    (tmp_path / "SKILL.md").write_text(
+        "---\nname: demo\ndescription: Test skill\n---\nRead the guide.\n", encoding="utf-8"
+    )
+    payload = {
+        "summary": {"total_skills_scanned": 1, "total_findings": 1, **bad_count},
+        "results": [{"findings": [{"rule_id": "HIDDEN_EXECUTABLE_SCRIPT", "severity": "high"}]}],
+    }
+    integration = "codex_plugin_scanner.integrations.cisco_skill_scanner"
+    monkeypatch.setattr(f"{integration}._validate_skill_scanner_import", lambda: None)
+    monkeypatch.setattr(f"{integration}._scan_directory_with_timeout", lambda *_args: payload)
+
+    result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="on"))
+
+    skill_checks = next(category.checks for category in result.categories if category.name == "Skill Security")
+    checks = {check.name: check for check in skill_checks}
+    assert not checks["Skills analyzable"].completed
+    assert not checks["No elevated Cisco skill findings"].completed
+    assert any(finding.rule_id == "HIDDEN_EXECUTABLE_SCRIPT" for finding in result.findings)
+    assert result.integrations[0].metadata["analyzer_gaps"] == "invalid-report-counts"
+    assert result.integrations[0].findings_count == 1
+
+
+@pytest.mark.parametrize("standalone", [True, False])
+def test_cisco_finding_paths_use_the_plugin_root(tmp_path, monkeypatch, standalone):
+    plugin = tmp_path / "plugin"
+    skill = plugin if standalone else plugin / "src" / "skills" / "demo"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text(
+        "---\nname: demo\ndescription: Test skill\n---\nRead the guide.\n", encoding="utf-8"
+    )
+    external = tmp_path / "notes.md"
+    external.touch()
+    _symlink_or_skip(skill / "external.md", external)
+    payload = {
+        "results": [
+            {
+                "skill_path": str(skill),
+                "findings": [
+                    {"rule_id": rule, "file_path": location, "severity": "high", "line_number": 4}
+                    for rule, location in (
+                        ("MANIFEST_INVALID_NAME", "SKILL.md"),
+                        ("MANIFEST_MISSING_LICENSE", str(external)),
+                        ("HIDDEN_DATA_FILE", "external.md"),
+                        ("HIDDEN_EXECUTABLE_SCRIPT", "notes\x00.md"),
+                    )
+                ],
+            },
+            {"skill_path": str(tmp_path), "findings": [{"rule_id": "LOW_ANALYZABILITY", "file_path": "notes.md"}]},
+        ],
+    }
+    integration = "codex_plugin_scanner.integrations.cisco_skill_scanner"
+    monkeypatch.setattr(f"{integration}._validate_skill_scanner_import", lambda: None)
+    monkeypatch.setattr(f"{integration}._scan_directory_with_timeout", lambda *_args: payload)
+    context = resolve_skill_security_context(plugin, skills_path=None if standalone else "src/skills")
+    assert context.summary is not None
+    findings = {finding.rule_id: finding for finding in context.summary.findings}
+    assert {rule: finding.file_path for rule, finding in findings.items()} == {
+        "MANIFEST_INVALID_NAME": (skill / "SKILL.md").relative_to(plugin).as_posix(),
+        "MANIFEST_MISSING_LICENSE": None,
+        "HIDDEN_DATA_FILE": None,
+        "HIDDEN_EXECUTABLE_SCRIPT": None,
+        "LOW_ANALYZABILITY": None,
+    }
+    assert findings["MANIFEST_MISSING_LICENSE"].severity is Severity.HIGH
+
+
+@pytest.mark.parametrize("output_format", ["json", "markdown", "sarif"])
+def test_cisco_skill_action_reports_use_known_metadata(tmp_path, monkeypatch, output_format):
+    marker = "SYNTHETICMETADATAMARKER"
+    known_rules = ["MANIFEST_INVALID_NAME", "MANIFEST_MISSING_LICENSE", "ARCHIVE_EXTRACTION_FAILED"]
+    (tmp_path / "SKILL.md").write_text(
+        "---\nname: demo\ndescription: Test skill\n---\nRead the guide.\n", encoding="utf-8"
+    )
+    payload = {
+        "summary": {
+            "total_skills_scanned": 1,
+            "failed_analyzers": {"pipeline": marker, marker: marker},
+        },
+        "results": [
+            {
+                "skill_path": str(tmp_path.resolve()),
+                "analyzers_used": ["static_analyzer", marker, {"diagnostic": marker}],
+                "findings": [
+                    {"rule_id": rule, "file_path": "SKILL.md", "severity": "high"} for rule in [*known_rules, marker]
+                ]
+                + [{"id": marker, "file_path": marker, "severity": "medium"}],
+            },
+            {"status": "error"},
+        ],
+    }
+    integration = "codex_plugin_scanner.integrations.cisco_skill_scanner"
+    monkeypatch.setattr(f"{integration}._validate_skill_scanner_import", lambda: None)
+    monkeypatch.setattr(f"{integration}._scan_directory_with_timeout", lambda *_args: payload)
+
+    result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="on", cisco_mcp_scan="off"))
+    assert result.integrations[0].metadata["analyzers"] == "static_analyzer"
+    assert result.integrations[0].metadata["analyzer_gaps"] == "pipeline,unknown-analyzer"
+    fallback = [finding for finding in result.findings if finding.rule_id == "CISCO-SKILL-SCANNER"]
+    assert {finding.severity for finding in fallback} == {Severity.HIGH, Severity.MEDIUM}
+    assert {finding.file_path for finding in fallback} == {"SKILL.md", None}
+    output = render_action_scan_output(
+        result, output_format=output_format, profile="default", policy_pass=True, raw_score=90
+    )
+    assert marker not in output
+    expected_rules = [rule.replace("_", r"\_") for rule in known_rules] if output_format == "markdown" else known_rules
+    assert all(rule in output for rule in expected_rules)
+
+
+@pytest.mark.parametrize(
+    "root_state, valid_child, expected_skipped",
+    [
+        ("valid", True, ()),
+        ("invalid-yaml", True, ("SKILL.md",)),
+        ("invalid-tools", True, ("SKILL.md",)),
+        ("valid", False, ("child",)),
+    ],
+)
+def test_cisco_scans_root_and_child_skill_manifests(tmp_path, root_state, valid_child, expected_skipped):
+    pytest.importorskip("skill_scanner")
+    child = tmp_path / "child"
+    child.mkdir()
+    manifest = "---\nname: sample\ndescription: Read a local project guide.\n---\nRead the guide.\n"
+    malformed = "---\nname: [\n---\n"
+    (child / "SKILL.md").write_text(manifest if valid_child else malformed, encoding="utf-8")
+    root_manifests = {
+        "valid": manifest,
+        "invalid-yaml": malformed,
+        "invalid-tools": manifest.replace("\n---\n", "\nallowed-tools: 42\n---\n"),
+    }
+    (tmp_path / "SKILL.md").write_text(root_manifests[root_state], encoding="utf-8")
+
+    summary = run_cisco_skill_scan(tmp_path, mode="on", policy_name="strict", report_root=tmp_path)
+
+    assert summary.status is CiscoIntegrationStatus.ENABLED
+    valid_root = root_state == "valid"
+    assert summary.skills_scanned == valid_root + valid_child
+    assert summary.skills_skipped == expected_skipped
+    manifests = {"SKILL.md": valid_root, "child/SKILL.md": valid_child}
+    expected_paths = {path for path, valid in manifests.items() if valid}
+    assert {
+        finding.file_path for finding in summary.findings if finding.rule_id == "MANIFEST_MISSING_LICENSE"
+    } == expected_paths
 
 
 def test_scan_plugin_detects_risky_local_skill_instructions_without_cisco(tmp_path):

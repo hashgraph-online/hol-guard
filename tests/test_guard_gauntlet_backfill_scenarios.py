@@ -46,6 +46,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-grouped-wait-loops",
     "omp-native-shell-clock-poll-loops",
     "omp-native-shell-counted-poll-loops",
+    "omp-native-shell-counted-polls-read-after-the-loop",
     "omp-native-shell-quoted-dollar-in-printed-reads",
     "omp-native-shell-poll-reads-through-a-pipeline",
     "omp-native-shell-clock-compares-and-branches",

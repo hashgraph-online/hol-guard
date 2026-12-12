@@ -8,7 +8,7 @@ from functools import partial
 from pathlib import Path
 
 from .capabilities import extract_declared_capabilities, limit_capabilities
-from .checks.agent_plugins import check_agent_plugins
+from .checks.agent_plugins import check_agent_plugins, report_openai_settings_gaps
 from .checks.best_practices import check_skill_frontmatter, run_best_practice_checks
 from .checks.claude import run_claude_checks, run_shared_claude_checks
 from .checks.code_quality import run_code_quality_checks
@@ -724,6 +724,12 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                     (conformance,), package_root, scan_root_resolved, needs_rebase
                 )
                 integrations.append(integration)
+                if package.openai_hook_sources_unchecked or package.openai_settings_unchecked:
+                    settings_check, settings_gap = report_openai_settings_gaps(
+                        package.openai_hook_sources_unchecked, package.openai_settings_unchecked, package_index
+                    )
+                    compatibility_checks += (settings_check,)
+                    integrations.append(settings_gap)
                 if "skills" in package.components:
                     bundled_checks, gaps = check_bundled_skill_references(
                         package_root, scan_root_resolved, package_index, standalone_skill_roots

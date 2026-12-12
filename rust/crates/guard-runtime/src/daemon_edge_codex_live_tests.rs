@@ -1,0 +1,119 @@
+use super::*;
+
+#[test]
+fn live_context_accounts_for_ascii_json_expansion() {
+    let host = HookAdapterHostV1 {
+        tilde_home: Some("/home/user".into()),
+        default_home: Some("/home/user".into()),
+        cwd: Some("/workspace".into()),
+    };
+    assert!(live_context_within_store_limit(
+        &"a".repeat(MAX_STORE_INPUT_BYTES),
+        "/home/user",
+        Some("/bin"),
+        &host,
+    ));
+    assert!(!live_context_within_store_limit(
+        &"\u{0000}".repeat(MAX_STORE_INPUT_BYTES),
+        "/home/user",
+        Some("/bin"),
+        &host,
+    ));
+}
+
+#[test]
+fn live_projection_borrows_only_the_review_bound_to_the_waiting_request() {
+    let prepared = json!({
+        "authority_resolved": true,
+        "precheck": {"workspace": "/workspace", "facts": {
+            "request_id": "request-1", "authority_resolved": true
+        }},
+        "original_input": {
+            "hook_payload": ["m", []],
+            "precheck": {
+                "review_required": true,
+                "claimed_saved_allow_hash": "stored-hash",
+                "claimed_approval_request_id": "request-1"
+            }
+        }
+    });
+    assert_eq!(
+        codex_live_projected_review(&prepared, "request-1"),
+        Some(json!({
+            "workspace": "/workspace",
+            "claimed_saved_allow_hash": "stored-hash",
+            "claimed_approval_request_id": "request-1"
+        }))
+    );
+    assert_eq!(
+        codex_live_projected_review(&prepared, "request-2"),
+        Some(Value::Null)
+    );
+    let mut mismatched_claim = prepared;
+    mismatched_claim["original_input"]["precheck"]["claimed_approval_request_id"] =
+        json!("request-2");
+    assert_eq!(
+        codex_live_projected_review(&mismatched_claim, "request-1"),
+        Some(Value::Null)
+    );
+    assert_eq!(codex_live_projected_review(&Value::Null, "request-1"), None);
+}
+
+#[test]
+fn a_codex_block_falls_back_when_the_store_gate_is_unavailable() {
+    let home = tempfile::tempdir().unwrap();
+    let gate = std::fs::File::create(
+        home.path()
+            .join(crate::hook_evidence_store_gate::STORAGE_GATE_FILE_NAME),
+    )
+    .unwrap();
+    fs2::FileExt::lock_exclusive(&gate).unwrap();
+    let handshake = json!({
+        "schema": "guard-daemon-edge-handshake.v1",
+        "auth_token": "fixture-token",
+        "guard_home": home.path(),
+        "store_path": home.path().join("guard.db"),
+        "source": "fixture-source",
+        "busy_timeout_ms": 10,
+    });
+    let config = ReadConfig::from_line(handshake.to_string().as_bytes()).unwrap();
+    let args = Map::from_iter([("request_id".to_owned(), json!("blocked-fixture"))]);
+    assert_eq!(
+        codex_live_without_review(&args, &config, &NativeReads::new(None)),
+        None
+    );
+}
+
+#[test]
+fn a_queued_outbox_wake_keeps_the_latest_settlement_generation() {
+    let home = tempfile::tempdir().unwrap();
+    let handshake = json!({
+        "schema": "guard-daemon-edge-handshake.v1",
+        "auth_token": "fixture-token",
+        "guard_home": home.path(),
+        "store_path": home.path().join("guard.db"),
+        "source": "fixture-source",
+        "busy_timeout_ms": 10,
+    });
+    let reads = NativeReads::new(None);
+    reads.accept_handshake(handshake.to_string().as_bytes());
+    let config = reads.config().unwrap();
+    let (signal, queued) = mpsc::sync_channel(1);
+    let pending = Arc::new(Mutex::new(None));
+    assert!(reads
+        .codex_live_outbox_wake
+        .set(Some(CodexOutboxWake {
+            pending: Arc::clone(&pending),
+            signal,
+        }))
+        .is_ok());
+
+    wake_outbox_after_settlement(&reads, &config, 3);
+    wake_outbox_after_settlement(&reads, &config, 4);
+    wake_outbox_after_settlement(&reads, &config, 2);
+
+    assert_eq!(queued.try_recv(), Ok(()));
+    assert_eq!(queued.try_recv(), Err(mpsc::TryRecvError::Empty));
+    let (_, generation) = pending.lock().unwrap().take().unwrap();
+    assert_eq!(generation, 4);
+}
