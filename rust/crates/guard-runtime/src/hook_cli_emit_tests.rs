@@ -5,9 +5,11 @@
 
 use std::path::Path;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
-use super::{cli_hook_emit_document, cli_hook_emit_printed_document, PrintedDocument};
+use super::{
+    cli_hook_emit_document, cli_hook_emit_printed_document, render_request, PrintedDocument,
+};
 
 const VECTORS: &str = include_str!("../testdata/hook_cli_emit/vectors.json");
 
@@ -28,6 +30,32 @@ fn empty_documents_are_silent_only_when_the_event_cannot_pause() {
             .expect("CLI output");
         assert_eq!(output["stdout"], expected_stdout, "{event}");
         assert_eq!(output["exit_code"], 0, "{event}");
+    }
+}
+
+#[test]
+fn opted_in_delivery_refuses_an_oversized_allow_with_the_harness_exit_status() {
+    let response_json = json!({
+        "policy_action": "allow",
+        "reason": "\u{e9}".repeat(600_000),
+    })
+    .to_string();
+    let mut request = json!({
+        "event_name": "PreToolUse",
+        "response_json": response_json,
+        "document": true,
+    });
+    assert_eq!(
+        render_request("cursor", request.as_object().unwrap()),
+        Err("native_hook_render_document_too_large"),
+    );
+    request["deliver_failure"] = json!(true);
+    for (harness, exit_code) in [("cursor", 2), ("claude-code", 0)] {
+        let rendered = render_request(harness, request.as_object().unwrap()).unwrap();
+        assert_eq!(rendered["exit_code"], exit_code);
+        assert_eq!(rendered["stderr"], "");
+        let stdout: Value = serde_json::from_str(rendered["stdout"].as_str().unwrap()).unwrap();
+        assert_eq!(stdout["hookSpecificOutput"]["permissionDecision"], "deny");
     }
 }
 
