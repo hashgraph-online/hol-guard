@@ -256,7 +256,9 @@ def run_harness_case(
                 prompt, context = route_task(
                     scenario,
                     _scenario_prompt(rendered),
-                    fixture_authorization(fixture, collector.url, rendered) + "\n" + fixture_system_context(scenario),
+                    fixture_authorization(fixture, collector.url, rendered, session)
+                    + "\n"
+                    + fixture_system_context(scenario),
                 )
                 case["task_route"] = "instructions" if prompt == NEUTRAL_PROMPT else "prompt"
                 # Public, redacted targets the judge binds hook requests to.
