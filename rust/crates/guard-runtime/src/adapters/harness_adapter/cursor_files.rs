@@ -53,17 +53,10 @@ pub(super) fn registered_script_path(ctx: &Ctx, format: HookFormat) -> PathBuf {
 pub(super) fn installed_format(ctx: &Ctx) -> HookFormat {
     let hooks = cursor::hooks_path(ctx);
     let state = cursor::digest_path(ctx, &hooks, "hooks-", "state");
-    if let Some(state) = cursor::read_object(ctx, &state) {
-        if let Some(path) = cursor::get(&state, "managed_hook_script_path").and_then(PyVal::as_str)
-        {
-            let path = ctx.absolute(Path::new(path));
-            for format in [HookFormat::Descriptor, HookFormat::Legacy] {
-                if path == ctx.absolute(&script_path(ctx, format)) {
-                    return format;
-                }
-            }
-        }
-    }
+    recorded_format(ctx, &state).unwrap_or_else(|| disk_format(ctx))
+}
+
+pub(super) fn disk_format(ctx: &Ctx) -> HookFormat {
     if ctx
         .absolute(&script_path(ctx, HookFormat::Descriptor))
         .symlink_metadata()
@@ -73,6 +66,15 @@ pub(super) fn installed_format(ctx: &Ctx) -> HookFormat {
     } else {
         HookFormat::Legacy
     }
+}
+
+pub(super) fn recorded_format(ctx: &Ctx, state: &Path) -> Option<HookFormat> {
+    let state = cursor::read_object(ctx, state)?;
+    let path = cursor::get(&state, "managed_hook_script_path").and_then(PyVal::as_str)?;
+    let path = ctx.absolute(Path::new(path));
+    [HookFormat::Descriptor, HookFormat::Legacy]
+        .into_iter()
+        .find(|format| path == ctx.absolute(&script_path(ctx, *format)))
 }
 
 pub(super) fn os(error: std::io::Error) -> Failure {

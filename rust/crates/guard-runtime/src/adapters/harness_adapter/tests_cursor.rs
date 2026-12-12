@@ -301,6 +301,11 @@ fn uninstall_beside_unused_hook_files(descriptor: bool, use_symlink: bool) {
     };
     assert!(fs::read_to_string(&hooks).unwrap().contains(active_name));
     assert_ne!(fs::read_to_string(&editor).unwrap(), original_editor);
+    if !descriptor {
+        let active = cursor.join("hooks").join(active_name);
+        let source = fs::read_to_string(&active).unwrap();
+        fs::write(active, source.replace('\n', "\r")).unwrap();
+    }
 
     let target = home.home().with_file_name("user-owned.json");
     let target_text = crate::cursor_hook_descriptor::render(

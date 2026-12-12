@@ -6,8 +6,8 @@ use std::path::Path;
 use super::copilot_install::rendered;
 use super::cursor::{self, Ask, HookFormat};
 use super::cursor_files::{
-    owns_legacy_script, read_text, registered_script_path, restore, unlink, unlink_file,
-    write_authorized,
+    disk_format, owns_legacy_script, read_text, recorded_format, registered_script_path, restore,
+    unlink, unlink_file, write_authorized,
 };
 use super::cursor_hooks::without_managed;
 use super::files::{self, within_root, Doc};
@@ -27,15 +27,25 @@ pub(super) fn uninstall(ask: &Ask) -> Step<Doc> {
     let state = cursor::digest_path(ctx, &hooks, "hooks-", "state");
     within_root(ctx, &ctx.guard_home, &backup, "Cursor hook backup")?;
     within_root(ctx, &ctx.guard_home, &state, "Cursor hook state")?;
-    let format = cursor::installed_format(ctx);
-    let legacy_active = format == HookFormat::Legacy;
-    if legacy_active {
+    let recorded = recorded_format(ctx, &state);
+    let format = recorded.unwrap_or_else(|| disk_format(ctx));
+    // A descriptor leaf can identify which registrations to strip even when
+    // damaged. Only installed state or an owned descriptor can relax the
+    // legacy path checks.
+    let require_legacy_containment = format == HookFormat::Legacy
+        || (recorded.is_none()
+            && !crate::cursor_hook_descriptor::read(&ctx.absolute(&descriptor)).is_some_and(
+                |installed| {
+                    Path::new(&installed.constants.guard_home) == ctx.absolute(&ctx.guard_home)
+                },
+            ));
+    if require_legacy_containment {
         within_root(ctx, &ctx.home, &script, "Cursor hook script")?;
         within_root(ctx, &ctx.guard_home, &managed, "Cursor managed hook script")?;
     }
     // A descriptor installation can leave a regular legacy copy to clean up.
     // An unrelated link at the old path must survive the descriptor uninstall.
-    let check_legacy_script = legacy_active
+    let check_legacy_script = require_legacy_containment
         || (ctx
             .absolute(&script)
             .symlink_metadata()
@@ -63,12 +73,13 @@ pub(super) fn uninstall(ask: &Ask) -> Step<Doc> {
     }
     if check_legacy_script
         && ctx.absolute(&script).is_file()
-        && std::fs::read(ctx.absolute(&script)).is_ok_and(|source| owns_legacy_script(&source))
+        && read_text(ctx, &script, "The Cursor hook script")
+            .is_ok_and(|source| source.is_some_and(|text| owns_legacy_script(text.as_bytes())))
     {
         unlink(ctx, &script)?;
     }
     if super::cursor_files::live_script(ctx, &managed)
-        && (legacy_active
+        && (require_legacy_containment
             || within_root(ctx, &ctx.guard_home, &managed, "Cursor managed hook script").is_ok())
         && read_text(ctx, &managed, "The Cursor managed hook script")
             .is_ok_and(|source| source.is_some_and(|text| owns_legacy_script(text.as_bytes())))
