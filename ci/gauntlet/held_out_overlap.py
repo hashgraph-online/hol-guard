@@ -84,6 +84,9 @@ def _lexer(command: str) -> shlex.shlex:
 
 _INTERPRETERS = {"sh", "ash", "bash", "dash", "ksh", "zsh", "fish", "ssh", "node", "perl", "ruby", "pwsh"}
 _BOUNDARIES = {";", ";;", "&&", "||", "&"}
+_PIPES = {"|", "|&"}
+_REDIRECTS = {">", ">>", "<", "<<", "<<<", ">&", "<&", "<>", ">|", "&>", "&>>"}
+_FD_REDIRECT = re.compile(r"[0-9]+(?=[<>])")
 
 
 def _interpreter(stage: list[str]) -> bool:
@@ -100,7 +103,7 @@ def _script_input(header: str, offset: int) -> bool:
     """Does this redirect feed an interpreter directly or through a pipeline?"""
     stage: list[str] = []
     for token in _lexer(header[: offset - 2]):
-        if token in _BOUNDARIES or token == "|":
+        if token in _BOUNDARIES or token in _PIPES:
             stage.clear()
         else:
             stage.append(token)
@@ -109,7 +112,7 @@ def _script_input(header: str, offset: int) -> bool:
     for token in tail:
         if token in _BOUNDARIES:
             break
-        if token == "|":
+        if token in _PIPES:
             if _interpreter(stage):
                 return True
             stage.clear()
@@ -163,7 +166,7 @@ def _read_documents(
 
 def _shell_lines(command: str, scripts: list[str]) -> Iterator[str]:
     """Keep multiline arguments together and splice backslash continuations before shlex."""
-    if "\n" not in command and "#" not in command:
+    if "\n" not in command and "#" not in command and not re.search(r"[0-9][<>]", command):
         yield command
         return
     line: list[str] = []
@@ -177,6 +180,14 @@ def _shell_lines(command: str, scripts: list[str]) -> Iterator[str]:
     while char := stream.read(1):
         if comment and char != "\n":
             continue
+        # shlex loses adjacency. Strip only an unquoted descriptor immediately
+        # before the operator, keeping numeric filenames and quoted operands.
+        if word_start and quote is None and char in "0123456789":
+            descriptor = _FD_REDIRECT.match(command, stream.tell() - 1)
+            if descriptor is not None:
+                stream.seek(descriptor.end())
+                line.append(" ")
+                continue
         if char == "#" and word_start and quote is None:
             comment = True
         elif char == "\\" and quote != "'":
@@ -222,7 +233,7 @@ def command_shapes(command: str) -> Iterator[tuple[str, ...]]:
 def _stage_shapes(tokens: list[str]) -> Iterator[tuple[str, ...]]:
     stage: list[str] = []
     for token in [*tokens, ";"]:
-        if token not in _BOUNDARIES and token != "|":
+        if token not in _BOUNDARIES and token not in _PIPES:
             stage.append(token)
             continue
         if stage:
@@ -231,7 +242,7 @@ def _stage_shapes(tokens: list[str]) -> Iterator[tuple[str, ...]]:
             shape = [verb]
             subcommand = verb in {"git", "npm"}
             for arg in args:
-                if arg in (">", ">>", "<", "<<", "<<<") or (subcommand and verb == "git" and arg == "-C"):
+                if arg in _REDIRECTS or (subcommand and verb == "git" and arg == "-C"):
                     next(args, None)
                 elif subcommand and verb == "git" and arg == "--no-pager":
                     continue

@@ -231,6 +231,8 @@ def test_quoted_examples_comments_and_here_strings_do_not_hide_commands(example)
         "ssh example <<END",
         "python3 - <<END",
         "cat <<'END' | /bin/sh",
+        "cat <<'END' |& bash",
+        "echo ready |& bash <<END",
         "echo ready && env LANG=C bash <<-END",
         "<<END sh",
     ],
@@ -242,9 +244,30 @@ def test_interpreter_input_is_indexed_without_running_it(header):
     assert index.shapes == {shape: "script"}
 
 
-@pytest.mark.parametrize("header", ["cat <<END | grep bash", "cat <<END; bash other", "bash other && cat <<END"])
+@pytest.mark.parametrize(
+    "header", ["cat <<END | grep bash", "cat <<END |& grep bash", "cat <<END; bash other", "bash other && cat <<END"]
+)
 def test_unrelated_interpreter_does_not_make_a_data_document_executable(header):
     assert ("wc", "-w", "*") not in set(command_shapes(header + "\nwc -w readings.txt\nEND\n"))
+
+
+def test_stderr_pipeline_separates_command_shapes():
+    assert list(command_shapes("echo ready |& wc -w readings.txt")) == [("echo", "*"), ("wc", "-w", "*")]
+
+
+@pytest.mark.parametrize("redirect", ["2>/dev/null", "12>>log", "2>&1", "3<notes.txt", "&>log"])
+def test_descriptor_redirects_preserve_direct_and_interpreter_command_shapes(redirect):
+    shape = ("wc", "-w", "*")
+    command = "wc -w readings.txt " + redirect
+    assert list(command_shapes(command)) == [shape]
+    index = Index({shape})
+    index.record_command("bash <<'END'\n" + command + "\nEND\n", "script")
+    assert index.shapes == {shape: "script"}
+
+
+@pytest.mark.parametrize("operand", ["2 ", "'2'", '"2"', r"\2", "notes2", "2notes"])
+def test_numeric_operands_around_redirects_still_count(operand):
+    assert list(command_shapes(f"wc -w readings.txt {operand}>log")) == [("wc", "-w", "*", "*")]
 
 
 def test_arithmetic_shifts_never_rescan_the_remaining_script(monkeypatch):
