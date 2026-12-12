@@ -291,12 +291,14 @@ fn invalid_object(directory: bool) -> io::Error {
 
 /// Verify the exact owner-private file policy on an already-open handle.
 pub(super) fn verify_private_file(handle: &std::fs::File) -> io::Result<()> {
-    verify_file_acl(handle, true)
+    verify_private_access(handle, Some(true))
 }
 
-/// Before sealing a legacy file require the same owner and effective grants
-/// as a strict read. Only the inheritance state is allowed to change.
-pub(super) fn verify_file_acl(handle: &std::fs::File, protected: bool) -> io::Result<()> {
+/// Verify effective grants and, when supplied, the exact inheritance state.
+pub(super) fn verify_private_access(
+    handle: &std::fs::File,
+    protected: Option<bool>,
+) -> io::Result<()> {
     let owner = current_process_sid()
         .map_err(|_| io::Error::other("current Windows owner SID unavailable"))?;
     let applied = GetSecurityInfo(
@@ -317,14 +319,16 @@ pub(super) fn verify_file_acl(handle: &std::fs::File, protected: bool) -> io::Re
             "private file owner does not match the current SID",
         ));
     }
-    let sddl = applied
-        .as_sddl()
-        .map_err(|_| io::Error::other("private file security descriptor unavailable"))?;
-    if sddl.to_string_lossy().contains("D:P") != protected {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "unexpected private file DACL protection",
-        ));
+    if let Some(protected) = protected {
+        let sddl = applied
+            .as_sddl()
+            .map_err(|_| io::Error::other("private file security descriptor unavailable"))?;
+        if sddl.to_string_lossy().contains("D:P") != protected {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "unexpected private file DACL protection",
+            ));
+        }
     }
     let system = "S-1-5-18"
         .parse::<LocalBox<Sid>>()
@@ -341,7 +345,7 @@ pub(super) fn verify_file_acl(handle: &std::fs::File, protected: bool) -> io::Re
         if ace.ace_type() != AceType::ACCESS_ALLOWED_ACE_TYPE
             || !ace.mask().contains(AccessRights::FileAllAccess)
             || ace.flags().contains(AceFlags::InheritOnly)
-            || (protected && ace.flags().contains(AceFlags::Inherited))
+            || (protected == Some(true) && ace.flags().contains(AceFlags::Inherited))
         {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,

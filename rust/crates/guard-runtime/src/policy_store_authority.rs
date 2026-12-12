@@ -1,7 +1,7 @@
 use super::policy_store_migration::load_legacy_authority;
 use super::policy_store_persistence::{read_generation_floor, read_private_json};
 use super::*;
-use guard_policy_snapshot::{canonical_json_bytes, SnapshotError};
+use guard_policy_snapshot::SnapshotError;
 use sha2::{Digest, Sha256};
 use std::fs::{self, OpenOptions};
 use std::io::Read;
@@ -24,7 +24,7 @@ pub(super) fn authority_fingerprint(path: &Path) -> Option<String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
     }
     let mut file = options.open(path).ok()?;
     let opened = file.metadata().ok()?;
@@ -404,28 +404,11 @@ pub(super) fn load_combined_authority(
     expected_scope_digest: &str,
     verifier_key: &[u8; VERIFIER_KEY_BYTES],
 ) -> Result<LoadedAuthority, String> {
-    let record: PolicyAuthorityRecordV3 = serde_json::from_value(value.clone())
-        .map_err(|_| "native_policy_snapshot_state_invalid".to_owned())?;
-    let canonical = canonical_json_bytes(value).map_err(snapshot_error)?;
-    if bytes != canonical
-        || record.schema != AUTHORITY_RECORD_SCHEMA
-        || record.generation_floor == 0
-        || !is_lower_hex(&record.policy_digest, 64)
-        || !is_lower_hex(&record.floor_mac, 64)
-        || !crate::constant_time_eq(
-            super::policy_store_business_floor::authority_floor_mac(
-                record.generation_floor,
-                &record.policy_digest,
-                record.command_control_floor.as_ref(),
-                record.business_policy_floor.as_deref(),
-                verifier_key,
-            )?
-            .as_bytes(),
-            record.floor_mac.as_bytes(),
-        )
-    {
-        return Err("native_policy_snapshot_state_invalid".to_owned());
-    }
+    let record = super::policy_store_command_floor::authenticate_authority_record(
+        value,
+        bytes,
+        verifier_key,
+    )?;
     let mut snapshot = None;
     let mut canonical_snapshot = Vec::new();
     let mut invalid_on_startup = false;

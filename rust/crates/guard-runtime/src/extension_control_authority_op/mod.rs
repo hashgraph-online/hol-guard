@@ -21,6 +21,10 @@ mod catalog;
 mod chain;
 mod change_event;
 mod command_marker;
+#[cfg(any(target_os = "linux", all(test, unix)))]
+pub(crate) use command_marker::authenticate_existing as authenticate_command_marker;
+#[cfg(all(test, unix))]
+pub(crate) use command_marker::sign_marker as sign_command_marker_for_test;
 #[cfg(test)]
 mod command_marker_tests;
 mod commit;
