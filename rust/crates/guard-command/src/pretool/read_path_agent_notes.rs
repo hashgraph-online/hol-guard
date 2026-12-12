@@ -49,6 +49,9 @@ pub(in crate::pretool) fn codex_notes_document(
                     // The name check skips source files, so a script kept in a
                     // `secrets` or other credential folder is refused here.
                     && !guard_secure_fs::credential_directory_path(relative)
+                    // The same skip lets a credential-named script such as
+                    // `github-token.py` through, so the leaf is checked too.
+                    && !guard_secure_fs::sensitive_external_filename(canonical)
             })
     })
 }
