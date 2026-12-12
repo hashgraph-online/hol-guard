@@ -118,17 +118,23 @@ pub(super) fn prepare(
         within_root(ctx, &ctx.guard_home, path, "Cursor hook state")?;
     }
     let paths = [&hooks, &script, &managed, &backup, &state];
-    let before = paths
-        .iter()
-        .map(|path| files::snapshot(ctx, path))
-        .collect::<Step<Vec<_>>>()?;
-    if format == HookFormat::Descriptor
-        && before[1..=2]
-            .iter()
-            .flatten()
-            .any(|bytes| !format.owns(bytes))
-    {
-        return Ok(Err("cursor_hook_descriptor_unmanaged"));
+    let mut before = Vec::with_capacity(paths.len());
+    for (index, path) in paths.iter().enumerate() {
+        let snapshot = if format == HookFormat::Descriptor && matches!(index, 1 | 2) {
+            let path = ctx.absolute(path);
+            match path.symlink_metadata() {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                _ => {
+                    let Some(descriptor) = crate::cursor_hook_descriptor::read(&path) else {
+                        return Ok(Err("cursor_hook_descriptor_unmanaged"));
+                    };
+                    Some(descriptor.source.into_bytes())
+                }
+            }
+        } else {
+            files::snapshot(ctx, path)?
+        };
+        before.push(snapshot);
     }
     let mut preserved_sources = Vec::new();
     if require_managed_scripts {
@@ -137,9 +143,13 @@ pub(super) fn prepare(
         // accepted baseline.
         let installed = cursor::installed_format(ctx);
         if installed == format {
-            if !before[1].as_deref().is_some_and(|bytes| format.owns(bytes))
-                || !before[2].as_deref().is_none_or(|bytes| format.owns(bytes))
-            {
+            let live_owned = before[1].as_deref().is_some_and(|bytes| {
+                format == HookFormat::Descriptor || cursor_files::owns_legacy_script(bytes)
+            });
+            let managed_owned = before[2].as_deref().is_none_or(|bytes| {
+                format == HookFormat::Descriptor || cursor_files::owns_legacy_script(bytes)
+            });
+            if !live_owned || !managed_owned {
                 return Ok(Err("cursor_hook_script_changed_during_rebind"));
             }
         } else if format == HookFormat::Descriptor {
@@ -174,8 +184,8 @@ pub(super) fn prepare(
         }
     };
     let entries = all_entries(ask, facts, attestation)?;
-    let resolved_script = path_text(&ctx.resolved(&script));
-    let merged = merge(ask, &payload, &entries, &resolved_script)?;
+    let registered_script = path_text(&cursor_files::registered_script_path(ctx, format));
+    let merged = merge(ask, &payload, &entries, &registered_script)?;
     let source = script_source(ask, facts, attestation, format)?;
     let (manifest, saved) = manifest(ctx, attestation, format, &source);
     let backup_after = match &before[3] {
@@ -241,10 +251,10 @@ fn preserved_legacy_sources(ctx: &Ctx) -> Step<Option<Vec<Change>>> {
     let managed_bytes = files::snapshot(ctx, &managed)?;
     if !live_bytes
         .as_deref()
-        .is_some_and(|bytes| format.owns(bytes))
+        .is_some_and(cursor_files::owns_legacy_script)
         || !managed_bytes
             .as_deref()
-            .is_none_or(|bytes| format.owns(bytes))
+            .is_none_or(cursor_files::owns_legacy_script)
     {
         return Ok(None);
     }

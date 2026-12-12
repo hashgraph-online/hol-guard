@@ -7,9 +7,9 @@ use std::path::Path;
 use serde_json::{json, Map, Value};
 
 use super::cursor::{
-    self, get, malformed, runtime, wire, Ask, Attestation, Facts, HookFormat, BLOCKING, EVENTS,
+    get, malformed, runtime, wire, Ask, Attestation, Facts, HookFormat, BLOCKING, EVENTS,
 };
-use super::cursor_files::live_script;
+use super::cursor_files::{live_script, registered_script_path};
 use super::files::{self, Doc};
 use super::{path_text, Failure, Step};
 use crate::pyjson::PyVal;
@@ -28,7 +28,7 @@ pub(super) fn entries(
 ) -> Step<Vec<(&'static str, Step<PyVal>)>> {
     facts.require_bridge()?;
     let ctx = ask.ctx;
-    let script = path_text(&ctx.resolved(&cursor::script_path(ctx, format)));
+    let script = path_text(&registered_script_path(ctx, format));
     let mut prefix = Vec::new();
     if let Some(bridge) = &facts.bridge {
         prefix.extend([bridge.clone(), "cursor-hook-bridge".to_owned()]);
@@ -337,11 +337,16 @@ pub(super) fn without_managed(
 }
 
 /// Live Guard commands and whether each boots the frozen control plane.
-pub(super) fn live_commands(ask: &Ask, hooks: &[(String, PyVal)]) -> Step<Vec<(String, bool)>> {
+pub(super) fn live_commands(
+    ask: &Ask,
+    hooks: &[(String, PyVal)],
+    obsolete_descriptor_path: Option<&Path>,
+) -> Step<(Vec<(String, bool)>, bool)> {
     let mut request = Map::new();
     request.insert("hooks".into(), pairs(hooks)?);
     let answer = ask.hook_config("commands", request)?;
     let mut commands = Vec::new();
+    let mut obsolete_descriptor = false;
     for item in answer["commands"].as_array().ok_or_else(malformed)? {
         let fields = item.as_object().filter(|fields| fields.len() == 3);
         let (Some(Value::String(command)), Some(Value::Bool(frozen)), Some(Value::String(script))) = (
@@ -351,9 +356,13 @@ pub(super) fn live_commands(ask: &Ask, hooks: &[(String, PyVal)]) -> Step<Vec<(S
         ) else {
             return Err(malformed());
         };
-        if live_script(ask.ctx, Path::new(script)) {
+        let script = Path::new(script);
+        if Some(script) == obsolete_descriptor_path {
+            obsolete_descriptor = true;
+        }
+        if live_script(ask.ctx, script) {
             commands.push((command.clone(), *frozen));
         }
     }
-    Ok(commands)
+    Ok((commands, obsolete_descriptor))
 }

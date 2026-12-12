@@ -77,7 +77,7 @@ pub(super) fn client(
             if descriptor == cursor_hook_descriptor::FLAG && flag == EVENT_FLAG =>
         {
             (
-                cursor_hook_descriptor::read(Path::new(path))?,
+                cursor_hook_descriptor::read(Path::new(path))?.constants,
                 event.as_str(),
             )
         }

@@ -5,7 +5,10 @@ use std::path::Path;
 
 use super::copilot_install::rendered;
 use super::cursor::{self, Ask, HookFormat};
-use super::cursor_files::{read_text, restore, unlink, unlink_file, write_authorized};
+use super::cursor_files::{
+    owns_legacy_script, read_text, registered_script_path, restore, unlink, unlink_file,
+    write_authorized,
+};
 use super::cursor_hooks::without_managed;
 use super::files::{self, within_root, Doc};
 use super::{path_text, Step};
@@ -16,8 +19,19 @@ pub(super) fn uninstall(ask: &Ask) -> Step<Doc> {
     let ctx = ask.ctx;
     let hooks = cursor::hooks_path(ctx);
     let script = cursor::script_path(ctx, HookFormat::Legacy);
+    let managed = cursor::managed_script_path(ctx, HookFormat::Legacy);
+    let descriptor = cursor::script_path(ctx, HookFormat::Descriptor);
+    let managed_descriptor = cursor::managed_script_path(ctx, HookFormat::Descriptor);
     within_root(ctx, &ctx.home, &hooks, "Cursor hooks")?;
     within_root(ctx, &ctx.home, &script, "Cursor hook script")?;
+    within_root(ctx, &ctx.guard_home, &managed, "Cursor managed hook script")?;
+    within_root(ctx, &ctx.home, &descriptor, "Cursor hook descriptor")?;
+    within_root(
+        ctx,
+        &ctx.guard_home,
+        &managed_descriptor,
+        "Cursor managed hook descriptor",
+    )?;
     let backup = cursor::digest_path(ctx, &hooks, "hooks-", "backup");
     let state = cursor::digest_path(ctx, &hooks, "hooks-", "state");
     within_root(ctx, &ctx.guard_home, &backup, "Cursor hook backup")?;
@@ -32,7 +46,7 @@ pub(super) fn uninstall(ask: &Ask) -> Step<Doc> {
         remove_managed(
             ask,
             &hooks,
-            &cursor::script_path(ctx, cursor::installed_format(ctx)),
+            &registered_script_path(ctx, cursor::installed_format(ctx)),
             &backup,
         )?
     } else {
@@ -49,28 +63,18 @@ pub(super) fn uninstall(ask: &Ask) -> Step<Doc> {
     }
     if ctx.absolute(&script).is_file() {
         let source = read_text(ctx, &script, "The Cursor hook script")?.unwrap_or_default();
-        if HookFormat::Legacy.owns(source.as_bytes()) {
+        if owns_legacy_script(source.as_bytes()) {
             unlink(ctx, &script)?;
         }
     }
-    let managed = cursor::managed_script_path(ctx, HookFormat::Legacy);
     if super::cursor_files::live_script(ctx, &managed)
         && read_text(ctx, &managed, "The Cursor managed hook script")
-            .is_ok_and(|source| source.is_some_and(|text| HookFormat::Legacy.owns(text.as_bytes())))
+            .is_ok_and(|source| source.is_some_and(|text| owns_legacy_script(text.as_bytes())))
     {
-        within_root(ctx, &ctx.guard_home, &managed, "Cursor managed hook script")?;
         unlink(ctx, &managed)?;
     }
-    let descriptor = cursor::script_path(ctx, HookFormat::Descriptor);
-    for (root, path) in [
-        (&ctx.home, &descriptor),
-        (
-            &ctx.guard_home,
-            &cursor::managed_script_path(ctx, HookFormat::Descriptor),
-        ),
-    ] {
+    for path in [&descriptor, &managed_descriptor] {
         if crate::cursor_hook_descriptor::read(&ctx.absolute(path)).is_some() {
-            within_root(ctx, root, path, "Cursor hook descriptor")?;
             unlink(ctx, path)?;
         }
     }
@@ -107,7 +111,7 @@ fn remove_managed(ask: &Ask, hooks: &Path, script: &Path, backup: &Path) -> Step
     let Ok(payload) = pyjson::parse(&text) else {
         return Ok(Removal::Unreadable);
     };
-    let (cleaned, removed) = without_managed(ask, &payload, &path_text(&ctx.resolved(script)))?;
+    let (cleaned, removed) = without_managed(ask, &payload, &path_text(script))?;
     if !removed {
         return Ok(Removal::AlreadyClean);
     }

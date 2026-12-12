@@ -288,10 +288,8 @@ pub(super) fn detect(spec: &Spec, ask: &Ask, contents: Option<&Captured>) -> Ste
         Some(PyVal::Dict(nested)) => nested.clone(),
         _ => payload,
     };
-    if let Some(command) = cursor_hooks::live_commands(ask, &nested)?
-        .into_iter()
-        .next()
-    {
+    let (commands, _) = cursor_hooks::live_commands(ask, &nested, None)?;
+    if let Some(command) = commands.into_iter().next() {
         found["found_paths"]
             .as_array_mut()
             .ok_or(Failure::Invalid)?

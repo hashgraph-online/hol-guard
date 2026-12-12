@@ -26,15 +26,10 @@ impl HookFormat {
             Self::Descriptor => crate::cursor_hook_descriptor::FILE_NAME,
         }
     }
+}
 
-    pub(super) fn owns(self, bytes: &[u8]) -> bool {
-        match self {
-            Self::Legacy => {
-                std::str::from_utf8(bytes).is_ok_and(crate::cursor_hook_config::is_managed_script)
-            }
-            Self::Descriptor => crate::cursor_hook_descriptor::parse(bytes).is_some(),
-        }
-    }
+pub(super) fn owns_legacy_script(bytes: &[u8]) -> bool {
+    std::str::from_utf8(bytes).is_ok_and(crate::cursor_hook_config::is_managed_script)
 }
 
 pub(super) fn script_path(ctx: &Ctx, format: HookFormat) -> PathBuf {
@@ -43,6 +38,14 @@ pub(super) fn script_path(ctx: &Ctx, format: HookFormat) -> PathBuf {
 
 pub(super) fn managed_script_path(ctx: &Ctx, format: HookFormat) -> PathBuf {
     cursor::managed_dir(ctx).join(format.name())
+}
+
+pub(super) fn registered_script_path(ctx: &Ctx, format: HookFormat) -> PathBuf {
+    let path = script_path(ctx, format);
+    match format {
+        HookFormat::Legacy => ctx.resolved(&path),
+        HookFormat::Descriptor => ctx.absolute(&path),
+    }
 }
 
 /// The format named by the installed state, or the on-disk format for a
@@ -63,7 +66,8 @@ pub(super) fn installed_format(ctx: &Ctx) -> HookFormat {
     }
     if ctx
         .absolute(&script_path(ctx, HookFormat::Descriptor))
-        .is_file()
+        .symlink_metadata()
+        .is_ok()
     {
         HookFormat::Descriptor
     } else {
@@ -153,8 +157,15 @@ fn not_a_directory(error: &std::io::Error) -> bool {
     error.kind() == ErrorKind::NotADirectory
 }
 
-/// A live hook script Guard would run: managed name, no link, a file.
+/// A live hook script Guard would run.
 pub(super) fn live_script(ctx: &Ctx, path: &Path) -> bool {
+    if path
+        .file_name()
+        .and_then(|file| file.to_str())
+        .is_some_and(|file| file.eq_ignore_ascii_case(crate::cursor_hook_descriptor::FILE_NAME))
+    {
+        return crate::cursor_hook_descriptor::read(&ctx.absolute(path)).is_some();
+    }
     managed_script_name(path) && !contains_symlink(ctx, path) && ctx.absolute(path).is_file()
 }
 

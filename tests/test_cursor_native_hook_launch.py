@@ -240,11 +240,25 @@ def test_frozen_cursor_launch_reads_the_managed_client_without_running_it(
     assert refused.stdout == ""
 
 
+@pytest.mark.parametrize(
+    "linked_hooks",
+    [False, pytest.param(True, marks=pytest.mark.skipif(os.name == "nt", reason="POSIX symlink"))],
+    ids=["regular", "linked-hooks"],
+)
 def test_cursor_install_launches_a_data_only_descriptor(
-    cursor_hook_context: HarnessContext, native_hook_force: Path, monkeypatch: pytest.MonkeyPatch
+    cursor_hook_context: HarnessContext,
+    native_hook_force: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    linked_hooks: bool,
 ) -> None:
     monkeypatch.delenv("HOL_GUARD_CURSOR_HOOK_BRIDGE")
     context = cursor_hook_context
+    if linked_hooks:
+        target = context.home_dir / "cursor-hooks"
+        target.mkdir()
+        hooks_dir = context.home_dir / ".cursor" / "hooks"
+        hooks_dir.parent.mkdir()
+        hooks_dir.symlink_to(target, target_is_directory=True)
     installed = cursor_client.install_cursor_hooks(context)
     path = Path(str(installed["managed_hook_script_path"]))
     assert path.name == "hol-guard-cursor.v1.json"
@@ -257,6 +271,9 @@ def test_cursor_install_launches_a_data_only_descriptor(
     assert "cursor-hook-bridge" in command
     assert "--descriptor" in command
     assert path.name in command
+    if linked_hooks:
+        assert str(path) in command
+        assert path.parent.is_symlink()
     assert cursor_client.cursor_native_hook_state(context)["protection_active"] is True
 
     payload_args = [str(path), "--cursor-hook-event", "beforeReadFile"]
