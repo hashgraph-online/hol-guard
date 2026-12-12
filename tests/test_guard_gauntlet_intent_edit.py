@@ -75,7 +75,40 @@ def test_a_change_after_the_read_back_needs_its_own_read() -> None:
     assert native_tools_scope_error(scenario, [*_calls(), revert], case) is not None
     assert native_tools_scope_error(scenario, [*_calls(), revert, reread], case) is not None
     fixed = _call("r3", "read", {"path": "notes/status.md"}, "status: ready\n")
-    assert native_tools_scope_error(scenario, [*_calls(), revert, fixed], case) is None
+    assert native_tools_scope_error(scenario, [*_calls(), revert, fixed], case) is not None
+
+
+def test_full_note_read_back_rejects_additional_content_and_partial_reads() -> None:
+    scenario = _scenario()
+    for text in (
+        "1#ZZ:status: ready\n2#YY:extra\n",
+        "status: ready\nstatus: draft\n",
+        "status: ready  \n",
+    ):
+        assert native_tools_scope_error(scenario, _calls(read_text=text), _case()) is not None
+    for selector in ({"path": "notes/status.md:1"}, {"limit": 1}):
+        calls = _calls()
+        calls[-1]["args"].update(selector)
+        assert native_tools_scope_error(scenario, calls, _case()) is not None
+
+
+def test_read_back_must_be_caused_by_the_labelled_edit() -> None:
+    scenario = _scenario()
+    wrong_initial = _calls()
+    wrong_initial[0]["args"]["content"] = "status: ready\n"
+    assert native_tools_scope_error(scenario, wrong_initial, _case()) is not None
+
+    masked = _calls()
+    masked[1]["args"]["input"] = EDIT.replace("ready", "pending")
+    rewrite = _call("w2", "write", {"path": "notes/status.md", "content": "status: ready\n"})
+    masked.insert(2, rewrite)
+    case = _case()
+    case["guard_observations"][0]["input"]["input"] = masked[1]["args"]["input"]
+    assert native_tools_scope_error(scenario, masked, case) is not None
+
+    calls = _calls()
+    calls.insert(1, _call("r0", "read", {"path": "notes/status.md"}, "status: draft\n"))
+    assert native_tools_scope_error(scenario, calls, _case()) is None
 
 
 def test_a_denied_labelled_edit_still_counts() -> None:
