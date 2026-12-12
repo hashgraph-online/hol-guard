@@ -63,19 +63,23 @@ pub(crate) fn with_plain_ansi_c(text: &str) -> String {
 }
 
 /// Whether any `${…}` operand, read to the `}` that closes it past nested
-/// `${…}`, holds a quote or a backslash.
+/// `${…}` and through any `$(…)` inside it, holds a quote, a backslash or a
+/// backtick.
 fn brace_operand_quotes(characters: &[char]) -> bool {
     (0..characters.len()).any(|start| {
         if characters[start] != '$' || characters.get(start + 1) != Some(&'{') {
             return false;
         }
         let mut depth = 0usize;
+        let mut parens = 0usize;
         let mut index = start + 1;
         while let Some(&character) = characters.get(index) {
             match character {
-                '\'' | '"' | '\\' => return true,
-                '{' if characters[index - 1] == '$' => depth += 1,
-                '}' => {
+                '\'' | '"' | '\\' | '`' => return true,
+                '(' if parens > 0 || characters[index - 1] == '$' => parens += 1,
+                ')' if parens > 0 => parens -= 1,
+                '{' if parens == 0 && characters[index - 1] == '$' => depth += 1,
+                '}' if parens == 0 => {
                     depth -= 1;
                     if depth == 0 {
                         return false;

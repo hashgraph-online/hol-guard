@@ -68,6 +68,8 @@ fn a_parameter_operand_with_quotes_of_its_own_reads_as_the_raw_text() {
         r#"echo "${x:-'a'}" $'\x69d'"#,
         r#"echo "${x:-${y}"it's"}"; $'\x69d'; echo "${x:-${y}"it's"}""#,
         r#"echo "${x:-${y:-z}'}" $'\x69d'"#,
+        r#"echo "${x:-$(printf x})"it's"}"; $'\x65cho' MARKER"#,
+        r#"echo "${x:-$( (printf x}) )"it's"}"; $'\x65cho' MARKER"#,
     ] {
         assert!(
             crate::shell_plain_ansi_c::opens_dollar_quote(text),
@@ -79,5 +81,11 @@ fn a_parameter_operand_with_quotes_of_its_own_reads_as_the_raw_text() {
     ));
     assert!(!crate::shell_plain_ansi_c::opens_dollar_quote(
         "echo \"${x:-${HOME}}: $(grep -c '^M$' README.md)\""
+    ));
+    assert!(!crate::shell_plain_ansi_c::opens_dollar_quote(
+        "grep -c '^M$' README.md; echo \"${x:-$(date)}\""
+    ));
+    assert!(!crate::shell_plain_ansi_c::opens_dollar_quote(
+        "echo \"${x:-$((1 + 2))}: $(grep -c '^M$' README.md)\""
     ));
 }
