@@ -361,3 +361,26 @@ fn the_looped_value_and_printf_shapes_keep_their_floor_when_they_run_something_e
         assert_ne!(action, "allow", "{command}: {code}");
     }
 }
+
+#[test]
+fn a_counted_poll_that_reads_through_a_pipeline_allows() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        r#"for i in $(seq 1 60); do n=$(gh pr checks 12 --repo example-org/widgets | awk -F'\t' '$2=="pending"' | grep -vc Reviewer); [ "$n" -eq 0 ] && break; sleep 30; done"#,
+        r#"for i in 1 2 3; do n=$(gh pr checks 12 --repo example-org/widgets | wc -l); [ "$n" -eq 0 ] && break; sleep 5; done; echo done"#,
+    ] {
+        assert_eq!(decision(&controls, command).0, "allow", "{command}");
+    }
+}
+
+#[test]
+fn a_poll_pipeline_stage_that_writes_or_runs_its_input_keeps_its_answer() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        r#"for i in 1 2; do n=$(git status --porcelain | tee out.txt | wc -l); [ "$n" -eq 0 ] && break; sleep 5; done"#,
+        r#"for i in 1 2; do n=$(cat ~/.ssh/id_rsa | wc -l); [ "$n" -eq 0 ] && break; sleep 5; done"#,
+        r#"for i in 1 2; do n=$(git status --porcelain | sh); [ "$n" -eq 0 ] && break; sleep 5; done"#,
+    ] {
+        assert_ne!(decision(&controls, command).0, "allow", "{command}");
+    }
+}

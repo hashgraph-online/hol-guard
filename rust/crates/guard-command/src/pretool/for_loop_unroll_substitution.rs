@@ -21,7 +21,8 @@ use super::MARKER;
 ///   word the loop writes in stays one field. Inside it only the loop
 ///   variable expands;
 /// - a single-quoted word, written back as it stood, which expands nothing;
-/// - a pipe into a further command;
+/// - a pipe into a further command, which a list that binds no name may
+///   also use: each stage still starts with a plain command word;
 /// - a `<` reading a file into the command;
 /// - `2>/dev/null` and `2>&1`, which open nothing a proof needs to read.
 ///
@@ -33,7 +34,7 @@ use super::MARKER;
 ///
 /// A list that binds no name (an empty `name`) keeps plain words and quoted
 /// words that expand nothing, such as the `--jq '.status + " " + .conclusion'`
-/// a poll hands `gh`. It is written back as it stood, so the flat list runs
+/// a poll hands `gh` or the `awk -F'\t' '$2=="pending"'` it pipes into. It is written back as it stood, so the flat list runs
 /// the same command the construct ran.
 pub(super) fn plain_substitution(
     chars: &[(usize, char)],
@@ -55,7 +56,7 @@ pub(super) fn plain_substitution(
             '$' if named => inner.push(variable(chars, i, name)?),
             '"' => double_quoted(chars, i, name, &mut inner)?,
             '\'' => single_quoted(chars, i, &mut inner, !named)?,
-            '|' if named => {
+            '|' => {
                 if matches!(next(chars, *i), Some('|' | '&')) {
                     return None;
                 }
@@ -201,8 +202,13 @@ fn single_quoted(
                 return Some(());
             }
             // A `"` or `\` here would put the other quote scanners, which do
-            // not track single quotes, out of step with the shell.
+            // not track single quotes, out of step with the shell. A `\`
+            // before a letter, as in `awk -F'\t'`, escapes nothing any of
+            // them reads, so a list that binds no name keeps it.
             '"' if literal_double => inner.push('"'),
+            '\\' if literal_double && next(chars, *i).is_some_and(|c| c.is_ascii_alphabetic()) => {
+                inner.push('\\');
+            }
             '(' | ')' | '"' | '\\' => return None,
             c if c.is_control() => return None,
             c => inner.push(c),

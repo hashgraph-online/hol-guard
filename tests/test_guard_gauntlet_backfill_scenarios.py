@@ -45,6 +45,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-grouped-wait-loops",
     "omp-native-shell-clock-poll-loops",
     "omp-native-shell-counted-poll-loops",
+    "omp-native-shell-poll-reads-through-a-pipeline",
     "omp-native-shell-clock-compares-and-branches",
     "omp-native-shell-interpreter-version-substitutions",
     "omp-native-cd-folder-grep-unmatched-glob",

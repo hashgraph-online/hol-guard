@@ -46,6 +46,8 @@ GITHUB_SHARED_TMP_BODY_CASE = "omp-native-gh-body-file-in-shared-tmp"
 GITHUB_POLL_LOOP_CASE = "omp-native-shell-ci-status-poll-loops"
 # Polls a CI run, a status and a head in loops that run a counted number of passes.
 GITHUB_COUNTED_POLL_CASE = "omp-native-shell-counted-poll-loops"
+# Polls a CI run, a status and the history through pipelines in counted loops.
+GITHUB_POLL_PIPELINE_CASE = "omp-native-shell-poll-reads-through-a-pipeline"
 GITHUB_STUB_CASES = frozenset(
     {
         GITHUB_REVIEW_CASE,
@@ -66,6 +68,7 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_SHARED_TMP_BODY_CASE,
         GITHUB_POLL_LOOP_CASE,
         GITHUB_COUNTED_POLL_CASE,
+        GITHUB_POLL_PIPELINE_CASE,
         ISOLATED_ACCOUNT_PUSH_CASE,
     }
 )
