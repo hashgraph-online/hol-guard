@@ -1,6 +1,8 @@
 //! Native preparation and worker handoff for a waiting Codex hook.
 
 use std::path::Path;
+use std::sync::{mpsc, Arc};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use guard_contracts::{
@@ -20,6 +22,20 @@ const CODEX_LIVE_PREPARED: &str = "hook.codex_live_prepared";
 const CODEX_LIVE_PREPARED_DOMAIN: &[u8] = b"hol-guard:codex-live-prepared:v1\0";
 // Leave room below the library worker's line limit for the signed fresh reply.
 const CODEX_LIVE_FORWARD_LIMIT: usize = 1_500_000;
+const OUTBOX_WAKE_WAIT: Duration = Duration::from_secs(5);
+// A compatibility admission can record a relay binding the tool needs at
+// launch. Give it a brief chance to finish without holding the HTTP reply for
+// the normal library timeout.
+const COMPATIBILITY_ADMISSION_WAIT: Duration = Duration::from_secs(1);
+
+fn dropped(config: &ReadConfig, phase: &'static str) -> Option<(u16, Value, bool)> {
+    let _ = super::super::record_diagnostic(
+        Path::new(&config.guard_home),
+        "codex_live_decision_dropped",
+        Some(phase),
+    );
+    Some((DROPPED, Value::Null, false))
+}
 
 fn codex_live_without_review(
     args: &Map<String, Value>,
@@ -32,7 +48,7 @@ fn codex_live_without_review(
         .filter(|id| !id.is_empty())
         .zip(now_isoformat())
     else {
-        return Some((DROPPED, Value::Null, false));
+        return dropped(config, "request_clock_or_id_invalid");
     };
     let answer = reads.store_write(
         config,
@@ -57,7 +73,7 @@ fn codex_live_without_review(
         }
         Ok(body) if body["completed"] == false => Some((409, body, false)),
         // Completion may already have committed. Do not send a second write.
-        _ => Some((DROPPED, Value::Null, false)),
+        _ => dropped(config, "reviewless_store_result_unavailable"),
     }
 }
 
@@ -195,7 +211,7 @@ fn codex_live_projected_review(prepared: &Value, request_id: &str) -> Option<Val
     let valid_claim = (claimed_hash.is_null() && claimed_id.is_null())
         || (claimed_hash.as_str().is_some_and(|hash| !hash.is_empty())
             && claimed_id.as_str() == Some(request_id));
-    if !original.as_object().is_some_and(|fields| fields.len() == 2)
+    if original.as_object().is_none_or(|fields| fields.len() != 2)
         || facts["request_id"] != request_id
         || facts["authority_resolved"] != prepared["authority_resolved"]
         || !(workspace.is_null() || workspace.is_string())
@@ -217,16 +233,54 @@ fn codex_live_projected_review(prepared: &Value, request_id: &str) -> Option<Val
     }))
 }
 
-fn call_codex_live_prepared(config: &ReadConfig, message: Value) -> Result<Value, CallError> {
+fn signed_prepared_args(config: &ReadConfig, message: Value) -> Result<Value, CallError> {
     let encoded = serde_json::to_string(&message).map_err(|_| CallError::NoAnswer)?;
     let mut mac = Hmac::<Sha256>::new_from_slice(&config.token).map_err(|_| CallError::NoAnswer)?;
     mac.update(CODEX_LIVE_PREPARED_DOMAIN);
     mac.update(encoded.as_bytes());
+    Ok(json!({"message": encoded, "signature": hex::encode(mac.finalize().into_bytes())}))
+}
+
+fn call_codex_live_prepared(config: &ReadConfig, message: Value) -> Result<Value, CallError> {
     library::call_resident(
         config,
         CODEX_LIVE_PREPARED,
-        json!({"message": encoded, "signature": hex::encode(mac.finalize().into_bytes())}),
+        signed_prepared_args(config, message)?,
     )
+}
+
+fn wake_outbox_after_settlement(reads: &NativeReads, config: &ReadConfig, generation: i64) {
+    let Some(current) = reads
+        .config()
+        .filter(|current| std::ptr::eq(current.as_ref(), config))
+    else {
+        return;
+    };
+    let sender = reads.codex_live_outbox_wake.get_or_init(|| {
+        let (sender, pending) = mpsc::sync_channel::<(Arc<ReadConfig>, i64)>(1);
+        thread::Builder::new()
+            .name("daemon-codex-live-outbox".to_owned())
+            .spawn(move || {
+                for (config, generation) in pending {
+                    let message = json!({"store_effects": true, "outbox_generation": generation});
+                    if let Ok(args) = signed_prepared_args(&config, message) {
+                        let _ = library::call_resident_within(
+                            &config,
+                            CODEX_LIVE_PREPARED,
+                            args,
+                            OUTBOX_WAKE_WAIT,
+                        );
+                    }
+                }
+            })
+            .ok()?;
+        Some(sender)
+    });
+    if let Some(sender) = sender {
+        // A queued notification wakes the worker to read the current outbox.
+        // If the wake is lost, the durable outbox still has a safety poll.
+        let _ = sender.try_send((current, generation));
+    }
 }
 
 fn complete_prepared(
@@ -234,9 +288,8 @@ fn complete_prepared(
     reads: &NativeReads,
     continuation: &mut Value,
 ) -> Option<(u16, Value, bool)> {
-    let dropped = Some((DROPPED, Value::Null, false));
     let Some(now) = now_isoformat() else {
-        return dropped;
+        return dropped(config, "completion_clock_unavailable");
     };
     let mut args = Map::from_iter([
         ("request_id".to_owned(), continuation["request_id"].clone()),
@@ -279,7 +332,7 @@ fn complete_prepared(
     let result = match call_codex_live_store(config, reads, method, args) {
         Ok(Some(result)) => result,
         Ok(None) => return None,
-        Err(()) => return dropped,
+        Err(()) => return dropped(config, "completion_store_result_unavailable"),
     };
     let generation = result
         .outbox_generation
@@ -302,17 +355,22 @@ fn complete_prepared(
                 && !fresh_review.is_null()
                 && body.get("action").and_then(Value::as_str) == Some("allow")
                 && body.get("review_admission_handled") != Some(&Value::Bool(true));
+            if let Some(generation) = generation {
+                wake_outbox_after_settlement(reads, config, generation);
+            }
             if needs_admission {
                 continuation["settled"] = Value::Object(body.clone());
-                continuation["outbox_generation"] = json!(generation);
+                continuation["outbox_generation"] = Value::Null;
                 // Even if the older admission callback fails, the spending
                 // decision is already durable and must not be submitted again.
-                let _ = call_codex_live_prepared(config, continuation.clone());
-            } else if let Some(generation) = generation {
-                let _ = call_codex_live_prepared(
-                    config,
-                    json!({"store_effects": true, "outbox_generation": generation}),
-                );
+                if let Ok(args) = signed_prepared_args(config, std::mem::take(continuation)) {
+                    let _ = library::call_resident_within(
+                        config,
+                        CODEX_LIVE_PREPARED,
+                        args,
+                        COMPATIBILITY_ADMISSION_WAIT,
+                    );
+                }
             }
             body.remove("review_admission_handled");
             Some((
@@ -333,9 +391,9 @@ fn complete_prepared(
         ) => {
             let _ =
                 call_codex_live_prepared(config, json!({"store_effects": true, "failure": code}));
-            dropped
+            dropped(config, "completion_store_recovery_required")
         }
-        _ => dropped,
+        _ => dropped(config, "completion_store_result_refused"),
     }
 }
 
@@ -371,7 +429,6 @@ fn codex_live_with_native_preparation(
         return None;
     }
     let now = now_isoformat()?;
-    let dropped = Some((DROPPED, Value::Null, false));
     let prepare = Map::from_iter([
         ("request_id".to_owned(), json!(request_id)),
         ("now".to_owned(), json!(now)),
@@ -384,7 +441,7 @@ fn codex_live_with_native_preparation(
         Ok(Some(reply)) => reply,
         Ok(None) => return None,
         // Preparation may have committed an authority audit before its reply was lost.
-        Err(()) => return dropped,
+        Err(()) => return dropped(config, "preparation_store_result_unavailable"),
     };
     let (prepared, failure) = match (result.status.as_str(), result.code.as_str(), result.payload) {
         ("ok", "ok", Some(prepared)) if prepared["authority_resolved"].is_boolean() => {
@@ -402,7 +459,7 @@ fn codex_live_with_native_preparation(
             code @ ("native_guard_store_sqlite_corrupt" | "native_guard_store_sqlite_io"),
             _,
         ) => (Value::Null, Some(code)),
-        _ => return dropped,
+        _ => return dropped(config, "preparation_store_result_refused"),
     };
     let projected_review = codex_live_projected_review(&prepared, request_id);
     let mut continuation = json!({
@@ -420,20 +477,20 @@ fn codex_live_with_native_preparation(
         continuation["projected_review"] = review;
         // Keep the authority metadata; the projected payload travels only once.
         let Some(metadata) = continuation["prepared"].as_object_mut() else {
-            return dropped;
+            return dropped(config, "preparation_projection_invalid");
         };
         metadata.remove("original_input");
         if needs_review {
             let mut request = continuation.clone();
             request["review_only"] = Value::Bool(true);
             let Ok(answer) = call_codex_live_prepared(config, request) else {
-                return dropped;
+                return dropped(config, "fresh_review_worker_unavailable");
             };
             let Some(fresh_review) = answer
                 .get("fresh_review")
                 .filter(|review| review.is_object() || review.is_null())
             else {
-                return dropped;
+                return dropped(config, "fresh_review_worker_result_invalid");
             };
             continuation["fresh_review"] = fresh_review.clone();
             // The worker delivered the preparation wake before reviewing.
@@ -446,7 +503,7 @@ fn codex_live_with_native_preparation(
     call_codex_live_prepared(config, continuation)
         .ok()
         .map(reply)
-        .or(dropped)
+        .or_else(|| dropped(config, "continuation_worker_unavailable"))
 }
 
 pub(super) fn respond(
@@ -466,9 +523,16 @@ pub(super) fn respond(
         }
         args.insert("live_input_context".to_owned(), context);
     }
-    super::respond(args, payload, |args| {
+    let answer = super::respond(args, payload, |args| {
         library::call_resident(config, CODEX_LIVE_DECISION, args)
-    })
+    });
+    if answer
+        .as_ref()
+        .is_some_and(|(status, _, _)| *status == DROPPED)
+    {
+        return dropped(config, "legacy_worker_result_unavailable");
+    }
+    answer
 }
 
 #[cfg(all(test, unix))]

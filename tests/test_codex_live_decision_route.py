@@ -8,6 +8,7 @@ the bridge printed the original deny, so an approved command never ran.
 from __future__ import annotations
 
 import hmac
+import http.client
 import json
 import sqlite3
 import urllib.error
@@ -309,6 +310,19 @@ def test_live_decision_releases_only_the_approved_codex_action(
                     if refusal.code != 409:
                         raise
                     reply = {"status": refusal.code, "body": json.load(refusal)}
+            except http.client.RemoteDisconnected as error:
+                log = store.guard_home / "logs" / "daemon.log"
+                phases = []
+                if log.is_file():
+                    for line in log.read_text(encoding="utf-8").splitlines():
+                        try:
+                            entry = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        if isinstance(entry, dict) and entry.get("event") == "codex_live_decision_dropped":
+                            phases.append(entry.get("detail"))
+                error.add_note(f"Rust live-decision failure phases: {phases}")
+                raise
         finally:
             daemon.stop()
     else:

@@ -30,7 +30,8 @@ pub(crate) fn request_existing_owner(
     payload: &[u8],
     deadline: Instant,
 ) -> Result<Option<Vec<u8>>, String> {
-    let client_lease = lease::acquire_until(state_base, deadline)?;
+    // Release the caller's storage gate even if a lease heartbeat is flushing.
+    let client_lease = lease::acquire_until(state_base, deadline)?.finish_in_background();
     let digest = runtime_digest()?;
     try_home_states(state_base, payload, deadline, &digest, &client_lease, true)
 }

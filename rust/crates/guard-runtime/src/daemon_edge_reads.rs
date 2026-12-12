@@ -188,10 +188,13 @@ impl ReadConfig {
 /// How long after reporting ready a daemon still counts as starting.
 const STARTUP_SETTLE: Duration = Duration::from_secs(60);
 
+type CodexOutboxWakeSender = std::sync::mpsc::SyncSender<(Arc<ReadConfig>, i64)>;
+
 /// What the edge knows from its daemon: the handshake, once it arrives, and
 /// the socket that reports answered requests back.
 pub(super) struct NativeReads {
     config: RwLock<Option<Arc<ReadConfig>>>,
+    pub(super) codex_live_outbox_wake: std::sync::OnceLock<Option<CodexOutboxWakeSender>>,
     activity: Option<ActivitySocket>,
     last_activity: Mutex<Option<Instant>>,
     request_ids: AtomicU64,
@@ -227,6 +230,7 @@ impl NativeReads {
         });
         Self {
             config: RwLock::new(None),
+            codex_live_outbox_wake: std::sync::OnceLock::new(),
             activity,
             last_activity: Mutex::new(None),
             request_ids: AtomicU64::new(0),
