@@ -44,7 +44,7 @@ against a bundled local fixture while checking a labeled pair of workflow config
 analyzer or contained probe cannot produce high-confidence evidence, the two cases count as unavailable.
 The default run uses static checks only.
 
-Each fixture runs twice in separate temporary directories with a fixed observation time. The report counts false positives and negatives against the designated rule, reports unavailable scans separately, and shows how many labeled cases were correct at each confidence level. Ambiguous and incomplete fixtures stay outside the error-rate denominators. The report contains rule IDs and decision fields. The fixtures use reserved domains, and the run performs no runtime or remote checks.
+Each fixture runs twice in separate temporary directories with a fixed observation time. The report counts false positives and negatives against the designated rule, reports unavailable scans separately, and shows how many labeled cases were correct at each confidence level. Ambiguous and incomplete fixtures stay outside the error-rate denominators. The report contains rule IDs and decision fields. Both modes use local fixtures with reserved domains.
 
 Read `labeledCaseCoverage` alongside the error rates. A missing, unfinished, or unexpectedly inapplicable check is unavailable. `expectedNotApplicable` counts deliberate exceptions, such as a benign fixture whose MCP URL appears only in documentation. Those cases contribute to coverage because the scanner correctly recognized that the check did not apply. Compare only unchanged cases when the expected checks or corpus change.
 
