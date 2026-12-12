@@ -14,6 +14,7 @@ import uuid
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import TypedDict
 
 from .codex_hook_file_integrity import (
     active_hook_validation_deadline,
@@ -33,6 +34,12 @@ from .runtime_transition import (
 )
 
 PUBLICATION_INVERSE_ACTION = "apps.repair.codex-publication-inverse"
+
+
+class _InversePrepareArguments(TypedDict):
+    config: str
+    spec: dict[str, object]
+    context: dict[str, object]
 
 
 def _inverse_budget():
@@ -227,7 +234,7 @@ def check_inverse_prepare_scope(home: Path) -> None:
     check_hook_validation_deadline()
 
 
-def inverse_prepare_context(spec: CodexHookManifestSpec) -> tuple[Path, dict[str, object]]:
+def inverse_prepare_context(spec: CodexHookManifestSpec) -> tuple[Path, _InversePrepareArguments]:
     from .harness_context import HarnessContext
     from .native_harness_client import wire_context
 
