@@ -139,8 +139,11 @@ def run_bounded_scanner_process(
     input_text: str | None = None,
     deny_network: bool = False,
     stdin_close_markers: Sequence[str] = (),
+    stdin_exchange: Callable[[bytes], tuple[bytes, bool]] | None = None,
 ) -> ScannerProcessResult:
     command = _validated_scanner_argv(argv)
+    if stdin_exchange is not None and (input_text is None or stdin_close_markers or os.name != "posix"):
+        raise ValueError("Scanner stdin exchange requires initial input and a POSIX launcher")
     with tempfile.TemporaryDirectory(prefix="hol-guard-scanner-") as working_directory:
         if os.name == "nt":
             return _run_windows_scanner_through_native(
@@ -167,7 +170,12 @@ def run_bounded_scanner_process(
         deadline = time.monotonic() + timeout_seconds
         if process.stdin is not None:
             try:
-                if input_text is not None:
+                if input_text is not None and stdin_exchange is not None:
+                    _run_stdin_exchange(
+                        process.stdin.fileno(), input_text.encode("utf-8"), stdout_buffer,
+                        stdout_thread, deadline, stdin_exchange,
+                    )
+                elif input_text is not None:
                     process.stdin.write(input_text.encode("utf-8"))
                     process.stdin.flush()
                     while stdin_close_markers and time.monotonic() < deadline:
@@ -207,6 +215,39 @@ def run_bounded_scanner_process(
     if process.returncode is None:
         raise RuntimeError("scanner subprocess was not reaped")
     return ScannerProcessResult(process.returncode, stdout, stderr, timed_out, stdout_bytes, stderr_bytes)
+
+
+def _run_stdin_exchange(
+    input_fd: int,
+    pending: bytes,
+    stdout_buffer: bytearray,
+    stdout_thread: threading.Thread,
+    deadline: float,
+    exchange: Callable[[bytes], tuple[bytes, bool]],
+) -> None:
+    """Alternate bounded writes and server replies under the child process deadline."""
+    os.set_blocking(input_fd, False)
+    captured_size = 0
+    done = False
+    while time.monotonic() < deadline:
+        if pending:
+            _, writable, _ = select.select([], [input_fd], [], _remaining_deadline(deadline))
+            if not writable:
+                return
+            try:
+                pending = pending[os.write(input_fd, pending) :]
+            except BlockingIOError:
+                continue
+        elif done:
+            return
+        elif len(stdout_buffer) != captured_size:
+            captured = bytes(stdout_buffer)
+            captured_size = len(captured)
+            pending, done = exchange(captured)
+        elif not stdout_thread.is_alive():
+            return
+        else:
+            time.sleep(min(0.01, _remaining_deadline(deadline)))
 
 
 def _run_windows_scanner_through_native(

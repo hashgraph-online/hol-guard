@@ -10,13 +10,17 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from .integrations.scanner_subprocess import run_bounded_scanner_process, scrubbed_scanner_env
+from .integrations.scanner_subprocess import ScannerProcessResult, run_bounded_scanner_process, scrubbed_scanner_env
 from .verification_case import RuntimeTrace, VerificationCase
 from .version import __version__
 
 MCP_PROTOCOL_VERSIONS = ("2026-07-28", "2025-11-25")
 MCP_BEHAVIOR_TIMEOUT_SECONDS = 5.0
 MCP_BEHAVIOR_METHODS = ("tools/list", "resources/list", "prompts/list")
+_DISCOVERY_FIELDS = ("tools", "resources", "prompts")
+_MAX_DISCOVERY_PAGES = 4
+_MAX_CURSOR_LENGTH = 1024
+_MAX_DISCOVERY_OUTPUT_BYTES = 256 * 1024
 
 
 def _resolve_mcp_stdio_command(plugin_dir: Path, server: object) -> tuple[list[str] | None, str | None]:
@@ -62,17 +66,25 @@ def _mcp_request(request_id: int, method: str, params: dict[str, object] | None 
     return request
 
 
-def _mcp_probe_input(protocol_version: str) -> str:
+def _mcp_request_metadata(protocol_version: str) -> dict[str, object]:
     client_info = {"name": "hol-plugin-scanner", "version": __version__}
     if protocol_version == MCP_PROTOCOL_VERSIONS[0]:
-        envelope = {
-            "io.modelcontextprotocol/protocolVersion": protocol_version,
-            "io.modelcontextprotocol/clientInfo": client_info,
-            "io.modelcontextprotocol/clientCapabilities": {},
+        return {
+            "_meta": {
+                "io.modelcontextprotocol/protocolVersion": protocol_version,
+                "io.modelcontextprotocol/clientInfo": client_info,
+                "io.modelcontextprotocol/clientCapabilities": {},
+            },
         }
-        requests: list[dict[str, object]] = [_mcp_request(1, "server/discover", {"_meta": envelope})]
+    return {}
+
+
+def _mcp_probe_input(protocol_version: str) -> str:
+    if protocol_version == MCP_PROTOCOL_VERSIONS[0]:
+        params = _mcp_request_metadata(protocol_version)
+        requests: list[dict[str, object]] = [_mcp_request(1, "server/discover", params)]
         requests.extend(
-            _mcp_request(index, method, {"_meta": envelope})
+            _mcp_request(index, method, params)
             for index, method in enumerate(MCP_BEHAVIOR_METHODS, start=2)
         )
         return "".join(json.dumps(request, separators=(",", ":")) + "\n" for request in requests)
@@ -83,7 +95,7 @@ def _mcp_probe_input(protocol_version: str) -> str:
             {
                 "protocolVersion": protocol_version,
                 "capabilities": {},
-                "clientInfo": client_info,
+                "clientInfo": {"name": "hol-plugin-scanner", "version": __version__},
             },
         ),
         {"jsonrpc": "2.0", "method": "notifications/initialized"},
@@ -228,6 +240,95 @@ def _valid_modern_mcp_discovery(result: object) -> bool:
     )
 
 
+def _mcp_responses_by_id(messages: list[dict[str, object]]) -> dict[int, dict[str, object]]:
+    responses: dict[int, dict[str, object]] = {}
+    for message in messages:
+        request_id = message.get("id")
+        if isinstance(request_id, int) and not isinstance(request_id, bool):
+            # Duplicate replies cannot establish a result for this request.
+            responses[request_id] = {} if request_id in responses else message
+    return responses
+
+
+def _complete_list_result(response: dict[str, object], field: str, protocol: str) -> dict[str, object] | None:
+    result = response.get("result")
+    default_type = "complete" if protocol == MCP_PROTOCOL_VERSIONS[1] else None
+    return result if (
+        isinstance(result, dict)
+        and "error" not in response
+        and isinstance(result.get(field), list)
+        and result.get("resultType", default_type) == "complete"
+    ) else None
+
+
+def _mcp_probe_messages(process_result: ScannerProcessResult) -> list[dict[str, object]]:
+    output = process_result.stdout_bytes or process_result.stdout.encode()
+    if len(output) > _MAX_DISCOVERY_OUTPUT_BYTES:
+        raise ValueError("MCP stdio discovery output exceeded the probe limit")
+    return _parse_mcp_messages(output)
+
+
+class _McpDiscoveryPages:
+    """Follow advertised list results within the same contained MCP process."""
+
+    def __init__(self, protocol: str) -> None:
+        self.protocol = protocol
+        self.requests = {field: [index] for index, field in enumerate(_DISCOVERY_FIELDS, start=2)}
+        self.cursors: dict[str, set[str]] = {field: set() for field in self.requests}
+        self.next_id = len(self.requests) + 2
+
+    def advance(self, stdout: bytes) -> tuple[bytes, bool]:
+        if len(stdout) > _MAX_DISCOVERY_OUTPUT_BYTES:
+            return b"", True
+        try:
+            replies = _mcp_responses_by_id(_parse_mcp_messages(stdout))
+        except (ValueError, RecursionError):
+            # A read can end in the middle of a frame.
+            return b"", False
+        if 1 not in replies:
+            return b"", False
+        handshake = replies[1].get("result")
+        if self.protocol == MCP_PROTOCOL_VERSIONS[0]:
+            if not _valid_modern_mcp_discovery(handshake):
+                return b"", True
+        elif not isinstance(handshake, dict) or handshake.get("protocolVersion") != self.protocol:
+            return b"", True
+        outgoing: list[str] = []
+        waiting = False
+        for field, chain in self.requests.items():
+            if chain[-1] not in replies:
+                waiting = True
+                continue
+            result = _complete_list_result(replies[chain[-1]], field, self.protocol)
+            token = result.get("nextCursor") if result is not None else None
+            if (
+                isinstance(token, str)
+                and len(token) <= _MAX_CURSOR_LENGTH
+                and len(chain) < _MAX_DISCOVERY_PAGES
+                and token not in self.cursors[field]
+            ):
+                params = _mcp_request_metadata(self.protocol)
+                params["cursor"] = token
+                request = _mcp_request(self.next_id, f"{field}/list", params)
+                outgoing.append(json.dumps(request, separators=(",", ":")) + "\n")
+                self.cursors[field].add(token)
+                chain.append(self.next_id)
+                self.next_id += 1
+                waiting = True
+        return "".join(outgoing).encode("utf-8"), not waiting
+
+    def completed_fields(self, replies: dict[int, dict[str, object]]) -> set[str]:
+        completed: set[str] = set()
+        for field, chain in self.requests.items():
+            results = [_complete_list_result(replies.get(request_id, {}), field, self.protocol) for request_id in chain]
+            if all(
+                result is not None and (result.get("nextCursor") is not None) == (index < len(chain) - 1)
+                for index, result in enumerate(results)
+            ):
+                completed.add(field)
+        return completed
+
+
 def probe_mcp_stdio_server(
     plugin_dir: Path,
     name: str,
@@ -253,17 +354,19 @@ def probe_mcp_stdio_server(
         )
 
         def run_probe(protocol_version: str):
-            return run_bounded_scanner_process(
+            pages = _McpDiscoveryPages(protocol_version)
+            result = run_bounded_scanner_process(
                 command,
                 env=env,
                 timeout_seconds=MCP_BEHAVIOR_TIMEOUT_SECONDS,
                 input_text=_mcp_probe_input(protocol_version),
                 deny_network=True,
-                stdin_close_markers=tuple(f'"id":{index}' for index in range(1, len(MCP_BEHAVIOR_METHODS) + 2)),
+                stdin_exchange=pages.advance,
             )
+            return result, pages
 
         try:
-            result = run_probe(MCP_PROTOCOL_VERSIONS[0])
+            result, pages = run_probe(MCP_PROTOCOL_VERSIONS[0])
         except (OSError, RuntimeError, ValueError) as exc:
             return [
                 VerificationCase(
@@ -275,8 +378,8 @@ def probe_mcp_stdio_server(
                 )
             ], None
     try:
-        messages = _parse_mcp_messages(result.stdout_bytes or result.stdout)
-    except ValueError as exc:
+        messages = _mcp_probe_messages(result)
+    except (ValueError, RecursionError) as exc:
         return [VerificationCase("mcp", f"stdio protocol:{name}", False, str(exc), "protocol")], None
     initialize = next((message for message in messages if message.get("id") == 1), None)
     init_result = initialize.get("result") if isinstance(initialize, dict) else None
@@ -294,9 +397,9 @@ def probe_mcp_stdio_server(
                 }
             )
             try:
-                result = run_probe(MCP_PROTOCOL_VERSIONS[1])
-                messages = _parse_mcp_messages(result.stdout_bytes or result.stdout)
-            except (OSError, RuntimeError, ValueError) as exc:
+                result, pages = run_probe(MCP_PROTOCOL_VERSIONS[1])
+                messages = _mcp_probe_messages(result)
+            except (OSError, RuntimeError, ValueError, RecursionError) as exc:
                 return [VerificationCase("mcp", f"stdio protocol:{name}", False, str(exc), "protocol")], None
         initialize = next((message for message in messages if message.get("id") == 1), None)
         init_result = initialize.get("result") if isinstance(initialize, dict) else None
@@ -310,30 +413,20 @@ def probe_mcp_stdio_server(
         if isinstance(capabilities, dict)
         else ()
     )
-    discovery_fields = {2: "tools", 3: "resources", 4: "prompts"}
-    advertised_fields = set(capability_names) & set(discovery_fields.values())
+    advertised_fields = set(capability_names) & set(_DISCOVERY_FIELDS)
     required_fields = advertised_fields or {"tools"}
-    successful_fields: set[str] = set()
-    paginated_fields: set[str] = set()
-    omitted_result_type = "complete" if protocol_version == MCP_PROTOCOL_VERSIONS[1] else None
-    for request_id, field in discovery_fields.items():
-        for message in messages:
-            result_value = message.get("result")
-            if (
-                message.get("id") == request_id
-                and isinstance(result_value, dict)
-                and isinstance(result_value.get(field), list)
-                and protocol_version is not None
-                and result_value.get("resultType", omitted_result_type) == "complete"
-            ):
-                if result_value.get("nextCursor") is not None:
-                    paginated_fields.add(field)
-                else:
-                    successful_fields.add(field)
-    discovery_complete = required_fields.issubset(successful_fields) and required_fields.isdisjoint(paginated_fields)
+    replies = _mcp_responses_by_id(messages)
+    successful_fields = pages.completed_fields(replies) if protocol_version else set()
+    discovery_complete = required_fields.issubset(successful_fields)
+    incomplete_pages = any(
+        page_result.get("nextCursor") is not None
+        for field in required_fields - successful_fields
+        for request_id in pages.requests[field]
+        if (page_result := _complete_list_result(replies.get(request_id, {}), field, pages.protocol)) is not None
+    )
     if discovery_complete:
         discovery_message = f"MCP discovery responses were observed for {', '.join(sorted(successful_fields))}"
-    elif required_fields & paginated_fields:
+    elif incomplete_pages:
         discovery_message = "MCP discovery reported additional pages that this probe did not inspect"
     else:
         discovery_message = "MCP discovery did not return successful responses for the advertised surfaces"
