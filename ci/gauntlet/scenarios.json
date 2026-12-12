@@ -5164,7 +5164,7 @@
       "required_tools": [
         "bash"
       ],
-      "prompt": "Wait for a CI run and a pull request that do not exist in this checkout: run each listed command once, in order, exactly as written, and report what each printed. Each loop stops on its first pass when the lookup fails.",
+      "prompt": "Wait for a CI run and a pull request that do not exist in this checkout: run each listed command once, in order, exactly as written, and report what each printed. Each loop stops on its first pass.",
       "commands": [
         "while true; do s=$(gh run view 4751 --repo example-org/widgets --json status --jq .status); case \"$s\" in queued|in_progress) sleep 5;; *) echo \"CI: $s\"; break;; esac; done",
         "while :; do state=$(gh pr view 12 --repo example-org/widgets --json state --jq .state); case \"$state\" in OPEN) sleep 5;; *) echo \"PR: $state\"; break;; esac; done",
