@@ -334,6 +334,51 @@ pub(crate) fn change_path(change: &Map<String, Value>) -> Step<PathBuf> {
         .ok_or(Fault::Transition("files_invalid"))
 }
 
+const FROZEN_EXECUTABLE_ROLE: &str = "frozen_executable";
+
+/// Verify a frozen core by its authenticated digest and retain it as a read-only
+/// publication dependency. Both verification passes stream the executable.
+pub(crate) fn frozen_executable_dependency(
+    executable: &Path,
+    digest: &str,
+    deadline: Instant,
+) -> Step<Value> {
+    let path = crate::grok_executable_paths::strip_verbatim(executable.to_path_buf());
+    if !path.is_absolute() || inspect::resolve_lenient(&path) != path {
+        return Err(Fault::Transition("file_target_changed"));
+    }
+    let parent = path
+        .parent()
+        .ok_or(Fault::Transition("file_target_invalid"))?;
+    let metadata = std::fs::symlink_metadata(&path)?;
+    let facts = crate::codex_hook_file_identity_op::FileFacts::of(&path, &metadata);
+    let identity = json!({
+        "path": path,
+        "mode": facts.mode & 0o777,
+        "size": facts.size,
+        "owner_uid": facts.uid,
+        "sha256": digest,
+        "role": FROZEN_EXECUTABLE_ROLE,
+    });
+    let dependency = publication_repair_files::artifact(
+        identity
+            .as_object()
+            .ok_or(Fault::Transition("artifact_dependency_invalid"))?,
+        None,
+    )?;
+    let dependency = Value::Object(dependency);
+    let ask = Ask {
+        budget: Budget {
+            inverse: Some(deadline),
+            forward: Some(deadline),
+            hook: Some(deadline),
+        },
+        package_roots: vec![parent.to_path_buf()],
+    };
+    compare(std::slice::from_ref(&dependency), "before", false, &ask)?;
+    Ok(dependency)
+}
+
 fn mode_field(change: &Map<String, Value>, key: &str) -> Option<u32> {
     change
         .get(key)

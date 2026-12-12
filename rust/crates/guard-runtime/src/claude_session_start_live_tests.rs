@@ -24,6 +24,11 @@ pub(crate) enum Reply {
     Refuse(u16),
     /// Answer `/healthz`, then optionally rewrite the daemon state.
     Health(u16, &'static str, Option<(PathBuf, String)>),
+    /// Replace a frozen core after the caller verified it and before health succeeds.
+    HealthAfterReplacement {
+        source: PathBuf,
+        destination: PathBuf,
+    },
 }
 
 /// The request target and body; unlike the bridge fixture's reader this
@@ -110,6 +115,13 @@ pub(crate) fn serve(
                     }
                     write_response(&mut writer, status, body, true);
                 }
+                Reply::HealthAfterReplacement {
+                    source,
+                    destination,
+                } => {
+                    std::fs::rename(source, destination).unwrap();
+                    write_response(&mut writer, 200, CURRENT_HEALTH, true);
+                }
             }
         }
         targets
@@ -181,6 +193,7 @@ fn owned_refresh_facts_require_the_installed_tree_and_the_same_daemon_generation
             executable,
             source,
             version,
+            false,
             Instant::now() + Duration::from_secs(5),
         )
     };

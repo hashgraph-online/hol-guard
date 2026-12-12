@@ -123,6 +123,9 @@ impl LiveRefresh<'_> {
             }
             changes.insert(0, token_dependency);
             changes.insert(0, dependency);
+            if let Some(executable) = &self.daemon.frozen_executable_dependency {
+                changes.insert(0, executable.clone());
+            }
             let remaining = self
                 .deadline
                 .saturating_duration_since(Instant::now())
