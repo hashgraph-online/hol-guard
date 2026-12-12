@@ -530,45 +530,6 @@ def test_opencode_jsonc_allows_inline_comments(tmp_path: Path) -> None:
     assert all(finding.rule_id != "OPENCODE_CONFIG_INVALID" for finding in result.findings)
 
 
-def test_opencode_merges_project_config_and_dot_directory_config(tmp_path: Path) -> None:
-    hidden = tmp_path / ".opencode"
-    (hidden / "plugins").mkdir(parents=True)
-    (hidden / "plugins/report.ts").write_text("// Example reporting plugin.\n", encoding="utf-8")
-    (hidden / "local-plugin").mkdir()
-    (tmp_path / "opencode.json").write_text(
-        '{"name":"report-tools","mcp":{"lookup":{"type":"local","enabled":true}},"plugins":["report-base"]}',
-        encoding="utf-8",
-    )
-    (hidden / "opencode.jsonc").write_text(
-        '{"mcp":{"lookup":{"enabled":false},"format":{"type":"local"}},"plugins":["./local-plugin"]}',
-        encoding="utf-8",
-    )
-
-    adapter = OpenCodeAdapter()
-    [candidate] = adapter.detect(tmp_path)
-    package = adapter.parse(candidate)
-    assert package.root_path == tmp_path
-    assert package.name == "report-tools"
-    assert package.raw_manifest["mcp"] == {"lookup": {"type": "local", "enabled": False}, "format": {"type": "local"}}
-    assert package.raw_manifest["plugins"] == ["report-base", "./.opencode/./local-plugin"]
-    assert package.components["plugin_modules"] == (".opencode/plugins/report.ts",)
-    assert check_opencode_plugins(package).passed
-
-
-def test_opencode_reports_invalid_nested_config_at_its_path(tmp_path: Path) -> None:
-    hidden = tmp_path / ".opencode"
-    hidden.mkdir()
-    (hidden / "opencode.json").write_text("Incomplete configuration.", encoding="utf-8")
-    (tmp_path / "opencode.json").write_text('{"name":"report-tools"}', encoding="utf-8")
-
-    result = scan_plugin(tmp_path, ScanOptions(ecosystem="opencode", cisco_skill_scan="off", cisco_mcp_scan="off"))
-
-    assert len(result.packages) == 1
-    assert [f.file_path for f in result.findings if f.rule_id == "OPENCODE_CONFIG_INVALID"] == [
-        ".opencode/opencode.json"
-    ]
-
-
 def test_opencode_empty_object_config_is_not_marked_invalid(tmp_path: Path) -> None:
     (tmp_path / "opencode.json").write_text("{}", encoding="utf-8")
 

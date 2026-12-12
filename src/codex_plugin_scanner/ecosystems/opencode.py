@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..json_comment_stripping import strip_jsonc_comments
@@ -67,6 +68,29 @@ def _merge_config(base: dict[str, object], layer: dict[str, object]) -> dict[str
     return merged
 
 
+@dataclass(frozen=True, slots=True)
+class OpenCodeCandidate(PackageCandidate):
+    config_layers: tuple[Path, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class OpenCodePackage(NormalizedPackage):
+    config_errors: tuple[tuple[Path, str], ...] = ()
+    plugin_sources: dict[int | str, Path] = field(default_factory=dict)
+    mcp_source: Path | None = None
+
+
+def _plugin_sources(
+    previous: object, current: object, sources: dict[int | str, Path], path: Path,
+) -> dict[int | str, Path]:
+    if isinstance(current, list):
+        offset = len(previous) if isinstance(previous, list) else 0
+        return {**(sources if offset else {}), **{i + offset: path for i in range(len(current))}}
+    if isinstance(current, dict):
+        return {**(sources if isinstance(previous, dict) else {}), **dict.fromkeys(current, path)}
+    return {}
+
+
 class OpenCodeAdapter:
     """Adapter for OpenCode plugin repositories."""
 
@@ -87,7 +111,7 @@ class OpenCodeAdapter:
         for package_root, paths in configs.items():
             layers = tuple(sorted(paths, key=lambda path: (path.parent != package_root, path.name)))
             candidates.append(
-                PackageCandidate(
+                OpenCodeCandidate(
                     ecosystem=Ecosystem.OPENCODE,
                     package_kind="workspace-bundle",
                     root_path=package_root,
@@ -115,24 +139,27 @@ class OpenCodeAdapter:
     def parse(self, candidate: PackageCandidate) -> NormalizedPackage:
         root = candidate.root_path
         manifest_path = candidate.manifest_path
-        layers = candidate.config_layers or ((manifest_path,) if manifest_path else ())
+        layers = candidate.config_layers if isinstance(candidate, OpenCodeCandidate) else ()
+        layers = layers or ((manifest_path,) if manifest_path else ())
         manifest: dict[str, object] = {}
-        parse_error_reason = None
+        config_errors: list[tuple[Path, str]] = []
+        plugin_sources: dict[int | str, Path] = {}
+        mcp_source = None
         for path in layers:
             layer, failed, reason = _load_json_or_jsonc(path)
             if failed:
-                manifest_path, parse_error_reason = path, reason
+                config_errors.append((path, reason or "invalid-json"))
                 continue
-            if path.parent != root and isinstance(plugins := layer.get("plugins"), list):
-                prefix = path.parent.relative_to(root).as_posix()
-                layer["plugins"] = [
-                    f"./{prefix}/{plugin}" if isinstance(plugin, str) and plugin.startswith(".") else plugin
-                    for plugin in plugins
-                ]
             try:
-                manifest = _merge_config(manifest, layer)
+                merged = _merge_config(manifest, layer)
             except RecursionError:
-                manifest_path, parse_error_reason = path, "invalid-json"
+                config_errors.append((path, "invalid-json"))
+                continue
+            if "plugins" in layer:
+                plugin_sources = _plugin_sources(manifest.get("plugins"), layer["plugins"], plugin_sources, path)
+            if "mcp" in layer:
+                mcp_source = path
+            manifest = merged
         components: dict[str, tuple[str, ...]] = {}
         commands_dir = root / ".opencode" / "commands"
         plugins_dir = root / ".opencode" / "plugins"
@@ -154,7 +181,7 @@ class OpenCodeAdapter:
         raw_name = manifest.get("name")
         raw_version = manifest.get("version")
 
-        return NormalizedPackage(
+        return OpenCodePackage(
             ecosystem=Ecosystem.OPENCODE,
             package_kind=candidate.package_kind,
             root_path=root,
@@ -166,6 +193,9 @@ class OpenCodeAdapter:
             },
             components=components,
             raw_manifest=manifest,
-            manifest_parse_error=parse_error_reason is not None,
-            manifest_parse_error_reason=parse_error_reason,
+            manifest_parse_error=bool(config_errors),
+            manifest_parse_error_reason=config_errors[-1][1] if config_errors else None,
+            config_errors=tuple(config_errors),
+            plugin_sources=plugin_sources,
+            mcp_source=mcp_source,
         )

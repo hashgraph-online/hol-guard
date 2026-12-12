@@ -30,7 +30,6 @@ class PackageCandidate:
     root_path: Path
     manifest_path: Path | None = None
     detection_reason: str = ""
-    config_layers: tuple[Path, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
