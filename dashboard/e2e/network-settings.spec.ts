@@ -55,6 +55,13 @@ async function settingsFixture(page: Page, eligible: boolean, delayFirstSave = f
   };
 }
 
+async function openEnabledNetworks(page: Page) {
+  const { toggle, save, networks } = await settingsFixture(page, true);
+  await toggle.click();
+  await save.click();
+  await networks.first().click();
+}
+
 test("alpha saves Network opt-in and updates the shell immediately", async ({ page }) => {
   const { toggle, save, networks, writes } = await settingsFixture(page, true);
   const swarm = page.locator('[data-navigation-item="swarm"]');
@@ -137,10 +144,7 @@ for (const width of [375, 1280]) {
 }
 
 test("a focus read cannot restore a revoked agent or report a failed read as empty", async ({ page }) => {
-  const { toggle, save, networks } = await settingsFixture(page, true);
-  await toggle.click();
-  await save.click();
-  await networks.first().click();
+  await openEnabledNetworks(page);
   await page.getByText("Browse Networks", { exact: true }).click();
   let releaseWrite!: () => void;
   const writing = new Promise<void>(resolve => { releaseWrite = resolve; });
@@ -185,10 +189,7 @@ test("a focus read cannot restore a revoked agent or report a failed read as emp
 });
 
 test("work requests send only bounded terms through the approved context hook", async ({ page }) => {
-  const { toggle, save, networks } = await settingsFixture(page, true);
-  await toggle.click();
-  await save.click();
-  await networks.first().click();
+  await openEnabledNetworks(page);
   const digest = "d".repeat(64);
   const binding = { effect_digest: digest };
   const envelope = { network_id: "alpha", epoch: 3, recipient_key_id: "peer-a", ciphertext: "sealed", expires_at: "" };
@@ -283,11 +284,8 @@ test("work requests send only bounded terms through the approved context hook", 
   expect(actions).toEqual(["encrypt", "encrypt", "approve", "encrypt", "approve", "approve", "submit"]);
 });
 
-test("work offers require a matching peer preview and queue without launching an agent", async ({ page }) => {
-  const { toggle, save, networks } = await settingsFixture(page, true);
-  await toggle.click();
-  await save.click();
-  await networks.first().click();
+for (const rotate of [true, false]) test(`work offers ${rotate ? "reject an old epoch" : "queue after a matching preview"} without launching`, async ({ page }) => {
+  await openEnabledNetworks(page);
   const id = "1".repeat(32);
   const source = { network_id: "alpha", sender_key_id: "peer-a" };
   const deadline = new Date(Date.now() + 600_000).toISOString();
@@ -302,7 +300,8 @@ test("work offers require a matching peer preview and queue without launching an
     package: { package_id: id, revision: 1, source_digest: digest, disclosure_class: "work-request-v1", expires_at: deadline },
     verified_source: source, state: admitted ? "admitted" : "quarantined", contains_local_evidence: !admitted,
   }] } }));
-  await page.route("**/v1/agent-network/context/proposals/*/preview", route => route.fulfill({ json: {
+  await page.route("**/v1/agent-network/context/proposals/*/preview", route => epoch !== 3
+    ? route.fulfill({ status: 409, json: { error: "work_request_unavailable" } }) : route.fulfill({ json: {
     package_id: id, documents: [], work: { ...source, source_digest: changed ? "e".repeat(64) : digest,
       mode: "plan", budget_units: 20, deadline_at: deadline, capability_pack_digest: "a".repeat(64) },
   } }));
@@ -333,11 +332,16 @@ test("work offers require a matching peer preview and queue without launching an
   await review.press("Enter");
   await expect(page.getByText("From peer-a")).toBeVisible();
   await expect(page.getByText("Plan only · Up to 20 s")).toBeVisible();
-  epoch++;
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(page.getByText(/Review the request again/)).toBeVisible();
-  await expect(admit).toBeDisabled();
-  await review.press("Enter");
+  if (rotate) {
+    epoch++;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.getByText(/Review the request again/)).toBeVisible();
+    await review.press("Enter");
+    await expect(page.getByText(/no longer available to preview/)).toBeVisible();
+    await expect(admit).toBeDisabled();
+    expect(writes).toEqual([]);
+    return;
+  }
   await admit.press("Enter");
   await expect(page.getByText(/Open Work to check/)).toBeVisible();
   await page.route("**/v1/agent-network/work", route => route.fulfill({ json: { items: ["alpha", "beta"].map(network_id => ({
@@ -352,10 +356,7 @@ test("work offers require a matching peer preview and queue without launching an
 });
 
 test("Network Swarm isolates memberships and clears unavailable peers", async ({ page }) => {
-  const { toggle, save, networks } = await settingsFixture(page, true);
-  await toggle.click();
-  await save.click();
-  await networks.first().click();
+  await openEnabledNetworks(page);
   let offline = false;
   const writes: string[] = [];
   page.on("request", request => {
@@ -425,10 +426,7 @@ test("Network Swarm isolates memberships and clears unavailable peers", async ({
 
 for (const viaDevice of [false, true]) {
 test(`a completed join refreshes All Networks after ${viaDevice ? "a visit to This device" : "leaving the form"}`, async ({ page }) => {
-  const { toggle, save, networks } = await settingsFixture(page, true);
-  await toggle.click();
-  await save.click();
-  await networks.first().click();
+  await openEnabledNetworks(page);
   let joined = false;
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, networks: Number(joined),
