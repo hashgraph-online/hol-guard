@@ -150,9 +150,18 @@ impl WriteLock {
     /// Unknown outcome after rename is surfaced; callers must inspect current
     /// protected bytes, never replay the write or overwrite a concurrent edit.
     pub(crate) fn publish(&self, expected: Option<&str>, text: &str) -> Result<(), Failure> {
+        self.publish_update(expected, text, false)
+    }
+
+    pub(crate) fn publish_update(
+        &self,
+        expected: Option<&str>,
+        text: &str,
+        _reset: bool,
+    ) -> Result<(), Failure> {
         #[cfg(feature = "agent_network_mls")]
         if crate::guard_config_load::network_alpha_eligible() {
-            return networks::publish(self, expected, text);
+            return networks::publish(self, expected, text, _reset);
         }
         self.publish_config(expected, text)
     }

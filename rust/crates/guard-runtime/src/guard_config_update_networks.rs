@@ -15,10 +15,12 @@ pub(super) fn publish(
     writer: &WriteLock,
     expected: Option<&str>,
     text: &str,
+    reset: bool,
 ) -> Result<(), Failure> {
     let old = setting(expected.unwrap_or_default())?;
     let next = setting(text)?;
-    if old == next && next != Some(false) {
+    // A previous reset may have removed the setting before cleanup failed.
+    if old == next && next != Some(false) && !reset {
         return writer.publish_config(expected, text);
     }
 
@@ -87,6 +89,26 @@ mod tests {
     const ON: &str = "experimental_agent_networks_enabled = true\n";
     const OFF: &str = "experimental_agent_networks_enabled = false\n";
     const GRANT: &str = "agent_network/broker_grant/68294d43-217b-4e5b-8fac-1ef6759653a8";
+
+    fn publish(writer: &WriteLock, expected: Option<&str>, text: &str) -> Result<(), Failure> {
+        super::publish(writer, expected, text, false)
+    }
+
+    #[test]
+    fn network_switch_retries_reset_after_setting_is_gone() {
+        let home = tempfile::tempdir().unwrap();
+        let writer = WriteLock::acquire(home.path()).unwrap();
+        publish(&writer, None, ON).unwrap();
+        let mut store = EncryptedFileSecretStore::new(home.path());
+        store.ensure_ready().unwrap();
+        fs::create_dir(store.path_for(GRANT)).unwrap();
+        assert!(super::publish(&writer, Some(ON), "", true).is_err());
+        assert_eq!(read_home_config(home.path()).unwrap().as_deref(), Some(""));
+        fs::remove_dir(store.path_for(GRANT)).unwrap();
+        store.set_secret(GRANT, "retry").unwrap();
+        super::publish(&writer, Some(""), "", true).unwrap();
+        assert!(!store.path_for(GRANT).exists());
+    }
 
     #[test]
     fn network_switch_resets_escaped_setting() {
