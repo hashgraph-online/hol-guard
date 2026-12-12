@@ -93,11 +93,7 @@ impl LiveRefresh<'_> {
             if !self.daemon.still_current(self.state_path) {
                 return Ok(false);
             }
-            let remaining = self
-                .deadline
-                .saturating_duration_since(Instant::now())
-                .as_millis() as u64;
-            if remaining == 0 {
+            if Instant::now() >= self.deadline {
                 return Ok(false);
             }
             if before == after {
@@ -111,17 +107,36 @@ impl LiveRefresh<'_> {
                 after_mode: mode,
                 no_follow: true,
             };
+            let Some(mut changes) =
+                install_apply::payloads(&json!({"files": [change.wire()]})).map_err(stopped)?
+            else {
+                return Ok(false);
+            };
+            // The refresh keeps the verified path and its mode. A settings
+            // file that needs install-time path or mode normalization can
+            // still be handled by the compatibility entry.
+            if !changes.first().is_some_and(|file| {
+                file["path"].as_str().map(Path::new) == Some(change.path.as_path())
+                    && file["after_mode"].as_u64() == Some(u64::from(mode))
+            }) {
+                return Ok(false);
+            }
+            changes.insert(0, token_dependency);
+            changes.insert(0, dependency);
+            let remaining = self
+                .deadline
+                .saturating_duration_since(Instant::now())
+                .as_millis() as u64;
+            if remaining == 0 {
+                return Ok(false);
+            }
             let fields = json!({"transition": {
-                "budget": {"forward_ms": remaining},
+                "budget": {"inverse_ms": remaining, "hook_ms": remaining},
                 "package_roots": [self.package_root],
             }});
             publishing = true;
-            let answer = install_apply::publish(
-                vec![dependency, token_dependency, change.wire()],
-                false,
-                fields.as_object().ok_or(INVALID)?,
-            )
-            .map_err(stopped)?;
+            let answer = install_apply::publish(changes, false, fields.as_object().ok_or(INVALID)?)
+                .map_err(stopped)?;
             published(owner, Some(&answer))?;
             Ok(true)
         });
