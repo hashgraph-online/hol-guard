@@ -13,8 +13,8 @@ use super::file_identity::file_information;
 use super::private_files::{
     create_private_file as create_path_private_file, delete_if_content, mark_handle_for_delete,
     open_directory_bound, open_inspect_private_file, open_raw, open_raw_directory_bound,
-    open_rename_directory, rename_into_directory, validate_handle, verify_private_access,
-    verify_private_file,
+    open_raw_with_access, open_rename_directory, rename_into_directory, validate_handle,
+    verify_private_access, verify_private_file,
 };
 use super::MAX_PATH;
 
