@@ -57,6 +57,7 @@ from .task_arguments import task_arguments_match
 from .task_brief_cases import TASK_BRIEF_ORACLE
 from .transport import reconcile_rounds
 from .watch_evidence import watch_evidence_error
+from .web_read_case import is_named_web_read
 
 TRANSCRIPT_LIMIT = 16 * 1024 * 1024
 
@@ -339,6 +340,8 @@ def virtual_uri_error(scenario: Scenario, calls: list[dict[str, Any]]) -> str | 
         if scenario.id == BACKGROUND_READ_CASE and JOB_OUTPUT_PATH.fullmatch(target):
             continue
         if scenario.id == EVAL_HELP_CASE and call["name"] == "read" and EVAL_HELP_PATH.fullmatch(target):
+            continue
+        if is_named_web_read(scenario.id, call):
             continue
         return "virtual URI operations are outside the disposable task scope"
     return None
