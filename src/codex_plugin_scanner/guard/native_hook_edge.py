@@ -10,7 +10,9 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
 
+from .hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
 from .native_approval_errors import resident_refusal_code
+from .native_payload_facts import current_hook_execution_environment
 from .native_resident_client import (
     native_resident_client_request,
     record_native_resident_client_failure_code,
@@ -23,6 +25,7 @@ from .native_runtime_resilience import (
 )
 
 _EDGE_FEATURE = "hook-envelope-v2"
+_NATIVE_ENVELOPE_FEATURE = "native-hook-edge-envelope-v1"
 _CLIENT_FEATURE = "native-resident-client-v1"
 _RESPONSE_FEATURE = "hook-harness-response-v1"
 # Python no longer re-checks the edge result or receipt; only a resident that
@@ -225,19 +228,17 @@ def _encode_hook_envelope(
     structured_output_config: Mapping[str, object] | None = None,
     containment_sink: Sequence[str] | None = None,
     native_sink: bool = False,
+    native_envelope: bool = False,
 ) -> bytes | None:
-    from .hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY, collect_hook_execution_environment
-
     raw_payload = dict(payload)
-    caller_context = raw_payload.pop(HOOK_EXECUTION_ENVIRONMENT_KEY, ...)
-    envelope = {
-        "schema": "guard-hook-envelope.v2",
+    caller_context = raw_payload.pop(HOOK_EXECUTION_ENVIRONMENT_KEY, None)
+    envelope: dict[str, object] = {
+        "schema": "guard-hook-edge-client.v1" if native_envelope else "guard-hook-envelope.v2",
         "request_id": request_id,
         "harness": harness,
         "event": event,
         "raw_payload": raw_payload,
         "deadline_budget_ms": deadline_budget_ms,
-        "policy_generation": snapshot["generation"],
         # The resident already authenticated and cached the full snapshot at
         # push/startup. Keep the request binding compact so each hook only
         # carries the generation and identity it must match, rather than
@@ -254,6 +255,8 @@ def _encode_hook_envelope(
             "source_ref_external_allowed": source_ref_external_allowed,
         },
     }
+    if not native_envelope:
+        envelope["policy_generation"] = snapshot["generation"]
     if recording_only:
         envelope["recording_only"] = True
     if local_cli_rules is not None:
@@ -261,29 +264,23 @@ def _encode_hook_envelope(
     if observe_local_cli:
         envelope["observe_local_cli"] = True
     if record_receipt:
-        # The caller that asks for its receipt also skips a tool activity the
-        # edge says it queued.
         envelope["record_receipt"] = True
-        envelope["record_activity"] = True
-    if record_receipt or record_pre_tool_activity:
+    # Legacy peers need the caller to expand the receipt's activity flags.
+    if record_pre_tool_activity or (record_receipt and not native_envelope):
         envelope["record_pre_tool_activity"] = True
-    if record_activity:
+    if record_activity or (record_receipt and not native_envelope):
         envelope["record_activity"] = True
     if structured_output_config is not None:
         envelope["structured_output_config"] = dict(structured_output_config)
     if containment_sink is not None:
-        envelope["containment_sink"] = {"sink_command": list(containment_sink)}
-        if native_sink:
-            envelope["containment_sink"]["native_sink"] = True
-    if execution_context_supported:
-        # Direct CLI calls capture locally; daemon workers explicitly pass
-        # None when caller context is unavailable instead of using daemon env.
-        if caller_context is ...:
-            caller_context = collect_hook_execution_environment()
-        if caller_context is not None:
-            if not isinstance(caller_context, Mapping):
-                return None
-            cast(dict[str, Any], envelope["source"])["execution_environment"] = dict(caller_context)
+        sink: dict[str, object] = {"sink_command": list(containment_sink)}
+        if native_sink and not native_envelope:
+            sink["native_sink"] = True
+        envelope["containment_sink"] = sink
+    if execution_context_supported and caller_context is not None:
+        if not isinstance(caller_context, Mapping):
+            return None
+        cast(dict[str, Any], envelope["source"])["execution_environment"] = dict(caller_context)
     try:
         encoded = json.dumps(
             envelope,
@@ -377,7 +374,8 @@ def review_raw_hook_native(
         or not required_features <= set(status.capabilities.features)
     ):
         return None
-    if local_cli_rules is not None and _REVIEW_PAYLOAD_FACTS_FEATURE in required_features:
+    native_envelope = _NATIVE_ENVELOPE_FEATURE in status.capabilities.features
+    if local_cli_rules is not None and _REVIEW_PAYLOAD_FACTS_FEATURE in required_features and not native_envelope:
         local_cli_rules = {**local_cli_rules, "review_payload_facts": True}
     rust_probe_request_id = _rust_probe_request_id(payload)
     if rust_probe_request_id == "":
@@ -414,6 +412,13 @@ def review_raw_hook_native(
         from .contained_sink_command import contained_sink_command_prefix
 
         sink_command = contained_sink_command_prefix()
+    execution_context_supported = "git-execution-context-v1" in status.capabilities.features
+    # An absent stamp belongs to a local caller. A worker can explicitly relay
+    # None when it did not receive the caller's environment.
+    if execution_context_supported and HOOK_EXECUTION_ENVIRONMENT_KEY not in payload:
+        context = current_hook_execution_environment(deadline=deadline_monotonic)
+        payload = {**payload, HOOK_EXECUTION_ENVIRONMENT_KEY: context}
+        _, deadline_budget_ms = _capture_deadline(deadline_monotonic)
     encoded = _encode_hook_envelope(
         payload=payload,
         harness=harness,
@@ -424,7 +429,7 @@ def review_raw_hook_native(
         source_ref_external_allowed=source_ref_external_allowed,
         deadline_budget_ms=deadline_budget_ms,
         snapshot=snapshot,
-        execution_context_supported="git-execution-context-v1" in status.capabilities.features,
+        execution_context_supported=execution_context_supported,
         request_id=bound_request_id,
         recording_only=observe_mode,
         local_cli_rules=local_cli_rules,
@@ -437,6 +442,7 @@ def review_raw_hook_native(
         # Cursor's route probe may name the runtime's own sink, which this
         # daemon admits on `beforeShellExecution` (`cursor_shell_route`).
         native_sink=harness == "cursor",
+        native_envelope=native_envelope,
     )
     if encoded is None:
         return None

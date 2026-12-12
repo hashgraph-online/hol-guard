@@ -64,6 +64,7 @@ fn version_names(value: &str) -> bool {
         })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn filter(
     source: &BTreeMap<String, String>,
     workspace: &Path,
@@ -72,8 +73,14 @@ pub(super) fn filter(
     private_tmp: &Path,
     allowed: &[PathBuf],
     user_site: bool,
+    inherited_pythonpath: Option<&str>,
 ) -> Result<BTreeMap<String, String>, RestrictedPytestError> {
     let mut result = BTreeMap::new();
+    if let Some(value) = inherited_pythonpath {
+        if let Some(kept) = super::paths::inherited_pythonpath(value, workspace, cwd) {
+            result.insert("PYTHONPATH".to_owned(), kept);
+        }
+    }
     for (key, value) in source {
         if DENIED_ENV_KEYS.contains(&key.as_str())
             || PROXY_ENV_KEYS.contains(&key.as_str())

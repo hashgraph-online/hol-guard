@@ -146,7 +146,7 @@ fn layout(drop: &[&str], foreign: Option<&str>) -> Vec<(&'static str, Object)> {
 }
 
 #[test]
-fn observation_roles_come_all_together_or_not_at_all() {
+fn observation_roles_support_a_receipt_with_or_without_the_legacy_probe() {
     let trust = Path::new("/opt/guard/codex_hook_runtime_trust.py");
     let check = |drop: &[&str], foreign: Option<&str>| {
         let owned = layout(drop, foreign);
@@ -155,10 +155,11 @@ fn observation_roles_come_all_together_or_not_at_all() {
             .and_then(|()| verify_observation_paths(&packaged, trust))
             .map_err(|refusal| refusal.1)
     };
-    assert!(check(&[], None).is_ok(), "current layout");
+    assert!(check(&["hook_probe"], None).is_ok(), "current layout");
+    assert!(check(&[], None).is_ok(), "legacy observation layout");
     assert!(
         check(&["hook_probe", "native_receipt"], None).is_ok(),
-        "legacy layout"
+        "legacy launch-only layout"
     );
     assert_eq!(
         check(&["native_receipt"], None).unwrap_err(),

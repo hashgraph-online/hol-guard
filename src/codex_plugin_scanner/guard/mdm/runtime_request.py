@@ -16,13 +16,13 @@ _STATUS_TIMEOUT_SECONDS = 10.0
 class RequestWithFeatures:
     """Build a wire request using the selected runtime's capabilities."""
 
-    build: Callable[[tuple[str, ...]], Mapping[str, object] | None]
+    build: Callable[[tuple[str, ...]], Mapping[str, object] | str | None]
 
 
 def runtime_answer(
     feature: str,
     command: str,
-    request: Mapping[str, object] | str | Callable[[], Mapping[str, object] | None] | RequestWithFeatures,
+    request: Mapping[str, object] | str | Callable[[], Mapping[str, object] | str | None] | RequestWithFeatures,
     *,
     output_limit: int,
     timeout_seconds: float | None = None,

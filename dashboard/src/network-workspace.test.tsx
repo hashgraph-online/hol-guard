@@ -2,11 +2,30 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { NetworkMembershipUpdateHistory, readNetworkJoinRequest } from "./network-pairing";
 import { NetworkWorkspace } from "./network-workspace";
+import { NetworkWorkRow } from "./network-work-panel";
+import type { AgentNetworkWorkItem } from "./guard-api";
+import { NetworkEnrollmentPanel } from "./network-enrollment";
 import { NetworkContextComposer } from "./network-context-composer";
 
 function assert(condition: boolean, message: string): void {
   if (!condition) throw new Error(message);
 }
+
+function renderWork(state: AgentNetworkWorkItem["state"], busy = false) {
+  const timestamp = "2020-02-01T00:00:00Z";
+  return renderToStaticMarkup(<NetworkWorkRow busy={busy} onAction={() => undefined} work={{
+    work_id: "plan-7", mode: "plan", state, budget_units: 12, deadline_at: timestamp,
+    created_at: timestamp, updated_at: timestamp, result_digest: state === "completed" ? "a".repeat(64) : null,
+  }} />);
+}
+
+assert(renderWork("approved").includes('aria-label="Cancel plan-7"'), "approval can be canceled before start");
+const runningWork = renderWork("running");
+assert(["Pause", "Stop", "Mark expired"].every(label => runningWork.includes('aria-label="' + label + ' plan-7"')),
+  "overdue running work retains stop controls and can expire");
+assert(!runningWork.includes("Cancel") && renderWork("running", true).includes("disabled"), "work controls respect state and pending changes");
+const completedWork = renderWork("completed");
+assert(!completedWork.includes("<button") && completedWork.includes("a".repeat(64)), "completed work shows its result digest without controls");
 
 const stable = renderToStaticMarkup(
   <NetworkWorkspace alphaEligible={false} enabled={false} onNavigate={() => undefined} />,
@@ -61,6 +80,12 @@ assert(pendingContext.includes("Resume delivery"), "an already-approved send can
 assert(!pendingContext.includes("Approve and send"), "recovering a saved approval does not enable a new send");
 
 const address = "uaid:aid:member-example";
+const enrolledAddress = `${address};uid=member;registry=hol;proto=a2a;nativeId=runtime%3Afixture`;
+assert(readNetworkJoinRequest(JSON.stringify({ key_package: "abc123-_", relay_uaid: enrolledAddress }))?.relay_uaid === enrolledAddress,
+  "join requests preserve the entire registered address");
+const enrollment = renderToStaticMarkup(<NetworkEnrollmentPanel />);
+assert(enrollment.includes('type="password"') && enrollment.includes("Get registration quote"), "enrollment starts with a masked key and a quote");
+assert(!stable.includes("Get registration quote") && !disabled.includes("Get registration quote"), "enrollment is alpha opt-in only");
 assert(readNetworkJoinRequest(" abc123-_ ")?.key_package === "abc123-_",
   "existing plain join requests remain valid");
 assert(readNetworkJoinRequest(JSON.stringify({ key_package: "abc123-_", relay_uaid: address }))?.relay_uaid === address,

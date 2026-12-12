@@ -35,6 +35,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from .native_context import (
@@ -53,6 +54,9 @@ from .native_resident_client import (
     record_native_resident_client_failure_hold_key,
 )
 from .native_resident_revival import RESTART_BLOCKED_CODE, restart_hold_seconds_remaining
+
+if TYPE_CHECKING:
+    from .native_runtime_values import NativeRuntimeStatus
 
 HOOK_ADAPTER_FEATURE = "hook-adapter-v1"
 _REQUEST_SCHEMA = "guard-hook-adapter-request.v1"
@@ -199,6 +203,9 @@ def _call(
     guard_home: Path | str | None,
     deadline: float | None,
     shape: str,
+    runtime_status: NativeRuntimeStatus | None = None,
+    required_feature: str = HOOK_ADAPTER_FEATURE,
+    operation: str = "hook_adapter",
 ) -> object:
     try:
         home = _resolve_digest_home(Path(guard_home) if guard_home is not None else None)
@@ -211,14 +218,19 @@ def _call(
     memo_key: str | None = None
     if memo is not None:
         try:
-            memo_key = _canonical_request_sha256({"shape": shape, "query": query})
+            memo_request = {"shape": shape, "operation": operation, "query": query}
+            if runtime_status is not None and runtime_status.identity is not None:
+                memo_request["runtime_sha256"] = runtime_status.identity.sha256
+            memo_key = _canonical_request_sha256(memo_request)
         except (TypeError, ValueError):
             raise NativeHookAdapterError("native_hook_adapter_request_invalid") from None
         if memo_key in memo:
             return copy.deepcopy(memo[memo_key])
     if not ensure_resident_prerequisite(home):
         raise NativeHookAdapterError(_UNAVAILABLE)
-    response, digest = _send(request, home, deadline)
+    response, digest = _send(
+        request, home, deadline, status=runtime_status, required_feature=required_feature, operation=operation
+    )
     if response is None:
         # Adapter calls have no side effects: a resident that dropped one round trip (a restart,
         # a busy socket) gets one more inside the caller's budget. A second miss fails closed.
@@ -226,7 +238,9 @@ def _call(
         if delay is not None:
             if delay > 0.0:
                 time.sleep(delay)
-            response, digest = _send(request, home, deadline)
+            response, digest = _send(
+                request, home, deadline, status=runtime_status, required_feature=required_feature, operation=operation
+            )
     if deadline is not None and time.monotonic() > deadline:
         # A late answer is as unusable as none: the caller's budget is spent.
         raise NativeHookAdapterError(_DEADLINE)
@@ -256,7 +270,15 @@ def _call(
     return decoded
 
 
-def _send(request: dict[str, object], home: Path, deadline: float | None) -> tuple[dict[str, object] | None, str]:
+def _send(
+    request: dict[str, object],
+    home: Path,
+    deadline: float | None,
+    *,
+    status: NativeRuntimeStatus | None = None,
+    required_feature: str = HOOK_ADAPTER_FEATURE,
+    operation: str = "hook_adapter",
+) -> tuple[dict[str, object] | None, str]:
     request["request_id"] = f"hook-adapter-{uuid4().hex}"
     try:
         digest = "sha256:" + _canonical_request_sha256(request)
@@ -267,14 +289,15 @@ def _send(request: dict[str, object], home: Path, deadline: float | None) -> tup
     timeout = _remaining_seconds(deadline)
     transport_deadline = time.monotonic() + timeout
     response = _resident_request(
-        operation="hook_adapter",
+        operation=operation,
         request=request,
         guard_home=home,
         timeout_seconds=timeout,
         deadline_monotonic=transport_deadline if deadline is None else min(deadline, transport_deadline),
-        required_feature=HOOK_ADAPTER_FEATURE,
+        required_feature=required_feature,
         response_schema=_RESULT_SCHEMA,
         max_request_bytes=_MAX_REQUEST_BYTES,
+        status=status,
     )
     return response, digest
 

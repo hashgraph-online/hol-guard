@@ -259,7 +259,6 @@ def test_frozen_codex_contract_binds_commands_and_roles_to_one_executable(
     assert {path for _role, path in package_paths} == {executable_target}
     assert {role for role, _path in package_paths} == {
         "bridge",
-        "hook_probe",
         "native_receipt",
         "daemon_entrypoint",
         "daemon_manager",
@@ -356,7 +355,7 @@ def test_frozen_codex_hook_runs_behind_the_durable_native_bridge(
     )
 
 
-@pytest.mark.parametrize("legacy_roles", [False, True], ids=["current_roles", "legacy_nine_roles"])
+@pytest.mark.parametrize("legacy_roles", [False, True], ids=["current_roles", "legacy_launch_only_roles"])
 def test_retained_frozen_hook_can_be_validated_against_exact_transition_artifact(
     tmp_path,
     frozen_codex_contract,
@@ -373,7 +372,7 @@ def test_retained_frozen_hook_can_be_validated_against_exact_transition_artifact
     candidate.write_bytes(b"isolated candidate frozen artifact fixture")
     candidate.chmod(0o700)
     monkeypatch.setattr(sys, "executable", str(previous))
-    with without_package_roles(monkeypatch, {"hook_probe", "native_receipt"} if legacy_roles else set()):
+    with without_package_roles(monkeypatch, {"native_receipt"} if legacy_roles else set()):
         harness_support.install("codex", context)
     argv = codex_adapter._hook_command_parts(context)
     bridge = json.loads(argv[2])

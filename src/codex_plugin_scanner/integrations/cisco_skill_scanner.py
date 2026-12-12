@@ -17,7 +17,6 @@ from ..path_support import read_text_file_within_root
 from .scanner_subprocess import MAX_SCANNER_OUTPUT_BYTES, run_bounded_scanner_process, scrubbed_scanner_env
 
 DEFAULT_CISCO_SKILL_TIMEOUT_SECONDS = 30.0
-MAX_CISCO_DIAGNOSTIC_BYTES = 65_536
 _ANALYZER_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 
 
@@ -269,12 +268,7 @@ def _scan_directory_with_timeout(
             raise TimeoutError("Cisco skill scanner timed out")
 
         if result.returncode != 0:
-            error_output = (
-                result.stderr[:MAX_CISCO_DIAGNOSTIC_BYTES].strip() or result.stdout[:MAX_CISCO_DIAGNOSTIC_BYTES].strip()
-            )
-            if not error_output:
-                error_output = f"Cisco skill scanner exited with code {result.returncode}"
-            raise RuntimeError(error_output)
+            raise RuntimeError(f"Cisco skill scanner exited with code {result.returncode}")
 
         if not output_path.is_file():
             raise RuntimeError("Cisco skill scanner did not produce a result payload")
@@ -427,9 +421,9 @@ def run_cisco_skill_scan(
             "Cisco skill scanner timed out before it could finish.",
             status=CiscoIntegrationStatus.TIMED_OUT,
         )
-    except Exception as exc:  # pragma: no cover - defensive around third-party code
+    except Exception:
         return _build_unavailable_summary(
-            f"Cisco skill scanner failed: {exc}",
+            "Cisco skill scanner could not complete the scan or return a valid report.",
             status=CiscoIntegrationStatus.FAILED,
         )
 

@@ -31,6 +31,7 @@ pub(crate) const DISCOVERY_FEATURE: &str = "native-hook-removal-discovery-v1";
 pub(crate) const PLAN_FEATURE: &str = "native-hook-removal-plan-v1";
 pub(crate) const REPORT_FEATURE: &str = "native-hook-removal-report-v1";
 pub(crate) const FULL_REPORT_FEATURE: &str = "native-hook-removal-full-report-v1";
+pub(crate) const FINISH_REPORT_FEATURE: &str = "native-hook-removal-finish-report-v1";
 pub(crate) const SCOPED_ACTIONS_FEATURE: &str = "native-hook-removal-scoped-actions-v1";
 const MAX_REQUEST_BYTES: u64 = 1024 * 1024;
 const MAX_CANDIDATES: usize = 512;
@@ -48,6 +49,7 @@ struct Request {
     scope: Option<HarnessScope>,
     plan: Option<plan::PlanRequest>,
     report: Option<plan::ReportRequest>,
+    finish_report: Option<plan::FinishReport>,
     #[serde(default)]
     path: Option<String>,
     #[serde(default)]
@@ -168,6 +170,7 @@ fn answer(request: &Request) -> Result<Value, String> {
     if request.schema != SCHEMA
         || request.plan.is_some() != (request.op == "plan")
         || request.report.is_some() != (request.op == "report")
+        || request.finish_report.is_some() != (request.op == "finish-report")
         || (request.scope.is_some()
             && (!matches!(
                 request.op.as_str(),
@@ -188,15 +191,18 @@ fn answer(request: &Request) -> Result<Value, String> {
             backup::finalize(request)
         }
         _ if request.has_backup_fields() => Err(invalid()),
-        "plan" | "report"
+        "plan" | "report" | "finish-report"
             if request.path.is_none()
                 && request.candidates.is_empty()
                 && request.roots.is_empty()
                 && !request.dry_run =>
         {
-            match &request.plan {
-                Some(plan) => plan::answer(plan),
-                None => plan::report(request.report.as_ref().ok_or_else(invalid)?),
+            if let Some(finish) = &request.finish_report {
+                plan::finish(finish)
+            } else if let Some(plan) = &request.plan {
+                plan::answer(plan)
+            } else {
+                plan::report(request.report.as_ref().ok_or_else(invalid)?)
             }
         }
         "sweep-file" if request.candidates.is_empty() && request.roots.is_empty() => {
@@ -481,6 +487,8 @@ fn write_temporary(
 mod backup;
 #[path = "hook_removal_plan.rs"]
 mod plan;
+#[path = "hook_removal_progress.rs"]
+pub(crate) mod progress;
 #[path = "hook_removal_scoped.rs"]
 mod scoped;
 

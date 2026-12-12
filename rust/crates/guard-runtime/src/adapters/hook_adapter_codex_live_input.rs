@@ -1,0 +1,151 @@
+//! Decode the original Codex input and bind it to the stored approval.
+
+use std::fmt;
+
+use guard_command::hook_adapter_value::{OMap, OValue};
+use guard_contracts::{ActionEnvelopeQueryV1, CodexLiveAllowPrecheckQueryV1};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use super::{codex_live_precheck_for, evaluate_response, ordered_map, Failure};
+use crate::pyjson::{
+    float_repr, parse_marking_lone_surrogates, JsonFailure, PyVal, LONE_SURROGATE_MARK,
+};
+
+/// Leave room in the resident response for the envelope around the payload.
+const MAX_INPUT_DEPTH: usize = 96;
+/// Match the existing adapter's 4,096-item wire limit. An ordered object
+/// carries a tag followed by a key and value for each entry.
+const MAX_ORDERED_FIELDS: usize = (4_096 - 1) / 2;
+const INPUT_UNREPRESENTABLE: &str = "native_hook_adapter_raw_input_unrepresentable";
+
+pub(crate) const FEATURE: &str = "hook-adapter-codex-live-input-v1";
+const MAX_STORE_INPUT_BYTES: usize = 1024 * 1024;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoreInput {
+    adapter: ActionEnvelopeQueryV1,
+    hook_input: String,
+}
+
+/// Resolve the original action using facts from the same store observation.
+/// A payload this combined reply cannot carry can still try the older adapter.
+pub(crate) fn store_projection(input: &Value, prepared: &Value) -> Option<Value> {
+    let raw = input.get("hook_input")?.as_str()?;
+    if raw.len() > MAX_STORE_INPUT_BYTES {
+        return None;
+    }
+    let mut input: StoreInput = serde_json::from_value(input.clone()).ok()?;
+    let facts = serde_json::from_value(prepared.get("facts")?.clone()).ok()?;
+    // Only the persisted approval may choose the workspace for this review.
+    input.adapter.workspace = prepared.get("workspace")?.as_str().map(str::to_owned);
+    precheck(&input.adapter, &facts, &input.hook_input).ok()
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Request {
+    schema: String,
+    request_id: String,
+    query: Query,
+}
+
+impl fmt::Debug for Request {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("Request").finish_non_exhaustive()
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum Query {
+    CodexLivePrecheck {
+        adapter: ActionEnvelopeQueryV1,
+        facts: CodexLiveAllowPrecheckQueryV1,
+        hook_input: String,
+    },
+}
+
+pub(crate) fn evaluate(request: &Request) -> Result<Vec<u8>, String> {
+    evaluate_response(request, &request.schema, &request.request_id, || {
+        let Query::CodexLivePrecheck {
+            adapter,
+            facts,
+            hook_input,
+        } = &request.query;
+        precheck(adapter, facts, hook_input)
+    })
+}
+
+fn precheck(
+    adapter: &ActionEnvelopeQueryV1,
+    facts: &CodexLiveAllowPrecheckQueryV1,
+    input: &str,
+) -> Result<Value, Failure> {
+    if !ordered_map(&adapter.payload)?.is_empty() {
+        return Err(Failure::code("native_hook_adapter_payload_invalid"));
+    }
+    let parsed = match parse_marking_lone_surrogates(input) {
+        Ok(payload @ PyVal::Dict(_)) => payload,
+        Ok(_) | Err(JsonFailure::Syntax) => return Ok(json!({"hook_payload": null})),
+        Err(_) => return Err(Failure::code(INPUT_UNREPRESENTABLE)),
+    };
+    let Some(OValue::Map(payload)) = ordered(parsed, MAX_INPUT_DEPTH) else {
+        return Err(Failure::code(INPUT_UNREPRESENTABLE));
+    };
+    let precheck = codex_live_precheck_for(adapter, facts, &payload)?;
+    let hook_payload = if precheck["review_required"] == true {
+        OValue::Map(payload).to_wire()
+    } else {
+        Value::Null
+    };
+    Ok(json!({"precheck": precheck, "hook_payload": hook_payload}))
+}
+
+fn ordered(value: PyVal, depth: usize) -> Option<OValue> {
+    let child_depth = depth.checked_sub(1)?;
+    Some(match value {
+        PyVal::Null => OValue::Null,
+        PyVal::Bool(value) => OValue::Bool(value),
+        PyVal::Int(value) => OValue::Int(value),
+        PyVal::Float(value) if value.is_finite() => OValue::Float(float_repr(value)),
+        PyVal::Str(value) if !value.contains(LONE_SURROGATE_MARK) => OValue::Str(value),
+        PyVal::List(items) => OValue::List(
+            items
+                .into_iter()
+                .map(|item| ordered(item, child_depth))
+                .collect::<Option<_>>()?,
+        ),
+        PyVal::Dict(entries) if entries.len() <= MAX_ORDERED_FIELDS => {
+            let mut map = OMap::new();
+            for (key, item) in entries {
+                if key.contains(LONE_SURROGATE_MARK) {
+                    return None;
+                }
+                map.insert(&key, ordered(item, child_depth)?);
+            }
+            OValue::Map(map)
+        }
+        PyVal::Float(_) | PyVal::Str(_) | PyVal::Dict(_) => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codex_live_input_bounds_ordered_fields_before_inserting_them() {
+        let fields = |count: usize| {
+            PyVal::Dict(
+                (0..count)
+                    .map(|key| (key.to_string(), PyVal::Null))
+                    .collect(),
+            )
+        };
+        assert!(ordered(fields(MAX_ORDERED_FIELDS), MAX_INPUT_DEPTH).is_some());
+        let nested = PyVal::List(vec![fields(MAX_ORDERED_FIELDS + 1)]);
+        assert!(ordered(nested, MAX_INPUT_DEPTH).is_none());
+    }
+}

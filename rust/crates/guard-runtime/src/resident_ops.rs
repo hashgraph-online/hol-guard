@@ -31,7 +31,8 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
     policy_store: Option<&PolicySnapshotStore>,
     cancellation: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 ) -> Result<Vec<u8>, String> {
-    let value = strict_json_value(bytes)?;
+    let mut value = strict_json_value(bytes)?;
+    crate::resident_hook_edge_envelope::materialize(&mut value)?;
     if matches!(
         value.get("operation").and_then(Value::as_str),
         Some(
@@ -673,6 +674,9 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             }
             ResidentOperationV1::HookAdapter(request) => {
                 crate::hook_adapter_op::evaluate_hook_adapter_request(&request)
+            }
+            ResidentOperationV1::CodexLiveInput(request) => {
+                crate::hook_adapter_op::codex_live_input::evaluate(&request)
             }
             ResidentOperationV1::HookArtifactCompose(request) => {
                 crate::hook_artifact_compose_op::evaluate_hook_artifact_compose_request(&request)

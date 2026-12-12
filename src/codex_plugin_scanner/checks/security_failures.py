@@ -24,6 +24,7 @@ def unreadable_scan_input_failure(
         points=0,
         max_points=max_points,
         message=f"Security analysis incomplete: could not safely read {subject}{detail}.",
+        completed=False,
         findings=(
             Finding(
                 rule_id="SCAN_INPUT_UNREADABLE",

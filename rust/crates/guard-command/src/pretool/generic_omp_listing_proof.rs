@@ -406,7 +406,13 @@ pub(super) fn search_targets<'a>(
             None => std::path::Path::new(context.path.cwd?).join(candidate),
         };
         match std::fs::symlink_metadata(path) {
-            Err(error) => Some(error.kind() == std::io::ErrorKind::NotFound),
+            // A list too long to look up as one path names no entry, and the
+            // host's own lookup of the whole string fails the same way, so it
+            // splits the list.
+            Err(error) => Some(matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidFilename
+            )),
             Ok(_) => Some(false),
         }
     };

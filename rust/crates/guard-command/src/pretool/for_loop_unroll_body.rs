@@ -104,6 +104,11 @@ fn body_items_at<'a>(
         let rest = &text[byte..];
         match c {
             ' ' | '\t' => {
+                // `then` and `else` open a list, so the word after them is a
+                // command: `then (cd "$d" && ls)` opens a subshell there.
+                if matches!(item.trim_start(), "then" | "else") {
+                    command_position = true;
+                }
                 item.push(c);
                 at_word_start = true;
                 i += 1;

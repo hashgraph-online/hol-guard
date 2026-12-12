@@ -11,6 +11,33 @@ const FIRST: &str = "11111111111111111111111111111111";
 const SECOND: &str = "22222222222222222222222222222222";
 const GENERATION: u64 = 77;
 
+#[test]
+fn route_counter_observation_leaves_pending_evidence_untouched() {
+    let fixture = managed_fixture("observe-direct-route-counters");
+    let queue = fixture.store.direct_evidence();
+    assert!(queue.offer(json!({"kind": "settled-evidence"})));
+    queue
+        .counters()
+        .record(crate::hook_direct_counters::HarnessSlot::of("codex"), None);
+    let observe = |home: &std::path::Path, shutdown| {
+        let request = serde_json::from_value(json!({
+            "guard_home": home,
+            "batch": {"budget_ms": 100, "shutdown": shutdown, "observe_only": true},
+        }))
+        .unwrap();
+        commit_page(&request, &fixture.store)
+    };
+    let reply: Value = serde_json::from_slice(&observe(&fixture.root, false).unwrap()).unwrap();
+    assert_eq!(reply["counters"]["by_harness"]["codex"]["answer"], 1);
+    assert_eq!(reply["record_count"], 0);
+    assert_eq!(
+        observe(&fixture.root, true).unwrap_err(),
+        "direct_hook_evidence_observation_invalid"
+    );
+    assert!(observe(&fixture.root.join("other"), false).is_err());
+    assert_eq!(queue.pending_len(), 1);
+}
+
 fn managed_fixture(label: &str) -> Fixture {
     let mut fixture = fixture(label);
     fixture.store = PolicySnapshotStore::new_with_resident_generation(

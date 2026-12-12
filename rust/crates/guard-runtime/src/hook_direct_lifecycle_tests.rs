@@ -167,29 +167,6 @@ fn a_claude_permission_dialog_without_a_notice_is_left_to_claude() {
 }
 
 #[test]
-fn a_passthrough_permission_request_is_left_to_the_harness() {
-    let lane = lane("permission-passthrough", json!({}));
-    let passthrough = json!({
-        "harness_response": {
-            "hookSpecificOutput": { "hookEventName": "PermissionRequest" },
-        }
-    });
-    for harness in ["codex", "copilot", "devin", "zcode"] {
-        for payload in [
-            permission_request(json!("synthetic")),
-            json!({ "hookEventName": "permission_request_v2" }),
-            json!({ "hookEventName": "permissionRequest" }),
-        ] {
-            let result = run_as(&lane, harness, Some(HOME), payload.clone());
-            assert_eq!(result["outcome"], "answer", "{harness} {payload}: {result}");
-            assert_eq!(result["edge"], passthrough, "{harness} {payload}");
-        }
-    }
-    // The answer carries no decision and records nothing.
-    assert_eq!(drain(&lane, None)["records"], json!([]));
-}
-
-#[test]
 fn a_session_with_a_permission_notice_keeps_the_daemon_path() {
     let lane = lane("permission-notice", json!({}));
     let connection = rusqlite::Connection::open(lane.fixture.root.join("guard.db")).unwrap();
@@ -490,6 +467,9 @@ fn a_busy_store_leaves_the_notice_to_the_daemon() {
 
 #[path = "hook_direct_lifecycle_notification_tests.rs"]
 mod notification;
+
+#[path = "hook_direct_lifecycle_passthrough_tests.rs"]
+mod passthrough;
 
 #[path = "hook_direct_lifecycle_stop_tests.rs"]
 mod stop;

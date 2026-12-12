@@ -318,6 +318,7 @@ mod delivery;
 mod mls_lifecycle;
 mod network_status;
 mod release_capability;
+mod work;
 
 pub(crate) use agents::{
     context_action, list_agents, list_audit, recovery, register_agent, review_agent,
@@ -327,16 +328,14 @@ pub(crate) use broker::context_dispatch::{approve_context_envelope, dispatch_con
 #[cfg(feature = "agent_network_mls")]
 pub(crate) use broker::{
     broker_membership_configure, broker_membership_flush, broker_membership_poll,
-    broker_membership_queue, broker_pair, broker_quote, broker_register, kick_membership_relay,
+    broker_membership_queue, broker_pair, broker_quote, broker_register,
+    broker_registration_status, kick_membership_relay,
 };
 pub(crate) use context::{list_context, propose_context};
 #[cfg(feature = "agent_network_mls")]
 pub(crate) use context_workspace::{admit_verified_context, reviewed_workspace_sources};
 pub(crate) use core::{create, join};
-pub(crate) use delivery::{
-    admit, effect_digest, hook_effect, hook_effect_action, list, list_work, work_action,
-    work_request,
-};
+pub(crate) use delivery::{admit, effect_digest, hook_effect, hook_effect_action, list};
 #[cfg(feature = "agent_network_mls")]
 pub(crate) use mls_lifecycle::{
     add_member, apply_commit, decrypt_message, encrypt, join_material, key_package,
@@ -344,6 +343,7 @@ pub(crate) use mls_lifecycle::{
 };
 pub(crate) use network_status::status;
 pub(crate) use release_capability::capability;
+pub(crate) use work::{list_work, work_action, work_request};
 
 #[cfg(not(feature = "agent_network_mls"))]
 pub(crate) fn broker_pair(_home: &Path, _body: &Value) -> (u16, Value) {
@@ -355,6 +355,10 @@ pub(crate) fn broker_quote(_home: &Path, _body: &Value) -> (u16, Value) {
 }
 #[cfg(not(feature = "agent_network_mls"))]
 pub(crate) fn broker_register(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn broker_registration_status(_home: &Path, _body: &Value) -> (u16, Value) {
     (404, json!({"error":"not_found"}))
 }
 #[cfg(not(feature = "agent_network_mls"))]

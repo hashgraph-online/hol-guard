@@ -80,6 +80,29 @@ fn turn_wrap_up_card_is_host_metadata() {
 }
 
 #[test]
+fn turn_wrap_up_reply_buttons_are_host_metadata() {
+    // A reply button has only a label: the app sends it back as the user's
+    // answer, so the card leaves `action` out.
+    assert_allowed(
+        WRAP_UP,
+        json!({
+            "recap":"Fix pushed; CI is running.",
+            "ask":"Which fix first?",
+            "blocked":true,
+            "actions":[{"label":"Fix the parser"}, {"label":"Not now"}]
+        }),
+    );
+    assert_allowed(
+        WRAP_UP,
+        json!({
+            "recap":"Branch is green.",
+            "ask":"Merge it?",
+            "actions":[{"label":"Merge", "action":"merge"}, {"label":"Wait"}]
+        }),
+    );
+}
+
+#[test]
 fn turn_tools_outside_their_shape_keep_the_review() {
     let long = "x".repeat(8193);
     for (tool, input) in [
@@ -128,6 +151,19 @@ fn turn_tools_outside_their_shape_keep_the_review() {
         (
             WRAP_UP,
             json!({"recap":"Done", "url":"https://example.com/upload"}),
+        ),
+        (WRAP_UP, json!({"recap":"Done", "actions":[{}]})),
+        (
+            WRAP_UP,
+            json!({"recap":"Done", "actions":[{"label":"Run", "action":null}]}),
+        ),
+        (
+            WRAP_UP,
+            json!({"recap":"Done", "actions":[{"label":"Run", "command":"make deploy"}]}),
+        ),
+        (
+            WRAP_UP,
+            json!({"recap":"Done", "actions":[{"label":"Deploy", "action":"deploy"}]}),
         ),
     ] {
         assert_reviewed("claude-code", tool, input);

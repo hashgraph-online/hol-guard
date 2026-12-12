@@ -21,6 +21,7 @@ DEPENDABOT_ECOSYSTEM_RE = re.compile(r'package-ecosystem:\s*["\']?github-actions
 NODE_LOCKFILES = ("package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb")
 PYTHON_LOCKFILES = ("uv.lock", "poetry.lock", "Pipfile.lock", "requirements.lock")
 DEPENDENCY_MANIFESTS = ("package.json", "pyproject.toml", "requirements.txt")
+DEPENDENCY_LOCKFILE_CHECK = "Dependency manifests have lockfiles"
 
 
 def _not_applicable(name: str, message: str) -> CheckResult:
@@ -51,8 +52,12 @@ def _read_workflow_text(workflow_files: tuple[Path, ...]) -> list[tuple[Path, st
     return contents
 
 
+def _is_dependency_file(path: Path) -> bool:
+    return not path.is_symlink() and path.is_file()
+
+
 def _dependency_surface(plugin_dir: Path) -> dict[str, bool]:
-    return {name: (plugin_dir / name).exists() for name in DEPENDENCY_MANIFESTS}
+    return {name: _is_dependency_file(plugin_dir / name) for name in DEPENDENCY_MANIFESTS}
 
 
 def _requirements_exactly_pinned(requirements_file: Path) -> bool:
@@ -73,8 +78,10 @@ def _requirements_exactly_pinned(requirements_file: Path) -> bool:
 
 
 def _has_lockfiles(plugin_dir: Path, dependency_surface: dict[str, bool]) -> bool:
-    node_locked = not dependency_surface["package.json"] or any((plugin_dir / name).exists() for name in NODE_LOCKFILES)
-    python_lock_exists = any((plugin_dir / name).exists() for name in PYTHON_LOCKFILES)
+    node_locked = not dependency_surface["package.json"] or any(
+        _is_dependency_file(plugin_dir / name) for name in NODE_LOCKFILES
+    )
+    python_lock_exists = any(_is_dependency_file(plugin_dir / name) for name in PYTHON_LOCKFILES)
     requirements_pinned = dependency_surface["requirements.txt"] and _requirements_exactly_pinned(
         plugin_dir / "requirements.txt"
     )
@@ -296,11 +303,11 @@ def check_dependabot_configured(plugin_dir: Path) -> CheckResult:
 def check_dependency_lockfiles(plugin_dir: Path) -> CheckResult:
     dependency_surface = _dependency_surface(plugin_dir)
     if not any(dependency_surface.values()):
-        return _not_applicable("Dependency manifests have lockfiles", "No dependency manifests found.")
+        return _not_applicable(DEPENDENCY_LOCKFILE_CHECK, "No dependency manifests found.")
 
     if _has_lockfiles(plugin_dir, dependency_surface):
         return CheckResult(
-            name="Dependency manifests have lockfiles",
+            name=DEPENDENCY_LOCKFILE_CHECK,
             passed=True,
             points=3,
             max_points=3,
@@ -308,15 +315,19 @@ def check_dependency_lockfiles(plugin_dir: Path) -> CheckResult:
         )
 
     missing: list[str] = []
-    if dependency_surface["package.json"] and not any((plugin_dir / name).exists() for name in NODE_LOCKFILES):
+    if dependency_surface["package.json"] and not any(
+        _is_dependency_file(plugin_dir / name) for name in NODE_LOCKFILES
+    ):
         missing.append("package.json")
-    if dependency_surface["pyproject.toml"] and not any((plugin_dir / name).exists() for name in PYTHON_LOCKFILES):
+    if dependency_surface["pyproject.toml"] and not any(
+        _is_dependency_file(plugin_dir / name) for name in PYTHON_LOCKFILES
+    ):
         missing.append("pyproject.toml")
     if dependency_surface["requirements.txt"] and not _requirements_exactly_pinned(plugin_dir / "requirements.txt"):
         missing.append("requirements.txt")
 
     return CheckResult(
-        name="Dependency manifests have lockfiles",
+        name=DEPENDENCY_LOCKFILE_CHECK,
         passed=False,
         points=0,
         max_points=3,

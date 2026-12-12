@@ -42,6 +42,46 @@ fn cli_admission_uses_a_bounded_seconds_or_milliseconds_hint() {
 }
 
 #[test]
+fn cli_admission_projects_lookup_fields_without_stamping_a_partial_environment_identity() {
+    let payload = json!({
+        "hook_event_name": "PostToolUse",
+        "guard_remaining_ms": 1000,
+        "execution_environment_inputs": {
+            "PATH": "/example/bin",
+            "HOME": "/example",
+            "XDG_CONFIG_HOME": "",
+            "GIT_PAGER": "",
+            "PAGER": "less -R",
+            "GIT_CONFIG_NOSYSTEM": "YES",
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "core.quotePath",
+            "GIT_CONFIG_VALUE_0": "",
+            "CARGO_HOME": "/example/.cargo",
+            "NODE_OPTIONS": "--max-old-space-size=256",
+            "LD_LIBRARY_PATH": "/example/lib"
+        }
+    });
+    let output = cli_admission(payload.to_string().as_bytes()).unwrap();
+    assert_eq!(output["event_name"], "PostToolUse");
+    assert_eq!(output["budget_seconds"], 0.75);
+    assert_eq!(
+        output["execution_environment"],
+        json!({
+            "path": "/example/bin",
+            "home": "/example",
+            "xdg_config_home": null,
+            "git_pager_disabled": true,
+            "pager_disabled": true,
+            "git_config_no_system": true,
+            "git_config_environment_inert": true,
+            "cargo_home_default": true,
+            "node_options_inert": true,
+            "library_search_paths": {"LD_LIBRARY_PATH": "/example/lib"}
+        })
+    );
+}
+
+#[test]
 fn cli_availability_owns_event_posture_without_a_resident() {
     for (event, pauses, permission_request) in [
         ("UserPromptSubmit", true, false),

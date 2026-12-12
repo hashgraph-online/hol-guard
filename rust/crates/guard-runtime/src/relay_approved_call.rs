@@ -116,6 +116,41 @@ pub(crate) fn record_in(
         &approved.server_identity_hash,
         expires,
     );
+    // One write lock for the whole record: each autocommit statement would
+    // wait for the lock on its own, so a busy store could hold the hook for
+    // several busy timeouts after its Allow once was spent, past the answer
+    // deadline the spend left room for (`hook_direct_saved_consume`).
+    // A caller that already holds a transaction (a relayed browser admission)
+    // keeps it: the row joins it through a savepoint and commits with it.
+    if !connection.is_autocommit() {
+        connection.execute_batch("savepoint relay_approved_call")?;
+        return match write_row(connection, approved, now_unix, expires, &row_mac) {
+            Ok(()) => connection.execute_batch("release relay_approved_call"),
+            Err(error) => {
+                let _ = connection
+                    .execute_batch("rollback to relay_approved_call; release relay_approved_call");
+                Err(error)
+            }
+        };
+    }
+    connection.execute_batch("begin immediate")?;
+    let written = write_row(connection, approved, now_unix, expires, &row_mac);
+    match written {
+        Ok(()) => connection.execute_batch("commit"),
+        Err(error) => {
+            let _ = connection.execute_batch("rollback");
+            Err(error)
+        }
+    }
+}
+
+fn write_row(
+    connection: &Connection,
+    approved: &Approved,
+    now_unix: i64,
+    expires: i64,
+    row_mac: &str,
+) -> rusqlite::Result<()> {
     connection.execute_batch(CREATE)?;
     connection.execute(
         "delete from guard_relay_approved_calls where expires_unix <= ?1",

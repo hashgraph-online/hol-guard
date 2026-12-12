@@ -44,11 +44,10 @@ from ..native_policy_snapshot_constants import _PUBLISH_TIMEOUT_SECONDS, TRANSIE
 from ..native_runtime import NativeRuntimeStatus, native_runtime_status
 from ..native_runtime_status_share import share_verified_runtime_status
 from ..resident_evidence_dispatch import ResidentEvidenceDispatch, run_resident_evidence
-from ..resident_route_counters import ResidentRouteCounterSnapshot
 from ..runtime.extension_control_runtime import current_extension_control_binding_digest
 from .hook_worker_native import HookWorkerNativeMixin
 from .hook_worker_readiness import prepare_workspace_policy, workspace_readiness_facts
-from .hook_worker_unavailable import unavailable_event_response
+from .hook_worker_unavailable import legacy_worker_route, unavailable_event_response
 
 if TYPE_CHECKING:
     from ..config import GuardConfig
@@ -79,10 +78,6 @@ WORKSPACE_POLICY_READINESS_TIMEOUT_SECONDS = _NATIVE_POLICY_READY_TIMEOUT_SECOND
 # command-control authority, or a late renewal let the snapshot expire. A hook
 # waits for that fresh ACK within its deadline instead of failing at once.
 _TRANSIENT_RESIDENT_PUBLICATION_ERRORS = TRANSIENT_PUBLICATION_ERRORS | {"native_policy_snapshot_expired"}
-# Harnesses whose PermissionRequest hook gets no decision, so the harness
-# shows its own approval prompt. Each raises it only after its PreToolUse
-# hook reviewed the same call.
-_PERMISSION_PASSTHROUGH_HARNESSES = frozenset({"codex", "copilot", "devin", "zcode", "muse"})
 # Notification fallback remains a bounded compatibility response while the
 # Rust direct lane cannot observe a Python-side storage fault injected by the
 # daemon tests. Permission and Stop lifecycle decisions are Rust-owned.
@@ -117,7 +112,6 @@ class HookWorker(HookWorkerNativeMixin):
         from ..route_metrics import RouteMetricsRecorder
 
         self.metrics = RouteMetricsRecorder()
-        self.hook_counters = ResidentRouteCounterSnapshot()
         self.policy_snapshot_publisher = get_native_policy_snapshot_publisher(self.store)
         # Resolve harness modules before a managed hook request starts
         # its deadline. This lookup grants no authority; native policy
@@ -324,9 +318,11 @@ class HookWorker(HookWorkerNativeMixin):
         workspace: Path | None,
         deadline: float | None = None,
         event_name: str | None = None,
+        worker_route: str | None = None,
         claim_saved_approval: bool = True,
         claimed_saved_allow_hash: str | None = None,
         claimed_approval_request_id: str | None = None,
+        workspace_policy_observed: bool = False,
     ) -> dict[str, object]:
         """Review a hook HTTP payload and return harness JSON.
 
@@ -337,6 +333,8 @@ class HookWorker(HookWorkerNativeMixin):
 
         Native external source-reference permission uses the route identity
         in ``default_harness``.
+        When the daemon reports successful preparation, this worker still
+        reads the publisher's current acknowledged binding before review.
         """
         # Keep caller metadata intact across the resident boundary. The outer
         # hook bridge stamps this field; a direct daemon caller has no trusted
@@ -361,14 +359,9 @@ class HookWorker(HookWorkerNativeMixin):
                 workspace=workspace,
                 deadline=deadline,
             )
-        question_tool_name = payload.get("tool_name")
+        worker_route = worker_route if worker_route is not None else legacy_worker_route(harness, event_name, payload)
         lifecycle_settlement_attempted = False
-        if (
-            event_name.strip().lower().replace("_", "") == "posttooluse"
-            and harness.strip().lower().replace("_", "-") == "claude-code"
-            and isinstance(question_tool_name, str)
-            and question_tool_name.strip().lower() == "askuserquestion"
-        ):
+        if worker_route == "claude_question":
             # The Rust resident owns the settlement transaction. Ask it before
             # the normal review fence so a question can settle even when no
             # direct policy snapshot is currently leased.
@@ -387,10 +380,7 @@ class HookWorker(HookWorkerNativeMixin):
                 return {}
             if isinstance(settled, Mapping) and settled.get("outcome") == "defer":
                 lifecycle_settlement_attempted = True
-        if (
-            event_name in {"PermissionRequest", "copilotPermissionRequest"}
-            and harness.strip().lower().replace("_", "-") in _PERMISSION_PASSTHROUGH_HARNESSES
-        ):
+        if worker_route == "permission_passthrough":
             # Rust owns the permission passthrough when its direct lane is
             # available. The fixed response below remains only as the
             # bounded outage adapter when the resident cannot answer.
@@ -414,7 +404,7 @@ class HookWorker(HookWorkerNativeMixin):
             # the harness asks for, so the decision stays with the harness's
             # own approval prompt.
             return {"hookSpecificOutput": {"hookEventName": event_name}}
-        if event_name == "PreToolUse" and harness.strip().lower() == "cursor":
+        if worker_route == "cursor_pretool":
             from ..native_hook_render import native_cursor_shell_route
 
             routed = native_cursor_shell_route(
@@ -445,6 +435,7 @@ class HookWorker(HookWorkerNativeMixin):
                 claimed_saved_allow_hash=claimed_saved_allow_hash,
                 claimed_approval_request_id=claimed_approval_request_id,
                 claim_saved_approval=claim_saved_approval and not lifecycle_settlement_attempted,
+                workspace_policy_observed=workspace_policy_observed,
             )
 
     def _record_post_tool_activity(

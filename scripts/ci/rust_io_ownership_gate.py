@@ -259,6 +259,25 @@ def _performs_no_operation(root: Path, path: str, name: str) -> bool:
     return len(candidates) == 1 and next(iter(_observations(candidates[0])), None) is None
 
 
+def _is_hook_cli_transport_capture(record: FunctionRecord, node: ast.Call, chain: tuple[str, ...]) -> bool:
+    if record.path != "src/codex_plugin_scanner/guard/cli/commands_support_hook_payload_loader.py":
+        return False
+    if record.qualname == "read_stdin_text":
+        return chain in {("sys", "stdin", "read"), ("stream", "read"), ("raw", "decode")}
+    if record.qualname != "read_hook_payload_text" or not isinstance(node.func, ast.Attribute):
+        return False
+    receiver = node.func.value
+    # Only the explicit CLI event file is transport input. Source reference
+    # and command content reads must still cross the Rust boundary.
+    return (
+        node.func.attr == "read_text"
+        and isinstance(receiver, ast.Call)
+        and _attribute_chain(receiver.func) == ("Path",)
+        and len(receiver.args) == 1
+        and _attribute_chain(receiver.args[0]) == ("event_file",)
+    )
+
+
 def _observations(record: FunctionRecord, shadowed: frozenset[str] = frozenset()) -> Iterable[IoObservation]:
     path = record.path
     if record.name in _EQUIVALENCE_FUNCTIONS:
@@ -284,7 +303,12 @@ def _observations(record: FunctionRecord, shadowed: frozenset[str] = frozenset()
             elif name in _ARCHIVE_MODULES:
                 kind, operation = "archive", name
             if kind is not None and operation is not None:
-                yield IoObservation(path, node.lineno, operation, kind, _category(path, kind), True)
+                category = (
+                    "transport_identity"
+                    if _is_hook_cli_transport_capture(record, node, chain)
+                    else _category(path, kind)
+                )
+                yield IoObservation(path, node.lineno, operation, kind, category, True)
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 module = alias.name.split(".", maxsplit=1)[0]

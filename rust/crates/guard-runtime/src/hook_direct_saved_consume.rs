@@ -19,6 +19,7 @@ use crate::local_store_read::STORE_FILE_NAME;
 use guard_command::hook_responses::Object;
 use guard_contracts::{GuardStoreRequestV1, NativeExactActionQueryV1, GUARD_STORE_REQUEST_SCHEMA};
 use serde_json::{json, Map, Value};
+use std::cell::RefCell;
 use std::fs::File;
 use std::path::Path;
 
@@ -32,6 +33,11 @@ const STORAGE_GATE_FILE_NAME: &str = "storage-access.lock";
 const STORE_FILE_SUFFIXES: [&str; 4] = ["", "-journal", "-shm", "-wal"];
 /// A hook waits this long for a busy store before the daemon takes over.
 const BUSY_TIMEOUT_MS: u64 = 250;
+/// The longest one staged step (`native_admitted_call::record_for_hook`, the
+/// relay's `Approved::record`) can wait for a busy store: both use 250 ms,
+/// and each takes the store's write lock once, in one store call or one
+/// immediate transaction, so a step waits for the lock at most once.
+const STAGED_STEP_RESERVE: std::time::Duration = std::time::Duration::from_millis(BUSY_TIMEOUT_MS);
 const LAUNCH_TARGET_FIELDS: [&str; 4] = ["url", "path", "file_path", "target"];
 
 /// The accepted allow for a review the resident spent an approve-once for,
@@ -73,7 +79,9 @@ pub(super) fn answer(
     }
     let now = super::super::lifecycle::utc_now_isoformat().ok_or(HookDirectDefer::SavedDecision)?;
     args.insert("now".to_owned(), json!(now));
-    args.insert("spend".to_owned(), json!(true));
+    // Only a look: `SpendLedger::commit` spends it once the answer is final.
+    args.insert("spend".to_owned(), json!(false));
+    args.insert("peek".to_owned(), json!(true));
     let request = GuardStoreRequestV1 {
         schema: GUARD_STORE_REQUEST_SCHEMA.to_owned(),
         request_id: "direct-hook-review-consume".to_owned(),
@@ -94,8 +102,168 @@ pub(super) fn answer(
     match settled {
         Ok(Value::Null) => Ok(None),
         Ok(Value::String(outcome)) if outcome == "blocked" => Ok(Some(blocked_response)),
-        Ok(Value::String(outcome)) if outcome == "allowed" => Ok(Some(response)),
+        Ok(Value::String(outcome)) if outcome == "pending" => {
+            let mut spend = request;
+            spend.args.insert("spend".to_owned(), json!(true));
+            spend.args.remove("peek");
+            PENDING.with(|pending| *pending.borrow_mut() = Some(spend));
+            Ok(Some(response))
+        }
         _ => Err(HookDirectDefer::SavedDecision),
+    }
+}
+
+thread_local! {
+    /// The spend of the Allow once the answer this thread is building rests on.
+    static PENDING: RefCell<Option<GuardStoreRequestV1>> = const { RefCell::new(None) };
+    /// What an answer resting on that Allow once may do only once it is spent:
+    /// recording the admitted call and handing it to the relay.
+    static AFTER_SPEND: RefCell<Vec<Box<dyn FnOnce()>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Run `step` once the Allow once this answer rests on is spent, or now when
+/// it rests on none. A spend the daemon wins, or an answer that defers, drops
+/// it unrun, so a call the daemon answers is never handed over twice.
+pub(crate) fn after_spend(step: impl FnOnce() + 'static) {
+    if PENDING.with(|pending| pending.borrow().is_none()) {
+        step();
+    } else {
+        AFTER_SPEND.with(|staged| staged.borrow_mut().push(Box::new(step)));
+    }
+}
+
+fn forget_staged() {
+    AFTER_SPEND.with(|staged| staged.borrow_mut().clear());
+}
+
+/// The Allow once a direct answer rests on, spent only once that answer is
+/// final.
+///
+/// Steps after the settle (the custom rule check, the deadline, the evidence
+/// offer) can still hand the hook to the daemon, and a direct call that
+/// stalls lets the bridge start the daemon while it is still running. Had
+/// the settle spent the approval, the daemon would find it spent and queue a
+/// fresh review, so the user approves and is asked again for the identical
+/// call. The settle therefore only looks, and the spend waits for the end of
+/// the answer: whichever of the two lanes spends first answers, and the
+/// other defers or is discarded.
+///
+/// The ledger lasts one direct attempt; dropping it forgets a spend the
+/// attempt never made, which a deferred answer leaves to the daemon.
+pub(crate) struct SpendLedger(());
+
+impl SpendLedger {
+    pub(crate) fn begin() -> Self {
+        PENDING.with(|pending| pending.borrow_mut().take());
+        forget_staged();
+        Self(())
+    }
+}
+
+impl Drop for SpendLedger {
+    fn drop(&mut self) {
+        PENDING.with(|pending| pending.borrow_mut().take());
+        forget_staged();
+    }
+}
+
+/// The answer is final: spend the Allow once it rests on, if any. False when
+/// the approval was already spent elsewhere, or the spend could not run, so
+/// the answer must defer instead. With `answer_by`, the store refuses a spend
+/// whose write lock came after it, so an answer the bridge can no longer read
+/// leaves the approval for the daemon's retry.
+pub(crate) fn commit(answer_by: Option<std::time::Instant>) -> bool {
+    let Some(request) = PENDING.with(|pending| pending.borrow_mut().take()) else {
+        return true;
+    };
+    let staged = AFTER_SPEND.with(|staged| std::mem::take(&mut *staged.borrow_mut()));
+    let spent = spend(request, spend_deadline(answer_by, staged.len()));
+    if spent {
+        staged.into_iter().for_each(|step| step());
+    }
+    spent
+}
+
+/// The latest moment the spend may commit. Each staged step is a store write
+/// that runs after the spend and may wait up to its busy timeout for the
+/// lock, so the spend leaves room for all of them before `answer_by`. A
+/// spend with too little time left is refused and the answer defers with the
+/// approval unspent, instead of spending it and then missing the bridge,
+/// which would leave the daemon to find it spent and queue a fresh review.
+pub(crate) fn spend_deadline(
+    answer_by: Option<std::time::Instant>,
+    staged_steps: usize,
+) -> Option<std::time::Instant> {
+    let answer_by = answer_by?;
+    let steps = u32::try_from(staged_steps).unwrap_or(u32::MAX);
+    let reserve = STAGED_STEP_RESERVE.saturating_mul(steps);
+    // A reserve longer than the time on the clock leaves no room at all.
+    Some(
+        answer_by
+            .checked_sub(reserve)
+            .unwrap_or_else(std::time::Instant::now)
+            .min(answer_by),
+    )
+}
+
+fn spend(mut request: GuardStoreRequestV1, answer_by: Option<std::time::Instant>) -> bool {
+    let Some(now) = super::super::lifecycle::utc_now_isoformat() else {
+        return false;
+    };
+    request.args.insert("now".to_owned(), json!(now));
+    if let Some(answer_by) = answer_by {
+        // The wall clock is read first, so the time spent reading it counts
+        // against the budget instead of extending it.
+        let now_ms = crate::guard_store_native_review_consume::unix_millis();
+        let left = answer_by.saturating_duration_since(std::time::Instant::now());
+        let left = i64::try_from(left.as_millis()).unwrap_or(i64::MAX);
+        request.args.insert(
+            "spend_before_ms".to_owned(),
+            json!(now_ms.saturating_add(left)),
+        );
+    }
+    let guard_home = std::path::PathBuf::from(&request.guard_home);
+    let Ok(_gate) = storage_gate(&guard_home) else {
+        return false;
+    };
+    let settled = crate::guard_store_op::evaluate(&request).map(|(payload, _)| payload);
+    repair_store_permissions(&guard_home);
+    matches!(settled, Ok(Value::String(outcome)) if outcome == "allowed")
+}
+
+/// Queue a final answer's evidence, spending the Allow once the answer rests
+/// on first. Room for the evidence is promised before the spend, so a full
+/// queue defers with the approval unspent, and evidence is queued only for
+/// an answer whose spend went through.
+pub(crate) fn spend_and_offer(
+    queue: &crate::hook_direct_evidence::DirectEvidenceQueue,
+    guard_home: &Path,
+    evidence: Value,
+    record_activity: bool,
+    answer_by: Option<std::time::Instant>,
+) -> Result<(), HookDirectDefer> {
+    let offer =
+        |evidence| crate::edge_receipt::offer_direct(queue, guard_home, evidence, record_activity);
+    if PENDING.with(|pending| pending.borrow().is_none()) {
+        return offer(evidence)
+            .then_some(())
+            .ok_or(HookDirectDefer::EvidenceFull);
+    }
+    // A record no queue takes defers before the spend, not after it.
+    let fits = serde_json::to_vec(&evidence)
+        .is_ok_and(|encoded| encoded.len() <= crate::hook_direct_evidence::MAX_RECORD_BYTES);
+    if !fits {
+        return Err(HookDirectDefer::EvidenceFull);
+    }
+    let room = queue.reserve().ok_or(HookDirectDefer::EvidenceFull)?;
+    if !commit(answer_by) {
+        return Err(HookDirectDefer::SavedDecision);
+    }
+    // The promised room takes the record when the shared offer cannot.
+    if offer(evidence.clone()) || room.offer(evidence, record_activity) {
+        Ok(())
+    } else {
+        Err(HookDirectDefer::EvidenceFull)
     }
 }
 

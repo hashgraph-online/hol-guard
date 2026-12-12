@@ -80,6 +80,8 @@ function LazyFallback() {
 }
 import type {
   GuardApprovalGatePublicConfig,
+  GuardSettings,
+  GuardSettingsPayload,
   GuardApprovalRequest,
   GuardArtifactDiff,
   GuardCodexResumeResult,
@@ -330,6 +332,48 @@ export function App() {
   const [clearConfirm, setClearConfirm] = useState<{ harness?: string; all?: boolean } | null>(null);
   const [approvalGate, setApprovalGate] = useState<GuardApprovalGatePublicConfig | null>(null);
   const [networkAccess, setNetworkAccess] = useState({ alphaEligible: false, enabled: false });
+  const networkAvailable = networkAccess.alphaEligible && networkAccess.enabled;
+  const wasAvailable = useRef(false);
+  const [returnedToDevice, setReturnedToDevice] = useState(false);
+  useEffect(() => {
+    if (wasAvailable.current && !networkAvailable && view === "networks") {
+      setReturnedToDevice(true);
+      navigate("/swarm");
+    } else if (networkAvailable || view !== "swarm") {
+      setReturnedToDevice(false);
+    }
+    wasAvailable.current = networkAvailable;
+  }, [networkAvailable, view]);
+  const networkSettings = useRef({ version: 0, pendingWrites: 0, reconcile: false });
+  const updateNetworkAccess = useCallback((settings: GuardSettings) => {
+    setNetworkAccess({
+      alphaEligible: settings.network_alpha_eligible === true,
+      enabled: settings.experimental_agent_networks_enabled === true,
+    });
+  }, []);
+  const performSettingsWrite = useCallback(async (write: () => Promise<GuardSettingsPayload>) => {
+    const state = networkSettings.current;
+    const version = ++state.version;
+    state.pendingWrites += 1;
+    if (state.pendingWrites > 1) state.reconcile = true;
+    try {
+      const payload = await write();
+      if (version === state.version) updateNetworkAccess(payload.settings);
+      return payload;
+    } catch (error) {
+      state.reconcile = true;
+      throw error;
+    } finally {
+      state.pendingWrites -= 1;
+      if (state.pendingWrites === 0 && state.reconcile) {
+        state.reconcile = false;
+        const readVersion = ++state.version;
+        void fetchSettings().then(({ settings }) => {
+          if (readVersion === state.version) updateNetworkAccess(settings);
+        }).catch(() => {});
+      }
+    }
+  }, [updateNetworkAccess]);
   const [guardVersion, setGuardVersion] = useState<string | null>(null);
   const resolutionInFlight = useRef(false);
   const refreshSequence = useRef(0);
@@ -505,14 +549,19 @@ export function App() {
 
   useEffect(() => {
     let cancelled = false;
-    fetchSettings()
-      .then((payload) => {
-        if (!cancelled) {
-          if (payload.settings.approval_gate !== undefined) setApprovalGate(payload.settings.approval_gate);
-          setNetworkAccess({ alphaEligible: payload.settings.network_alpha_eligible === true, enabled: payload.settings.experimental_agent_networks_enabled === true });
-        }
-      })
-      .catch(() => {});
+    let latest = 0;
+    function refreshSettings() {
+      const { version, pendingWrites } = networkSettings.current;
+      const request = ++latest;
+      void fetchSettings().then(({ settings }) => {
+        if (cancelled || request !== latest) return;
+        if (settings.approval_gate !== undefined) setApprovalGate(settings.approval_gate);
+        if (pendingWrites === 0 && version === networkSettings.current.version) updateNetworkAccess(settings);
+      }).catch(() => {});
+    }
+    refreshSettings();
+    const checkScope = view === "networks" || view === "swarm";
+    if (checkScope) window.addEventListener("focus", refreshSettings);
     if (view === "about" || view === "releases") {
       fetchGuardUpdateStatus()
         .then((status) => {
@@ -522,8 +571,11 @@ export function App() {
         })
         .catch(() => {});
     }
-    return () => { cancelled = true; };
-  }, [view]);
+    return () => {
+      cancelled = true;
+      if (checkScope) window.removeEventListener("focus", refreshSettings);
+    };
+  }, [view, updateNetworkAccess]);
 
   useEffect(() => {
     const needsReceipts =
@@ -1081,7 +1133,10 @@ export function App() {
       codexResume={codexResume}
       approvalGate={approvalGate}
       onRetryResume={handleRetryResume}
-      swarmContent={<Suspense fallback={<LazyFallback />}><SwarmWorkspace onNavigate={navigate} onOpenRequest={handleOpenRequest} reviews={requests.kind === "ready" ? requests.items : null} /></Suspense>}
+      swarmContent={<>
+        {returnedToDevice && <p role="status">Networks is off. Local Swarm agents are still available.</p>}
+        <Suspense fallback={<LazyFallback />}><SwarmWorkspace onNavigate={navigate} onOpenRequest={handleOpenRequest} reviews={requests.kind === "ready" ? requests.items : null} /></Suspense>
+      </>}
       homeContent={
         <Suspense fallback={<LazyFallback />}>
           <HomeWorkspace
@@ -1169,11 +1224,11 @@ export function App() {
       settingsContent={
         <Suspense fallback={<LazyFallback />}>
           <SettingsWorkspace key={view === "cigar" ? "cigar" : "settings"}
-            contextOnly={view === "cigar"} onNavigate={navigate} onApprovalGateChange={setApprovalGate} />
+            contextOnly={view === "cigar"} onNavigate={navigate} onApprovalGateChange={setApprovalGate} performSettingsWrite={performSettingsWrite} />
         </Suspense>
       }
       networkContent={<Suspense fallback={<LazyFallback />}><NetworkWorkspace route={pathname} alphaEligible={networkAccess.alphaEligible} enabled={networkAccess.enabled} onNavigate={navigate} /></Suspense>}
-      networkAvailable={networkAccess.alphaEligible && networkAccess.enabled}
+      networkAvailable={networkAvailable}
       vaultContent={
         <Suspense fallback={<LazyFallback />}>
           <VaultWorkspace onNavigate={navigate} />

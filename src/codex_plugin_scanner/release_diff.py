@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from collections.abc import Mapping
 
@@ -71,6 +72,11 @@ def _findings(payload: Mapping[str, object]) -> dict[tuple[str, str | None, int 
     return result
 
 
+def _finding_sort_key(key: tuple[str, str | None, int | None]) -> tuple[str, bool, str, bool, int]:
+    rule_id, file_path, line_number = key
+    return (rule_id, file_path is not None, file_path or "", line_number is not None, line_number or 0)
+
+
 def _capabilities(payload: Mapping[str, object]) -> set[str] | None:
     universal = _universal(payload)
     snapshot = _mapping(universal.get("capabilitySnapshot")) if universal else None
@@ -87,7 +93,27 @@ def _score(payload: Mapping[str, object]) -> int | None:
     universal = _universal(payload)
     decision = _mapping(universal.get("decision")) if universal else None
     value = decision.get("securityScore") if decision else None
-    return value if isinstance(value, int) and 0 <= value <= 100 else None
+    return value if type(value) is int and 0 <= value <= 100 else None
+
+
+def _score_comparison_basis(universal: Mapping[str, object]) -> tuple[str, str | int] | None:
+    decision = _mapping(universal.get("decision")) or {}
+    coverage = _mapping(universal.get("coverage")) or {}
+    version = decision.get("scoreVersion")
+    if not isinstance(version, str) or not version.strip():
+        return None
+
+    # Preserve comparisons between older reports. A legacy percentage can never
+    # match a fingerprint, and malformed fingerprints must not use the fallback.
+    if "coverageFingerprint" in coverage:
+        fingerprint = coverage["coverageFingerprint"]
+        if isinstance(fingerprint, str) and re.fullmatch(r"[0-9a-f]{64}", fingerprint):
+            return version, fingerprint
+        return None
+    percent = coverage.get("coveragePercent")
+    if type(percent) is int and 0 <= percent <= 100:
+        return version, percent
+    return None
 
 
 def build_release_diff(
@@ -137,7 +163,7 @@ def build_release_diff(
         other: dict[tuple[str, str | None, int | None], dict[str, int]],
     ) -> list[dict[str, object]]:
         items: list[dict[str, object]] = []
-        for key in sorted(set(source) | set(other)):
+        for key in sorted(set(source) | set(other), key=_finding_sort_key):
             rule_id, file_path, line_number = key
             if key in source and key in other and set(source[key]) != set(other[key]):
                 continue
@@ -158,7 +184,7 @@ def build_release_diff(
     new_findings = occurrence_items(current_findings, baseline_findings)
     resolved_findings = occurrence_items(baseline_findings, current_findings)
     changed_findings: list[dict[str, object]] = []
-    for key in sorted(set(current_findings) & set(baseline_findings)):
+    for key in sorted(set(current_findings) & set(baseline_findings), key=_finding_sort_key):
         current_severities = current_findings[key]
         baseline_severities = baseline_findings[key]
         if set(current_severities) == set(baseline_severities):
@@ -186,6 +212,16 @@ def build_release_diff(
         removed_capabilities = []
     current_score = _score(current)
     baseline_score = _score(baseline)
+    current_basis = _score_comparison_basis(current_universal)
+    score_change = None
+    if (
+        comparable
+        and current_score is not None
+        and baseline_score is not None
+        and current_basis is not None
+        and current_basis == _score_comparison_basis(baseline_universal)
+    ):
+        score_change = current_score - baseline_score
 
     changes = bool(
         new_findings
@@ -193,7 +229,8 @@ def build_release_diff(
         or changed_findings
         or added_capabilities
         or removed_capabilities
-        or current_score != baseline_score
+        or score_change
+        or current_kind != baseline_kind
         or current_artifact.get("releaseVersion") != baseline_artifact.get("releaseVersion")
         or current_artifact.get("sourceRevision") != baseline_artifact.get("sourceRevision")
         or current_artifact.get("packageDigest") != baseline_artifact.get("packageDigest")
@@ -216,9 +253,7 @@ def build_release_diff(
             "artifactKind": baseline_kind,
             "securityScore": baseline_score,
         },
-        "scoreChange": (
-            current_score - baseline_score if current_score is not None and baseline_score is not None else None
-        ),
+        "scoreChange": score_change,
         "findings": {
             "new": new_findings,
             "resolved": resolved_findings,
