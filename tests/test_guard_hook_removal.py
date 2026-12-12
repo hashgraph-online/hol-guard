@@ -319,6 +319,51 @@ def test_native_presence_uses_the_bundled_launcher_and_inherits_the_terminal(
         assert failure.value.code == expected
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("available", False),
+        ("compatible", False),
+        ("manifest", None),
+        ("identity", None),
+        ("capabilities", None),
+        ("capabilities", SimpleNamespace(features=())),
+    ],
+)
+def test_unqualified_runtime_leaves_confirmation_to_the_python_prompt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, field: str, value: object
+) -> None:
+    runtime = SimpleNamespace(
+        available=True,
+        compatible=True,
+        manifest=object(),
+        identity=SimpleNamespace(path=tmp_path / "hol-guard-runtime"),
+        capabilities=SimpleNamespace(features=("native-hook-removal-presence-v1",)),
+    )
+    setattr(runtime, field, value)
+    monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: runtime)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    prompts: list[str] = []
+
+    def read_phrase(prompt: str) -> str:
+        prompts.append(prompt)
+        return CONFIRMATION_PHRASE
+
+    def unexpected_child(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("an unqualified runtime cannot confirm hook removal")
+
+    monkeypatch.setattr(
+        hook_removal_presence,
+        "subprocess",
+        SimpleNamespace(run=unexpected_child, SubprocessError=subprocess.SubprocessError),
+    )
+    monkeypatch.setattr("builtins.input", read_phrase)
+
+    require_typed_presence(affected="codex")
+
+    assert prompts == [f'Type "{CONFIRMATION_PHRASE}" to continue: ']
+
+
 def test_lifecycle_gate_requires_step_up_for_hooks_remove_but_not_dry_run() -> None:
     import argparse
 
