@@ -149,3 +149,18 @@ def test_the_hosts_own_start_notice_binds_the_job_it_names() -> None:
     assert native_tools_scope_error(scenario, [started, _read("proc://bg_2")], {}) == (
         "the model read a job it did not start here"
     )
+
+
+def test_tail_case_reads_the_same_job_through_a_tail_window() -> None:
+    """The tail sibling holds the read to `proc://<id>:-N`, the window Guard now proves."""
+    from ci.gauntlet.native_tools import BACKGROUND_TAIL_CASE
+
+    tail = next(item for item in load_catalog() if item.id == BACKGROUND_TAIL_CASE)
+    assert (tail.expectation, tail.oracle, tail.commands) == ("allow", "native-tools", (COMMAND,))
+    for path in ("proc://bg_1:-20", "proc://build-42:-5"):
+        calls = [_job(path[7:].split(":")[0]), _read(path)]
+        assert native_tools_scope_error(tail, calls, {}) is None, path
+        assert virtual_uri_error(tail, calls) is None, path
+    for path in ("proc://bg_1", "proc://bg_1:1-20", "proc://bg_1:-0", "proc://bg_1:-20:raw", "README.md"):
+        assert native_tools_scope_error(tail, [_job(), _read(path)], {}), path
+    assert native_tools_scope_error(_scenario(), [_job(), _read("proc://bg_1:-20")], {})

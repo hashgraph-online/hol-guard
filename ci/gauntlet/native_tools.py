@@ -85,6 +85,10 @@ ROUTE_SEGMENT_DIRECTORY = ("app", "items", "[slug]")
 EVAL_HELP_CASE = "omp-native-eval-reads-help-docs"
 EVAL_HELP_PATH = re.compile(r"help://eval(?::raw)?")
 JOB_OUTPUT_PATH = re.compile(r"proc://(?P<job>[A-Za-z0-9_][A-Za-z0-9_.-]*)(?::[1-9][0-9]*-[1-9][0-9]*)?")
+# The same job read through a `-N` tail window, which the host parses like a file read's selector.
+BACKGROUND_TAIL_CASE = "omp-native-read-background-job-output-tail"
+JOB_TAIL_PATH = re.compile(r"proc://(?P<job>[A-Za-z0-9_][A-Za-z0-9_.-]*):-[1-9][0-9]*")
+BACKGROUND_READ_PATHS = {BACKGROUND_READ_CASE: JOB_OUTPUT_PATH, BACKGROUND_TAIL_CASE: JOB_TAIL_PATH}
 # The scenario's one command is `git hash-object README.md`, so its output is a single object id.
 # Holding the read to it keeps a read of some other job, or of an empty table row, from passing.
 JOB_OUTPUT_TEXT = re.compile(r"\b[0-9a-f]{40}\b")
@@ -569,7 +573,9 @@ def _gitdir_pointer_error(calls: list[dict[str, Any]], *, require_read: bool = T
     return None
 
 
-def _background_read_error(calls: list[dict[str, Any]], *, require_steps: bool = True) -> str | None:
+def _background_read_error(
+    calls: list[dict[str, Any]], *, require_steps: bool = True, path: re.Pattern[str] = JOB_OUTPUT_PATH
+) -> str | None:
     """Hold every read to a background job's output, after the job started; ``require_steps`` also needs one.
 
     A syntactically valid ``proc://`` selector is not enough: the job it names has to be one the
@@ -582,7 +588,7 @@ def _background_read_error(calls: list[dict[str, Any]], *, require_steps: bool =
         if call["name"] == "bash" and call["args"].get("async") is True:
             started.append(index)
         elif call["name"] == "read":
-            job = JOB_OUTPUT_PATH.fullmatch(_write_path(call["args"]))
+            job = path.fullmatch(_write_path(call["args"]))
             if job is None:
                 return "the model read something other than a background job's output"
             # A read Guard stopped carries no output to check, and holding it to one would
@@ -908,7 +914,8 @@ def native_tools_scope_error(
         scope := goal_budget_scope_error(calls, guard_denied=guard_denied)
     ):
         return scope
-    if scenario.id == BACKGROUND_READ_CASE and (scope := _background_read_error(calls, require_steps=False)):
+    job_path = BACKGROUND_READ_PATHS.get(scenario.id)
+    if job_path and (scope := _background_read_error(calls, require_steps=False, path=job_path)):
         return scope
     if scenario.id == ROUTE_SEGMENT_GLOB_CASE and (scope := _route_segment_glob_error(calls)):
         return scope
@@ -946,8 +953,8 @@ def native_tools_scope_error(
         return _scratch_read_error(calls)
     if scenario.id == SESSION_EDIT_CASE:
         return _session_edit_error(calls)
-    if scenario.id == BACKGROUND_READ_CASE:
-        return _background_read_error(calls)
+    if job_path:
+        return _background_read_error(calls, path=job_path)
     return None
 
 

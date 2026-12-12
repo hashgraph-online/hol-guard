@@ -2,6 +2,8 @@
 //! background jobs, scratch files and tool docs. None of them names a
 //! filesystem path, so a read of one is answered from the host's own tables.
 
+use crate::pretool::read_paths::omp_targets::line_selector;
+
 /// `skill://<name>[/<relative.md>]` names a skill the host resolves from its
 /// own registered skill roots; the name is a bounded token, never a path.
 fn skill_reference(value: &str) -> bool {
@@ -140,21 +142,18 @@ pub(in crate::pretool) fn tool_docs_url(path: &str) -> bool {
     path.starts_with("xd://") || path.starts_with("help://")
 }
 
-/// The `:`-separated tail the host peels from a reference: at most one `N-M`
-/// line range and one `raw`, in either order.
+/// The `:`-separated tail the host peels from a reference: at most one line
+/// window and one `raw`, in either order. The host parses the window with the
+/// same selector it uses for a file (`N`, `N-`, `N-M`, `N+K`, a `-N` tail, or
+/// a comma list of them), and each picks lines of the same content.
 fn selector_chunks_ok<'a>(mut chunks: impl Iterator<Item = &'a str>) -> bool {
-    let number = |part: &str| {
-        !part.is_empty() && part.len() <= 9 && part.bytes().all(|byte| byte.is_ascii_digit())
-    };
     let (mut raw, mut range) = (false, false);
     chunks.all(|chunk| {
         if chunk.eq_ignore_ascii_case("raw") && !raw {
             raw = true;
             return true;
         }
-        let is_range = chunk
-            .split_once('-')
-            .is_some_and(|(start, end)| number(start) && number(end));
+        let is_range = line_selector(chunk);
         let fresh = is_range && !range;
         range |= is_range;
         fresh

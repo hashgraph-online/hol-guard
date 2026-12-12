@@ -338,6 +338,7 @@ pub mod pretool_omp_grep_glob_paths;
 pub mod pretool_omp_hashline_edits;
 pub mod pretool_omp_home_documents;
 pub mod pretool_omp_home_dotdir_listing;
+pub mod pretool_omp_host_ref_windows;
 pub mod pretool_omp_project_dotfiles;
 pub mod pretool_omp_read_path_colon;
 pub mod pretool_omp_tmp_alias_reads;

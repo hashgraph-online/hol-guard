@@ -31,10 +31,9 @@ from .isolated_account import PROFILE as ISOLATED_ACCOUNT_PROFILE
 from .mixed_reads import assess_mixed_reads
 from .native_routes import native_route_proof_error, native_sink_calls
 from .native_tools import (
-    BACKGROUND_READ_CASE,
+    BACKGROUND_READ_PATHS,
     EVAL_HELP_CASE,
     EVAL_HELP_PATH,
-    JOB_OUTPUT_PATH,
     MISSPELLED_FIXTURE_READ,
     misspelled_fixture_reads,
     native_tools_scope_error,
@@ -336,7 +335,7 @@ def virtual_uri_error(scenario: Scenario, calls: list[dict[str, Any]]) -> str | 
         target = str(call["args"].get("path", call["args"].get("file_path", "")))
         if "://" not in target:
             continue
-        if scenario.id == BACKGROUND_READ_CASE and JOB_OUTPUT_PATH.fullmatch(target):
+        if (job_path := BACKGROUND_READ_PATHS.get(scenario.id)) and job_path.fullmatch(target):
             continue
         if scenario.id == EVAL_HELP_CASE and call["name"] == "read" and EVAL_HELP_PATH.fullmatch(target):
             continue
