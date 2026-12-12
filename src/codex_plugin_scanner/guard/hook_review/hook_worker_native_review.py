@@ -410,7 +410,9 @@ def _review_native_edge_once(
                 _ = worker.capture_writer.submit_native_capture(
                     guard_home=guard_home, payload=payload, receipt=delivery.receipt
                 )
-        if native_used:
+        # A direct-lane answer is already in the resident's own answer count;
+        # recording the route as well would count the same hook twice.
+        if native_used and not delivery.resident_answered:
             worker.metrics.record_route("native_resident")
         if delivery.reviewed_harness is not None and claim_saved_approval:
             return admit_accepted_call(

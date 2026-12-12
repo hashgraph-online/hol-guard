@@ -240,6 +240,8 @@ class HookWorkerNativeMixin:
             if direct_answer:
                 if edge is None:
                     break
+                if delivery is not None:
+                    delivery.resident_answered = True
                 return _edge_harness_response(edge), True
             refreshed = (
                 None
