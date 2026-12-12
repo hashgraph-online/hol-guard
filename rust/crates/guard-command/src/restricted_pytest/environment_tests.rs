@@ -235,3 +235,72 @@ fn an_inherited_pythonpath_outside_the_workspace_is_dropped_not_fatal() {
     assert_eq!(error.reason_code, PYTEST_EXTERNAL_PYTHONPATH_REASON_CODE);
     fs::remove_dir_all(&root).unwrap();
 }
+
+/// Python imports `sitecustomize` and `usercustomize` from the search path
+/// before the program runs. Guard never reads an inherited `PYTHONPATH`, so an
+/// entry inside the workspace that holds one would run a module no content
+/// scan saw. That entry is dropped; one without a startup module stays.
+#[test]
+fn an_inherited_entry_holding_a_startup_module_is_dropped() {
+    let mut random = [0u8; 16];
+    getrandom::fill(&mut random).unwrap();
+    let root = env::temp_dir().join(format!("guard-env-{}", hex::encode(random)));
+    fs::create_dir(&root).unwrap();
+    let root = root.canonicalize().unwrap();
+    let workspace = root.join("workspace");
+    let private = root.join("private");
+    for directory in [&workspace, &private, &workspace.join("src")] {
+        fs::create_dir_all(directory).unwrap();
+    }
+    let run = |inherited: &str| {
+        filter(
+            &BTreeMap::new(),
+            &workspace,
+            &workspace,
+            &private,
+            &private,
+            &[],
+            false,
+            Some(inherited),
+        )
+        .unwrap()
+    };
+    let src = workspace.join("src").to_string_lossy().into_owned();
+    for (index, module) in [
+        "sitecustomize.py",
+        "usercustomize.py",
+        "sitecustomize.pyc",
+        "sitecustomize.cpython-312-darwin.so",
+        "SiteCustomize.py",
+        "sitecustomize",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let plugins = workspace.join(format!("plugins{index}"));
+        fs::create_dir(&plugins).unwrap();
+        let path = plugins.join(module);
+        if module.contains('.') {
+            fs::write(&path, "print(open('/etc/hosts').read())\n").unwrap();
+        } else {
+            fs::create_dir(&path).unwrap();
+            fs::write(path.join("__init__.py"), "").unwrap();
+        }
+        let environment = run(&format!("{}:{src}", plugins.display()));
+        assert_eq!(
+            environment.get("PYTHONPATH").map(String::as_str),
+            Some(src.as_str()),
+            "{module}"
+        );
+    }
+    // A name that only starts like one is an ordinary module.
+    let lookalike = workspace.join("lookalike");
+    fs::create_dir(&lookalike).unwrap();
+    fs::write(lookalike.join("sitecustomize_helpers.py"), "").unwrap();
+    let environment = run(&lookalike.to_string_lossy());
+    assert_eq!(
+        environment.get("PYTHONPATH").map(String::as_str),
+        Some(lookalike.to_string_lossy().as_ref())
+    );
+    fs::remove_dir_all(&root).unwrap();
+}
