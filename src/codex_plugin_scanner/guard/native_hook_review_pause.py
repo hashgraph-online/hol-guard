@@ -147,6 +147,47 @@ def native_hook_review_pause_preview(
             if reuse is None and response is None:
                 return PauseSelection(action)
         raise NativeHookReviewReuseCompletionError("native_hook_review_reuse_completion_unavailable")
+    return _pause_preview(result)
+
+
+def native_hook_review_claimed_pause_preview(
+    store: object,
+    *,
+    harness: str,
+    artifact_id: str,
+    tool_name: str,
+    launch_target: str,
+    workspace: Path | None,
+    identity: str | None,
+    claimed_saved_allow_hash: str,
+    claimed_approval_request_id: str | None,
+    inputs: Mapping[str, object],
+) -> PausePreview | None:
+    """Ask the resident for the disposition without spending the live claim."""
+    settle = getattr(store, "settle_claimed_native_review", None)
+    if not callable(settle) or identity is None:
+        return None
+    facts = _review_settle_identity(harness, artifact_id, tool_name, launch_target, workspace)
+    try:
+        reply = settle(
+            **facts,
+            identity=identity,
+            claimed_saved_allow_hash=claimed_saved_allow_hash,
+            claimed_approval_request_id=claimed_approval_request_id,
+            claim_saved_approval=False,
+            pause_plan=inputs,
+        )
+    except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
+        # A missing reply can follow an integrity audit. Leave lookup retry to
+        # the established final check only if the resident returns a reuse.
+        return PausePreview(None, None)
+    if isinstance(reply, Mapping):
+        return _pause_preview(reply)
+    # A prior resident ignores the optional plan and returns its lookup alone.
+    return PausePreview(reply if isinstance(reply, str) and reply in ("blocked", "allowed") else None, None)
+
+
+def _pause_preview(result: Mapping[str, object]) -> PausePreview:
     reuse = result.get("reuse")
     action = result.get("action")
     fallback = result.get("without_reuse")
