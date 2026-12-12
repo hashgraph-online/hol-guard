@@ -165,7 +165,7 @@ fn is_ternary_label(key: &str, value: &str, before: &str, rest: &str) -> bool {
             .is_none_or(|c| matches!(c, ',' | ';' | ')' | '}' | ']'))
 }
 
-/// A quoted or bare branch of lower-case words, without digits.
+/// A quoted or bare branch, bounded by the existing short code-label policy.
 fn plain_label(value: &str) -> bool {
     let value = value.trim_end_matches([',', ';', ')']);
     let inner = match value.chars().next() {
@@ -174,7 +174,9 @@ fn plain_label(value: &str) -> bool {
             .and_then(|v| v.strip_suffix(quote)),
         _ => Some(value),
     };
-    inner.is_some_and(|inner| !inner.is_empty() && inner.len() <= MAX_LABEL && plain_words(inner))
+    inner.is_some_and(|inner| {
+        !inner.is_empty() && plain_words(inner) && crate::code_expression::label(inner.as_bytes())
+    })
 }
 
 /// Lower-case letters, spaces, `-` and `_` only.
