@@ -7,9 +7,28 @@ import pytest
 
 from codex_plugin_scanner.models import CategoryResult, CheckResult, ScanResult
 from codex_plugin_scanner.reporting import build_json_payload
-from codex_plugin_scanner.verification import RuntimeTrace, VerificationResult
+from codex_plugin_scanner.verification import RuntimeTrace, VerificationCase, VerificationResult
 
 TEST_NOW = datetime(2026, 11, 30, tzinfo=timezone.utc)
+
+
+def test_stdio_failure_without_trace_does_not_publish_a_capability_snapshot():
+    result = ScanResult(
+        score=100, grade="A", categories=(), timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin", declared_capabilities=("manifest:fixture",),
+    )
+    failed = VerificationResult(
+        verify_pass=False,
+        cases=(VerificationCase("mcp", "fixture · stdio protocol:server", False, "Probe returned no receipt"),),
+        workspace="plugin",
+    )
+    universal = build_json_payload(
+        result, verification=failed, now=TEST_NOW,
+        previous_capability_snapshot={"observed": ["transport:stdio"], "stdioDiscoveryVerified": True},
+    )["universal"]
+
+    assert "capabilitySnapshot" not in universal
+    assert universal["drift"] == {"status": "unknown", "changedCapabilities": []}
 
 
 @pytest.mark.parametrize(

@@ -112,6 +112,7 @@ def test_release_diff_keeps_missing_capabilities_unknown() -> None:
 @pytest.mark.parametrize("evidence", [
     {"type": "behavior", "verificationPass": False},
     {"type": "behavior", "verificationPass": True, "receipts": [{"transport": "stdio", "discoveryComplete": False}]},
+    {"type": "behavior", "verificationPass": True, "receipts": [{"transport": "stdio"}]},
 ])
 def test_release_diff_does_not_report_capability_changes_from_incomplete_discovery(partial_baseline, evidence):
     complete = _payload(revision="complete", score=80, findings=[], capabilities=["capability:read"])

@@ -89,7 +89,8 @@ def _capabilities(payload: Mapping[str, object]) -> set[str] | None:
             receipts = entry.get("receipts")
             if entry.get("verificationPass") is False or (
                 isinstance(receipts, list) and any(
-                    isinstance(receipt, Mapping) and receipt.get("discoveryComplete") is False
+                    isinstance(receipt, Mapping) and receipt.get("transport") == "stdio"
+                    and receipt.get("discoveryComplete") is not True
                     for receipt in receipts
                 )
             ):

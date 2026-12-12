@@ -483,6 +483,13 @@ def test_capability_snapshot_and_drift_are_source_bound() -> None:
     )["universal"]
     assert second["drift"]["status"] == "unchanged"
     assert second["drift"]["changedCapabilities"] == []
+    assert snapshot["stdioDiscoveryVerified"] is True
+
+    legacy_snapshot = {key: value for key, value in snapshot.items() if key != "stdioDiscoveryVerified"}
+    legacy_baseline = build_json_payload(
+        result, verification=verification, previous_capability_snapshot=legacy_snapshot, now=TEST_NOW,
+    )["universal"]
+    assert legacy_baseline["drift"] == {"status": "unknown", "changedCapabilities": []}
 
     changed = build_json_payload(
         result,

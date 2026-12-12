@@ -352,7 +352,7 @@ def probe_mcp_stdio_server(
         timed_out=result.timed_out,
         protocol_version=protocol_version if protocol_version in MCP_PROTOCOL_VERSIONS else None,
         transport="stdio",
-        capabilities=tuple(sorted(successful_fields)) if discovery_complete else (),
+        capabilities=tuple(sorted(successful_fields - paginated_fields)) if discovery_complete else (),
         discovery_complete=discovery_complete,
         evidence_hash=evidence_hash,
     )

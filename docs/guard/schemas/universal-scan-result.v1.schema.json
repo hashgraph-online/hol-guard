@@ -231,6 +231,7 @@
       "properties": {
         "declared": {"$ref": "#/$defs/stringList"},
         "observed": {"$ref": "#/$defs/stringList"},
+        "stdioDiscoveryVerified": {"const": true},
         "digest": {"$ref": "#/$defs/sha256"}
       }
     },
