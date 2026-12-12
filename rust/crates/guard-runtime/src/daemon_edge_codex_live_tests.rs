@@ -10,6 +10,7 @@ fn review_only_replaces_raw_input_with_a_bounded_projection_before_dispatch() {
             "projected_hook_payload": projected,
             "event_name": "PreToolUse",
             "worker_route": "hook_review",
+            "review_budget_ms": 1450,
         }, "review_only": true})
     );
     assert_eq!(

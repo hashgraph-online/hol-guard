@@ -23,6 +23,7 @@ const CODEX_LIVE_PREPARED: &str = "hook.codex_live_prepared";
 const CODEX_LIVE_PREPARED_DOMAIN: &[u8] = b"hol-guard:codex-live-prepared:v1\0";
 // Leave room below the library worker's line limit for the signed fresh reply.
 const CODEX_LIVE_FORWARD_LIMIT: usize = 1_500_000;
+const FRESH_REVIEW_BUDGET_MS: u64 = 1_450;
 const OUTBOX_WAKE_WAIT: Duration = Duration::from_secs(5);
 // A compatibility admission can record a relay binding the tool needs at
 // launch. Give it a brief chance to finish without holding the HTTP reply for
@@ -310,6 +311,7 @@ fn review_only_request(continuation: &Value, projected_payload: Option<Value>) -
                 // PreToolUse precheck. The worker need not route them again.
                 "event_name": "PreToolUse",
                 "worker_route": crate::hook_worker_route::DEFAULT,
+                "review_budget_ms": FRESH_REVIEW_BUDGET_MS,
             }),
         );
         // Decide before sending either request. The ordered wire can be larger

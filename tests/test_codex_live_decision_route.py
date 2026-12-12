@@ -87,11 +87,13 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
         pytest.fail("The continuation repeated authority preparation")
 
     review_calls = 0
+    review_deadline = None
     fresh_review = {"decision": "block"}
 
     def review_once(*_args: object, **kwargs: object) -> dict[str, object]:
-        nonlocal review_calls
+        nonlocal review_calls, review_deadline
         review_calls += 1
+        review_deadline = kwargs["deadline"]
         assert kwargs["payload"] == hook_payload
         assert kwargs["event_name"] == ("PreToolUse" if projected_worker else None)
         assert kwargs["worker_route"] == ("hook_review" if projected_worker else None)
@@ -128,13 +130,18 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
             "projected_hook_payload": ["d", "hook_event_name", "PreToolUse"],
             "event_name": "PreToolUse",
             "worker_route": "hook_review",
+            "review_budget_ms": 750,
         }
         if projected_worker
         else raw
     )
+    started = time.monotonic()
     reviewed = hook_calls.codex_live_prepared(
         store, authenticated({**args, "payload": review_payload, "review_only": True})
     )
+    budget = 0.75 if projected_worker else 1.45
+    assert isinstance(review_deadline, float)
+    assert started + budget <= review_deadline <= time.monotonic() + budget
     assert reviewed == {"fresh_review": fresh_review}
     resume = store.get_request_resume(request_id)
     assert resume is not None

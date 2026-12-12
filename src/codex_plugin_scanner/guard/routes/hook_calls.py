@@ -336,6 +336,8 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
         raise LibraryCallError("invalid_arguments")
     server = _server(store, args)
     home_dir: Path = server.home_dir
+    supplied_budget = payload.get("review_budget_ms")
+    review_budget_ms = supplied_budget if type(supplied_budget) is int and supplied_budget > 0 else None
     projected_hook_payload = (
         prepared_by_edge
         and args.get("review_only") is True
@@ -343,6 +345,12 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
         and isinstance(payload.get("projected_hook_payload"), list)
         and isinstance(payload.get("event_name"), str)
         and isinstance(payload.get("worker_route"), str)
+        and review_budget_ms is not None
+    )
+    review_budget = (
+        review_budget_ms / 1000
+        if projected_hook_payload and review_budget_ms is not None
+        else _LIVE_DECISION_REVIEW_SECONDS
     )
     if prepared_by_edge:
         if not isinstance(home_dir, Path) or args.get("home_dir") != str(home_dir):
@@ -398,7 +406,7 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
             home_dir=home_dir,
             guard_home=store.guard_home,
             workspace=workspace,
-            deadline=time.monotonic() + _LIVE_DECISION_REVIEW_SECONDS,
+            deadline=time.monotonic() + review_budget,
             event_name=payload["event_name"] if projected_hook_payload else None,
             worker_route=payload["worker_route"] if projected_hook_payload else None,
             claim_saved_approval=False,
