@@ -148,7 +148,15 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
     )
     started = time.monotonic()
     reviewed = hook_calls.codex_live_prepared(
-        store, authenticated({**args, "payload": review_payload, "review_only": True})
+        store,
+        authenticated(
+            {
+                **args,
+                "payload": review_payload,
+                "prepared": {"authority_resolved": False},
+                "review_only": True,
+            }
+        ),
     )
     budget = 0.75 if projected_worker else 1.45
     assert isinstance(review_deadline, float)

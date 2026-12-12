@@ -131,6 +131,11 @@ pub(super) fn queue_outbox_wake(reads: &NativeReads, config: &ReadConfig, genera
 pub(super) fn review_only_request(continuation: &Value, projected_payload: Option<Value>) -> Value {
     let mut request = continuation.clone();
     request["review_only"] = Value::Bool(true);
+    // The signed projection carries the claim and workspace needed for review.
+    // Keep the prepared marker for older workers without forwarding store rows.
+    if let Some(authority_resolved) = request["prepared"]["authority_resolved"].as_bool() {
+        request["prepared"] = json!({"authority_resolved": authority_resolved});
+    }
     if let Some(payload) = projected_payload.filter(Value::is_array) {
         let raw = std::mem::replace(
             &mut request["payload"],
