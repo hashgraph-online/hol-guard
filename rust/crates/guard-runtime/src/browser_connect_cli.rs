@@ -21,6 +21,27 @@ pub(crate) fn run(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> i32 {
+    run_in(
+        guard_home,
+        driver,
+        harness,
+        as_json,
+        Environment::current(),
+        out,
+        err,
+    )
+}
+
+/// [`run`] with the settings files read from `environment`.
+pub(crate) fn run_in(
+    guard_home: Option<&str>,
+    driver: &str,
+    harness: &str,
+    as_json: bool,
+    environment: Option<Environment>,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
     let fail = |code: &str, message: &str, out: &mut dyn Write, err: &mut dyn Write| {
         if as_json {
             let error = json!({"code": code, "message": message});
@@ -33,7 +54,7 @@ pub(crate) fn run(
     let Some(guard_home) = guard_home else {
         return fail("guard_home_invalid", "Guard home is not set.", out, err);
     };
-    let Some(environment) = Environment::current() else {
+    let Some(environment) = environment else {
         return fail(
             "home_unavailable",
             "The home folder is not known.",
@@ -93,10 +114,9 @@ pub(crate) fn render(plan: &Plan, link: Option<&str>, reason: Option<&str>) -> S
                      in HOL Guard:\n\n  {link}\n"
                 ),
                 None => format!(
-                    "Nothing was written, and no confirmation link could be made. {}\n\
-                     Once a link is made, the person confirms the change on that page, or \
-                     connects the driver from Settings > Browser in the HOL Guard dashboard.\n",
-                    reason.unwrap_or("HOL Guard did not answer.")
+                    "Nothing was written, and no confirmation link could be made. {}\n{}\n",
+                    reason.unwrap_or("HOL Guard did not answer."),
+                    fallback(plan)
                 ),
             };
             let profile = isolated_note(plan);
@@ -120,10 +140,24 @@ pub(crate) fn render(plan: &Plan, link: Option<&str>, reason: Option<&str>) -> S
 /// What the entry's browser can see, so nobody assumes it shares their tabs.
 fn isolated_note(plan: &Plan) -> &'static str {
     if plan.driver.isolated() {
-        "This entry starts its own browser with an empty, temporary profile (--isolated). \
-         The agent does not see your signed-in Chrome tabs, cookies or saved logins. Guard \
-         does not connect an agent to your everyday browser profile.\n\n"
+        "The entry Guard adds starts its own browser with an empty, temporary profile \
+         (--isolated). The agent does not see your signed-in Chrome tabs, cookies or saved \
+         logins. Guard does not change browser entries already in the settings file, so check \
+         any of them for a persistent profile such as --user-data-dir.\n\n"
     } else {
         ""
+    }
+}
+
+/// Where the person can finish without this link. The dashboard's Browser
+/// area connects Playwright MCP only, so other drivers rerun the command.
+fn fallback(plan: &Plan) -> &'static str {
+    if plan.driver.id == "browser.playwright-mcp" {
+        "Once a link is made, the person confirms the change on that page. Playwright MCP can \
+         also be connected from Connect a driver under Browser sessions in the HOL Guard \
+         dashboard's Browser area."
+    } else {
+        "Once HOL Guard is running, run this command again for the link; the person confirms \
+         the change on that page."
     }
 }

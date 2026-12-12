@@ -27,7 +27,7 @@ fn an_unreadable_key_is_named_instead_of_a_missing_service() {
         link_for_service(home.path(), "http://127.0.0.1:4781", &DRIVERS[0], "codex").unwrap_err();
     assert_eq!(gap, LinkGap::NoSigningKey);
     assert_eq!(gap.code(), "guard_service_key_unreadable");
-    assert!(gap.message(home.path()).contains("hol-guard repair"));
+    assert!(gap.message(home.path()).contains("hol-guard daemon repair"));
 }
 
 #[test]
@@ -43,12 +43,23 @@ fn a_state_file_with_an_unreadable_key_names_the_key() {
 }
 
 #[test]
+fn a_recorded_service_that_fails_its_proof_is_not_trusted() {
+    let (home, listener, state) = live_home("browser-connect-unproven", |_| {});
+    let server = serve(listener, state, vec![Reply::Refuse(403)]);
+    let gap = connect_link(&home.home, &DRIVERS[0], "codex").unwrap_err();
+    server.join().unwrap();
+    assert_eq!(gap, LinkGap::Unverified);
+    assert_eq!(gap.code(), "guard_service_unverified");
+    assert!(gap.message(&home.home).contains("hol-guard daemon ensure"));
+}
+
+#[test]
 fn a_home_with_no_service_says_how_to_start_one() {
     let home = tempfile::tempdir().unwrap();
     let gap = connect_link(home.path(), &DRIVERS[0], "codex").unwrap_err();
     assert_eq!(gap, LinkGap::NoService);
     let message = gap.message(home.path());
-    assert!(message.contains("hol-guard daemon start"), "{message}");
+    assert!(message.contains("hol-guard daemon ensure"), "{message}");
     assert!(message.contains("--guard-home"), "{message}");
     assert_eq!(
         locator_connect_link(home.path(), &DRIVERS[0], "codex"),

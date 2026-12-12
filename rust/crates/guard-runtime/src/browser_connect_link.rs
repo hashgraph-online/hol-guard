@@ -23,8 +23,11 @@ const CHALLENGE_EVENT: &str = "BrowserConnect";
 pub(crate) enum LinkGap {
     /// No live, verified HOL Guard service answers for this Guard home.
     NoService,
-    /// The service answers, but its sign-in key in the Guard home is unreadable.
+    /// The Guard home's signing key cannot be read by this user.
     NoSigningKey,
+    /// The daemon state names a service, but it did not prove it is this
+    /// Guard home's service.
+    Unverified,
     /// The page address could not be signed.
     Unsigned,
 }
@@ -34,6 +37,7 @@ impl LinkGap {
         match self {
             Self::NoService => "guard_service_not_found",
             Self::NoSigningKey => "guard_service_key_unreadable",
+            Self::Unverified => "guard_service_unverified",
             Self::Unsigned => "confirm_link_unsigned",
         }
     }
@@ -44,13 +48,17 @@ impl LinkGap {
         match self {
             Self::NoService => format!(
                 "No running HOL Guard service was found for the Guard home {home}. Start it with \
-                 `hol-guard daemon start`, or open the HOL Guard app, then run this command \
+                 `hol-guard daemon ensure`, or open the HOL Guard app, then run this command \
                  again. If the app uses a different Guard home, pass it with --guard-home."
             ),
             Self::NoSigningKey => format!(
-                "HOL Guard is running, but its sign-in key in {home} could not be read by this \
-                 user. Run this command as the user who runs HOL Guard, or run \
-                 `hol-guard repair`."
+                "HOL Guard's signing key in {home} could not be read by this user. Run this \
+                 command as the user who runs HOL Guard, or run `hol-guard daemon repair`."
+            ),
+            Self::Unverified => format!(
+                "A HOL Guard service is recorded for the Guard home {home}, but it did not prove \
+                 it is that home's service, so no link was made. Run `hol-guard daemon ensure` \
+                 or restart the HOL Guard app, then run this command again."
             ),
             Self::Unsigned => "HOL Guard is running, but it could not sign the confirmation \
                                link. Update HOL Guard, then run this command again."
@@ -123,7 +131,7 @@ fn local_service_url(guard_home: &Path) -> Result<String, LinkGap> {
     }
     let deadline = Instant::now() + SERVICE_PROOF_BUDGET;
     crate::claude_session_start_live::verified_daemon_url(&state, CHALLENGE_EVENT, deadline)
-        .map_err(|_| LinkGap::NoService)
+        .map_err(|_| LinkGap::Unverified)
 }
 
 #[cfg(all(test, unix))]

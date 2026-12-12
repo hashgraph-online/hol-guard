@@ -306,21 +306,35 @@ fn connect_text_hands_over_the_link_and_never_writes() {
         "{offline}"
     );
     assert!(offline.contains(reason), "{offline}");
-    assert!(offline.contains("Settings > Browser"), "{offline}");
+    assert!(offline.contains("Connect a driver"), "{offline}");
+    assert!(offline.contains("--user-data-dir"), "{offline}");
     assert!(!offline.contains("is not running"), "{offline}");
+    // The dashboard connects Playwright MCP only, so another driver is told
+    // to rerun the command instead.
+    let devtools = plan("chrome-devtools", "codex", &environment).unwrap();
+    let other = connect_text(&devtools, None, Some(reason));
+    assert!(!other.contains("Connect a driver"), "{other}");
+    assert!(other.contains("run this command again"), "{other}");
 }
 
 #[test]
 fn connect_json_names_why_no_link_was_made() {
     let guard_home = tempfile::tempdir().unwrap();
+    let user_home = tempfile::tempdir().unwrap();
     let home = guard_home.path().to_str().unwrap();
+    // The settings files come from an empty home, not this host's.
+    let environment = crate::browser_driver_connect::Environment {
+        home: user_home.path().to_path_buf(),
+        variables: std::collections::HashMap::new(),
+    };
     let mut out = Vec::new();
     let mut err = Vec::new();
-    let code = crate::browser_connect_cli::run(
+    let code = crate::browser_connect_cli::run_in(
         Some(home),
         "playwright",
         "codex",
         true,
+        Some(environment),
         &mut out,
         &mut err,
     );
@@ -334,5 +348,5 @@ fn connect_json_names_why_no_link_was_made() {
     );
     let message = answer["confirm_link_error"]["message"].as_str().unwrap();
     assert!(message.contains("--guard-home"), "{message}");
-    assert!(message.contains("hol-guard daemon start"), "{message}");
+    assert!(message.contains("hol-guard daemon ensure"), "{message}");
 }
