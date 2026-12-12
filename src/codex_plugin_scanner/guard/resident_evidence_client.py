@@ -40,12 +40,14 @@ from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
 
 if TYPE_CHECKING:
+    from .native_runtime import NativeRuntimeStatus
     from .store_connection_schema import GuardStore
 
 HOOK_EVIDENCE_WRITER_FEATURE: Final = "hook-evidence-writer-v1"
 _POST_TOOL_FEATURE: Final = "hook-evidence-post-tool-v1"
 _POST_TOOL_EDGE_FEATURE: Final = "hook-post-tool-edge-evidence-v1"
 _POST_TOOL_EDGE_V2_FEATURE: Final = "hook-post-tool-edge-evidence-v2"
+_POST_TOOL_SINGLE_ROUTE_FEATURE: Final = "hook-post-tool-single-evidence-route-v1"
 _PRE_TOOL_FEATURE: Final = "hook-evidence-pre-tool-v1"
 _FINAL_PRE_TOOL_FEATURE: Final = "hook-evidence-final-pre-tool-v1"
 _EDGE_EVIDENCE_FEATURE: Final = "hook-edge-evidence-v1"
@@ -148,18 +150,26 @@ class ResidentEvidenceClient:
         *,
         timeout_seconds: float,
         required_feature: str = HOOK_EVIDENCE_WRITER_FEATURE,
+        runtime_status: NativeRuntimeStatus | None = None,
     ) -> dict[str, object]:
         if not ensure_resident_prerequisite(self._guard_home):
             raise _unavailable(
                 prerequisite_unavailable_code("resident_evidence_client_prerequisite_unavailable", self._guard_home)
             )
-        edge_status = None
+        runtime = runtime_status if runtime_status is not None else native_runtime_status()
+        capabilities = runtime.capabilities
         post_tool_edge = required_feature in (_POST_TOOL_EDGE_FEATURE, _POST_TOOL_EDGE_V2_FEATURE)
-        if post_tool_edge:
-            edge_status = native_runtime_status()
-            capabilities = edge_status.capabilities
-            if capabilities is not None and required_feature not in capabilities.features:
+        if capabilities is not None and required_feature not in capabilities.features:
+            if post_tool_edge:
                 raise _unavailable("resident_evidence_client_post_tool_edge_feature_missing")
+            activity_kind = {
+                _PRE_TOOL_FEATURE: "pre_tool",
+                _FINAL_PRE_TOOL_FEATURE: "final_pre_tool",
+                _EDGE_EVIDENCE_FEATURE: "hook_edge_evidence",
+                _POST_TOOL_FEATURE: "post_tool",
+            }.get(required_feature)
+            if activity_kind is not None:
+                raise _unavailable(f"resident_evidence_client_{activity_kind}_feature_missing")
         request: dict[str, object] = {
             "schema": _REQUEST_SCHEMA,
             "request_id": f"hook-evidence-writer-{uuid4().hex}",
@@ -184,7 +194,11 @@ class ResidentEvidenceClient:
         except (TypeError, ValueError):
             raise _unavailable("resident_evidence_client_request_invalid") from None
         response = _resident_request(
-            operation="hook_evidence_writer",
+            operation=(
+                "hook_post_tool_single_evidence"
+                if required_feature == _POST_TOOL_SINGLE_ROUTE_FEATURE
+                else "hook_evidence_writer"
+            ),
             request=request,
             guard_home=self._guard_home,
             timeout_seconds=timeout_seconds,
@@ -192,23 +206,9 @@ class ResidentEvidenceClient:
             response_schema=_RESULT_SCHEMA,
             max_request_bytes=_MAX_REQUEST_BYTES,
             record_success=False,
-            status=edge_status,
+            status=runtime,
         )
-        runtime = edge_status or native_runtime_status()
         identity = runtime.identity
-        activity_kind = {
-            _PRE_TOOL_FEATURE: "pre_tool",
-            _FINAL_PRE_TOOL_FEATURE: "final_pre_tool",
-            _EDGE_EVIDENCE_FEATURE: "hook_edge_evidence",
-            _POST_TOOL_FEATURE: "post_tool",
-        }.get(required_feature)
-        if (
-            response is None
-            and activity_kind is not None
-            and runtime.capabilities is not None
-            and required_feature not in runtime.capabilities.features
-        ):
-            raise _unavailable(f"resident_evidence_client_{activity_kind}_feature_missing")
         if (
             response is None
             or response.get("request_id") != request["request_id"]
@@ -264,8 +264,16 @@ class ResidentEvidenceClient:
         self._consume_signals(payload)
         return payload.get("running") is True
 
-    def _queued(self, action: Mapping[str, object], *, required_feature: str = HOOK_EVIDENCE_WRITER_FEATURE) -> bool:
-        payload = self._call(action, timeout_seconds=_TIMEOUT_SECONDS, required_feature=required_feature)
+    def _queued(
+        self,
+        action: Mapping[str, object],
+        *,
+        required_feature: str = HOOK_EVIDENCE_WRITER_FEATURE,
+        runtime_status: NativeRuntimeStatus | None = None,
+    ) -> bool:
+        payload = self._call(
+            action, timeout_seconds=_TIMEOUT_SECONDS, required_feature=required_feature, runtime_status=runtime_status
+        )
         # A submission is the one call a daemon always makes, so it is the path
         # that has to carry the signals a running writer raised.
         self._consume_signals(payload)

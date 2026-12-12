@@ -101,3 +101,44 @@ def test_post_tool_edge_receipt_only_omits_activity_and_uses_one_call(
     else:
         assert feature == "hook-post-tool-edge-evidence-v2"
         assert request["action"] == "submit_post_tool_activity"
+
+
+@pytest.mark.parametrize("receipt_only", [False, True])
+@pytest.mark.parametrize("lost_reply", [False, True])
+def test_single_post_tool_item_uses_the_launcher_route_and_preserves_fatal_ack(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch, receipt_only: bool, lost_reply: bool
+) -> None:
+    status = _Status()
+    feature = "hook-post-tool-single-evidence-route-v1"
+    status.capabilities = SimpleNamespace(features=[feature])
+    monkeypatch.setattr(resident_evidence_client, "native_runtime_status", lambda: status)
+    writer._fatal_ack = "fatal-1"
+    receipt = {"decision_id": "decision-1"} if receipt_only else None
+    activity = None if receipt_only else {"tool_name": "Bash"}
+    sent: list[dict[str, Any]] = []
+    answer = _answer({"queued": True})
+
+    def respond(*, request: dict[str, Any], **kwargs: Any) -> dict[str, Any] | None:
+        sent.append(request)
+        assert kwargs["operation"] == "hook_post_tool_single_evidence"
+        assert kwargs["required_feature"] == feature
+        assert kwargs["status"] is status
+        return None if lost_reply else answer(request=request, **kwargs)
+
+    _install(monkeypatch, respond)
+    if lost_reply:
+        with pytest.raises(ResidentEvidenceUnavailableError, match="client_unavailable"):
+            writer.submit_post_tool_edge_evidence(harness="codex", payload=activity, receipt=receipt)
+    else:
+        assert writer.submit_post_tool_edge_evidence(harness="codex", payload=activity, receipt=receipt)
+    (request,) = sent
+    assert request["store_fatal_ack"] == "fatal-1"
+    assert request["action"] == "submit_post_tool_activity"
+    if receipt_only:
+        assert request["receipt"] == receipt
+        assert {"harness", "event", "payload"}.isdisjoint(request)
+    else:
+        assert "receipt" not in request
+        assert request["event"] == "PostToolUse"
+        assert request["payload"] == activity
+    assert writer._fatal_ack == ("fatal-1" if lost_reply else None)

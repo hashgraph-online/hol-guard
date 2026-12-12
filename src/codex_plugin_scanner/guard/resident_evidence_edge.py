@@ -112,20 +112,32 @@ def submit_post_tool_edge_evidence(
     from .resident_evidence_client import (
         _POST_TOOL_EDGE_FEATURE,
         _POST_TOOL_EDGE_V2_FEATURE,
+        _POST_TOOL_SINGLE_ROUTE_FEATURE,
         ResidentEvidenceUnavailableError,
+        native_runtime_status,
     )
 
-    if receipt is None:
-        if payload is None:
-            return False
-        return client.submit_post_tool_activity(harness=harness, event="PostToolUse", payload=payload)
-    request: dict[str, object] = {"action": "submit_post_tool_activity", "receipt": dict(receipt)}
-    feature = _POST_TOOL_EDGE_V2_FEATURE
+    if receipt is None and payload is None:
+        return False
+    request: dict[str, object] = {"action": "submit_post_tool_activity"}
+    if receipt is not None:
+        request["receipt"] = dict(receipt)
     if payload is not None:
         request.update(harness=harness, event="PostToolUse", payload=dict(payload))
-        feature = _POST_TOOL_EDGE_FEATURE
+
+    runtime = native_runtime_status()
+    if (
+        (receipt is None or payload is None)
+        and runtime.capabilities is not None
+        and _POST_TOOL_SINGLE_ROUTE_FEATURE in runtime.capabilities.features
+    ):
+        return client._queued(request, required_feature=_POST_TOOL_SINGLE_ROUTE_FEATURE, runtime_status=runtime)
+    if receipt is None:
+        assert payload is not None
+        return client.submit_post_tool_activity(harness=harness, event="PostToolUse", payload=payload)
+    feature = _POST_TOOL_EDGE_V2_FEATURE if payload is None else _POST_TOOL_EDGE_FEATURE
     try:
-        return client._queued(request, required_feature=feature)
+        return client._queued(request, required_feature=feature, runtime_status=runtime)
     except ResidentEvidenceUnavailableError as error:
         if error.reason not in {
             "resident_evidence_client_post_tool_edge_feature_missing",
