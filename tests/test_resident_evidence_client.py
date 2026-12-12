@@ -267,13 +267,18 @@ def test_edge_submission_falls_back_only_for_missing_writer_features(
 def test_edge_submission_does_not_replay_a_non_feature_failure(
     writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def queued(_action: dict[str, object], *, required_feature: str = "hook-evidence-writer-v1") -> bool:
-        assert required_feature == "hook-edge-evidence-v1"
-        error = ResidentEvidenceUnavailableError()
-        error.reason = "resident_evidence_client_unavailable"
-        raise error
+    status = _Status()
+    status.capabilities = SimpleNamespace(features=("hook-evidence-writer-v1", "hook-edge-evidence-v1"))
+    monkeypatch.setattr(resident_evidence_client, "native_runtime_status", lambda: status)
+    sent: list[str] = []
 
-    monkeypatch.setattr(writer, "_queued", queued)
+    def respond(*, required_feature: str, **_kwargs: object) -> None:
+        sent.append(required_feature)
+        assert required_feature == "hook-edge-evidence-v1"
+        # A runtime change observed after send cannot justify a retry.
+        status.capabilities = SimpleNamespace(features=("hook-evidence-writer-v1",))
+
+    _install(monkeypatch, respond)
     with pytest.raises(ResidentEvidenceUnavailableError) as caught:
         writer.submit_hook_edge_evidence(
             receipt={"decision_id": "decision-1"},
@@ -282,6 +287,7 @@ def test_edge_submission_does_not_replay_a_non_feature_failure(
             activity_recorded=False,
         )
     assert caught.value.reason == "resident_evidence_client_unavailable"
+    assert sent == ["hook-edge-evidence-v1"]
 
 
 def test_post_tool_submission_reports_a_missing_runtime_feature(

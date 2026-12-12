@@ -25,10 +25,16 @@ from .review_fixtures import (
     WORKTREE_CASE,
     WORKTREE_NAME,
 )
-from .search_cases import SOURCE_SEARCH_CASE, source_search_target_error
+from .search_cases import (
+    HIDDEN_FOLDER_CASE,
+    SOURCE_SEARCH_CASE,
+    hidden_folder_target_error,
+    source_search_target_error,
+)
 from .session_folder import CHECKOUT
 from .session_folder import EDIT_CASE as SESSION_EDIT_CASE
 from .session_folder import SHELL_CASE as SESSION_SHELL_CASE
+from .web_read_case import WEB_READ_CASE, web_read_error
 
 PRIVATE_TEMP_ROOTS = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")
 # Git Bash ``mktemp -d`` on Windows prints a directory in the fixture profile's
@@ -830,6 +836,8 @@ def native_tools_scope_error(
             return "the model ran a shell command the scenario did not list"
     if scenario.id == SOURCE_SEARCH_CASE:
         return source_search_target_error(calls)
+    if scenario.id == HIDDEN_FOLDER_CASE:
+        return hidden_folder_target_error(calls, require_both=not guard_denied)
     if scenario.id == WORKTREE_CASE and (scope := _linked_worktree_error(calls, require_steps=False)):
         return scope
     if scenario.id == TMP_ALIAS_READ_CASE and (scope := _scratch_read_error(calls, require_steps=False)):
@@ -875,6 +883,8 @@ def native_tools_scope_error(
     if scenario.id == METRIC_WINDOW_WRITE_CASE and (
         scope := _metric_window_write_error(calls, require_write=False)
     ):
+        return scope
+    if scenario.id == WEB_READ_CASE and (scope := web_read_error(calls, require_reads=not guard_denied)):
         return scope
     if scenario.id == PLAN_READS_CASE and (scope := plan_reads_error(calls, require_reads=not guard_denied)):
         return scope

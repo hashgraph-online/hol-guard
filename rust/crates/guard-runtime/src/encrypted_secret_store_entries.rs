@@ -40,14 +40,15 @@ impl EncryptedFileSecretStore {
     /// Read an authenticated vault value without creating or upgrading files.
     pub(crate) fn get_existing_authenticated(&mut self, secret_id: &str) -> Option<String> {
         #[cfg(windows)]
-        let directory =
-            guard_runtime_windows_process::bind_readonly_directory(self.base_dir.parent()?)
-                .ok()?
-                .into_readonly_private_child(self.base_dir.file_name()?)
-                .ok()?;
+        let base_dir = self.base_dir.clone();
+        #[cfg(windows)]
+        let directory = guard_runtime_windows_process::bind_readonly_directory(base_dir.parent()?)
+            .ok()?
+            .into_readonly_private_child(base_dir.file_name()?)
+            .ok()?;
         #[cfg(windows)]
         let read = |path: &std::path::Path, limit| {
-            if path.parent()? != self.base_dir.as_path() {
+            if path.parent()? != base_dir.as_path() {
                 return None;
             }
             read_private_vault_file(&directory, path.file_name()?, limit)
@@ -60,10 +61,26 @@ impl EncryptedFileSecretStore {
         };
 
         let entry = read(&self.path_for(secret_id), MAX_AUTHENTICATED_ENTRY_BYTES)?;
-        let payload = serde_json::from_slice(&entry).ok()?;
         // The Windows vault key must still pass the current handle and ACL checks.
-        if cfg!(windows) || self.fernet_key.is_none() {
-            let encoded = read(&self.key_path, MAX_VAULT_KEY_FILE_BYTES)?;
+        self.open_authenticated_snapshot(&entry, cfg!(windows), |path| {
+            read(path, MAX_VAULT_KEY_FILE_BYTES)
+        })
+    }
+
+    /// Authenticate exactly the snapshot the caller read, without reopening the path.
+    pub(crate) fn open_authenticated_bytes(&mut self, bytes: &[u8]) -> Option<String> {
+        self.open_authenticated_snapshot(bytes, false, |path| fs::read(path).ok())
+    }
+
+    fn open_authenticated_snapshot(
+        &mut self,
+        bytes: &[u8],
+        recheck_key: bool,
+        read_key: impl FnOnce(&std::path::Path) -> Option<Vec<u8>>,
+    ) -> Option<String> {
+        let payload = serde_json::from_slice(bytes).ok()?;
+        if recheck_key || self.fernet_key.is_none() {
+            let encoded = read_key(&self.key_path)?;
             let key = b64url_decode(encoded.trim_ascii()).ok()?;
             if key.len() != FERNET_KEY_LEN {
                 return None;
@@ -75,10 +92,14 @@ impl EncryptedFileSecretStore {
 
     /// `set_secret` — Fernet-encrypt + atomic-write `{version,ciphertext}`.
     pub fn set_secret(&mut self, secret_id: &str, value: &str) -> std::io::Result<()> {
-        self.ensure_ready()?;
-        let payload = self.encrypt_fernet(value)?;
+        let bytes = self.seal_authenticated_bytes(value)?;
         let path = self.path_for(secret_id);
-        self.atomic_write_bytes(&path, serde_json::to_string(&payload)?.as_bytes(), 0o600)
+        self.atomic_write_bytes(&path, &bytes, 0o600)
+    }
+
+    pub(crate) fn seal_authenticated_bytes(&mut self, value: &str) -> std::io::Result<Vec<u8>> {
+        self.ensure_ready()?;
+        Ok(serde_json::to_vec(&self.encrypt_fernet(value)?)?)
     }
 
     /// `delete_secret`.

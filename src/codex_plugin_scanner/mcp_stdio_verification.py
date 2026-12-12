@@ -194,6 +194,8 @@ def _mcp_trace_summary(messages: list[dict[str, object]]) -> str:
             entry["resultKeys"] = sorted(str(key) for key in result if str(key) in allowed_result_keys)
             if "resultType" in result:
                 entry["resultComplete"] = result["resultType"] == "complete"
+            if result.get("nextCursor") is not None:
+                entry["hasNextPage"] = True
             for field in ("tools", "resources", "prompts", "tasks", "extensions"):
                 value = result.get(field)
                 if isinstance(value, list):
@@ -312,6 +314,7 @@ def probe_mcp_stdio_server(
     advertised_fields = set(capability_names) & set(discovery_fields.values())
     required_fields = advertised_fields or {"tools"}
     successful_fields: set[str] = set()
+    paginated_fields: set[str] = set()
     omitted_result_type = "complete" if protocol_version == MCP_PROTOCOL_VERSIONS[1] else None
     for request_id, field in discovery_fields.items():
         for message in messages:
@@ -323,11 +326,22 @@ def probe_mcp_stdio_server(
                 and protocol_version is not None
                 and result_value.get("resultType", omitted_result_type) == "complete"
             ):
-                successful_fields.add(field)
+                if result_value.get("nextCursor") is not None:
+                    paginated_fields.add(field)
+                else:
+                    successful_fields.add(field)
+    successful_fields.difference_update(paginated_fields)
+    discovery_complete = required_fields.issubset(successful_fields)
+    if discovery_complete:
+        discovery_message = f"MCP discovery responses were observed for {', '.join(sorted(successful_fields))}"
+    elif required_fields & paginated_fields:
+        discovery_message = "MCP discovery reported additional pages that this probe did not inspect"
+    else:
+        discovery_message = "MCP discovery did not return successful responses for the advertised surfaces"
     summary = _mcp_trace_summary(messages)
     stderr_digest = hashlib.sha256(result.stderr.encode()).hexdigest()
     redacted_stderr = f"[stderr redacted; {len(result.stderr.encode())} bytes; sha256={stderr_digest}]"
-    evidence_hash = hashlib.sha256(f"{summary}\n{stderr_digest}".encode()).hexdigest()
+    evidence_hash = hashlib.sha256(f"{summary}\n{stderr_digest}\n{discovery_complete}".encode()).hexdigest()
     trace = RuntimeTrace(
         component="mcp",
         name="stdio",
@@ -339,7 +353,8 @@ def probe_mcp_stdio_server(
         timed_out=result.timed_out,
         protocol_version=protocol_version if protocol_version in MCP_PROTOCOL_VERSIONS else None,
         transport="stdio",
-        capabilities=capability_names,
+        capabilities=tuple(sorted(successful_fields)) if discovery_complete else (),
+        discovery_complete=discovery_complete,
         evidence_hash=evidence_hash,
     )
     cases = [
@@ -379,11 +394,9 @@ def probe_mcp_stdio_server(
         VerificationCase(
             "mcp",
             f"stdio discovery:{name}",
-            required_fields.issubset(successful_fields),
-            f"MCP discovery responses were observed for {', '.join(sorted(successful_fields))}"
-            if required_fields.issubset(successful_fields)
-            else "MCP discovery did not return successful responses for the advertised surfaces",
-            "read-only-probe" if required_fields.issubset(successful_fields) else "protocol",
+            discovery_complete,
+            discovery_message,
+            "read-only-probe" if discovery_complete else "protocol",
         ),
         VerificationCase(
             "mcp",

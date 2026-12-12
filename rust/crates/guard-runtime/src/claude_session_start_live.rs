@@ -36,7 +36,7 @@ use crate::claude_hook_bridge_transport::{new_nonce, request_identity_challenge}
 use crate::daemon_lifecycle_facts::Ctx;
 use crate::daemon_lifecycle_state::{healthz_current, identity_binding, live_state_gate};
 
-const AUTH_TOKEN_FILE: &str = "daemon-auth-token";
+pub(crate) const AUTH_TOKEN_FILE: &str = "daemon-auth-token";
 const HEALTH_LABEL: &str = "daemon health check exceeded the session start deadline";
 const LOOPBACK: &str = "127.0.0.1";
 

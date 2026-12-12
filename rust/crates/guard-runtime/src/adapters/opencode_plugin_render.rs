@@ -19,6 +19,7 @@ use super::runner_authority_op::{KindResult, ERR_INVALID};
 // The plugin template is split in two; only the first part carries placeholders.
 const TEMPLATE: &str = include_str!("opencode_plugin_render.ts.txt");
 const TEMPLATE_HOOK: &str = include_str!("opencode_plugin_render_hook.ts.txt");
+const TEMPLATE_WINDOWS: &str = include_str!("opencode_plugin_render_windows.ts.txt");
 const HOOK_ARGV_ENV: &str = "HOL_GUARD_HOOK_ARGV";
 const HOOK_TIMEOUT_SECONDS: u32 = 25;
 const INTERCEPT_TOOLS: &[&str] = &[
@@ -60,6 +61,10 @@ const STAT_FIELDS: &[(&str, &str)] = &[
 /// `{"guard_home", "python", "frozen", "native_bridge_argv", "import_roots",
 /// "taskkill_path"}` to `{"source": <plugin text>}`.
 pub(crate) fn render(args: &Value) -> KindResult {
+    render_for_platform(args, cfg!(windows))
+}
+
+pub(super) fn render_for_platform(args: &Value, windows: bool) -> KindResult {
     let fields = args
         .as_object()
         .filter(|fields| fields.len() == 6)
@@ -71,6 +76,7 @@ pub(crate) fn render(args: &Value) -> KindResult {
         .and_then(Value::as_bool)
         .ok_or(ERR_INVALID)?;
     let bridge = native_bridge(fields.get("native_bridge_argv").ok_or(ERR_INVALID)?)?;
+    let windows_bridge = windows && !frozen && !matches!(&bridge, PyVal::Null);
     let import_roots = texts(fields.get("import_roots").ok_or(ERR_INVALID)?)?;
     let taskkill = match fields.get("taskkill_path").ok_or(ERR_INVALID)? {
         Value::Null => PyVal::Null,
@@ -91,6 +97,11 @@ pub(crate) fn render(args: &Value) -> KindResult {
             .map(|(key, value)| ((*key).to_owned(), str_val(value)))
             .collect(),
     );
+    let mut inherit_env = INHERIT_ENV_KEYS.to_vec();
+    if windows_bridge {
+        // The bounded bridge needs the Windows home to recover a stopped daemon.
+        inherit_env.extend(["USERPROFILE", "HOMEDRIVE", "HOMEPATH"]);
+    }
     let replacements = [
         ("__GUARD_HOME__", str_val(guard_home)),
         ("__GUARD_PYTHON__", python),
@@ -101,13 +112,25 @@ pub(crate) fn render(args: &Value) -> KindResult {
             PyVal::Str(hook_launcher_code(&import_roots)),
         ),
         ("__GUARD_HOOK_ENV__", env),
-        ("__GUARD_INHERIT_ENV_KEYS__", strings(INHERIT_ENV_KEYS)),
+        ("__GUARD_INHERIT_ENV_KEYS__", strings(&inherit_env)),
         ("__GUARD_TASKKILL_PATH__", taskkill),
         ("__INTERCEPT_TOOLS__", strings(INTERCEPT_TOOLS)),
     ];
-    let mut source = TEMPLATE.to_owned();
+    // Choose the launch path before substituting caller-derived values. Keep
+    // existing POSIX and frozen plugins byte-for-byte stable.
+    let (exclusion, spawn) = if windows_bridge {
+        ("", "spawnGuardProcessDirect")
+    } else {
+        (" || process.platform === \"win32\"", "spawnGuardProcess")
+    };
+    let mut source = TEMPLATE
+        .replacen("__WINDOWS_LEGACY_BRIDGE_EXCLUSION__", exclusion, 1)
+        .replacen("__GUARD_SPAWN_FUNCTION__", spawn, 1);
     for (placeholder, value) in replacements {
         source = source.replace(placeholder, &dumps(&value));
+    }
+    if windows_bridge {
+        source.push_str(TEMPLATE_WINDOWS);
     }
     source.push_str(TEMPLATE_HOOK);
     Ok(serde_json::json!({ "source": source }))

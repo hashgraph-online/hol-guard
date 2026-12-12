@@ -11,12 +11,14 @@ No answer is a refusal.
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Literal
 
 _FEATURE = "native-codex-hook-authority-record-v1"
 _REVIEW_REQUEST_ASSEMBLY = "codex-hook-review-request-assembly-v1"
 _REVIEW_REQUEST_FILE = "codex-hook-review-request-file-v1"
+_REVIEW_REQUEST_CREATE = "codex-hook-review-request-create-v1"
+_REVIEW_INVERSE_REBUILD = "codex-hook-inverse-request-rebuild-v1"
 _SCHEMA = "codex-hook-authority-record.v1"
 _TIMEOUT_SECONDS = 10.0
 # Records stay under 24 MiB of ASCII; the answer carries one as a JSON string.
@@ -166,6 +168,28 @@ def _call(request: dict[str, object] | RequestWithFeatures, *, deadline: float |
     return answer
 
 
+def _review_request_call(
+    feature: str, fields: Callable[[], dict[str, object]], deadline: float
+) -> dict[str, object] | None:
+    from .mdm.runtime_request import RequestWithFeatures
+
+    sent = False
+
+    def build(features: tuple[str, ...]) -> dict[str, object] | None:
+        nonlocal sent
+        if feature not in features:
+            return None
+        sent = True
+        return {"schema": _SCHEMA, **fields()}
+
+    try:
+        return _call(RequestWithFeatures(build), deadline=deadline)
+    except AuthorityRecordRefusedError:
+        if not sent:
+            return None
+        raise
+
+
 def read_review_request_file(
     path: str,
     expected_sha256: str,
@@ -176,17 +200,9 @@ def read_review_request_file(
     deadline: float,
 ) -> dict[str, object] | None:
     """Open a captured request, or recheck its digest when kind is absent."""
-    from .mdm.runtime_request import RequestWithFeatures
 
-    sent = False
-
-    def build(features: tuple[str, ...]) -> dict[str, object] | None:
-        nonlocal sent
-        if _REVIEW_REQUEST_FILE not in features:
-            return None
-        sent = True
+    def fields() -> dict[str, object]:
         request: dict[str, object] = {
-            "schema": _SCHEMA,
             "op": "review_request_file",
             "path": path,
             "expected_sha256": expected_sha256,
@@ -197,19 +213,55 @@ def read_review_request_file(
             request.update(kind=kind, guard_home=guard_home, config_path=config_path, now_monotonic=time.monotonic())
         return request
 
-    try:
-        return _call(RequestWithFeatures(build), deadline=deadline)
-    except AuthorityRecordRefusedError:
-        if not sent:
-            return None
-        raise
+    return _review_request_call(_REVIEW_REQUEST_FILE, fields, deadline)
+
+
+def create_review_request_file(
+    path: str,
+    *,
+    kind: Literal["repair_request", "inverse_request"],
+    guard_home: str,
+    config_path: str,
+    operation_id: str,
+    plan: Mapping[str, object],
+    subject: object,
+    deadline: float,
+) -> dict[str, object] | None:
+    """Sign, exclusively create, and read back a review artifact in the launcher."""
+
+    def fields() -> dict[str, object]:
+        now = time.monotonic()
+        return {
+            "op": "create_review_request_file",
+            "path": path,
+            "kind": kind,
+            "guard_home": guard_home,
+            "config_path": config_path,
+            "signed_at": operation_id,
+            "now_monotonic": now,
+            "budget_ms": max(0, int((deadline - now) * 1000)),
+            "payload": {"plan": dict(plan), "subject": subject},
+        }
+
+    return _review_request_call(_REVIEW_REQUEST_CREATE, fields, deadline)
+
+
+def rebuild_reviewed_inverse(arguments: Callable[[], dict[str, object]], deadline: float) -> dict[str, object] | None:
+    """Rebuild the reviewed inverse in the launcher that advertised the operation."""
+    return _review_request_call(
+        _REVIEW_INVERSE_REBUILD,
+        lambda: {"op": "rebuild_reviewed_inverse", "inverse_request": arguments()},
+        deadline,
+    )
 
 
 __all__ = [
     "RUNTIME_UNAVAILABLE",
     "AuthorityRecordRefusedError",
+    "create_review_request_file",
     "hook_key_answer",
     "open_authority_record",
     "read_review_request_file",
+    "rebuild_reviewed_inverse",
     "seal_review_request",
 ]

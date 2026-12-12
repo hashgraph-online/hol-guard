@@ -105,6 +105,31 @@ def test_native_file_read_only_negotiates_before_sending(monkeypatch, supports_a
         assert ask() is None
 
 
+def test_native_create_does_not_fall_back_after_an_unanswered_write(monkeypatch):
+    from codex_plugin_scanner.guard import codex_hook_authority_record as authority
+    from codex_plugin_scanner.guard.mdm import runtime_request
+
+    def answer(_feature, _command, request, **_limits):
+        built = request.build(("codex-hook-review-request-create-v1",))
+        assert built["op"] == "create_review_request_file"
+        assert 0 < built["budget_ms"] <= 30_000
+        assert set(built["payload"]) == {"plan", "subject"}
+        return None
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", answer)
+    with pytest.raises(authority.AuthorityRecordRefusedError, match="runtime_unavailable"):
+        authority.create_review_request_file(
+            "review.json",
+            kind="repair_request",
+            guard_home="guard",
+            config_path="config.toml",
+            operation_id="test-operation",
+            plan={"operation_id": "test-operation"},
+            subject="review subject",
+            deadline=time.monotonic() + 30,
+        )
+
+
 # The runtime's review window and the slack its read-back may differ by.
 _REVIEW_SECONDS = 300.0
 _REVIEW_TIMESTAMP_SLACK_SECONDS = 1e-6
@@ -178,6 +203,43 @@ def test_native_loader_keeps_artifact_bytes_and_key_lookup_in_rust(captured, mon
     monkeypatch.setattr(requests, "_read", legacy_read)
     monkeypatch.setattr(requests, "load_hook_secret", legacy_read)
     assert _load(plan, path, digest).payload() == plan.payload()
+
+
+def test_native_creator_compares_before_and_after_private_readback(captured, monkeypatch):
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+
+    if not runtime_offers("codex-hook-review-request-create-v1"):
+        pytest.skip("the selected predecessor uses the legacy artifact writer")
+    _context, _config, _manifest, plan, path = captured
+    now = time.monotonic()
+    monkeypatch.setattr(requests.time, "monotonic", lambda: now)
+    expected = requests.seal_review_request(
+        "repair_request",
+        load_hook_secret(plan.guard_home),
+        guard_home=str(plan.guard_home),
+        config_path=str(plan.config_path),
+        operation_id=plan.operation_id,
+        plan=plan.payload(),
+        subject=plan.subject(),
+    )
+    comparisons = []
+    compare = requests._compare
+
+    def track_compare(checked_plan, deadline):
+        comparisons.append(path.exists())
+        compare(checked_plan, deadline)
+
+    def legacy_write(*_args, **_kwargs):
+        pytest.fail("the launcher advertised the authenticated artifact writer")
+
+    monkeypatch.setattr(requests, "_compare", track_compare)
+    monkeypatch.setattr(requests, "_legacy_create", legacy_write)
+    monkeypatch.setattr(requests, "load_hook_secret", legacy_write)
+    digest = _write(plan, path)
+    assert comparisons == [False, True]
+    assert path.read_bytes() == expected
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
+    assert path.stat().st_mode & 0o777 == 0o600
 
 
 def test_artifact_replacement_during_generation_check_is_refused(captured, monkeypatch):
@@ -343,6 +405,7 @@ def test_nonfinite_unsigned_body_is_a_typed_authentication_failure(captured):
 
 def test_request_capacity_failure_does_not_create_or_modify_authority(captured, monkeypatch):
     _context, _config, manifest, plan, path = captured
+    monkeypatch.setattr(requests, "create_review_request_file", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(requests, "seal_review_request", lambda *_args, **_kwargs: b"x" * (8 * 1024 * 1024 + 1))
     with pytest.raises(TransitionError, match="request_too_large"):
         _write(plan, path)

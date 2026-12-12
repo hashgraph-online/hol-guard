@@ -30,6 +30,8 @@ pub(crate) static NETWORK_STATE_LOCK: Mutex<()> = Mutex::new(());
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct State {
+    #[serde(skip)]
+    revision: std::cell::Cell<journal::Revision>,
     schema_version: String,
     device_key_id: String,
     device_secret: String,
@@ -265,6 +267,8 @@ struct HookEffectReceipt {
 #[serde(deny_unknown_fields)]
 struct WorkRecord {
     request: guard_contracts::AgentNetworkWorkRequestV1,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    origin: Option<work::Origin>,
     state: String,
     approval_digest: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -323,6 +327,7 @@ mod context_documents;
 mod context_workspace;
 mod core;
 mod delivery;
+mod journal;
 #[cfg(feature = "agent_network_mls")]
 mod mls_lifecycle;
 mod network_status;

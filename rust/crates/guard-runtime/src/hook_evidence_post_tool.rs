@@ -5,7 +5,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::{queued_payload, signals, with_writer, WriterError};
+use super::{queued_payload, signals, with_writer, HookEvidenceWriterActionV1, WriterError};
 use crate::edge_receipt::queue_post_tool_activity;
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -21,6 +21,19 @@ pub(crate) struct PostToolActivity {
 }
 
 impl PostToolActivity {
+    /// A single item has an equivalent operation on the older writer wire.
+    pub(crate) fn into_single_submission(self) -> Option<HookEvidenceWriterActionV1> {
+        match (&self.harness, &self.event, &self.payload, &self.receipt) {
+            (None, None, None, Some(_)) => self
+                .receipt
+                .map(|receipt| HookEvidenceWriterActionV1::SubmitNativeDecisionReceipt { receipt }),
+            (Some(_), Some(_), Some(_), None) => {
+                Some(HookEvidenceWriterActionV1::SubmitPostToolActivity(self))
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn submit(&self, home: &Path, source: &str) -> Result<Value, WriterError> {
         let activity = match (&self.harness, &self.event, &self.payload) {
             (Some(harness), Some(event), Some(payload)) => Some((harness, event, payload)),

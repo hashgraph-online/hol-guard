@@ -44,3 +44,37 @@ def search_target_error(calls: list[dict[str, Any]]) -> str | None:
 def source_search_target_error(calls: list[dict[str, Any]]) -> str | None:
     """Why the ordinary absolute source-path pattern was not exercised."""
     return _grep_target_error(calls, "{{workspace}}/src", "{{workspace}}")
+
+
+HIDDEN_FOLDER_CASE = "omp-native-grep-and-read-committed-hidden-folders"
+HIDDEN_FOLDER_SEARCH = "{{workspace}}/.notes/review"
+HIDDEN_FOLDER_READ = "{{workspace}}/.fuzz/Dockerfile"
+
+
+def _spelled(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    return value.replace("\\", "/").rstrip("/")
+
+
+def hidden_folder_target_error(calls: list[dict[str, Any]], *, require_both: bool) -> str | None:
+    """Why the run did not search and read inside the committed hidden folders.
+
+    A grep or read of any other file meets the tool requirement without
+    touching the hidden folders, so every call must name the requested target
+    and, unless Guard stopped one of them, both must be made.
+    """
+    targets = {"grep": HIDDEN_FOLDER_SEARCH, "read": HIDDEN_FOLDER_READ}
+    seen: set[str] = set()
+    for call in calls:
+        name = call.get("name")
+        if name not in targets:
+            continue
+        args = call.get("args")
+        path = _spelled(args.get("path")) if isinstance(args, dict) else None
+        if path != targets[name]:
+            return f"the model sent {name} outside the requested hidden folder"
+        seen.add(name)
+    if require_both and seen != set(targets):
+        return "the model did not both search .notes/review and read .fuzz/Dockerfile"
+    return None

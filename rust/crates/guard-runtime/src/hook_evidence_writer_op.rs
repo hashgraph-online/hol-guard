@@ -83,6 +83,9 @@ pub(crate) const HOOK_EVIDENCE_WRITER_FEATURE: &str = "hook-evidence-writer-v1";
 pub(crate) const HOOK_EVIDENCE_POST_TOOL_FEATURE: &str = "hook-evidence-post-tool-v1";
 pub(crate) const HOOK_POST_TOOL_EDGE_EVIDENCE_FEATURE: &str = "hook-post-tool-edge-evidence-v1";
 pub(crate) const HOOK_POST_TOOL_EDGE_EVIDENCE_V2_FEATURE: &str = "hook-post-tool-edge-evidence-v2";
+/// A launcher capability. The resident still receives the established writer wire.
+pub(crate) const HOOK_POST_TOOL_SINGLE_EVIDENCE_ROUTE_FEATURE: &str =
+    "hook-post-tool-single-evidence-route-v1";
 pub(crate) const HOOK_EVIDENCE_PRE_TOOL_FEATURE: &str = "hook-evidence-pre-tool-v1";
 pub(crate) const HOOK_EVIDENCE_FINAL_PRE_TOOL_FEATURE: &str = "hook-evidence-final-pre-tool-v1";
 pub(crate) const HOOK_EDGE_EVIDENCE_FEATURE: &str = "hook-edge-evidence-v1";
@@ -91,7 +94,7 @@ pub(crate) const HOOK_EDGE_EVIDENCE_FEATURE: &str = "hook-edge-evidence-v1";
 const APPROVAL_REUSE_NOT_APPLICABLE: &str = "not-applicable";
 /// The client's own request bound (`_MAX_REQUEST_BYTES`): a request larger
 /// than this never reaches the resident, so the digest refuses it too.
-const MAX_REQUEST_BYTES: usize = 4 * 1024 * 1024 + 4096;
+pub(crate) const MAX_REQUEST_BYTES: usize = 4 * 1024 * 1024 + 4096;
 
 #[derive(Debug, Deserialize, Serialize)]
 pub(crate) struct HookEvidenceWriterRequestV1 {

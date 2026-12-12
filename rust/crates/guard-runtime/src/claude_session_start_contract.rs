@@ -344,6 +344,44 @@ fn group_matches(
     matcher_ok && *handler == expected
 }
 
+/// The current invocation must be the one the settings authorize for each
+/// SessionStart matcher. A leftover marker or a duplicate is not ownership.
+pub(crate) fn session_start_current(
+    contract: &HookGroupsContract,
+    settings: &Value,
+    argv: &[String],
+) -> bool {
+    let Some(entries) = settings
+        .get("hooks")
+        .and_then(|hooks| hooks.get(&contract.session_start_event))
+        .and_then(Value::as_array)
+    else {
+        return false;
+    };
+    let Ok(found) = guard_handlers(contract, entries) else {
+        return false;
+    };
+    if argv.is_empty() || found.len() != contract.session_start_matchers.len() {
+        return false;
+    }
+    let group = RuntimeGroup {
+        event: contract.session_start_event.clone(),
+        matcher: None,
+        timeout_seconds: contract.session_start_timeout_seconds,
+        status_message: None,
+    };
+    let expected = expected_handler(&group, argv);
+    contract.session_start_matchers.iter().all(|required| {
+        found
+            .iter()
+            .filter(|(matcher, handler)| {
+                matcher.and_then(Value::as_str) == Some(required.as_str()) && **handler == expected
+            })
+            .count()
+            == 1
+    })
+}
+
 /// Whether the Guard entries of `settings` already equal what the Python
 /// refresh would write for `daemon_url`: one exact Guard handler per runtime
 /// group and none left in a pruned event. Non-Guard entries are ignored.

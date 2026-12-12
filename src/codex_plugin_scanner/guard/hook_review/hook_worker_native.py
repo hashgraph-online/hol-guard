@@ -246,7 +246,7 @@ class HookWorkerNativeMixin:
                 None
                 if edge is not None or retried
                 else superseded_post_tool_snapshot(
-                    self, policy_snapshot, event_name, workspace=workspace, deadline=deadline
+                    self, policy_snapshot, event_name, guard_home=guard_home, workspace=workspace, deadline=deadline
                 )
             )
             if refreshed is None:

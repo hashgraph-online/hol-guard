@@ -29,6 +29,7 @@ from .hook_removal_sweep import (
     finalize_backups,
     finish_removal_report,
     full_removal_report,
+    removal_plan_request,
     removal_plans,
     removal_report,
     retained_backups,
@@ -65,12 +66,36 @@ class HarnessPlan:
 def plan_hook_removal(context: HarnessContext, store: GuardStore) -> list[HarnessPlan]:
     """List the harnesses removal would touch, without changing anything."""
 
+    return _plan_hook_removal(context, *_plan_inputs(store))
+
+
+def confirm_hook_removal(context: HarnessContext, store: GuardStore) -> None:
+    """Confirm on the inherited terminal using the current removal scope."""
+
+    from .hook_removal_presence import require_typed_presence
+
+    harnesses, active = _plan_inputs(store)
+
+    def affected() -> str:
+        plans = _plan_hook_removal(context, harnesses, active)
+        return ", ".join(plan.harness for plan in plans) or "no apps"
+
+    require_typed_presence(
+        affected=affected,
+        plan=removal_plan_request(context, harnesses, active),
+    )
+
+
+def _plan_inputs(store: GuardStore) -> tuple[tuple[str, ...], set[str]]:
     active = {
         str(item["harness"])
         for item in store.list_managed_installs()
         if bool(item.get("active")) and isinstance(item.get("harness"), str)
     }
-    harnesses = list_harnesses()
+    return list_harnesses(), active
+
+
+def _plan_hook_removal(context: HarnessContext, harnesses: tuple[str, ...], active: set[str]) -> list[HarnessPlan]:
     try:
         return [_decode_plan(row, harnesses) for row in removal_plans(context, harnesses, active)]
     except SweepUnavailableError:
@@ -425,6 +450,7 @@ def format_removal_summary(report: dict[str, object]) -> str:
 __all__ = [
     "REINSTALL_COMMAND",
     "HarnessPlan",
+    "confirm_hook_removal",
     "format_removal_summary",
     "plan_hook_removal",
     "remove_all_guard_hooks",

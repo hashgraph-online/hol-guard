@@ -11,6 +11,7 @@ from .checks.agent_plugins import check_agent_plugins
 from .checks.best_practices import check_skill_frontmatter, run_best_practice_checks
 from .checks.claude import run_claude_checks, run_shared_claude_checks
 from .checks.code_quality import run_code_quality_checks
+from .checks.cursor import run_cursor_checks
 from .checks.deepseek_harness import run_deepseek_harness_checks
 from .checks.gemini import run_gemini_checks
 from .checks.kimi import run_kimi_checks
@@ -104,6 +105,7 @@ _INSTRUCTION_COMPONENTS = (
     "instructions",
     "output_styles",
     "prompts",
+    "rules",
     "skills",
     "system_prompt",
 )
@@ -341,6 +343,11 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
         if package.ecosystem == Ecosystem.CODEX and package.package_kind == "marketplace"
     )
     claude_plugins_by_root: dict[Path, list[NormalizedPackage]] = {}
+    scanned_mcp_configs = {
+        package.manifest_path.resolve()
+        for package in packages
+        if package.ecosystem == Ecosystem.MCP and package.manifest_path is not None
+    }
     for package in packages:
         if package.ecosystem == Ecosystem.CLAUDE and package.package_kind == "single-plugin":
             claude_plugins_by_root.setdefault(package.root_path.resolve(), []).append(package)
@@ -477,6 +484,37 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                     CategoryResult(name=f"{prefix}Code Quality", checks=quality_checks),
                 )
             )
+            continue
+
+        if package.ecosystem == Ecosystem.CURSOR:
+            cursor_checks = run_cursor_checks(package)
+            if package.package_kind != "marketplace":
+                configs = [package_root / name for name in package.components.get("mcp_files", ())]
+                if package.manifest_path is not None and package.metadata.get("inline_mcp_files") == "true":
+                    configs.insert(0, package.manifest_path.resolve())
+                # Keep discovered MCP packages and their integrations. Cursor
+                # handles only config files the standalone packages won't check.
+                if not configs:
+                    configs.append(package_root / ".mcp.json")
+                configs = [config for config in configs if config not in scanned_mcp_configs]
+                scanned_mcp_configs.update(configs)
+                cursor_checks += run_security_checks(
+                    package_root,
+                    instruction_files=_declared_instruction_files(package_root, package),
+                    mcp_config_path=configs[0] if configs else None,
+                    include_mcp_checks=bool(configs),
+                )
+                for config in configs[1:]:
+                    cursor_checks += run_mcp_static_checks(package_root, config)
+                cursor_checks += run_operational_security_checks(package_root)
+                cursor_checks += run_code_quality_checks(package_root)
+            categories.append(
+                CategoryResult(
+                    name=f"{prefix}Cursor Plugin",
+                    checks=_maybe_rebase_checks(cursor_checks, package_root, scan_root_resolved, needs_rebase),
+                )
+            )
+            processed_packages.append(package)
             continue
 
         if package.ecosystem == Ecosystem.DEEPSEEK_HARNESS:
@@ -691,7 +729,7 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
     marketplace_candidates = tuple(
         package
         for package in reported_packages
-        if package.ecosystem == Ecosystem.CODEX and package.package_kind == "marketplace"
+        if package.ecosystem in {Ecosystem.CODEX, Ecosystem.CURSOR} and package.package_kind == "marketplace"
     )
     scope = "repository" if marketplace_candidates or len(reported_packages) > 1 else "plugin"
     marketplace_file = str(marketplace_candidates[0].manifest_path) if len(marketplace_candidates) == 1 else None

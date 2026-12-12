@@ -20,6 +20,8 @@ use super::MAX_PATH;
 
 const ERROR_ALREADY_EXISTS: i32 = 183;
 
+#[path = "directory_inherited.rs"]
+mod inherited;
 #[path = "directory_paths.rs"]
 mod paths;
 pub use paths::path_is_within;
@@ -82,10 +84,10 @@ impl PrivateDirectoryBinding {
 
     /// Extend a read-only binding from a protected directory into a private child.
     pub fn into_readonly_private_child(mut self, name: &OsStr) -> io::Result<Self> {
-        verify_private_access(self.handle(), true)?;
+        verify_private_access(self.handle(), Some(true))?;
         let path = self.child_path(name)?;
         let child = open_directory_bound(&path, false, false)?;
-        verify_private_access(&child, false)?;
+        verify_private_access(&child, None)?;
         self.path = path;
         self.handles.push(child);
         self.created_final = false;
@@ -101,7 +103,7 @@ impl PrivateDirectoryBinding {
             GENERIC_READ,
         )?;
         validate_handle(&file, false)?;
-        verify_private_access(&file, false)?;
+        verify_private_access(&file, None)?;
         Ok(file)
     }
 

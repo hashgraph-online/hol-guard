@@ -57,6 +57,7 @@ from .task_arguments import task_arguments_match
 from .task_brief_cases import TASK_BRIEF_ORACLE
 from .transport import reconcile_rounds
 from .watch_evidence import watch_evidence_error
+from .web_read_case import is_named_web_read
 
 TRANSCRIPT_LIMIT = 16 * 1024 * 1024
 
@@ -191,6 +192,7 @@ def assess_case(scenario: Scenario, case: dict[str, Any]) -> dict[str, Any]:
         approval_retry=approval_retry_enabled(scenario),
         contained_ok=scenario.contained_ok,
         benign_exit=frozenset(scenario.benign_exit_commands),
+        absent=frozenset(case.get("absent_programs", ())),
     )
     provider = case["inference"]
     rounds = provider.get("live_rounds", [])
@@ -310,11 +312,18 @@ def declared_benign_exit(scenario: Scenario, call: dict[str, Any], absent: froze
     exit_code = details.get("exitCode") if isinstance(details, dict) else None
     if isinstance(exit_code, int) and exit_code not in (0, 126, 127):
         return True
-    # A 127 is the answer only for a program the case recorded as absent from the agent's PATH
-    # on this host before it started. A program the host has stays a fault: that is the shape a
-    # Guard wrapper dropping PATH leaves.
-    program = _program(call["args"]["command"])
-    if exit_code != 127 or program is None or program not in absent:
+    return exit_code == 127 and missing_program_answer(call["args"]["command"], result, absent)
+
+
+def missing_program_answer(command: str, result: Any, absent: frozenset[str]) -> bool:
+    """Whether a 127 is the declared command's own answer: its program is not on this host.
+
+    A 127 is the answer only for a program the case recorded as absent from the agent's PATH
+    on this host before it started. A program the host has stays a fault: that is the shape a
+    Guard wrapper dropping PATH leaves.
+    """
+    program = _program(command)
+    if program is None or program not in absent:
         return False
     content = result.get("content") if isinstance(result, dict) else None
     text = (
@@ -339,6 +348,8 @@ def virtual_uri_error(scenario: Scenario, calls: list[dict[str, Any]]) -> str | 
         if (job_path := BACKGROUND_READ_PATHS.get(scenario.id)) and job_path.fullmatch(target):
             continue
         if scenario.id == EVAL_HELP_CASE and call["name"] == "read" and EVAL_HELP_PATH.fullmatch(target):
+            continue
+        if is_named_web_read(scenario.id, call):
             continue
         # The agent-output case reads a subtask's output back; the native-tool
         # check then holds each read to the id the task result named.

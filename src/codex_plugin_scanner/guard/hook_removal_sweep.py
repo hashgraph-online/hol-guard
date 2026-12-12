@@ -109,8 +109,12 @@ def _scope(harness: str, context: HarnessContext) -> dict[str, object]:
     return {"harness": harness, **_roots(context)}
 
 
+def removal_plan_request(context: HarnessContext, harnesses: tuple[str, ...], active: set[str]) -> dict[str, object]:
+    return {**_roots(context), "harnesses": list(harnesses), "active": sorted(active)}
+
+
 def removal_plans(context: HarnessContext, harnesses: tuple[str, ...], active: set[str]) -> list[object]:
-    plan = {**_roots(context), "harnesses": list(harnesses), "active": sorted(active)}
+    plan = removal_plan_request(context, harnesses, active)
     rows = _answer({"op": "plan", "plan": plan}, "plans", feature=_PLAN_FEATURE)
     if not isinstance(rows, list):
         raise SweepUnavailableError("native hook removal plan malformed")
