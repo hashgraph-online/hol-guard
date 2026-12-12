@@ -232,17 +232,28 @@ impl DirectHookCounters {
 }
 
 /// Settle one direct hook with `answer` and count how it was settled.
+///
+/// A containment sink's receipt-only question is not a hook: the sink asks
+/// it again for a call whose hook was already answered, before it runs
+/// anything. Counting it would show one hook answered twice, so it is
+/// settled without a count.
 pub(crate) fn counted(
     request: HookDirectRequestV1,
     policy_store: &PolicySnapshotStore,
     answer: fn(HookDirectRequestV1, &PolicySnapshotStore) -> Result<Value, HookDirectDefer>,
 ) -> Result<Value, HookDirectDefer> {
     let harness = HarnessSlot::of(&request.harness);
+    let receipt_only = request
+        .payload
+        .as_object()
+        .is_some_and(crate::hook_payload_facts_op::receipt_only);
     let outcome = answer(request, policy_store);
-    policy_store
-        .direct_evidence()
-        .counters()
-        .record(harness, outcome.as_ref().err().copied());
+    if !receipt_only {
+        policy_store
+            .direct_evidence()
+            .counters()
+            .record(harness, outcome.as_ref().err().copied());
+    }
     outcome
 }
 

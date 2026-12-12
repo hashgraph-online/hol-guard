@@ -122,3 +122,40 @@ fn an_evidence_batch_identifies_the_bounded_counter_projection() {
         })
     );
 }
+
+fn counted_request(payload: Value) -> crate::hook_direct::HookDirectRequestV1 {
+    serde_json::from_value(json!({
+        "harness": "omp",
+        "guard_home": "/unused",
+        "payload": payload,
+    }))
+    .unwrap()
+}
+
+fn answered(
+    _request: crate::hook_direct::HookDirectRequestV1,
+    _store: &crate::policy_store::PolicySnapshotStore,
+) -> Result<Value, HookDirectDefer> {
+    Ok(json!({}))
+}
+
+#[test]
+fn a_sink_receipt_question_is_not_counted_as_a_hook_answer() {
+    let root = crate::policy_store::tests::test_root("direct-counters-receipt-only");
+    crate::policy_store::tests::install_test_key(&root, 41);
+    let store = crate::policy_store::PolicySnapshotStore::new(&root, &"a".repeat(64)).unwrap();
+    let hook = json!({ "hook_event_name": "PreToolUse", "tool_name": "bash" });
+    let mut receipt_question = hook.clone();
+    receipt_question["guard_containment_receipt_only"] = json!(true);
+    super::counted(counted_request(receipt_question), &store, answered).unwrap();
+    assert_eq!(
+        store.direct_evidence().counters().snapshot(),
+        json!({ "by_harness": {} })
+    );
+    super::counted(counted_request(hook), &store, answered).unwrap();
+    assert_eq!(
+        store.direct_evidence().counters().snapshot(),
+        json!({ "by_harness": { "omp": { "answer": 1 } } })
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
