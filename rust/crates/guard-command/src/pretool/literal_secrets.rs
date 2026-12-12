@@ -52,9 +52,6 @@ macro_rules! patterns {
 }
 
 patterns! {
-    // Match both the event field and its short numbered label.
-    EVENT_FIELD = r"(?i)^(?:(?:external|internal|source|target|parent|related|previous|next)[_-]?)?event[_-]?key$";
-    EVENT_LABEL = r"^[a-z]{2,6}[-_][0-9]{1,3}[-_][a-z][0-9]{1,2}(?:[-_][a-z]{2,4})?$";
     PRIVATE_KEY_BODY = r#"-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----(?:\s|\\n|["+])*MII[A-Za-z0-9+/]{37,}|-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----\s*(?:\\n)?\s*[A-Za-z0-9+/]{40,}"#;
     JWT = r"eyJ[A-Za-z0-9_\-]{8,}={0,2}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}";
     PGP_BODY = r"\n\s*[A-Za-z0-9+/]{40,}";
@@ -278,8 +275,7 @@ fn holds_spelled_secret(text: &str) -> bool {
                 let (name, value) = (&found["k"], value.as_str());
                 (looks_random(value) || address::generated_address(name, value))
                     && !(git_signing_key_id(name, value)
-                        || address::author_uuid(name, value)
-                        || EVENT_FIELD.is_match(name) && EVENT_LABEL.is_match(value)
+                        || address::identifier(text, whole.start(), name, value)
                         || address::identity_address(name, value))
             })
     }) || strong::holds_proven_secret(text)
