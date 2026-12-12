@@ -76,6 +76,7 @@ if TYPE_CHECKING:
 class _HookWorkerNativeHost(Protocol):
     store: GuardStore
     capture_writer: CodexBindingCaptureWriter | None
+    daemon_origin: bool
 
     @property
     def metrics(self) -> _HookWorkerMetrics: ...
