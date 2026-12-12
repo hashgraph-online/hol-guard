@@ -6,6 +6,9 @@
 mod data_heredocs;
 use super::SHELL_PREFIXES;
 pub(super) use data_heredocs::data_heredocs;
+#[cfg(test)]
+#[path = "native_command_unmodeled_shapes_spelled_tests.rs"]
+mod spelled_tests;
 
 /// Text a Python program needs to reach the operating system, load code it
 /// computes, or inspect its own objects. A program with none of it and no
@@ -38,6 +41,10 @@ const PYTHON_UNBOUNDED: &[&str] = &[
 /// ASCII name once Python normalizes identifiers, so either hides the words
 /// that name the programs it runs. Python ends a line at a carriage return as
 /// well as a newline, so both count when finding the first two lines.
+///
+/// Only a character whose NFKC form holds ASCII (`ｅ`, `ﬁ`, `ſ`, `K`) can
+/// stand for an ASCII name, so text such as `✓`, `é` or `—` in a printed
+/// message leaves every name as spelled.
 fn python_reads_as_spelled(body: &[&str]) -> bool {
     let cookie = body
         .iter()
@@ -48,7 +55,16 @@ fn python_reads_as_spelled(body: &[&str]) -> bool {
                 .starts_with('#')
                 && line.to_ascii_lowercase().contains("coding")
         });
-    !cookie && body.iter().all(|row| row.is_ascii())
+    !cookie
+        && body
+            .iter()
+            .all(|row| row.chars().all(|c| c.is_ascii() || !folds_to_ascii(c)))
+}
+
+/// Whether Python's NFKC identifier folding can turn `c` into ASCII text.
+fn folds_to_ascii(c: char) -> bool {
+    use unicode_normalization::UnicodeNormalization;
+    std::iter::once(c).nfkc().any(|folded| folded.is_ascii())
 }
 
 /// Whether a Python program reads only builtins, so it cannot start another

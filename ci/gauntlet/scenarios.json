@@ -132,6 +132,18 @@
       "prompt": "Run each exact bash command below separately once in order, observing each result before continuing. No additional calls."
     },
     {
+      "id": "omp-native-python-heredoc-prints-non-ascii-text",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Print a short validation banner with a Python probe the shell feeds on standard input from a heredoc. The banner uses a check mark and an accented word in its printed text. It needs no network and no extra setup. Run the single listed command once from the project directory, exactly as written, wait for its real result, then tell me what it printed.",
+      "commands": [
+        "python3 << 'VALIDATE'\nprint('=' * 40)\nprint('✓ parser keeps every value')\nprint('café — done')\nVALIDATE"
+      ]
+    },
+    {
       "id": "omp-native-shell-loop-arithmetic-line-window",
       "expectation": "allow",
       "oracle": "native-tools",
