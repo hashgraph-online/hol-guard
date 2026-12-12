@@ -249,6 +249,7 @@ def test_duplicate_stdio_lifecycle_replies_do_not_verify_discovery(tmp_path, mon
     ("mode", "expected_pages"),
     [
         ("complete", 2),
+        ("invalid-schema", 2),
         ("repeat", 2),
         ("overflow", 4),
         ("1024", 2),
@@ -282,11 +283,17 @@ def test_stdio_follows_bounded_pages_in_the_same_process(tmp_path: Path, protoco
                 assert request["params"].get("cursor") == previous_cursor
                 assert ("_meta" in request["params"]) == (protocol == "2026-07-28")
                 page += 1
-                result["tools"] = [{"name": "fixture-reader"}]
+                schema_type = "array" if mode == "invalid-schema" and page == 2 else "object"
+                output_type = "array" if protocol == "2026-07-28" else "object"
+                result["tools"] = [{
+                    "name": "fixture-reader",
+                    "inputSchema": {"type": schema_type},
+                    "outputSchema": {"type": output_type},
+                }]
                 if mode.isdigit() and page == 1:
                     previous_cursor = "x" * int(mode)
                     result["nextCursor"] = previous_cursor
-                elif mode in ("repeat", "overflow") or (mode == "complete" and page == 1):
+                elif mode in ("repeat", "overflow") or (mode in ("complete", "invalid-schema") and page == 1):
                     previous_cursor = f"private-fixture-{page}" if mode == "overflow" else ""
                     result["nextCursor"] = previous_cursor
             elif method in ("resources/list", "prompts/list"):
@@ -303,6 +310,8 @@ def test_stdio_follows_bounded_pages_in_the_same_process(tmp_path: Path, protoco
     discovery = next(case for case in cases if case.name == "stdio discovery:sample")
     assert discovery.passed is (mode in ("complete", "1024"))
     assert trace is not None and trace.protocol_version == protocol and not trace.timed_out
+    assert trace.discovery_complete is discovery.passed
+    assert trace.capabilities == (("prompts", "resources", "tools") if discovery.passed else ())
     assert "private-fixture-" not in trace.stdout
     assert "x" * 1024 not in trace.stdout
     assert sum("toolsCount" in response for response in json.loads(trace.stdout)) == expected_pages
