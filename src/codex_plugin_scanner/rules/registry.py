@@ -34,8 +34,8 @@ _SAFE_EXAMPLES = {
         "Use a dedicated credential scoped to the service the server needs."
     ),
     "GITHUB_ACTION_UNPINNED": (
-        "Replace the tag or branch in the reported uses field with a reviewed full 40-character commit SHA "
-        "from the action's source repository."
+        "Keep the repository and any action subdirectory in the reported uses field. Replace only the tag "
+        "or branch after @ with a reviewed full 40-character commit SHA from that repository."
     ),
     "SKILL_LOCAL_REFERENCE_UNAVAILABLE": (
         "Bundle the referenced file inside the skill directory and link to it as references/guide.md."

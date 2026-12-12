@@ -106,8 +106,9 @@ Untrusted data reaches a shell command. Use argument arrays and validate values 
 ## Operational security
 
 ### github-action-unpinned
-An action is referenced by a mutable tag or branch. Replace the value in the reported `uses` field with the
-full 40-character SHA of a reviewed commit from the action's source repository.
+An action is referenced by a mutable tag or branch. Keep the repository and any action subdirectory in the
+reported `uses` field. Replace only the tag or branch after `@` with the full 40-character SHA of a reviewed
+commit from that repository.
 
 ### github-actions-write-all
 The workflow grants broad write permissions. Grant only the permissions required by each job.
