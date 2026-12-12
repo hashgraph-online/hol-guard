@@ -121,29 +121,6 @@ def open_authority_record(
     return payload, signed_at
 
 
-def authenticated_manifest(
-    guard_home: str,
-    *,
-    path: str | None = None,
-    text: str | None = None,
-    key_id: str | None = None,
-    installation_id: str | None = None,
-) -> dict[str, object]:
-    """The runtime authenticates the manifest at `path`, or captured `text`."""
-
-    request: dict[str, object] = {"guard_home": guard_home}
-    if path is not None:
-        request.update(op="manifest_load", path=path)
-    else:
-        request.update(op="manifest_authenticate", text=text)
-        if key_id is not None:
-            request.update(key_id=key_id, installation_id=installation_id)
-    manifest = _call(request).get("manifest")
-    if not isinstance(manifest, dict):
-        raise AuthorityRecordRefusedError(RUNTIME_UNAVAILABLE)
-    return manifest
-
-
 def _request_fields(op: str, kind: RecordKind, hook_key: HookKey) -> dict[str, object]:
     return {
         "schema": _SCHEMA,
@@ -281,7 +258,6 @@ def rebuild_reviewed_inverse(arguments: Callable[[], dict[str, object]], deadlin
 __all__ = [
     "RUNTIME_UNAVAILABLE",
     "AuthorityRecordRefusedError",
-    "authenticated_manifest",
     "create_review_request_file",
     "hook_key_answer",
     "open_authority_record",

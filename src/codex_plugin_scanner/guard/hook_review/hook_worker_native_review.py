@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+import uuid
 from collections.abc import Mapping
 from contextlib import suppress
 from pathlib import Path
@@ -21,7 +22,12 @@ from ..native_policy_fence_window import (
     published_binding_token,
 )
 from ..native_policy_snapshot_constants import NativePolicySnapshotError
-from ..native_resident_client import native_resident_client_failure_code
+from ..native_resident_client import (
+    native_resident_client_failure_code,
+    native_resident_client_failure_hold_key,
+    record_native_resident_client_failure_code,
+    record_native_resident_client_failure_hold_key,
+)
 from .hook_worker_native_evidence import (
     ReviewDelivery,
     StructuredOutage,
@@ -60,6 +66,7 @@ def superseded_post_tool_snapshot(
     policy_snapshot: Mapping[str, object] | None,
     event_name: str,
     *,
+    guard_home: Path,
     workspace: Path | None,
     deadline: float | None,
 ) -> Mapping[str, object] | None:
@@ -85,7 +92,24 @@ def superseded_post_tool_snapshot(
     if not callable(request_refresh):
         return None
     generation = policy_snapshot.get("generation")
+    hold_key = native_resident_client_failure_hold_key()
     try:
+        decision = native_review_retry_decision(
+            guard_home=guard_home,
+            request_id=uuid.uuid4().hex,
+            failure_code=SNAPSHOT_NOT_CURRENT_ERROR,
+            event_name=event_name,
+            elapsed_ms=0,
+            remaining_ms=max(0, int((deadline - time.monotonic()) * 1_000)),
+            refreshed_once=False,
+            publisher_enabled=True,
+            snapshot_present=True,
+            snapshot_enforcing=policy_snapshot.get("mode") == "enforce",
+            generation=generation,
+            deadline=deadline,
+        )
+        if decision is not None and decision.get("decision") != "refresh":
+            return None
         if time.monotonic() >= deadline:
             return None
         request_refresh(
@@ -95,6 +119,9 @@ def superseded_post_tool_snapshot(
         refreshed = worker._native_policy_snapshot(workspace, deadline=deadline)
     except (OSError, TimeoutError, NativePolicySnapshotError):
         return None
+    finally:
+        record_native_resident_client_failure_code(SNAPSHOT_NOT_CURRENT_ERROR)
+        record_native_resident_client_failure_hold_key(hold_key)
     return refreshed if refreshed is not None and time.monotonic() < deadline else None
 
 

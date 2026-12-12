@@ -143,7 +143,18 @@ impl Service {
     }
 
     pub fn launch(&self, request: Launch) -> Result<Agent, &'static str> {
-        let key = request.receipt_key()?;
+        self.launch_inner(request, None)
+    }
+
+    fn launch_inner(
+        &self,
+        request: Launch,
+        limits: Option<RunLimits>,
+    ) -> Result<Agent, &'static str> {
+        let key = match limits {
+            Some(value) => request.bounded_receipt_key(value)?,
+            None => request.receipt_key()?,
+        };
         self.check_epoch(&request.epoch)?;
         let admit = |registry: &Registry| -> Result<Option<Agent>, &'static str> {
             if let Some(agent) = replay(registry, &request.request_id, &key.fingerprint, false)? {
@@ -157,6 +168,7 @@ impl Service {
         if let Some(agent) = admit(&*self.registry.lock().map_err(|_| "swarm_unavailable")?)? {
             return Ok(agent);
         }
+        let cutoff = limits.map(RunLimits::cutoff).transpose()?;
         // Disk lookups run without the registry lock: a slow PATH folder or
         // network workspace must not hold up stop, interrupt or shutdown
         // for runs already going.
@@ -183,6 +195,9 @@ impl Service {
         // have landed while the lock was free.
         if let Some(agent) = admit(&registry)? {
             return Ok(agent);
+        }
+        if cutoff.is_some_and(Cutoff::expired) {
+            return Err("swarm_work_expired");
         }
         if registry.runs.len() >= 64 {
             let old = registry
@@ -228,6 +243,7 @@ impl Service {
             activity: None,
         };
         let mut run = Run {
+            cutoff,
             agent,
             executable,
             cli_path,
@@ -479,4 +495,5 @@ mod tests;
 
 #[path = "launch_key.rs"]
 mod launch_key;
-pub use launch_key::LaunchKey;
+pub(crate) use launch_key::Cutoff;
+pub use launch_key::{LaunchKey, RunLimits};

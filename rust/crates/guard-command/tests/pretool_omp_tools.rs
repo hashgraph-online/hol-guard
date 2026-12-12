@@ -46,6 +46,10 @@ fn fixture() -> Fixture {
         ".codex/plans/plan-a/TODO.md",
         ".codex/plans/plan-a/notes.txt",
         ".codex/plans/plan-a/run.sh",
+        ".codex/plans/plan-a/matched-cohort.sql",
+        ".codex/plans/plan-a/reach.mjs",
+        ".codex/plans/plan-a/run.log",
+        ".codex/plans/plan-a/rollout.jsonl",
         ".codex/memories/MEMORY.md",
         ".codex/sessions/2026/log.md",
         ".hol-support/SAFETY.md",
@@ -179,6 +183,7 @@ fn artifact_references_are_allowed_only_in_exact_form() {
         "artifact://13:raw",
         "artifact://13:1-20:raw",
         "artifact://13:RAW:1-20",
+        "artifact://1:5",
     ] {
         let result = omp(&f, "read", json!({"path": path}));
         assert!(allowed(&result), "{path}");
@@ -363,6 +368,9 @@ fn skill_and_note_documents_are_readable_in_bounds() {
         "~/.codex/plans/plan-a/TODO.md",
         "~/.codex/plans/plan-a/TODO.md:1-120",
         "~/.codex/plans/plan-a/notes.txt",
+        "~/.codex/plans/plan-a/run.sh",
+        "~/.codex/plans/plan-a/matched-cohort.sql",
+        "~/.codex/plans/plan-a/reach.mjs",
         "~/.codex/memories/MEMORY.md",
     ] {
         let result = omp(&f, "read", json!({"path": path}));
@@ -373,7 +381,8 @@ fn skill_and_note_documents_are_readable_in_bounds() {
         "~/project/.agents/skills/example/run.py",
         "~/project/.agents/skills/.hidden/SKILL.md",
         "~/project/.git/skills/example/SKILL.md",
-        "~/.codex/plans/plan-a/run.sh",
+        "~/.codex/plans/plan-a/run.log",
+        "~/.codex/plans/plan-a/rollout.jsonl",
         "~/.codex/sessions/2026/log.md",
         "~/.codex/auth.json",
         "~/.codex/config.toml",

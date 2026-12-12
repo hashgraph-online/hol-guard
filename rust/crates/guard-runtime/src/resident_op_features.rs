@@ -3,11 +3,12 @@
 //! approval features. Kept here so the approval-active protocol file stays
 //! small as operations are added.
 
-pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 8] = [
+pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 9] = [
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_WRITER_FEATURE,
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_POST_TOOL_FEATURE,
     crate::hook_evidence_writer_op::HOOK_POST_TOOL_EDGE_EVIDENCE_FEATURE,
     crate::hook_evidence_writer_op::HOOK_POST_TOOL_EDGE_EVIDENCE_V2_FEATURE,
+    crate::hook_evidence_writer_op::HOOK_POST_TOOL_SINGLE_EVIDENCE_ROUTE_FEATURE,
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_PRE_TOOL_FEATURE,
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_FINAL_PRE_TOOL_FEATURE,
     crate::hook_evidence_writer_op::HOOK_EDGE_EVIDENCE_FEATURE,
@@ -17,6 +18,7 @@ pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 8] = [
 pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::resident_hook_edge_envelope::FEATURE,
     crate::hook_worker_route::FEATURE,
+    crate::hook_policy_fence_window_op::POST_TOOL_REVIEW_REFRESH_FEATURE,
     crate::hook_direct_counters::VIA_DAEMON_FEATURE,
     #[cfg(any(unix, windows))]
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE,
@@ -339,6 +341,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-policy-effective-publish-v1",
     "native-policy-file-io-v1",
     "native-hook-removal-sweep-v1",
+    crate::hook_removal_presence::FEATURE,
     crate::hook_payload_facts_op::CLI_ADMISSION_FEATURE,
     crate::hook_payload_facts_op::CLI_ENVIRONMENT_FEATURE,
     crate::hook_cli_input::FEATURE,

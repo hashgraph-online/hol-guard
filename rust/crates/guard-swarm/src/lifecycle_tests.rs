@@ -63,6 +63,96 @@ fn action(request: &Launch, agent: &Agent, id: &str, kind: &str, text: Option<&s
 }
 
 #[test]
+fn bounded_launch_rejects_expiry_before_spawn_and_prevents_session_reuse() {
+    let (dir, service, request) = fixture("");
+    let mut limits = RunLimits {
+        budget_seconds: 60,
+        deadline_ms: now_ms() - 1,
+    };
+    assert_eq!(
+        service.launch_bounded(request.clone(), limits).unwrap_err(),
+        "swarm_work_expired"
+    );
+    assert!(!dir.path().join("args.txt").exists());
+    limits.deadline_ms = now_ms() + 60_000;
+    let key = request.bounded_receipt_key(limits).unwrap();
+    let first = service.launch_bounded(request.clone(), limits).unwrap();
+    assert!(!first.controls.message);
+    let done = wait(&service, &first.id, |agent| {
+        agent.state == AgentState::Completed
+    });
+    assert!(!done.controls.message);
+    assert_eq!(
+        service
+            .action(action(
+                &request,
+                &done,
+                "extra",
+                "message",
+                Some("second turn")
+            ))
+            .unwrap_err(),
+        "swarm_action_unavailable"
+    );
+    assert_eq!(
+        service.launch_bounded(request.clone(), limits).unwrap().id,
+        first.id
+    );
+    assert_eq!(
+        service.launch(request.clone()).unwrap_err(),
+        "swarm_request_conflict"
+    );
+    limits.budget_seconds += 1;
+    assert_eq!(
+        service.launch_bounded(request.clone(), limits).unwrap_err(),
+        "swarm_request_conflict"
+    );
+    assert_eq!(
+        service.launch_receipt(&key).unwrap().unwrap().state,
+        AgentState::Completed
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join("prompts.txt")).unwrap(),
+        request.task
+    );
+}
+
+#[test]
+fn bounded_launch_reaps_owned_cli_on_either_time_limit() {
+    for (seconds, remaining) in [(1, 60_000), (60, 1000)] {
+        let (_dir, service, request) = fixture("sleep 30");
+        let limits = RunLimits {
+            budget_seconds: seconds,
+            deadline_ms: now_ms() + remaining,
+        };
+        let first = service.launch_bounded(request, limits).unwrap();
+        let stopped = wait(&service, &first.id, |agent| {
+            agent.state == AgentState::Stopped
+        });
+        assert_eq!(stopped.pid, None);
+        assert!(!stopped.controls.message);
+        assert!(service
+            .events(&first.id)
+            .unwrap()
+            .iter()
+            .any(|e| e.text.contains("runtime budget")));
+        // Model the same cutoff elapsing while the worker waits to start.
+        {
+            let mut registry = service.registry.lock().unwrap();
+            let run = registry.runs.get_mut(&first.id).unwrap();
+            run.agent = first.clone();
+            run.cancel = 0;
+            run.active = true;
+            run.pending.push_back("must not start".into());
+        }
+        crate::worker::run(service.registry.clone(), first.id.clone());
+        let late = wait(&service, &first.id, |a| a.state == AgentState::Stopped);
+        assert!(late.revision > first.revision && late.detail.contains("before"));
+        assert_eq!(late.queued, 0);
+    }
+}
+
+#[test]
 fn lost_launch_response_reconciles_without_resubmitting_local_work() {
     let (dir, service, request) = fixture("");
     let key = request.receipt_key().unwrap();

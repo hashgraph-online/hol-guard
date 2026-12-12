@@ -33,6 +33,25 @@ fn context() -> (Pairing, Value, Value) {
 }
 
 #[test]
+fn enrollment_billing_preview_exposes_only_bounded_identifiers() {
+    let (pairing, _, _) = context();
+    let owner = Owner {
+        pairing,
+        generation: 0,
+    };
+    assert_eq!(
+        owner.billing_preview(),
+        json!({"account_suffix":"user","workspace_suffix":"orkspace"})
+    );
+    assert_eq!(
+        display_suffix(&json!("00000000-12345678")).unwrap(),
+        "12345678"
+    );
+    assert!(display_suffix(&json!("bad\nname")).is_none());
+    assert!(display_suffix(&json!("bad@id")).is_none());
+}
+
+#[test]
 fn exchanged_token_must_match_the_live_pairing_and_exact_resource() {
     let (parent, payload, mut response) = context();
     assert!(parent
