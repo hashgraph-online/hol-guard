@@ -66,6 +66,9 @@ for (const mode of ["plan", "run"]) test("peer work uses a local draft without r
       expect(input.launch.workspace).toBe(workspace);
       return answer({ launch: input.launch, review_id: id, review_digest: digest, expires_in_seconds: 120 });
     }
+    if (route.request().postDataJSON().approval_password === "unavailable") {
+      return route.fulfill({ status: 503, json: { error: "native_approval_gate_unavailable", message: "The native approval authority did not answer. Retry the approval." } });
+    }
     if (route.request().postDataJSON().approval_password === "refused") {
       return route.fulfill({ status: 403, json: { error: "approval_gate_required", message: "Enter the current proof." } });
     }
@@ -101,6 +104,10 @@ for (const mode of ["plan", "run"]) test("peer work uses a local draft without r
   await dialog.getByLabel("Approval password").fill("refused");
   await dialog.getByRole("button", { name: approve }).click();
   await expect(dialog.getByText("Enter the current proof.")).toBeVisible();
+  await dialog.getByLabel("Approval password").fill("unavailable");
+  await dialog.getByRole("button", { name: approve }).click();
+  await expect(dialog.getByText(/Retry the approval/)).toBeVisible();
+  await expect(dialog.getByText(/Private goal/)).toBeVisible();
   expect(submissions).toBe(0);
   await page.locator('input[type="password"]:visible').fill("fixture approval");
   await page.getByRole("button", { name: approve }).click();

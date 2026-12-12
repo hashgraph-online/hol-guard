@@ -108,7 +108,7 @@ function NetworkRun({ work, onClose, onSubmitted, onNavigate }) {
       if (!controller.signal.aborted) onSubmitted(false);
     } catch (error) {
       if (controller.signal.aborted) return;
-      if (error instanceof ContextAssistanceApiError && error.code.startsWith("approval_gate_")) {
+      if (error instanceof ContextAssistanceApiError && (error.code.startsWith("approval_gate_") || error.code === "native_approval_gate_unavailable")) {
         sent.current = false;
         setPending(false);
         setProofError(error.message);
