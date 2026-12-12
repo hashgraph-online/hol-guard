@@ -37,7 +37,7 @@ _CATEGORY_KEYS: dict[str, tuple[str, ...]] = {
     "subprocesses": ("subprocesses", "processes", "exec", "execution", "runtime"),
     "file_paths": ("files", "paths", "file_access", "filesystem", "mounts"),
     "environment_keys": ("env", "environment", "env_vars", "envVars", "environmentVariables"),
-    "network_destinations": ("url", "httpUrl", "urls", "endpoint", "endpoints", "remotes", "servers"),
+    "network_destinations": ("url", "urls", "endpoint", "endpoints", "remotes", "servers"),
     "account_scopes": ("scopes", "oauth_scopes", "oauthScopes", "account_scopes", "permissions"),
     "side_effects": ("sideEffects", "side_effects", "writes", "write", "reads", "read"),
 }
@@ -224,6 +224,8 @@ def _extract_manifest(
                     if safe_name is not None:
                         values.add(f"integration:{safe_name}")
                 if isinstance(declaration, Mapping):
+                    if nested_key == "mcpServers" and isinstance(http_url := declaration.get("httpUrl"), str):
+                        _add_value(values, "network_destinations", http_url, key="httpUrl", _state=state)
                     _extract_manifest(declaration, values, depth=depth + 1, state=state)
         elif isinstance(nested, list):
             for declaration in nested:

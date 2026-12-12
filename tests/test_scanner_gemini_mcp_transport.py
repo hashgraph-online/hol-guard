@@ -15,6 +15,7 @@ def test_gemini_inline_mcp_transport(tmp_path: Path, url_key: str, scheme: str) 
         "name": "demo-transport",
         "version": "1.0.0",
         "description": "Synthetic extension",
+        "httpUrl": "https://unrelated.example.test",
         "mcpServers": {
             "example": {
                 url_key: f"{scheme}://transport.example.test/mcp?fixture=synthetic",
