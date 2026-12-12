@@ -10,8 +10,20 @@ The contribution is `mcp.smithguard`; its runtime catalog ID is
 A source merge does not mean a release includes it. First check that your installed
 Guard version lists the catalog ID with
 `hol-guard command controls show command.mcp-smithguard` (a read-only local query).
-If it does not, normal unlisted-server policy
-applies; do not bypass it to simulate the contribution.
+
+Right after Guard starts, this query can return
+`catalog_read_model_unavailable` while the catalog is loading. Wait a few
+seconds and repeat the read once. If the error persists, check Guard's
+daemon and catalog status before continuing. An unavailable catalog does
+not tell you whether the entry is present. If the entry is absent, keep
+the normal policy for unlisted servers.
+
+The top-level `enabled` field in `controls show` reports the packaged
+default. It can still read `false` after local activation. Open the SmithGuard
+entry in Protection Center and check the effective state on this device.
+Enabling the entry may require additional protection data. If Guard reports
+`pack_preparation_unavailable`, check the daemon diagnostics and network
+access, then confirm the effective state in Protection Center.
 
 ## Connect deliberately
 
@@ -83,11 +95,26 @@ checks. Do not retry around quotas or automatically install an alternative.
 Assessment signatures cover every member of the original API response except the
 top-level `signature` member. The remaining document is serialized using
 `smithguard-canonical-json-v1`, then checked with Ed25519. Follow the
-[versioned verification specification](https://github.com/SmithLabsLLC/smithguard-core/blob/cadd02f5f68ef6b3d4d1a258a5d4755a477883d2/docs/verification-v1.md#signature-and-key-checks)
-for the exact canonical bytes, key status and freshness rules. Pass the complete
-original response to the
-[maintained verifier](https://github.com/SmithLabsLLC/smithguard-core/blob/cadd02f5f68ef6b3d4d1a258a5d4755a477883d2/clients/python/src/smithguard_client/verification.py),
-and verify before summarizing. A valid signature alone is not proof of source
+[versioned verification specification](https://github.com/SmithLabsLLC/smithguard-core/blob/9efae5a88362f97d3c906f8ffb052c2eb9c61398/docs/verification-v1.md#signature-and-key-checks)
+for the exact canonical bytes, key status and freshness rules. For
+`assess_public_artifact`, the signed assessment is the complete `data` object
+inside the MCP result.
+Leave the surrounding `source_url` out. Supply the complete `data` object
+as UTF-8 JSON bytes, including the signature and every signed member.
+If you parse and reserialize the JSON, preserve every field and value,
+including the distinction between integers and floating-point numbers.
+For example, changing `"revision": 1` to `"revision": 1.0` changes the
+canonical bytes and invalidates the signature. If your parser loses that
+distinction, use the original JSON bytes of `data` instead of guessing.
+Pass the bytes as `raw` to `verify_assessment` in the
+[0.1.4 verifier](https://github.com/SmithLabsLLC/smithguard-core/blob/9efae5a88362f97d3c906f8ffb052c2eb9c61398/clients/python/src/smithguard_client/verification.py),
+checking it against the exact coordinate you requested before summarizing.
+
+`current_decision_eligible` describes the moment of verification. For a later
+decision, call `eligible_at(now)` with the current timezone-aware time. If
+the key or answer has aged out, obtain fresh evidence and verify it again.
+See the [client guide](https://github.com/SmithLabsLLC/smithguard-core/blob/9efae5a88362f97d3c906f8ffb052c2eb9c61398/clients/python/README.md).
+A valid signature alone is not proof of source
 truth or local exploitability. Do not treat deprecated
 `fixed_versions` or an affected-range boundary as a verified released upgrade.
 Bulletins and unverified reports are contextual information, not signed package
