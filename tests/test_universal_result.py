@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
 from codex_plugin_scanner import universal_result
+from codex_plugin_scanner.checks.operational_security import DEPENDENCY_LOCKFILE_CHECK, check_dependency_lockfiles
 from codex_plugin_scanner.models import (
     CategoryResult,
     CheckResult,
@@ -24,6 +26,8 @@ from codex_plugin_scanner.score_registry import SCORE_DIMENSION_WEIGHTS, SECURIT
 from codex_plugin_scanner.verification import RuntimeTrace, VerificationResult
 
 TEST_NOW = datetime(2026, 11, 30, tzinfo=timezone.utc)
+REVISION = "a" * 40
+PACKAGE_DIGEST = "sha256:" + "b" * 64
 
 
 def test_universal_result_keeps_identity_and_security_decision_separate() -> None:
@@ -49,14 +53,14 @@ def test_universal_result_keeps_identity_and_security_decision_separate() -> Non
         replace(result, integrations=(IntegrationResult("optional", "skipped", "not available"),)),
         profile="strict-security",
         policy_pass=False,
-        source_revision="abc123",
-        package_digest="sha256:example",
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
         now=TEST_NOW,
     )
 
     universal = payload["universal"]
     assert universal["schemaVersion"] == "universal-scan-result.v1"
-    assert universal["artifact"]["sourceRevision"] == "abc123"
+    assert universal["artifact"]["sourceRevision"] == REVISION
     assert universal["decision"]["securityScore"] == 42
     assert universal["decision"]["weightedScore"] == 0
     assert universal["decision"]["scoreVersion"] == SECURITY_SCORE_VERSION
@@ -71,6 +75,46 @@ def test_universal_result_keeps_identity_and_security_decision_separate() -> Non
     assert universal["decision"]["confidence"] == "medium"
     assert "sourcePath" not in universal["artifact"]
     assert "/private/worktree/source" not in str(universal)
+
+
+@pytest.mark.parametrize(
+    ("revision", "digest", "with_lockfile", "expected"),
+    [
+        pytest.param("main", "sha256:example", False, 0, id="unbound-labels"),
+        pytest.param(REVISION, None, False, 25, id="revision"),
+        pytest.param(None, PACKAGE_DIGEST, False, 25, id="digest"),
+        pytest.param(REVISION, PACKAGE_DIGEST, False, 50, id="asserted-identities"),
+        pytest.param(REVISION, PACKAGE_DIGEST, True, 75, id="asserted-identities-and-lockfile"),
+    ],
+)
+def test_score_distinguishes_asserted_identity_and_observed_lockfiles(
+    tmp_path: Path, revision: str | None, digest: str | None, with_lockfile: bool, expected: int
+) -> None:
+    (tmp_path / "package.json").write_text('{"name":"sample","dependencies":{}}', encoding="utf-8")
+    if with_lockfile:
+        (tmp_path / "package-lock.json").write_text('{"name":"sample","lockfileVersion":3}', encoding="utf-8")
+    result = ScanResult(
+        score=100,
+        grade="A",
+        categories=(CategoryResult("Operational Security", (check_dependency_lockfiles(tmp_path),)),),
+        integrations=(IntegrationResult("optional-analyzer", "enabled", "Finished"),),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir=str(tmp_path),
+        severity_counts=build_severity_counts(()),
+    )
+
+    decision = build_json_payload(result, source_revision=revision, package_digest=digest, now=TEST_NOW)["universal"][
+        "decision"
+    ]
+    dimensions = decision["scoreDimensions"]
+    assert dimensions["sourceDependencyProvenance"]["score"] == expected
+    assert ("lockfiles" in dimensions["sourceDependencyProvenance"]["evidence"]) == with_lockfile
+    assert dimensions["maintenanceReliability"] == {
+        "score": 0,
+        "weight": 10,
+        "evidence": "no-maintenance-evidence",
+    }
+    assert decision["safetyGate"] == "pass"
 
 
 def test_universal_result_includes_declared_capabilities_without_behavior() -> None:
@@ -180,8 +224,8 @@ def test_universal_result_does_not_penalize_absent_optional_surfaces() -> None:
 
     universal = build_json_payload(
         result,
-        source_revision="abc123",
-        package_digest="sha256:example",
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
         now=TEST_NOW,
     )["universal"]
     assert universal["decision"]["safetyGate"] == "pass"
@@ -277,7 +321,9 @@ def test_universal_high_risk_score_is_capped_at_69() -> None:
     result = ScanResult(
         score=100,
         grade="A",
-        categories=(CategoryResult("security", (CheckResult("fixture", True, 100, 100, "passed"),)),),
+        categories=(
+            CategoryResult("Operational Security", (CheckResult(DEPENDENCY_LOCKFILE_CHECK, True, 3, 3, "passed"),)),
+        ),
         timestamp="2026-11-28T00:00:00Z",
         plugin_dir="plugin",
         findings=(finding,),
@@ -286,8 +332,8 @@ def test_universal_high_risk_score_is_capped_at_69() -> None:
 
     universal = build_json_payload(
         result,
-        source_revision="abc123",
-        package_digest="sha256:example",
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
         now=TEST_NOW,
     )["universal"]
 
@@ -327,13 +373,19 @@ def test_universal_behavior_receipts_omit_trace_names() -> None:
 
     universal = build_json_payload(
         result,
-        source_revision="abc123",
-        package_digest="sha256:example",
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
         verification=verification,
         now=TEST_NOW,
     )["universal"]
     assert universal["decision"]["tier"] == "verified"
     assert universal["decision"]["confidence"] == "high"
+    assert universal["decision"]["weightedScore"] < 90
+    without_digest = build_json_payload(result, source_revision=REVISION, verification=verification, now=TEST_NOW)[
+        "universal"
+    ]
+    assert without_digest["decision"]["tier"] == "reviewed"
+    assert without_digest["decision"]["confidence"] == "medium"
     behavior = next(entry for entry in universal["evidence"] if entry["type"] == "behavior")
     assert behavior["receipts"][0]["name"] is None
     assert behavior["expiresAt"] == "2026-12-05T00:00:00Z"
@@ -351,8 +403,8 @@ def test_universal_static_result_cannot_claim_verified_without_a_trace() -> None
     )
     universal = build_json_payload(
         result,
-        source_revision="abc123",
-        package_digest="sha256:example",
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
         verification=VerificationResult(verify_pass=True, cases=(), workspace="plugin", traces=()),
         now=TEST_NOW,
     )["universal"]
@@ -372,8 +424,8 @@ def test_universal_result_marks_expired_evidence_for_review() -> None:
 
     universal = build_json_payload(
         result,
-        source_revision="abc123",
-        package_digest="sha256:example",
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
         now=TEST_NOW,
     )["universal"]
 
@@ -458,8 +510,8 @@ def test_remote_evidence_does_not_claim_runtime_verified() -> None:
 
     universal = build_json_payload(
         result,
-        source_revision="abc123",
-        package_digest="sha256:example",
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
         verification=verification,
         now=TEST_NOW,
     )["universal"]

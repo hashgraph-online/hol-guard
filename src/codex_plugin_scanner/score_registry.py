@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Final, cast
 
-SECURITY_SCORE_VERSION: Final = "security-score.v3"
+SECURITY_SCORE_VERSION: Final = "security-score.v4"
 SCORE_DIMENSION_WEIGHTS: Final[dict[str, int]] = {
     "securityBehavior": 30,
     "packageProtocolConformance": 20,
