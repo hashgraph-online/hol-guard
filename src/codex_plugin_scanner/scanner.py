@@ -25,6 +25,7 @@ from .checks.security import run_mcp_static_checks, run_security_checks
 from .checks.skill_file_references import check_skill_file_references
 from .checks.skill_security import resolve_skill_security_context, run_skill_security_checks
 from .dependency_declarations import read_dependency_declarations
+from .ecosystems.agent_plugins import portable_skill_files
 from .ecosystems.base import EcosystemAdapter
 from .ecosystems.detect import detect_packages
 from .ecosystems.registry import get_default_adapters, resolve_ecosystem
@@ -360,6 +361,9 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
         for package in packages
         if package.ecosystem == Ecosystem.MCP and package.manifest_path is not None
     )
+    standalone_skill_roots = {
+        package.root_path.resolve() for package in packages if package.ecosystem is Ecosystem.SKILL
+    }
     scanned_mcp_configs = {path.resolve() for path in standalone_mcp_configs}
     host_security_checks = partial(run_security_checks, excluded_mcp_credential_paths=standalone_mcp_configs)
     for package in packages:
@@ -713,6 +717,21 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                     (conformance,), package_root, scan_root_resolved, needs_rebase
                 )
                 integrations.append(integration)
+                if "skills" in package.components:
+                    bundled_skills, _ = portable_skill_files(package_root)
+                    bundled_reference_checks = []
+                    for skill_index, manifest in enumerate(bundled_skills, start=1):
+                        if manifest.parent in standalone_skill_roots:
+                            continue
+                        references, reference_gap = check_skill_file_references(
+                            manifest.parent, f"skill-file-references:{package_index}:{skill_index}"
+                        )
+                        bundled_reference_checks.append(
+                            _rebase_check_result(references, manifest.parent, scan_root_resolved)
+                        )
+                        if reference_gap is not None:
+                            integrations.append(reference_gap)
+                    compatibility_checks += tuple(bundled_reference_checks)
             elif package.ecosystem is Ecosystem.SKILL:
                 label = "Agent Skill"
                 references, reference_gap = check_skill_file_references(
