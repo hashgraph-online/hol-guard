@@ -36,11 +36,11 @@ fn read(home: &Path, path: &Path) -> Result<Option<Vec<u8>>, &'static str> {
             home,
         )
         .map_err(|_| invalid)?;
-        parent
-            .protect_inherited_file(path.file_name().ok_or(invalid)?)
-            .map_err(|_| invalid)?;
+        // A competing reader may already have protected this file. Only
+        // the new strict read can establish success, never the repair call.
+        let _ = parent.protect_inherited_file(path.file_name().ok_or(invalid)?);
         drop(parent);
-        return strict();
+        return strict()?.map(Some).ok_or(invalid);
     }
     result
 }
@@ -134,6 +134,19 @@ mod tests {
         assert!(strict().is_err());
         let restored = load(home);
         assert!(!restored.recovery.required);
+        // Model a second reader holding the pre-repair observation. A
+        // protected file cannot be repaired twice but must remain readable.
+        let parent =
+            crate::resident_state::bind_windows_existing_directory(path.parent().unwrap(), home)
+                .unwrap();
+        assert!(parent
+            .protect_inherited_file(path.file_name().unwrap())
+            .is_err());
+        drop(parent);
+        assert_eq!(
+            read(home, &path).unwrap().as_deref(),
+            Some(bytes.as_slice())
+        );
         assert_eq!(restored.device_key_id, original.device_key_id);
         assert_eq!(strict().unwrap().unwrap(), bytes);
         save(home, &restored).unwrap();
