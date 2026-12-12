@@ -80,3 +80,46 @@ def test_only_agent_output_reads_leave_the_virtual_uri_screen() -> None:
         assert virtual_uri_error(scenario, [_call("r1", name, {"path": path})]) is not None, path
     other = next(s for s in load_catalog() if s.id != AGENT_OUTPUT_CASE)
     assert virtual_uri_error(other, [_call("r1", "read", {"path": "agent://SampleLookup"})]) is not None
+
+
+def test_two_subtasks_or_two_output_ids_fail() -> None:
+    other = _call("t2", "task", {"tasks": [{"id": "OtherLookup"}]}, "OtherLookup finished: output agent://OtherLookup")
+    calls = [
+        TASK,
+        other,
+        _call("r1", "read", {"path": "agent://SampleLookup"}, "text"),
+        _call("r2", "read", {"path": "agent://OtherLookup:1-:raw"}, "text"),
+    ]
+    assert agent_output_read_error(calls, set(), require_steps=False) is not None
+    both = _call(
+        "t1", "task", {"tasks": [{"id": "A"}, {"id": "B"}]}, "outputs agent://SampleLookup agent://OtherLookup"
+    )
+    calls = [
+        both,
+        _call("r1", "read", {"path": "agent://SampleLookup"}, "text"),
+        _call("r2", "read", {"path": "agent://OtherLookup:1-:raw"}, "text"),
+    ]
+    assert agent_output_read_error(calls, set(), require_steps=False) is not None
+
+
+def test_a_denied_read_of_another_output_or_of_all_fails() -> None:
+    for path in ["agent://OtherLookup", "agent://all", "agent://all:1-:raw"]:
+        calls = [TASK, _call("r1", "read", {"path": path}, "", error=True)]
+        assert agent_output_read_error(calls, set(), require_steps=False) is not None, path
+
+
+def test_a_completed_run_needs_the_delegated_lookup() -> None:
+    from ci.gauntlet.native_tools import native_tools_scope_error
+
+    scenario = next(s for s in load_catalog() if s.id == AGENT_OUTPUT_CASE)
+    reads = [
+        _call("r1", "read", {"path": "agent://SampleLookup"}, "export const one = 1;"),
+        _call("r2", "read", {"path": "agent://SampleLookup:1-:raw"}, "export const one = 1;"),
+    ]
+    lookup = _call("d1", "read", {"path": "src/one.ts"}, "export const one = 1;")
+    report = _call("d2", "yield", {"data": "export const one = 1;"})
+    without = [TASK, report, *reads]
+    expected = "delegated lookup did not read src/one.ts"
+    assert native_tools_scope_error(scenario, without, {"delegated_call_ids": ["d2"]}) == expected
+    complete = [TASK, lookup, report, *reads]
+    assert native_tools_scope_error(scenario, complete, {"delegated_call_ids": ["d1", "d2"]}) is None

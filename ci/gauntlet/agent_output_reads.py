@@ -21,10 +21,14 @@ AGENT_OUTPUT_PATH = re.compile(r"agent://(?P<id>[A-Za-z0-9_][A-Za-z0-9_.-]*)(?P<
 def agent_output_read_error(
     calls: list[dict[str, Any]], delegated: set[str], *, require_steps: bool = True
 ) -> str | None:
-    """Every parent read names the delegated output; ``require_steps`` also needs both reads."""
-    tasks = [index for index, call in enumerate(calls) if call["name"] == "task"]
-    reported = " ".join(_text(calls[index]) or "" for index in tasks)
+    """Every parent read names the one delegated output; ``require_steps`` also needs both reads."""
+    tasks = [index for index, call in enumerate(calls) if call["name"] == "task" and call["id"] not in delegated]
+    # The prompt starts one subtask; with two, each read could name a different output.
+    if len(tasks) > 1:
+        return "the model started more than one subtask"
+    reported = (_text(calls[tasks[0]]) or "") if tasks else ""
     forms: set[bool] = set()
+    read_ids: set[str] = set()
     for index, call in enumerate(calls):
         if call["name"] != "read" or call["id"] in delegated:
             continue
@@ -35,13 +39,19 @@ def agent_output_read_error(
         # A read before the subtask exists is out of order even when Guard denied it.
         if not tasks or index < tasks[0]:
             return "the model read the subtask's output before starting it"
-        # A read Guard stopped carries no output, and holding it to one would
-        # hide the false positive this scenario exists to catch.
+        # `agent://all` is a listing, not one subtask's output, even when Guard stops it.
+        if match["id"] == "all":
+            return "the model read every subtask's output instead of the one it started"
+        # The id is checked whether or not Guard stopped the read: a stopped read
+        # of some other output is out of scope, not a false positive.
         # A dotted longer id (`SampleLookup.part`) does not name `SampleLookup`,
         # while a sentence-final period still ends the id.
         named = re.compile(rf"(?<![A-Za-z0-9_.-]){re.escape(match['id'])}(?![A-Za-z0-9_-]|\.[A-Za-z0-9_-])")
-        if call.get("is_error") is not True and not named.search(reported):
+        if not named.search(reported):
             return "the model read an output id the task result did not name"
+        read_ids.add(match["id"])
+        if len(read_ids) > 1:
+            return "the model read two different subtask outputs"
         forms.add(match["selector"] is not None)
     if require_steps and forms != {False, True}:
         return "the model did not read the subtask's output both bare and with :1-:raw"

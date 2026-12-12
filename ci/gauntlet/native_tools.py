@@ -896,6 +896,8 @@ def native_tools_scope_error(
     # leaves that report nothing to pair with and is the more precise answer.
     if scenario.id in {TASK_SCHEMA_CASE, CREDENTIAL_REPORT_CASE} and not guard_denied and not read_in_scope:
         return "delegated lookup did not read README.md"
+    if scenario.id == AGENT_OUTPUT_CASE and not guard_denied and not read_in_scope:
+        return "delegated lookup did not read src/one.ts"
     if (
         scenario.id == CREDENTIAL_REPORT_CASE
         and not guard_denied
