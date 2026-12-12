@@ -1,6 +1,6 @@
 import { r as reactExports, n as fetchAgentNetworkWork, j as jsxRuntimeExports, A as ActionButton, T as Tag, u as updateAgentNetworkWork, B as Badge, S as SettingsSaveProofModal, p as prepareAgentNetworkContext, o as ask, s as submitAgentNetworkHookEffect, q as AgentNetworkContextApprovalStaleError, l as listContextWorkspaces, t as fetchSettings, v as previewAgentNetworkContext, w as updateAgentNetworkContextProposal, x as recoverNetworkIntent, N as NetworkSelectionChanged, y as NetworkConsentRequired, z as AgentNetworkEnrollmentConflictError, C as connectAgentNetworkEnrollment, D as quoteAgentNetworkEnrollment, E as checkAgentNetworkEnrollment, F as confirmAgentNetworkEnrollment, G as NetworkRunEnded, I as checkEarlierEnrollment, J as createAgentNetworkJoinRequest, K as joinAgentNetwork, L as prepareAgentNetworkInvite, M as refreshAgentNetworkKeys, O as listAgentNetworkMembershipUpdates, P as applyAgentNetworkMembershipUpdate, Q as connectAgentNetworkRelay, R as fetchAgentNetworkStatus, U as fetchAgentNetworkContextProposals, V as fetchAgentNetworkAgents, W as fetchAgentNetworkAudit, X as fetchAgentNetworkRecovery, Y as EmptyState, Z as WorkspacePageHeader, $ as HiMiniBeaker, a0 as HiMiniLockClosed, a1 as HiMiniShieldCheck, a2 as SectionLabel, a3 as registerAgentNetworkAgent, a4 as acknowledgeAgentNetworkRecovery, a5 as createAgentNetwork, a6 as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { Q as QRCode } from "./index-Bka8u6zz.js";
-import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-CKFOVgq2.js";
+import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-SPw0BqwA.js";
 import { r as readSwarm, e as enrollmentRef } from "./api-D9tpKlYy.js";
 const controls = {
   awaiting_approval: ["cancel"],
@@ -835,7 +835,7 @@ function Enrollment({ networks, initialAgent }) {
     setRefresh((value) => value + 1);
   }
   async function submit() {
-    if (submitting.current) return;
+    if (submitting.current || needsConsent) return;
     submitting.current = true;
     const version = ++enrollmentVersion;
     setBusy(true);
@@ -900,7 +900,7 @@ function Enrollment({ networks, initialAgent }) {
         setSaved(void 0);
         setRuntime(void 0);
         setQuote(void 0);
-        setLocked(true);
+        setLocked(reason instanceof NetworkSelectionChanged || !!saved || !!quote);
       }
       failure(reason, !!(saved || quote) && !saved?.runtime_id);
     } finally {
@@ -955,7 +955,7 @@ function Enrollment({ networks, initialAgent }) {
             /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a managed Swarm agent and its Network. Guard Cloud checks your account before showing the fee." }),
             !agents.length && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Start an agent in This device, then refresh this list." }),
             !networks.length && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Create or join a Network to continue." }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy || !!quote, className: "grid gap-3 sm:grid-cols-2", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy || !!quote || needsConsent, className: "grid gap-3 sm:grid-cols-2", children: [
               agent && !agents.some((a) => a.ref === agent) && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "That run is no longer available. Choose another managed agent." }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: label, children: [
                 "Managed agent",
@@ -1040,6 +1040,7 @@ function Enrollment({ networks, initialAgent }) {
           error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-amber-900", children: error }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-3", children: [
             primaryAction(),
+            needsConsent && !locked && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: reload, children: "Back to agent selection" }),
             !connected && !needsConsent && !failed && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: busy, onClick: () => quote ? setQuote(void 0) : reload(), children: secondaryLabel() })
           ] })
         ]

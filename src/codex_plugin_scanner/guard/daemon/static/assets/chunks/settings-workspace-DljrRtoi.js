@@ -3,7 +3,7 @@ import { p as planGuardHookRemoval, r as removeAllGuardHooks, a as GuardRepairRe
 import { f as filterSettingsBySearch, R as RISK_CONTROL_CONSEQUENCES } from "./app-catalog-B4VNRSTz.js";
 import { F as Field, P as PULSE_INPUT_CLASS, p as pulseCooldownLabel, E as ErrorNote, a as PULSE_SITE_URL, b as PULSE_LABEL_CLASS, c as ProviderListPanel, B as BROWSER_AREA_HREF, I as IconTile, f as followExtensionsLink, d as fetchBrowserDrivers, e as BrowserProtectionApiError, g as browserErrorMessage, A as ACTION, C as ConfirmDialog, u as useConfirmDialog } from "./integrations-workspace-DG41UaTr.js";
 import { Q as QRCode } from "./index-Bka8u6zz.js";
-import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-CKFOVgq2.js";
+import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-SPw0BqwA.js";
 import { u as usesPromptContext, s as setSwarmContextTarget, a as useSwarmContextTarget } from "./swarm-handoff-BIqKreGh.js";
 import { C as CIGAR_TABS, a as cigarWaking, b as canStartCigar, c as cigarHomeCopy, d as cigarTabFromSearch } from "./workspace-model-BxcThTvD.js";
 function describeAffectedHarness(item) {

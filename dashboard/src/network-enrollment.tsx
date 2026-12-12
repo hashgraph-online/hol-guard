@@ -221,7 +221,7 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
   }
 
   async function submit() {
-    if (submitting.current) return;
+    if (submitting.current || needsConsent) return;
     submitting.current = true;
     const version = ++enrollmentVersion;
     setBusy(true);
@@ -285,7 +285,9 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
       }
       if (reason instanceof NetworkSelectionChanged || reason instanceof NetworkConsentRequired) {
         setSaved(undefined); setRuntime(undefined); setQuote(undefined);
-        setLocked(true);
+        // A rejected quote request has no payment receipt to protect. Keep
+        // its local selection visible. Never reveal an unverified receipt.
+        setLocked(reason instanceof NetworkSelectionChanged || !!saved || !!quote);
       }
       failure(reason, !!(saved || quote) && !saved?.runtime_id);
     } finally {
@@ -331,7 +333,7 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
         <p>Choose a managed Swarm agent and its Network. Guard Cloud checks your account before showing the fee.</p>
         {!agents.length && <p role="status">Start an agent in This device, then refresh this list.</p>}
         {!networks.length && <p role="status">Create or join a Network to continue.</p>}
-        <fieldset disabled={busy || !!quote} className="grid gap-3 sm:grid-cols-2">
+        <fieldset disabled={busy || !!quote || needsConsent} className="grid gap-3 sm:grid-cols-2">
           {agent && !agents.some(a => a.ref === agent) && <p role="status">That run is no longer available. Choose another managed agent.</p>}
           <label className={label}>Managed agent<select className={field} value={agents.some(a => a.ref === agent) ? agent : ""} onChange={e => setAgent(e.target.value)}>
             <option value="">Choose an agent</option>{agents.map(a => <option key={a.ref} value={a.ref}>{a.label}</option>)}
@@ -369,6 +371,9 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
       {error && <p role="alert" className="text-amber-900">{error}</p>}
       <div className="flex flex-wrap gap-3">
         {primaryAction()}
+        {needsConsent && !locked && <ActionButton type="button" variant="quiet" onClick={reload}>
+          Back to agent selection
+        </ActionButton>}
         {!connected && !needsConsent && !failed && <ActionButton type="button" variant="quiet" disabled={busy} onClick={() => quote ? setQuote(undefined) : reload()}>
           {secondaryLabel()}</ActionButton>}
       </div>

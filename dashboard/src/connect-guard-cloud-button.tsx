@@ -19,7 +19,7 @@ import {
 export type GuardCloudConnectUiState =
   | { status: "idle" }
   | { status: "working" }
-  | { status: "pending"; message: string; manualUrl: string | null }
+  | { status: "pending"; message: string; manualUrl: string | null; polling?: boolean }
   | { status: "connected" }
   | { status: "error"; message: string; manualUrl: string | null };
 
@@ -94,7 +94,12 @@ export async function runGuardCloudConnectFlow(
   deps: GuardCloudConnectFlowDeps = defaultGuardCloudConnectFlowDeps,
 ): Promise<void> {
   const emitIfLive = (state: GuardCloudConnectUiState): void => {
-    if (!signal.aborted) emit(state);
+    if (signal.aborted) return;
+    if (deps.start === startNetworkConsent && state.status === "error") {
+      emit({ status: "error", message: "Networks access wasn’t confirmed. Retry to review the request in Guard Cloud.", manualUrl: null });
+      return;
+    }
+    emit(state);
   };
 
   emitIfLive({ status: "working" });
@@ -106,11 +111,16 @@ export async function runGuardCloudConnectFlow(
       return;
     }
     const flow = status.connect_flow;
+    if (flow?.state === "failed" && deps.start === startNetworkConsent) {
+      emitIfLive(postWaitState(status, flow.connect_url));
+      return;
+    }
     const authorizeUrl = safeCloudConnectUrl(flow?.authorize_url);
     if (flow && authorizeUrl) {
       const opened = deps.openAuthorize(authorizeUrl, flow.browser_opened);
       emitIfLive({
         status: "pending",
+        polling: true,
         message: cloudConnectPendingMessage(opened),
         manualUrl: authorizeUrl,
       });
@@ -123,6 +133,7 @@ export async function runGuardCloudConnectFlow(
     if (flow && connectUrl) {
       emitIfLive({
         status: "pending",
+        polling: true,
         message: connectOnlyPendingMessage(),
         manualUrl: connectUrl,
       });
@@ -160,10 +171,13 @@ export function useGuardCloudConnect(
   }, []);
 
   const startConnect = useCallback(() => {
+    if (deps.start === startNetworkConsent && controllerRef.current) return;
     controllerRef.current?.abort();
     const controller = new AbortController();
     controllerRef.current = controller;
-    void runGuardCloudConnectFlow(controller.signal, setState, deps);
+    void runGuardCloudConnectFlow(controller.signal, setState, deps).finally(() => {
+      if (controllerRef.current === controller) controllerRef.current = null;
+    });
   }, [deps]);
 
   return { state, startConnect };
@@ -241,7 +255,7 @@ export function ConnectGuardCloudButton({
       <ActionButton
         variant={variant}
         onClick={startConnect}
-        disabled={state.status === "working"}
+        disabled={state.status === "working" || !!(networkEnrollment && state.status === "pending" && state.polling)}
         className={className}
       >
         <HiMiniCloudArrowUp className="mr-1.5 h-4 w-4" aria-hidden="true" />

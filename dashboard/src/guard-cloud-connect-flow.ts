@@ -11,7 +11,12 @@ export function safeCloudConnectUrl(value: string | null | undefined): string | 
   if (!value) return null;
   try {
     const url = new URL(value);
-    if (!url.hostname || url.username || url.password) return null;
+    if (!url.hostname || url.username || url.password || url.hash) return null;
+    // Only sign-in requests may be offered as links. Never open a callback
+    // carrying a grant or credential, even on an allowed issuer.
+    for (const key of url.searchParams.keys()) {
+      if (/^(?:code|token|access_token|refresh_token|id_token|api_key|relay_bearer|client_secret|code_verifier)$/i.test(key)) return null;
+    }
     const host = url.hostname.toLowerCase();
     const approvedHttps = url.protocol === "https:" && (host === "hol.org" || host.endsWith(".hol.org"));
     const localHttp = url.protocol === "http:" && LOOPBACK_HOSTS.has(host);

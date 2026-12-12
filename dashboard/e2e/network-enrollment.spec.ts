@@ -276,6 +276,58 @@ test("one Cloud consent request preserves the selection and never submits a purc
   expect(calls).toEqual([{ action: "quote", body: selection }]);
 });
 
+test("declined consent keeps the selection private and never repeats sign-in or charges", async ({ page }) => {
+  const { calls, openTab } = await openNetwork(page);
+  const marker = "credential-fixture-never-render";
+  const submitted: string[] = [];
+  const consoleMessages: string[] = [];
+  page.on("console", message => consoleMessages.push(message.text()));
+  page.on("request", request => submitted.push(request.url() + (request.postData() ?? "")));
+  let starts = 0;
+  let decline!: () => void;
+  const decision = new Promise<void>(resolve => { decline = resolve; });
+  await page.route("**/broker/quote", route => route.fulfill({
+    status: 401, json: { error: "network_consent_required" },
+  }));
+  await page.route("**/v1/cloud/connect", async route => {
+    const starting = route.request().method() === "POST";
+    if (starting) {
+      starts++;
+      expect(route.request().postDataJSON()).toEqual({ network_enrollment: true });
+    } else await decision;
+    return route.fulfill({ json: { connect_required: true, connect_flow: {
+      state: starting ? "running" : "failed", browser_opened: true,
+      title: "Connect Guard Cloud", action_label: "Sign in",
+      connect_url: "https://hol.org/guard/connect", poll_after_ms: 250,
+      authorize_url: starting ? "https://hol.org/api/guard/oauth/authorize?network_enrollment=on"
+        : "https://hol.org/guard/connect?access_token=" + marker,
+      detail: starting ? "" : "Declined " + marker,
+    } } });
+  });
+  await openTab("Agents");
+  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
+  await panel.getByLabel("Network for registration").selectOption("alpha");
+  await panel.getByLabel("Agent name").fill("Research");
+  await panel.getByRole("button", { name: "Get registration quote" }).click();
+  const connect = panel.getByRole("button", { name: "Continue with Guard Cloud" });
+  await connect.click();
+  await expect(connect).toBeDisabled();
+  decline();
+  await expect(panel.getByRole("button", { name: "Retry connection" })).toBeEnabled();
+  await expect(panel.getByLabel("Managed agent")).toHaveValue(selection.agent_ref);
+  await expect(panel.getByLabel("Network for registration")).toHaveValue("alpha");
+  await expect(panel.getByRole("link", { name: "Open sign-in" })).toHaveCount(0);
+  await panel.getByRole("button", { name: "Back to agent selection" }).click();
+  await expect(panel.getByRole("button", { name: "Get registration quote" })).toBeEnabled();
+  await expect(panel.getByLabel("Agent name")).toHaveValue("Research");
+  expect(starts).toBe(1);
+  expect(calls).toEqual([]);
+  expect(await page.evaluate(() => JSON.stringify([document.documentElement.outerHTML, history.state,
+    location.href, sessionStorage, localStorage]))).not.toContain(marker);
+  expect([...submitted, ...consoleMessages].join(" ")).not.toContain(marker);
+});
+
 test("previous API-key references stay local and oversized quotes cannot be accepted", async ({ page }) => {
   const { openTab, calls } = await openNetwork(page);
   await page.evaluate(id => sessionStorage.setItem("guard-network-enrollment-confirmation-v1",
