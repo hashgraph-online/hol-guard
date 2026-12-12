@@ -204,7 +204,7 @@ impl Intent {
         let digest =
             request_digest_with_limit(&(quote, fee, name, provider), 2048).map_err(|_| stale())?;
         self.live(home)?;
-        journal(home, None, |items, _| {
+        journal(home, Some(&self.network_id), |items, _| {
             let item = items
                 .iter_mut()
                 .find(|i| i.id == self.id && i.owner == self.owner)
@@ -215,7 +215,6 @@ impl Intent {
 
     pub(super) fn reconcile_only(
         &self,
-        home: &Path,
         quote: &str,
         fee: u64,
         name: &str,
@@ -229,22 +228,21 @@ impl Intent {
         if *confirmed != digest || self.quote_id != quote || self.fee != Some(fee) {
             return Err(stale());
         }
-        // Only a receipt lookup is safe when the selected run has ended.
-        Ok(self.live(home).is_err() || !not_expired(&self.expires))
+        // Once the debit may have left Guard, even an unexpired quote is read-only.
+        Ok(true)
     }
 
     fn accept(&mut self, quote: &str, fee: u64, digest: String) -> Result<(), Failure> {
         if self.quote_id != quote || self.fee != Some(fee) {
             return Err(stale());
         }
-        match &self.confirmation {
-            Some(previous) if previous == &digest => Ok(()),
-            None if not_expired(&self.expires) => {
-                self.confirmation = Some(digest);
-                Ok(())
-            }
-            _ => Err(stale()),
+        // A concurrent request can have loaded the same unconfirmed snapshot.
+        // Only the first writer under NETWORK_STATE_LOCK may send a purchase.
+        if self.confirmation.is_some() || !not_expired(&self.expires) {
+            return Err(stale());
         }
+        self.confirmation = Some(digest);
+        Ok(())
     }
 
     pub(super) fn live(&self, home: &Path) -> Result<(), Failure> {
@@ -337,20 +335,27 @@ impl Intent {
     }
 
     pub(super) fn attach(&self, home: &Path, id: &str) -> Result<(), Failure> {
-        journal(home, None, |items, _| {
-            if self.conflicts(items, id) {
-                return Err(stale());
-            }
-            let item = items
-                .iter_mut()
-                .find(|i| i.id == self.id && i.owner == self.owner)
-                .ok_or_else(stale)?;
-            if item.runtime_id.is_some() {
-                return item.check_runtime(id);
-            }
-            item.runtime_id = Some(id.to_owned());
-            Ok(())
-        })
+        journal(home, None, |items, _| self.attach_to(items, id))
+    }
+
+    fn attach_to(&self, items: &mut [Self], id: &str) -> Result<(), Failure> {
+        if self.conflicts(items, id) {
+            return Err(stale());
+        }
+        let item = items
+            .iter_mut()
+            .find(|i| {
+                i.id == self.id
+                    && i.owner == self.owner
+                    && i.agent == self.agent
+                    && i.confirmation.is_some()
+            })
+            .ok_or_else(stale)?;
+        if item.runtime_id.is_some() {
+            return item.check_runtime(id);
+        }
+        item.runtime_id = Some(id.to_owned());
+        Ok(())
     }
 }
 
@@ -370,65 +375,40 @@ pub(crate) fn broker_intent(home: &Path, body: &Value) -> (u16, Value) {
         }
         let expired = chrono::DateTime::parse_from_rfc3339(&intent.expires)
             .is_ok_and(|deadline| deadline <= now);
+        // Retire a stale, unspent quote under the same lock as confirmation.
+        // If a concurrent submit won, never tell the renderer to discard it.
+        let cancelled = !expired
+            && intent.confirmation.is_none()
+            && intent.runtime_id.is_none()
+            && intent.live(home).is_err();
+        if cancelled {
+            journal(home, None, |items, _| {
+                let item = items
+                    .iter_mut()
+                    .find(|i| {
+                        i.id == intent.id
+                            && i.owner == intent.owner
+                            && i.confirmation.is_none()
+                            && i.runtime_id.is_none()
+                    })
+                    .ok_or_else(stale)?;
+                // Keep a recoverable tombstone if this response is lost.
+                item.expires = now.to_rfc3339();
+                Ok(())
+            })?;
+        }
+        let connected = intent
+            .runtime_id
+            .as_ref()
+            .is_some_and(|id| load_grant(home, &json!({"runtime_id":id})).is_ok());
+        access.verify(home)?;
         Ok(
-            json!({"runtime_id":intent.runtime_id,"confirmed":intent.confirmation.is_some(),"expired":expired}),
+            json!({"runtime_id":intent.runtime_id,"confirmed":intent.confirmation.is_some(),
+            "expired":expired,"cancelled":cancelled,"connected":connected}),
         )
     };
     read().map(|v| (200, v)).unwrap_or_else(|e| e)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn only_the_exact_confirmed_receipt_survives_quote_expiry() {
-        let mut item = Intent {
-            id: "intent".into(),
-            owner: [1; 32],
-            network_id: "network".into(),
-            agent_ref: "agent".into(),
-            agent: "identity".into(),
-            quote_id: "quote".into(),
-            fee: Some(7),
-            expires: (chrono::Utc::now() + chrono::Duration::minutes(1)).to_rfc3339(),
-            confirmation: None,
-            runtime_id: None,
-            finished: false,
-        };
-        assert!(item.accept("quote", 6, "a".into()).is_err());
-        assert!(item.accept("other", 7, "a".into()).is_err());
-        assert!(item.accept("quote", 7, "a".into()).is_ok());
-        item.expires = "2001-01-01T00:00:00Z".into();
-        assert!(!item.reclaimable(&[]));
-        let mut uncertain = vec![item.clone(); LIMIT];
-        assert!(Intent::make_room(&mut uncertain, &[]).is_ok());
-        assert_eq!(uncertain.len(), LIMIT);
-        uncertain.resize(2 * LIMIT, item.clone());
-        assert!(Intent::make_room(&mut uncertain, &[]).is_err());
-        assert!(item.accept("quote", 7, "a".into()).is_ok());
-        assert!(item.accept("quote", 7, "b".into()).is_err());
-        let home = tempfile::tempdir().unwrap();
-        let mut lost = item.clone();
-        lost.confirmation =
-            Some(request_digest_with_limit(&("quote", 7u64, "agent", "other"), 2048).unwrap());
-        assert_eq!(
-            lost.reconcile_only(home.path(), "quote", 7, "agent", "other"),
-            Ok(true)
-        );
-        assert!(lost
-            .reconcile_only(home.path(), "quote", 7, "other", "other")
-            .is_err());
-        assert!(item.check_runtime("runtime").is_err());
-        item.runtime_id = Some("runtime".into());
-        assert!(!item.reclaimable(&[]));
-        item.finished = true;
-        assert!(!item.reclaimable(&["runtime".into()]));
-        assert!(item.reclaimable(&[]));
-        assert!(item.check_runtime("runtime").is_ok());
-        assert!(item.check_runtime("other").is_err());
-        item.confirmation = None;
-        item.runtime_id = None;
-        assert!(item.reclaimable(&[]));
-        assert!(item.accept("quote", 7, "a".into()).is_err());
-    }
-}
+mod tests;

@@ -356,6 +356,15 @@ fn start(host: &mut Host<'_, '_>, kind: Kind, request_id: &str) -> Result<Reply,
     )?;
     if begun.get("started") != Some(&Value::Bool(true)) {
         let current = begun.get("current").cloned().unwrap_or(Value::Null);
+        if enrolling && current["purpose"] != "network_enrollment" {
+            return Ok((
+                409,
+                json!({
+                    "error": "guard_cloud_connect_busy",
+                    "message": "Finish the other sign-in, then retry Networks."
+                }),
+            ));
+        }
         return Ok((202, wrap(kind, current, None)));
     }
     let opened = match host.step("connect.open", json!({ "connect_url": connect_url })) {

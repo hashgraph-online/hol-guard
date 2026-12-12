@@ -2601,7 +2601,7 @@ export function quoteAgentNetworkEnrollment(agent_ref: string, network_id: strin
   return enrollmentRequest("quote", { agent_ref, network_id });
 }
 
-export function recoverNetworkIntent(intent_id: string, quote_id: string): Promise<{ runtime_id: string | null; confirmed: boolean; expired: boolean }> {
+export function recoverNetworkIntent(intent_id: string, quote_id: string): Promise<{ runtime_id: string | null; confirmed: boolean; expired: boolean; cancelled?: boolean; connected?: boolean }> {
   return enrollmentRequest("intent", { intent_id, quote_id });
 }
 

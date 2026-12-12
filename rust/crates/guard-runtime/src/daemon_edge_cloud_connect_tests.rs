@@ -36,6 +36,27 @@ fn answered(run: Run) -> (u16, Value) {
 }
 
 #[test]
+fn networks_cannot_adopt_an_unrelated_browser_session() {
+    for (purpose, expected) in [(Value::Null, 409), (json!("network_enrollment"), 202)] {
+        let run = drive_with(
+            CLOUD_PATH,
+            &[
+                ("connect.facts", facts(false, false)),
+                (
+                    "connect.begin",
+                    json!({"started":false,"current":{"state":"running","purpose":purpose}}),
+                ),
+            ],
+            Map::from_iter([("network_enrollment".to_owned(), json!(true))]),
+        );
+        assert_eq!(run.seen.len(), 2);
+        let (code, reply) = answered(run);
+        assert_eq!(code, expected);
+        assert_eq!(reply.get("connect_flow").is_some(), expected == 202);
+    }
+}
+
+#[test]
 fn networks_can_request_optional_consent_on_an_existing_connection() {
     let args = Map::from_iter([("network_enrollment".to_owned(), json!(true))]);
     let run = drive_with(

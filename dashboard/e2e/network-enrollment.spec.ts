@@ -87,7 +87,7 @@ async function openNetwork(page: Page, mode: EnrollmentMode = "recover") {
   });
   await page.goto("/networks?guardDaemon=http://127.0.0.1:4175");
 
-  const openTab = (name: "Agents" | "Activity" | "Work") => page.getByRole("navigation", { name: "Network sections" })
+  const openTab = (name: "Agents" | "Activity" | "Work" | "Audit") => page.getByRole("navigation", { name: "Network sections" })
     .getByRole("button", { name, exact: true }).click();
   return { calls, openTab, releaseFirst, restart: () => { epoch = "two"; } };
 }
@@ -248,6 +248,7 @@ test("one Cloud consent request preserves the selection and never submits a purc
       expect(route.request().postDataJSON()).toEqual({ network_enrollment: true });
       connects++;
       return route.fulfill({ status: 202, json: { connect_required: true, connect_flow: {
+        purpose: "network_enrollment",
         state: "running", browser_opened: true, connect_url: "https://hol.org/guard/connect",
         authorize_url: "https://hol.org/api/guard/oauth/authorize?network_enrollment=on", poll_after_ms: 250,
       } } });
@@ -286,9 +287,11 @@ test("declined consent keeps the selection private and never repeats sign-in or 
   let starts = 0;
   let decline!: () => void;
   const decision = new Promise<void>(resolve => { decline = resolve; });
-  await page.route("**/broker/quote", route => route.fulfill({
-    status: 401, json: { error: "network_consent_required" },
-  }));
+  let quotes = 0;
+  await page.route("**/broker/quote", route => {
+    quotes++;
+    return route.fulfill({ status: 401, json: { error: "network_consent_required" } });
+  });
   await page.route("**/v1/cloud/connect", async route => {
     const starting = route.request().method() === "POST";
     if (starting) {
@@ -296,6 +299,7 @@ test("declined consent keeps the selection private and never repeats sign-in or 
       expect(route.request().postDataJSON()).toEqual({ network_enrollment: true });
     } else await decision;
     return route.fulfill({ json: { connect_required: true, connect_flow: {
+      purpose: "network_enrollment",
       state: starting ? "running" : "failed", browser_opened: true,
       title: "Connect Guard Cloud", action_label: "Sign in",
       connect_url: "https://hol.org/guard/connect", poll_after_ms: 250,
@@ -322,6 +326,7 @@ test("declined consent keeps the selection private and never repeats sign-in or 
   await expect(panel.getByRole("button", { name: "Get registration quote" })).toBeEnabled();
   await expect(panel.getByLabel("Agent name")).toHaveValue("Research");
   expect(starts).toBe(1);
+  expect(quotes).toBe(1);
   expect(calls).toEqual([]);
   expect(await page.evaluate(() => JSON.stringify([document.documentElement.outerHTML, history.state,
     location.href, sessionStorage, localStorage]))).not.toContain(marker);
@@ -503,14 +508,65 @@ for (const { mode, title } of [
   });
 }
 
-test("a lost registration reply is reconciled by the native intent before another purchase", async ({ page }) => {
+test("a lost registration reply uses native status on the primary retry", async ({ page }) => {
   const { calls, panel } = await enrollFixture(page, "manual");
   await expect(panel.getByRole("alert")).toContainText("Guard could not confirm the outcome");
-  await panel.getByRole("button", { name: "Check saved registration" }).click();
-  await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
-  await panel.getByRole("button", { name: "Check registration", exact: true }).click();
+  await panel.getByRole("button", { name: "Retry saved registration" }).click();
   await expect(panel.getByText(uaid, { exact: true })).toBeVisible();
   expect(calls.map(c => c.action)).toEqual(["quote","register","registration"]);
+});
+
+test("a withdrawn unspent quote frees the selection before expiry", async ({ page }) => {
+  const { panel, readSaved, calls } = await enrollFixture(page, "unsent");
+  await page.route("**/broker/intent", route => route.fulfill({ json: {
+    runtime_id: null, confirmed: false, expired: false, cancelled: true,
+  } }));
+  await panel.getByRole("button", { name: "Check saved registration" }).click();
+  await expect(panel.getByRole("alert")).toContainText("selected run or Network is unavailable");
+  await expect(panel.getByLabel("Managed agent")).toBeVisible();
+  expect(await readSaved()).toBeNull();
+  expect(calls.map(c => c.action)).toEqual(["quote", "register"]);
+});
+
+test("focus during pairing recovers the stored connection once", async ({ page }) => {
+  const { panel, readSaved } = await enrollFixture(page, "pending");
+  const check = panel.getByRole("button", { name: "Check registration", exact: true });
+  await check.click();
+  await expect(panel.getByText(/Add credits/)).toBeVisible();
+  await check.click();
+  let pairs = 0;
+  await page.route("**/broker/pair", async route => {
+    pairs++;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.route("**/broker/intent", intent => intent.fulfill({ json: {
+      runtime_id: runtimeId, confirmed: true, expired: false, connected: true,
+    } }));
+    await route.fulfill({ json: { runtime_id: runtimeId, state: "paired", relay_uaid: uaid } });
+  });
+  await panel.getByRole("button", { name: "Connect agent" }).click();
+  await expect(panel.getByText(/Agent connected/)).toBeVisible();
+  expect(await readSaved()).toBeNull();
+  expect(pairs).toBe(1);
+});
+
+test("a failed focus refresh hides the draft until status returns and recovery follows status", async ({ page }) => {
+  const { openTab } = await openNetwork(page);
+  await openTab("Agents");
+  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  await panel.getByLabel("Agent name").fill("Local draft");
+  await page.route("**/agent-network/status", route => route.fulfill({ status: 503 }), { times: 1 });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  await expect(retry).toBeVisible();
+  await expect(panel).toBeHidden();
+  await retry.click();
+  await expect(panel.getByLabel("Agent name")).toHaveValue("Local draft");
+  await page.route("**/agent-network/status", route => route.fulfill({ json: { enabled: true, recovery_required: true } }));
+  await page.route("**/agent-network/recovery", route => route.fulfill({ json: { required: true } }));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(panel).toBeHidden();
+  await openTab("Audit");
+  await expect(page.getByRole("button", { name: "Acknowledge recovery" })).toBeVisible();
 });
 
 test("a different Cloud owner never sees another account's saved confirmation", async ({ page }) => {

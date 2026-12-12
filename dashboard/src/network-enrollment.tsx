@@ -134,6 +134,8 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
   const [connected, setConnected] = useState(false);
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
+  const pairing = useRef<"idle" | "sending" | "recheck">("idle");
+  const needsPairCheck = () => pairing.current === "recheck";
   const [checking, setChecking] = useState(true);
   const [needsConsent, setNeedsConsent] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -180,9 +182,16 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
         if (typeof verified.confirmed !== "boolean"
           || (verified.runtime_id !== null && !runtimeIdPattern.test(verified.runtime_id))
           || (previous.runtime_id && verified.runtime_id !== previous.runtime_id)) throw new NetworkSelectionChanged();
-        if (!verified.confirmed && verified.runtime_id === null && verified.expired === true) {
+        if (verified.connected === true && verified.runtime_id && verified.confirmed) {
+          setConnected(true);
+          setRuntime(undefined);
+          if (!saveConfirmation()) setError("Connected. Guard could not remove the receipt from this tab.");
+          return;
+        }
+        if (!verified.confirmed && verified.runtime_id === null && (verified.expired || verified.cancelled)) {
           if (loadConfirmation()?.intent_id !== previous.intent_id || !saveConfirmation()) throw new NetworkSelectionChanged();
-          setError("That quote expired before Guard confirmed it. Request a fresh quote.");
+          setError(verified.cancelled ? "The selected run or Network is unavailable. Choose another before requesting a quote."
+            : "That quote expired before Guard confirmed it. Request a fresh quote.");
         } else {
           const receipt = verified.runtime_id ? { ...previous, runtime_id: verified.runtime_id } : previous;
           setRuntime(current => current?.runtime_id === receipt.runtime_id ? current : undefined);
@@ -204,6 +213,11 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
   useEffect(() => {
     if (!saved || connected) return;
     const recheck = () => {
+      if (pairing.current !== "idle") {
+        pairing.current = "recheck";
+        setChecking(true);
+        return;
+      }
       enrollmentVersion++;
       setRuntime(undefined);
       setChecking(true);
@@ -229,8 +243,9 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
     try {
       if (runtime?.registration === "registered" && saved) {
         if (replacement === "") return;
+        pairing.current = "sending";
         const paired = await connectAgentNetworkEnrollment(saved.intent_id, runtime.runtime_id, replacement);
-        if (version !== enrollmentVersion) return;
+        if (version !== enrollmentVersion || needsPairCheck()) return;
         if (!runtime.uaid || paired.relay_uaid !== runtime.uaid) throw new NetworkSelectionChanged();
         if (!saveConfirmation()) setError("Connected. Guard could not remove the receipt from this tab.");
         setConnected(true);
@@ -258,7 +273,22 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
       if (!receipt) return;
       const latest = loadConfirmation();
       if (latest && latest.intent_id !== receipt.intent_id) throw new NetworkSelectionChanged();
-      const known = receipt.runtime_id ?? latest?.runtime_id;
+      let known = receipt.runtime_id ?? latest?.runtime_id;
+      if (saved && !known) {
+        const verified = await recoverNetworkIntent(saved.intent_id, saved.quote_id);
+        if (version !== enrollmentVersion) return;
+        if (verified.cancelled || verified.connected || (!verified.confirmed && verified.expired)) {
+          reload();
+          return;
+        }
+        if (verified.runtime_id !== null) {
+          if (!verified.confirmed || !runtimeIdPattern.test(verified.runtime_id)) throw new NetworkSelectionChanged();
+          known = verified.runtime_id;
+          const recovered = { ...receipt, runtime_id: known };
+          setSaved(recovered);
+          saveConfirmation(recovered);
+        }
+      }
       if (!known && !saveConfirmation(receipt)) {
         setError("Guard needs session storage to recover a paid registration. Allow session storage in this tab and try again.");
         return;
@@ -291,9 +321,12 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
       }
       failure(reason, !!(saved || quote) && !saved?.runtime_id);
     } finally {
+      const recheck = needsPairCheck();
+      pairing.current = "idle";
       if (version === enrollmentVersion) {
         submitting.current = false;
         setBusy(false);
+        if (recheck) reload();
       }
     }
   }
@@ -329,7 +362,7 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
     <EarlierReceipt />
     {checking ? <p role="status">Checking this device…</p> : <form className="mt-3 space-y-3 text-sm" aria-busy={busy}
       onSubmit={event => { event.preventDefault(); if (!busy && !locked && !connected && !failed && (saved || (validTarget && validEnrollmentName(name.trim())))) void submit(); }}>
-      {!saved && !locked && <>
+      {!saved && !locked && !connected && <>
         <p>Choose a managed Swarm agent and its Network. Guard Cloud checks your account before showing the fee.</p>
         {!agents.length && <p role="status">Start an agent in This device, then refresh this list.</p>}
         {!networks.length && <p role="status">Create or join a Network to continue.</p>}
@@ -350,8 +383,8 @@ function Enrollment({ networks, initialAgent }: { initialAgent?: string; network
       {saved && !connected && <p><strong>{saved.display_name}</strong> · {saved.accepted_fee_credits} credits</p>}
       {saved?.runtime_id && !registered && <label className={label}>Registration ID<input className={field} readOnly value={saved.runtime_id} /></label>}
       {runtime?.registration === "pending" && <p role="status">{runtime.awaiting_credits ? "Add credits to your Broker account. Registration will resume when the balance covers the quote." : "Registration is pending."}</p>}
-      {registered && <div role="status"><p>{connected ? "Agent connected. It can use the relay when it joins a Network." : "Agent registered. Connect it to Guard to use the relay."}</p>
-        <p className="break-all select-all font-mono">{runtime.uaid}</p></div>}
+      {(registered || connected) && <div role="status"><p>{connected ? "Agent connected. It can use the relay when it joins a Network." : "Agent registered. Connect it to Guard to use the relay."}</p>
+        {runtime?.uaid && <p className="break-all select-all font-mono">{runtime.uaid}</p>}</div>}
       {replacement !== undefined && !connected && <label className={label}>Replacement agent
         <select className={field} disabled={busy} value={replacement} onChange={e => setReplacement(e.target.value)}>
           <option value="">Choose a managed agent</option>

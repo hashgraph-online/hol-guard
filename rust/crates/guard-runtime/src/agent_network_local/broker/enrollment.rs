@@ -64,7 +64,7 @@ pub(super) fn enroll_runtime(home: &Path, body: &Value) -> Reply {
     let access = Owner::resolve(home)?;
     let intent = Intent::load(home, body, &access)?;
     let confirmation = json!({"quoteId":quote,"acceptedFeeCredits":fee,"displayName":display_name,"declaredProvider":provider});
-    let raw = if intent.reconcile_only(home, quote, fee, display_name, &provider)? {
+    let raw = if intent.reconcile_only(quote, fee, display_name, &provider)? {
         // Never put charge fields at the top level of a read-only request.
         access.request(home, Action::Register, &json!({"reconcile":confirmation}))?
     } else {
