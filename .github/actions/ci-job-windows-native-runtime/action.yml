@@ -80,13 +80,12 @@ runs:
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $true
         cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib directory_trust::hook_workspace_windows_tests -- --nocapture
-        cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib windows_workspace_readiness -- --nocapture
-    - name: Test Windows encrypted secret initialization
+    - name: Test Windows encrypted secret initialization and reads
       shell: pwsh
       run: |
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $true
-        cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib encrypted_secret_store::tests::parallel_secret_initialization_uses_the_same_key -- --exact
+        cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib -- --exact encrypted_secret_store::tests::parallel_secret_initialization_uses_the_same_key encrypted_secret_store::tests::legacy_keystream_fallback encrypted_secret_store::entries::windows_tests::windows_authenticated_vault_read_does_not_create_or_repair_state
         cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib -- --exact agent_network_local::journal::tests::inherited_journal_is_protected_without_replacing_ciphertext agent_network_local::journal::tests::journal_repair_refuses_multiple_links
     - name: Test Windows compound command routing
       shell: pwsh
@@ -94,6 +93,12 @@ runs:
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $true
         cargo test --manifest-path rust/Cargo.toml --locked --release -p guard-command --test integration pretool_windows_compound_shapes -- --nocapture
+    - name: Test Windows workspace publication readiness
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib windows_workspace_readiness -- --nocapture
     - name: Test Windows heredoc workspace spelling
       shell: pwsh
       run: |
