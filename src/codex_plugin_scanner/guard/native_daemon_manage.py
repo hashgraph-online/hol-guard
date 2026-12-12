@@ -512,60 +512,6 @@ def _ensure_daemon_launch(guard_home: Path, deadline: float, extra: Mapping[str,
     return url
 
 
-def claude_session_start(
-    guard_home: Path,
-    facts: Callable[[], Mapping[str, object]],
-) -> tuple[str | None, Callable[[], str] | None]:
-    """Return native output or a compatibility starter with the captured launch facts."""
-    from .mdm.runtime_request import runtime_offers
-
-    feature = "claude-session-start-managed-v1"
-    if desktop_preflight_requested() or _start_lock_held(guard_home):
-        return None, None
-    # Force mode can admit a development runtime with a different package
-    # version. It cannot attest this install for the composed refresh.
-    if not runtime_offers(feature, runtime_version=__version__):
-        return None, None
-    prepared = False
-    launch: Mapping[str, object] | None = None
-
-    def request_launch() -> Mapping[str, object]:
-        nonlocal launch
-        launch = _ensure_request_extra(guard_home, home_dir=None)
-        return launch
-
-    def request_args() -> Mapping[str, object]:
-        nonlocal prepared
-        payload = facts()
-        prepared = True
-        return payload
-
-    deadline = time.monotonic() + _default_guard_daemon_start_timeout()
-    answer = _daemon_manage(
-        "claude_session_start",
-        guard_home,
-        deadline=deadline,
-        allow_windows_breakaway=True,
-        extra=request_launch,
-        args=request_args,
-        extra_features=(feature,),
-    )
-    if answer is None and launch is None and not prepared:
-        return None, None
-    if answer == {"status": "compatibility"}:
-        if launch is None:
-            return None, None
-        # Preparing the launch may initialize the trust cache or stage a
-        # durable runtime. Continue the old path with that preparation once.
-        ready = launch
-        return None, lambda: _ensure_daemon_launch(guard_home, deadline, ready)
-    if answer is not None and answer.get("status") == "completed" and isinstance(output := answer.get("output"), str):
-        return output, None
-    if answer is not None and answer.get("error"):
-        _daemon_url_from_answer(answer, deadline)
-    raise RuntimeError("Guard did not confirm the managed Claude SessionStart result.")
-
-
 def ensure_guard_daemon_after_update(
     guard_home: Path,
     *,

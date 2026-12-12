@@ -116,11 +116,53 @@ impl Context<'_> {
     }
 }
 
+struct LiveSelection {
+    url: String,
+    auth: String,
+    exact_install: bool,
+}
+
+enum Selection {
+    ReadOnly(LiveSelection),
+    MayHaveChanged(String),
+}
+
+impl Selection {
+    fn into_url(self) -> String {
+        match self {
+            Self::ReadOnly(live) => live.url,
+            Self::MayHaveChanged(url) => url,
+        }
+    }
+}
+
 pub(super) fn ensure(
     caller: &Caller,
     request: &Ensure<'_>,
     deadline: Deadline,
 ) -> Result<String, Failure> {
+    ensure_selected(caller, request, deadline, false).map(Selection::into_url)
+}
+
+/// `None` means the manager selected a healthy compatible peer using only
+/// read-only checks. The caller may then safely take its compatibility path.
+pub(super) fn ensure_for_claude(
+    caller: &Caller,
+    request: &Ensure<'_>,
+    deadline: Deadline,
+) -> Result<Option<String>, Failure> {
+    match ensure_selected(caller, request, deadline, true)? {
+        Selection::ReadOnly(live) if !live.exact_install => Ok(None),
+        selection => Ok(Some(selection.into_url())),
+    }
+}
+
+fn ensure_selected(
+    caller: &Caller,
+    request: &Ensure<'_>,
+    deadline: Deadline,
+    inspect_locked: bool,
+) -> Result<Selection, Failure> {
     let current = request
         .launch
         .get("state")
@@ -143,15 +185,15 @@ pub(super) fn ensure(
     // waiting for the lock lets that handoff clear the receipt instead of
     // failing this start. An expired launch, or a daemon holding an abandoned
     // receipt open, is retired there rather than blocking every later start.
-    if let Some(url) = live_or_newer(&context) {
-        return Ok(url);
+    if let Some(live) = live_or_newer(&context) {
+        return Ok(Selection::ReadOnly(live));
     }
     let _lock = if request.start_lock_held {
         None
     } else {
         Some(start_lock(&home, deadline)?)
     };
-    locked(&context)
+    locked(&context, inspect_locked)
 }
 
 /// `authenticated_live_current_daemon_url`: the URL of a running current
@@ -186,20 +228,28 @@ pub(super) fn running_current_url(caller: &Caller, request: &Ensure<'_>) -> Opti
     Some(format!("http://127.0.0.1:{port}"))
 }
 
-fn locked(context: &Context<'_>) -> Result<String, Failure> {
+fn locked(context: &Context<'_>, inspect_reuse: bool) -> Result<Selection, Failure> {
     let caller = context.caller;
     let home = context.home().to_path_buf();
     let request = context.request;
     let deadline = context.deadline;
-    if request.executable.is_some() {
-        if let Some(url) = live_or_newer(context) {
-            return Ok(url);
+    let mut read_only_for_claude = inspect_reuse;
+    // This is the actual leading selection under the start lock. A peer
+    // may have published while the caller waited for the lock.
+    if request.executable.is_some() || (inspect_reuse && !deadline.passed()) {
+        if let Some(live) = live_or_newer(context) {
+            return Ok(Selection::ReadOnly(live));
         }
-        if let Some(url) = live_url(context, true, None) {
+    }
+    if request.executable.is_some() {
+        if let Some(live) = live_identity_of(context, true, None) {
             match request.preferred_port {
-                None => return Ok(url),
-                Some(port) if url_port(&url) == Some(port) => return Ok(url),
+                None => return Ok(Selection::ReadOnly(live)),
+                Some(port) if url_port(&live.url) == Some(port) => {
+                    return Ok(Selection::ReadOnly(live));
+                }
                 Some(_) => {
+                    read_only_for_claude = false;
                     retire::retire_all(caller, None, "port_change", deadline);
                     if !retire::retirement_is_complete(caller, deadline) {
                         return Err(runtime(
@@ -216,6 +266,7 @@ fn locked(context: &Context<'_>) -> Result<String, Failure> {
         && load_authenticated_daemon_identity(&home).is_none()
         && (request.background_maintenance || !records::is_exact_tombstone(&state_path))
     {
+        read_only_for_claude = false;
         retire::retire_all(caller, None, "untrusted_state", deadline);
         if !records::is_exact_tombstone(&state_path)
             && !retire::retirement_is_complete(caller, deadline)
@@ -227,9 +278,12 @@ fn locked(context: &Context<'_>) -> Result<String, Failure> {
         records::remove_invalid_discovery(&home);
     }
     if !host::nt() && request.executable.is_none() {
+        // Adoption may publish state even if the adopted daemon cannot be
+        // returned. No later probe can certify a read-only compatibility exit.
+        read_only_for_claude = false;
         if let Some(url) = adopt(context) {
             clear_progress(&home);
-            return Ok(url);
+            return Ok(Selection::MayHaveChanged(url));
         }
     }
     let progress = load_progress(&home);
@@ -240,28 +294,30 @@ fn locked(context: &Context<'_>) -> Result<String, Failure> {
         let pid = int(&stale, "pid").unwrap_or(0);
         if runtime_matches(context, &stale) {
             if pid > 0 && host::pid_is_running(pid) {
-                if let Some(url) = wait_live(context) {
-                    clear_progress(&home);
-                    return Ok(url);
+                if let Some(live) = wait_live(context) {
+                    return Ok(finish_live_wait(&home, live, read_only_for_claude));
                 }
                 // Published state, not yet healthy: still inside its window.
                 if progress_live {
                     return Err(still_starting(&home));
                 }
+                read_only_for_claude = false;
                 retire::retire_all(caller, None, "unhealthy_published", deadline);
                 if !retire::retirement_is_complete(caller, deadline) {
                     return Err(runtime(IN_PROGRESS));
                 }
             }
-        } else if pid > 0 && !retire_process(caller, &stale, deadline) {
-            return Err(runtime("Stale Guard daemon could not be retired safely."));
+        } else if pid > 0 {
+            read_only_for_claude = false;
+            if !retire_process(caller, &stale, deadline) {
+                return Err(runtime("Stale Guard daemon could not be retired safely."));
+            }
         }
     }
     if let Some(progress) = progress {
         if progress_live {
-            if let Some(url) = wait_live(context) {
-                clear_progress(&home);
-                return Ok(url);
+            if let Some(live) = wait_live(context) {
+                return Ok(finish_live_wait(&home, live, read_only_for_claude));
             }
             // `retire_all` never signals a launch whose receipt is open; its
             // marker stays until the window passes and a later start retires it.
@@ -305,7 +361,7 @@ fn locked(context: &Context<'_>) -> Result<String, Failure> {
             break;
         }
         match launch_once(context, *port) {
-            Ok(Some(url)) => return Ok(url),
+            Ok(Some(url)) => return Ok(Selection::MayHaveChanged(url)),
             // The launched process exited without a handoff; the next port
             // gets its own launch.
             Ok(None) => {}
@@ -326,6 +382,14 @@ fn locked(context: &Context<'_>) -> Result<String, Failure> {
         "Guard approval center did not start. Expected state file at {}.",
         state_path.display()
     )))
+}
+
+fn finish_live_wait(home: &Path, live: LiveSelection, read_only_for_claude: bool) -> Selection {
+    if read_only_for_claude && !live.exact_install {
+        return Selection::ReadOnly(live);
+    }
+    clear_progress(home);
+    Selection::MayHaveChanged(live.url)
 }
 
 fn clear_state(home: &Path) -> Result<(), Failure> {
@@ -479,7 +543,7 @@ fn live_url(
     require_current: bool,
     expected_pid: Option<i64>,
 ) -> Option<String> {
-    live_identity_of(context, require_current, expected_pid).map(|(url, _)| url)
+    live_identity_of(context, require_current, expected_pid).map(|live| live.url)
 }
 
 /// `_live_guard_daemon_identity` for a caller that names only the current
@@ -511,7 +575,7 @@ pub(super) fn live_identity(
         deadline: Deadline(None),
         current,
     };
-    live_identity_of(&context, require_current, expected_pid)
+    live_identity_of(&context, require_current, expected_pid).map(|live| (live.url, live.auth))
 }
 
 /// `daemon_state_matches_current_runtime` against a named current identity.
@@ -523,7 +587,7 @@ fn live_identity_of(
     context: &Context<'_>,
     require_current: bool,
     expected_pid: Option<i64>,
-) -> Option<(String, String)> {
+) -> Option<LiveSelection> {
     let home = context.home();
     let (state, auth) = load_authenticated_daemon_identity(home)?;
     if require_current && !runtime_matches(context, &state) {
@@ -554,20 +618,34 @@ fn live_identity_of(
     if !healthz_payload_is_current(&health) {
         return None;
     }
-    if daemon_pid_matches_command(pid, home) {
-        return Some((url, auth));
+    if !daemon_pid_matches_command(pid, home) {
+        let header = format!("X-Guard-{}", "Token");
+        let details = http_get_json(
+            &format!("{url}/v1/healthz/details"),
+            &[(header.as_str(), auth.as_str())],
+        )?;
+        if !healthz_payload_matches_guard_home(&details, home) {
+            return None;
+        }
     }
-    let header = format!("X-Guard-{}", "Token");
-    let details = http_get_json(
-        &format!("{url}/v1/healthz/details"),
-        &[(header.as_str(), auth.as_str())],
-    )?;
-    healthz_payload_matches_guard_home(&details, home).then_some((url, auth))
+    let exact_install = [
+        "package_version",
+        "executable",
+        "source_root",
+        "runtime_fingerprint",
+    ]
+    .iter()
+    .all(|name| context.current.get(*name) == state.get(*name));
+    Some(LiveSelection {
+        url,
+        auth,
+        exact_install,
+    })
 }
 
 /// `_live_or_newer_guard_daemon_url`: a newer live Desktop daemon is never
 /// replaced by an older caller.
-fn live_or_newer(context: &Context<'_>) -> Option<String> {
+fn live_or_newer(context: &Context<'_>) -> Option<LiveSelection> {
     if context.request.executable.is_some() {
         let newer = load_authenticated_daemon_identity(context.home()).is_some_and(|(state, _)| {
             version_at_least(
@@ -577,20 +655,20 @@ fn live_or_newer(context: &Context<'_>) -> Option<String> {
             )
         });
         if newer {
-            return live_url(context, false, None);
+            return live_identity_of(context, false, None);
         }
     }
-    let url = live_url(context, true, None)?;
+    let live = live_identity_of(context, true, None)?;
     match context.request.preferred_port {
-        Some(port) if url_port(&url) != Some(port) => None,
-        _ => Some(url),
+        Some(port) if url_port(&live.url) != Some(port) => None,
+        _ => Some(live),
     }
 }
 
-fn wait_live(context: &Context<'_>) -> Option<String> {
+fn wait_live(context: &Context<'_>) -> Option<LiveSelection> {
     loop {
-        if let Some(url) = live_url(context, true, None) {
-            return Some(url);
+        if let Some(live) = live_identity_of(context, true, None) {
+            return Some(live);
         }
         if context.deadline.passed() {
             return None;

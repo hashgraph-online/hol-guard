@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use super::{ensure, ensure_of, launcher_environment, records, retire::Deadline, Request};
 use crate::daemon_edge::standalone::LaunchConfig;
@@ -55,17 +55,13 @@ pub(super) fn answer(request: &Request, caller: &super::host::Caller, budget: De
     let Some(prepared) = Prepared::new(ctx, caller.frozen_runtime, &request.args) else {
         return defer();
     };
-    if live_compatible_peer(caller, current) {
-        return defer();
-    }
     if budget.passed() {
         return refuse();
     }
     let launch = ensure_of(request, &environment);
-    // After entering ensure the daemon may have changed, even on failure.
-    // No reply from this point can ask the caller to replay the operation.
-    let url = match ensure::ensure(caller, &launch, budget) {
-        Ok(url) => url,
+    let url = match ensure::ensure_for_claude(caller, &launch, budget) {
+        Ok(Some(url)) => url,
+        Ok(None) => return defer(),
         Err(failure) => return failure.reply(),
     };
     let refresh_deadline = deadline.min(Instant::now() + Duration::from_secs(5));
@@ -75,21 +71,6 @@ pub(super) fn answer(request: &Request, caller: &super::host::Caller, budget: De
             json!({"error": "Guard could not verify and refresh the managed Claude hooks. Run `hol-guard repair`.", "kind": "runtime"})
         }
     }
-}
-
-fn live_compatible_peer(caller: &super::host::Caller, current: &Map<String, Value>) -> bool {
-    super::load_authenticated_daemon_identity(&caller.guard_home).is_some_and(|(state, _)| {
-        [
-            "package_version",
-            "executable",
-            "source_root",
-            "runtime_fingerprint",
-        ]
-        .iter()
-        .any(|name| current.get(*name) != state.get(*name))
-            && ensure::state_matches(current, &state)
-            && records::int(&state, "pid").is_some_and(super::host::pid_is_running)
-    })
 }
 
 fn serve_matches(request: &Request, deadline: Instant) -> bool {

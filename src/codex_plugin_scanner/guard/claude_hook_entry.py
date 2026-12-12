@@ -134,8 +134,8 @@ def refresh_claude_hooks(*, home_dir: Path, workspace_dir: Path | None, guard_ho
 def _run_session_start_from_argv(argv: Sequence[str]) -> int:
     """Start the daemon and refresh the managed hooks from the hook's path vector."""
     from .harness_context import HarnessContext
+    from .native_claude_session_start_transport import claude_session_start
     from .native_context import bound_context_digest_home
-    from .native_daemon_manage import claude_session_start
     from .native_harness_client import ask, wire_context
     from .native_owned import owner_request
 

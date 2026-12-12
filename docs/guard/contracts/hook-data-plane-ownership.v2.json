@@ -533,6 +533,7 @@
     "src/codex_plugin_scanner/guard/native_mode.py",
     "src/codex_plugin_scanner/guard/native_daemon_launch_environment.py",
     "src/codex_plugin_scanner/guard/native_daemon_manage.py",
+    "src/codex_plugin_scanner/guard/native_claude_session_start_transport.py",
     "src/codex_plugin_scanner/guard/native_daemon_failure.py",
     "src/codex_plugin_scanner/guard/native_daemon_client.py",
     "src/codex_plugin_scanner/guard/native_daemon_peer.py",

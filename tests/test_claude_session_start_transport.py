@@ -7,8 +7,14 @@ from typing import Any
 
 import pytest
 
-from codex_plugin_scanner.guard import claude_hook_entry, native_daemon_manage, native_runtime
+from codex_plugin_scanner.guard import (
+    claude_hook_entry,
+    native_claude_session_start_transport,
+    native_daemon_manage,
+    native_runtime,
+)
 from codex_plugin_scanner.guard.mdm import runtime_request
+from codex_plugin_scanner.guard.native_claude_session_start_transport import claude_session_start
 
 
 @pytest.mark.parametrize(
@@ -31,7 +37,7 @@ def test_legacy_transport_defers_only_before_effects(
         return reply
 
     monkeypatch.setattr(native_daemon_manage, "_daemon_manage", dispatch)
-    assert native_daemon_manage.claude_session_start(tmp_path, lambda: {"argv": ["fixture"]}) == (None, None)
+    assert claude_session_start(tmp_path, lambda: {"argv": ["fixture"]}) == (None, None)
     assert captured == ([{"argv": ["fixture"]}] if supported else [])
 
 
@@ -44,7 +50,7 @@ def test_force_admitted_version_mismatch_defers_before_launch(monkeypatch: pytes
     )
     monkeypatch.setattr(native_runtime, "native_runtime_status", lambda **_kwargs: status)
     monkeypatch.setattr(native_daemon_manage, "_daemon_manage", lambda *_args, **_kwargs: pytest.fail("launched"))
-    assert native_daemon_manage.claude_session_start(tmp_path, lambda: pytest.fail("captured")) == (None, None)
+    assert claude_session_start(tmp_path, lambda: pytest.fail("captured")) == (None, None)
 
 
 def test_compatibility_reuses_prepared_launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -52,6 +58,8 @@ def test_compatibility_reuses_prepared_launch(monkeypatch: pytest.MonkeyPatch, t
     monkeypatch.setattr(native_daemon_manage, "_default_guard_daemon_start_timeout", lambda: 5.0)
     configuration = {"launch": {"fixture": True}}
     preparations = []
+    clock = SimpleNamespace(now=1.0)
+    monkeypatch.setattr(native_claude_session_start_transport, "time", SimpleNamespace(monotonic=lambda: clock.now))
 
     def prepare(guard_home: Path, *, home_dir: Path | None) -> dict[str, object]:
         assert guard_home == tmp_path
@@ -62,18 +70,21 @@ def test_compatibility_reuses_prepared_launch(monkeypatch: pytest.MonkeyPatch, t
     def dispatch(op: str, guard_home: Path, **kwargs: Any) -> dict[str, str]:
         assert guard_home == tmp_path
         if op == "claude_session_start":
+            assert kwargs["deadline"] == 6.0
             assert kwargs["extra"]() is configuration
             assert kwargs["args"]() == {"argv": ["fixture"]}
             return {"status": "compatibility"}
         assert op == "ensure"
         assert kwargs["extra"] is configuration
+        assert kwargs["deadline"] == 25.0
         return {"url": "http://127.0.0.1:1"}
 
     monkeypatch.setattr(native_daemon_manage, "_ensure_request_extra", prepare)
     monkeypatch.setattr(native_daemon_manage, "_daemon_manage", dispatch)
-    output, resume = native_daemon_manage.claude_session_start(tmp_path, lambda: {"argv": ["fixture"]})
+    output, resume = claude_session_start(tmp_path, lambda: {"argv": ["fixture"]})
     assert output is None
     assert resume is not None
+    clock.now = 20.0
     assert resume() == "http://127.0.0.1:1"
     assert preparations == [tmp_path]
 
@@ -90,7 +101,7 @@ def test_unconfirmed_preparation_cannot_launch_through_compatibility(
 
     monkeypatch.setattr(native_daemon_manage, "_daemon_manage", dispatch)
     with pytest.raises(RuntimeError, match="did not confirm"):
-        native_daemon_manage.claude_session_start(tmp_path, lambda: pytest.fail("facts were not sent"))
+        claude_session_start(tmp_path, lambda: pytest.fail("facts were not sent"))
 
 
 @pytest.mark.parametrize("reply", [None, {"status": "completed"}, {"status": "unknown"}])
@@ -124,9 +135,17 @@ def test_frozen_session_start_prints_only_native_output(
     monkeypatch.setattr(native_daemon_manage, "_default_guard_daemon_start_timeout", lambda: 5.0)
     monkeypatch.setattr(native_harness_client, "wire_context", lambda *_args, **_kwargs: {})
     monkeypatch.setattr(native_harness_client, "ask", lambda *_args, **_kwargs: pytest.fail("legacy replay"))
+    maintenance: list[Path] = []
+    monkeypatch.setattr(native_daemon_manage, "_schedule_maintenance", maintenance.append)
+    monkeypatch.setattr(
+        native_daemon_manage, "_ensure_request_extra", lambda *_args, **_kwargs: {"background_maintenance": True}
+    )
 
-    def dispatch(*_args: object, args: Callable[[], dict[str, object]], **_kwargs: object) -> dict[str, str]:
+    def dispatch(
+        *_args: object, args: Callable[[], dict[str, object]], extra: Callable[[], dict[str, object]], **_kwargs: object
+    ) -> dict[str, str]:
         assert args()["argv"] == [str(tmp_path), str(Path.home())]
+        assert extra()["background_maintenance"] is True
         return {"status": "completed", "output": "native context"}
 
     monkeypatch.setattr(native_daemon_manage, "_daemon_manage", dispatch)
@@ -137,3 +156,4 @@ def test_frozen_session_start_prints_only_native_output(
         == 0
     )
     assert capsys.readouterr().out == "native context\n"
+    assert maintenance == [tmp_path]
