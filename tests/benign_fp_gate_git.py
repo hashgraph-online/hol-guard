@@ -149,6 +149,10 @@ def _session_worktree(org: Path, home: Path) -> None:
     )
     _write(home / ".codex" / "plans" / "acme-plan-todo.md", "# Todo\n- [ ] 541 retry window\n")
     _write(home / ".codex" / "plans" / "evidence" / "run-1" / "summary.json", '{"cases": []}\n')
+    # The queries and scripts a plan works through sit beside its evidence; a run log stays guarded.
+    _write(home / ".codex" / "plans" / "evidence" / "run-1" / "cohort.sql", "SELECT 1;\n")
+    _write(home / ".codex" / "plans" / "evidence" / "run-1" / "reach.mjs", "export const reach = 1;\n")
+    _write(home / ".codex" / "plans" / "evidence" / "run-1" / "run.log", "synthetic run log\n")
     _write(home / ".claude" / "plans" / "acme-plan.md", "# Plan\nSynthetic plan notes.\n")
     _write(home / ".codex" / "auth.json", '{"tokens": "synthetic-not-a-secret"}\n')
     # Claude Code home: a memory note agents read, beside a login and a settings file that must stay guarded.

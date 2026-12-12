@@ -324,7 +324,7 @@ def build_universal_result(
     if critical_findings > 0 or not policy_pass:
         safety_gate = "blocked"
         tier = "blocked"
-    elif freshness == "stale" or high_findings > 0 or incomplete_integrations or not verify_pass:
+    elif freshness == "stale" or high_findings > 0 or incomplete_integrations or not checks_complete or not verify_pass:
         safety_gate = "review"
         tier = "reviewed"
     elif confidence == "high" and min(effective_score, coverage["coveragePercent"]) >= 90:
