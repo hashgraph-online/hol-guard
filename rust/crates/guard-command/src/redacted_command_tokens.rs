@@ -405,4 +405,5 @@ pub fn redact_command_text(command: &str) -> String {
 }
 
 #[cfg(test)]
+#[path = "redacted_command_tokens/tests.rs"]
 mod tests;

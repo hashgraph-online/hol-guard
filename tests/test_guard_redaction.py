@@ -35,6 +35,11 @@ class TestRedactText:
             assert redact_text(line).text == expected
             assert redact_sensitive_text(line) == expected
             assert redact_sensitive_text(expected) == expected
+            assert redact_sensitive_text(f"received access_token={credential}.private-suffix; keep this") == expected
+            masked = redact_text(f"received access_token=prefix{credential}.private-suffix; keep this")
+            assert redact_sensitive_text(masked.text) == expected
+        assert redact_text("eyJ" * 16_000).count == 0
+        assert redact_text("prefixeyJheader.payload." + "s" * 86).text == "[redacted]"
         assert redact_text("hol_pair_status").count == 0
 
     def test_bearer_token_is_redacted(self) -> None:

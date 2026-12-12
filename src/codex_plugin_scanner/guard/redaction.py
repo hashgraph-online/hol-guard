@@ -50,7 +50,9 @@ _ASSIGNED_URL = r"[A-Za-z][A-Za-z0-9+.-]*://[^\s;|&\n]*(?:&[^\s;|&\n]*)*"
 
 _NETWORK_CREDENTIAL = re.compile(
     r"hol_agt_[A-Za-z0-9_-]{43}|hol_pair_[A-Za-z0-9_-]{32}|rbk_[0-9a-fA-F]{64}|"
-    r"eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{16,}"
+    # Inspect each base64url run once, including tokens with a stuck-on prefix.
+    r"(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*eyJ[A-Za-z0-9_-]{6})"
+    r"[A-Za-z0-9_-]{9,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{16,}"
 )
 
 _REDACTION_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
@@ -175,9 +177,10 @@ def redact_text(value: str) -> RedactedText:
 
 
 def redact_sensitive_text(value: str) -> str:
-    redacted = _NETWORK_CREDENTIAL.sub("[redacted]", value)
+    redacted = value
     for pattern in _SENSITIVE_INLINE_PREFIX_PATTERNS:
         redacted = _redact_inline_secret_assignments(redacted, pattern)
+    redacted = _NETWORK_CREDENTIAL.sub("[redacted]", redacted)
     return _SENSITIVE_TEXT_PATTERN.sub(_replace_sensitive_text_match, redacted)
 
 
@@ -210,12 +213,12 @@ def _consume_inline_secret_value(value: str, start: int) -> int:
     opening = value[start]
     if opening in {'"', "'"}:
         return _consume_quoted_secret_value(value, start, opening)
-    if opening in {"{", "["}:
+    if opening in {"{", "["} and not value.startswith("[redacted]", start):
         return _consume_balanced_secret_value(value, start)
 
     end = start
     while end < len(value) and value[end] not in ", \t\r\n;}]":
-        end += 1
+        end += len("[redacted]") if value.startswith("[redacted]", end) else 1
     return end
 
 

@@ -133,12 +133,12 @@ fn safe_source_search_token(raw: &str, depth: usize) -> String {
 
 /// `redact_sensitive_text`.
 pub fn redact_sensitive_text(value: &str) -> String {
-    let mut redacted = NETWORK_CREDENTIAL
-        .replace_all(value, "[redacted]")
-        .into_owned();
+    // Consume the entire assignment before inserting bracketed markers.
+    let mut redacted = value.to_owned();
     for pattern in INLINE_PREFIXES.iter() {
         redacted = redact_inline_secret_assignments(&redacted, pattern);
     }
+    let redacted = NETWORK_CREDENTIAL.replace_all(&redacted, "[redacted]");
     SENSITIVE_TEXT
         .replace_all(&redacted, |captures: &Captures| {
             if let Some(value) = captures.name("value") {
@@ -173,10 +173,17 @@ fn consume_inline_secret_value(value: &str, start: usize) -> usize {
     }
     match bytes[start] {
         quote @ (b'"' | b'\'') => consume_quoted(bytes, start, quote),
-        b'{' | b'[' => consume_balanced(bytes, start),
+        b'{' | b'[' if !value[start..].starts_with("[redacted]") => consume_balanced(bytes, start),
         _ => {
             let mut end = start;
-            while end < bytes.len() && !b", \t\r\n;}]".contains(&bytes[end]) {
+            while end < bytes.len() {
+                if bytes[end..].starts_with(b"[redacted]") {
+                    end += b"[redacted]".len();
+                    continue;
+                }
+                if b", \t\r\n;}]".contains(&bytes[end]) {
+                    break;
+                }
                 end += 1;
             }
             end

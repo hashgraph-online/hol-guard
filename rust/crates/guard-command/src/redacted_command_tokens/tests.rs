@@ -192,6 +192,12 @@ fn standalone_network_credentials_stay_out_of_logs_and_exports() {
         let expected = "received [redacted]; keep this";
         assert_eq!(redact_text(&line).text, expected);
         assert_eq!(crate::cloud_scrub::redact_sensitive_text(&line), expected);
+        let assigned = format!("received access_token={value}.private-suffix; keep this");
+        assert_eq!(
+            crate::cloud_scrub::redact_sensitive_text(&assigned),
+            expected
+        );
+        assert_eq!(crate::cloud_scrub::cloud_scrub_text(&assigned), expected);
         assert!(!crate::cloud_scrub::cloud_scrub_text(&line).contains(&value));
     }
     assert_eq!(redact_text("hol_pair_status").count, 0);
