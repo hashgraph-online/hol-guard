@@ -109,7 +109,8 @@ impl NativeEvidenceConsumer {
                 Handoff::RetiredPeer => match drained_writer_health(store.guard_home()) {
                     DrainedWriterHealth::Observed(fatal) => {
                         outcome.store_fatal = fatal.filter(|fatal| !fatal.is_null());
-                        outcome.store_fatal.is_none()
+                        // A relay commit can queue evidence without the gate.
+                        outcome.store_fatal.is_none() && !queue.has_unsettled_work()
                     }
                     DrainedWriterHealth::Busy => false,
                 },
