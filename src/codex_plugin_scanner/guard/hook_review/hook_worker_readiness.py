@@ -337,6 +337,8 @@ def workspace_readiness_step(
     publishing = worker._publish_native_policy
     if publishing and getattr(publisher, "closed", False) is not True and time.monotonic() < deadline:
         read_receipt = getattr(publisher, "workspace_registration_receipt", None)
+        # A daemon that has not restarted after an upgrade still sends the
+        # earlier request shape, which registered the workspace on every step.
         read_receipt = read_receipt if registration is not None and workspace is not None else None
         register = getattr(publisher, "register_workspace", None)
         if callable(register) and (action == "begin" or not callable(read_receipt)):
