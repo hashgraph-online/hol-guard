@@ -1020,6 +1020,10 @@ struct EvidenceState {
     degraded: bool,
     /// `_drain_deadline` (monotonic).
     drain_deadline: Option<Instant>,
+    /// Set when the drain deadline skipped a record. Its journal key may be
+    /// shared with a record that was stored, so this keeps the writer from
+    /// reporting itself settled.
+    skipped: bool,
     /// Set once the worker has left its loop, so a stop can wait for the
     /// thread to finish without joining it past its own drain deadline.
     exited: bool,
@@ -1367,7 +1371,10 @@ impl RuntimeHookEvidenceWriter {
         let state = self.lock_state();
         RuntimeHookEvidenceSettlement {
             writer: self.instance,
-            settled: state.records.is_empty() && state.durable.is_empty() && !state.in_flight,
+            settled: state.records.is_empty()
+                && state.durable.is_empty()
+                && !state.in_flight
+                && !state.skipped,
             accepted: state.accepted,
             dropped: state.dropped,
         }
@@ -1691,6 +1698,7 @@ impl EvidenceWorker {
                             .is_some_and(|deadline| Instant::now() >= deadline)
                     {
                         state.degraded = true;
+                        state.skipped = true;
                         continue;
                     }
                 }
