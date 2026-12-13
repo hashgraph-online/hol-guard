@@ -17,7 +17,6 @@ from ..native_hook_render import (
     native_exact_command_block_response,
     native_render_cli,
     native_render_containment_review,
-    native_render_fail_closed_verdict,
     native_saved_decision_response,
 )
 from ..native_hook_review_binding import (
@@ -65,22 +64,11 @@ def kept_for_retry(harness: str, *, guard_home: Path, deadline: float | None) ->
     )
 
 
-def _policy_binding_failed(harness: str, native_result: Mapping[str, object], guard_home: Path) -> dict[str, object]:
-    failed = dict(native_result)
-    failed.update(
-        decision="deny",
-        minimum_action="block",
-        policy_action="block",
-        reason_code="native_review_policy_binding_invalid",
-        reason="HOL Guard could not bind this review to its native policy.",
-    )
-    rendered = native_render_fail_closed_verdict(harness, failed, guard_home=guard_home)
-    if rendered is not None:
-        return rendered
+def _policy_binding_failed(harness: str, guard_home: Path) -> dict[str, object]:
     return fail_closed_pre_tool(
         harness,
-        reason=str(failed["reason"]),
-        reason_code=str(failed["reason_code"]),
+        reason="HOL Guard could not bind this review to its native policy.",
+        reason_code="native_review_policy_binding_invalid",
         guard_home=guard_home,
     )
 
@@ -120,7 +108,7 @@ def pause_native_pre_tool_for_approval(
     custom_value = None if local_cli_rule is None else local_cli_rule.get("harness_response")
     custom = custom_value if isinstance(custom_value, dict) else None
     if local_cli_rule_blocked:
-        return custom or _policy_binding_failed(harness, native_result, guard_home)
+        return custom or _policy_binding_failed(harness, guard_home)
     # A custom block denies whatever the policy binding holds, so it settles
     # before the binding is checked. The edge answered the receipt's policy
     # binding, the retry binding and the exact-action token in the same round
@@ -130,10 +118,10 @@ def pause_native_pre_tool_for_approval(
     facts = review_payload_facts(review_evidence)
     if evidence is None or facts is None:
         _LOGGER.warning("Native review for %s arrived without the edge's review evidence", harness)
-        return _policy_binding_failed(harness, native_result, guard_home)
+        return _policy_binding_failed(harness, guard_home)
     valid, identity, exact_token, once_only_reason = evidence
     if not valid:
-        return _policy_binding_failed(harness, native_result, guard_home)
+        return _policy_binding_failed(harness, guard_home)
     # A saved block on the exact command, such as a Guard Cloud policy rule,
     # wins over an exact-action allow or a pending once approval.
     command_block = native_exact_command_block_response(
@@ -192,7 +180,7 @@ def pause_native_pre_tool_for_approval(
         )
     except NativeHookReviewPauseError:
         require_review_time(deadline)
-        return _policy_binding_failed(harness, native_result, guard_home)
+        return _policy_binding_failed(harness, guard_home)
 
     if response is not None:
         return response
@@ -205,11 +193,11 @@ def pause_native_pre_tool_for_approval(
             return saved
         return deliver(saved, pause_action="saved_decision")
     if disposition == "saved_decision":
-        return _policy_binding_failed(harness, native_result, guard_home)
+        return _policy_binding_failed(harness, guard_home)
     if disposition == "custom_response" and custom is not None:
         return deliver(custom, pause_action="custom_response")
     if disposition == "custom_response":
-        return _policy_binding_failed(harness, native_result, guard_home)
+        return _policy_binding_failed(harness, guard_home)
     if reuse == "pending":
         return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
     if reuse is not None:
@@ -228,7 +216,7 @@ def pause_native_pre_tool_for_approval(
     if disposition not in {"containment", "package_response", "queue"} or (
         facts["receipt_only"] != (disposition == "containment")
     ):
-        return _policy_binding_failed(harness, native_result, guard_home)
+        return _policy_binding_failed(harness, guard_home)
     if disposition == "containment":
         resident_response = native_render_containment_review(
             harness, native_result, guard_home=guard_home, deadline=deadline

@@ -1,4 +1,52 @@
+use std::sync::{mpsc, Arc, Mutex};
+
+use super::super::super::super::CodexOutboxWake;
 use super::*;
+
+#[test]
+fn review_only_replaces_raw_input_with_a_bounded_projection_before_dispatch() {
+    let continuation = json!({"payload": {"hook_input": "{}"}});
+    let projected = json!(["m", []]);
+    assert_eq!(
+        review_only_request(&continuation, Some(projected.clone())),
+        json!({"payload": {
+            "projected_hook_payload": projected,
+            "event_name": "PreToolUse",
+            "worker_route": "hook_review",
+            "review_budget_ms": 1450,
+            "workspace_policy_observed": false,
+            "store_permissions_repaired": false,
+        }, "review_only": true})
+    );
+    assert_eq!(
+        review_only_request(
+            &continuation,
+            Some(json!(["m", ["x".repeat(CODEX_LIVE_FORWARD_LIMIT)]]))
+        ),
+        json!({"payload": {"hook_input": "{}"}, "review_only": true})
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn projected_review_repairs_the_guard_home_and_sqlite_files() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("guard");
+    std::fs::create_dir(&home).unwrap();
+    let journal = home.join("guard.db-journal");
+    std::fs::write(&journal, b"").unwrap();
+    std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(&journal, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(repair_prepared_store_permissions(&home));
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o7777;
+    assert_eq!(mode(&home), 0o700);
+    assert_eq!(mode(&journal), 0o600);
+    let alias = root.path().join("alias");
+    symlink(&home, &alias).unwrap();
+    assert!(!repair_prepared_store_permissions(&alias));
+}
 
 #[test]
 fn live_context_accounts_for_ascii_json_expansion() {
@@ -85,7 +133,7 @@ fn a_codex_block_falls_back_when_the_store_gate_is_unavailable() {
 }
 
 #[test]
-fn a_queued_outbox_wake_keeps_the_latest_settlement_generation() {
+fn a_queued_outbox_wake_keeps_the_latest_generation() {
     let home = tempfile::tempdir().unwrap();
     let handshake = json!({
         "schema": "guard-daemon-edge-handshake.v1",
@@ -108,12 +156,14 @@ fn a_queued_outbox_wake_keeps_the_latest_settlement_generation() {
         }))
         .is_ok());
 
-    wake_outbox_after_settlement(&reads, &config, 3);
-    wake_outbox_after_settlement(&reads, &config, 4);
-    wake_outbox_after_settlement(&reads, &config, 2);
+    assert!(queue_outbox_wake(&reads, &config, 3));
+    assert!(queue_outbox_wake(&reads, &config, 4));
+    assert!(queue_outbox_wake(&reads, &config, 2));
 
     assert_eq!(queued.try_recv(), Ok(()));
     assert_eq!(queued.try_recv(), Err(mpsc::TryRecvError::Empty));
     let (_, generation) = pending.lock().unwrap().take().unwrap();
     assert_eq!(generation, 4);
+    drop(queued);
+    assert!(!queue_outbox_wake(&reads, &config, 5));
 }

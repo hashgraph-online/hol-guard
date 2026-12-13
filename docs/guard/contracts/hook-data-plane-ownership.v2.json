@@ -458,7 +458,6 @@
     "src/codex_plugin_scanner/guard/native_skill_directory_identity.py",
     "src/codex_plugin_scanner/guard/native_package_context_build.py",
     "src/codex_plugin_scanner/guard/native_path_anchor.py",
-    "src/codex_plugin_scanner/guard/native_codex_binding_capture.py",
     "src/codex_plugin_scanner/guard/native_request_context.py",
     "src/codex_plugin_scanner/guard/native_policy_document.py",
     "src/codex_plugin_scanner/guard/native_github_workflow.py",
@@ -585,12 +584,13 @@
     "src/codex_plugin_scanner/guard/resident_evidence_client.py",
     "src/codex_plugin_scanner/guard/resident_evidence_drain.py",
     "src/codex_plugin_scanner/guard/resident_evidence_dispatch.py",
+    "rust/crates/guard-runtime/src/binding_capture_*.rs",
     "rust/crates/guard-runtime/src/mcp_relay_receipt.rs",
     "rust/crates/guard-runtime/src/mcp_relay_receipt_package.rs",
     "src/codex_plugin_scanner/guard/store.py",
     "src/codex_plugin_scanner/guard/store_native_decision_receipts.py"
    ],
-   "current": "metrics, receipts, activity, and SQLite-backed state",
+   "current": "metrics, receipts, activity, SQLite-backed state, and Rust-only Codex binding diagnostics",
    "target": "non-blocking and non-authoritative receipt consumption; Python drain deadline checks only bound transport handoff before receipt callbacks and writer-stat recovery"
   },
   {

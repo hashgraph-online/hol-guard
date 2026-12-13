@@ -5,7 +5,6 @@ from __future__ import annotations
 import time
 import uuid
 from collections.abc import Mapping
-from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -432,11 +431,6 @@ def _review_native_edge_once(
                     delivery.receipt,
                     recorded=delivery.activity_recorded,
                     receipt_recorded=delivery.receipt_recorded or separate_receipt,
-                )
-        if delivery.capture and delivery.receipt is not None and worker.capture_writer is not None:
-            with suppress(Exception):
-                _ = worker.capture_writer.submit_native_capture(
-                    guard_home=guard_home, payload=payload, receipt=delivery.receipt
                 )
         if native_used:
             worker.metrics.record_route("native_resident")

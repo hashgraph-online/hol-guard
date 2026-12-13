@@ -26,7 +26,6 @@ class ReviewDelivery:
 
     reviewed_harness: str | None = None
     receipt: Mapping[str, object] | None = None
-    capture: bool = False
     receipt_recorded: bool = False
     activity_recorded: bool = False
     post_tool_evidence_uncertain: bool = False

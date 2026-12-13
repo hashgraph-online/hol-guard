@@ -65,8 +65,9 @@ def test_malformed_arguments_are_refused(tmp_path: Path) -> None:
         assert error["message"] == "invalid_arguments"
 
 
+@pytest.mark.parametrize("projected_worker", [False, True])
 def test_prepared_route_uses_bound_facts_without_preparing_again(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, resident_servers: None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, resident_servers: None, projected_worker: bool
 ) -> None:
     request_id = "request-edge-prepared-block"
     store, _ = _seed_resolved_request(tmp_path, request_id=request_id, action="block", with_exact_allow=False)
@@ -86,24 +87,40 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
         pytest.fail("The continuation repeated authority preparation")
 
     review_calls = 0
+    review_deadline = None
     fresh_review = {"decision": "block"}
+    permission_repairs: list[bool] = []
+    store_effects = hook_calls._codex_live_store_effects
 
-    def review_once(*_args: object, **_kwargs: object) -> dict[str, object]:
-        nonlocal review_calls
+    def record_store_effects(*args, permissions_repaired=False):
+        permission_repairs.append(permissions_repaired)
+        return store_effects(*args, permissions_repaired=permissions_repaired)
+
+    def review_once(*_args: object, **kwargs: object) -> dict[str, object]:
+        nonlocal review_calls, review_deadline
         review_calls += 1
+        review_deadline = kwargs["deadline"]
+        assert kwargs["payload"] == hook_payload
+        assert kwargs["event_name"] == ("PreToolUse" if projected_worker else None)
+        assert kwargs["worker_route"] == ("hook_review" if projected_worker else None)
+        assert kwargs["workspace"] == (tmp_path if projected_worker else None)
+        assert kwargs["workspace_policy_observed"] is projected_worker
         return fresh_review
 
     monkeypatch.setattr(GuardStore, "prepare_codex_live_decision", unexpected_prepare)
     monkeypatch.setattr(HookWorker, "review_http_payload", review_once)
+    monkeypatch.setattr(hook_calls, "_codex_live_store_effects", record_store_effects)
+    hook_payload = {"hook_event_name": "PreToolUse"}
+    raw = {"hook_input": json.dumps(hook_payload)}
     args = {
         "home_dir": str(tmp_path),
         "request_id": request_id,
-        "payload": {"hook_input": "{}"},
+        "payload": raw,
         "now": "2026-01-01T00:00:00.000000+00:00",
         "original": {"home_dir": str(tmp_path)},
         "prepared": {"request": request, "previous": None, "authority_resolved": False},
         "projected_review": {
-            "workspace": None,
+            "workspace": str(tmp_path) if projected_worker else None,
             "claimed_saved_allow_hash": None,
             "claimed_approval_request_id": request_id,
         },
@@ -117,8 +134,27 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
     error = run_library_call(store.guard_home, request_bytes)["error"]
     assert isinstance(error, Mapping)
     assert error["message"] == "invalid_arguments"
-    reviewed = hook_calls.codex_live_prepared(store, authenticated({**args, "review_only": True}))
+    review_payload = (
+        {
+            "projected_hook_payload": ["d", "hook_event_name", "PreToolUse"],
+            "event_name": "PreToolUse",
+            "worker_route": "hook_review",
+            "review_budget_ms": 750,
+            "workspace_policy_observed": True,
+            "store_permissions_repaired": True,
+        }
+        if projected_worker
+        else raw
+    )
+    started = time.monotonic()
+    reviewed = hook_calls.codex_live_prepared(
+        store, authenticated({**args, "payload": review_payload, "review_only": True})
+    )
+    budget = 0.75 if projected_worker else 1.45
+    assert isinstance(review_deadline, float)
+    assert started + budget <= review_deadline <= time.monotonic() + budget
     assert reviewed == {"fresh_review": fresh_review}
+    assert permission_repairs == [projected_worker]
     resume = store.get_request_resume(request_id)
     assert resume is not None
     assert resume["status"] == "pending"

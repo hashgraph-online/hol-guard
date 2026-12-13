@@ -231,7 +231,6 @@ def _replay_server_class() -> type:
                 home_dir=self.home_dir,
                 activity_writer=self.runtime_hook_evidence_writer,
                 evidence_dispatch=self.runtime_resident_evidence_dispatch,
-                capture_writer=None,
                 daemon_origin=True,
             )
 
