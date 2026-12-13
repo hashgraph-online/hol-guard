@@ -36,7 +36,6 @@ from .native_continuation_authority import (
     continuation_payload as _payload,
 )
 from .native_runner_authority import (
-    NativeRunnerAuthorityError,
     NativeRunnerAuthorityRefusalError,
     native_runner_authority,
 )
@@ -95,6 +94,9 @@ def continue_request_after_application(
             now=now,
         )
         return _payload(offer, previous, replayed=True)
+    notice = application_projection(
+        "notification", guard_home=store.guard_home, request_id=request_id, harness=offer.harness
+    )
     claim_id = store.claim_continuation_attempt(
         request_id=request_id,
         offer_hash=offer_hash,
@@ -134,7 +136,7 @@ def continue_request_after_application(
             now=now,
             claim_id=claim_id,
         ),
-        notify_manual_retry=lambda offer, _result: _notify_manual_retry(store, request_id, offer),
+        notify_manual_retry=lambda _offer, _result: _notify_manual_retry(store, request_id, notice),
         now=lambda: observed_at,
         isolated_plan=StoreContinuationPlan(
             guard_home=str(store.guard_home),
@@ -358,23 +360,14 @@ def _persist_attempt(
     )
 
 
-def _notify_manual_retry(store: GuardStore, request_id: str, offer: ContinuationOffer) -> None:
+def _notify_manual_retry(store: GuardStore, request_id: str, notice: Mapping[str, str]) -> None:
     request = store.get_approval_request(request_id)
     if not isinstance(request, Mapping):
         return
     url = request.get("approval_url")
-    try:
-        fields = application_projection(
-            "notification",
-            guard_home=store.guard_home,
-            request_id=request_id,
-            harness=offer.harness,
-            approval_url=url if isinstance(url, str) else None,
-        )
-    except NativeRunnerAuthorityError:
-        # Desktop delivery is best effort after the attempt has been recorded.
-        return
-    _ = notify_pending_approval_once(DesktopApprovalNotification(**fields))
+    _ = notify_pending_approval_once(
+        DesktopApprovalNotification(approval_url=url.strip() if isinstance(url, str) else "", **notice)
+    )
 
 
 def _wire_id(row: Mapping[str, object]) -> str | None:

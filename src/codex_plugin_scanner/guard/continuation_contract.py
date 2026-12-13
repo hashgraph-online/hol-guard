@@ -154,7 +154,8 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
     ) -> ContinuationResult:
         if timeout_seconds <= 0:
             raise ValueError("continuation timeout must be positive")
-        key = (offer.correlation_id, action, _offer_identity(offer))
+        plan = application_projection("plan", offer=offer_wire(offer))
+        key = (offer.correlation_id, action, plan["identity_hash"])
         previous = self._completed.get(key)
         if previous is not None:
             return previous
@@ -167,12 +168,11 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
                 timeout_seconds=timeout_seconds,
                 cancelled=cancelled,
             )
-        effects = application_projection(
-            "settle",
-            adapter=adapter,
-            offer={"correlation_id": offer.correlation_id, "capability": offer.capability},
-            result={"correlation_id": result.correlation_id, "capability": result.capability, "status": result.status},
-        )
+        if (result.correlation_id, result.capability) != (plan["correlation_id"], plan["capability"]):
+            raise ValueError("continuation adapter returned mismatched evidence")
+        effects = plan["effects"].get(result.status)
+        if effects is None or (adapter and not effects["adapter"]):
+            raise ValueError("continuation adapter returned a non-terminal status")
         self._record_attempt(offer, action, result)
         if effects["cache"]:
             self._completed[key] = result
@@ -290,9 +290,3 @@ def capability_offer(
         now=now().isoformat(),
     )
     return offer_dto(payload["offer"])
-
-
-def _offer_identity(offer: ContinuationOffer) -> str:
-    """Bind idempotency to every security-relevant offer field, not correlation alone."""
-
-    return continuation_authority("identity", offer=offer_wire(offer))["identity_hash"]

@@ -25,7 +25,7 @@ pub(crate) fn project(args: &Value) -> KindResult {
                 Err(code) => Ok(json!({"error":code})),
             }
         }
-        Some("settle") => settle(args),
+        Some("plan") => settlement_plan(&args["offer"]),
         Some("notification") => {
             let id = text(&args["request_id"]).ok_or(ERR_INVALID)?;
             let harness = python_title(args["harness"].as_str().ok_or(ERR_INVALID)?);
@@ -33,32 +33,36 @@ pub(crate) fn project(args: &Value) -> KindResult {
                 "request_id":format!("continuation-{id}"),
                 "title":"HOL Guard requires a manual retry",
                 "message":format!("{harness} cannot continue this approved action automatically. Retry it locally."),
-                "approval_url":text(&args["approval_url"]).unwrap_or_default(),
             }))
         }
         _ => Err(ERR_INVALID),
     }
 }
 
-fn settle(args: &Value) -> KindResult {
-    let result = &args["result"];
-    let status = result["status"].as_str().ok_or(ERR_INVALID)?;
-    let adapter = args["adapter"].as_bool().ok_or(ERR_INVALID)?;
-    for key in ["correlation_id", "capability"] {
-        let expected = args["offer"][key].as_str().ok_or(ERR_INVALID)?;
-        if result[key].as_str() != Some(expected) {
-            return Ok(json!({"error":"continuation adapter returned mismatched evidence"}));
-        }
+// Bind the complete dispatch table before an adapter can perform external I/O.
+fn settlement_plan(offer: &Value) -> KindResult {
+    let mut effects = json!({});
+    for status in [
+        "resumed",
+        "already_resumed",
+        "failed",
+        "manual_retry_required",
+        "waiting",
+        "blocked_not_resumed",
+        "unsupported",
+    ] {
+        effects[status] = json!({
+            "adapter": !matches!(status, "blocked_not_resumed" | "unsupported"),
+            "cache": status != "waiting",
+            "notify": status == "manual_retry_required",
+        });
     }
-    if adapter
-        && !matches!(
-            status,
-            "resumed" | "already_resumed" | "failed" | "manual_retry_required" | "waiting"
-        )
-    {
-        return Ok(json!({"error":"continuation adapter returned a non-terminal status"}));
-    }
-    Ok(json!({"cache":status != "waiting","notify":status == "manual_retry_required"}))
+    Ok(json!({
+        "identity_hash":super::offer_hash(offer, true)?,
+        "correlation_id":offer["correlation_id"].as_str().ok_or(ERR_INVALID)?,
+        "capability":offer["capability"].as_str().ok_or(ERR_INVALID)?,
+        "effects":effects,
+    }))
 }
 
 #[cfg(test)]
@@ -93,42 +97,33 @@ mod tests {
     }
 
     #[test]
-    fn only_bound_adapter_results_can_trigger_effects() {
+    fn plan_binds_evidence_and_distinguishes_adapter_from_coordinator() {
         let offer = json!({"correlation_id":"id","capability":"session-resume"});
-        let mut args = json!({"op":"settle","adapter":true,"offer":offer,"result":offer});
-        for (status, cache, notify) in [
-            ("waiting", false, false),
-            ("manual_retry_required", true, true),
-            ("failed", true, false),
-        ] {
-            args["result"]["status"] = json!(status);
-            assert_eq!(
-                project(&args).unwrap(),
-                json!({"cache":cache,"notify":notify})
-            );
-        }
-        args["result"]["status"] = json!("blocked_not_resumed");
-        assert!(project(&args).unwrap().get("error").is_some());
-        args["adapter"] = json!(false);
-        assert_eq!(project(&args).unwrap()["cache"], true);
-        args["adapter"] = json!(true);
-        args["result"]["status"] = json!("manual_retry_required");
-        args["result"]["correlation_id"] = json!("other");
+        let plan = project(&json!({"op":"plan","offer":offer})).unwrap();
         assert_eq!(
-            project(&args).unwrap(),
-            json!({"error":"continuation adapter returned mismatched evidence"})
+            plan["identity_hash"],
+            super::super::offer_hash(&offer, true).unwrap()
         );
+        assert_eq!(plan["correlation_id"], "id");
+        assert_eq!(plan["capability"], "session-resume");
+        let effects = &plan["effects"];
+        assert_eq!(effects["blocked_not_resumed"]["adapter"], false);
+        assert_eq!(effects["waiting"]["cache"], false);
+        assert_eq!(
+            effects["manual_retry_required"],
+            json!({"adapter":true,"cache":true,"notify":true})
+        );
+        assert_eq!(effects["resumed"]["notify"], false);
     }
 
     #[test]
     fn retry_copy_uses_only_display_fields() {
-        let args = json!({"op":"notification","request_id":"r","harness":"claude-code","approval_url":" url "});
+        let args = json!({"op":"notification","request_id":"r","harness":"claude-code"});
         assert_eq!(
             project(&args).unwrap(),
             json!({
                 "request_id":"continuation-r","title":"HOL Guard requires a manual retry",
                 "message":"Claude-Code cannot continue this approved action automatically. Retry it locally.",
-                "approval_url":"url"
             })
         );
     }
