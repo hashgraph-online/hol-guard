@@ -268,11 +268,12 @@ def test_capable_extensions_list_does_not_retry_invalid_native_response(
         return real_call(kind, args, guard_home, timeout_seconds, deadline_monotonic=deadline_monotonic)
 
     monkeypatch.setattr(native_runner_authority, "native_runner_authority", respond)
-    with pytest.raises(
-        native_runner_authority.NativeRunnerAuthorityError, match="native_extensions_inventory_list_invalid"
-    ):
+    with pytest.raises(SystemExit) as exit_info:
         _run(capsys, "extensions", "list", "--home", str(home), "--json")
-    assert capsys.readouterr().out == ""
+    captured = capsys.readouterr()
+    assert exit_info.value.code == 2
+    assert "error: native_extensions_inventory_list_invalid" in captured.err
+    assert captured.out == ""
     assert calls == ["fleet_extension_rows"]
 
 
@@ -294,8 +295,11 @@ def test_failed_followup_inventory_page_is_not_published_as_a_partial_list(
         raise ValueError("synthetic_unavailable_inventory_page")
 
     monkeypatch.setattr(GuardStore, "_native_store_call", read)
-    with pytest.raises(ValueError, match="synthetic_unavailable_inventory_page"):
+    with pytest.raises(SystemExit) as exit_info:
         _run(capsys, "extensions", "list", "--home", str(home), "--json")
+    captured = capsys.readouterr()
+    assert exit_info.value.code == 2
     assert len(calls) == 2
     assert calls[1]["after"] == {"artifact_id": "synthetic-first-row"}
-    assert capsys.readouterr().out == ""
+    assert "error: synthetic_unavailable_inventory_page" in captured.err
+    assert captured.out == ""
