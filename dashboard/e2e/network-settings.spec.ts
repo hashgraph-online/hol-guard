@@ -292,6 +292,8 @@ for (const rotate of [true, false]) test(`work offers ${rotate ? "reject an old 
   await openEnabledNetworks(page);
   const id = "1".repeat(32);
   const source = { network_id: "alpha", sender_key_id: "peer-a" };
+  const ciphertext_digest = "b".repeat(64);
+  let replaced = true;
   const deadline = new Date(Date.now() + 600_000).toISOString();
   const digest = "d".repeat(64);
   await page.route("**/v1/agent-network/agents", route => route.fulfill({ json: { items: [], recovery_required: false } }));
@@ -302,11 +304,11 @@ for (const rotate of [true, false]) test(`work offers ${rotate ? "reject an old 
   } }));
   await page.route("**/v1/agent-network/context/proposals", route => route.fulfill({ json: { items: [{
     package: { package_id: id, revision: 1, source_digest: digest, disclosure_class: "work-request-v1", expires_at: deadline },
-    verified_source: source, state: admitted ? "admitted" : "quarantined", contains_local_evidence: !admitted,
+    verified_source: { ...source, ciphertext_digest }, state: admitted ? "admitted" : "quarantined", contains_local_evidence: !admitted,
   }] } }));
   await page.route("**/v1/agent-network/context/proposals/*/preview", route => epoch !== 3
     ? route.fulfill({ status: 409, json: { error: "work_request_unavailable" } }) : route.fulfill({ json: {
-    package_id: id, documents: [], work: { ...source, source_digest: changed ? "e".repeat(64) : digest,
+    package_id: id, ciphertext_digest: replaced ? "c".repeat(64) : ciphertext_digest, documents: [], work: { ...source, source_digest: changed ? "e".repeat(64) : digest,
       mode: "plan", budget_units: 20, deadline_at: deadline, capability_pack_digest: "a".repeat(64) },
   } }));
   await page.route("**/v1/context-assistance/workspace*", route => {
@@ -329,6 +331,10 @@ for (const rotate of [true, false]) test(`work offers ${rotate ? "reject an old 
   const admit = page.getByRole("button", { name: "Add to Work for review" });
   await expect(admit).toBeDisabled();
   const review = page.getByRole("button", { name: "Review request" });
+  await review.click();
+  await expect(page.getByText(/This package changed/)).toBeVisible();
+  await expect(admit).toBeDisabled();
+  replaced = false;
   await review.click();
   await expect(page.getByText(/This work request changed/)).toBeVisible();
   await expect(admit).toBeDisabled();
@@ -356,7 +362,7 @@ for (const rotate of [true, false]) test(`work offers ${rotate ? "reject an old 
   await expect(page.getByText("From sender-alpha")).toBeVisible();
   await expect(page.getByText("From sender-beta")).toHaveCount(0);
   await expect(page.getByText("Awaiting approval", { exact: true })).toBeVisible();
-  expect(writes).toEqual([{ action: "admit_network_context", scope_id: "scope", package_id: id }]);
+  expect(writes).toEqual([{ action: "admit_network_context", scope_id: "scope", package_id: id, ciphertext_digest }]);
 });
 
 test("Network Swarm isolates memberships and clears unavailable peers", async ({ page }) => {

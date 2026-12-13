@@ -186,8 +186,8 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
     collectionRequests.current.proposals += 1;
     refreshNetworkContext();
   }
-  function confirmContextReview(id: string, state: AgentNetworkContextProposal["state"]) {
-    setProposals((items) => items.map((item) => item.package.package_id === id ? { ...item, state } : item));
+  function confirmContextReview(id: string, state: AgentNetworkContextProposal["state"], digest?: string) {
+    setProposals((items) => items.map((item) => item.package.package_id === id && item.verified_source?.ciphertext_digest === digest ? { ...item, state } : item));
     refreshAfterContextReview();
   }
   useEffect(() => {
