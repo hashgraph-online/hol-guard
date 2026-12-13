@@ -102,7 +102,7 @@ fn a_leaf_glob_ending_in_a_slash_lists_like_the_bare_glob() {
             ("ls -la ~/work/o*/".to_owned(), true),
             ("ls -d ~/work/*//".to_owned(), true),
             ("du -sh ~/work/*/".to_owned(), true),
-            (format!("ls -d {home_text}/work/*/"), true),
+            (format!("ls -d '{home_text}'/work/*/"), true),
             // The slash makes `ls -l` follow a matched link into what it names.
             ("ls -ld ~/linked/*/".to_owned(), false),
             ("du -sh ~/linked/*/".to_owned(), false),
