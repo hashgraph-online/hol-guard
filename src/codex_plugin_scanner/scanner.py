@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime, timezone
 from functools import partial
+from os.path import abspath
 from pathlib import Path
 
 from .capabilities import extract_declared_capabilities, limit_capabilities
@@ -51,6 +52,9 @@ from .scanner_support import (
 )
 from .scanner_support import (
     build_skill_integration_results as _build_skill_integration_results,
+)
+from .scanner_support import (
+    collect_repository_findings as _collect_repository_findings,
 )
 from .scanner_support import (
     scan_generic_target as _scan_generic_target,
@@ -176,13 +180,15 @@ def _declared_codex_child_capabilities(plugin_dir: Path) -> tuple[str, ...]:
 def _rebase_finding(finding: Finding, plugin_dir: Path, repo_root: Path) -> Finding:
     if not finding.file_path:
         return finding
-    file_path = Path(finding.file_path)
-    resolved_path = file_path.resolve() if file_path.is_absolute() else (plugin_dir / file_path).resolve()
+    file_path = plugin_dir / finding.file_path
     try:
-        rebased_path = resolved_path.relative_to(repo_root.resolve()).as_posix()
-    except ValueError:
-        return finding
-    return replace(finding, file_path=rebased_path)
+        rebased_path = file_path.resolve().relative_to(repo_root.resolve())
+    except (OSError, RuntimeError, ValueError):
+        lexical_path, lexical_root = Path(abspath(file_path)), Path(abspath(repo_root))
+        if not lexical_path.is_relative_to(lexical_root):
+            return finding
+        rebased_path = lexical_path.relative_to(lexical_root)
+    return replace(finding, file_path=rebased_path.as_posix())
 
 
 def _rebase_check_result(check: CheckResult, plugin_dir: Path, repo_root: Path) -> CheckResult:
@@ -318,7 +324,7 @@ def _scan_repository(
         for target in discovery.local_plugins
     )
     categories = _build_repository_categories(repo_root, plugin_results)
-    findings = tuple(finding for category in categories for check in category.checks for finding in check.findings)
+    findings = _collect_repository_findings(categories)
     repo_scores = [plugin.score for plugin in plugin_results]
     repo_category_score = _score_categories(categories[:2]) if categories[:2] else 100
     if categories[:2]:
@@ -406,7 +412,12 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 codex_integrations = list(codex_repo_result.integrations)
                 if prefix:
                     codex_categories = [
-                        CategoryResult(name=f"{prefix}{category.name}", checks=category.checks)
+                        CategoryResult(
+                            name=f"{prefix}{category.name}",
+                            checks=_maybe_rebase_checks(
+                                category.checks, package_root, scan_root_resolved, needs_rebase
+                            ),
+                        )
                         for category in codex_categories
                     ]
                     codex_integrations = [
@@ -774,7 +785,7 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
             if portable or package.ecosystem is Ecosystem.SKILL:
                 integrations.extend(_build_skill_integration_results(skill_context, integration_label))
 
-    findings = tuple(finding for category in categories for check in category.checks for finding in check.findings)
+    findings = _collect_repository_findings(categories)
     score = _score_categories(tuple(categories))
     trust_report = build_repository_trust_report(tuple(codex_trust_reports)) if codex_trust_reports else None
     reported_packages = tuple(processed_packages) if processed_packages else tuple(packages)
