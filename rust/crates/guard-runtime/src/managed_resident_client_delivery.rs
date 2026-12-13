@@ -7,6 +7,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use super::super::handoff_record::Retirement;
+use super::super::EVIDENCE_SUBMISSION_UNCERTAIN;
 use super::super::{containment, handoff, handoff_record, lease};
 use super::{evidence_route, fallback, needs_same_live_runtime, swarm_lookup};
 use crate::resident_diagnostics::{note, observe, Phase};
@@ -115,10 +116,10 @@ fn try_state(
     let mut foreign_request = (!same_runtime)
         .then(|| crate::strict_json_value(payload).ok())
         .flatten();
-    if foreign_request
-        .as_ref()
-        .is_some_and(needs_same_live_runtime)
-    {
+    if foreign_request.as_ref().is_some_and(|request| {
+        needs_same_live_runtime(request)
+            || (existing_only && request["operation"] == "hook_evidence_writer")
+    }) {
         // These operations require this runtime and must leave other peers running.
         return Ok(StateOutcome::Next);
     }
@@ -238,7 +239,7 @@ fn try_state(
             Err(ref error) if !containment::is_retryable_live_request_error(error) => {
                 // A missing reply cannot prove that the evidence or ACK was
                 // not applied. Stop before rediscovery or restart.
-                return Err("native_evidence_submission_uncertain".to_owned());
+                return Err(EVIDENCE_SUBMISSION_UNCERTAIN.to_owned());
             }
             Err(_) => {}
         }
@@ -249,7 +250,7 @@ fn try_state(
         .is_some_and(|error| !containment::is_retryable_live_request_error(error))
         && evidence_route::may_record_post_tool(payload)
     {
-        return Err("native_evidence_submission_uncertain".to_owned());
+        return Err(EVIDENCE_SUBMISSION_UNCERTAIN.to_owned());
     }
     match reply {
         Ok(reply) if preserve_owner => return Ok(StateOutcome::Answered(reply)),
@@ -284,7 +285,7 @@ fn try_state(
                 || codex_prepare_delivery_uncertain(payload, &error) =>
         {
             // The resident may have applied the operation before losing its reply.
-            return Err("native_evidence_submission_uncertain".to_owned());
+            return Err(EVIDENCE_SUBMISSION_UNCERTAIN.to_owned());
         }
         Err(error) if containment::skip_failed_home_state_request(&error, same_runtime, state) => {
             note("client_state_request_skipped", 1);

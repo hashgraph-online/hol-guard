@@ -7,6 +7,9 @@ use std::time::{Duration, Instant};
 
 use super::{retire_resident, Resident, MAX_QUEUED_BYTES};
 
+#[path = "daemon_edge_library_evidence_writer.rs"]
+mod writer;
+
 const MAX_PENDING: usize = 1024;
 // A split submission can make multiple five-second writer calls.
 pub(super) const DISPATCH_TIMEOUT: Duration = Duration::from_secs(30);
@@ -26,25 +29,40 @@ impl Dispatch {
         resident: &Arc<Resident>,
         bytes: Arc<AtomicUsize>,
         guard_home: &str,
+        source: &str,
         timeout: Duration,
     ) -> Self {
         let (queue, calls) = mpsc::sync_channel::<Vec<u8>>(MAX_PENDING);
         let owner = Arc::downgrade(resident);
         let draining_bytes = Arc::clone(&bytes);
         let guard_home = guard_home.to_owned();
+        let mut writer = writer::Writer::new(&guard_home, source);
         thread::spawn(move || {
             for call in calls {
                 let size = call.len();
                 if let Some(resident) = owner.upgrade() {
-                    let id = resident.next_id.fetch_add(1, Ordering::Relaxed);
-                    let deadline = Instant::now() + timeout;
-                    if let Some(answer) = resident.enqueue(id, call, deadline) {
-                        if answer.recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                            == Err(mpsc::RecvTimeoutError::Timeout)
-                        {
-                            // Retire before draining the queue. A submission without a
-                            // reply may already have reached the writer, so never retry it.
-                            retire_resident(&guard_home, &resident);
+                    let active = resident
+                        .pending
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .is_some();
+                    if active {
+                        match writer.submit(&call) {
+                            writer::Outcome::Forward => {
+                                let _ = library_call(&resident, &guard_home, call, timeout);
+                            }
+                            writer::Outcome::Complete => {}
+                            writer::Outcome::Recover(fatal) => {
+                                if let Some(call) = recovery_call(&fatal) {
+                                    let answer =
+                                        library_call(&resident, &guard_home, call, timeout);
+                                    if answer.as_ref().and_then(serde_json::Value::as_str)
+                                        == Some(fatal.id.as_str())
+                                    {
+                                        writer.acknowledge(fatal.id);
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -88,6 +106,33 @@ impl Dispatch {
         }
         self.bytes.fetch_sub(size, Ordering::SeqCst);
     }
+}
+
+fn library_call(
+    resident: &Arc<Resident>,
+    guard_home: &str,
+    call: Vec<u8>,
+    timeout: Duration,
+) -> Option<serde_json::Value> {
+    let id = resident.next_id.fetch_add(1, Ordering::Relaxed);
+    let deadline = Instant::now() + timeout;
+    let answer = resident.enqueue(id, call, deadline)?;
+    match answer.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        Ok(reply) => super::decode(&reply).ok(),
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            // A submission may have reached the writer. Retire it before draining.
+            retire_resident(guard_home, resident);
+            None
+        }
+        Err(mpsc::RecvTimeoutError::Disconnected) => None,
+    }
+}
+
+fn recovery_call(fatal: &writer::Fatal) -> Option<Vec<u8>> {
+    super::call_body(
+        "hook.recover_evidence_store",
+        &serde_json::to_value(fatal).ok()?,
+    )
 }
 
 #[cfg(test)]

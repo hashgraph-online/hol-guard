@@ -392,8 +392,13 @@ fn start_resident_with_evidence_timeout(
         #[cfg(any(unix, windows))]
         workspace_publication: Mutex::default(),
     });
-    let evidence =
-        evidence::Dispatch::start(&resident, evidence_bytes, guard_home, evidence_timeout);
+    let evidence = evidence::Dispatch::start(
+        &resident,
+        evidence_bytes,
+        guard_home,
+        config.store_source(),
+        evidence_timeout,
+    );
     thread::spawn(move || {
         let mut lines = BufReader::new(stdout);
         loop {
