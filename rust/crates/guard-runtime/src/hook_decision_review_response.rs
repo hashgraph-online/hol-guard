@@ -171,6 +171,8 @@ fn respond(
                 .get("reason_code")
                 .and_then(Value::as_str)
                 .unwrap_or_default(),
+            &inputs.guard_home,
+            &inputs.home_dir,
             &mut reason,
         );
     if let Some(id) = request_id.filter(|_| inputs.retry_reuses_approval && !redirected) {
