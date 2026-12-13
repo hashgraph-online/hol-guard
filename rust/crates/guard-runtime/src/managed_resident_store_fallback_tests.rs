@@ -323,3 +323,99 @@ fn only_a_store_operation_is_answered() {
     let payload = home.envelope("command_model", "policy_bundle_trust_rows");
     assert!(answered(&payload, &unknown_method_reply(), soon()).is_none());
 }
+
+#[test]
+fn an_older_residents_bound_review_reply_gets_the_local_continuation_snapshot() {
+    use crate::guard_store_outbox_decode::{
+        EVENT_SCHEMA_NAME, SNAPSHOT_COLUMNS, SNAPSHOT_JSON_FIELDS,
+    };
+    use crate::guard_store_outbox_identity::payload_digest_text;
+    use serde_json::Map;
+
+    let source = "default";
+    let mut snapshot: Map<String, Value> = SNAPSHOT_COLUMNS
+        .iter()
+        .map(|column| ((*column).to_owned(), Value::from("x")))
+        .collect();
+    for column in SNAPSHOT_JSON_FIELDS {
+        snapshot.insert(column.to_owned(), Value::Null);
+    }
+    snapshot.insert("changed_fields_json".into(), json!("[]"));
+    snapshot.insert("scanner_evidence_json".into(), json!("[]"));
+    snapshot.insert("risk_signals_json".into(), json!("{}"));
+    snapshot.insert(
+        "decision_v2_json".into(),
+        json!({"correlation_id": "gcr_aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}),
+    );
+    snapshot.insert("request_id".into(), json!("request"));
+    snapshot.insert("oauth_source".into(), json!(source));
+    snapshot.insert("harness".into(), json!("pi"));
+    let payload_json = json!({
+        "schema": EVENT_SCHEMA_NAME,
+        "eventType": "review.request.created",
+        "localRequestId": "request",
+        "oauthSource": source,
+        "requestSnapshot": snapshot,
+    })
+    .to_string();
+    let request = RunnerAuthorityRequestV1 {
+        schema: guard_contracts::RUNNER_AUTHORITY_REQUEST_SCHEMA.to_owned(),
+        request_id: "outbox".to_owned(),
+        guard_home: "/unused".to_owned(),
+        kind: "review_event_decode".to_owned(),
+        args: json!({
+            "row": {
+                "event_schema_version": 1,
+                "event_type": "review.request.created",
+                "event_id": "event",
+                "local_request_id": "request",
+                "payload_json": payload_json,
+                "payload_hash": payload_digest_text(
+                    &payload_json, [source, "subject", "workspace", "machine", "installation"],
+                ),
+                "oauth_source": source,
+                "oauth_subject_hash": "subject",
+                "workspace_id": "workspace",
+                "machine_id": "machine",
+                "machine_installation_id": "installation",
+                "stream_sequence": 2,
+                "request_sequence": 1,
+            },
+        }),
+    };
+    let payload =
+        serde_json::to_vec(&json!({"operation": "runner_authority", "request": request})).unwrap();
+    let mut legacy = crate::strict_json_value(
+        &crate::runner_authority_op::evaluate_runner_authority(&request).unwrap(),
+    )
+    .unwrap();
+    let event = legacy["payload"]["event"].as_object_mut().unwrap();
+    let continuation = event.remove("continuation_snapshot").unwrap();
+    assert_eq!(continuation["capability"], "retry-only");
+    let legacy_bytes = serde_json::to_vec(&legacy).unwrap();
+    let answer = answered(&payload, &legacy_bytes, soon()).unwrap();
+    assert_eq!(
+        answer["payload"]["event"]["continuation_snapshot"],
+        continuation
+    );
+    assert!(answered(&payload, &legacy_bytes, Instant::now()).is_none());
+
+    let mut wrong_request = legacy.clone();
+    wrong_request["request_id"] = json!("another-request");
+    assert!(answered(
+        &payload,
+        &serde_json::to_vec(&wrong_request).unwrap(),
+        soon()
+    )
+    .is_none());
+    let mut wrong_digest = legacy.clone();
+    wrong_digest["request_sha256"] = json!("0".repeat(64));
+    assert!(answered(
+        &payload,
+        &serde_json::to_vec(&wrong_digest).unwrap(),
+        soon()
+    )
+    .is_none());
+    legacy["payload"]["event"]["continuation_snapshot"] = Value::Null;
+    assert!(answered(&payload, &serde_json::to_vec(&legacy).unwrap(), soon()).is_none());
+}

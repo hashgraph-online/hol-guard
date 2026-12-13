@@ -34,6 +34,7 @@ class StoredReviewEventError(ValueError):
 @dataclass(frozen=True)
 class StoredReviewEvent:
     continuation_result: dict[str, object] | None
+    continuation_snapshot: dict[str, object] | None
     event_id: str
     event_type: str
     native_replay: bool | None
@@ -68,12 +69,21 @@ def decode_stored_review_event(row: dict[str, object]) -> StoredReviewEvent:
     if not isinstance(event, dict):
         raise StoredReviewEventError(str(answer.get("reason")), str(answer.get("message")))
     decoded = cast("dict[str, object]", event)
+    continuation_snapshot = decoded.get("continuation_snapshot")
+    if "continuation_snapshot" not in decoded or (
+        continuation_snapshot is not None and not isinstance(continuation_snapshot, dict)
+    ):
+        raise StoredReviewEventError(
+            _NATIVE_UNAVAILABLE_REASON,
+            "Native Review event decoding did not return a continuation snapshot; the Review event will be retried.",
+        )
     continuation_result = decoded["continuation_result"]
     native_replay = decoded["native_replay"]
     return StoredReviewEvent(
         continuation_result=cast("dict[str, object]", continuation_result)
         if isinstance(continuation_result, dict)
         else None,
+        continuation_snapshot=cast("dict[str, object] | None", continuation_snapshot),
         event_id=str(decoded["event_id"]),
         event_type=str(decoded["event_type"]),
         native_replay=native_replay if isinstance(native_replay, bool) else None,

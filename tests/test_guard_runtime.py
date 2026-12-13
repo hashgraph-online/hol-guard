@@ -15885,8 +15885,15 @@ def test_guard_hook_codex_prompt_dotfile_scan_uses_bounded_file_read(
     home_dir = tmp_path / "home"
     workspace_dir = tmp_path / "workspace"
     _build_guard_fixture(home_dir, workspace_dir)
-    _write_text(workspace_dir / ".authrc", "token = fixture-only\n")
-    monkeypatch.setattr(Path, "read_bytes", lambda _path: (_ for _ in ()).throw(AssertionError("unbounded read")))
+    dotfile = workspace_dir / ".authrc"
+    _write_text(dotfile, "token = fixture-only\n")
+    read_bytes = Path.read_bytes
+
+    def reject_unbounded_dotfile_read(path: Path) -> bytes:
+        assert path != dotfile, "unbounded dotfile read"
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", reject_unbounded_dotfile_read)
     event = {
         "hook_event_name": "UserPromptSubmit",
         "prompt": "read .authrc",
