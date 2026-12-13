@@ -192,8 +192,12 @@ def try_native_hook_authority(
     store: GuardStore,
     deadline: float | None = None,
     event_name: str | None = None,
+    trace: dict[str, object] | None = None,
 ) -> dict[str, Any]:
     """Review one hook with the same fail-closed worker the daemon uses.
+
+    ``trace`` receives the direct lane's defer code, for a caller that reports
+    why an answer took the worker route.
 
     Rust's direct lane answers settled requests without starting a short-lived
     Python worker. Deferred reviews keep the worker route because it owns the
@@ -218,6 +222,8 @@ def try_native_hook_authority(
                 if isinstance(transition, dict) and isinstance(transition.get("observation"), dict):
                     response["guard_transition_observation"] = dict(transition["observation"])
                 return response
+        if trace is not None and isinstance(direct, dict) and isinstance(direct.get("reason"), str):
+            trace["direct_defer"] = direct["reason"]
         # Short-lived CLI hooks publish and await the resident-ACKed policy
         # snapshot themselves. Deferred direct answers use the established
         # worker path, which preserves approval and readiness invariants.

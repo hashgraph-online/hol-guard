@@ -9,7 +9,14 @@
 //! The sink reaches the resident the way it asks for its receipt. Only a
 //! writer already running for the home takes the record: the sink does not
 //! know which store source the daemon built its writer from, so it never
-//! starts one, and it never waits on a writer that is busy starting.
+//! starts one, and it never waits on a writer that is busy starting. A
+//! failure the resident does not take in time is saved for the writer to
+//! record later (see [`spool`]) instead of being lost.
+//!
+//! The record also says why authority was unavailable when the sink knows:
+//! the resident client's failure code, the direct lane's defer reason and
+//! how long the authority ask took. A run refused as unavailable is
+//! otherwise impossible to tell apart from any other refusal.
 
 use std::io::Read;
 use std::path::Path;
@@ -35,6 +42,11 @@ const FAILURE_EVENT: &str = "PostToolUseFailure";
 const MAX_NAME_BYTES: usize = 128;
 pub(crate) const RECORD_COMMAND: &str = "contained-failure-record";
 pub(crate) const RECORD_FEATURE: &str = "native-contained-failure-record-v1";
+/// The record request takes a `diagnosis`, and a failure the resident does
+/// not take is saved for its writer.
+pub(crate) const RECORD_DIAGNOSIS_FEATURE: &str = "native-contained-failure-record-v2";
+/// The longest authority ask a diagnosis reports, in milliseconds.
+const MAX_ELAPSED_MS: u64 = 10 * 60 * 1000;
 pub(crate) const RECORD_BUDGET_MS: u64 = 500;
 pub(crate) const UNAUTHORIZED_KIND: &str = "unauthorized";
 const INVALID: &str = "contained_failure_record_invalid";
@@ -43,6 +55,9 @@ above; if the action fails the same way again, run `hol-guard doctor` and report
 reason code.";
 const UNRECORDED: &str = "HOL Guard could not record this contained run failure. Follow \
 the note above, and run `hol-guard doctor` to check the Guard runtime.";
+const SAVED: &str = "HOL Guard saved this contained run failure and will record it when \
+its local service catches up. Follow the note above; if the action fails the same way \
+again, run `hol-guard doctor` and report the reason code.";
 
 pub(crate) fn recording_note(recorded: bool) -> &'static str {
     if recorded {
@@ -50,6 +65,72 @@ pub(crate) fn recording_note(recorded: bool) -> &'static str {
     } else {
         UNRECORDED
     }
+}
+
+/// The note for a failure the resident did not take: saved, or lost.
+pub(crate) fn saved_note(saved: bool) -> &'static str {
+    if saved {
+        SAVED
+    } else {
+        UNRECORDED
+    }
+}
+
+/// Why authority was unavailable, as far as the sink knows. Every field is a
+/// fixed code or a number: no command text, path or payload value.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Diagnosis {
+    /// The resident client's failure code for the last authority ask.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) cause: Option<String>,
+    /// Why the resident's direct lane deferred the ask.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) direct_defer: Option<String>,
+    /// How long the authority ask took.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) authority_elapsed_ms: Option<u64>,
+}
+
+impl Diagnosis {
+    pub(crate) fn is_empty(&self) -> bool {
+        self == &Self::default()
+    }
+
+    pub(crate) fn is_valid(&self) -> bool {
+        [&self.cause, &self.direct_defer]
+            .into_iter()
+            .flatten()
+            .all(|code| is_name(code))
+            && self
+                .authority_elapsed_ms
+                .is_none_or(|elapsed| elapsed <= MAX_ELAPSED_MS)
+    }
+}
+
+/// The `contained_run_failed` event payload.
+pub(crate) fn failure_event(
+    harness: &str,
+    kind: &str,
+    reason_code: &str,
+    exit_code: i32,
+    diagnosis: &Diagnosis,
+) -> Map<String, Value> {
+    let mut event = Map::new();
+    event.insert("harness".to_owned(), json!(harness));
+    event.insert("kind".to_owned(), json!(kind));
+    event.insert("reason_code".to_owned(), json!(reason_code));
+    event.insert("exit_code".to_owned(), json!(exit_code));
+    if let Some(cause) = &diagnosis.cause {
+        event.insert("cause".to_owned(), json!(cause));
+    }
+    if let Some(defer) = &diagnosis.direct_defer {
+        event.insert("direct_defer".to_owned(), json!(defer));
+    }
+    if let Some(elapsed) = diagnosis.authority_elapsed_ms {
+        event.insert("authority_elapsed_ms".to_owned(), json!(elapsed));
+    }
+    event
 }
 
 #[derive(Deserialize)]
@@ -63,11 +144,15 @@ struct RecordRequest {
     exit_code: i32,
     payload: Option<Map<String, Value>>,
     budget_ms: u64,
+    #[serde(default)]
+    diagnosis: Diagnosis,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 enum Recording {
     Recorded,
+    /// The resident did not take it; it was saved for the writer.
+    Saved,
     Unrecorded,
     LegacyRoute,
 }
@@ -84,6 +169,7 @@ pub(crate) fn run_record_command(reader: impl Read) -> Result<Vec<u8>, String> {
     let request: RecordRequest = serde_json::from_slice(&bytes).map_err(|_| INVALID.to_owned())?;
     let answer = match report(request, send_to_live_resident_reporting) {
         Recording::Recorded => json!({"note": recording_note(true)}),
+        Recording::Saved => json!({"note": saved_note(true)}),
         Recording::Unrecorded => json!({"note": recording_note(false)}),
         Recording::LegacyRoute => json!({"use_legacy_route": true}),
     };
@@ -96,17 +182,8 @@ fn report(
     request: RecordRequest,
     send: impl FnOnce(&Path, &[u8], Instant) -> Result<Vec<u8>, DirectMiss>,
 ) -> Recording {
-    let home = Path::new(&request.guard_home);
-    let budget_ms = request.budget_ms.min(RECORD_BUDGET_MS);
+    let home = Path::new(&request.guard_home).to_path_buf();
     if !home.is_absolute() {
-        return Recording::Unrecorded;
-    }
-    if budget_ms == 0 {
-        return Recording::LegacyRoute;
-    }
-    let deadline = Instant::now() + Duration::from_millis(budget_ms);
-    let mut nonce = [0; 16];
-    if getrandom::fill(&mut nonce).is_err() {
         return Recording::Unrecorded;
     }
     let kind = request
@@ -116,6 +193,46 @@ fn report(
         .filter(|kind| !kind.is_empty())
         .unwrap_or(UNAUTHORIZED_KIND)
         .to_owned();
+    // Taken before the send, so a failure saved after a slow miss keeps the
+    // time it happened.
+    let saved = spool::SpooledFailure {
+        occurred_at: Timestamp::now_utc().isoformat(),
+        harness: request.harness.clone(),
+        kind: kind.clone(),
+        reason_code: request.reason_code.clone(),
+        exit_code: request.exit_code,
+        diagnosis: request.diagnosis.clone(),
+    };
+    // A miss saves the failure for the writer; only a failure that cannot be
+    // saved either takes the miss's own answer.
+    let missed = |otherwise: Recording| {
+        if spool::spool(&home, &saved) {
+            Recording::Saved
+        } else {
+            otherwise
+        }
+    };
+    match send_live(request, kind, &home, send) {
+        Recording::Recorded => Recording::Recorded,
+        otherwise => missed(otherwise),
+    }
+}
+
+fn send_live(
+    request: RecordRequest,
+    kind: String,
+    home: &Path,
+    send: impl FnOnce(&Path, &[u8], Instant) -> Result<Vec<u8>, DirectMiss>,
+) -> Recording {
+    let budget_ms = request.budget_ms.min(RECORD_BUDGET_MS);
+    if budget_ms == 0 {
+        return Recording::LegacyRoute;
+    }
+    let deadline = Instant::now() + Duration::from_millis(budget_ms);
+    let mut nonce = [0; 16];
+    if getrandom::fill(&mut nonce).is_err() {
+        return Recording::Unrecorded;
+    }
     let state_base = home.join(crate::codex_hook_bridge_direct::STATE_DIRECTORY);
     let wire = HookEvidenceWriterRequestV1 {
         schema: HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA.to_owned(),
@@ -129,6 +246,7 @@ fn report(
             reason_code: request.reason_code,
             exit_code: request.exit_code,
             payload: request.payload,
+            diagnosis: request.diagnosis,
         }),
     };
     let Ok(digest) = request_digest_with_limit(&wire, MAX_REQUEST_BYTES) else {
@@ -179,9 +297,11 @@ pub(crate) struct ContainedFailure {
     /// The hook payload of the contained call, when the sink read it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     payload: Option<Map<String, Value>>,
+    #[serde(default, skip_serializing_if = "Diagnosis::is_empty")]
+    diagnosis: Diagnosis,
 }
 
-fn is_name(text: &str) -> bool {
+pub(crate) fn is_name(text: &str) -> bool {
     !text.is_empty() && text.len() <= MAX_NAME_BYTES && text.bytes().all(|b| b.is_ascii_graphic())
 }
 
@@ -190,6 +310,7 @@ impl ContainedFailure {
         if ![&self.harness, &self.kind, &self.reason_code]
             .into_iter()
             .all(|name| is_name(name))
+            || !self.diagnosis.is_valid()
         {
             return Err(WriterError(
                 "invalid_contained_failure",
@@ -197,14 +318,13 @@ impl ContainedFailure {
             ));
         }
         let occurred_at = Timestamp::now_utc().isoformat();
-        let Value::Object(event) = json!({
-            "harness": self.harness,
-            "kind": self.kind,
-            "reason_code": self.reason_code,
-            "exit_code": self.exit_code,
-        }) else {
-            unreachable!("object literal");
-        };
+        let event = failure_event(
+            &self.harness,
+            &self.kind,
+            &self.reason_code,
+            self.exit_code,
+            &self.diagnosis,
+        );
         let failed = self.payload.as_ref().map(|payload| {
             let mut failed = payload.clone();
             failed.insert("hook_event_name".to_owned(), json!(FAILURE_EVENT));
@@ -227,79 +347,9 @@ impl ContainedFailure {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+#[path = "hook_evidence_contained_failure_spool.rs"]
+pub(crate) mod spool;
 
-    #[test]
-    fn launcher_projects_the_failure_and_accepts_only_its_bound_receipt() {
-        let home = tempfile::tempdir().unwrap();
-        for (profile, kind, response, expected) in [
-            (
-                json!("pytest-v1"),
-                "pytest-v1",
-                Ok(true),
-                Recording::Recorded,
-            ),
-            (json!(""), "unauthorized", Ok(false), Recording::Unrecorded),
-            (
-                json!({}),
-                "unauthorized",
-                Err(DirectMiss::Send),
-                Recording::Unrecorded,
-            ),
-            (
-                json!({}),
-                "unauthorized",
-                Err(DirectMiss::NoResident),
-                Recording::LegacyRoute,
-            ),
-            (
-                json!({}),
-                "unauthorized",
-                Err(DirectMiss::Late),
-                Recording::LegacyRoute,
-            ),
-        ] {
-            let request = RecordRequest {
-                guard_home: home.path().display().to_string(),
-                source: "fixture".to_owned(),
-                harness: "omp".to_owned(),
-                required_execution_profile: Some(profile),
-                reason_code: "fixture_denial".to_owned(),
-                exit_code: 126,
-                payload: None,
-                budget_ms: 9_000,
-            };
-            let recorded = report(request, |directory, body, _deadline| {
-                assert_eq!(directory, home.path().join("native-runtime"));
-                let envelope: Value = serde_json::from_slice(body).unwrap();
-                assert_eq!(envelope["operation"], "hook_evidence_writer");
-                assert_eq!(envelope["deadline_budget_ms"], 500);
-                assert_eq!(envelope["request"]["action"], "submit_contained_failure");
-                assert_eq!(envelope["request"]["source"], "fixture");
-                assert_eq!(envelope["request"]["kind"], kind);
-                assert_eq!(envelope["request"]["reason_code"], "fixture_denial");
-                assert_eq!(envelope["request"]["exit_code"], 126);
-                assert!(envelope["request"]
-                    .get("required_execution_profile")
-                    .is_none());
-                let wire: HookEvidenceWriterRequestV1 =
-                    serde_json::from_value(envelope["request"].clone()).unwrap();
-                let digest = request_digest_with_limit(&wire, MAX_REQUEST_BYTES).unwrap();
-                response.map(|bound| {
-                    serde_json::to_vec(&json!({
-                        "schema": HOOK_EVIDENCE_WRITER_RESULT_SCHEMA,
-                        "request_id": wire.request_id,
-                        "request_sha256": if bound { digest.as_str() } else { "another request" },
-                        "status": "ok",
-                        "code": "ok",
-                        "payload": {"queued": true},
-                    }))
-                    .unwrap()
-                })
-            });
-            assert_eq!(recorded, expected);
-        }
-    }
-}
+#[cfg(test)]
+#[path = "hook_evidence_contained_failure_tests.rs"]
+mod tests;

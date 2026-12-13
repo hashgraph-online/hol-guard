@@ -65,6 +65,7 @@ def _run_guard_execute_contained_test_command(
     from ..desktop_core_currency import OUT_OF_SYNC_REASON, superseded_desktop_core
     from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
     from ..native_payload_facts import current_hook_execution_environment
+    from ..native_resident_client import native_resident_client_failure_code
     from ..runtime.contained_test_hook import read_contained_test_request, run_authorized_contained_test
     from ..runtime.restricted_pytest import RestrictedPytestError
     from ..runtime.restricted_workspace_grant_lookup import grant_store
@@ -86,10 +87,13 @@ def _run_guard_execute_contained_test_command(
             ) from error
 
     seen: dict[str, object] = {}
+    diagnosis: dict[str, object] = {}
 
     def authorize(original: dict[str, object]) -> dict[str, object]:
         cwd = execution_workspace(original)
-        deadline = time.monotonic() + CONTAINED_SINK_AUTHORITY_SECONDS
+        started = time.monotonic()
+        deadline = started + CONTAINED_SINK_AUTHORITY_SECONDS
+        diagnosis.clear()
         seen["receipt"] = answer = try_native_hook_authority(
             # Reuse the launch process's context for this exact sink attempt.
             payload={
@@ -103,7 +107,14 @@ def _run_guard_execute_contained_test_command(
             workspace=cwd,
             store=store,
             deadline=deadline,
+            trace=diagnosis,
         )
+        # Codes and a time only: what a failure record carries to say why the
+        # resident did not answer.
+        diagnosis["authority_elapsed_ms"] = int((time.monotonic() - started) * 1000)
+        cause = native_resident_client_failure_code()
+        if cause:
+            diagnosis["cause"] = cause
         return answer
 
     request_validated = False
@@ -139,6 +150,7 @@ def _run_guard_execute_contained_test_command(
             reason_code=error.reason_code,
             exit_code=error.exit_code,
             payload=payload,
+            diagnosis=diagnosis,
         )
         return error.exit_code
     finally:

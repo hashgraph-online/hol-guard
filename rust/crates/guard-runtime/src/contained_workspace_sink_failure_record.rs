@@ -4,7 +4,8 @@
 //! Every failure after the sink's arguments parse goes through [`finish`]. It
 //! sends the failure to the live resident, which records a failed command
 //! activity and a `contained_run_failed` event, then prints the reason and
-//! what to do next. Arguments that do not parse never came from Guard's own
+//! what to do next. A failure the resident does not take in time is saved
+//! for its writer to record later. Arguments that do not parse never came from Guard's own
 //! route, so they name no Guard home to record in.
 
 use std::io::Write;
@@ -16,19 +17,26 @@ use serde_json::{json, Map, Value};
 use super::{Arguments, Failure};
 use crate::codex_hook_bridge_direct::STATE_DIRECTORY;
 use crate::hook_evidence_writer_op::{
-    contained_failure::{recording_note, RECORD_BUDGET_MS, UNAUTHORIZED_KIND},
+    contained_failure::{
+        recording_note, saved_note, spool, Diagnosis, RECORD_BUDGET_MS, UNAUTHORIZED_KIND,
+    },
     HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA,
 };
+use guard_command::local_supply_chain::Timestamp;
 
 /// How long the sink waits for the resident to take the record.
 const RECORD_BUDGET: Duration = Duration::from_millis(RECORD_BUDGET_MS);
 const SOURCE: &str = "contained-workspace-sink";
+/// The cause a diagnosis names when neither the resident nor the daemon
+/// answered the authority ask.
+pub(super) const NO_ANSWER: &str = "authority_no_answer";
 
 /// What the sink learned about the call before it failed.
 #[derive(Default)]
 pub(super) struct Seen {
     pub(super) payload: Option<Map<String, Value>>,
     pub(super) kind: Option<String>,
+    pub(super) diagnosis: Diagnosis,
 }
 
 /// The containment kind a receipt names.
@@ -62,19 +70,40 @@ pub(super) fn run_with(args: &[String], send: impl FnOnce(&Path, &[u8], Instant)
         Ok(code) => return code,
         Err(failure) => failure,
     };
+    let occurred_at = Timestamp::now_utc().isoformat();
     let state_base = arguments.guard_home.join(STATE_DIRECTORY);
     let recorded = request(&arguments, &seen, &failure)
         .is_some_and(|body| send(&state_base, &body, Instant::now() + RECORD_BUDGET));
-    print(&failure, Some(recorded))
+    let note = if recorded {
+        recording_note(true)
+    } else {
+        saved_note(save(&arguments, &seen, &failure, occurred_at))
+    };
+    print(&failure, Some(note))
 }
 
-/// Print `failure` and what to do next; `None` when there was nowhere to
-/// record it.
-pub(super) fn print(failure: &Failure, recorded: Option<bool>) -> i32 {
+/// Save a failure the resident did not take for its writer.
+fn save(arguments: &Arguments, seen: &Seen, failure: &Failure, occurred_at: String) -> bool {
+    spool::spool(
+        &arguments.guard_home,
+        &spool::SpooledFailure {
+            occurred_at,
+            harness: arguments.harness.clone(),
+            kind: seen.kind.as_deref().unwrap_or(UNAUTHORIZED_KIND).to_owned(),
+            reason_code: failure.reason.clone(),
+            exit_code: failure.exit_code,
+            diagnosis: seen.diagnosis.clone(),
+        },
+    )
+}
+
+/// Print `failure` and the note on its record; `None` when there was
+/// nowhere to record it.
+pub(super) fn print(failure: &Failure, note: Option<&str>) -> i32 {
     let mut stderr = std::io::stderr().lock();
     let _ = writeln!(stderr, "{}: {}", failure.reason, failure.message);
-    if let Some(recorded) = recorded {
-        let _ = writeln!(stderr, "{}", recording_note(recorded));
+    if let Some(note) = note {
+        let _ = writeln!(stderr, "{note}");
     }
     let _ = stderr.flush();
     failure.exit_code
@@ -98,6 +127,9 @@ pub(super) fn request(arguments: &Arguments, seen: &Seen, failure: &Failure) -> 
     });
     if let Some(payload) = &seen.payload {
         request["payload"] = Value::Object(payload.clone());
+    }
+    if !seen.diagnosis.is_empty() {
+        request["diagnosis"] = serde_json::to_value(&seen.diagnosis).ok()?;
     }
     let budget_ms = u64::try_from(RECORD_BUDGET.as_millis()).ok()?;
     serde_json::to_vec(&json!({

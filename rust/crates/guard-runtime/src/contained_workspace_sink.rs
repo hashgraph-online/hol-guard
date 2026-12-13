@@ -251,9 +251,13 @@ fn sink(
         workspace: path_text(&workspace)?,
     };
     seen.payload = Some(payload.clone());
-    let receipt = authority
-        .authorize(&payload)
-        .ok_or_else(Failure::unauthorized)?;
+    let asked = Instant::now();
+    let answer = authority.authorize(&payload);
+    seen.diagnosis.authority_elapsed_ms = u64::try_from(asked.elapsed().as_millis()).ok();
+    if answer.is_none() {
+        seen.diagnosis.cause = Some(failure_record::NO_ANSWER.to_owned());
+    }
+    let receipt = answer.ok_or_else(Failure::unauthorized)?;
     seen.kind = failure_record::kind(&receipt);
     wrapper::contained(&payload, &workspace, &authority, &receipt, signals)
 }
