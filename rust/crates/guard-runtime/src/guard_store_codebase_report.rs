@@ -68,7 +68,7 @@ fn report_page(connection: &Connection, args: &Args, budget: usize) -> StoreResu
         let Some((admissions, runs)) = known_bounds else {
             return value_error("after must name the last reported codebase and its cutoff");
         };
-        if !admitted.as_i64().is_some_and(|value| value >= 0)
+        if admitted.as_i64().is_none_or(|value| value < 0)
             || !bounded_key(worktree)
             || !bounded_key(codebase)
         {
