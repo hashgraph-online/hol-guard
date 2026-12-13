@@ -16,6 +16,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Iterator, Mapping
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -23,6 +24,7 @@ from ci.guard_daemon_harness import GuardDaemonServer
 from codex_plugin_scanner.guard import codex_live_decision
 from codex_plugin_scanner.guard.config import update_guard_settings
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
+from codex_plugin_scanner.guard.library_call_deadline import LIBRARY_CALL_DEADLINE
 from codex_plugin_scanner.guard.library_calls import REGISTRY, run_library_call
 from codex_plugin_scanner.guard.live_process_identity import (
     CODEX_BROWSER_WAIT_PROCESS_KEY,
@@ -146,28 +148,41 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
         if projected_worker
         else raw
     )
-    started = time.monotonic()
-    reviewed = hook_calls.codex_live_prepared(
-        store,
-        authenticated(
-            {
-                **args,
-                "payload": review_payload,
-                "prepared": {"authority_resolved": False},
-                "review_only": True,
-            }
-        ),
+    review_args = authenticated(
+        {
+            **args,
+            "payload": review_payload,
+            "prepared": {"authority_resolved": False},
+            "review_only": True,
+        }
     )
+    started = time.monotonic()
+    reviewed = hook_calls.codex_live_prepared(store, review_args)
     budget = 0.75 if projected_worker else 1.45
     assert isinstance(review_deadline, float)
     assert started + budget <= review_deadline <= time.monotonic() + budget
     assert reviewed == {"fresh_review": fresh_review}
     assert permission_repairs == [projected_worker]
+    if projected_worker:
+        with monkeypatch.context() as context:
+            context.setattr(hook_calls, "time", SimpleNamespace(monotonic=lambda: started))
+            deadline = started + 0.25
+            reset = LIBRARY_CALL_DEADLINE.set(deadline)
+            try:
+                assert hook_calls.codex_live_prepared(store, review_args) == reviewed
+                assert review_deadline == deadline
+            finally:
+                LIBRARY_CALL_DEADLINE.reset(reset)
+            reset = LIBRARY_CALL_DEADLINE.set(started)
+            try:
+                assert hook_calls.codex_live_prepared(store, review_args) == {"fresh_review": None}
+            finally:
+                LIBRARY_CALL_DEADLINE.reset(reset)
     resume = store.get_request_resume(request_id)
     assert resume is not None
     assert resume["status"] == "pending"
     reply = hook_calls.codex_live_prepared(store, authenticated({**args, **reviewed}))
-    assert review_calls == 1
+    assert review_calls == (2 if projected_worker else 1)
     assert reply["status"] == 200
     body = reply["body"]
     assert isinstance(body, Mapping)

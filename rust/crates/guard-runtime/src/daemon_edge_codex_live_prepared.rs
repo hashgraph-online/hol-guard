@@ -176,11 +176,18 @@ pub(super) fn call_codex_live_prepared(
     config: &ReadConfig,
     message: Value,
 ) -> Result<Value, CallError> {
-    library::call_resident(
-        config,
-        CODEX_LIVE_PREPARED,
-        signed_prepared_args(config, message)?,
-    )
+    let projected_review =
+        message["review_only"] == true && message["payload"]["projected_hook_payload"].is_array();
+    let args = signed_prepared_args(config, message)?;
+    if projected_review {
+        return library::call_resident_within(
+            config,
+            CODEX_LIVE_PREPARED,
+            args,
+            Duration::from_millis(FRESH_REVIEW_BUDGET_MS),
+        );
+    }
+    library::call_resident(config, CODEX_LIVE_PREPARED, args)
 }
 
 pub(super) fn queue_outbox_wake(reads: &NativeReads, config: &ReadConfig, generation: i64) -> bool {
