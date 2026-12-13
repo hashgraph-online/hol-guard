@@ -53,6 +53,9 @@ from .scanner_support import (
     build_skill_integration_results as _build_skill_integration_results,
 )
 from .scanner_support import (
+    collect_repository_findings as _collect_repository_findings,
+)
+from .scanner_support import (
     scan_generic_target as _scan_generic_target,
 )
 from .scanner_support import (
@@ -303,21 +306,6 @@ def _build_repository_categories(
     return tuple(categories)
 
 
-def _collect_repository_findings(categories: list[CategoryResult] | tuple[CategoryResult, ...]) -> tuple[Finding, ...]:
-    """Count identical file findings once across overlapping scans of the same repository."""
-    findings: list[Finding] = []
-    seen: set[Finding] = set()
-    for category in categories:
-        for check in category.checks:
-            for finding in check.findings:
-                if finding.file_path:
-                    if finding in seen:
-                        continue
-                    seen.add(finding)
-                findings.append(finding)
-    return tuple(findings)
-
-
 def _scan_repository(
     repo_root: Path, options: ScanOptions, *, excluded_mcp_credential_paths: frozenset[Path] = frozenset()
 ) -> ScanResult:
@@ -421,7 +409,12 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 codex_integrations = list(codex_repo_result.integrations)
                 if prefix:
                     codex_categories = [
-                        CategoryResult(name=f"{prefix}{category.name}", checks=category.checks)
+                        CategoryResult(
+                            name=f"{prefix}{category.name}",
+                            checks=_maybe_rebase_checks(
+                                category.checks, package_root, scan_root_resolved, needs_rebase
+                            ),
+                        )
                         for category in codex_categories
                     ]
                     codex_integrations = [

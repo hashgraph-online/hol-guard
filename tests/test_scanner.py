@@ -144,6 +144,19 @@ class TestScanPlugin:
         assert "Skill Security" in names
         assert "Code Quality" in names
 
+    def test_nested_marketplaces_keep_findings_at_distinct_paths(self, tmp_path):
+        marketplace_paths = {"alpha/.agents/plugins/marketplace.json", "beta/.agents/plugins/marketplace.json"}
+        for relative_path in marketplace_paths:
+            manifest = tmp_path / relative_path
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text('{"plugins":[]}', encoding="utf-8")
+
+        result = scan_plugin(tmp_path)
+
+        assert {
+            finding.file_path for finding in result.findings if finding.rule_id == "MARKETPLACE_NAME_MISSING"
+        } == marketplace_paths
+
     def test_with_marketplace_plugin(self):
         result = scan_plugin(FIXTURES / "with-marketplace")
         mp_cat = next(c for c in result.categories if c.name == "Marketplace")
