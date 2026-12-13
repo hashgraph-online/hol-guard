@@ -536,6 +536,7 @@
       "src/pretool/generic_web_fetch.rs",
       "src/pretool/generic_web_read_selectors.rs",
       "src/pretool/glob_brace_alternatives.rs",
+      "src/pretool/listing_leaf_glob.rs",
       "src/pretool/readonly_sink_shape.rs",
       "src/pretool/web_fetch_mnemonic_words.rs",
       "src/pretool/web_fetch_payloads.rs",
