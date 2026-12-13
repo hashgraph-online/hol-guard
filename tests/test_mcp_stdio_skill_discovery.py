@@ -69,7 +69,7 @@ def test_stdio_skill_lists_are_bounded_and_redacted(tmp_path: Path, mode: str):
 
     assert all(case.passed for case in cases) is (mode != "scope-changes")
     assert trace is not None and trace.discovery_complete is (mode != "scope-changes")
-    assert ("skills" in trace.capabilities) is (mode == "supported")
+    assert trace.capabilities == (() if mode == "scope-changes" else ("prompts", "resources", "tools"))
     assert [entry["skillsCount"] for entry in json.loads(trace.stdout) if "skillsCount" in entry] == (
         [1, 1] if mode == "supported" else []
     )
