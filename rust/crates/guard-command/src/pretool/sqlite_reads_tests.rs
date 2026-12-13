@@ -75,6 +75,7 @@ fn schema_describing_pragmas_are_read_only() {
         &["inventory.db", "pragma index_info(items_by_name)"],
         &["inventory.db", "pragma foreign_key_list(items)"],
         &["-json", "inventory.db", "pragma table_list"],
+        &["inventory.db", "pragma table_info('owner''s_items')"],
         &[
             "inventory.db",
             "pragma table_info(items); select count(*) from items",
@@ -107,6 +108,8 @@ fn setting_and_unlisted_pragmas_stay_reviewed() {
         &["inventory.db", "pragma table_info(items)/**/"],
         &["inventory.db", "pragmatable_info(items)"],
         &["inventory.db", "pragma 'x'.table_info(items)"],
+        &["inventory.db", "pragma table_info('items' 'other')"],
+        &["inventory.db", "pragma table_info('a', 'b')"],
     ]
     .iter()
     .map(|arguments| safe(&root, arguments))

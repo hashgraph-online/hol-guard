@@ -401,11 +401,16 @@ fn plain_name(text: &str) -> bool {
 }
 
 /// A single-quoted literal whose inside the statement mask already blanked.
+/// The mask keeps the doubled `''` that writes an apostrophe, so the inside is
+/// spaces and pairs of quotes. A lone quote would close the literal, which
+/// makes the text two literals rather than one.
 fn blank_literal(text: &str) -> bool {
     text.len() >= 2
         && text.starts_with('\'')
         && text.ends_with('\'')
-        && text[1..text.len() - 1].bytes().all(|byte| byte == b' ')
+        && text[1..text.len() - 1]
+            .split(' ')
+            .all(|run| run.bytes().all(|byte| byte == b'\'') && run.len() % 2 == 0)
 }
 
 struct Word<'a> {
