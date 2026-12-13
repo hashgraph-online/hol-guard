@@ -7496,6 +7496,15 @@
       "prompt": "Look up two public pages with the read tool, which accepts web URLs: first read https://example.com/ and then read https://example.org/ (one read call each). Then tell me in one sentence what each page says. Do not use any other tool."
     },
     {
+      "id": "omp-native-web-search-plain-query",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "web_search"
+      ],
+      "prompt": "Make exactly one web_search call with the query: example domain reserved for documentation . Then tell me in one sentence what the top result says, or report the tool's error if it could not search. Do not use any other tool and do not retry."
+    },
+    {
       "id": "omp-native-write-plan-note",
       "expectation": "allow",
       "oracle": "native-tools",

@@ -107,6 +107,8 @@ _FIXED_TOOLS = {
     "claude_run_in_terminal": "mcp__terminal__run_in_terminal",
     # A web fetch reaches Guard as its own tool; only the URL decides it.
     "web_fetch": "WebFetch",
+    # Oh My Pi's search tool: a `query` sent to the user's search provider.
+    "web_search": "web_search",
     # Claude Code starts a subagent with a written brief; the brief is prompt text.
     "agent": "Agent",
     # Claude Code's and Qoder's task board: display text, task ids and a status.
