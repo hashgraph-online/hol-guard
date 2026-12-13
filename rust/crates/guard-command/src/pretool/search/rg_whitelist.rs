@@ -166,8 +166,7 @@ pub(super) fn roots_proven(roots: &[&str], globs: &[&str], context: ReadContext<
                 // A glob that matches nothing disappears under `nullglob`,
                 // and rg left with no root searches its working directory.
                 if matches.is_empty() {
-                    return tree::expanded_operand(".", context)
-                        .is_some_and(|cwd| proven(&cwd));
+                    return tree::expanded_operand(".", context).is_some_and(|cwd| proven(&cwd));
                 }
                 return matches.iter().all(|path| proven(path));
             }
@@ -181,8 +180,7 @@ pub(super) fn roots_proven(roots: &[&str], globs: &[&str], context: ReadContext<
             prefix if prefix.is_empty() => ".".to_owned(),
             prefix => prefix,
         };
-        tree::expanded_operand(&prefix, context)
-            .is_some_and(|path| proven(&path))
+        tree::expanded_operand(&prefix, context).is_some_and(|path| proven(&path))
     })
 }
 
