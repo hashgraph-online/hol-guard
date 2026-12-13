@@ -245,9 +245,16 @@ def test_hook_worker_fails_closed_when_forced_native_is_missing(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    def unexpected_review(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("an unprojected event must use the outage response")
+
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker.native_worker_event_route",
+        lambda *_args, **_kwargs: ("PreToolUse", None),
+    )
     monkeypatch.setattr(
         "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
-        lambda *_args, **_kwargs: None,
+        unexpected_review,
     )
     monkeypatch.setattr(
         "codex_plugin_scanner.guard.hook_review.hook_worker.native_runtime_status",
@@ -377,16 +384,7 @@ def test_hook_worker_routes_out_of_scope_events_to_native_fail_safe(
 
 
 @pytest.mark.usefixtures("native_hook_force")
-def test_hook_worker_uses_rust_permission_route_without_legacy_fallback(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def unexpected_legacy_route(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("the current runtime must supply the worker route")
-
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker.legacy_worker_route",
-        unexpected_legacy_route,
-    )
+def test_hook_worker_uses_rust_permission_route(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_direct.native_hook_direct", lambda **_kwargs: None)
     guard_home = tmp_path / "guard-home"
     worker = HookWorker(store=GuardStore(guard_home), publish_native_policy=False, start_native_policy=False)
