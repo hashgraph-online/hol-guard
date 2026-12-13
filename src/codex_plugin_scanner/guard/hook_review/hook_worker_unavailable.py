@@ -170,6 +170,8 @@ def unavailable_event_response(
             event=fallback_event,
         )
     normalized_harness = harness.strip().lower().replace("_", "-")
+    if normalized_harness == "copilot" and fallback_event == "copilotPermissionRequest":
+        return {"hookSpecificOutput": {"hookEventName": fallback_event}}
     if fallback_event == "PermissionRequest":
         if normalized_harness == "claude-code":
             return {
