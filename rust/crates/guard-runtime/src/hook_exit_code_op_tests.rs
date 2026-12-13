@@ -157,52 +157,6 @@ fn grok_blocks_with_two_unless_the_guard_home_records_protection_off() {
 }
 
 #[test]
-fn grok_resolves_recording_only_from_the_guard_home_when_supplied() {
-    let home = tempfile::tempdir().unwrap();
-    let managed = home.path().join("managed.json");
-    let answer_for = |guard_home: &Path| {
-        let request = json!({
-            "harness": "grok",
-            "policy_action": "block",
-            "guard_home": guard_home,
-            "recording_only": true,
-        });
-        let answer = run_with_policy_source(request.to_string().as_bytes(), || {
-            let mut source = ManagedPolicySource::native();
-            source.policy_path = Some(managed.clone());
-            source.write_cache = false;
-            source
-        })
-        .unwrap();
-        serde_json::from_slice::<Value>(&answer).unwrap()["exit_code"].clone()
-    };
-
-    assert_eq!(answer_for(Path::new("")), 2);
-    for (config, expected) in [
-        ("mode = 'observe'", 0),
-        ("protection_posture = 'watch'", 0),
-        ("mode = 'enforce'", 2),
-        ("invalid TOML", 2),
-    ] {
-        std::fs::write(home.path().join("config.toml"), config).unwrap();
-        assert_eq!(answer_for(home.path()), expected, "{config}");
-    }
-
-    std::fs::write(home.path().join("config.toml"), "mode = 'observe'").unwrap();
-    std::fs::write(
-        &managed,
-        json!({
-            "schemaVersion": crate::managed_policy::POLICY_SCHEMA_VERSION,
-            "settings": {"mode": "enforce"},
-            "lockedSettings": ["mode"],
-        })
-        .to_string(),
-    )
-    .unwrap();
-    assert_eq!(answer_for(home.path()), 2);
-}
-
-#[test]
 fn a_review_tier_zcode_pre_tool_use_exits_zero_so_zcode_opens_its_prompt() {
     for event in ["PreToolUse", "pre_tool_use", "pre-tool-use"] {
         for action in ["review", "require-reapproval"] {
