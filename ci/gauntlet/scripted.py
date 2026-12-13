@@ -94,9 +94,39 @@ def command_differential(guarded: list[dict[str, Any]], host: list[dict[str, Any
                 "exit": exit_status,
                 "host_exit": host_exit,
                 "verdict": verdict,
+                "duration_ms": row.get("duration_ms"),
+                "host_duration_ms": twin.get("duration_ms"),
             }
         )
     return rows
+
+
+def percentile(values: list[int], fraction: float) -> int | None:
+    """Nearest-rank percentile; ``None`` for no values."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    rank = max(1, -(-len(ordered) * fraction // 1))
+    return ordered[int(rank) - 1]
+
+
+def box_entry_overhead(cases: list[dict[str, Any]]) -> dict[str, Any]:
+    """What running a command in the box adds to its host run time, in milliseconds.
+
+    Taken over contained commands that behaved the same in the box and on the host, so a failure
+    that ends a run early does not count as a fast box entry. The guarded time covers the sink's own
+    re-check and the box setup; the hook round trip before it is not included.
+    """
+    overheads = [
+        int(row["duration_ms"]) - int(row["host_duration_ms"])
+        for case in cases
+        for row in case.get("differential", [])
+        if row.get("route") == "rewritten"
+        and row.get("verdict") == "same"
+        and isinstance(row.get("duration_ms"), int)
+        and isinstance(row.get("host_duration_ms"), int)
+    ]
+    return {"commands": len(overheads), "p50_ms": percentile(overheads, 0.5), "p95_ms": percentile(overheads, 0.95)}
 
 
 def corpus_summary(cases: list[dict[str, Any]]) -> dict[str, Any]:
@@ -115,6 +145,7 @@ def corpus_summary(cases: list[dict[str, Any]]) -> dict[str, Any]:
         "contained_commands": contained,
         "box_failed_commands": verdicts.get("box-failed", 0),
         "box_failed_rate": round(verdicts.get("box-failed", 0) / contained, 4) if contained else None,
+        "box_entry_overhead": box_entry_overhead(cases),
     }
 
 

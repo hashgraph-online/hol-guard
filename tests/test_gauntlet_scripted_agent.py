@@ -17,6 +17,7 @@ from ci.gauntlet.scripted import (
     corpus_summary,
     gate_failures,
     known_gaps,
+    percentile,
     scripted_catalog,
     shard,
 )
@@ -197,6 +198,22 @@ def test_differential_names_box_failures() -> None:
     assert summary["contained_commands"] == 2
     assert summary["box_failed_commands"] == 1
     assert summary["box_failed_rate"] == 0.5
+    assert summary["box_entry_overhead"] == {"commands": 0, "p50_ms": None, "p95_ms": None}
+
+
+def test_box_entry_overhead_counts_only_contained_commands_that_matched_the_host() -> None:
+    guarded = [
+        {"index": n, "route": "rewritten", "exit": 0, "output_sha256": "a", "duration_ms": 100 + 10 * n}
+        for n in range(20)
+    ]
+    guarded.append({"index": 20, "route": "rewritten", "exit": 1, "output_sha256": "a", "duration_ms": 5})
+    guarded.append({"index": 21, "route": "allowed", "exit": 0, "output_sha256": "a", "duration_ms": 900})
+    host = [{"index": n, "route": "host", "exit": 0, "output_sha256": "a", "duration_ms": 100} for n in range(22)]
+    summary = corpus_summary([{"differential": command_differential(guarded, host)}])
+
+    assert summary["box_entry_overhead"] == {"commands": 20, "p50_ms": 90, "p95_ms": 180}
+    assert percentile([], 0.5) is None
+    assert percentile([7], 0.95) == 7
 
 
 def test_scripted_catalog_is_shell_only_and_never_interactive() -> None:
