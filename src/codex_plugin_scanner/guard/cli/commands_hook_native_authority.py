@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from ..harness_context import HarnessContext
-from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY, collect_hook_execution_environment
+from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY, unverified_environment
 from ..hook_failure_bridge import native_hook_failure, native_stderr_hook_failure, outage_stderr_failure
 from ..hook_review.hook_fail_closed import CLI_BRIDGE_OUTAGE, fail_closed_response
 from ..hook_review.hook_worker import HookWorker
@@ -372,7 +372,7 @@ def route_native_hook(
             # Capture the caller's context from the shell the command would run in.
             if capture_environment:
                 payload[HOOK_EXECUTION_ENVIRONMENT_KEY] = (
-                    environment if environment is not None else collect_hook_execution_environment()
+                    environment if environment is not None else unverified_environment()
                 )
             response = try_native_hook_authority(
                 payload=payload,
