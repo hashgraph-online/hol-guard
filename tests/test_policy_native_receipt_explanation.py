@@ -12,6 +12,7 @@ import pytest
 from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard import policy_decision_explain as bridge
 from codex_plugin_scanner.guard import policy_receipt_explain_legacy as legacy
+from codex_plugin_scanner.guard.native_policy_document import policy_query
 
 from .test_policy_local_dx_store import _install_scopes, _receipt
 
@@ -80,3 +81,83 @@ def test_current_receipt_request_failure_never_uses_legacy(
     payload = cast(dict[str, object], json.loads(capsys.readouterr().out))
     assert payload["note"] == "receipt_not_evaluable"
     assert "decision" not in payload
+
+
+@pytest.mark.usefixtures("native_approval_reuse_runtime")
+@pytest.mark.parametrize("format_name", ["text", "json"])
+@pytest.mark.parametrize("field", ["lookup", "candidate-state", "ties", "document"])
+def test_incomplete_native_display_decision_is_unavailable(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    format_name: str,
+    field: str,
+) -> None:
+    home = tmp_path / "guard-home"
+    store = _install_scopes(home)
+    receipt_id = "receipt-display-fixture"
+    _receipt(store, receipt_id, harness="codex", artifact_id="pkg:npm/acme-reviewed", decision="warn")
+    queries: list[str] = []
+
+    def incomplete(query: str, body: dict[str, object]) -> dict[str, object]:
+        assert query == "receipt_explain"
+        queries.append(query)
+        result = cast(dict[str, object], policy_query(query, body))
+        decision = cast(dict[str, object], result["decision"])
+        if field == "candidate-state":
+            candidates = cast(list[dict[str, object]], decision["candidates"])
+            del candidates[0]["state"]
+        else:
+            del decision["tiedRuleIds" if field == "ties" else field]
+        return result
+
+    def no_legacy(*_args: object) -> None:
+        pytest.fail("An incomplete native display result may not be retried with legacy semantics.")
+
+    monkeypatch.setattr(bridge, "policy_query", incomplete)
+    monkeypatch.setattr(legacy, "explain_receipt_decision", no_legacy)
+    assert main(["guard", "policy", "explain", receipt_id, "--home", str(home), "--format", format_name]) == 0
+    assert queries == ["receipt_explain"]
+    output = capsys.readouterr().out
+    if format_name == "json":
+        payload = cast(dict[str, object], json.loads(output))
+        assert payload["note"] == "receipt_not_evaluable"
+        assert payload["decisionId"] == receipt_id
+        assert "decision" not in payload
+    else:
+        assert "receipt_not_evaluable" in output
+        assert "Rules considered:" not in output
+
+
+@pytest.mark.usefixtures("native_approval_reuse_runtime")
+def test_incomplete_native_history_summary_is_unavailable(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "guard-home"
+    store = _install_scopes(home)
+    receipt_id = "receipt-history-display-fixture"
+    _receipt(store, receipt_id, harness="codex", artifact_id="pkg:npm/acme-reviewed", decision="warn")
+    queries: list[str] = []
+
+    def incomplete(query: str, body: dict[str, object]) -> dict[str, object]:
+        assert query == "receipt_explain"
+        queries.append(query)
+        result = cast(dict[str, object], policy_query(query, body))
+        del result["policy_digest"]
+        return result
+
+    def no_legacy(*_args: object) -> None:
+        pytest.fail("An incomplete native display result may not be retried with legacy semantics.")
+
+    monkeypatch.setattr(bridge, "policy_query", incomplete)
+    monkeypatch.setattr(legacy, "matched_rule_for_receipt", no_legacy)
+    assert main(["guard", "history", "--guard-home", str(home), "explain", receipt_id, "--json"]) == 0
+    assert queries == ["receipt_explain"]
+    output = cast(dict[str, object], json.loads(capsys.readouterr().out))
+    assert output["matched_rule"] == {
+        "rule_id": None,
+        "effect": "default",
+        "description": None,
+        "evaluated_against": "current_policy",
+        "note": "receipt_not_evaluable",
+    }
