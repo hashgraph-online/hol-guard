@@ -90,10 +90,11 @@ fn ends_the_value(after: &str) -> bool {
     chars.next().is_none_or(|next| match next {
         '.' => {
             let tail = chars.as_str();
-            // A quoted literal immediately after a dot may extend the value.
-            // Do not let sentence detection discard it before the caller scans.
+            // A quoted literal or `$` expansion after a dot may extend the
+            // value. Do not let sentence detection discard it before the
+            // caller scans.
             chars.next().is_none_or(|after| after.is_ascii_whitespace())
-                && !tail.trim_start().starts_with(['"', '\'', '`'])
+                && !tail.trim_start().starts_with(['"', '\'', '`', '$'])
         }
         _ => next.is_ascii_whitespace(),
     })
@@ -131,6 +132,9 @@ mod tests {
             ". 'synthetic'",
             ". `synthetic`",
             "). \t\"synthetic\"",
+            ". $synthetic",
+            ". $'synthetic'",
+            "). ${synthetic}",
         ] {
             assert!(spaced("\"<your token>\"", suffix).is_none(), "{suffix}");
             let remainder = format!(" token>{suffix}");
