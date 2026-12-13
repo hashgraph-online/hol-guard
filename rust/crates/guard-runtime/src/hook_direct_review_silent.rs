@@ -148,6 +148,7 @@ pub(super) fn silent(
             Path::new(context.guard_home),
             &url,
         );
+        let reason = crate::native_review_link::redirect_relay(reason, redirected);
         silent_block(context.harness, result, &reason)
     });
     let mut blocked = linked.unwrap_or(unlinked);
