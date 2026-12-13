@@ -21,6 +21,11 @@ _WORKFLOW = "name: Publish\non: workflow_dispatch\njobs:\n  publish:\n    runs-o
     [
         '      - run: NODE_AUTH_TOKEN="$NPM_TOKEN" npm publish\n',
         '      - shell: sh\n        run: |\n          NODE_AUTH_TOKEN="$NPM_TOKEN" npm publish\n',
+        (
+            "      - shell: bash\r\n        run: |2-\r\n"
+            "          printf %s \\\r\n            sample\r\n"
+            '          NODE_AUTH_TOKEN="$NPM_TOKEN" npm publish\r\n'
+        ),
     ],
 )
 def test_workflow_shell_credential_reference_retains_capability(step):
@@ -28,6 +33,7 @@ def test_workflow_shell_credential_reference_retains_capability(step):
 
     assert _first_hardcoded_secret_line(_WORKFLOW_PATH, content) is None
     reads = _shell_credential_reads(_WORKFLOW_PATH, content)
+    assert [content[start:end] for start, end in (read.span for read in reads)] == ['NODE_AUTH_TOKEN="$NPM_TOKEN"']
     findings = _runtime_credential_findings(_WORKFLOW_PATH, content, reads)
     assert [(finding.rule_id, finding.line_number) for finding in findings] == [
         ("RUNTIME_CREDENTIAL_ACCESS", len(content.splitlines()))

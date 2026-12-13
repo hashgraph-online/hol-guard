@@ -10,7 +10,7 @@ from typing import Literal
 
 from ..models import Finding, Severity
 from .security_secret_patterns import SECRET_PATTERNS
-from .workflow_shell import workflow_shell_ranges
+from .workflow_shell import workflow_shell_sources
 
 _VARIABLE = r"(?:\$[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*\})"
 _ENV_NAME = r"[A-Za-z_][A-Za-z0-9_]*"
@@ -226,13 +226,12 @@ def _shell_credential_reads(relative_path: Path, content: str) -> tuple[ShellCre
         for read in _statement_reads(content, start, end)
     )
     workflow_reads = []
-    for start, end in workflow_shell_ranges(relative_path, content):
-        source = content[start:end]
-        if "${{" in source:
+    for source in workflow_shell_sources(relative_path, content):
+        if "${{" in source.text:
             continue
         workflow_reads.extend(
-            replace(read, span=(start + read.span[0], start + read.span[1]))
-            for read in _statement_reads(source, 0, len(source), _WORKFLOW_REFERENCE_RE)
+            replace(read, span=(source.file_offset(read.span[0]), source.file_offset(read.span[1])))
+            for read in _statement_reads(source.text, 0, len(source.text), _WORKFLOW_REFERENCE_RE)
         )
     return shell_reads + tuple(workflow_reads)
 
