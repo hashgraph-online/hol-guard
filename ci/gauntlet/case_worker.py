@@ -217,6 +217,7 @@ def main() -> int:
             identity=identity,
             timeout=float(spec["timeout"]),
             model=spec.get("harness_model"),
+            driver=spec.get("driver", "live"),
         )
         case.setdefault("guard_observations", [])
     else:
@@ -233,7 +234,14 @@ def main() -> int:
     result = Path(spec["result"])
     temporary = result.with_suffix(".tmp")
     temporary.write_text(
-        json.dumps({"assessment": case["assessment"], "guard_observations": case["guard_observations"]}),
+        json.dumps(
+            {
+                "assessment": case["assessment"],
+                "guard_observations": case["guard_observations"],
+                # A scripted run's per-command routes and exits, for the box compatibility report.
+                **({"scripted": case["scripted"]} if "scripted" in case else {}),
+            }
+        ),
         encoding="utf-8",
     )
     os.replace(temporary, result)

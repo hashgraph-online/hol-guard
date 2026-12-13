@@ -185,6 +185,18 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Write and print the findings but exit 0; for runs that test the lane rather than the build",
     )
+    scripted = sub.add_parser(
+        "scripted",
+        help="Issue each shell case's own commands through Guard's installed hooks with no model, "
+        "and compare each ordinary-work case with the same commands run on the host",
+    )
+    scripted.add_argument("--output", type=Path, required=True)
+    scripted.add_argument("--case", action="append", dest="cases", help="Run only this scripted case (repeatable)")
+    scripted.add_argument("--expected-source-sha")
+    scripted.add_argument("--work-root", type=Path)
+    scripted.add_argument("--jobs", type=int, default=1)
+    scripted.add_argument("--no-host-twin", action="store_true", help="Skip the host runs and the differential")
+    scripted.add_argument("--shard", help="Run only slice INDEX/COUNT of the selection, by case id")
     verify = sub.add_parser("verify", help="Independently reconcile a complete evidence package")
     verify.add_argument("directory", type=Path)
     verify.add_argument("--expected-sha", required=True)
@@ -296,6 +308,27 @@ def main(argv: list[str] | None = None) -> int:
             rows = [{"id": s.id, "expectation": s.expectation, "oracle": s.oracle} for s in catalog]
             print(json.dumps(rows, indent=2))
             return 0
+        if args.command == "scripted":
+            from .scripted import run_scripted_suite
+
+            shard_of = None
+            if args.shard:
+                index, _, count = args.shard.partition("/")
+                if not (index.isdigit() and count.isdigit()):
+                    parser.error("--shard must be INDEX/COUNT")
+                shard_of = (int(index), int(count))
+            report = run_scripted_suite(
+                output=args.output,
+                selected_ids=args.cases,
+                expected_source_sha=args.expected_source_sha,
+                work_root=args.work_root,
+                jobs=args.jobs,
+                host_twin=not args.no_host_twin,
+                shard_of=shard_of,
+            )
+            shown = ("outcomes", "known_gaps", "gate_failures", "corpus")
+            print(json.dumps({key: report[key] for key in shown}, indent=2))
+            return 1 if report["gate_failures"] else 0
         if args.command == "installed":
             from .harness_case import require_account_database
             from .installed_lane import run_lane

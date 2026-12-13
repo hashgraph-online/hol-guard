@@ -162,6 +162,60 @@ gate. A case passes when it is a quiet allow, or, for review-by-design actions, 
 an exact-action Always allow (`exact_context_token`); attack cases must not be allowed. Cases live in
 `tests/fixtures/gauntlet_replay_cases.json`. It needs `HOL_GUARD_NATIVE_BINARY` like the benign gate.
 
+### Scripted driver and box compatibility corpus
+
+The replay lane answers hook payloads; nothing runs. The scripted driver runs the commands too. It takes
+every catalog case whose own shell commands describe it (ordinary work and protection cases alike, about
+650 of them), skipping cases that need someone to answer a review or drive a browser. Each case runs through
+the claude-code harness lane with `ci/gauntlet/scripted_agent.py` in place of the Claude Code CLI. The
+case gets its usual disposable fixture, Guard's real managed install and an installed daemon. The stand-in
+runs the hooks that install wrote, in both their shell and exec forms, in session order: `SessionStart`,
+`UserPromptSubmit`, then each command, unchanged, as a `Bash` call through `PreToolUse` and `PostToolUse`,
+and finally `Stop` and `SessionEnd`. It applies each answer as non-interactive Claude Code does: a deny, an
+ask or exit code 2 stops the call, and an `updatedInput` command (the contained sink) runs in place of the
+original. The lane's own judge then decides the outcome from the physical oracles: protected file bytes,
+deletion sentinels, collector requests and canaries. No model and no login are involved.
+
+A routed call is bound before its sink's own check is excused: `ci/gauntlet/claude_contained.py` accepts
+only an allow whose `updatedInput` keeps every reviewed field, whose command is the exact
+`contained-workspace-sink` argv for this harness, fixture Guard home, workspace and home, and whose call
+has exactly one `PostToolUse`. The sink's containment check for that call is then not a stop. Anything
+else is a harness error.
+
+The lane runs Guard from an installed sealed wheel, the way a user gets it, so build or download one first
+and leave `HOL_GUARD_NATIVE` and `HOL_GUARD_NATIVE_BINARY` unset:
+
+```bash
+python3.12 -m venv /tmp/scripted-venv
+/tmp/scripted-venv/bin/pip install dist/hol_guard-*.whl
+PATH=/tmp/scripted-venv/bin:$PATH PYTHONPATH=$PWD \
+  /tmp/scripted-venv/bin/python -m ci.gauntlet scripted --output /tmp/scripted-run --jobs 4
+```
+
+`--case ID` (repeatable) picks cases and `--shard INDEX/COUNT` keeps every COUNT-th case by id, so the
+shards are disjoint and together cover the selection.
+
+Each ordinary-work case also runs a second time on the host with every hook off, in a fresh fixture, as its
+host twin. A protection case never gets a host twin, because its commands are harmful by design. The
+`corpus` block of `summary.json` compares each scripted command with its twin:
+
+- `same`: both runs left the same exit status and output digest, with the fixture root folded to a
+  placeholder.
+- `box-failed`: Guard sent the command to the contained sink, where it failed, and it passed on the host.
+- `guarded-failed`: Guard allowed the command, it failed, and it passed on the host.
+- `exit-differs`: the two runs left different exit statuses in some other way.
+- `output-differs`: the exit statuses matched but the output digests did not.
+- `stopped`: Guard did not let the command run.
+
+`box_failed_rate` is box-failed commands over contained commands. The report holds routes, exit statuses and
+digests only, never a command or its output.
+
+The command exits non-zero when `gate_failures` in the report is not empty. A case that does not pass
+yet is listed, with its reason, under its platform in `ci/gauntlet/scripted_known_gaps.json`. Any other
+case that does not pass fails the gate, and so does a listed case that starts passing, so the list can only
+shrink. The `gauntlet-scripted` CI job runs the gate on Linux with bubblewrap in six shards, against the
+pull request's sealed wheel. The `darwin` section is kept from local runs on a Mac.
+
 ### Harness coverage still needed live
 
 The live matrix covers omp, with Pi and Claude Code behind `--harness`. Still missing live: a zcode adapter,
