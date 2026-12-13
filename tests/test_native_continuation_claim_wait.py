@@ -17,6 +17,7 @@ from codex_plugin_scanner.guard.store import GuardStore
 NOW = "2026-10-29T01:00:00+00:00"
 
 
+@pytest.mark.usefixtures("native_context_digest")
 def test_pending_competitor_only_receives_transient_evidence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     store = GuardStore(tmp_path / "pending")
     monkeypatch.setattr(GuardStore, "claim_continuation_attempt", lambda *args, **kwargs: None)
