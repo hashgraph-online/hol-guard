@@ -66,6 +66,16 @@ fn decision_with_shell_home(
     (result.minimum_action == "allow", result.reason_code)
 }
 
+/// Make the fixture independent of the process umask without changing it globally.
+fn create_private_fixture_directory(root: &std::path::Path, directory: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let path = root.join(directory);
+    std::fs::create_dir_all(&path).unwrap();
+    for ancestor in path.ancestors().take_while(|path| *path != root) {
+        std::fs::set_permissions(ancestor, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+}
+
 fn fixture_root(tag: &str) -> std::path::PathBuf {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/leaf-glob-directory-fixtures")
@@ -84,7 +94,7 @@ fn a_leaf_glob_ending_in_a_slash_lists_like_the_bare_glob() {
         "home/.ssh",
         "home/app",
     ] {
-        std::fs::create_dir_all(root.join(directory)).unwrap();
+        create_private_fixture_directory(&root, directory);
     }
     let root = std::fs::canonicalize(&root).unwrap();
     let home = root.join("home");
@@ -132,7 +142,7 @@ fn a_directories_only_glob_needs_a_directory_no_one_else_can_change() {
         "home/app",
         "home/tilde/~/work/one",
     ] {
-        std::fs::create_dir_all(root.join(directory)).unwrap();
+        create_private_fixture_directory(&root, directory);
     }
     let root = std::fs::canonicalize(&root).unwrap();
     let home = root.join("home");
