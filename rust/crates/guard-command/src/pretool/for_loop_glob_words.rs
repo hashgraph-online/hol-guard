@@ -63,6 +63,11 @@ pub(super) fn expand(command: &str, context: super::PathContext<'_>) -> Option<S
         if !word.chars().all(|c| plain(c) || matches!(c, '*' | '?')) || word.starts_with('-') {
             return None;
         }
+        // The bound is checked as the list grows, so a header that repeats a
+        // pattern stops listing the directory once it is past the bound.
+        if words.len() >= MAX_WORDS {
+            return None;
+        }
         if !word.contains(['*', '?']) {
             words.push(word.to_owned());
             continue;
@@ -77,6 +82,9 @@ pub(super) fn expand(command: &str, context: super::PathContext<'_>) -> Option<S
         }
         names.sort();
         words.extend(names);
+        if words.len() > MAX_WORDS {
+            return None;
+        }
     }
     if !patterned || words.is_empty() || words.len() > MAX_WORDS {
         return None;
