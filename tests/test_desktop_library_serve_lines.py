@@ -179,6 +179,49 @@ def test_evidence_is_framed_only_for_a_daemon_that_accepts_it(monkeypatch, tmp_p
     assert submitted == [{"event": "PostToolUse"}, {"event": "PostToolUse"}]
 
 
+def test_evidence_bridge_forwards_a_large_pair_to_the_writer(monkeypatch, tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner.guard import library_calls
+    from codex_plugin_scanner.guard.resident_evidence_dispatch import dispatch_hook_evidence
+    from codex_plugin_scanner.guard.routes import hook_calls
+
+    part = {"fixture": "x" * (3 * 1024 * 1024)}
+    fields = {"receipt": part, "payload": part, "harness": "codex"}
+
+    def review(_store, _args):
+        dispatch_hook_evidence(object(), "submit_post_tool_edge_evidence", fields, lambda **_: None)
+        return {"answer": {"continue": True}}
+
+    monkeypatch.setitem(library_calls.REGISTRY, "hook.review", review)
+    framed = _line(1).replace(b"test.call", b"hook.review").replace(b'"call"', b'"accept_hook_evidence":true,"call"')
+    effect, answer = desktop_library_call.answer_line(tmp_path, framed).splitlines()
+    assert json.loads(answer)["ok"]["answer"] == {"continue": True}
+    assert len(effect) > 4 * 1024 * 1024 + 4096
+
+    submitted = []
+    writer = SimpleNamespace(
+        submit_hook_edge_evidence=lambda **_: None,
+        submit_post_tool_edge_evidence=lambda **kwargs: submitted.append(kwargs),
+        submit_post_tool_activity=lambda **_: None,
+    )
+    monkeypatch.setitem(
+        hook_calls._SERVERS, str(tmp_path), SimpleNamespace(hook_worker=SimpleNamespace(activity_writer=writer))
+    )
+    call = (
+        json.dumps(
+            {"id": 2, "call": "hook.dispatch_evidence", "args": json.loads(effect)["hook_evidence"]},
+            separators=(",", ":"),
+        ).encode()
+        + b"\n"
+    )
+    lines = iter([call, b""])
+    written: list[bytes] = []
+    assert desktop_library_call.serve_lines(tmp_path, lambda: next(lines), written.append) == 0
+    assert [json.loads(line) for line in written] == [{"id": 2, "ok": None}]
+    assert submitted == [fields]
+
+
 def test_a_worker_exception_returns_a_structured_answer_and_the_pool_continues(monkeypatch, tmp_path: Path) -> None:
     calls = 0
 

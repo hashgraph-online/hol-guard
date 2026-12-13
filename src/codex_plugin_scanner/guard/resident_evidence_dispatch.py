@@ -41,7 +41,7 @@ from typing import TYPE_CHECKING, Final
 from .native_resident_client_pool import background_resident_lane, background_resident_requests
 
 if TYPE_CHECKING:
-    from .resident_evidence_client import ResidentEvidenceClient
+    from pathlib import Path
 
 # The label the resident request log counts this traffic under. The hook
 # budget test reads it to tell a hook's own round trips from the ones a
@@ -171,11 +171,18 @@ def dispatch_hook_evidence(
         effects.append({"method": method, "fields": dict(fields)})
 
 
-def submit_dispatched_evidence(writer: ResidentEvidenceClient, args: Mapping[str, object]) -> None:
+def submit_dispatched_evidence(guard_home: Path, args: Mapping[str, object]) -> None:
     """Deliver a framed effect using the existing writer and recovery state."""
+
+    from .routes.hook_calls import _SERVERS, _SERVERS_LOCK
 
     method, fields = args.get("method"), args.get("fields")
     if not isinstance(method, str) or not isinstance(fields, dict):
+        return
+    with _SERVERS_LOCK:
+        server = _SERVERS.get(str(guard_home))
+    writer = server.hook_worker.activity_writer if server is not None else None
+    if writer is None:
         return
     submissions = {
         "submit_hook_edge_evidence": writer.submit_hook_edge_evidence,

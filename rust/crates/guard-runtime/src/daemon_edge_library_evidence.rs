@@ -7,8 +7,9 @@ use std::thread;
 use super::{Resident, MAX_QUEUED_BYTES};
 
 const MAX_PENDING: usize = 1024;
-// The library leaves space for framing around the writer's envelope.
-const MAX_CALL_BYTES: usize = crate::hook_evidence_writer_op::MAX_REQUEST_BYTES;
+// Receipt and activity may each fit the writer limit while their combined
+// envelope needs the existing split-before-send path.
+const MAX_CALL_BYTES: usize = 2 * crate::hook_evidence_writer_op::MAX_REQUEST_BYTES;
 const FRAME_PREFIX: &[u8] = b"{\"hook_evidence\":";
 const CALL_PREFIX: &[u8] = b"\"call\":\"hook.dispatch_evidence\",\"args\":";
 
@@ -71,5 +72,27 @@ impl Dispatch {
             }
         }
         self.bytes.fetch_sub(size, Ordering::SeqCst);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forwards_a_pair_that_needs_the_writers_split_submission() {
+        let (queue, calls) = mpsc::sync_channel(1);
+        let dispatch = Dispatch {
+            queue,
+            bytes: Arc::new(AtomicUsize::new(0)),
+        };
+        let part = "x".repeat(3 * 1024 * 1024);
+        let frame = format!(
+            "{{\"hook_evidence\":{{\"method\":\"submit_post_tool_edge_evidence\",\"fields\":{{\"receipt\":{{\"data\":\"{part}\"}},\"payload\":{{\"data\":\"{part}\"}}}}}}}}\n"
+        );
+        assert!(dispatch.take_frame(frame.as_bytes()));
+        let call = calls.try_recv().unwrap();
+        assert!(call.starts_with(CALL_PREFIX));
+        assert!(call.len() > crate::hook_evidence_writer_op::MAX_REQUEST_BYTES);
     }
 }

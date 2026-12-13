@@ -29,8 +29,8 @@ from ..library_call_deadline import LIBRARY_CALL_DEADLINE
 
 # The native daemon sends at most this much: a request body plus its routing.
 _REQUEST_LIMIT_BYTES = 2_200_000
-# A writer envelope can include both the activity and its receipt.
-_EVIDENCE_REQUEST_LIMIT_BYTES = 4 * 1024 * 1024 + 8192
+# A receipt and its activity can each reach the writer's own request limit.
+_EVIDENCE_REQUEST_LIMIT_BYTES = 8 * 1024 * 1024 + 12288
 _EVIDENCE_SUBMISSION = re.compile(rb'^\{"id":\d{1,20},"call":"hook\.dispatch_evidence","args":')
 # How many resident calls may run at once; the rest wait in order for a worker.
 _RESIDENT_CALL_LIMIT = 32
@@ -88,9 +88,9 @@ def answer_line(guard_home: Path, request: bytes) -> bytes:
     args = envelope.get("args")
     effects: list[dict[str, object]] = []
     if call == "hook.dispatch_evidence" and isinstance(args, dict):
-        from ..routes.hook_calls import dispatch_evidence
+        from ..resident_evidence_dispatch import submit_dispatched_evidence
 
-        dispatch_evidence(guard_home, args)
+        submit_dispatched_evidence(guard_home, args)
         result = {"ok": None}
     elif envelope.get("accept_hook_evidence") is True and call in _EVIDENCE_CALLS:
         from ..resident_evidence_dispatch import HOOK_EVIDENCE_EFFECTS
