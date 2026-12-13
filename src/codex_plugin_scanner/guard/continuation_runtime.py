@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from datetime import datetime
 from hashlib import sha256
 from typing import Final, NamedTuple, cast
@@ -27,9 +28,6 @@ from .continuation_payload import (
     mapping_value as _mapping,
 )
 from .continuation_payload import (
-    offer_hash as _offer_hash,
-)
-from .continuation_payload import (
     parse_aware_timestamp as _parse_aware_timestamp,
 )
 from .continuation_payload import (
@@ -38,14 +36,20 @@ from .continuation_payload import (
 from .continuation_payload import (
     text_value as _text,
 )
-from .continuation_snapshot import canonical_continuation_correlation_id, validated_continuation_snapshot
+from .continuation_snapshot import canonical_continuation_correlation_id
 from .continuation_worker import (
     StoreContinuationPlan,
     run_store_continuation_plan,
     settle_without_harness,
 )
 from .desktop_notifications import DesktopApprovalNotification, notify_pending_approval_once
-from .native_continuation_authority import native_live_hook_target, offer_wire, result_wire
+from .native_continuation_authority import (
+    native_live_hook_target,
+    offer_wire,
+    result_dto,
+    result_wire,
+)
+from .native_runner_authority import native_runner_authority
 from .setup_contracts import contract_for
 from .store import GuardStore
 from .store_continuation import continuation_store_call
@@ -86,12 +90,10 @@ def continue_request_after_application(
         observed_at=observed_at,
         headless=headless,
     )
-    offer_hash = _offer_hash(offer)
     existing = store.get_request_resume(request_id)
-    recorded = _live_hook_recorded_offer(request_row, existing, offer=offer, action=normalized_action)
-    if recorded is not None:
-        offer, offer_hash = recorded
-    previous = _replayable_result(existing, offer=offer, offer_hash=offer_hash, action=normalized_action)
+    offer, offer_hash, previous = _continuation_replay_plan(
+        request_row, existing, offer=offer, action=normalized_action
+    )
     if previous is not None:
         _persist_attempt(
             store,
@@ -292,31 +294,36 @@ def _finalize_persist_attempt(
     return cast(bool, finalized["finalized"])
 
 
-def _live_hook_recorded_offer(
+def _continuation_replay_plan(
     request_row: Mapping[str, object],
     existing: Mapping[str, object] | None,
     *,
     offer: ContinuationOffer,
     action: ContinuationAction,
-) -> tuple[ContinuationOffer, str] | None:
-    """The frozen offer a waiting Codex hook already completed this decision under.
+) -> tuple[ContinuationOffer, str, ContinuationResult | None]:
+    plan = native_runner_authority(
+        "continuation_replay_plan",
+        {
+            "prior": existing,
+            "offer": offer_wire(offer),
+            "action": action,
+            "snapshot": _snapshot_for_replay(request_row) if existing is not None else None,
+        },
+    )
+    deadline = plan["frozen_deadline"]
+    if deadline is not None:
+        offer = replace(
+            offer,
+            capability="suspended-response",
+            original_hook_attached=True,
+            wait_deadline=datetime.fromisoformat(deadline),
+            opaque_target_id=None,
+        )
+    return offer, plan["offer_hash"], result_dto(plan["result"])
 
-    The bridge completes its own decision as soon as it sees the resolution and
-    then exits. A caller that continues the request afterwards observes no live
-    hook and derives a retry-only offer, so without this it would record a second
-    terminal result for the same request under a different capability, which
-    Cloud rejects as a binding change. Returning the snapshot offer lets that
-    caller replay the hook's result instead. It applies only when the snapshot
-    reproduces the recorded offer hash exactly.
-    """
-    if (
-        offer.capability == "suspended-response"
-        or not isinstance(existing, Mapping)
-        or existing.get("continuation_capability") != "suspended-response"
-        or existing.get("continuation_action") != action
-        or existing.get("continuation_status") in {None, "waiting"}
-    ):
-        return None
+
+def _snapshot_for_replay(request_row: Mapping[str, object]) -> dict[str, object] | None:
+    """Decode stored snapshot JSON and keep the deadline's original offset."""
     raw_snapshot = request_row.get("continuation_snapshot")
     if raw_snapshot is None:
         raw_snapshot = request_row.get("continuation_snapshot_json")
@@ -325,31 +332,21 @@ def _live_hook_recorded_offer(
             raw_snapshot = json.loads(raw_snapshot)
         except ValueError:
             return None
-    snapshot = validated_continuation_snapshot(raw_snapshot)
-    if (
-        snapshot is None
-        or snapshot["capability"] != "suspended-response"
-        or snapshot["correlationId"] != offer.correlation_id
+    if not isinstance(raw_snapshot, Mapping) or any(
+        not isinstance(key, str) or (value is not None and not isinstance(value, (str, bool)))
+        for key, value in raw_snapshot.items()
     ):
         return None
-    # Rebuild the deadline exactly as frozen, offset included, so the hash can match.
+    deadline = raw_snapshot.get("waitDeadline")
+    if not isinstance(deadline, str):
+        return None
     try:
-        wait_deadline = datetime.fromisoformat(cast(str, snapshot["waitDeadline"]))
+        wait_deadline = datetime.fromisoformat(deadline)
     except ValueError:
         return None
     if wait_deadline.utcoffset() is None:
         return None
-    frozen = ContinuationOffer(
-        correlation_id=offer.correlation_id,
-        harness=offer.harness,
-        capability="suspended-response",
-        original_hook_attached=True,
-        wait_deadline=wait_deadline,
-    )
-    frozen_hash = _offer_hash(frozen)
-    if existing.get("continuation_offer_hash") != frozen_hash:
-        return None
-    return frozen, frozen_hash
+    return {**raw_snapshot, "waitDeadline": wait_deadline.isoformat()}
 
 
 def _replayable_result(
