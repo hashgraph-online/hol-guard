@@ -10,8 +10,13 @@ import sys
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 from zipfile import ZipFile
+
+if TYPE_CHECKING:
+    from codex_plugin_scanner.guard.store import GuardStore
+
 
 _FEATURE = "codebase-check-report-v1"
 _OPERATION = "read_workspace_assessment_codebase_report"
@@ -55,6 +60,74 @@ def run_observed_console(console: str, args: list[str]) -> None:
     assert pages == [(expected_format, False), (expected_format, True)]
 
 
+def seed_report(store: GuardStore) -> tuple[list[tuple[str, str, str, int, int]], list[str]]:
+    rows = [("a" * 64, f"{i:064x}", f"/example/codebase-{i:04d}", i, i % 2) for i in range(_ROW_COUNT)]
+    with store._connect() as connection:
+        connection.executemany(
+            """
+            INSERT INTO workspace_assessment_state
+            (codebase_key, worktree_key, private_root, admitted_at_ms, paused)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            rows[::-1],
+        )
+        # Actual run rows exercise native state selection, not just empty history.
+        # The greater run_id in a time tie wins, regardless of insertion order.
+        runs = [
+            (0, "sample-z-tie", "failed", 40),
+            (0, "sample-a-tie", "completed", 40),
+            (0, "sample-older", "queued", 30),
+            (2, "sample-running", "running", 35),
+            (4, "sample-partial", "partial", 35),
+            (6, "sample-completed", "completed", 35),
+            (8, "sample-stale", "completed", 35),
+            (10, "sample-queued", "queued", 35),
+            (513, "sample-paused", "running", 35),
+            (514, "sample-final-page", "failed", 35),
+        ]
+        connection.executemany(
+            """
+            INSERT INTO workspace_assessment_runs
+            (run_id, codebase_key, worktree_key, snapshot_digest, detector_set_digest,
+             kind, trigger_kind, state, dirty_generation, created_at_ms, triggered_at_ms,
+             finished_at_ms, lease_owner, lease_until_ms)
+            VALUES (?, ?, ?, ?, ?, 'deterministic', 'manual', ?, 0, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    run_id,
+                    rows[index][0],
+                    rows[index][1],
+                    "b" * 64,
+                    "c" * 64,
+                    state,
+                    created,
+                    created,
+                    created if state in {"completed", "partial", "failed"} else None,
+                    "fixture" if state == "running" else None,
+                    2**62 if state == "running" else None,
+                )
+                for index, run_id, state, created in runs
+            ],
+        )
+        connection.execute(
+            "UPDATE workspace_assessment_state SET dirty_generation = 1 WHERE worktree_key = ?",
+            (rows[8][1],),
+        )
+    states = ["paused" if row[4] else "waiting to check" for row in rows]
+    for index, state in {
+        0: "last check failed",
+        2: "checking",
+        4: "partly checked",
+        6: "up to date",
+        8: "changed since last check",
+        10: "checking",
+        514: "last check failed",
+    }.items():
+        states[index] = state
+    return rows, states
+
+
 def main(wheel: Path) -> None:
     assert sys.flags.isolated and sys.prefix != sys.base_prefix
     assert not os.environ.get("HOL_GUARD_NATIVE_BINARY")
@@ -83,16 +156,7 @@ def main(wheel: Path) -> None:
         root = Path(scratch)
         home = root / "guard-home"
         store = GuardStore(home)
-        rows = [("a" * 64, f"{i:064x}", f"/example/codebase-{i:04d}", i, i % 2) for i in range(_ROW_COUNT)]
-        with store._connect() as connection:
-            connection.executemany(
-                """
-                INSERT INTO workspace_assessment_state
-                (codebase_key, worktree_key, private_root, admitted_at_ms, paused)
-                VALUES (?, ?, ?, ?, ?)
-                """,
-                rows[::-1],
-            )
+        rows, states = seed_report(store)
         environment = {**os.environ, "HOME": scratch}
         environment.pop("PYTHONPATH", None)
         args = ["codebases", "list", "--guard-home", str(home)]
@@ -113,7 +177,6 @@ def main(wheel: Path) -> None:
         assert raw_json == run(observed, ["--json"])
         report = json.loads(raw_json)
         assert set(report) == {"codebases"}
-        states = ["paused" if row[4] else "waiting to check" for row in rows]
         assert [(item["root"], item["check_state"]) for item in report["codebases"]] == [
             (row[2], state) for row, state in zip(rows, states, strict=True)
         ]

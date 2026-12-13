@@ -35,7 +35,11 @@ def needs_older_report() -> bool:
 
 
 def build_native_report(store: _Store, *, as_json: bool, checks_disabled: bool) -> dict[str, object] | str:
-    """Buffer the complete validated report so even a refused last page prints nothing."""
+    """Buffer the complete validated report so even a refused last page prints nothing.
+
+    Rust owns report selection, ordering, and cursor creation. These checks
+    only validate the received wire pages and their continuity before output.
+    """
     expected = {"items", "next", "warning"} if as_json else {"text", "next"}
     args: dict[str, object] = {"report_format": "json" if as_json else "text", "checks_disabled": checks_disabled}
     cursor: _Cursor | None = None

@@ -179,6 +179,30 @@ fn invalid_report_requests_are_not_treated_as_legacy_reads() {
 }
 
 #[test]
+fn multibyte_keys_in_both_cursor_fields_survive_a_page_boundary() {
+    let db = Connection::open_in_memory().expect("store");
+    db.execute_batch(SCHEMA).expect("schema");
+    let codebase = "界".repeat(64);
+    let worktree = "é".repeat(64);
+    admit(&db, &codebase, &worktree, 1, false);
+    admit(&db, "b", "last", 2, false);
+
+    for format in ["json", "text"] {
+        let first = read(&db, format, false, Value::Null, 1).expect("first page");
+        assert_eq!(first["next"][1], worktree);
+        assert_eq!(first["next"][2], codebase);
+        let cursor = first["next"].clone();
+        let last = read(&db, format, false, cursor, 1).expect("last page");
+        assert!(last["next"].is_null());
+        if format == "json" {
+            assert_eq!(last["items"][0]["root"], "/example/b/last");
+        } else {
+            assert!(last["text"].as_str().unwrap().contains("/example/b/last"));
+        }
+    }
+}
+
+#[test]
 fn the_public_route_bounds_short_rows_as_well_as_page_bytes() {
     let db = Connection::open_in_memory().expect("store");
     db.execute_batch(SCHEMA).expect("schema");

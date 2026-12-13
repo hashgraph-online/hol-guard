@@ -186,7 +186,7 @@ fn report_page(connection: &Connection, args: &Args, budget: usize) -> StoreResu
 fn bounded_key(value: &Value) -> bool {
     value
         .as_str()
-        .is_some_and(|key| !key.is_empty() && key.len() <= 64)
+        .is_some_and(|key| !key.is_empty() && key.chars().count() <= 64)
 }
 
 fn encoded_length(value: &impl serde::Serialize) -> usize {
