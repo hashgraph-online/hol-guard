@@ -66,3 +66,53 @@ the store.
   report.
 - A missing or unreadable store prints a `status: unavailable` document with a code and exits
   non-zero.
+
+## Gauntlet baseline
+
+Recorded from existing release evidence, with no new live run (GSB-T029). These are the numbers the
+amended silence rule (PRD section 19.5) is measured against.
+
+Core profile, Oh My Pi lane, full catalog, Guard 3.62.0 at `4fd2696d30`, macOS, 2026-12-10:
+
+| Measure | Value |
+| --- | ---: |
+| Ordinary-work cases | 597 |
+| Hook decisions on those cases | 2,719 |
+| Cases with an interruption | 4 |
+| Interruptions | 8 (2 approval, 3 decision, 2 rendered text, 1 unproven) |
+| `quiet_case_rate` | 0.9933 |
+| `quiet_allow_rate` | 0.9978 |
+
+Interruptions by reason code: `native_command_review_required` 6,
+`native_workspace_containment_required` 1, unknown 1.
+
+Full-task profile in discover mode, 17 tasks per lane, the 3.61.0 release candidate, 2026-11-29.
+"Would have stopped" counts calls a user would have seen; "would contain" counts calls Guard sent to
+the box. The second number is what the amended silence rule stops counting as an interruption.
+
+| Lane | Would have stopped | Would contain |
+| --- | ---: | ---: |
+| Oh My Pi | 15 | 16 |
+| Claude Code | 17 | 20 |
+| Codex | 9 | 33 |
+
+Would have stopped, by reason code:
+
+| Reason code | Oh My Pi | Claude Code | Codex |
+| --- | ---: | ---: | ---: |
+| `native_command_review_required` | 7 | 7 | 5 |
+| `native_git_execution_context_review` | 1 | 4 | 1 |
+| `native_package_review` | 1 | 3 | 1 |
+| `native_command_extension_evaluation_failed` | 1 | 3 | 1 |
+| `native_pre_tool_unknown_review` | 3 | 0 | 0 |
+| `native_missing_path` | 2 | 0 | 0 |
+| `output_secret_match` | 0 | 0 | 1 |
+
+Would contain, by reason code:
+
+| Reason code | Oh My Pi | Claude Code | Codex |
+| --- | ---: | ---: | ---: |
+| `native_workspace_containment_required` | 8 | 14 | 28 |
+| `native_package_test_readonly_containment_required` | 7 | 5 | 4 |
+| `native_python_eval_readonly_containment_required` | 1 | 0 | 1 |
+| `native_node_test_readonly_containment_required` | 0 | 1 | 0 |
