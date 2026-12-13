@@ -16,6 +16,7 @@ _MAX_ARTIFACT_BYTES = 512 * 1024 * 1024
 _MAX_BUNDLE_BYTES = 4 * 1024 * 1024
 _COPY_CHUNK_BYTES = 1024 * 1024
 _VERIFICATION_TIMEOUT = 45
+_MIN_GITHUB_CLI_VERSION = (2, 102, 0)
 _REPOSITORY_IDS = "[.[].verificationResult.signature.certificate.sourceRepositoryIdentifier]"
 
 
@@ -79,6 +80,16 @@ def _valid_tag_ref(ref: str) -> bool:
 
 def _verify(args: _ReleaseArguments, gh: str, artifact: Path, bundle: Path) -> tuple[str, str]:
     try:
+        version = subprocess.run(
+            [gh, "--version"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+            check=False,
+        )
+        match = re.match(rb"gh version (\d{1,5})\.(\d{1,5})\.(\d{1,5})(?:\+[\w.-]+)?(?=\s|$)", version.stdout)
+        if version.returncode or match is None or tuple(map(int, match.groups())) < _MIN_GITHUB_CLI_VERSION:
+            return "unavailable", "github_cli_version_unsupported"
         completed = subprocess.run(
             [
                 gh,

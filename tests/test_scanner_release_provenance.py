@@ -52,6 +52,8 @@ def test_release_provenance_checks_exact_snapshot_and_policy(
     monkeypatch.setattr(release_provenance.shutil, "which", lambda _: "/opt/bin/gh")
 
     def verify(args, **kwargs):
+        if args == ["/opt/bin/gh", "--version"]:
+            return subprocess.CompletedProcess(args, 0, stdout=b"gh version 2.102.0 (2026-09-30)\n")
         assert args[:3] == ["/opt/bin/gh", "attestation", "verify"]
         assert args[args.index("--source-digest") + 1] == "a" * 40
         assert args[args.index("--source-ref") + 1] == "refs/tags/v1.2.0+build.1"
@@ -75,6 +77,27 @@ def test_release_provenance_checks_exact_snapshot_and_policy(
     assert report["expected"]["repositoryId"] == "42"
     assert "private verifier diagnostic" not in output.out + output.err
     assert str(tmp_path) not in output.out + output.err
+
+
+@pytest.mark.parametrize(
+    "version_output",
+    [b"gh version 2.101.0\n", b"gh version 2.102.0-rc.1\n", b"private verifier diagnostic"],
+)
+def test_unsupported_github_cli_never_verifies(command, monkeypatch, capsys, version_output):
+    monkeypatch.setattr(release_provenance.shutil, "which", lambda _: "/opt/bin/gh")
+
+    def run(args, **kwargs):
+        assert args == ["/opt/bin/gh", "--version"]
+        assert kwargs["stderr"] == subprocess.DEVNULL
+        return subprocess.CompletedProcess(args, 0, stdout=version_output)
+
+    monkeypatch.setattr(release_provenance.subprocess, "run", run)
+    assert main(command) == 1
+    output = capsys.readouterr()
+    report = json.loads(output.out)
+    assert report["status"] == "unavailable"
+    assert report["reason"] == "github_cli_version_unsupported"
+    assert "private verifier diagnostic" not in output.out + output.err
 
 
 def test_oversized_bundle_does_not_invoke_verifier(command, monkeypatch, capsys):

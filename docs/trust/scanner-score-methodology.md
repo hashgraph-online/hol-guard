@@ -44,7 +44,9 @@ plugin-scanner verify-release ./example.mcpb --bundle ./release.intoto.jsonl \
   --workflow .github/workflows/release.yml --format json
 ```
 
-The command uses GitHub CLI and may need network access to obtain trusted signing roots. A successful
+The command requires GitHub CLI 2.102.0 or newer for
+[exact workflow identity verification](https://github.com/cli/cli/security/advisories/GHSA-wjmr-j3rp-mh2g).
+It may need network access to obtain trusted signing roots. A successful
 check binds the artifact SHA-256 to the expected repository, commit, tag, and workflow. The JSON result
 omits the bundle and local paths. An unverified or unavailable result exits with status 1. The scan's
 current score and safety decisions remain independent of this release verification.
