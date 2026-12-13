@@ -405,7 +405,8 @@ def check_npm_install_scripts(plugin_dir: Path) -> CheckResult:
                 file_path="package.json",
             )
         )
-    if document.get("gypfile") is not False and not has_native_build_override:
+    # npm cannot read install hooks from an explicit scripts: null.
+    if raw_scripts is not None and document.get("gypfile") is not False and not has_native_build_override:
         try:
             native_build = (plugin_dir / "binding.gyp").lstat()
         except FileNotFoundError:

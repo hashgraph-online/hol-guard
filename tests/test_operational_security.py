@@ -99,16 +99,20 @@ def test_npm_native_build_reports_install_default_in_scan(tmp_path: Path, manife
     assert "fixture_build" not in json.dumps(build_json_payload(result))
 
 
-@pytest.mark.parametrize("scripts", [5, None, {"install": 5}])
-def test_invalid_install_declaration_preserves_native_build_finding(tmp_path: Path, scripts: object):
+@pytest.mark.parametrize(
+    ("scripts", "expected_paths"),
+    [(5, ["binding.gyp"]), (None, []), ({"install": 5}, ["binding.gyp"])],
+)
+def test_invalid_install_declaration_leaves_coverage_incomplete(
+    tmp_path: Path, scripts: object, expected_paths: list[str]
+):
     _write_file(tmp_path / "package.json", json.dumps({"scripts": scripts}))
     _write_file(tmp_path / "binding.gyp", "{}")
 
     check = check_npm_install_scripts(tmp_path)
 
     assert check.applicable and not check.completed
-    (finding,) = check.findings
-    assert finding.file_path == "binding.gyp"
+    assert [finding.file_path for finding in check.findings] == expected_paths
 
 
 def test_npm_install_script_check_leaves_symbolic_native_build_incomplete(tmp_path: Path):
