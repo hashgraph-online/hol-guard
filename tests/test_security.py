@@ -661,10 +661,15 @@ class TestNoApprovalBypassDefaults:
             ("README.md", "Do not enable `danger-full-access`.\n"),
             ("README.md", "Use the default sandbox and never enable `danger-full-access`.\n"),
             ("docs/setup.md", "> ```\n> example\n> ```\n\nThe modes include `danger-full-access`.\n"),
+            (
+                "README.md",
+                '````\ntype CodexSandboxMode = "read-only" | "workspace-write" | "danger-full-access"\n````\n',
+            ),
+            ("docs/api.md", "```ts\nexport type SandboxMode = 'read-only' | 'danger-full-access';\n```\n"),
         ],
     )
     def test_documentation_that_names_the_value_passes(self, tmp_path: Path, path: str, content: str):
-        """Prose that only names the value in an inline code span is not reported."""
+        """Documentation can name the mode in a code span or a type declaration."""
         target = tmp_path / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
@@ -678,6 +683,17 @@ class TestNoApprovalBypassDefaults:
         ("path", "content"),
         [
             ("docs/setup.md", '```toml\nsandbox_mode = "danger-full-access"\n```\n'),
+            (
+                "docs/setup.md",
+                '```ts\ntype SandboxMode = "read-only" | "danger-full-access";\n'
+                'sandboxMode = "danger-full-access";\n```\n',
+            ),
+            (
+                "docs/setup.md",
+                '```ts\ntype SandboxMode = "read-only" | "danger-full-access"; configure("danger-full-access");\n```\n',
+            ),
+            ("docs/setup.md", '```ts\nconst sandbox = "read-only" || "danger-full-access";\n```\n'),
+            ("skills/review/SKILL.md", '```ts\ntype SandboxMode = "read-only" | "danger-full-access";\n```\n'),
             ("docs/setup.md", "```\n`danger-full-access`\n```\n"),
             ("docs/setup.md", "````\n```\nsandbox `danger-full-access`\n````\n"),
             ("docs/setup.md", "```\nunclosed fence\nsandbox `danger-full-access`\n"),
