@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Mapping
 
 from .codex_resume import ResumeUnavailableError, defer_request_resume_to_live_hook, retry_request_resume
@@ -64,7 +65,7 @@ def apply_local_approval_continuation(
             guard_home=store.guard_home,
         )
     except NativeRunnerAuthorityError:
-        return updated, copy
+        return _display_unavailable(updated)
     projected_copy = projection.get("copy")
     summary = projection.get("resolution_summary")
     display_body = projection.get("display_body")
@@ -75,11 +76,20 @@ def apply_local_approval_continuation(
         or not isinstance(summary, str)
         or not isinstance(display_body, str)
     ):
-        return updated, copy
+        return _display_unavailable(updated)
     updated["resolution_summary"] = summary
     updated["copy"] = projected_copy
     updated["retry_hint"] = projected_copy["body"]
     return updated, {"title": projected_copy["title"], "body": display_body}
+
+
+def _display_unavailable(updated: dict[str, object]) -> tuple[dict[str, object], dict[str, str]]:
+    # The decision and send may already have completed. Never reuse the pre-send retry hint.
+    logging.getLogger(__name__).warning("Codex continuation display unavailable")
+    body = "Continuation details are unavailable. Check the original Codex chat for the outcome."
+    copy = {"title": "Decision saved.", "body": body}
+    updated.update(resolution_summary=body, copy=copy, retry_hint=body)
+    return updated, copy
 
 
 def _codex_continuation(
