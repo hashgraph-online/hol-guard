@@ -60,6 +60,7 @@ if TYPE_CHECKING:
     class _NativeReviewOptions(TypedDict, total=False):
         post_tool_evidence: PostToolEvidenceAttempt
         request_id: str
+        source_route_harness: str
 
 
 class CommandActivityWriter(Protocol):
@@ -166,7 +167,8 @@ class HookWorker(HookWorkerNativeMixin):
         guard_home: Path,
         home_dir: Path,
         cwd: Path | None,
-        source_ref_external_allowed: bool,
+        source_ref_external_allowed: bool = False,
+        source_route_harness: str | None = None,
         observe_mode: bool,
         deadline: float | None,
         policy_snapshot: Mapping[str, object] | None = None,
@@ -187,6 +189,8 @@ class HookWorker(HookWorkerNativeMixin):
             options["post_tool_evidence"] = post_tool_evidence
         if request_id is not None:
             options["request_id"] = request_id
+        if source_route_harness is not None:
+            options["source_route_harness"] = source_route_harness
         return review_raw_hook_native(
             payload=payload,
             harness=harness,
