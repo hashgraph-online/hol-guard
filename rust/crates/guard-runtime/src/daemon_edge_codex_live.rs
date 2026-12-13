@@ -3,9 +3,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use guard_contracts::{
-    GuardStoreResultV1, HookAdapterHostV1, GUARD_STORE_MAX_REQUEST_BYTES, GUARD_STORE_RESULT_SCHEMA,
-};
+use guard_contracts::{HookAdapterHostV1, GUARD_STORE_MAX_REQUEST_BYTES};
 use serde_json::{json, Map, Value};
 
 use crate::hook_adapter_op::codex_live_input::MAX_STORE_INPUT_BYTES;
@@ -18,18 +16,18 @@ mod prepared;
 #[cfg(any(unix, windows))]
 use prepared::repair_prepared_store_permissions;
 use prepared::{
-    call_codex_live_prepared, codex_live_projected_review, queue_outbox_wake, review_only_request,
-    signed_prepared_args, CODEX_LIVE_PREPARED,
+    call_codex_live_prepared, call_codex_live_store, codex_live_projected_review,
+    native_admission_retry, queue_outbox_wake, review_only_request, signed_prepared_args,
+    CODEX_LIVE_PREPARED,
 };
 
 pub(super) const CODEX_LIVE_DECISION: &str = "hook.codex_live_decision";
 // Leave room below the library worker's line limit for the signed fresh reply.
 const CODEX_LIVE_FORWARD_LIMIT: usize = 1_500_000;
 const FRESH_REVIEW_BUDGET_MS: u64 = 1_450;
-// A compatibility admission can record a relay binding the tool needs at
-// launch. Give it a brief chance to finish without holding the HTTP reply for
-// the normal library timeout.
-const COMPATIBILITY_ADMISSION_WAIT: Duration = Duration::from_secs(1);
+// Give an admission retry time to record the tool's relay binding without
+// holding the HTTP reply for the normal library timeout.
+const ADMISSION_RETRY_WAIT: Duration = Duration::from_secs(1);
 
 fn dropped(config: &ReadConfig, phase: &'static str) -> Option<(u16, Value, bool)> {
     let _ = super::super::record_diagnostic(
@@ -153,53 +151,6 @@ fn live_context_within_store_limit(
     escaped_bytes < GUARD_STORE_MAX_REQUEST_BYTES - 64 * 1024 - 128
 }
 
-fn call_codex_live_store(
-    config: &ReadConfig,
-    reads: &NativeReads,
-    method: &str,
-    args: Map<String, Value>,
-) -> Result<Option<GuardStoreResultV1>, ()> {
-    let Ok(state) = std::fs::canonicalize(Path::new(&config.guard_home).join("native-runtime"))
-    else {
-        return Ok(None);
-    };
-    let budget = Duration::from_millis(config.busy_timeout_ms);
-    let deadline = Instant::now() + budget;
-    let Ok(_gate) =
-        crate::hook_evidence_store_gate::hold_storage_gate(Path::new(&config.guard_home), budget)
-    else {
-        return Ok(None);
-    };
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
-        return Ok(None);
-    }
-    let timeout_ms = u64::try_from(remaining.as_micros().div_ceil(1_000)).map_err(|_| ())?;
-    let request = reads.store_request(config, method, args, timeout_ms);
-    let digest = crate::guard_store_op::request_digest(&request).map_err(|_| ())?;
-    let encoded = serde_json::to_vec(&json!({
-        "operation": "guard_store",
-        "deadline_budget_ms": timeout_ms,
-        "request": request,
-    }))
-    .map_err(|_| ())?;
-    let Some(raw) = crate::managed_resident::request_existing_owner(&state, &encoded, deadline)
-        .map_err(|_| ())?
-    else {
-        return Ok(None);
-    };
-    let wire = crate::strict_json_value(&raw).map_err(|_| ())?;
-    let reply: GuardStoreResultV1 = serde_json::from_value(wire).map_err(|_| ())?;
-    if reply.schema != GUARD_STORE_RESULT_SCHEMA
-        || reply.request_id != request.request_id
-        || reply.request_sha256 != digest
-        || reply.outbox_generation.is_some_and(|value| value < 0)
-    {
-        return Err(());
-    }
-    Ok(Some(reply))
-}
-
 fn complete_prepared(
     config: &ReadConfig,
     reads: &NativeReads,
@@ -246,7 +197,8 @@ fn complete_prepared(
         }
         "complete_codex_live_review"
     };
-    let result = match call_codex_live_store(config, reads, method, args) {
+    let deadline = Instant::now() + Duration::from_millis(config.busy_timeout_ms);
+    let result = match call_codex_live_store(config, reads, method, args, deadline) {
         Ok(Some(result)) => result,
         Ok(None) => return None,
         Err(()) => return dropped(config, "completion_store_result_unavailable"),
@@ -269,24 +221,28 @@ fn complete_prepared(
             ));
             let completed = body.get("completed") == Some(&Value::Bool(true));
             let needs_admission = completed
-                && !fresh_review.is_null()
+                && fresh_review["approval_reuse_status"] == "accepted"
                 && body.get("action").and_then(Value::as_str) == Some("allow")
                 && body.get("review_admission_handled") != Some(&Value::Bool(true));
             if let Some(generation) = generation {
                 queue_outbox_wake(reads, config, generation);
             }
             if needs_admission {
-                continuation["settled"] = Value::Object(body.clone());
-                continuation["outbox_generation"] = Value::Null;
-                // Even if the older admission callback fails, the spending
-                // decision is already durable and must not be submitted again.
-                if let Ok(args) = signed_prepared_args(config, std::mem::take(continuation)) {
-                    let _ = library::call_resident_within(
-                        config,
-                        CODEX_LIVE_PREPARED,
-                        args,
-                        COMPATIBILITY_ADMISSION_WAIT,
-                    );
+                let deadline = Instant::now() + ADMISSION_RETRY_WAIT;
+                if !native_admission_retry(config, reads, continuation, &now, deadline) {
+                    continuation["settled"] = Value::Object(body.clone());
+                    continuation["outbox_generation"] = Value::Null;
+                    if let Ok(args) = signed_prepared_args(config, std::mem::take(continuation)) {
+                        let remaining = deadline.saturating_duration_since(Instant::now());
+                        if !remaining.is_zero() {
+                            let _ = library::call_resident_within(
+                                config,
+                                CODEX_LIVE_PREPARED,
+                                args,
+                                remaining,
+                            );
+                        }
+                    }
                 }
             }
             body.remove("review_admission_handled");
@@ -353,8 +309,14 @@ fn codex_live_with_native_preparation(
         ("precheck_projection".to_owned(), Value::Bool(true)),
         ("live_input".to_owned(), original),
     ]);
-    let result = match call_codex_live_store(config, reads, "prepare_codex_live_decision", prepare)
-    {
+    let deadline = Instant::now() + Duration::from_millis(config.busy_timeout_ms);
+    let result = match call_codex_live_store(
+        config,
+        reads,
+        "prepare_codex_live_decision",
+        prepare,
+        deadline,
+    ) {
         Ok(Some(reply)) => reply,
         Ok(None) => return None,
         // Preparation may have committed an authority audit before its reply was lost.

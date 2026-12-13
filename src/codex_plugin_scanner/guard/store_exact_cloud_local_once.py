@@ -192,6 +192,7 @@ class StoreExactCloudLocalOnceMixin:
         claim_saved_approval: bool,
         now: str,
         spend_before_ms: int | None = None,
+        pause_plan: Mapping[str, object] | None = None,
     ) -> object:
         # The resident runs the retry's Keep blocked check, checks the claimed
         # identity, peeks the exact local-once allow and spends it or falls
@@ -217,6 +218,8 @@ class StoreExactCloudLocalOnceMixin:
         if spend_before_ms is not None:
             # The resident claims nothing once this answer-by time has passed.
             claim["spend_before_ms"] = spend_before_ms
+        if pause_plan is not None:
+            claim["pause_plan"] = dict(pause_plan)
         if key is not None and key_id is not None:
             try:
                 # The resident serves only once its verifier exists; a restart

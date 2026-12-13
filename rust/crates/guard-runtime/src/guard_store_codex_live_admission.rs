@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use guard_command::hook_adapter_value::OValue;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use crate::guard_store_args::Args;
 use crate::guard_store_db::StoreResult;
@@ -140,30 +140,18 @@ pub(super) fn record_in_transaction(
     now: &str,
     admission: &Value,
 ) -> StoreResult<()> {
-    let Some(payload) = admission.get("payload").and_then(Value::as_object) else {
+    let Some(record) = native_admitted_call::codex_review_admission_args(now, admission.clone())
+    else {
         return Ok(());
     };
-    let witness = ["tool_name", "tool_use_id"]
-        .into_iter()
-        .filter_map(|key| {
-            payload
-                .get(key)
-                .map(|value| (key.to_owned(), value.clone()))
-        })
-        .collect();
-    let record = Map::from_iter([
-        ("harness".to_owned(), json!("codex")),
-        ("now".to_owned(), json!(now)),
-        ("approval_reuse_status".to_owned(), json!("accepted")),
-        ("payload".to_owned(), Value::Object(witness)),
-        ("relay_call".to_owned(), admission.clone()),
-    ]);
     native_admitted_call::record_method(connection, guard_home, REVIEW_METHOD, &Args(&record))?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Map;
+
     use super::*;
 
     #[test]

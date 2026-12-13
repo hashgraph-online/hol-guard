@@ -136,7 +136,10 @@ def test_operational_checks_pass_for_hardened_workflows():
             """,
         )
         _write_file(plugin_dir / "package.json", '{"name": "fixture", "version": "1.0.0"}')
-        _write_file(plugin_dir / "package-lock.json", '{"name": "fixture", "lockfileVersion": 3}')
+        _write_file(
+            plugin_dir / "package-lock.json",
+            '{"name":"fixture","lockfileVersion":3,"packages":{"":{"name":"fixture","version":"1.0.0"}}}',
+        )
 
         results = run_operational_security_checks(plugin_dir)
 

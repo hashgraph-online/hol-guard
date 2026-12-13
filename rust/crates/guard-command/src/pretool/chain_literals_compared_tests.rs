@@ -105,6 +105,45 @@ fn a_value_compared_as_a_string_takes_the_display_stand_in() {
     }
 }
 
+/// A quoted literal may hold a blank: the shell passes it as one word, and
+/// the test compares the value with it like any other string.
+#[test]
+fn a_quoted_literal_with_a_blank_is_one_operand() {
+    let v = DISPLAY_VALUE;
+    for (command, expected) in [
+        (
+            "[ \"$(git branch --show-current)\" = \"main branch\" ] && echo yes",
+            format!("[ \"{v}\" = \"main branch\" ] && echo yes"),
+        ),
+        (
+            "test \"$(git branch --show-current)\" != 'release 2' && echo other",
+            format!("test \"{v}\" != 'release 2' && echo other"),
+        ),
+        (
+            "[ \"a b\" = \"$(git rev-parse --abbrev-ref HEAD)\" ]; echo done",
+            format!("[ \"a b\" = \"{v}\" ]; echo done"),
+        ),
+    ] {
+        assert_eq!(
+            projected(command).as_deref(),
+            Some(expected.as_str()),
+            "{command}"
+        );
+    }
+    for command in [
+        // A blank outside quotes still ends the word, so the test has more
+        // words than one comparison.
+        "[ \"$(git branch --show-current)\" = main branch ] && echo x",
+        // A quoted operand that expands or holds a pattern stays unread.
+        "[ \"$(git branch --show-current)\" = \"main $BRANCH\" ] && echo x",
+        "[ \"$(git branch --show-current)\" = \"main `id`\" ] && echo x",
+        "[ \"$(git branch --show-current)\" = \"ma *\" ] && echo x",
+        "[ \"$(git branch --show-current)\" = \"main\tbranch\" ] && echo x",
+    ] {
+        assert_eq!(projected(command), None, "{command}");
+    }
+}
+
 #[test]
 fn a_test_this_slot_does_not_read_keeps_the_substitution_opaque() {
     for command in [

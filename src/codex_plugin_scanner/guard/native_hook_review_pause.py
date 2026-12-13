@@ -147,6 +147,44 @@ def native_hook_review_pause_preview(
             if reuse is None and response is None:
                 return PauseSelection(action)
         raise NativeHookReviewReuseCompletionError("native_hook_review_reuse_completion_unavailable")
+    return _pause_preview(result)
+
+
+def native_hook_review_claimed_pause_preview(
+    store: object,
+    *,
+    harness: str,
+    artifact_id: str,
+    tool_name: str,
+    launch_target: str,
+    workspace: Path | None,
+    identity: str | None,
+    claimed_saved_allow_hash: str,
+    claimed_approval_request_id: str | None,
+    inputs: Mapping[str, object],
+) -> PausePreview:
+    """Ask the resident for the disposition without spending the live claim."""
+    settle = getattr(store, "settle_claimed_native_review", None)
+    if not callable(settle) or identity is None:
+        raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
+    facts = _review_settle_identity(harness, artifact_id, tool_name, launch_target, workspace)
+    try:
+        reply = settle(
+            **facts,
+            identity=identity,
+            claimed_saved_allow_hash=claimed_saved_allow_hash,
+            claimed_approval_request_id=claimed_approval_request_id,
+            claim_saved_approval=False,
+            pause_plan=inputs,
+        )
+    except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
+        raise NativeHookReviewPauseError("native_hook_review_pause_unavailable") from None
+    if not isinstance(reply, Mapping):
+        raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
+    return _pause_preview(reply)
+
+
+def _pause_preview(result: Mapping[str, object]) -> PausePreview:
     reuse = result.get("reuse")
     action = result.get("action")
     fallback = result.get("without_reuse")

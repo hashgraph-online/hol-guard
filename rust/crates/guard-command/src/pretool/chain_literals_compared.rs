@@ -361,16 +361,19 @@ fn word(
     let raw: String = chars[start..end].iter().collect();
     // An escape-free `$'word'` is the word `'word'`; its body passes the same
     // character check below, so a backslash keeps it unread.
-    let text = match raw.as_bytes() {
-        [b'$', b'\'', .., b'\''] if raw.len() >= 3 => &raw[2..raw.len() - 1],
-        [b'\'', .., b'\''] | [b'"', .., b'"'] if raw.len() >= 2 => &raw[1..raw.len() - 1],
-        _ => raw.as_str(),
+    let (text, quoted) = match raw.as_bytes() {
+        [b'$', b'\'', .., b'\''] if raw.len() >= 3 => (&raw[2..raw.len() - 1], true),
+        [b'\'', .., b'\''] | [b'"', .., b'"'] if raw.len() >= 2 => (&raw[1..raw.len() - 1], true),
+        _ => (raw.as_str(), false),
     };
     if raw == "[" || raw == "]" {
         return Some(Word::Literal(raw));
     }
+    // Inside quotes a blank is part of the word, as in `= "main branch"`:
+    // the operand stays one literal string. A bare word holding one cannot
+    // reach here, since the blank already ended it.
     text.chars()
-        .all(|c| c.is_ascii_alphanumeric() || "._/:@+-=!,%".contains(c))
+        .all(|c| c.is_ascii_alphanumeric() || "._/:@+-=!,%".contains(c) || (quoted && c == ' '))
         .then(|| Word::Literal(text.to_owned()))
 }
 

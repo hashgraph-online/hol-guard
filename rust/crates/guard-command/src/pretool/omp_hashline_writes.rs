@@ -319,8 +319,25 @@ fn unreadable_header(input: &str) -> Option<String> {
 /// mean another tool, such as a path they meant to read or a command they
 /// meant to run, so the call cannot change a file. Only `input` and a numeric
 /// `timeout` may be present.
+/// Oh My Pi labels every tool call it makes with a short intent string `i`
+/// ("Adding tests for the parser"). The label is shown to the user and never
+/// reaches the tool, so an edit carrying it changes the same files as the
+/// edit without it.
+pub(super) fn intent_label(key: &str, value: &serde_json::Value) -> bool {
+    key == "i" && value.is_string()
+}
+
+/// The edit's own keys, with any intent label set aside.
+pub(super) fn edit_keys(
+    input: &serde_json::Map<String, serde_json::Value>,
+) -> impl Iterator<Item = (&String, &serde_json::Value)> {
+    input
+        .iter()
+        .filter(|(key, value)| !intent_label(key, value))
+}
+
 pub(super) fn headerless_edit(input: &serde_json::Map<String, serde_json::Value>) -> bool {
-    let keys = input.iter().all(|(key, value)| match key.as_str() {
+    let keys = edit_keys(input).all(|(key, value)| match key.as_str() {
         "input" => value.is_string(),
         "timeout" => value.is_number(),
         _ => false,

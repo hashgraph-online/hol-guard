@@ -48,7 +48,7 @@ from ..resident_evidence_dispatch import ResidentEvidenceDispatch, run_resident_
 from ..runtime.extension_control_runtime import current_extension_control_binding_digest
 from .hook_worker_native import HookWorkerNativeMixin
 from .hook_worker_readiness import prepare_workspace_policy, workspace_readiness_facts
-from .hook_worker_unavailable import legacy_worker_route, unavailable_event_response
+from .hook_worker_unavailable import unavailable_event_response
 
 if TYPE_CHECKING:
     from typing import TypedDict
@@ -360,16 +360,11 @@ class HookWorker(HookWorkerNativeMixin):
         harness = runtime_harness or default_harness
         # Direct library callers may omit the daemon's Rust route. Project it
         # alongside the event so that they use the same routing rules.
-        if worker_route is None:
+        if worker_route is None or not event_name:
             event_name, worker_route = native_worker_event_route(
                 payload, harness=harness, event_name=event_name, guard_home=guard_home, deadline=deadline
             )
-        event_name = event_name or self._hook_event_name(payload, deadline)
-        if event_name is None and harness.strip().lower().replace("_", "-") == "claude-code":
-            candidate = payload.get("hook_event_name")
-            if isinstance(candidate, str) and candidate in {"PermissionRequest", "Stop", "Notification", "PostToolUse"}:
-                event_name = candidate
-        if event_name is None:
+        if worker_route is None or not event_name:
             return unavailable_event_response(
                 self,
                 payload=payload,
@@ -378,7 +373,6 @@ class HookWorker(HookWorkerNativeMixin):
                 workspace=workspace,
                 deadline=deadline,
             )
-        worker_route = worker_route if worker_route is not None else legacy_worker_route(harness, event_name, payload)
         lifecycle_settlement_attempted = False
         if worker_route == "claude_question":
             # The Rust resident owns the settlement transaction. Ask it before
@@ -481,11 +475,6 @@ class HookWorker(HookWorkerNativeMixin):
         if values and isinstance(values[-1], str) and values[-1].strip():
             return values[-1].strip()
         return None
-
-    def _hook_event_name(self, payload: Mapping[str, object], deadline: float | None = None) -> str | None:
-        from ..native_hook_render import canonical_hook_event_name
-
-        return canonical_hook_event_name(payload, guard_home=self.store.guard_home, deadline=deadline, for_worker=True)
 
 
 __all__ = [

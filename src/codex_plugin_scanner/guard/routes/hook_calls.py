@@ -349,18 +349,6 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
         now = datetime.now(timezone.utc).isoformat()
         original = codex_live_store_input(payload, home_dir=home_dir, native_context=args.get("live_input_context"))
         prepared = store.prepare_codex_live_decision(request_id=request_id, now=now, live_input=original)
-    if prepared is None:
-        request = store.get_approval_request(request_id)
-        previous = store.get_request_resume(request_id)
-        authority_resolved = (
-            isinstance(request, Mapping)
-            and request.get("resolution_action") == "allow"
-            and resolve_codex_live_allow_authority(store, request=request, request_id=request_id, now=now) is not None
-        )
-    else:
-        request = prepared.get("request")
-        previous = prepared.get("previous")
-        authority_resolved = prepared["authority_resolved"] is True
     reviewed_payload: dict[str, object] | None = None
     reviewed_workspace: Path | None = None
 
@@ -371,6 +359,16 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
         claimed_request_id: str | None,
     ) -> Mapping[str, object] | None:
         nonlocal reviewed_payload, reviewed_workspace
+        now_monotonic = time.monotonic()
+        review_deadline = now_monotonic + review_budget
+        if projected_hook_payload:
+            # The daemon's resident-call budget already covers queueing. Keep
+            # the payload budget as a cap for older daemons and direct calls.
+            caller_deadline = LIBRARY_CALL_DEADLINE.get()
+            if caller_deadline is not None:
+                if caller_deadline <= now_monotonic:
+                    return None
+                review_deadline = min(review_deadline, caller_deadline)
         result = server.hook_worker.review_http_payload(
             payload=dict(hook_payload),
             params={},
@@ -378,7 +376,7 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
             home_dir=home_dir,
             guard_home=store.guard_home,
             workspace=workspace,
-            deadline=time.monotonic() + review_budget,
+            deadline=review_deadline,
             event_name=payload["event_name"] if projected_hook_payload else None,
             worker_route=payload["worker_route"] if projected_hook_payload else None,
             claim_saved_approval=False,
@@ -424,6 +422,19 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
                 # Failure to decode or review must never release the waiting hook.
                 reviewed_response = None
     else:
+        if prepared is None:
+            request = store.get_approval_request(request_id)
+            previous = store.get_request_resume(request_id)
+            authority_resolved = (
+                isinstance(request, Mapping)
+                and request.get("resolution_action") == "allow"
+                and resolve_codex_live_allow_authority(store, request=request, request_id=request_id, now=now)
+                is not None
+            )
+        else:
+            request = prepared.get("request")
+            previous = prepared.get("previous")
+            authority_resolved = prepared["authority_resolved"] is True
         reviewed_response = review_codex_live_allow(
             request,
             payload,

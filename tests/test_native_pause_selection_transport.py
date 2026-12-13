@@ -6,10 +6,12 @@ from collections.abc import Mapping
 import pytest
 
 from codex_plugin_scanner.guard.native_hook_review_pause import (
+    NativeHookReviewPauseError,
     NativeHookReviewReuseCompletionError,
     PausePlan,
     PausePreview,
     PauseSelection,
+    native_hook_review_claimed_pause_preview,
     native_hook_review_pause_preview,
     terminal_review_selection,
 )
@@ -68,3 +70,36 @@ def test_terminal_selection_keeps_the_legacy_request_read_only(peer: str) -> Non
     else:
         assert preview() == PauseSelection("reuse", "allowed", response)
     assert observed == ["settle_native_review_reuse"]
+
+
+@pytest.mark.parametrize("reply", [{"action": "reuse", "reuse": "blocked", "without_reuse": "queue"}, "allowed"])
+def test_claimed_pause_preview_requires_a_native_plan(reply: object) -> None:
+    inputs = dict.fromkeys(("saved_decision", "custom_response", "containment_receipt_only", "package_response"), False)
+
+    class Store:
+        def settle_claimed_native_review(self, **args: object) -> object:
+            assert args["claim_saved_approval"] is False
+            assert "spend_before_ms" not in args
+            assert args["pause_plan"] == inputs
+            assert args["claimed_approval_request_id"] == "approval-1"
+            return reply
+
+    def preview():
+        return native_hook_review_claimed_pause_preview(
+            Store(),
+            harness="codex",
+            artifact_id="codex:bash",
+            tool_name="Bash",
+            launch_target="git status",
+            workspace=None,
+            identity="bound-identity",
+            claimed_saved_allow_hash="bound-identity",
+            claimed_approval_request_id="approval-1",
+            inputs=inputs,
+        )
+
+    if reply == "allowed":
+        with pytest.raises(NativeHookReviewPauseError, match="native_hook_review_pause_unavailable"):
+            preview()
+    else:
+        assert preview() == PausePreview("blocked", PausePlan("reuse", "queue"))

@@ -367,6 +367,13 @@ pub(super) fn run() -> Result<(), String> {
             write_bytes_response(&response)
         }
         [command, flag]
+            if command == crate::hook_policy_fence_window_op::REVIEW_REFRESH_COMMAND
+                && flag == "--stdin" =>
+        {
+            let response = crate::hook_policy_fence_window_op::run_refresh_command(io::stdin().lock())?;
+            write_bytes_response(&response)
+        }
+        [command, flag]
             if command == crate::hook_evidence_writer_op::contained_failure::RECORD_COMMAND
                 && flag == "--stdin" =>
         {

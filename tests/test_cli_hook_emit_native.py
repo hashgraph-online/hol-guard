@@ -42,6 +42,19 @@ def test_bridge_harness_fails_closed_without_a_rendering(monkeypatch: pytest.Mon
     assert payload["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
+def test_grok_uses_native_failure_output_without_generic_exit_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cli, "native_cli_hook_emit", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        cli, "native_hook_verdict_exit_code", lambda *_args, **_kwargs: pytest.fail("generic exit lookup")
+    )
+    stream = io.StringIO()
+
+    code = cli.emit_hook_review("grok", {"policy_action": "allow"}, event_name="PreToolUse", output_stream=stream)
+
+    assert code == 0
+    assert json.loads(stream.getvalue())["decision"] == "deny"
+
+
 def _fail_closed_line(harness: str, event_name: str) -> str:
     return json.dumps(fail_closed_response(harness, event_name), ensure_ascii=True, separators=(",", ":")) + "\n"
 

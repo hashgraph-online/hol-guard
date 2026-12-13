@@ -59,9 +59,12 @@ def test_runtime_availability_reuses_the_rust_answer(monkeypatch) -> None:
     policy._RUNTIME_AVAILABILITY_CACHE.clear()
 
 
-@pytest.mark.parametrize("route", ["permission_passthrough", None])
+@pytest.mark.parametrize(
+    ("event", "route"),
+    [("copilotPermissionRequest", "permission_passthrough"), (None, "permission_passthrough"), (None, None)],
+)
 def test_worker_event_route_projects_only_routing_metadata(
-    route: str | None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    event: str | None, route: str | None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     from codex_plugin_scanner.guard import native_hook_availability as policy
 
@@ -76,7 +79,7 @@ def test_worker_event_route_projects_only_routing_metadata(
             return {"event_name": "PermissionRequest"}
         return {
             "event_name": "PermissionRequest",
-            "worker_event_name": "copilotPermissionRequest",
+            "worker_event_name": event,
             "worker_route": route,
         }
 
@@ -92,7 +95,7 @@ def test_worker_event_route_projects_only_routing_metadata(
         event_name=None,
         guard_home=tmp_path,
         deadline=123.0,
-    ) == ("copilotPermissionRequest", route)
+    ) == ((event, route) if event is not None else (None, None))
 
 
 @pytest.mark.parametrize(
@@ -152,7 +155,7 @@ def test_worker_route_uses_local_rust_when_older_resident_only_supplies_event(
         event_name=None,
         guard_home=tmp_path,
         deadline=123.0,
-    ) == ("copilotPermissionRequest", standalone_route)
+    ) == (("copilotPermissionRequest", standalone_route) if standalone_route is not None else (None, None))
 
 
 def test_availability_response_uses_the_native_renderer(monkeypatch, tmp_path: Path) -> None:
