@@ -15,7 +15,20 @@ use chrono::{Datelike, NaiveDate, Weekday};
 /// Canonicalize an aware ISO date for a frozen continuation offer hash.
 /// Preserve the local date and offset rather than converting to UTC.
 pub(crate) fn canonical_aware_iso_datetime(text: &str) -> Option<String> {
-    let (date_len, true) = date_part(text.as_bytes())? else {
+    // In YYYY-Www-HH the dash separates the clock from a week with
+    // no weekday. An explicit weekday has a separator after one digit.
+    let bytes = text.as_bytes();
+    let date_prefix = if bytes.get(4..6) == Some(b"-W")
+        && bytes.get(8) == Some(&b'-')
+        && bytes
+            .get(9..11)
+            .is_some_and(|hour| hour.iter().all(u8::is_ascii_digit))
+    {
+        &bytes[..8]
+    } else {
+        bytes
+    };
+    let (date_len, true) = date_part(date_prefix)? else {
         return None;
     };
     let date = canonical_date(&text[..date_len])?;
@@ -247,6 +260,20 @@ fn iso_weeks(year: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::is_aware_iso_datetime;
+
+    #[test]
+    fn week_only_deadlines_use_monday_even_with_a_dash_separator() {
+        for (input, expected) in [
+            ("2026-W44-03:15:00+02:00", "2026-10-26T03:15:00+02:00"),
+            ("2026-W44-131500Z", "2026-10-26T13:15:00+00:00"),
+            ("2026-W44-4-03:15:00+02:00", "2026-10-29T03:15:00+02:00"),
+        ] {
+            assert_eq!(
+                super::canonical_aware_iso_datetime(input).as_deref(),
+                Some(expected)
+            );
+        }
+    }
 
     #[test]
     fn the_spellings_python_reads_as_aware_are_accepted() {
