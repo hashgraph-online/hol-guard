@@ -19,7 +19,9 @@ use std::time::{Duration, Instant};
 
 use crate::claude_hook_bridge::home_directory;
 use crate::claude_hook_bridge_http::remaining;
-use crate::daemon_policy_authority::load_authenticated_daemon_identity;
+use crate::daemon_policy_authority::{
+    daemon_pid_matches_command, load_authenticated_daemon_identity,
+};
 use crate::hook_process_spawn::{isolated_hook_environment, run_isolated_hook_process};
 
 #[path = "hook_bridge_daemon_reservation.rs"]
@@ -53,11 +55,25 @@ fn published_daemon_is_alive(guard_home: Option<&Path>) -> bool {
     let Some((state, _)) = load_authenticated_daemon_identity(home) else {
         return false;
     };
-    state
+    let Some(pid) = state
         .get("pid")
         .and_then(serde_json::Value::as_i64)
         .filter(|pid| *pid > 0)
-        .is_some_and(crate::onefile_extraction_reclaim::pid_alive)
+    else {
+        return false;
+    };
+    if !crate::onefile_extraction_reclaim::pid_alive(pid) {
+        return false;
+    }
+    let Some(port) = state
+        .get("port")
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|port| u16::try_from(port).ok())
+        .filter(|port| *port > 0)
+    else {
+        return false;
+    };
+    daemon_pid_matches_command(pid, home, port)
 }
 
 /// Run `command` to start the daemon, inside `deadline`. `true` when a

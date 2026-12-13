@@ -59,7 +59,7 @@ pub(crate) struct DirectLaneAckWait {
 /// How long a hook waits for the ACK of a snapshot the resident has already
 /// bound. The publisher writes the ACK as soon as the resident accepts the
 /// push, so this covers one ACK write, not a publish.
-const DIRECT_LANE_ACK_SETTLE: Duration = Duration::from_millis(500);
+const DIRECT_LANE_ACK_SETTLE: Duration = Duration::from_millis(250);
 const DIRECT_LANE_ACK_SETTLE_POLL: Duration = Duration::from_millis(5);
 
 pub(crate) struct DirectLaneBinding {
