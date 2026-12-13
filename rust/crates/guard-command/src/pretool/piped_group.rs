@@ -24,9 +24,15 @@ const MAX_COMMAND_BYTES: usize = 8192;
 
 /// Filters that read standard input and print a reshaping of it. Their
 /// options are still screened by the proof the filters half goes through.
+///
+/// `awk` and `sed` qualify because that proof admits only a program that
+/// neither runs a command nor opens a file named by what it reads: the awk
+/// screen refuses `system`, `getline`, `ENVIRON`, pipes and redirects, and
+/// the sed screen refuses `w`, `e` and in-place edits. What either reads can
+/// change only the text it prints.
 const FILTERS: &[&str] = &[
     "head", "tail", "wc", "sort", "uniq", "grep", "egrep", "fgrep", "rg", "cut", "tr", "cat", "nl",
-    "tac", "rev", "fold", "column", "jq",
+    "tac", "rev", "fold", "column", "jq", "awk", "sed",
 ];
 
 /// The list inside a leading brace group and the filter stages piped after
