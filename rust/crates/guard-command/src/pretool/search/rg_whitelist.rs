@@ -167,8 +167,10 @@ pub(super) fn roots_proven(roots: &[&str], globs: &[&str], context: ReadContext<
                 every_root_can_vanish &= can_vanish;
                 return matches.iter().all(|path| proven(path));
             }
+            // A glob the expansion refused may still match nothing.
+        } else {
+            every_root_can_vanish = false;
         }
-        every_root_can_vanish = false;
         let prefix: Vec<&str> = root
             .split('/')
             .take_while(|part| !part.contains(['*', '?', '[', '{']))

@@ -95,6 +95,8 @@ fn a_glob_root_that_reaches_the_re_included_file_keeps_its_review() {
         // A `../` scope folds case in both lists, so the shell may still
         // match nothing.
         "rg -n stage ../app/tests/UNIT-*",
+        // A glob the expansion refuses can match nothing just the same.
+        "rg -n stage tests/[x]*",
     ] {
         assert_ne!(action(&fixture, command), "allow", "{command}");
     }
