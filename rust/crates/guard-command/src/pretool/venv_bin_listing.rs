@@ -208,3 +208,27 @@ fn link_hops_screened(path: &Path) -> bool {
 
 /// The hop budget for a link chain, under the kernel's own limit.
 const MAX_LINK_HOPS: usize = 16;
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::link_hops_screened;
+    use std::os::unix::fs::symlink;
+
+    /// `readlink` prints the spelling a link stores. A credential-directory
+    /// alias in that spelling keeps the review even when the alias leads to
+    /// a plain folder and the file name is source code, which the
+    /// credential-name screen stands aside for.
+    #[test]
+    fn a_credential_directory_alias_in_a_link_destination_keeps_the_review() {
+        let root = tempfile::tempdir().expect("temporary directory");
+        let root = std::fs::canonicalize(root.path()).expect("canonical root");
+        let public = root.join("public");
+        std::fs::create_dir(&public).expect("public");
+        std::fs::write(public.join("run.py"), "print()").expect("script");
+        symlink(&public, root.join("secrets")).expect("alias");
+        symlink(root.join("secrets/run.py"), root.join("aliased")).expect("aliased link");
+        symlink(public.join("run.py"), root.join("plain")).expect("plain link");
+        assert!(!link_hops_screened(&root.join("aliased")));
+        assert!(link_hops_screened(&root.join("plain")));
+    }
+}

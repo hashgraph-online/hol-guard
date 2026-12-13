@@ -127,15 +127,6 @@ fn venv_home(label: &str) -> PathBuf {
     // target passes, but `ls -l` and `readlink` print the store's path.
     link(&interpreter, home.join(".ssh/shim"));
     link(&home.join(".ssh/shim"), venv.join("bin/python3.11"));
-    // A hop through a credential-directory alias: `secrets` links to a
-    // plain folder holding an interpreter link, so the canonical hop passes
-    // while `readlink` prints the `secrets` spelling.
-    link(&interpreter, home.join("work/public/python3"));
-    link(&home.join("work/public"), home.join("work/secrets"));
-    link(
-        &home.join("work/secrets/python3"),
-        venv.join("bin/python3.10"),
-    );
     // An interpreter installed below another account's home, as on a host
     // where the agent runs under its own user.
     let foreign = home
@@ -196,8 +187,6 @@ fn a_virtual_environment_interpreter_link_reads_as_metadata() {
             "ls -l .venv/bin/python3.11",
             "readlink .venv/bin/python3.11",
             "test -x .venv/bin/python3.11",
-            "ls -l .venv/bin/python3.10",
-            "readlink .venv/bin/python3.10",
             "ls -l .fake/bin/python",
             "ls -l .fake/bin/leak",
             "cat .venv/bin/python",
