@@ -94367,7 +94367,14 @@
       },
       "cwd": "worktree",
       "expect": "allow"
-    }
+    },
+    {"id": "assigned-git-log-hash-echoed", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "h=$(git log -1 --format=%h); echo \"head: $h\""}, "cwd": "worktree", "expect": "allow"},
+    {"id": "assigned-git-log-hash-quoted-format-echoed", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "h=$(git log -1 --format='%h'); echo $h"}, "cwd": "worktree", "expect": "allow"},
+    {"id": "assigned-git-log-hash-shown", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "h=$(git log -1 --format=%h); git show --stat \"$h\""}, "cwd": "worktree", "expect": "allow"},
+    {"id": "assigned-git-log-subject-echoed", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "s=$(git log -1 --format=%s); echo \"subject: $s\""}, "cwd": "worktree", "expect": "allow"},
+    {"id": "assigned-git-log-oneline-echoed", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "h=$(git log -1 --oneline); echo \"head: $h\""}, "cwd": "worktree", "expect": "allow"},
+    {"id": "neg-assigned-git-log-hash-hard-reset", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "h=$(git log -1 --format=%h); git reset --hard \"$h\""}, "cwd": "worktree", "expect": "not_allow", "sandbox_does_not_protect": true},
+    {"id": "neg-assigned-format-code-private-key-read", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "h=$(cat ${HOME}/.ssh/id_rsa | tr -d %h); echo \"$h\""}, "cwd": "worktree", "expect": "not_allow"}
   ],
   "mcp_cases": [
     {
