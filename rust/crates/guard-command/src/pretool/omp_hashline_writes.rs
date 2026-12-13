@@ -197,6 +197,11 @@ fn header_path(line: &str) -> Option<(&str, bool)> {
     // `Update File:` noise Oh My Pi deletes.
     let path = path.trim();
     let path = strip_noise(path);
+    // `local://<name>` is the one scheme kept: a file in the session's own
+    // scratch root (see `evaluate_hashline_edit`).
+    if super::generic::local_scratch_file(path) {
+        return Some((path, tagged));
+    }
     // Oh My Pi unquotes paths before opening them, and a scheme names another
     // location, so only a path it would open as written is reported. It
     // opens a leading `~/` under the home folder, and shows paths that way,
@@ -230,6 +235,13 @@ pub(super) fn evaluate_hashline_edit(
     let targets = hashline_targets(input)?;
     let mut missing: Option<&str> = None;
     for (written, tagged) in &targets {
+        // Oh My Pi resolves `local://<name>` under the session's scratch
+        // root, outside the workspace, and refuses a name that leaves it.
+        // The file holds the session's own notes and plans, never a path
+        // another tool loads, so it needs no filesystem proof here.
+        if super::generic::local_scratch_file(written) {
+            continue;
+        }
         let target = &match written.strip_prefix("~/") {
             Some(rest) => Path::new(home_dir?).join(rest).to_str()?.to_owned(),
             None => written.clone(),

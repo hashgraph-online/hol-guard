@@ -32,6 +32,7 @@ use crate::native_command_controls::CompiledNativeCommandControls;
 use goal::{goal_input, goal_state};
 use guard_contracts::{PreToolActionTypeV1, PreToolOperationV1, PreToolResultV1};
 pub(super) use host_refs::host_reference_reason;
+pub(in crate::pretool) use host_refs::local_scratch_file;
 use listing_proof::{listing, search_targets, walk_inside_session};
 use serde_json::{Map, Value};
 use std::time::Instant;
