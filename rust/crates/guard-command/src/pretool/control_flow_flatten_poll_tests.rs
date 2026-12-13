@@ -323,3 +323,66 @@ fn other_error_handling_keeps_its_review() {
         assert_eq!(flatten(command), None, "{command}");
     }
 }
+
+/// `exit` leaves a poll as `break` does, and also skips what follows the
+/// loop, which the flat list still holds. Each spelling flattens to the
+/// same pass as its `break` twin.
+#[test]
+fn a_poll_may_leave_through_exit() {
+    for (exit, broken) in [
+        (
+            r#"for i in 1 2 3; do b=$(git branch --show-current); case "$b" in ?*) exit 0;; esac; sleep 1; done"#,
+            r#"for i in 1 2 3; do b=$(git branch --show-current); case "$b" in ?*) break;; esac; sleep 1; done"#,
+        ),
+        (
+            "until false; do test -f build/done.txt && exit; echo waiting; sleep 2; done",
+            "until false; do test -f build/done.txt && break; echo waiting; sleep 2; done",
+        ),
+        (
+            r#"while true; do s=$(git status --short); if [ -z "$s" ]; then echo clean; exit 0; fi; sleep 5; done; echo after"#,
+            r#"while true; do s=$(git status --short); if [ -z "$s" ]; then echo clean; break; fi; sleep 5; done; echo after"#,
+        ),
+        (
+            "until false; do test -f build/done.txt && exit\t0; echo waiting; sleep 2; done",
+            "until false; do test -f build/done.txt && break; echo waiting; sleep 2; done",
+        ),
+        (
+            "until false; do test -f build/done.txt && exit   0; echo waiting; sleep 2; done",
+            "until false; do test -f build/done.txt && break; echo waiting; sleep 2; done",
+        ),
+        (
+            r#"for i in $(seq 1 5); do c=$(gh pr checks 12 | grep -c pending); [ "$c" -eq 0 ] && exit 3; sleep 10; done"#,
+            r#"for i in $(seq 1 5); do c=$(gh pr checks 12 | grep -c pending); [ "$c" -eq 0 ] && break; sleep 10; done"#,
+        ),
+    ] {
+        let flat = flatten(broken);
+        assert!(flat.is_some(), "{broken}");
+        assert_eq!(flatten(exit), flat, "{exit}");
+    }
+}
+
+/// An exit status the shell would expand or read for itself is not a plain
+/// way out, so the loop keeps its review.
+#[test]
+fn other_exits_keep_their_review() {
+    for command in [
+        r#"for i in 1 2 3; do b=$(git branch --show-current); case "$b" in ?*) exit $b;; esac; sleep 1; done"#,
+        r#"while true; do test -f a && exit "$(cat code)"; sleep 1; done"#,
+        "while true; do test -f a && exit 1234; sleep 1; done",
+        "while true; do test -f a && exit -1; sleep 1; done",
+        "while true; do test -f a && exit 0 1; sleep 1; done",
+        "while true; do test -f a && exit0; sleep 1; done",
+        "while true; do test -f a && return 0; sleep 1; done",
+        // Whitespace the shell keeps inside a word: `exit` is then another
+        // command, or the status is not a number.
+        "while true; do test -f a && exit\u{a0}; sleep 1; done",
+        "while true; do test -f a && \u{2003}exit 0; sleep 1; done",
+        "while true; do test -f a && exit 0\u{a0}; sleep 1; done",
+        "while true; do test -f a && break\u{a0}; sleep 1; done",
+        "for i in 1 2; do b=$(git branch --show-current); case \"$b\" in ?*) exit\u{3000}0;; esac; sleep 1; done",
+        // A leaving arm that binds a name still hands the tail a value.
+        r#"for i in 1 2; do b=$(git branch --show-current); case "$b" in ?*) n=1; exit 0;; esac; sleep 1; done; echo $n"#,
+    ] {
+        assert_eq!(flatten(command), None, "{command}");
+    }
+}
