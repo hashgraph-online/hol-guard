@@ -1,0 +1,149 @@
+"""Schemas for the silent sandbox effect model (contracts/effects).
+
+The examples in contracts/effects/examples are synthetic, and the Rust types in
+guard-contracts parse the same files (rust/crates/guard-contracts/tests/effect_contracts.rs).
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
+
+ROOT = Path(__file__).resolve().parents[1]
+EFFECTS = ROOT / "contracts" / "effects"
+NAMES = ("effect-class", "effect-record", "effect-policy", "harness-profile", "path-classes")
+
+
+def _schemas() -> dict[str, dict[str, Any]]:
+    return {name: json.loads((EFFECTS / f"{name}.v1.schema.json").read_text(encoding="utf-8")) for name in NAMES}
+
+
+SCHEMAS = _schemas()
+REGISTRY = Registry().with_resources((schema["$id"], Resource.from_contents(schema)) for schema in SCHEMAS.values())
+
+
+def _validator(name: str) -> Draft202012Validator:
+    return Draft202012Validator(SCHEMAS[name], registry=REGISTRY)
+
+
+def _errors(name: str, value: Any) -> list[str]:
+    return [error.message for error in _validator(name).iter_errors(value)]
+
+
+def _example(name: str) -> dict[str, Any]:
+    return json.loads((EFFECTS / "examples" / f"{name}.v1.example.json").read_text(encoding="utf-8"))
+
+
+EXAMPLES = {name: _example(name) for name in NAMES}
+CLASS_EXAMPLE = EXAMPLES["effect-class"]
+RECORD_EXAMPLE = EXAMPLES["effect-record"]
+POLICY_EXAMPLE = EXAMPLES["effect-policy"]
+PROFILE_EXAMPLE = EXAMPLES["harness-profile"]
+PATHS_EXAMPLE = EXAMPLES["path-classes"]
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_schema_is_valid_draft_2020_12(name: str) -> None:
+    Draft202012Validator.check_schema(SCHEMAS[name])
+    assert SCHEMAS[name]["additionalProperties"] is False
+    assert SCHEMAS[name]["properties"]["schemaVersion"] == {"const": f"guard.{name}.v1"}
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_example_validates(name: str) -> None:
+    assert _errors(name, EXAMPLES[name]) == []
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_unknown_field_is_rejected(name: str) -> None:
+    value = copy.deepcopy(EXAMPLES[name])
+    value["rawCommand"] = "synthetic"
+    assert _errors(name, value)
+
+
+@pytest.mark.parametrize("class_id", ["git", "Git.push", "git..push", "a.b.c.d.e", "git.push.*", ""])
+def test_class_id_shape(class_id: str) -> None:
+    value = dict(CLASS_EXAMPLE, id=class_id)
+    assert _errors("effect-class", value)
+
+
+def test_unknown_class_is_never_routine_or_relaxable() -> None:
+    value = dict(CLASS_EXAMPLE, id="unknown", area="unknown", tier="held-crossing", target="none")
+    assert _errors("effect-class", value) == []
+    assert _errors("effect-class", dict(value, tier="routine-crossing"))
+    assert _errors("effect-class", dict(value, relaxable=True))
+
+
+def test_contained_class_has_no_remote_target() -> None:
+    value = dict(CLASS_EXAMPLE, id="workspace.write", tier="contained", target="workspace-path")
+    assert _errors("effect-class", value) == []
+    assert _errors("effect-class", dict(value, target="git-remote-ref"))
+
+
+def test_record_holds_digests_not_raw_identities() -> None:
+    for field in ("targetDigest", "credentialDigest", "sessionDigest", "effectKey"):
+        value = dict(RECORD_EXAMPLE, **{field: "origin main"})
+        assert _errors("effect-record", value), field
+
+
+def test_crossing_record_needs_key_and_digest() -> None:
+    assert _errors("effect-record", dict(RECORD_EXAMPLE, effectKey=None))
+    denied = dict(
+        RECORD_EXAMPLE, kind="denied-attempt", verdict="denied", tier="denied", effectKey=None, effectDigest=None
+    )
+    assert _errors("effect-record", denied) == []
+
+
+def test_release_is_an_authorization_of_a_held_crossing() -> None:
+    released = dict(RECORD_EXAMPLE, kind="authorization", tier="held-crossing", verdict="released")
+    assert _errors("effect-record", released) == []
+    assert _errors("effect-record", dict(released, kind="crossing"))
+    assert _errors("effect-record", dict(released, tier="routine-crossing"))
+
+
+def test_contained_summary_sends_nothing_out() -> None:
+    summary = dict(
+        RECORD_EXAMPLE,
+        kind="contained-summary",
+        tier="contained",
+        verdict="contained",
+        bytesOut=0,
+        pathClasses=["root"],
+    )
+    assert _errors("effect-record", summary) == []
+    assert _errors("effect-record", dict(summary, bytesOut=1))
+    assert _errors("effect-record", dict(summary, pathClasses=["/synthetic/path"]))
+
+
+def test_policy_selects_classes_never_commands_or_tools() -> None:
+    rule = {"id": "by-tool", "classes": ["git.push.*"], "tool": "Bash", "outcome": "silent"}
+    assert _errors("effect-policy", dict(POLICY_EXAMPLE, rules=[rule]))
+    rule = {"id": "by-text", "classes": ["git push --force"], "outcome": "silent"}
+    assert _errors("effect-policy", dict(POLICY_EXAMPLE, rules=[rule]))
+
+
+def test_profile_state_locations_are_templates() -> None:
+    value = copy.deepcopy(PROFILE_EXAMPLE)
+    value["stateLocations"] = ["/synthetic/home/.example-agent"]
+    assert _errors("harness-profile", value)
+
+
+@pytest.mark.parametrize("class_id", ["secret", "host-trigger", "guard-state", "outside-root"])
+def test_protected_path_classes_are_always_denied(class_id: str) -> None:
+    value = copy.deepcopy(PATHS_EXAMPLE)
+    value["classes"] = [{"id": class_id, "boxAccess": "read-only", "patterns": ["{home}/.synthetic"]}]
+    assert _errors("path-classes", value)
+
+
+def test_root_is_journaled() -> None:
+    value = copy.deepcopy(PATHS_EXAMPLE)
+    value["classes"] = [{"id": "root", "boxAccess": "read-write-journaled", "patterns": ["{workspace}"]}]
+    assert _errors("path-classes", value) == []
+    value["classes"][0]["boxAccess"] = "box-owned"
+    assert _errors("path-classes", value)

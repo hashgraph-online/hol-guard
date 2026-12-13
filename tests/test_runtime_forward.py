@@ -230,3 +230,23 @@ def test_ctx_is_a_short_name_for_context(monkeypatch, prerequisite, tmp_path: Pa
     )
     assert run_guard_command(args, output_stream=io.StringIO()) == 0
     assert calls[0][1] == "context" and calls[0][-2:] == ["status", "--json"]
+
+
+def test_metrics_forwards_without_preparing_the_resident(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    from codex_plugin_scanner.cli import _build_parser
+    from codex_plugin_scanner.guard.cli.commands_router import run_guard_command
+
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **_: object) -> SimpleNamespace:
+        calls.append(list(argv))
+        return SimpleNamespace(returncode=0, stdout=b"{}\n")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    args = _build_parser("hol-guard", program_mode="hol-guard").parse_args(
+        ["metrics", "--guard-home", str(tmp_path), "--json", "--days", "7"]
+    )
+    assert run_guard_command(args, output_stream=io.StringIO()) == 0
+    assert prerequisite == []
+    assert calls[0][1] == "metrics"
+    assert calls[0][2:] == ["--guard-home", str(tmp_path), "--json", "--days", "7"]

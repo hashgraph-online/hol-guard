@@ -1,0 +1,43 @@
+# Friction metrics
+
+`hol-guard metrics` reports how often Guard interrupts tool calls. It is the baseline the
+[silent sandbox program](silent-sandbox-prd.md) measures itself against (PRD sections 2 and 14).
+
+```console
+hol-guard metrics                     # last 7 days, text table
+hol-guard metrics --days 30 --json    # last 30 days, JSON
+hol-guard metrics --until 2026-12-13 --exclude-harness example-rig
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--guard-home DIR` | Guard home to read. Defaults to the usual Guard home |
+| `--db FILE` | Read this store file instead, for example a copy |
+| `--until TIME` | End of the window, RFC 3339 or `YYYY-MM-DD` (midnight UTC). Defaults to now |
+| `--days N` | Window length, 1 to 3660. Defaults to 7 |
+| `--exclude-harness NAME` | Leave a harness out of the summary rate, for example test-rig traffic. Repeatable. The harness still appears in the per-harness table |
+| `--json` | Print the `guard-friction-metrics.v1` JSON document |
+
+## What it reports
+
+- **All time, before `--until`:** asks, the share never answered, and answers by allow and block.
+- **In the window:** asks (Watch-only observations excluded), distinct artifact hashes and distinct
+  tool-level artifact ids, tool calls (pre-tool hook receipts), and asks per 1,000 tool calls overall
+  and per harness.
+- **Approval reuse:** saved approvals accepted against calls where none applied.
+- **Prevented:** hook outcomes stopped by a block or by a sandbox requirement.
+- **Contained-run failures** recorded in the window.
+- **Ask families:** unproven command, package policy, secret-name screen, file tool review,
+  persistence, Git context, sandbox cannot run, unreviewed MCP tool, other. Families are matched on
+  Guard's own review summary text, so they are good for proportions, not exact counts.
+
+A rate is `null` in JSON, and `n/a` in the table, when the window has no tool calls.
+
+## Privacy and safety
+
+- The store is opened read-only (`query_only`), and nothing is written: the report does not start
+  the resident or create a key. It is safe to run on a copy of a store.
+- Output holds counts only. No command, path, artifact id, hash, summary text or payload leaves the
+  report.
+- A missing or unreadable store prints a `status: unavailable` document with a code and exits
+  non-zero.

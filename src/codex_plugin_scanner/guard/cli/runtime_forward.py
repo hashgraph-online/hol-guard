@@ -32,9 +32,11 @@ def configure_forward(
     name: str,
     help_text: str,
     aliases: tuple[str, ...] = (),
+    *,
+    needs_resident: bool = True,
 ) -> None:
     parser = subparsers.add_parser(name, help=help_text, add_help=False, aliases=list(aliases))
-    parser.set_defaults(forward_command=name)
+    parser.set_defaults(forward_command=name, forward_needs_resident=needs_resident)
     parser.add_argument("--guard-home")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("-h", "--help", dest="forward_help", action="store_true")
@@ -92,7 +94,7 @@ def run_forward(args: argparse.Namespace, *, output_stream: TextIO | None = None
             return _fail(_HOME_UNAVAILABLE, as_json, output)
         # The resident refuses every request until the home's verifier key
         # exists, and never creates it itself.
-        if not ensure_resident_prerequisite(home):
+        if getattr(args, "forward_needs_resident", True) and not ensure_resident_prerequisite(home):
             return _fail(_HOME_UNAVAILABLE, as_json, output)
         argv[:0] = ["--guard-home", str(home)]
     try:
