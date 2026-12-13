@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime, timezone
 from functools import partial
+from os.path import abspath
 from pathlib import Path
 
 from .capabilities import extract_declared_capabilities, limit_capabilities
@@ -179,10 +180,13 @@ def _declared_codex_child_capabilities(plugin_dir: Path) -> tuple[str, ...]:
 def _rebase_finding(finding: Finding, plugin_dir: Path, repo_root: Path) -> Finding:
     if not finding.file_path:
         return finding
-    file_path = Path(finding.file_path)
-    resolved_path = file_path.resolve() if file_path.is_absolute() else (plugin_dir / file_path).resolve()
+    file_path = plugin_dir / finding.file_path
     try:
-        rebased_path = resolved_path.relative_to(repo_root.resolve()).as_posix()
+        resolved_path, resolved_root = file_path.resolve(), repo_root.resolve()
+    except (OSError, RuntimeError):
+        resolved_path, resolved_root = Path(abspath(file_path)), Path(abspath(repo_root))
+    try:
+        rebased_path = resolved_path.relative_to(resolved_root).as_posix()
     except ValueError:
         return finding
     return replace(finding, file_path=rebased_path)

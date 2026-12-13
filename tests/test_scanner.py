@@ -157,6 +157,29 @@ class TestScanPlugin:
             finding.file_path for finding in result.findings if finding.rule_id == "MARKETPLACE_NAME_MISSING"
         } == marketplace_paths
 
+    def test_nested_marketplace_keeps_finding_when_path_cannot_resolve(self, tmp_path, monkeypatch):
+        marketplace = tmp_path / "alpha"
+        manifest = marketplace / ".agents/plugins/marketplace.json"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text('{"plugins":[]}', encoding="utf-8")
+        (marketplace / "package.json").write_text("{}", encoding="utf-8")
+        missing_config = marketplace / ".github/dependabot.yml"
+        original_resolve = Path.resolve
+
+        def resolve(path, *args, **kwargs):
+            if path == missing_config:
+                raise RuntimeError("Cannot resolve path")
+            return original_resolve(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "resolve", resolve)
+
+        result = scan_plugin(tmp_path)
+
+        assert any(
+            finding.rule_id == "DEPENDABOT_MISSING" and finding.file_path == "alpha/.github/dependabot.yml"
+            for finding in result.findings
+        )
+
     def test_with_marketplace_plugin(self):
         result = scan_plugin(FIXTURES / "with-marketplace")
         mp_cat = next(c for c in result.categories if c.name == "Marketplace")
