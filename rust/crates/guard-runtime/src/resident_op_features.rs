@@ -145,6 +145,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     guard_contracts::MCP_RUNTIME_EVIDENCE_FEATURE,
     guard_contracts::RUNTIME_DETECTOR_RUN_FEATURE,
     guard_contracts::RUNNER_AUTHORITY_FEATURE,
+    "harness-shim-launcher-environment-v1",
     guard_contracts::LOCAL_CLI_GRANT_FEATURE,
     guard_contracts::LOCAL_CLI_REALLOW_FEATURE,
     guard_contracts::LOCAL_CLI_HOOK_FEATURE,
