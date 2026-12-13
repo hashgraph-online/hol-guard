@@ -9198,6 +9198,10 @@
       "commands": [
         "type -p git",
         "type -p node"
+      ],
+      "benign_exit_commands": [
+        "type -p git",
+        "type -p node"
       ]
     },
     {

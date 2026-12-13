@@ -122,10 +122,12 @@ fn silent_lookup_keeps_the_signed_link_without_interrupting_the_path_check() {
         .ends_with(RELAY_SIGNED_LINK));
     inputs.ask = false;
     inputs.harness = "claude-code".into();
-    assert!(signed(&inputs)["reason"]
-        .as_str()
-        .unwrap()
-        .ends_with(RELAY_SIGNED_LINK));
+    assert!(
+        signed(&inputs)["hookSpecificOutput"]["permissionDecisionReason"]
+            .as_str()
+            .unwrap()
+            .ends_with(RELAY_SIGNED_LINK)
+    );
 }
 
 #[test]
