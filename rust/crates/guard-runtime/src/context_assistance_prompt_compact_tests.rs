@@ -1,0 +1,107 @@
+use super::compact_bash_output;
+use serde_json::{json, Value};
+
+const PYTEST: &str = "\
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-8.3.4, pluggy-1.5.0
+cachedir: .pytest_cache
+rootdir: /work/project
+plugins: anyio-4.6.0
+collected 40 items
+
+tests/test_a.py .................... [ 50%]
+tests/test_b.py .........F.......... [100%]
+
+=================================== FAILURES ===================================
+___________________________________ test_ten ___________________________________
+    assert 1 == 2
+========================= 1 failed, 39 passed in 0.31s =========================";
+
+fn payload(tool: &str, stdout: &str) -> Value {
+    json!({
+        "hook_event_name": "PostToolUse",
+        "tool_name": tool,
+        "tool_input": {"command": "python -m pytest"},
+        "tool_response": {
+            "stdout": stdout,
+            "stderr": "",
+            "interrupted": false,
+            "isImage": false,
+            "noOutputExpected": false
+        }
+    })
+}
+
+fn allowed() -> Value {
+    json!({"policy_action": "allow", "hookSpecificOutput": {"hookEventName": "PostToolUse"}})
+}
+
+fn updated_stdout(response: &Value) -> Option<&str> {
+    response
+        .pointer("/hookSpecificOutput/updatedToolOutput/stdout")
+        .and_then(Value::as_str)
+}
+
+#[test]
+fn an_allowed_claude_bash_result_is_compacted_without_losing_the_failure() {
+    let mut response = allowed();
+    compact_bash_output(&mut response, &payload("Bash", PYTEST), "claude-code");
+    let stdout = updated_stdout(&response).unwrap_or_default();
+    assert!(stdout.len() < PYTEST.len());
+    assert!(stdout.contains("tests/test_a.py [20 passed] [ 50%]"));
+    assert!(stdout.contains("tests/test_b.py .........F.......... [100%]"));
+    assert!(stdout.contains("    assert 1 == 2"));
+    assert!(!stdout.contains("platform linux"));
+    for key in ["stderr", "interrupted", "isImage", "noOutputExpected"] {
+        assert!(
+            response
+                .pointer(&format!("/hookSpecificOutput/updatedToolOutput/{key}"))
+                .is_some(),
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn a_warning_keeps_its_reason_and_still_gets_the_compacted_output() {
+    let mut response = json!({
+        "policy_action": "warn",
+        "hookSpecificOutput": {
+            "hookEventName": "PostToolUse",
+            "permissionDecisionReason": "reason"
+        }
+    });
+    compact_bash_output(&mut response, &payload("Bash", PYTEST), "claude-code");
+    assert!(updated_stdout(&response).is_some());
+    assert_eq!(
+        response["hookSpecificOutput"]["permissionDecisionReason"],
+        "reason"
+    );
+}
+
+#[test]
+fn a_blocked_result_is_never_replaced() {
+    let mut response = json!({
+        "decision": "block",
+        "reason": "held",
+        "continue": true,
+        "policy_action": "block",
+        "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "held"}
+    });
+    let before = response.clone();
+    compact_bash_output(&mut response, &payload("Bash", PYTEST), "claude-code");
+    assert_eq!(response, before);
+}
+
+#[test]
+fn other_apps_tools_and_small_outputs_are_left_alone() {
+    for (harness, tool, stdout) in [
+        ("codex", "Bash", PYTEST),
+        ("claude-code", "Read", PYTEST),
+        ("claude-code", "Bash", "ok\n"),
+    ] {
+        let mut response = allowed();
+        compact_bash_output(&mut response, &payload(tool, stdout), harness);
+        assert_eq!(response, allowed(), "{harness} {tool}");
+    }
+}
