@@ -56,10 +56,12 @@ fn normalized(mut result: PreToolResultV1) -> PreToolResultV1 {
     // Only these three authority identities intentionally change in migration.
     // Compare every decision, reason, observation, segment, evidence, count, and
     // observation digest. This does NOT test authenticated approval continuity.
+    // The evaluation's wall-clock time differs between any two runs.
     if let Some(extensions) = result.command_extensions.as_mut() {
         extensions.binding.program_digest.clear();
         extensions.binding.catalog_digest.clear();
         extensions.binding.control_effective_digest.clear();
+        extensions.evaluation_elapsed_ms = None;
     }
     result
 }

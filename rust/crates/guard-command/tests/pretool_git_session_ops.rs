@@ -521,8 +521,10 @@ fn dependency_symlink_is_quiet_only_between_checkouts_of_one_repository() {
         session.assert_not_allow(&command);
     }
     // The session folder holds the primary checkout, so its linked worktree is
-    // written like the folder itself: any other link gets the decision it
-    // would get inside the primary checkout.
+    // written like the folder itself: any other link is allowed exactly when
+    // it would be inside the primary checkout. A stopped link may still differ
+    // in how it stops, since containment covers the folder and not a worktree
+    // outside it.
     let mut mismatches = Vec::new();
     for (source, destination) in [
         (format!("{primary}/node_modules"), ".envrc"),
@@ -543,7 +545,7 @@ fn dependency_symlink_is_quiet_only_between_checkouts_of_one_repository() {
                 (result.minimum_action, result.reason_code)
             };
             let (in_worktree, in_primary) = (decide(&worktree), decide(&primary));
-            if in_worktree.0 != in_primary.0 {
+            if (in_worktree.0 == "allow") != (in_primary.0 == "allow") {
                 mismatches.push(format!(
                     "{source} -> {destination}{suffix}: {in_worktree:?} vs {in_primary:?}"
                 ));
