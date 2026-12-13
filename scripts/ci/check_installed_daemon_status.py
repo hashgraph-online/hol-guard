@@ -108,7 +108,8 @@ def _check_case(console: Path, home: Path, expected: dict[str, object], root: Pa
     args = ["daemon", "status", "--guard-home", str(home)]
     report: dict[str, object] = {
         "running": False,
-        "guard_home": str(home),
+        # The public emitter redacts paths under this test's isolated HOME.
+        "guard_home": f"~/{home.name}",
         "version": __version__,
         "cli_version": __version__,
         "daemon_version": None,
@@ -119,7 +120,15 @@ def _check_case(console: Path, home: Path, expected: dict[str, object], root: Pa
         actual = subprocess.check_output([sys.executable, "-I", str(console), *argv], cwd=root, text=True, timeout=15)
         assert actual == _observed_console(console, argv, home)
         if use_json:
-            assert cast(object, json.loads(actual)) == report
+            payload = cast(object, json.loads(actual))
+            assert isinstance(payload, dict), "installed daemon status JSON is not an object"
+            fields = cast(dict[str, object], payload)
+            missing = sorted(report.keys() - fields.keys())
+            changed = sorted(key for key in report.keys() & fields.keys() if fields[key] != report[key])
+            extra = len(fields.keys() - report.keys())
+            assert fields == report, (
+                f"installed daemon status JSON: missing={missing}, changed={changed}, extra={extra}"
+            )
         else:
             assert '"running": false' in actual and '"daemon_version": null' in actual
             for field in ("pid", "port"):
