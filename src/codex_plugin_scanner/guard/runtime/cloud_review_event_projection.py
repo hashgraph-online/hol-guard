@@ -7,11 +7,7 @@ from pathlib import Path
 from typing import cast
 
 from ..continuation_runtime import continuation_offer_payload
-from ..continuation_snapshot import (
-    CONTINUATION_CAPABILITIES,
-    non_resumable_continuation_snapshot,
-    validated_continuation_snapshot,
-)
+from ..continuation_snapshot import CONTINUATION_CAPABILITIES
 from ..native_runner_authority import NativeRunnerAuthorityError
 from ..review_contracts import (
     GuardReviewContractError,
@@ -223,15 +219,7 @@ def project_cloud_review_event(
             )
         stored_event = decode_stored_review_event(outbox_row)
         terminal_projection = _terminal_projection(stored_event.continuation_result)
-        if stored_event.continuation_snapshot_checked:
-            continuation = stored_event.continuation_snapshot
-        else:
-            raw_continuation = stored_event.snapshot.get("continuation_snapshot_json")
-            continuation = (
-                non_resumable_continuation_snapshot(stored_event.snapshot)
-                if raw_continuation is None
-                else validated_continuation_snapshot(raw_continuation)
-            )
+        continuation = stored_event.continuation_snapshot
         if continuation is None:
             raise StoredReviewEventError(
                 "continuation_snapshot_invalid",
