@@ -223,16 +223,20 @@ def project_cloud_review_event(
             )
         stored_event = decode_stored_review_event(outbox_row)
         terminal_projection = _terminal_projection(stored_event.continuation_result)
-        raw_continuation = stored_event.snapshot.get("continuation_snapshot_json")
-        if raw_continuation is None:
-            continuation = non_resumable_continuation_snapshot(stored_event.snapshot)
+        if stored_event.continuation_snapshot_checked:
+            continuation = stored_event.continuation_snapshot
         else:
-            continuation = validated_continuation_snapshot(raw_continuation)
-            if continuation is None:
-                raise StoredReviewEventError(
-                    "continuation_snapshot_invalid",
-                    "Stored Review event continuation snapshot is invalid.",
-                )
+            raw_continuation = stored_event.snapshot.get("continuation_snapshot_json")
+            continuation = (
+                non_resumable_continuation_snapshot(stored_event.snapshot)
+                if raw_continuation is None
+                else validated_continuation_snapshot(raw_continuation)
+            )
+        if continuation is None:
+            raise StoredReviewEventError(
+                "continuation_snapshot_invalid",
+                "Stored Review event continuation snapshot is invalid.",
+            )
         try:
             event = build_cloud_review_event(
                 stored_event.snapshot,

@@ -43,6 +43,8 @@ class StoredReviewEvent:
     snapshot: dict[str, object]
     stream_sequence: int
     wire_event_type: str
+    continuation_snapshot: dict[str, object] | None = None
+    continuation_snapshot_checked: bool = False
 
 
 def decode_stored_review_event(row: dict[str, object]) -> StoredReviewEvent:
@@ -69,6 +71,7 @@ def decode_stored_review_event(row: dict[str, object]) -> StoredReviewEvent:
         raise StoredReviewEventError(str(answer.get("reason")), str(answer.get("message")))
     decoded = cast("dict[str, object]", event)
     continuation_result = decoded["continuation_result"]
+    continuation_snapshot = decoded.get("continuation_snapshot")
     native_replay = decoded["native_replay"]
     return StoredReviewEvent(
         continuation_result=cast("dict[str, object]", continuation_result)
@@ -83,4 +86,8 @@ def decode_stored_review_event(row: dict[str, object]) -> StoredReviewEvent:
         snapshot=cast("dict[str, object]", decoded["snapshot"]),
         stream_sequence=cast(int, decoded["stream_sequence"]),
         wire_event_type=str(decoded["wire_event_type"]),
+        continuation_snapshot=cast("dict[str, object]", continuation_snapshot)
+        if isinstance(continuation_snapshot, dict)
+        else None,
+        continuation_snapshot_checked="continuation_snapshot" in decoded,
     )
