@@ -122,6 +122,7 @@ fn answer_unknown_continuation_projection(
     if !matches!(
         request.kind.as_str(),
         "continuation_replay_plan"
+            | "continuation_replay_source_plan"
             | "continuation_request_offer"
             | "continuation_offer_target"
             | "continuation_store_coordinate"
