@@ -407,6 +407,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-storage-retention-v1",
     "native-resident-state-prune-v1",
     "native-sqlite-store-probe-v1",
+    "native-store-quarantine-file-stats-v1",
     "native-sqlite-store-salvage-v1",
     "native-desktop-notification-v1",
     "native-grok-executable-v1",
