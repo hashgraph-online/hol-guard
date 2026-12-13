@@ -3,7 +3,14 @@
 import tempfile
 from pathlib import Path
 
-from codex_plugin_scanner.models import GRADE_LABELS, CategoryResult, CheckResult, ScanResult, get_grade
+from codex_plugin_scanner.models import (
+    GRADE_LABELS,
+    CategoryResult,
+    CheckResult,
+    ScanResult,
+    build_severity_counts,
+    get_grade,
+)
 from codex_plugin_scanner.scanner import scan_plugin
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -98,6 +105,32 @@ class TestScanPlugin:
         r1 = scan_plugin(str(FIXTURES / "good-plugin"))
         r2 = scan_plugin(FIXTURES / "good-plugin")
         assert r1.score == r2.score
+
+    def test_mixed_hosts_count_shared_findings_once(self, tmp_path):
+        codex_manifest = tmp_path / ".codex-plugin" / "plugin.json"
+        codex_manifest.parent.mkdir()
+        manifest = '{"name":"shared-tools","description":"Shared scanner fixture","version":"1.0.0"}'
+        codex_manifest.write_text(manifest, encoding="utf-8")
+        (tmp_path / "gemini-extension.json").write_text(manifest, encoding="utf-8")
+        for filename in ("first.js", "second.js"):
+            (tmp_path / filename).write_text('export const total = eval("1 + 1");', encoding="utf-8")
+
+        result = scan_plugin(tmp_path)
+
+        assert result.ecosystems == ("codex", "gemini")
+        findings = [finding for finding in result.findings if finding.rule_id == "DANGEROUS_DYNAMIC_EXECUTION"]
+        assert len(findings) == 2
+        assert {finding.file_path for finding in findings} == {"first.js", "second.js"}
+        assert result.severity_counts == build_severity_counts(result.findings)
+        assert (
+            sum(
+                finding.rule_id == "DANGEROUS_DYNAMIC_EXECUTION"
+                for category in result.categories
+                for check in category.checks
+                for finding in check.findings
+            )
+            == 4
+        )
 
     def test_returns_6_categories(self):
         result = scan_plugin(FIXTURES / "good-plugin")

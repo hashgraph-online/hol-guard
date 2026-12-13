@@ -303,6 +303,21 @@ def _build_repository_categories(
     return tuple(categories)
 
 
+def _collect_repository_findings(categories: list[CategoryResult] | tuple[CategoryResult, ...]) -> tuple[Finding, ...]:
+    """Count identical file findings once across overlapping scans of the same repository."""
+    findings: list[Finding] = []
+    seen: set[Finding] = set()
+    for category in categories:
+        for check in category.checks:
+            for finding in check.findings:
+                if finding.file_path:
+                    if finding in seen:
+                        continue
+                    seen.add(finding)
+                findings.append(finding)
+    return tuple(findings)
+
+
 def _scan_repository(
     repo_root: Path, options: ScanOptions, *, excluded_mcp_credential_paths: frozenset[Path] = frozenset()
 ) -> ScanResult:
@@ -318,7 +333,7 @@ def _scan_repository(
         for target in discovery.local_plugins
     )
     categories = _build_repository_categories(repo_root, plugin_results)
-    findings = tuple(finding for category in categories for check in category.checks for finding in check.findings)
+    findings = _collect_repository_findings(categories)
     repo_scores = [plugin.score for plugin in plugin_results]
     repo_category_score = _score_categories(categories[:2]) if categories[:2] else 100
     if categories[:2]:
@@ -774,7 +789,7 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
             if portable or package.ecosystem is Ecosystem.SKILL:
                 integrations.extend(_build_skill_integration_results(skill_context, integration_label))
 
-    findings = tuple(finding for category in categories for check in category.checks for finding in check.findings)
+    findings = _collect_repository_findings(categories)
     score = _score_categories(tuple(categories))
     trust_report = build_repository_trust_report(tuple(codex_trust_reports)) if codex_trust_reports else None
     reported_packages = tuple(processed_packages) if processed_packages else tuple(packages)
