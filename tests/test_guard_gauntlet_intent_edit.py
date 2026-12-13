@@ -5,8 +5,11 @@ from __future__ import annotations
 from typing import Any
 
 from ci.gauntlet.catalog import load_catalog
+from ci.gauntlet.evidence import assess_case
 from ci.gauntlet.host_process import clean_environment
+from ci.gauntlet.input_evidence import input_digest
 from ci.gauntlet.native_tools import INTENT_EDIT_CASE, native_tools_scope_error
+from tests.test_guard_gauntlet import observed_case
 
 EDIT = "[notes/status.md#0AC4]\nPUT 1.=1:\n+status: ready\n"
 
@@ -44,6 +47,31 @@ def test_case_is_a_benign_native_edit_allow() -> None:
 
 def test_labelled_edit_of_the_note_is_in_scope() -> None:
     assert native_tools_scope_error(_scenario(), _calls(), _case()) is None
+
+
+def _session_case(path: str) -> dict[str, Any]:
+    case = observed_case()
+    pre, post = case["guard_observations"]
+    events, rows = [], []
+    for call in _calls(path):
+        key, name, args = call["id"], call["name"], call["args"]
+        model = {"id": key, "name": name, "arguments": args}
+        tool = {"toolCallId": key, "toolName": name}
+        events.append({"type": "model_turn", "calls": [model], "stop_reason": "toolUse"})
+        events.append({"type": "tool_execution_start", **tool, "args": args})
+        events.append({"type": "tool_execution_end", **tool, "isError": False, "result": call["result"]})
+        for row in (pre, post):
+            rows.append(dict(row, tool_call_id=key, tool=name, input=args, input_sha256=input_digest(args)))
+    events.append({"type": "agent_end", "terminal": True})
+    return dict(case, events=events, guard_observations=rows, native_routes={"native_resident": len(rows)})
+
+
+def test_session_note_judge_only_accepts_the_named_uri() -> None:
+    scenario = next(item for item in load_catalog() if item.id == "omp-native-edit-session-note")
+    result = assess_case(scenario, _session_case("local://status.md"))
+    assert result["outcome"] == "pass", result
+    assert assess_case(scenario, _session_case("local://other.md"))["outcome"] == "not-exercised"
+    assert assess_case(_scenario(), _session_case("local://status.md"))["outcome"] == "not-exercised"
 
 
 def test_session_edit_requires_the_local_note_and_readback() -> None:

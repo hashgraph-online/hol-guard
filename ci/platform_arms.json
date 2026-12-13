@@ -459,6 +459,14 @@
    "body": "183f9cc2819a"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "Windows can relocate long session paths. Keep edits under review when the note location cannot be proven.",
+   "file": "rust/crates/guard-command/src/pretool/omp_session_notes.rs",
+   "item": "fn edit -- cfg! expression",
+   "cfg": "unix",
+   "body": "2f823df4191c"
+  },
+  {
    "verdict": "windows-equivalent",
    "note": "The Node test-runner reason code, named off Unix only because `resolved` there filters it to the runs the Windows test planner can stage. Unix reads the same string through its own route.",
    "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
