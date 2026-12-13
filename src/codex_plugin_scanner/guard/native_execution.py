@@ -242,6 +242,7 @@ def _resident_request(
             "hook_evidence_writer",
             "hook_post_tool_single_evidence",
             "hook_post_tool_evidence",
+            "hook_post_tool_resume",
             "local_mcp_grant_decide",
             "contributed_mcp_decide",
             "approval_proof_decide",

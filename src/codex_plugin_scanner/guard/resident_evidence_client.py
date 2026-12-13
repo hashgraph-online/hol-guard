@@ -49,6 +49,7 @@ _POST_TOOL_FEATURE: Final = "hook-evidence-post-tool-v1"
 _POST_TOOL_EDGE_FEATURE: Final = "hook-post-tool-edge-evidence-v1"
 _POST_TOOL_EDGE_V2_FEATURE: Final = "hook-post-tool-edge-evidence-v2"
 _POST_TOOL_SINGLE_ROUTE_FEATURE: Final = "hook-post-tool-single-evidence-route-v1"
+_POST_TOOL_DISCOVERY_HANDOFF_FEATURE: Final = "hook-post-tool-discovery-handoff-v1"
 _PRE_TOOL_FEATURE: Final = "hook-evidence-pre-tool-v1"
 _FINAL_PRE_TOOL_FEATURE: Final = "hook-evidence-final-pre-tool-v1"
 _EDGE_EVIDENCE_FEATURE: Final = "hook-edge-evidence-v1"
@@ -161,10 +162,11 @@ class ResidentEvidenceClient:
         capabilities = runtime.capabilities
         post_tool_edge = required_feature in (_POST_TOOL_EDGE_FEATURE, _POST_TOOL_EDGE_V2_FEATURE)
         single_route = required_feature == _POST_TOOL_SINGLE_ROUTE_FEATURE
-        modern_route = required_feature == POST_TOOL_EVIDENCE_ACK_FEATURE
+        modern_route = required_feature in (POST_TOOL_EVIDENCE_ACK_FEATURE, _POST_TOOL_DISCOVERY_HANDOFF_FEATURE)
         operation = {
             _POST_TOOL_SINGLE_ROUTE_FEATURE: "hook_post_tool_single_evidence",
             POST_TOOL_EVIDENCE_ACK_FEATURE: "hook_post_tool_evidence",
+            _POST_TOOL_DISCOVERY_HANDOFF_FEATURE: "hook_post_tool_resume",
         }.get(required_feature, "hook_evidence_writer")
         if capabilities is not None and required_feature not in capabilities.features:
             if post_tool_edge or modern_route:
