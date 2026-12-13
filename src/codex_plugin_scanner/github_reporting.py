@@ -9,10 +9,11 @@ from pathlib import Path
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
+from .evidence_lifetime import parse_timestamp
 from .github_request import REQUEST_TIMEOUT_SECONDS, github_request_json
 from .markdown_support import escape_markdown_text
 from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, ScanResult, max_severity
-from .universal_result import _parse_timestamp, build_universal_result
+from .universal_result import build_universal_result
 
 PR_COMMENT_MARKER = "<!-- hol-guard-pr-comment -->"
 VALID_PR_COMMENT_MODES = frozenset({"auto", "always", "off"})
@@ -73,7 +74,7 @@ def build_scan_quality_signals(
     )
     coverage = universal["coverage"]
     decision = universal["decision"]
-    collected_at = _parse_timestamp(result.timestamp)
+    collected_at = parse_timestamp(result.timestamp)
     current_time = now or datetime.now(timezone.utc)
     evidence_age = _format_evidence_age(collected_at, current_time)
     first_remediation = next(
