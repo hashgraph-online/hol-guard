@@ -13220,6 +13220,19 @@
       "expect": "not_allow"
     },
     {
+      "id": "omp-glob-project-typescript-sources",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "path": "src/**/*.ts"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "omp-glob-sources-beside-env-backup",
       "fix_area": "omp",
       "harnesses": [
