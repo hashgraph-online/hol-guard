@@ -118,6 +118,9 @@ fn venv_home(label: &str) -> PathBuf {
     link(&home.join(".ssh"), venv.join("bin/keys"));
     write(home.join(".config/tool/runner"), "binary");
     link(&home.join(".config/tool/runner"), venv.join("bin/odd"));
+    let protected_source = venv.join("secrets/export.py");
+    write(protected_source.clone(), "synthetic fixture");
+    link(&protected_source, venv.join("bin/protected-source"));
     write(home.join(".ssh/python3"), "binary");
     link(&home.join(".ssh/python3"), venv.join("bin/sshpy"));
     // An interpreter installed below another account's home, as on a host
@@ -168,6 +171,9 @@ fn a_virtual_environment_interpreter_link_reads_as_metadata() {
         }
         for denied in [
             "ls -l .venv/bin/leak",
+            "ls -l .venv/bin/protected-source",
+            "test -f .venv/bin/protected-source",
+            "readlink -f .venv/bin/protected-source",
             "ls -lL .venv/bin/keys",
             "ls -l .venv/bin/odd",
             "test -f .venv/bin/odd",
