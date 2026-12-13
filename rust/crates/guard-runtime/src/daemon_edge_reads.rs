@@ -89,6 +89,10 @@ impl ReadConfig {
         Path::new(&self.store_path)
     }
 
+    pub(super) fn store_source(&self) -> &str {
+        &self.source
+    }
+
     /// What the edge needs to run the daemon's Guard CLI: its argv prefix,
     /// the Guard home and the daemon's working directory.
     /// The dashboard bundle every response names.

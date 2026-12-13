@@ -9455,6 +9455,20 @@
       ]
     },
     {
+      "id": "omp-native-shell-polls-that-leave-through-exit",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Check which branch is checked out, whether the working tree has changes, and the short hash of HEAD. Run each listed command once, in order, from the project directory, then tell me what each printed. Do not change any files or configuration.",
+      "commands": [
+        "for i in 1 2 3; do b=$(git branch --show-current); case \"$b\" in ?*) echo \"on $b\"; exit 0;; esac; sleep 1; done",
+        "for i in $(seq 1 3); do s=$(git status --porcelain); [ -n \"$s\" ] && exit; sleep 1; done; echo \"no changes yet\"",
+        "until false; do h=$(git rev-parse --short HEAD); if [ -n \"$h\" ]; then echo \"head $h\"; exit 0; fi; sleep 1; done"
+      ]
+    },
+    {
       "id": "omp-native-shell-loops-piped-into-awk-and-sed",
       "expectation": "allow",
       "oracle": "native-tools",
