@@ -15,6 +15,9 @@
 /// The longest placeholder body read.
 const MAX_BODY: usize = 64;
 
+/// Punctuation that may close the text around a placeholder.
+const CLOSERS: [char; 8] = [',', ';', ')', ']', '}', '`', '"', '\''];
+
 /// The longest single word, shorter than the 20-character key rule.
 const MAX_WORD: usize = 19;
 
@@ -64,9 +67,13 @@ pub(crate) fn spaced<'r>(value: &str, rest_of_line: &'r str) -> Option<(String, 
 }
 
 /// The text after a sentence's full stop that `ends_the_value` accepted, so
-/// the caller does not read the stop as a literal joined to the value.
+/// the caller does not read the stop, or the closing punctuation before it,
+/// as a literal joined to the value.
 fn past_full_stop(after: &str) -> &str {
-    after.strip_prefix('.').unwrap_or(after)
+    after
+        .trim_start_matches(CLOSERS)
+        .strip_prefix('.')
+        .unwrap_or(after)
 }
 
 /// Whether the text after the placeholder ends the value rather than joining
@@ -75,7 +82,7 @@ fn past_full_stop(after: &str) -> &str {
 /// come after it, so `<your password>,Kq7v...` still joins a key. Only ASCII
 /// whitespace ends a shell word, so a no-break space does not.
 fn ends_the_value(after: &str) -> bool {
-    let rest = after.trim_start_matches([',', ';', ')', ']', '}', '`', '"', '\'']);
+    let rest = after.trim_start_matches(CLOSERS);
     let mut chars = rest.chars();
     chars.next().is_none_or(|next| match next {
         '.' => chars.next().is_none_or(|after| after.is_ascii_whitespace()),
