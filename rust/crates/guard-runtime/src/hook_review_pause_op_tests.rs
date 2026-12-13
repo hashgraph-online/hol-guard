@@ -82,6 +82,33 @@ fn a_store_peek_can_choose_the_pause_without_spending_or_taking_the_write_lock()
         let mut expected = reply["payload"].clone();
         expected["terminal_reuse"] = json!(true);
         assert_eq!(advertised["payload"], expected);
+        args["select_without_spend"] = json!(true);
+        let selected = effect(&args);
+        assert_eq!(selected["status"], "ok", "{selected}");
+        let selected_action = if saved {
+            "saved_decision"
+        } else if block {
+            "reuse"
+        } else {
+            "queue"
+        };
+        assert_eq!(
+            selected["payload"],
+            json!({
+                "reuse": block.then_some("blocked"),
+                "action": selected_action,
+                "without_reuse": (selected_action == "reuse").then_some("queue"),
+                "selected_without_spend": true,
+            })
+        );
+        args["terminal_selection"] = json!({"terminal_review": {}});
+        let invalid = effect(&args);
+        assert_eq!(invalid["status"], "error", "{invalid}");
+        assert_eq!(
+            invalid["payload"]["message"],
+            "native_review_reuse_completion_invalid"
+        );
+        args.as_object_mut().unwrap().remove("terminal_selection");
         writer.execute_batch("ROLLBACK").unwrap();
         drop(writer);
 

@@ -88,3 +88,27 @@ fn a_post_tool_fallback_never_asks_to_retry_the_action() {
         }
     }
 }
+
+#[test]
+fn restart_refusal_names_repair_only_for_events_that_can_be_retried() {
+    for (event, names_repair) in [
+        ("PreToolUse", true),
+        ("UserPromptSubmit", true),
+        ("PostToolUse", false),
+    ] {
+        let input = json!({
+            "harness": "codex",
+            "payload": {"hook_event_name": event},
+            "reason_code": "native_hook_event_unavailable",
+            "failure_code": crate::managed_resident::RESTART_CIRCUIT_OPEN,
+        });
+        let standalone = super::cli(&serde_json::to_vec(&input).unwrap()).unwrap();
+        let resident = super::response("codex", event, false, input.as_object().unwrap()).unwrap();
+        assert_eq!(standalone["response"], resident);
+        assert_eq!(
+            resident.to_string().contains("hol-guard repair"),
+            names_repair,
+            "{event}: {resident}"
+        );
+    }
+}

@@ -339,16 +339,17 @@ fn harness_response_inner(
 }
 
 /// Whether the person turned CIGAR off for this app on the Protect screen.
-/// Adds CIGAR's pointers for a finished Claude Code tool call: where a
-/// searched name is defined, or where a failing test and the code it calls
-/// are. Only for an allowed call, with CIGAR and project context on.
+/// Adds CIGAR's pointers for a finished Claude Code or Codex tool call: where
+/// a searched name is defined, or where a failing test and the code it calls
+/// are. Both show a `PostToolUse` hook's `additionalContext` to the model.
+/// Only for an allowed call, with CIGAR and project context on.
 fn tool_pointers(
     response: &mut Value,
     envelope: &GuardHookEnvelopeV2,
     harness: &str,
     store: &PolicySnapshotStore,
 ) {
-    if harness != "claude-code" || !allowed(response) {
+    if !posttool::shows_pointers(harness) || !allowed(response) {
         return;
     }
     let Some(cwd) = prompt_cwd(envelope).map(Path::new) else {

@@ -100,7 +100,7 @@ fn readiness_probes_the_requested_workspace_with_the_live_childs_publication() {
     record(&original, "/other-work", None);
     assert!(!check_workspace(&config, "/other-work", no_probe));
     record(&original, "/work", Some(&reply(2)));
-    let replacement = Arc::new(start_resident(&config).unwrap());
+    let replacement = start_resident(&config).unwrap();
     let mut swapped_resident = false;
     assert!(!check_workspace(&config, "/work", |_, _| {
         residents()
