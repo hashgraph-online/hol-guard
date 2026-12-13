@@ -1226,7 +1226,7 @@ def _has_risky_approval_default(relative_path: Path, content: str, *, declared: 
         for match in pattern.finditer(content):
             index = bisect.bisect_right(line_starts, match.start()) - 1
             line_start = line_starts[index]
-            if code_lines[index] and is_sandbox_mode_type_alias(lines[index]):
+            if code_lines[index] and is_sandbox_mode_type_alias(MARKDOWN_BLOCKQUOTE_PREFIX_RE.sub("", lines[index])):
                 continue
             if "\n" in match.group(0) or code_lines[index]:
                 return True

@@ -18,4 +18,4 @@ _SANDBOX_MODE_TYPE_ALIAS = re.compile(
 
 def is_sandbox_mode_type_alias(line: str) -> bool:
     """Recognize a line containing only a union of supported sandbox-mode literals."""
-    return _SANDBOX_MODE_TYPE_ALIAS.fullmatch(line) is not None
+    return _SANDBOX_MODE_TYPE_ALIAS.fullmatch(line.removesuffix("\r")) is not None
