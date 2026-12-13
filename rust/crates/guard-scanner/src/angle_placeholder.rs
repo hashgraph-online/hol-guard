@@ -1,0 +1,94 @@
+//! Angle-bracket placeholders whose description holds spaces.
+//!
+//! Setup guides and command help write the value a reader must supply in
+//! angle brackets. A bracketed name without spaces is already a placeholder
+//! (see `reference_value`). A description such as `<your password>` or
+//! `<a locally generated value>` has spaces, and the credential rule stops its
+//! value at the first one, so the match holds only `<your`. This module reads
+//! the rest of the bracket from the line so the caller can judge the whole
+//! placeholder and the text after it.
+//!
+//! The words must read as words: letters only, each word in one case or
+//! capitalised, none as long as a generated key. A bracket holding digits,
+//! a mixed-case run or a long run is left to the credential rule.
+
+/// The longest placeholder body read.
+const MAX_BODY: usize = 64;
+
+/// The longest single word, shorter than the 20-character key rule.
+const MAX_WORD: usize = 19;
+
+/// The whole placeholder and the line text after it, when `value` opens an
+/// angle-bracket description that holds spaces and closes later on the line.
+/// A quoted value must close its quote right after the bracket, whether the
+/// rule read it whole or stopped at the first space. The returned value keeps
+/// its quotes, so the caller reads it as it would `"<NAME>"`.
+pub(crate) fn spaced<'r>(value: &str, rest_of_line: &'r str) -> Option<(String, &'r str)> {
+    let quote = value
+        .chars()
+        .next()
+        .filter(|first| matches!(first, '"' | '\''));
+    let opened = value[quote.map_or(0, char::len_utf8)..].strip_prefix('<')?;
+    if let Some(quote) = quote {
+        // A quoted value is read to its closing quote, spaces included.
+        if let Some(body) = opened
+            .strip_suffix(quote)
+            .and_then(|inner| inner.strip_suffix('>'))
+        {
+            return (descriptive(body) && ends_the_value(rest_of_line))
+                .then(|| (value.to_owned(), rest_of_line));
+        }
+    }
+    if opened.contains('>') || !rest_of_line.starts_with(' ') {
+        return None;
+    }
+    let window = rest_of_line
+        .get(..rest_of_line.len().min(MAX_BODY + 1))
+        .unwrap_or(rest_of_line);
+    let close = window.find('>')?;
+    let body = format!("{opened}{}", &rest_of_line[..close]);
+    if !descriptive(&body) {
+        return None;
+    }
+    let after = &rest_of_line[close + 1..];
+    let (whole, after) = match quote {
+        Some(quote) => (
+            format!("{quote}<{body}>{quote}"),
+            after.strip_prefix(quote)?,
+        ),
+        None => (format!("<{body}>"), after),
+    };
+    ends_the_value(after).then_some((whole, after))
+}
+
+/// Whether the text after the placeholder ends the value rather than joining
+/// more characters to it. A full stop ends a sentence only when nothing
+/// follows it on the word.
+fn ends_the_value(after: &str) -> bool {
+    let mut chars = after.chars();
+    chars.next().is_none_or(|next| match next {
+        '.' => chars.next().is_none_or(char::is_whitespace),
+        _ => next.is_whitespace() || matches!(next, ',' | ';' | ')' | ']' | '}' | '`' | '"' | '\''),
+    })
+}
+
+/// Whether `body` is a short run of plain words.
+fn descriptive(body: &str) -> bool {
+    body.len() <= MAX_BODY
+        && body
+            .bytes()
+            .all(|byte| byte.is_ascii_alphabetic() || matches!(byte, b' ' | b'-' | b'_' | b'.'))
+        && body
+            .split([' ', '-', '_', '.'])
+            .filter(|word| !word.is_empty())
+            .all(|word| word.len() <= MAX_WORD && one_case(word))
+}
+
+/// Whether `word` is all lower case, all upper case, or capitalised.
+fn one_case(word: &str) -> bool {
+    let tail = &word[1..];
+    word.bytes().all(|byte| byte.is_ascii_lowercase())
+        || word.bytes().all(|byte| byte.is_ascii_uppercase())
+        || (word.as_bytes()[0].is_ascii_uppercase()
+            && tail.bytes().all(|byte| byte.is_ascii_lowercase()))
+}
