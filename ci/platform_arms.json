@@ -1211,6 +1211,14 @@
    "body": "f2fb61e2f089"
   },
   {
+   "verdict": "other-platform",
+   "note": "This arm compiles only on targets that are neither Unix nor Windows. It declines named-user home expansion before any shim is rendered or written; it does not fall back to a caller-controlled relative import. Windows has a separate named-home resolver and a Windows-only current-versus-legacy launcher parity test.",
+   "file": "rust/crates/guard-runtime/src/adapters/harness_adapter/shim_launcher_env.rs",
+   "item": "fn named_home(_ctx: &Ctx, _name: &str) -> Option<PathBuf>",
+   "cfg": "not(any(unix, windows))",
+   "body": "f8a2c5508f73"
+  },
+  {
    "verdict": "posix-primitive",
    "note": "Windows has no execute bit; `os.access(path, os.X_OK)` there is true for any existing file, and `which` already narrows candidates by `PATHEXT`. Same answer as `shutil.which` on Windows.",
    "file": "rust/crates/guard-runtime/src/adapters/harness_adapter/which.rs",
