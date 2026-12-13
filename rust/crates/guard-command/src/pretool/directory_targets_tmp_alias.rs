@@ -32,6 +32,6 @@ pub(crate) fn unaliased_root(supplied: &str) -> PathBuf {
     private_tmp_spelling(path).unwrap_or_else(|| path.to_path_buf())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "search_root_tmp_alias_tests.rs"]
 mod search_root_tests;
