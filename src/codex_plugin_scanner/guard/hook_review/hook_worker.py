@@ -36,7 +36,7 @@ from ..codex_hook_launch_runtime import hook_processes_contained
 from ..config import load_guard_config
 from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
 from ..native_hook_adapter import hook_adapter_memo
-from ..native_hook_availability import native_worker_event_route
+from ..native_hook_availability import native_runtime_harness_values, native_worker_event_route
 from ..native_hook_edge import review_raw_hook_native
 from ..native_policy_snapshot import get_native_policy_snapshot_publisher
 from ..native_policy_snapshot_acked import acked_snapshot_binding_for_store as acked_snapshot_binding_for_store
@@ -356,7 +356,20 @@ class HookWorker(HookWorkerNativeMixin):
         payload = dict(payload)
         payload.setdefault(HOOK_EXECUTION_ENVIRONMENT_KEY, None)
         if runtime_harness is None and params:
-            runtime_harness = self._runtime_harness(params)
+            values = params.get("runtime-harness", [])
+            if values:
+                projection = native_runtime_harness_values(values, guard_home=guard_home, deadline=deadline)
+                resolved = projection.get("runtime_harness", False) if projection is not None else False
+                if resolved is not None and not isinstance(resolved, str):
+                    return unavailable_event_response(
+                        self,
+                        payload=payload,
+                        harness=default_harness,
+                        guard_home=guard_home,
+                        workspace=workspace,
+                        deadline=deadline,
+                    )
+                runtime_harness = resolved
         harness = runtime_harness or default_harness
         # Direct library callers may omit the daemon's Rust route. Project it
         # alongside the event so that they use the same routing rules.
@@ -469,12 +482,6 @@ class HookWorker(HookWorkerNativeMixin):
             _ = writer.submit_post_tool_activity(harness=harness, event=event, payload=payload)
 
         run_resident_evidence(self, record)
-
-    def _runtime_harness(self, params: Mapping[str, list[str]]) -> str | None:
-        values = params.get("runtime-harness", [])
-        if values and isinstance(values[-1], str) and values[-1].strip():
-            return values[-1].strip()
-        return None
 
 
 __all__ = [
