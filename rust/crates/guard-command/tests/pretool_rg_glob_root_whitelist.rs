@@ -84,6 +84,8 @@ fn a_glob_root_that_reaches_the_re_included_file_keeps_its_review() {
         "rg -n stage tests/*",
         "rg -n stage tests/fix*",
         "rg -n stage tests",
+        // Under `nullglob` an empty glob vanishes and rg walks the cwd.
+        "rg -n stage tests/none-*",
     ] {
         assert_ne!(action(&fixture, command), "allow", "{command}");
     }
