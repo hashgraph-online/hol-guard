@@ -1253,6 +1253,7 @@ mod policy_bundle_store_identities;
 #[cfg(test)]
 mod policy_bundle_transport_tests;
 mod policy_decision_lookup_op;
+mod policy_delivery_status;
 mod policy_document_decide_op;
 mod policy_document_op;
 mod policy_effective;
