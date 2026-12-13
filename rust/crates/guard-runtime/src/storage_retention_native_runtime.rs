@@ -212,4 +212,31 @@ mod tests {
             .count();
         assert_eq!(remaining_hex, MIN_KEEP_RUNTIME_DIRS);
     }
+
+    #[test]
+    fn prunes_aged_daemon_lifecycle_files_while_keeping_newest_64() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join(DAEMON_LIFECYCLE_DIR);
+        fs::create_dir_all(&root).expect("daemon-lifecycle");
+        let mut newest_mtime = 0.0_f64;
+        for index in 0..70 {
+            let file = root.join(format!("000{index:04}-record.json"));
+            fs::write(&file, b"{}").expect("record");
+            let mtime = modified_seconds(&fs::symlink_metadata(&file).expect("meta"));
+            if mtime > newest_mtime {
+                newest_mtime = mtime;
+            }
+        }
+        assert_eq!(
+            prune_stale_daemon_lifecycle(dir.path(), newest_mtime + 60.0),
+            0
+        );
+        let deleted = prune_stale_daemon_lifecycle(
+            dir.path(),
+            newest_mtime + MAX_LIFECYCLE_AGE_SECONDS + 1_000.0,
+        );
+        assert_eq!(deleted, 6);
+        let remaining = fs::read_dir(&root).expect("dir").count();
+        assert_eq!(remaining, MIN_KEEP_LIFECYCLE_FILES);
+    }
 }
