@@ -152,7 +152,7 @@ fn inline_span(
             && !assignment.raw.contains("((")
             && matches!(
                 chars[at - 1],
-                ' ' | '\t' | '.' | ',' | '-' | '/' | '"' | '\'' | '='
+                ' ' | '\t' | '.' | ',' | '-' | '/' | '"' | '\'' | '=' | '%'
             );
         if at == assignment.name_start || own_word {
             continue;

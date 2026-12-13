@@ -26,6 +26,9 @@ _PUBLISHED_RULE_LINKS_BY_ID = {
     "UNINSPECTED_PACKAGED_BINARY": "uninspected-packaged-binary",
 }
 _SAFE_EXAMPLES = {
+    "PLUGIN_JSON_INVALID": (
+        "Correct the JSON syntax at the reported location, then rerun the scanner on the plugin manifest."
+    ),
     "HARDCODED_SECRET": (
         "Revoke and rotate the exposed credential, remove the literal from the reported file, "
         "and load the replacement from an approved runtime secret store."
@@ -46,11 +49,22 @@ _SAFE_EXAMPLES = {
         "For example, use name: summarize for a skill in a summarize directory."
     ),
     "MCP_REMOTE_URL_INSECURE": (
-        "Set the MCP server URL to its verified HTTPS endpoint, such as https://mcp.example/mcp."
+        "Use the server's verified HTTPS endpoint, such as https://mcp.example/mcp, without credentials in the URL. "
+        "Reserve HTTP for loopback development."
     ),
     "GITHUB_ACTIONS_WRITE_ALL": (
         "Set contents: read for a checkout-only job and grant additional scopes only to jobs that need them."
     ),
+}
+_DANGEROUS_EXAMPLES = {
+    "PLUGIN_JSON_INVALID": "Ship a plugin manifest with a trailing comma after the final property.",
+    "HARDCODED_SECRET": "Commit a real API token as a string in the plugin source.",
+    "MCP_CREDENTIAL_PATH_ACCESS": "Give the MCP launcher the path to your personal SSH private key.",
+    "GITHUB_ACTION_UNPINNED": "Use a third-party action at a mutable branch or version tag.",
+    "SKILL_LOCAL_REFERENCE_UNAVAILABLE": "Link to references/guide.md without including it in the skill bundle.",
+    "SKILL_FRONTMATTER_INVALID": "Set the name to summarize when the skill is installed in a directory named digest.",
+    "MCP_REMOTE_URL_INSECURE": "Use plain HTTP for an external MCP server that receives credentials or user data.",
+    "GITHUB_ACTIONS_WRITE_ALL": "Grant write access to all scopes on a workflow that only checks out source.",
 }
 
 
@@ -79,7 +93,9 @@ def _rule(
         safe_example=_SAFE_EXAMPLES.get(
             rule_id, f"Use a documented safe configuration that avoids {title.lower()}, then rerun the scanner."
         ),
-        dangerous_example=f"Ship with {title.lower()} present or enabled without reviewing its impact.",
+        dangerous_example=_DANGEROUS_EXAMPLES.get(
+            rule_id, f"Ship with {title.lower()} present or enabled without reviewing its impact."
+        ),
     )
 
 

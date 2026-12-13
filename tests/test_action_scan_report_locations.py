@@ -157,14 +157,41 @@ def test_sarif_encodes_filename_bytes_and_keeps_findings_with_unsupported_locati
 
 
 @pytest.mark.parametrize(
-    ("rule", "path", "guidance"),
+    ("rule", "path", "guidance", "unsafe_example"),
     [
-        ("HARDCODED_SECRET", "src/config.py", "Revoke and rotate the exposed credential"),
-        ("MCP_CREDENTIAL_PATH_ACCESS", ".mcp.json", "Use a dedicated credential scoped to the service"),
-        ("GITHUB_ACTION_UNPINNED", ".github/workflows/ci.yml", "reviewed full 40-character commit SHA"),
+        (
+            "HARDCODED_SECRET",
+            "src/config.py",
+            "Revoke and rotate the exposed credential",
+            "a real API token",
+        ),
+        (
+            "MCP_CREDENTIAL_PATH_ACCESS",
+            ".mcp.json",
+            "Use a dedicated credential scoped to the service",
+            "your personal SSH private key",
+        ),
+        (
+            "GITHUB_ACTION_UNPINNED",
+            ".github/workflows/ci.yml",
+            "reviewed full 40-character commit SHA",
+            "a mutable branch or version tag",
+        ),
+        (
+            "PLUGIN_JSON_INVALID",
+            "plugin.json",
+            "Correct the JSON syntax at the reported location",
+            "a trailing comma",
+        ),
+        (
+            "SKILL_LOCAL_REFERENCE_UNAVAILABLE",
+            "skills/digest/SKILL.md",
+            "Bundle the referenced file inside the skill directory",
+            "without including it in the skill bundle",
+        ),
     ],
 )
-def test_action_reports_include_specific_security_remediation(tmp_path, rule, path, guidance):
+def test_action_reports_include_specific_remediation(tmp_path, rule, path, guidance, unsafe_example):
     finding = Finding(rule, Severity.HIGH, "security", "Fixture", "Fixture", file_path=path, line_number=7)
     result = ScanResult(90, "A", (), "2026-11-30T00:00:00Z", str(tmp_path), findings=(finding,))
     options = {"profile": "default", "policy_pass": True, "raw_score": result.score}
@@ -172,6 +199,7 @@ def test_action_reports_include_specific_security_remediation(tmp_path, rule, pa
     payload = build_action_scan_payload(result, **options)
     explanation = payload["findings"][0]["explanation"]
     assert guidance in explanation["safeExample"]
+    assert unsafe_example in explanation["dangerousExample"]
     assert explanation["evidenceLocation"] == {"filePath": path, "lineNumber": 7}
 
     markdown = render_action_scan_output(result, output_format="markdown", **options)

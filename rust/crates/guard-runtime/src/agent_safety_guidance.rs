@@ -56,7 +56,7 @@ const SAFETY_GUIDANCE: &str = concat!(
     "<!-- HOL GUARD MANAGED SAFETY DOCUMENT v2 -->\n",
     include_str!("agent_safety_guidance.md")
 );
-const LEGACY_SAFETY_DIGESTS: [&str; 5] = [
+const LEGACY_SAFETY_DIGESTS: [&str; 6] = [
     // Guidance before the self-approval section: unprefixed, then v2-prefixed.
     "8dfc18925c07e425e6ac5e5c4b5aba27d15e9bba4472409cf57411085f6389ed",
     "5276fa1bb1460b07d4ce2c42f732931b06744d11ad28fd9422dc2ff24be1eeda",
@@ -66,6 +66,9 @@ const LEGACY_SAFETY_DIGESTS: [&str; 5] = [
     "2726e5000e64235af716c767a45912d389fc522ce16748139ab309f9ffe53075",
     // Guidance before it named a "not set up on this device" reason as a setup decision.
     "855a66a828fd86bb249b9751d5d3d8875e293a85c81e942ff03e840b60b32eb4",
+    // The longer guide, before its wording was tightened: it stays in the
+    // agent's context for the whole session, so every byte is resent.
+    "510a57e6d8053c53895a0af92785e9758a980fd06831c9f7a90d8d9e150ee290",
 ];
 
 #[derive(Deserialize)]

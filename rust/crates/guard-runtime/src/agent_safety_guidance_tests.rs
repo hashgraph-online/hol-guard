@@ -254,6 +254,12 @@ fn install_migrates_each_known_earlier_safety_document() {
                 "../../../../tests/fixtures/agent-safety-guidance-before-connector-setup.md"
             )
         ),
+        format!(
+            "{prefix}{}",
+            include_str!(
+                "../../../../tests/fixtures/agent-safety-guidance-before-shorter-guide.md"
+            )
+        ),
     ];
     for text in legacy {
         let home = Home::new();
