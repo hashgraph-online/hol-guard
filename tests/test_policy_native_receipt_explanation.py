@@ -12,6 +12,7 @@ import pytest
 from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard import policy_decision_explain as bridge
 from codex_plugin_scanner.guard import policy_receipt_explain_legacy as legacy
+from codex_plugin_scanner.guard.models import GuardReceipt
 from codex_plugin_scanner.guard.native_policy_document import policy_query
 
 from .test_policy_local_dx_store import _install_scopes, _receipt
@@ -161,3 +162,73 @@ def test_incomplete_native_history_summary_is_unavailable(
         "evaluated_against": "current_policy",
         "note": "receipt_not_evaluable",
     }
+
+
+@pytest.mark.usefixtures("native_approval_reuse_runtime")
+@pytest.mark.parametrize(
+    ("stamp", "normalized", "rule_id"),
+    [
+        ("2026-06-29T23:45", "2026-06-29T23:45:00Z", "allow-legacy-tool"),
+        ("2026-06-30 00:45+01", "2026-06-29T23:45:00Z", "allow-legacy-tool"),
+        ("20260630T0231+0230", "2026-06-30T00:01:00Z", None),
+        ("2026-06-30T00:00:00.1+00:00:01.5", "2026-06-29T23:59:58Z", "allow-legacy-tool"),
+        ("2026-06-29", "2026-06-29T00:00:00Z", "allow-legacy-tool"),
+        ("2026-06-31T23:45", None, None),
+    ],
+)
+def test_historical_receipt_times_match_legacy_lookup_and_history(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    stamp: str,
+    normalized: str | None,
+    rule_id: str | None,
+) -> None:
+    home = tmp_path / "guard-home"
+    store = _install_scopes(home)
+    receipt_id = "receipt-clock-fixture"
+    store.add_receipt(
+        GuardReceipt(
+            receipt_id=receipt_id,
+            harness="codex",
+            artifact_id="pkg:npm/legacy-tool",
+            artifact_hash="sha256:sample",
+            policy_decision="warn",
+            capabilities_summary="fixture",
+            changed_capabilities=(),
+            provenance_summary="fixture",
+            timestamp=stamp,
+        )
+    )
+    policy = ["guard", "policy", "explain", receipt_id, "--home", str(home), "--format", "json"]
+    history = ["guard", "history", "--guard-home", str(home), "explain", receipt_id, "--json"]
+
+    def run(argv: list[str]) -> dict[str, object]:
+        assert main(argv) == 0
+        return cast(dict[str, object], json.loads(capsys.readouterr().out))
+
+    status = bridge._native_runtime_status_memo()
+    assert status.capabilities is not None and bridge.FEATURE in status.capabilities.features
+    current_policy, current_history = run(policy), run(history)
+    current_decision = cast(dict[str, object], current_policy["decision"])
+    current_lookup = cast(dict[str, object], current_decision["lookup"])
+    current_matched = cast(dict[str, object], current_history["matched_rule"])
+    assert current_decision["ruleId"] == current_matched["rule_id"] == rule_id
+    assert current_decision["effect"] == current_matched["effect"] == ("allow" if rule_id else "default")
+    if normalized is not None:
+        assert current_lookup["at"] == normalized
+    capabilities = replace(
+        status.capabilities,
+        features=tuple(feature for feature in status.capabilities.features if feature != bridge.FEATURE),
+    )
+    monkeypatch.setattr(bridge, "_native_runtime_status_memo", lambda: replace(status, capabilities=capabilities))
+    previous_policy, previous_history = run(policy), run(history)
+    if normalized is None:
+        # Both paths retain the historical clock fallback on malformed values.
+        # Wall clocks may differ by a second between the two invocations.
+        previous = cast(dict[str, object], previous_policy["decision"])
+        previous_lookup = cast(dict[str, object], previous["lookup"])
+        assert current_lookup.pop("at") is not None
+        assert previous_lookup.pop("at") is not None
+    assert current_policy == previous_policy
+    assert current_history == previous_history

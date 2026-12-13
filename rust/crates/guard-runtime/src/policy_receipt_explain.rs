@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use chrono::{DateTime, NaiveDate, NaiveDateTime, SecondsFormat, Utc};
+use chrono::{SecondsFormat, Utc};
 use guard_contracts::{
     PolicyDocumentDecisionRequestV1, PolicyDocumentEventV1, PolicyDocumentRowV1,
     POLICY_DOCUMENT_DECISION_REQUEST_SCHEMA,
@@ -14,6 +14,10 @@ pub(super) const QUERY: &str = "receipt_explain";
 const NOT_EVALUABLE: &str = "receipt_not_evaluable";
 const MISSING_SCOPES: &str = "publisher_and_workspace_scopes_not_replayed";
 const BUSINESS_RULES: &str = "business_rules_not_evaluated_locally";
+
+#[path = "policy_receipt_time.rs"]
+mod receipt_time;
+use receipt_time::canonical_receipt_time;
 
 #[cfg(test)]
 #[path = "policy_receipt_explain_tests.rs"]
@@ -180,31 +184,4 @@ fn nonempty_field(value: &Value) -> Option<String> {
         .as_str()
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
-}
-
-/// Store receipts are ISO dates/times; legacy rows can carry a naive value or
-/// an explicit offset. The replay clock historically used UTC whole seconds.
-fn canonical_receipt_time(value: &Value) -> Option<String> {
-    let time = value.as_str()?;
-    if time.len() > 64 {
-        return None;
-    }
-    let utc = DateTime::parse_from_rfc3339(time)
-        .or_else(|_| DateTime::parse_from_str(time, "%Y-%m-%dT%H:%M:%S%.f%#z"))
-        .or_else(|_| DateTime::parse_from_str(time, "%Y-%m-%d %H:%M:%S%.f%#z"))
-        .map(|date| date.with_timezone(&Utc))
-        .ok()
-        .or_else(|| {
-            ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%d %H:%M:%S%.f"]
-                .iter()
-                .find_map(|format| NaiveDateTime::parse_from_str(time, format).ok())
-                .map(|date| date.and_utc())
-        })
-        .or_else(|| {
-            NaiveDate::parse_from_str(time, "%Y-%m-%d")
-                .ok()?
-                .and_hms_opt(0, 0, 0)
-                .map(|date| date.and_utc())
-        })?;
-    Some(utc.to_rfc3339_opts(SecondsFormat::Secs, true))
 }
