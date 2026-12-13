@@ -170,6 +170,53 @@ def test_global_doctor_distinguishes_detection_from_missing_registration(install
     assert f"codex {detection} Not found Unverified" in output
 
 
+@pytest.mark.parametrize("legacy", [False, True])
+def test_global_doctor_table_uses_native_display_reason(monkeypatch, legacy) -> None:
+    from codex_plugin_scanner.guard.cli import doctor_readiness
+
+    calls = []
+
+    def authority(kind, request):
+        assert kind == "harness_diagnostics"
+        calls.append(request["op"])
+        if request["op"] == "readiness_display":
+            assert request["projected_state"] == "unknown"
+            assert request["projected_reason"] == "harness_probe_failed"
+            assert "raw-projection-marker" not in json.dumps(request)
+            if legacy:
+                raise doctor_readiness.NativeRunnerAuthorityError("unsupported operation")
+            return {"readiness": {"state": "unknown", "reason_code": "harness_probe_failed"}}
+        assert legacy and request["op"] == "readiness"
+        return {"readiness": {"state": "unknown", "reason_code": "hook_evaluation_unverified"}}
+
+    monkeypatch.setattr(doctor_readiness, "native_runner_authority", authority)
+    stream = StringIO()
+    console = Console(file=stream, width=120, color_system=None)
+    _render_doctor(
+        console,
+        {
+            "tables": [],
+            "adapters": [
+                {
+                    "harness": "codex",
+                    "installed": True,
+                    "setup_status": "active",
+                    "runtime_readiness": {
+                        "state": "unknown",
+                        "reason_code": "harness_probe_failed",
+                        "detail": "raw-projection-marker",
+                    },
+                }
+            ],
+        },
+    )
+    output = " ".join(stream.getvalue().split())
+    assert "Unverified" in output
+    assert "CLI check failed" in output
+    assert "raw-projection-marker" not in output
+    assert calls == (["readiness_display", "readiness"] if legacy else ["readiness_display"])
+
+
 def test_doctor_readiness_does_not_echo_raw_probe_data_or_accept_claimed_health() -> None:
     readiness = doctor_runtime_readiness(
         {
