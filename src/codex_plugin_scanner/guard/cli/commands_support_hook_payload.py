@@ -43,14 +43,6 @@ def _managed_install_for(store: GuardStore, harness: str) -> dict[str, object] |
     return resolve_managed_install_for(store, harness)
 
 
-def _hook_event_name(payload: dict[str, object]) -> str | None:
-    """Read hook event names lazily to avoid the CLI support import cycle."""
-
-    from .commands_support_runtime_artifacts import _hook_event_name as resolve_hook_event_name
-
-    return resolve_hook_event_name(payload)
-
-
 if TYPE_CHECKING:
     from ..store import GuardStore
     from ._commands_shared import _GUARD_CLIENT_VERSION, _now
@@ -61,9 +53,6 @@ if TYPE_CHECKING:
 from ._commands_shared import *
 from .commands_parser_helpers import *
 from ..browser_opener import open_browser_url
-
-
-_BLOCKING_ACTIONS = frozenset({"review", "require-reapproval", "sandbox-required", "block"})
 
 
 def _object_list(value: object | None) -> list[object]:
@@ -364,7 +353,7 @@ def _hook_action_envelope(
     try:
         return normalize_harness_payload(
             _canonical_harness_name(harness),
-            _hook_event_name(payload) or "PreToolUse",
+            "PreToolUse",  # Default only. The native adapter reads all event aliases.
             payload,
             workspace=workspace,
             home_dir=home_dir,
