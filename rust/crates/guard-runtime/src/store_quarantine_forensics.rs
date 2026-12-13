@@ -144,10 +144,12 @@ fn record(guard_home: &str, quarantine_id: &str, facts: Facts) -> Map<String, Va
     payload.insert("error_message".into(), json!(message));
     payload.insert("probe".into(), json!(facts.probe));
     let files = facts.files.unwrap_or_else(|| {
-        facts
-            .store_path
-            .as_deref()
-            .map_or_else(Map::new, |path| quarantine_file_stats(Path::new(path)))
+        let store = Path::new(guard_home).join("guard.db");
+        if facts.store_path.as_deref().map(Path::new) == Some(store.as_path()) {
+            quarantine_file_stats(&store)
+        } else {
+            Map::new()
+        }
     });
     payload.insert("files".into(), Value::Object(files));
     payload.insert("pid".into(), json!(facts.pid));

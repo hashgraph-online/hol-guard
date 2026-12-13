@@ -82,10 +82,10 @@ def test_recovery_runs_a_single_probe_sequence(tmp_path: Path, monkeypatch: pyte
     calls = 0
     original = store_connection_schema.sqlite_store_probe_detail
 
-    def counted(**kwargs: object) -> object:
+    def counted(*, path: Path, guard_home: Path, error: BaseException, fatal_error: bool) -> object:
         nonlocal calls
         calls += 1
-        return original(**kwargs)
+        return original(path=path, guard_home=guard_home, error=error, fatal_error=fatal_error)
 
     monkeypatch.setattr(store_connection_schema, "sqlite_store_probe_detail", counted)
     GuardStore(guard_home, prime_policy_integrity=False)

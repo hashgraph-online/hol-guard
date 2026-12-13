@@ -115,6 +115,24 @@ fn a_record_can_collect_regular_store_files_itself() {
     assert!(record["files"].get("shm").is_none());
 }
 
+#[test]
+fn a_record_does_not_collect_metadata_outside_the_guard_home() {
+    let home = tempfile::tempdir().expect("home");
+    let outside = tempfile::tempdir().expect("outside");
+    let store = outside.path().join("guard.db");
+    fs::write(&store, b"outside").expect("store");
+
+    let mut facts = facts(home.path(), Some(&store));
+    facts.as_object_mut().unwrap().remove("files");
+    ask(&request(
+        home.path(),
+        json!({"op": "record", "record": facts}),
+    ))
+    .expect("recorded");
+
+    assert_eq!(read(&record_file(home.path()))["files"], json!({}));
+}
+
 /// The record is canonical JSON: sorted keys, no spaces, ASCII escapes.
 #[test]
 fn a_record_is_canonical_ascii_json() {
