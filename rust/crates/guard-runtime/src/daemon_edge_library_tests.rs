@@ -93,7 +93,7 @@ fn a_call_that_finds_its_resident_gone_is_served_by_a_replacement() {
     });
     let config = ReadConfig::from_line(&serde_json::to_vec(&handshake).unwrap()).unwrap();
 
-    let dead = Arc::new(start_resident(&config).unwrap());
+    let dead = start_resident(&config).unwrap();
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     while dead.pending.lock().unwrap().is_some() {
         assert!(
@@ -181,8 +181,67 @@ fn a_call_line_names_its_deadline_before_its_arguments() {
     .unwrap();
     assert_eq!(
         line,
-        b"{\"id\":7,\"expires_in_ms\":1500,\"call\":\"hook.review\",\"args\":{\"a\":1}}\n"
+        b"{\"id\":7,\"expires_in_ms\":1500,\"accept_hook_evidence\":true,\"call\":\"hook.review\",\"args\":{\"a\":1}}\n"
     );
     let decoded: Value = serde_json::from_slice(&line).unwrap();
     assert_eq!(decoded["call"], "hook.review");
+}
+
+#[test]
+fn settled_evidence_outlives_a_timed_out_waiter_and_submits_in_order() {
+    let _registry = RESIDENT_REGISTRY_TEST_LOCK.lock().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let guard_home = home.path().join("guard-home").display().to_string();
+    let script = r#"
+        read -r line
+        [ "${line#*\"accept_hook_evidence\":true}" != "$line" ] || exit 2
+        sleep 0.3
+        printf '%s\n' '{"hook_evidence":{"method":"submit_hook_edge_evidence","fields":{"receipt":"first"}}}'
+        printf '%s\n' '{"hook_evidence":{"method":"submit_post_tool_edge_evidence","fields":{"receipt":"second"}}}'
+        printf '%s\n' '{"id":1,"ok":null}'
+        read -r line
+        [ "${line#*first}" != "$line" ] || exit 3
+        printf '%s\n' '{"id":2,"ok":null}'
+        read -r line
+        [ "${line#*second}" != "$line" ] || exit 4
+        printf '%s\n' '{"id":3,"ok":null}'
+        read -r line
+        printf '%s\n' '{"id":4,"ok":"drained"}'
+        read -r line
+    "#;
+    let handshake = json!({
+        "schema": crate::daemon_edge::reads::HANDSHAKE_SCHEMA,
+        "auth_token": "library-test-value",
+        "guard_home": guard_home,
+        "store_path": home.path().join("guard.db"),
+        "source": "default",
+        "busy_timeout_ms": 2000,
+        "cli_command": ["/bin/sh", "-c", script, "sh"],
+    });
+    let config = ReadConfig::from_line(&serde_json::to_vec(&handshake).unwrap()).unwrap();
+    let resident = start_resident(&config).unwrap();
+    residents()
+        .lock()
+        .unwrap()
+        .insert(guard_home.clone(), Arc::clone(&resident));
+    let review = call_resident_within(
+        &config,
+        "hook.review",
+        json!({}),
+        Duration::from_millis(100),
+    );
+    assert_eq!(review, Err(CallError::NoAnswer));
+
+    // Wait until the second effect has both arrived and received its reply.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while resident.next_id.load(Ordering::Relaxed) < 4 || has_pending_evidence(&config) {
+        assert!(Instant::now() < deadline, "settled evidence did not drain");
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        call_resident_within(&config, "hook.warm", json!({}), Duration::from_secs(2)),
+        Ok(json!("drained"))
+    );
+    residents().lock().unwrap().remove(&guard_home);
+    resident.stop();
 }

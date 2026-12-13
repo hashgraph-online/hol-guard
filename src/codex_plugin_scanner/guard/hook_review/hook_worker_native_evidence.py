@@ -14,7 +14,7 @@ from ..native_hook_render import (
 )
 from ..native_resident_client import native_resident_client_failure_code
 from ..native_resident_revival import native_unavailable_reason
-from ..resident_evidence_dispatch import run_resident_evidence
+from ..resident_evidence_dispatch import dispatch_hook_evidence
 
 if TYPE_CHECKING:
     from .hook_worker_native import _HookWorkerNativeHost
@@ -60,14 +60,16 @@ def _handoff(
     if not callable(edge_submit):
         return
 
-    run_resident_evidence(
+    dispatch_hook_evidence(
         host,
-        lambda: edge_submit(
-            receipt=receipt,
-            receipt_recorded=receipt_recorded,
-            activity=activity,
-            activity_recorded=activity_recorded,
-        ),
+        "submit_hook_edge_evidence",
+        {
+            "receipt": receipt,
+            "receipt_recorded": receipt_recorded,
+            "activity": activity,
+            "activity_recorded": activity_recorded,
+        },
+        edge_submit,
     )
 
 
@@ -95,14 +97,14 @@ def submit_post_tool_edge(
     outstanding_receipt = None if receipt_recorded else receipt
     outstanding_payload = None if activity_recorded else payload
     if outstanding_receipt is not None or outstanding_payload is not None:
-        run_resident_evidence(
+        fields: dict[str, object] = {"harness": harness, "payload": outstanding_payload, "receipt": outstanding_receipt}
+        if discovery_recorded:
+            fields["discovery_recorded"] = True
+        dispatch_hook_evidence(
             host,
-            lambda: submit(
-                harness=harness,
-                payload=outstanding_payload,
-                receipt=outstanding_receipt,
-                **({"discovery_recorded": True} if discovery_recorded else {}),
-            ),
+            "submit_post_tool_edge_evidence",
+            fields,
+            submit,
         )
 
 

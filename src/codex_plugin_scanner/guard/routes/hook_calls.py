@@ -256,6 +256,18 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
     return {"answer": answer if isinstance(answer, dict) else None}
 
 
+def dispatch_evidence(guard_home: Path, args: Mapping[str, object]) -> None:
+    """Submit one settled record on the daemon's ordered background lane."""
+
+    from ..resident_evidence_dispatch import submit_dispatched_evidence
+
+    with _SERVERS_LOCK:
+        server = _SERVERS.get(str(guard_home))
+    writer = server.hook_worker.activity_writer if server is not None else None
+    if writer is not None:
+        submit_dispatched_evidence(writer, args)
+
+
 _LIVE_DECISION_REVIEW_SECONDS = 1.45
 
 

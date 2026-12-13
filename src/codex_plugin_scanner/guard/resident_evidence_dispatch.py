@@ -34,10 +34,14 @@ import logging
 import queue
 import threading
 import time
-from collections.abc import Callable
-from typing import Final
+from collections.abc import Callable, Mapping
+from contextvars import ContextVar
+from typing import TYPE_CHECKING, Final
 
 from .native_resident_client_pool import background_resident_lane, background_resident_requests
+
+if TYPE_CHECKING:
+    from .resident_evidence_client import ResidentEvidenceClient
 
 # The label the resident request log counts this traffic under. The hook
 # budget test reads it to tell a hook's own round trips from the ones a
@@ -55,6 +59,7 @@ _MAX_PENDING: Final = 1024
 _ENQUEUE_WAIT_SECONDS: Final = 0.05
 
 _LOGGER: Final = logging.getLogger(__name__)
+HOOK_EVIDENCE_EFFECTS: ContextVar[list[dict[str, object]] | None] = ContextVar("hook_evidence_effects", default=None)
 
 
 class ResidentEvidenceDispatch:
@@ -152,6 +157,35 @@ def run_resident_evidence(host: object, work: Callable[[], object]) -> None:
         dispatch.run(work)
         return
     _run_quietly(work)
+
+
+def dispatch_hook_evidence(
+    host: object, method: str, fields: Mapping[str, object], submit: Callable[..., object]
+) -> None:
+    """Return settled evidence to the native daemon when it owns dispatch."""
+
+    effects = HOOK_EVIDENCE_EFFECTS.get()
+    if effects is None:
+        run_resident_evidence(host, lambda: submit(**fields))
+    else:
+        effects.append({"method": method, "fields": dict(fields)})
+
+
+def submit_dispatched_evidence(writer: ResidentEvidenceClient, args: Mapping[str, object]) -> None:
+    """Deliver a framed effect using the existing writer and recovery state."""
+
+    method, fields = args.get("method"), args.get("fields")
+    if not isinstance(method, str) or not isinstance(fields, dict):
+        return
+    submissions = {
+        "submit_hook_edge_evidence": writer.submit_hook_edge_evidence,
+        "submit_post_tool_edge_evidence": writer.submit_post_tool_edge_evidence,
+        "submit_post_tool_activity": writer.submit_post_tool_activity,
+    }
+    submit = submissions.get(method)
+    if submit is not None:
+        with background_resident_requests(BACKGROUND_LABEL), background_resident_lane():
+            _run_quietly(lambda: submit(**fields))
 
 
 __all__ = ["BACKGROUND_LABEL", "ResidentEvidenceDispatch", "run_resident_evidence"]

@@ -139,6 +139,46 @@ def test_a_deeply_nested_call_line_is_answered_as_invalid(tmp_path: Path) -> Non
     assert answer == {"error": {"type": "LibraryCallError", "message": "invalid_request", "kind": "library_call"}}
 
 
+def test_evidence_is_framed_only_for_a_daemon_that_accepts_it(monkeypatch, tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner.guard import library_calls
+    from codex_plugin_scanner.guard.resident_evidence_dispatch import dispatch_hook_evidence
+    from codex_plugin_scanner.guard.routes import hook_calls
+
+    submitted: list[dict[str, object]] = []
+
+    def review(_store, _args):
+        dispatch_hook_evidence(
+            object(), "submit_post_tool_activity", {"event": "PostToolUse"}, lambda **fields: submitted.append(fields)
+        )
+        return {"answer": {"continue": True}}
+
+    monkeypatch.setitem(library_calls.REGISTRY, "hook.review", review)
+    ordinary = desktop_library_call.answer_line(tmp_path, _line(1).replace(b"test.call", b"hook.review"))
+    assert json.loads(ordinary) == {"id": 1, "ok": {"answer": {"continue": True}}}
+    assert submitted == [{"event": "PostToolUse"}]
+
+    framed = _line(2).replace(b"test.call", b"hook.review").replace(b'"call"', b'"accept_hook_evidence":true,"call"')
+    effect, answer = desktop_library_call.answer_line(tmp_path, framed).splitlines()
+    assert json.loads(effect) == {
+        "hook_evidence": {"method": "submit_post_tool_activity", "fields": {"event": "PostToolUse"}},
+    }
+    assert json.loads(answer) == {"id": 2, "ok": {"answer": {"continue": True}}}
+    assert submitted == [{"event": "PostToolUse"}]
+
+    writer = SimpleNamespace(
+        submit_hook_edge_evidence=lambda **_: None,
+        submit_post_tool_edge_evidence=lambda **_: None,
+        submit_post_tool_activity=lambda **fields: submitted.append(fields),
+    )
+    server = SimpleNamespace(hook_worker=SimpleNamespace(activity_writer=writer))
+    monkeypatch.setitem(hook_calls._SERVERS, str(tmp_path), server)
+    request = json.dumps({"id": 3, "call": "hook.dispatch_evidence", "args": json.loads(effect)["hook_evidence"]})
+    assert json.loads(desktop_library_call.answer_line(tmp_path, request.encode())) == {"id": 3, "ok": None}
+    assert submitted == [{"event": "PostToolUse"}, {"event": "PostToolUse"}]
+
+
 def test_a_worker_exception_returns_a_structured_answer_and_the_pool_continues(monkeypatch, tmp_path: Path) -> None:
     calls = 0
 
