@@ -227,7 +227,9 @@ def _shell_credential_reads(relative_path: Path, content: str) -> tuple[ShellCre
     )
     workflow_reads = []
     for source in workflow_shell_sources(relative_path, content):
-        if "${{" in source.text:
+        # This exemption needs a known shell context. Substitutions can contain
+        # compound commands whose delimiters the statement lexer cannot resolve.
+        if any(marker in source.text for marker in ("${{", "$(", "<(", ">(")):
             continue
         workflow_reads.extend(
             replace(read, span=(source.file_offset(read.span[0]), source.file_offset(read.span[1])))

@@ -48,6 +48,8 @@ def test_workflow_shell_credential_reference_retains_capability(step):
         ('      - shell: python\n        run: TOKEN="$NPM_TOKEN"\n', "ubuntu-latest", 8),
         ('      - name: TOKEN="$NPM_TOKEN"\n        run: npm publish\n', "ubuntu-latest", 7),
         ('      - run: |\n          echo "${{ vars.LABEL }}"\n          TOKEN="$NPM_TOKEN"\n', "ubuntu-latest", 9),
+        ('      - run: |\n          label="$(printf %s sample)"\n          TOKEN="$NPM_TOKEN"\n', "ubuntu-latest", 9),
+        ('      - run: |\n          printf %s <(printf sample)\n          TOKEN="$NPM_TOKEN"\n', "ubuntu-latest", 9),
         (
             '      - run: |\n          TOKEN="$NPM_TOKEN" npm publish\n          password="literal-965418"\n',
             "ubuntu-latest",
