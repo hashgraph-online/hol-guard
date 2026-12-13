@@ -210,7 +210,13 @@ def test_evidence_bridge_forwards_a_large_pair_to_the_writer(monkeypatch, tmp_pa
     )
     call = (
         json.dumps(
-            {"id": 2, "call": "hook.dispatch_evidence", "args": json.loads(effect)["hook_evidence"]},
+            {
+                "id": 2,
+                "expires_in_ms": 30_000,
+                "accept_hook_evidence": True,
+                "call": "hook.dispatch_evidence",
+                "args": json.loads(effect)["hook_evidence"],
+            },
             separators=(",", ":"),
         ).encode()
         + b"\n"

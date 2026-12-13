@@ -245,3 +245,68 @@ fn settled_evidence_outlives_a_timed_out_waiter_and_submits_in_order() {
     residents().lock().unwrap().remove(&guard_home);
     resident.stop();
 }
+
+#[test]
+fn a_stalled_evidence_submission_retires_the_library_without_retrying() {
+    let _registry = RESIDENT_REGISTRY_TEST_LOCK.lock().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let guard_home = home.path().join("guard-home").display().to_string();
+    let first_submission = home.path().join("first-submission");
+    let script = r#"
+        read -r line
+        if [ -e "$1" ]; then
+            [ "${line#*\"hook.warm\"}" != "$line" ] || exit 2
+            printf '%s\n' '{"id":1,"ok":"replacement"}'
+            read -r line
+            exit
+        fi
+        printf '%s\n' '{"hook_evidence":{"method":"submit_hook_edge_evidence","fields":{"receipt":"first"}}}'
+        printf '%s\n' '{"hook_evidence":{"method":"submit_hook_edge_evidence","fields":{"receipt":"second"}}}'
+        printf '%s\n' '{"id":1,"ok":"settled"}'
+        read -r line
+        printf '%s\n' "$line" > "$1"
+        read -r line
+        printf '%s\n' "$line" >> "$1"
+    "#;
+    let config = ReadConfig::from_line(
+        &serde_json::to_vec(&json!({
+            "schema": crate::daemon_edge::reads::HANDSHAKE_SCHEMA,
+            "auth_token": "library-test-value",
+            "guard_home": guard_home,
+            "store_path": home.path().join("guard.db"),
+            "source": "default",
+            "busy_timeout_ms": 2000,
+            "cli_command": ["/bin/sh", "-c", script, "sh", first_submission],
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let stalled = start_resident_with_evidence_timeout(&config, Duration::from_secs(1)).unwrap();
+    residents()
+        .lock()
+        .unwrap()
+        .insert(guard_home.clone(), Arc::clone(&stalled));
+    assert_eq!(
+        call_resident_within(&config, "hook.review", json!({}), Duration::from_secs(5)),
+        Ok(json!("settled"))
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while stalled.evidence_bytes.load(Ordering::SeqCst) != 0 {
+        assert!(
+            Instant::now() < deadline,
+            "stalled evidence retained the queue"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+    let submitted = std::fs::read_to_string(&first_submission).unwrap();
+    assert_eq!(submitted.lines().count(), 1);
+    assert!(submitted.contains("\"receipt\":\"first\""));
+    assert!(!has_pending_evidence(&config));
+    assert_eq!(
+        call_resident_within(&config, "hook.warm", json!({}), Duration::from_secs(5)),
+        Ok(json!("replacement"))
+    );
+    if let Some(resident) = residents().lock().unwrap().remove(&guard_home) {
+        resident.stop();
+    }
+}

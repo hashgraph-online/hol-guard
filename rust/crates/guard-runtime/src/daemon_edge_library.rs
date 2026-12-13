@@ -116,7 +116,7 @@ struct Resident {
 /// long is left when it writes the line, not when the call was queued.
 struct Queued {
     id: u64,
-    deadline: Option<Instant>,
+    deadline: Instant,
     call: Vec<u8>,
 }
 
@@ -129,7 +129,7 @@ impl Resident {
         &self,
         id: u64,
         call: Vec<u8>,
-        deadline: Option<Instant>,
+        deadline: Instant,
     ) -> Option<mpsc::Receiver<Vec<u8>>> {
         let size = call.len();
         let (sender, receiver) = mpsc::channel();
@@ -174,6 +174,25 @@ impl Resident {
 fn residents() -> &'static Mutex<HashMap<String, Arc<Resident>>> {
     static RESIDENTS: OnceLock<Mutex<HashMap<String, Arc<Resident>>>> = OnceLock::new();
     RESIDENTS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn retire_resident(guard_home: &str, resident: &Arc<Resident>) {
+    let mut residents = residents()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    resident
+        .pending
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
+    // Stop the old process before a new caller can start a replacement.
+    resident.stop();
+    if residents
+        .get(guard_home)
+        .is_some_and(|current| Arc::ptr_eq(current, resident))
+    {
+        residents.remove(guard_home);
+    }
 }
 
 pub(super) fn has_pending_evidence(config: &ReadConfig) -> bool {
@@ -255,7 +274,7 @@ fn call_resident_once(
     let call = call_body(name, &args).ok_or(CallError::Unavailable)?;
     let deadline = deadline.min(Instant::now() + CALL_TIMEOUT);
     // A full queue is treated like a closed input by ordinary callers.
-    let receiver = resident.enqueue(id, call, Some(deadline));
+    let receiver = resident.enqueue(id, call, deadline);
     let written = receiver.is_some();
     let answer = receiver.and_then(|receiver| {
         receiver
@@ -294,17 +313,7 @@ fn call_resident_once(
             if written && wait < CALL_TIMEOUT {
                 return Err(CallError::NoAnswer);
             }
-            let mut residents = residents()
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if residents
-                .get(&guard_home)
-                .is_some_and(|current| Arc::ptr_eq(current, &resident))
-            {
-                residents.remove(&guard_home);
-            }
-            drop(residents);
-            resident.stop();
+            retire_resident(&guard_home, &resident);
             Err(if written {
                 CallError::NoAnswer
             } else {
@@ -315,6 +324,13 @@ fn call_resident_once(
 }
 
 fn start_resident(config: &ReadConfig) -> Option<Arc<Resident>> {
+    start_resident_with_evidence_timeout(config, evidence::DISPATCH_TIMEOUT)
+}
+
+fn start_resident_with_evidence_timeout(
+    config: &ReadConfig,
+    evidence_timeout: Duration,
+) -> Option<Arc<Resident>> {
     let (argv, guard_home, cwd) = config.cli()?;
     let (program, prefix) = argv.split_first()?;
     let mut command = Command::new(program);
@@ -343,15 +359,11 @@ fn start_resident(config: &ReadConfig) -> Option<Arc<Resident>> {
             let mut input = input;
             for call in queued {
                 written_bytes.fetch_sub(call.call.len(), Ordering::SeqCst);
-                let head = if let Some(deadline) = call.deadline {
-                    let left = deadline.saturating_duration_since(Instant::now());
-                    if left.is_zero() {
-                        continue;
-                    }
-                    request_head(call.id, left)
-                } else {
-                    format!("{{\"id\":{},", call.id).into_bytes()
-                };
+                let left = call.deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    continue;
+                }
+                let head = request_head(call.id, left);
                 if input
                     .write_all(&head)
                     .and_then(|()| input.write_all(&call.call))
@@ -380,7 +392,8 @@ fn start_resident(config: &ReadConfig) -> Option<Arc<Resident>> {
         #[cfg(any(unix, windows))]
         workspace_publication: Mutex::default(),
     });
-    let evidence = evidence::Dispatch::start(&resident, evidence_bytes);
+    let evidence =
+        evidence::Dispatch::start(&resident, evidence_bytes, guard_home, evidence_timeout);
     thread::spawn(move || {
         let mut lines = BufReader::new(stdout);
         loop {

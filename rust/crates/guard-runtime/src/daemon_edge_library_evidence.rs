@@ -3,10 +3,13 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread;
+use std::time::{Duration, Instant};
 
-use super::{Resident, MAX_QUEUED_BYTES};
+use super::{retire_resident, Resident, MAX_QUEUED_BYTES};
 
 const MAX_PENDING: usize = 1024;
+// A split submission can make multiple five-second writer calls.
+pub(super) const DISPATCH_TIMEOUT: Duration = Duration::from_secs(30);
 // Receipt and activity may each fit the writer limit while their combined
 // envelope needs the existing split-before-send path.
 const MAX_CALL_BYTES: usize = 2 * crate::hook_evidence_writer_op::MAX_REQUEST_BYTES;
@@ -19,18 +22,30 @@ pub(super) struct Dispatch {
 }
 
 impl Dispatch {
-    pub(super) fn start(resident: &Arc<Resident>, bytes: Arc<AtomicUsize>) -> Self {
+    pub(super) fn start(
+        resident: &Arc<Resident>,
+        bytes: Arc<AtomicUsize>,
+        guard_home: &str,
+        timeout: Duration,
+    ) -> Self {
         let (queue, calls) = mpsc::sync_channel::<Vec<u8>>(MAX_PENDING);
         let owner = Arc::downgrade(resident);
         let draining_bytes = Arc::clone(&bytes);
+        let guard_home = guard_home.to_owned();
         thread::spawn(move || {
             for call in calls {
                 let size = call.len();
                 if let Some(resident) = owner.upgrade() {
                     let id = resident.next_id.fetch_add(1, Ordering::Relaxed);
-                    if let Some(answer) = resident.enqueue(id, call, None) {
-                        // Never overtake or retry a submission which may still be running.
-                        let _ = answer.recv();
+                    let deadline = Instant::now() + timeout;
+                    if let Some(answer) = resident.enqueue(id, call, deadline) {
+                        if answer.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                            == Err(mpsc::RecvTimeoutError::Timeout)
+                        {
+                            // Retire before draining the queue. A submission without a
+                            // reply may already have reached the writer, so never retry it.
+                            retire_resident(&guard_home, &resident);
+                        }
                     }
                 }
                 draining_bytes.fetch_sub(size, Ordering::SeqCst);

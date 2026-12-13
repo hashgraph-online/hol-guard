@@ -31,7 +31,10 @@ from ..library_call_deadline import LIBRARY_CALL_DEADLINE
 _REQUEST_LIMIT_BYTES = 2_200_000
 # A receipt and its activity can each reach the writer's own request limit.
 _EVIDENCE_REQUEST_LIMIT_BYTES = 8 * 1024 * 1024 + 12288
-_EVIDENCE_SUBMISSION = re.compile(rb'^\{"id":\d{1,20},"call":"hook\.dispatch_evidence","args":')
+_EVIDENCE_SUBMISSION = re.compile(
+    rb'^\{"id":\d{1,20},(?:"expires_in_ms":\d{1,9},"accept_hook_evidence":true,)?'
+    rb'"call":"hook\.dispatch_evidence","args":'
+)
 # How many resident calls may run at once; the rest wait in order for a worker.
 _RESIDENT_CALL_LIMIT = 32
 # Call bytes read but not yet started. Past this the read loop waits for the

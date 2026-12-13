@@ -38,6 +38,7 @@ from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Final
 
+from .hook_server_registry import SERVERS, SERVERS_LOCK
 from .native_resident_client_pool import background_resident_lane, background_resident_requests
 
 if TYPE_CHECKING:
@@ -174,13 +175,11 @@ def dispatch_hook_evidence(
 def submit_dispatched_evidence(guard_home: Path, args: Mapping[str, object]) -> None:
     """Deliver a framed effect using the existing writer and recovery state."""
 
-    from .routes.hook_calls import _SERVERS, _SERVERS_LOCK
-
     method, fields = args.get("method"), args.get("fields")
     if not isinstance(method, str) or not isinstance(fields, dict):
         return
-    with _SERVERS_LOCK:
-        server = _SERVERS.get(str(guard_home))
+    with SERVERS_LOCK:
+        server = SERVERS.get(str(guard_home))
     writer = server.hook_worker.activity_writer if server is not None else None
     if writer is None:
         return
