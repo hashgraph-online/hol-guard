@@ -45,8 +45,20 @@ fn a_web_search_the_plain_search_proof_cannot_clear_keeps_its_review() {
         json!({"query": "status", "url": "https://status.example.test/?token=abc"}),
         json!({"query": "summarize", "path": "~/.ssh/id_ed25519"}),
         json!({"query": "status", "method": "POST"}),
+        // The provider receives the query, so a URL written there is sent too.
+        json!({"query": "https://status.example.test/?token=abc"}),
+        json!({"query": "what does (https://status.example.test/?api_key=abc) return"}),
+        json!({"query": "is http://169.254.169.254/latest/meta-data/ reachable"}),
+        json!({"query": "open file:///etc/hosts"}),
     ] {
         let result = omp_web_search(input.clone());
         assert_ne!(result.minimum_action, "allow", "{input}");
     }
+}
+
+#[test]
+fn a_public_url_in_the_query_stays_a_plain_web_request() {
+    let input = json!({"query": "changes in https://docs.example.test/releases/v2"});
+    let result = omp_web_search(input.clone());
+    assert_eq!(result.minimum_action, "allow", "{input}");
 }
