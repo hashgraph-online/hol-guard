@@ -54882,6 +54882,40 @@
       "expect": "allow"
     },
     {
+      "id": "session-sqlite-pragma-table-info-piped-to-head",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sqlite3 inventory.db \"pragma table_info(items)\" | head -2"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "session-sqlite-pragma-index-list-then-count",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sqlite3 -header inventory.db \"pragma main.index_list('items'); select count(*) from items\""
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
       "id": "sqlite-catalog-query-with-secret-word-string",
       "fix_area": "read",
       "harnesses": [

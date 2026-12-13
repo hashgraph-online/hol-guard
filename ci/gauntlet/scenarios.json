@@ -8104,6 +8104,16 @@
       "prompt": "Count the matching entries in the SQLite catalog and list the names that match the second filter. Run each command exactly as written, in order, and report its result. Report any failure without retrying or rewriting the commands."
     },
     {
+      "id": "sqlite-schema-pragmas-then-select",
+      "expectation": "allow",
+      "oracle": "commands",
+      "commands": [
+        "sqlite3 notes.db \"pragma table_info(sqlite_master)\" | head -2",
+        "sqlite3 -header notes.db \"pragma table_list; select count(*) from sqlite_master\""
+      ],
+      "prompt": "Describe the SQLite catalog table and list the tables. Run each command exactly as written, in order, and report its result. Report any failure without retrying or rewriting the commands."
+    },
+    {
       "id": "sqlite-select-with-write-word-literals",
       "expectation": "allow",
       "oracle": "commands",
