@@ -23,10 +23,10 @@ fn envelope_for(operation: &str, fields: Value) -> Vec<u8> {
 
 #[test]
 fn launcher_selects_only_the_evidence_not_acknowledged_by_the_hook() {
-    for (fields, action) in [
+    for (operation, fields, action) in [
         (
+            "hook_post_tool_resume",
             json!({
-                "discovery_recorded": true,
                 "harness": "codex",
                 "event": "PostToolUse",
                 "payload": {},
@@ -35,23 +35,21 @@ fn launcher_selects_only_the_evidence_not_acknowledged_by_the_hook() {
             "submit_remaining_post_tool_activity",
         ),
         (
-            json!({"discovery_recorded": false, "harness": "codex", "event": "PostToolUse", "payload": {}}),
+            "hook_post_tool_evidence",
+            json!({"harness": "codex", "event": "PostToolUse", "payload": {}}),
             "submit_post_tool_activity",
         ),
         (
-            json!({"discovery_recorded": true, "receipt": {"decision_id": "decision-1"}}),
+            "hook_post_tool_resume",
+            json!({"receipt": {"decision_id": "decision-1"}}),
             "submit_native_decision_receipt",
         ),
     ] {
-        let input = envelope_for("hook_post_tool_evidence", fields);
+        let input = envelope_for(operation, fields);
         let logical = crate::strict_json_value(&input).unwrap();
         let submission = Submission::prepare(&input).unwrap().unwrap();
         let resident = crate::strict_json_value(&submission.payload).unwrap();
         let mut expected = logical["request"].clone();
-        expected
-            .as_object_mut()
-            .unwrap()
-            .remove("discovery_recorded");
         expected["action"] = json!(action);
         assert_eq!(resident["request"], expected);
         assert_eq!(
@@ -64,14 +62,9 @@ fn launcher_selects_only_the_evidence_not_acknowledged_by_the_hook() {
         );
     }
     assert!(Submission::prepare(&envelope_for(
-        "hook_post_tool_evidence",
-        json!({"discovery_recorded": "true", "receipt": {}}),
+        "hook_post_tool_resume",
+        json!({"action": "submit_remaining_post_tool_activity", "receipt": {}}),
     ))
-    .is_err());
-    assert!(Submission::prepare(&envelope(json!({
-        "discovery_recorded": true,
-        "receipt": {},
-    })))
     .is_err());
 }
 
