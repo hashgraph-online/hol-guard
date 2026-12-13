@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.continuation_contract import ContinuationOffer
-from codex_plugin_scanner.guard.continuation_payload import offer_hash
 from codex_plugin_scanner.guard.continuation_runtime import _stored_continuation_replay
+from codex_plugin_scanner.guard.native_continuation_authority import offer_hash
 from codex_plugin_scanner.guard.store import GuardStore
 
 _FROZEN_CORRELATION = "gcr_00000000-0000-4000-8000-000000000001"
