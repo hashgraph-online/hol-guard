@@ -139,19 +139,13 @@ def canonical_hook_event_name(
     *,
     guard_home: Path | None = None,
     deadline: float | None = None,
-    for_worker: bool = False,
 ) -> str:
-    """Read the Rust-projected event without sending tool arguments or results.
-
-    ``for_worker`` only preserves the wire label for an older resident that
-    reports Copilot permissions under the generic event name. It never infers
-    a policy action. Once that resident protocol is retired this compatibility
-    branch can be removed without changing the Rust projection.
-    """
+    """Read the Rust-projected event without sending tool arguments or results."""
 
     fields = {key: payload[key] for key in _EVENT_FIELDS if key in payload}
     native = _native_availability(fields, guard_home=guard_home, deadline=deadline)
-    return _availability_event_name(fields, native, for_worker=for_worker)
+    event = native.get("event_name") if native is not None else None
+    return event if isinstance(event, str) and event else _wire_event_name(fields)
 
 
 def native_worker_event_route(
@@ -161,7 +155,7 @@ def native_worker_event_route(
     event_name: str | None,
     guard_home: Path,
     deadline: float | None,
-) -> tuple[str, str | None]:
+) -> tuple[str | None, str | None]:
     """Read the event and worker route together, without tool arguments or results."""
 
     fields = {key: payload[key] for key in _EVENT_FIELDS if key in payload}
@@ -176,25 +170,13 @@ def native_worker_event_route(
             route_request["tool_name"] = tool_name
     request = {**fields, _WORKER_ROUTE_REQUEST: route_request}
     native = _native_availability(request, guard_home=guard_home, deadline=deadline)
-    event = event_name or _availability_event_name(fields, native, for_worker=True)
-    route = native.get("worker_route") if native is not None else None
-    return event, route if isinstance(route, str) and route in _WORKER_ROUTES else None
-
-
-def _availability_event_name(
-    fields: Mapping[str, object], native: Mapping[str, object] | None, *, for_worker: bool
-) -> str:
-    if for_worker and native is not None:
-        worker_event = native.get("worker_event_name")
-        if isinstance(worker_event, str) and worker_event:
-            return worker_event
-        # Earlier runtimes return only the outage label for Copilot permissions.
-        if native.get("event_name") == "PermissionRequest" and _wire_event_name(fields) == "copilotPermissionRequest":
-            return "copilotPermissionRequest"
-    event = native.get("event_name") if native is not None else None
-    if isinstance(event, str) and event:
-        return event
-    return _wire_event_name(fields)
+    if native is None:
+        return None, None
+    event = event_name or native.get("worker_event_name")
+    route = native.get("worker_route")
+    if not isinstance(event, str) or not event or not isinstance(route, str) or route not in _WORKER_ROUTES:
+        return None, None
+    return event, route
 
 
 def hook_event_pauses_when_unavailable(
