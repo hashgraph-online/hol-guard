@@ -25,6 +25,7 @@ pub(super) use env_prefix_projection::project_heredoc_script;
 pub use env_prefix_projection::{bindable_setting, reviewable_setting_name};
 #[cfg(test)]
 pub(crate) use omp::loopback_browser_program;
+pub(in crate::pretool) use omp::local_scratch_file;
 pub use omp::omp_eval_commit_drafts;
 pub(crate) use omp::{
     tokenize_browser_eval, BrowserEvalToken, BROWSER_EVAL_MAX_CODE_BYTES, BROWSER_EVAL_OPEN_KEYS,
