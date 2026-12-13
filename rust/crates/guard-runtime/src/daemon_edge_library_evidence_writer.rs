@@ -86,16 +86,27 @@ impl Writer {
         }
         match request_existing_owner(&state, &payload, Instant::now() + WRITER_TIMEOUT) {
             Ok(None) => Outcome::Forward,
-            Ok(Some(reply)) => {
-                let Some(outcome) = reply_outcome(&reply, &request.request_id, &digest) else {
-                    return Outcome::Complete;
-                };
-                self.fatal_ack = None;
-                outcome
+            Ok(Some(reply)) => match reply_outcome(&reply, &request.request_id, &digest) {
+                Ok(outcome) => {
+                    self.fatal_ack = None;
+                    outcome
+                }
+                Err(code) => self.record_failure(code),
+            },
+            Err(error) if error == EVIDENCE_SUBMISSION_UNCERTAIN => {
+                self.record_failure(EVIDENCE_SUBMISSION_UNCERTAIN)
             }
-            Err(error) if error == EVIDENCE_SUBMISSION_UNCERTAIN => Outcome::Complete,
             Err(_) => Outcome::Forward,
         }
+    }
+
+    fn record_failure(&self, code: &str) -> Outcome {
+        let _ = super::super::super::reads::record_diagnostic(
+            Path::new(&self.guard_home),
+            "daemon_evidence_submission_failed",
+            Some(code),
+        );
+        Outcome::Complete
     }
 }
 
@@ -150,18 +161,28 @@ fn action(call: &[u8]) -> Option<HookEvidenceWriterActionV1> {
     }
 }
 
-fn reply_outcome(reply: &[u8], request_id: &str, digest: &str) -> Option<Outcome> {
-    let reply = crate::strict_json_value(reply).ok()?;
+fn reply_outcome(reply: &[u8], request_id: &str, digest: &str) -> Result<Outcome, &'static str> {
+    let reply = crate::strict_json_value(reply).map_err(|_| "invalid_writer_reply")?;
     if reply["schema"] != HOOK_EVIDENCE_WRITER_RESULT_SCHEMA
         || reply["request_id"] != request_id
         || reply["request_sha256"] != digest
-        || reply["status"] != "ok"
-        || reply["code"] != "ok"
-        || !reply["payload"]["queued"].is_boolean()
     {
-        return None;
+        return Err("invalid_writer_reply");
     }
-    Some(
+    if reply["status"] == "error" {
+        // Keep messages and arbitrary reply strings out of the daemon log.
+        return Err(match reply["code"].as_str() {
+            Some("invalid_schema") => "invalid_schema",
+            Some("invalid_guard_home") => "invalid_guard_home",
+            Some("writer_unavailable") => "writer_unavailable",
+            _ => "writer_refused",
+        });
+    }
+    if reply["status"] != "ok" || reply["code"] != "ok" || !reply["payload"]["queued"].is_boolean()
+    {
+        return Err("invalid_writer_reply");
+    }
+    Ok(
         serde_json::from_value(reply["payload"]["store_fatal"].clone())
             .map(Outcome::Recover)
             .unwrap_or(Outcome::Complete),
@@ -227,11 +248,43 @@ mod tests {
             "payload": {"queued": true, "store_fatal": {"id": "fatal", "code": "error"}},
         }))
         .unwrap();
-        assert!(reply_outcome(&reply, "sent", "other").is_none());
-        assert!(reply_outcome(&reply, "other", "digest").is_none());
+        assert!(matches!(
+            reply_outcome(&reply, "sent", "other"),
+            Err("invalid_writer_reply")
+        ));
+        assert!(matches!(
+            reply_outcome(&reply, "other", "digest"),
+            Err("invalid_writer_reply")
+        ));
         assert!(
-            matches!(reply_outcome(&reply, "sent", "digest"), Some(Outcome::Recover(fatal)) if fatal.id == "fatal")
+            matches!(reply_outcome(&reply, "sent", "digest"), Ok(Outcome::Recover(fatal)) if fatal.id == "fatal")
         );
+    }
+
+    #[test]
+    fn a_bound_writer_refusal_logs_only_its_known_code_without_retry() {
+        let home = tempfile::tempdir().unwrap();
+        let writer = Writer::new(home.path().to_str().unwrap(), "daemon");
+        let mut response = json!({
+            "schema": HOOK_EVIDENCE_WRITER_RESULT_SCHEMA,
+            "request_id": "sent", "request_sha256": "digest", "status": "error",
+            "code": "writer_unavailable", "payload": {"message": "sensitive evidence"},
+        });
+        let reply = serde_json::to_vec(&response).unwrap();
+        let code = reply_outcome(&reply, "sent", "digest").err().unwrap();
+        assert!(matches!(writer.record_failure(code), Outcome::Complete));
+        let line = std::fs::read_to_string(home.path().join("logs/daemon.log")).unwrap();
+        let entry = crate::strict_json_value(line.as_bytes()).unwrap();
+        assert_eq!(entry["event"], "daemon_evidence_submission_failed");
+        assert_eq!(entry["detail"], "writer_unavailable");
+        assert!(!line.contains("sensitive evidence"));
+
+        response["code"] = json!("sensitive evidence");
+        let reply = serde_json::to_vec(&response).unwrap();
+        assert!(matches!(
+            reply_outcome(&reply, "sent", "digest"),
+            Err("writer_refused")
+        ));
     }
 
     #[test]
