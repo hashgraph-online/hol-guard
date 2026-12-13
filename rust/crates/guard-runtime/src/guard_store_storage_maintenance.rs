@@ -347,26 +347,39 @@ fn delete_aged_resolved_approvals_batch(
     connection: &Connection,
     limits: &Limits,
 ) -> StoreResult<i64> {
-    let boundary = rowid_boundary(
+    let deleted_old = exec(
         connection,
-        "approval_requests",
-        limits.resolved_approval_limit,
-        "where status != 'pending'",
-    )?;
-    exec(
+        "delete from approval_requests where request_id in ( \
+           select request_id from approval_requests \
+           where status != 'pending' and coalesce(resolved_at, created_at) < ? \
+           order by coalesce(resolved_at, created_at), rowid limit ?)",
+        &[Value::from(limits.cutoff), Value::from(limits.batch_size)],
+    )?
+    .max(0);
+    let remaining = limits.batch_size - deleted_old;
+    if remaining <= 0 {
+        return Ok(deleted_old);
+    }
+    let resolved_count = query_one(
+        connection,
+        "select count(*) as count from approval_requests where status != 'pending'",
+        &[],
+    )?
+    .map_or(0, |row| int(&row, "count"));
+    if resolved_count <= limits.resolved_approval_limit {
+        return Ok(deleted_old);
+    }
+    let excess = (resolved_count - limits.resolved_approval_limit).min(remaining);
+    let deleted_excess = exec(
         connection,
         "delete from approval_requests where request_id in ( \
            select request_id from approval_requests \
            where status != 'pending' \
-             and (coalesce(resolved_at, created_at) < ? or (? is not null and rowid <= ?)) \
            order by coalesce(resolved_at, created_at), rowid limit ?)",
-        &[
-            Value::from(limits.cutoff),
-            boundary.clone(),
-            boundary,
-            Value::from(limits.batch_size),
-        ],
-    )
+        &[Value::from(excess)],
+    )?
+    .max(0);
+    Ok(deleted_old + deleted_excess)
 }
 
 fn pragma_int(connection: &Connection, name: &str) -> StoreResult<i64> {

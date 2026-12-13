@@ -25,33 +25,36 @@ fn delete_retained_detail(
     batch_size: i64,
     detail_row_limit: i64,
 ) -> StoreResult<(i64, i64)> {
-    let present_count = query_one(
+    let mut rows = query_all(
         connection,
-        "select count(*) as count from command_activity_rollup_membership where detail_present = 1",
-        &[],
-    )?
-    .map_or(0, |row| int(&row, "count"));
-    let over_limit = present_count > detail_row_limit;
-    let rows = if over_limit {
-        let excess = (present_count - detail_row_limit).min(batch_size);
-        query_all(
+        "select membership.activity_id from command_activity_rollup_membership as membership \
+         join command_activity as activity on activity.activity_id = membership.activity_id \
+         where membership.detail_present = 1 and membership.occurred_at < ? \
+         order by membership.occurred_at, membership.activity_id limit ?",
+        &[Value::from(cutoff), Value::from(batch_size)],
+    )?;
+    let remaining = batch_size - i64::try_from(rows.len()).unwrap_or(batch_size);
+    if remaining > 0 {
+        let present_count = query_one(
             connection,
-            "select membership.activity_id from command_activity_rollup_membership as membership \
-             join command_activity as activity on activity.activity_id = membership.activity_id \
-             where membership.detail_present = 1 \
-             order by membership.occurred_at, membership.activity_id limit ?",
-            &[Value::from(excess)],
+            "select count(*) as count from command_activity_rollup_membership where detail_present = 1",
+            &[],
         )?
-    } else {
-        query_all(
-            connection,
-            "select membership.activity_id from command_activity_rollup_membership as membership \
-             join command_activity as activity on activity.activity_id = membership.activity_id \
-             where membership.detail_present = 1 and membership.occurred_at < ? \
-             order by membership.occurred_at, membership.activity_id limit ?",
-            &[Value::from(cutoff), Value::from(batch_size)],
-        )?
-    };
+        .map_or(0, |row| int(&row, "count"));
+        let projected_present = present_count - i64::try_from(rows.len()).unwrap_or(0);
+        if projected_present > detail_row_limit {
+            let excess = (projected_present - detail_row_limit).min(remaining);
+            let extra = query_all(
+                connection,
+                "select membership.activity_id from command_activity_rollup_membership as membership \
+                 join command_activity as activity on activity.activity_id = membership.activity_id \
+                 where membership.detail_present = 1 and membership.occurred_at >= ? \
+                 order by membership.occurred_at, membership.activity_id limit ?",
+                &[Value::from(cutoff), Value::from(excess)],
+            )?;
+            rows.extend(extra);
+        }
+    }
     if rows.is_empty() {
         return Ok((0, 0));
     }
