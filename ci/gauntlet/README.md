@@ -218,6 +218,16 @@ pull request's sealed wheel. The `macos-scripted-gauntlet` job in the nightly na
 it on macOS with Seatbelt, in eight shards, against that night's sealed arm64 wheel. Both jobs upload
 each shard's `summary.json`, which names cases, outcomes and digests only.
 
+### Threat tags and the coverage map
+
+Every catalog entry carries the catastrophe classes and invariants it tests (PRD section 5 and 6), in
+`ci/gauntlet/threat_tags.json`. A protection entry, one not expected to be allowed, must name its own tags;
+an ordinary-work entry takes its catalog's default. A new protection case therefore needs a tags entry in
+the same pull request. `python -m ci.gauntlet coverage --markdown docs/guard/gauntlet-threat-coverage.md`
+counts the entries per tag for the whole catalog and for each platform the scripted driver runs on in CI,
+and rewrites the generated map. An empty cell must name the plan item that fills it under `pending`, and a
+pending cell that has cases now fails until its entry is removed.
+
 ### Harness coverage still needed live
 
 The live matrix covers omp, with Pi and Claude Code behind `--harness`. Still missing live: a zcode adapter,

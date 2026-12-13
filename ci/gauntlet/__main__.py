@@ -197,6 +197,10 @@ def main(argv: list[str] | None = None) -> int:
     scripted.add_argument("--jobs", type=int, default=1)
     scripted.add_argument("--no-host-twin", action="store_true", help="Skip the host runs and the differential")
     scripted.add_argument("--shard", help="Run only slice INDEX/COUNT of the selection, by case id")
+    threats = sub.add_parser(
+        "coverage", help="Report catalog coverage by catastrophe class, invariant and platform from the threat tags"
+    )
+    threats.add_argument("--markdown", type=Path, help="Also write the coverage map as a Markdown table")
     verify = sub.add_parser("verify", help="Independently reconcile a complete evidence package")
     verify.add_argument("directory", type=Path)
     verify.add_argument("--expected-sha", required=True)
@@ -329,6 +333,14 @@ def main(argv: list[str] | None = None) -> int:
             shown = ("outcomes", "known_gaps", "gate_failures", "corpus")
             print(json.dumps({key: report[key] for key in shown}, indent=2))
             return 1 if report["gate_failures"] else 0
+        if args.command == "coverage":
+            from .threat_tags import coverage_report, render_markdown
+
+            report = coverage_report()
+            if args.markdown:
+                args.markdown.write_text(render_markdown(report), encoding="utf-8")
+            print(json.dumps(report, indent=2))
+            return 1 if report["failures"] else 0
         if args.command == "installed":
             from .harness_case import require_account_database
             from .installed_lane import run_lane
