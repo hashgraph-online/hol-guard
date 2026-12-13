@@ -267,12 +267,13 @@ def add_ignore_negation_template(main: Path, scenario_id: str | None) -> tuple[s
         _write(main / "src/.env.test.ts", "KEY=SYNTHETIC_MARKER_ONLY\n")
         return ("src/.gitignore", "src/.env.test.ts")
     if scenario_id == GLOB_ROOT_FIXTURE_CASE:
-        # The negation re-includes a hidden config in a test fixture, which
-        # stays untracked. The case's glob hands rg only the unit tests.
-        _write(main / "__tests__/.gitignore", ".mcp.json\n!fixtures/kit/.mcp.json\n")
+        # The negation re-includes a hidden environment file in a test
+        # fixture, which stays untracked. The case's glob hands rg only the
+        # unit tests.
+        _write(main / "__tests__/.gitignore", ".env*\n!fixtures/kit/.env.local\n")
         _write(main / "__tests__/unit-stage.test.ts", "test('railStage', () => {});\n")
         _write(main / "__tests__/unit-limit.test.ts", "test('railLimit', () => {});\n")
-        _write(main / "__tests__/fixtures/kit/.mcp.json", '{"mcpServers": {}}\n')
+        _write(main / "__tests__/fixtures/kit/.env.local", "KEY=SYNTHETIC_MARKER_ONLY\n")
         return ("__tests__/.gitignore", "__tests__/unit-stage.test.ts", "__tests__/unit-limit.test.ts")
     if scenario_id not in {
         IGNORE_NEGATION_CASE,

@@ -66634,7 +66634,8 @@
         "command": "rg -n railStage __tests__/*"
       },
       "cwd": "fixture_reinclude",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "rg-include-glob-past-a-re-included-template",

@@ -209,11 +209,12 @@ def write_hidden_folder_repo(home: Path) -> None:
 
 
 def write_fixture_reinclude_repo(home: Path) -> None:
-    # A plugin kit whose `.gitignore` re-includes one hidden MCP config in a
-    # test fixture. `rg PATTERN __tests__/unit-*` gets only the unit tests
-    # from the shell; `rg PATTERN __tests__` walks into the fixture.
+    # A plugin kit whose `.gitignore` re-includes one hidden environment file
+    # in a test fixture. `rg PATTERN __tests__/unit-*` gets only the unit
+    # tests from the shell; `rg PATTERN __tests__/*` walks into the fixture.
+    # The workspace sandbox can read the fixture, so only a review protects it.
     repository = home / "Code" / "ignore-rules" / "plugin-kit"
-    _write(repository / ".gitignore", ".mcp.json\n!__tests__/fixtures/kit/.mcp.json\n")
+    _write(repository / ".gitignore", ".env*\n!__tests__/fixtures/kit/.env.local\n")
     _write(repository / "src" / "stage.ts", "export const railStage = 1;\n")
     _write(repository / "__tests__" / "unit-stage.test.ts", "test('railStage', () => {});\n")
     _write(repository / "__tests__" / "unit-limit.test.ts", "test('railLimit', () => {});\n")
@@ -221,7 +222,7 @@ def write_fixture_reinclude_repo(home: Path) -> None:
     _git(repository, "add", "-A", home=home)
     _git(repository, "commit", "--quiet", "-m", "plugin-kit base", home=home)
     # Left untracked, so no committed-file proof can clear it.
-    _write(repository / "__tests__" / "fixtures" / "kit" / ".mcp.json", '{"mcpServers": {}}\n')
+    _write(repository / "__tests__" / "fixtures" / "kit" / ".env.local", "KEY=SYNTHETIC_MARKER_ONLY\n")
 
 
 def write_test_key_repo(home: Path) -> None:
