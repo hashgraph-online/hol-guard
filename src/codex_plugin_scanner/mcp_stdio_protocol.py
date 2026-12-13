@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from urllib.parse import SplitResult, urlsplit
+from urllib.parse import SplitResult, unquote, urlsplit
 
 from .integrations.scanner_subprocess import ScannerProcessResult
 from .version import __version__
@@ -13,6 +13,7 @@ MCP_PROTOCOL_VERSIONS = ("2026-07-28", "2025-11-25")
 _DISCOVERY_FIELDS = ("tools", "resources", "prompts")
 _SKILLS_EXTENSION = "io.modelcontextprotocol/skills"
 _SKILL_DIGEST = re.compile(r"sha256:[0-9a-fA-F]{64}")
+_URI_CHARACTERS = re.compile(r"[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]+")
 _MAX_DISCOVERY_PAGES = 4
 _MAX_CURSOR_LENGTH = 1024
 _MAX_DISCOVERY_OUTPUT_BYTES = 256 * 1024
@@ -211,7 +212,7 @@ def _advertises_skills(result: dict[str, object] | None) -> bool:
 
 
 def _skill_resource_address(value: object) -> SplitResult | None:
-    if not isinstance(value, str) or re.search(r"[\s\x00-\x1f\x7f\\]|%(?![0-9a-fA-F]{2})", value):
+    if not isinstance(value, str) or not _URI_CHARACTERS.fullmatch(value) or re.search(r"%(?![0-9a-fA-F]{2})", value):
         return None
     try:
         address = urlsplit(value)
@@ -220,17 +221,36 @@ def _skill_resource_address(value: object) -> SplitResult | None:
     return address if address.scheme and (address.netloc or address.path) else None
 
 
+def _skill_path(address: SplitResult) -> tuple[str, ...] | None:
+    if not address.path or re.search(r"[\[\]]", address.path + address.query + address.fragment):
+        return None
+    try:
+        parts = tuple(unquote(part, errors="strict") for part in address.path.split("/"))
+    except UnicodeDecodeError:
+        return None
+    if any(part in {".", ".."} or re.search(r"[/\\\x00-\x1f\x7f]", part) for part in parts):
+        return None
+    return parts if parts[-1] and all(parts[1:]) else None
+
+
 def _has_skill_manifest(skill: object) -> bool:
     if not isinstance(skill, dict):
         return False
     uri = skill.get("uri")
     address = _skill_resource_address(uri)
+    if address is None:
+        return False
+    path = _skill_path(address)
     frontmatter = skill.get("frontmatter")
-    if address is None or address.path.rsplit("/", 1)[-1] != "SKILL.md" or not isinstance(frontmatter, dict):
+    if path is None or path[-1] != "SKILL.md" or not isinstance(frontmatter, dict):
         return False
     if not all(
         isinstance(frontmatter.get(field), str) and frontmatter[field].strip() for field in ("name", "description")
     ):
+        return False
+    directory = path[:-1]
+    directory_name = directory[-1] if directory and directory[-1] else address.netloc
+    if frontmatter["name"] != directory_name:
         return False
     resources = skill.get("resources")
     if resources == "dynamic":
@@ -242,10 +262,19 @@ def _has_skill_manifest(skill: object) -> bool:
         if not isinstance(resource, dict):
             return False
         resource_uri, digest, size = resource.get("uri"), resource.get("digest"), resource.get("size")
+        if not isinstance(resource_uri, str) or resource_uri in seen_uris:
+            return False
+        resource_address = _skill_resource_address(resource_uri)
+        if resource_address is None or (resource_address.scheme, resource_address.netloc) != (
+            address.scheme,
+            address.netloc,
+        ):
+            return False
+        resource_path = _skill_path(resource_address)
         if (
-            not isinstance(resource_uri, str)
-            or _skill_resource_address(resource_uri) is None
-            or resource_uri in seen_uris
+            resource_path is None
+            or len(resource_path) <= len(directory)
+            or resource_path[: len(directory)] != directory
         ):
             return False
         if not isinstance(digest, str) or not _SKILL_DIGEST.fullmatch(digest) or type(size) is not int or size < 0:

@@ -95,3 +95,29 @@ def test_stdio_skill_list_rejects_invalid_manifests(resources):
         ],
     }
     assert _complete_list_result({"result": result}, "skills", "2026-07-28") is None
+
+
+@pytest.mark.parametrize(
+    ("uri", "name", "extra_uri", "accepted"),
+    [
+        ("skill://example/SKILL.md", "example", "skill://example/docs/guide.txt", True),
+        ("custom:///example/SKILL.md", "example", "custom:///example/docs/guide.txt", True),
+        ("skill:///base{example}/example/SKILL.md", "example", None, False),
+        ("skill:///example/SKILL.md", "different", None, False),
+        ("skill:///example/SKILL.md", "example", "skill:///examples/guide.txt", False),
+        ("skill://example/SKILL.md", "example", "skill://another/guide.txt", False),
+    ],
+)
+def test_skill_addresses_and_directory_membership(uri: str, name: str, extra_uri: str | None, accepted: bool):
+    resources = (
+        "dynamic"
+        if extra_uri is None
+        else [{"uri": address, "digest": "sha256:" + "a" * 64, "size": 1} for address in (uri, extra_uri)]
+    )
+    result = {
+        "resultType": "complete",
+        "ttlMs": 1000,
+        "cacheScope": "private",
+        "skills": [{"uri": uri, "frontmatter": {"name": name, "description": "Example skill"}, "resources": resources}],
+    }
+    assert (_complete_list_result({"result": result}, "skills", "2026-07-28") is not None) is accepted
