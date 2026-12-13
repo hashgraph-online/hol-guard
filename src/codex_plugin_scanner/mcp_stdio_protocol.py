@@ -9,8 +9,9 @@ from .integrations.scanner_subprocess import ScannerProcessResult
 from .version import __version__
 
 MCP_PROTOCOL_VERSIONS = ("2026-07-28", "2025-11-25")
-MCP_BEHAVIOR_METHODS = ("tools/list", "resources/list", "prompts/list")
 _DISCOVERY_FIELDS = ("tools", "resources", "prompts")
+_SKILLS_EXTENSION = "io.modelcontextprotocol/skills"
+_SKILL_DIGEST = re.compile(r"sha256:[0-9a-fA-F]{64}")
 _MAX_DISCOVERY_PAGES = 4
 _MAX_CURSOR_LENGTH = 1024
 _MAX_DISCOVERY_OUTPUT_BYTES = 256 * 1024
@@ -32,7 +33,7 @@ def _mcp_request_metadata(protocol_version: str) -> dict[str, object]:
             "_meta": {
                 "io.modelcontextprotocol/protocolVersion": protocol_version,
                 "io.modelcontextprotocol/clientInfo": client_info,
-                "io.modelcontextprotocol/clientCapabilities": {},
+                "io.modelcontextprotocol/clientCapabilities": {"extensions": {_SKILLS_EXTENSION: {}}},
             },
         }
     return {}
@@ -70,7 +71,7 @@ def _parse_mcp_messages(stdout: str | bytes) -> list[dict[str, object]]:
     decoder = json.JSONDecoder()
     cursor = 0
     frames_seen = 0
-    max_frames = (len(MCP_BEHAVIOR_METHODS) + 2) * 8
+    max_frames = (len(_DISCOVERY_FIELDS) + 3) * 8
     parse_budget = max(1, len(raw) * 2)
     while cursor < len(raw):
         parse_budget -= 1
@@ -133,7 +134,7 @@ def _parse_mcp_messages(stdout: str | bytes) -> list[dict[str, object]]:
     return messages
 
 
-def _mcp_trace_summary(messages: list[dict[str, object]]) -> str:
+def _mcp_trace_summary(messages: list[dict[str, object]], skill_requests: set[int]) -> str:
     allowed_result_keys = {
         "protocolVersion",
         "supportedVersions",
@@ -168,6 +169,9 @@ def _mcp_trace_summary(messages: list[dict[str, object]]) -> str:
                 value = result.get(field)
                 if isinstance(value, list):
                     entry[f"{field}Count"] = len(value)
+            skills = result.get("skills")
+            if type(message.get("id")) is int and message["id"] in skill_requests and isinstance(skills, list):
+                entry["skillsCount"] = len(skills)
             capabilities = result.get("capabilities")
             if isinstance(capabilities, dict):
                 entry["capabilities"] = sorted(str(key) for key in capabilities if str(key) in allowed_capabilities)
@@ -194,6 +198,44 @@ def _valid_modern_mcp_discovery(result: object) -> bool:
         and all(isinstance(version, str) for version in supported_versions)
         and MCP_PROTOCOL_VERSIONS[0] in supported_versions
     )
+
+
+def _advertises_skills(result: dict[str, object] | None) -> bool:
+    capabilities = result.get("capabilities") if result else None
+    if not isinstance(capabilities, dict) or not isinstance(capabilities.get("resources"), dict):
+        return False
+    extensions = capabilities.get("extensions")
+    skills = extensions.get(_SKILLS_EXTENSION) if isinstance(extensions, dict) else None
+    return isinstance(skills, dict) and isinstance(skills.get("directoryRead", False), bool)
+
+
+def _has_skill_manifest(skill: object) -> bool:
+    if not isinstance(skill, dict):
+        return False
+    uri = skill.get("uri")
+    frontmatter = skill.get("frontmatter")
+    if not isinstance(uri, str) or not uri.strip() or not isinstance(frontmatter, dict):
+        return False
+    if not all(
+        isinstance(frontmatter.get(field), str) and frontmatter[field].strip() for field in ("name", "description")
+    ):
+        return False
+    resources = skill.get("resources")
+    if resources == "dynamic":
+        return True
+    if not isinstance(resources, list):
+        return False
+    seen_uris: set[str] = set()
+    for resource in resources:
+        if not isinstance(resource, dict):
+            return False
+        resource_uri, digest, size = resource.get("uri"), resource.get("digest"), resource.get("size")
+        if not isinstance(resource_uri, str) or not resource_uri.strip() or resource_uri in seen_uris:
+            return False
+        if not isinstance(digest, str) or not _SKILL_DIGEST.fullmatch(digest) or type(size) is not int or size < 0:
+            return False
+        seen_uris.add(resource_uri)
+    return uri in seen_uris
 
 
 def _mcp_responses_by_id(messages: list[dict[str, object]]) -> dict[int, dict[str, object]]:
@@ -230,6 +272,12 @@ def _complete_list_result(response: dict[str, object], field: str, protocol: str
         return None
     if field == "tools" and not all(_has_tool_schema(tool, protocol) for tool in items):
         return None
+    if field == "skills":
+        ttl = result.get("ttlMs")
+        if type(ttl) is not int or ttl < 0 or result.get("cacheScope") not in ("public", "private"):
+            return None
+        if not all(_has_skill_manifest(skill) for skill in items):
+            return None
     return result
 
 
@@ -296,10 +344,14 @@ class _McpDiscoveryPages:
         if len(self.sent_ids) == 1:
             if self.protocol == MCP_PROTOCOL_VERSIONS[1]:
                 outgoing.append(_mcp_frame({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+            elif _advertises_skills(handshake):
+                self.requests["skills"] = [self.next_id]
+                self.cursors["skills"] = set()
+                self.next_id += 1
             params = _mcp_request_metadata(self.protocol)
-            for index, method in enumerate(MCP_BEHAVIOR_METHODS, start=2):
-                outgoing.append(_mcp_frame(_mcp_request(index, method, params)))
-                self.sent_ids.add(index)
+            for field, (request_id,) in self.requests.items():
+                outgoing.append(_mcp_frame(_mcp_request(request_id, f"{field}/list", params)))
+                self.sent_ids.add(request_id)
             return "".join(outgoing).encode("utf-8"), False
         waiting = False
         for field, chain in self.requests.items():
@@ -335,6 +387,8 @@ class _McpDiscoveryPages:
             if any(request_id in self.early_replies for request_id in chain):
                 continue
             results = [_complete_list_result(replies.get(request_id, {}), field, self.protocol) for request_id in chain]
+            if field == "skills" and len({result.get("cacheScope") for result in results if result is not None}) > 1:
+                continue
             if all(
                 result is not None and (result.get("nextCursor") is not None) == (index < len(chain) - 1)
                 for index, result in enumerate(results)
