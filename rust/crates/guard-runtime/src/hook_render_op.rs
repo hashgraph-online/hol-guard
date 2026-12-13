@@ -145,7 +145,10 @@ fn render(
         let response = unavailable_event::availability_harness_response(harness, params)?;
         return Ok(cli_payload(CliOutcome::Document(response)));
     }
-    if request.kind == "unavailable_event" {
+    if matches!(
+        request.kind.as_str(),
+        "unavailable_event" | "unavailable_event_failure_reason"
+    ) {
         let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
         let payload = object_of(params.get("payload")).ok_or("native_hook_render_invalid")?;
         let mut document = unavailable_event::render(harness, payload, params, store)?;

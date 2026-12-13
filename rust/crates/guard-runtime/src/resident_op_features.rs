@@ -92,6 +92,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     guard_contracts::COMMAND_EXPRESSION_VALIDATION_FEATURE,
     guard_contracts::REVIEWED_INVOCATION_BINDINGS_FEATURE,
     guard_contracts::HOOK_RENDER_FEATURE,
+    crate::hook_render_op::unavailable_event::FAILURE_REASON_FEATURE,
     guard_contracts::GUARD_STORE_FEATURE,
     guard_contracts::APPROVAL_GATE_FEATURE,
     guard_contracts::PACKAGE_AUTHORITY_FEATURE,

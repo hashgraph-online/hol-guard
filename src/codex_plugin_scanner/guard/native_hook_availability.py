@@ -5,6 +5,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 from threading import Lock
+from typing import TypedDict
+
+_FAILURE_REASON_FEATURE = "hook-unavailable-failure-reason-v1"
+_UNAVAILABLE_REASON = "HOL Guard could not check this action right now. Retry the same action once."
 
 _CLI_AVAILABILITY_FEATURE = "native-hook-availability-v1"
 _CLI_AVAILABILITY_COMMAND = "hook-availability"
@@ -116,6 +120,30 @@ def native_runtime_harness_query(query: str, *, guard_home: Path, deadline: floa
     return _native_availability({_RUNTIME_HARNESS_QUERY: query}, guard_home=guard_home, deadline=deadline)
 
 
+class UnavailableReasonFields(TypedDict, total=False):
+    reason: str
+    prompt_reason: str
+    failure_code: str
+
+
+def unavailable_reason_fields(
+    reason: str | None, failure_code: str | None, deadline: float | None
+) -> UnavailableReasonFields:
+    """Encode the outage for the installed Rust runtime's request version."""
+    from .native_resident_revival import RESTART_BLOCKED_CODE, native_unavailable_reason
+    from .native_runtime import native_runtime_status
+
+    if not reason and failure_code == RESTART_BLOCKED_CODE:
+        capabilities = native_runtime_status(deadline_monotonic=deadline).capabilities
+        if capabilities is not None and _FAILURE_REASON_FEATURE in capabilities.features:
+            return {"failure_code": failure_code}
+        # Older launchers need the repair message as literal text.
+        reason = native_unavailable_reason(failure_code, _UNAVAILABLE_REASON)
+    if reason and reason != _UNAVAILABLE_REASON:
+        return {"reason": reason, "prompt_reason": reason}
+    return {}
+
+
 def standalone_unavailable_event(
     payload: Mapping[str, object],
     harness: str,
@@ -124,6 +152,7 @@ def standalone_unavailable_event(
     reason_code: str | None = None,
     reason: str | None = None,
     prompt_reason: str | None = None,
+    failure_code: str | None = None,
 ) -> dict[str, object] | None:
     """Render an outage response without the resident or tool contents."""
     from .mdm.runtime_request import runtime_answer
@@ -136,6 +165,7 @@ def standalone_unavailable_event(
         ("reason_code", reason_code),
         ("reason", reason),
         ("prompt_reason", prompt_reason),
+        ("failure_code", failure_code),
     ):
         if value is not None:
             request[key] = value
