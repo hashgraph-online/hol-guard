@@ -77,13 +77,13 @@ pub(crate) const ERR_INVALID: &str = "native_runner_authority_invalid";
 const ERR_SCHEMA: &str = "native_runner_authority_schema_mismatch";
 pub(crate) const ERR_TOO_LARGE: &str = "native_runner_authority_request_too_large";
 const ERR_RESPONSE_TOO_LARGE: &str = "native_runner_authority_response_too_large";
-const ERR_KIND: &str = "native_runner_authority_unknown_kind";
+pub(crate) const ERR_KIND: &str = "native_runner_authority_unknown_kind";
 
 /// Result of one kind: its payload, or a stable failure code.
 pub(crate) type KindResult = Result<Value, &'static str>;
 
 /// Digest of the canonical request, matching Python `_canonical_request_sha256`.
-fn request_digest(request: &RunnerAuthorityRequestV1) -> Result<String, &'static str> {
+pub(crate) fn request_digest(request: &RunnerAuthorityRequestV1) -> Result<String, &'static str> {
     let material = serde_json::to_value(request).map_err(|_| ERR_INVALID)?;
     let mut canonical = Vec::with_capacity(4096);
     if write_canonical_json_with_limit(&material, &mut canonical, RUNNER_AUTHORITY_MAX_BYTES)
@@ -113,6 +113,7 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
             crate::developer_inspection_authority_op::dispatch(args)
         }
         "continuation_authority" => crate::continuation_authority_op::evaluate(args),
+        "continuation_replay_plan" => crate::continuation_authority_op::replay_plan(args),
         "projection_approval"
         | "projection_receipt"
         | "projection_surfaces"

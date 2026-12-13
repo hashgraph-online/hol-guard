@@ -22,25 +22,30 @@ _POSTURE = "codex_plugin_scanner.guard.package_posture"
 
 
 @pytest.mark.parametrize(
-    ("parent", "expected"),
-    [("devin", True), ("claude-code", False), (None, False)],
+    ("platform", "parent", "expected"),
+    [
+        ("darwin", "devin", "devin"),
+        ("darwin", "claude-code", "claude-code"),
+        ("darwin", None, None),
+        ("linux", "devin", None),
+        ("win32", "codex", None),
+    ],
 )
-def test_only_the_signed_parent_confirms_the_harness(
-    monkeypatch: pytest.MonkeyPatch, parent: str | None, expected: bool
-) -> None:
-    monkeypatch.setattr(f"{_PROJECTION}.resolve_signed_parent_process_harness", lambda: parent)
-
-    assert package_protect_projection.signed_parent_is("devin") is expected
-
-
-@pytest.mark.parametrize(("platform", "expected"), [("darwin", "devin"), ("linux", None), ("win32", None)])
-def test_only_macos_names_a_posture_candidate(
-    monkeypatch: pytest.MonkeyPatch, platform: str, expected: str | None
+def test_only_a_signed_macos_parent_names_the_harness(
+    monkeypatch: pytest.MonkeyPatch, platform: str, parent: str | None, expected: str | None
 ) -> None:
     monkeypatch.setattr(f"{_PROJECTION}.sys.platform", platform)
-    monkeypatch.setattr(f"{_PROJECTION}.resolve_environment_harness", lambda: "devin")
+    monkeypatch.setattr(f"{_PROJECTION}.resolve_signed_parent_process_harness", lambda: parent)
 
-    assert package_protect_projection.package_posture_candidate() == expected
+    assert package_protect_projection.signed_package_harness() == expected
+
+
+def test_environment_markers_never_name_the_harness(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(f"{_PROJECTION}.sys.platform", "darwin")
+    monkeypatch.setattr(f"{_PROJECTION}.resolve_environment_harness", lambda: "devin")
+    monkeypatch.setattr(f"{_PROJECTION}.resolve_signed_parent_process_harness", lambda: None)
+
+    assert package_protect_projection.signed_package_harness() is None
 
 
 def test_attribution_failure_keeps_the_global_posture(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -48,16 +53,13 @@ def test_attribution_failure_keeps_the_global_posture(monkeypatch: pytest.Monkey
         raise NativeRunnerAuthorityError("unavailable")
 
     monkeypatch.setattr(f"{_PROJECTION}.sys.platform", "darwin")
-    monkeypatch.setattr(f"{_PROJECTION}.resolve_environment_harness", unavailable)
     monkeypatch.setattr(f"{_PROJECTION}.resolve_signed_parent_process_harness", unavailable)
 
-    assert package_protect_projection.package_posture_candidate() is None
-    assert package_protect_projection.signed_parent_is("devin") is False
+    assert package_protect_projection.signed_package_harness() is None
 
 
 def _attribute(monkeypatch: pytest.MonkeyPatch, harness: str | None) -> None:
-    monkeypatch.setattr(f"{_POSTURE}.package_posture_candidate", lambda: harness)
-    monkeypatch.setattr(f"{_POSTURE}.signed_parent_is", lambda name: name == harness)
+    monkeypatch.setattr(f"{_POSTURE}.signed_package_harness", lambda: harness)
 
 
 def _set_watch(guard_home: Path) -> None:
@@ -112,8 +114,7 @@ def test_attribution_is_skipped_without_a_per_harness_setting(tmp_path: Path, mo
     def unexpected(*_args: object) -> str:
         raise AssertionError("attribution is skipped without a per-harness setting")
 
-    monkeypatch.setattr(f"{_POSTURE}.package_posture_candidate", unexpected)
-    monkeypatch.setattr(f"{_POSTURE}.signed_parent_is", unexpected)
+    monkeypatch.setattr(f"{_POSTURE}.signed_package_harness", unexpected)
     config = load_guard_config(tmp_path / "guard-home")
     assert package_posture.package_posture_config(config, None, package_shim=True) == (config, None)
     assert package_posture.package_posture_config(None, None, package_shim=True) == (None, None)
@@ -125,8 +126,7 @@ def test_a_command_outside_the_package_shim_is_never_attributed(
     def unexpected(*_args: object) -> str:
         raise AssertionError("only the package shim takes a harness posture")
 
-    monkeypatch.setattr(f"{_POSTURE}.package_posture_candidate", unexpected)
-    monkeypatch.setattr(f"{_POSTURE}.signed_parent_is", unexpected)
+    monkeypatch.setattr(f"{_POSTURE}.signed_package_harness", unexpected)
     guard_home = tmp_path / "guard-home"
     _set_watch(guard_home)
     config = load_guard_config(guard_home)
@@ -158,8 +158,7 @@ def test_watch_set_during_the_wait_is_honored_once_and_signed_once(
     guard_home = tmp_path / "guard-home"
     config = load_guard_config(guard_home)
     checks: list[str] = []
-    monkeypatch.setattr(f"{_POSTURE}.package_posture_candidate", lambda: "devin")
-    monkeypatch.setattr(f"{_POSTURE}.signed_parent_is", lambda name: checks.append(name) or True)
+    monkeypatch.setattr(f"{_POSTURE}.signed_package_harness", lambda: checks.append("walk") or "devin")
 
     view, provider = package_posture.package_posture_config(
         config, lambda: load_guard_config(guard_home), package_shim=True
@@ -170,4 +169,17 @@ def test_watch_set_during_the_wait_is_honored_once_and_signed_once(
 
     assert provider is not None and provider().mode == "observe"
     assert provider().mode == "observe"
-    assert checks == ["devin"]
+    assert checks == ["walk"]
+
+
+def test_a_signed_harness_without_its_own_setting_keeps_the_global_posture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    guard_home = tmp_path / "guard-home"
+    _set_watch(guard_home)
+    config = load_guard_config(guard_home)
+    _attribute(monkeypatch, "claude-code")
+
+    view, _provider = package_posture.package_posture_config(config, None, package_shim=True)
+
+    assert view is config

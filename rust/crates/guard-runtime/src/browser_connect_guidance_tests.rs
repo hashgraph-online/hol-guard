@@ -27,6 +27,11 @@ fn browser_work_is_recognised() {
         "Test the checkout flow in a browser",
         "Can you set up browser tools?",
         "connect a browser for this agent",
+        "Open example.com in a browser and check the header",
+        "Please open the dashboard in the browser! Then log in as admin.",
+        "Clicking through the settings page in the browser is slow",
+        "open the _browser_ and take a screenshot",
+        "--open the browser-- and log in",
     ] {
         assert!(asks_for_browser(prompt), "{prompt}");
     }
@@ -34,6 +39,13 @@ fn browser_work_is_recognised() {
         "fix the failing unit test",
         "rename the browser module",
         "what does the browserslist field do",
+        "fix(path): collapse leading slashes\n\nThe trimmed remainder `//evil.example` is \
+         read by browsers as a protocol-relative URL. This enabled an open redirect. \
+         Add a test for it.",
+        "Match the browser's URL parsing; the unit test covers it",
+        "Update the openssl pin and the browsers field in package.json",
+        "check the browser-note unit test result, then open a PR for it",
+        "run the browser_connect tests and open the log",
     ] {
         assert!(!asks_for_browser(prompt), "{prompt}");
     }

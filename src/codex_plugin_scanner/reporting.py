@@ -10,10 +10,12 @@ from .guard_coverage_bridge import build_guard_coverage_bridge, guard_coverage_m
 from .markdown_support import escape_markdown_text
 from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, ScanResult, Severity, severity_from_value
 from .release_diff import build_release_diff
-from .rules import get_rule_docs_url, get_rule_spec
+from .rules import get_rule_docs_url, get_rule_safe_example, get_rule_spec
 from .universal_result import build_universal_result
 from .verification import VerificationResult, build_verification_payload
 from .version import __version__
+
+_RERUN_GUIDANCE = "Rerun the original plugin-scanner command from the directory where you ran it."
 
 
 def _sorted_findings(findings: tuple[Finding, ...]) -> list[Finding]:
@@ -361,15 +363,21 @@ def format_markdown(result: ScanResult) -> str:
         lines.append("- No findings detected.")
     else:
         for finding in top_findings:
-            path = f" (`{escape_markdown_text(finding.file_path)}`)" if finding.file_path else ""
+            location = finding.file_path
+            if location and finding.line_number and finding.line_number > 0:
+                location = f"{location}:{finding.line_number}"
+            path = f" (`{escape_markdown_text(location)}`)" if location else ""
             lines.append(f"- **{finding.severity.value.upper()}** {escape_markdown_text(finding.title)}{path}")
             lines.append(f"  - {escape_markdown_text(finding.description)}")
             if finding.remediation:
                 lines.append(f"  - Remediation: {escape_markdown_text(finding.remediation)}")
+            if example := get_rule_safe_example(finding.rule_id):
+                lines.append(f"  - {escape_markdown_text(example)}")
             explanation = _finding_explanation(finding, surface=result.scope)
             lines.append(f"  - Rule: `{escape_markdown_text(str(explanation['stableId']))}`")
             lines.append(f"  - Confidence: `{escape_markdown_text(str(explanation['confidence']))}`")
             lines.append(f"  - [Rule guidance]({explanation['docsUrl']})")
+        lines += ["", _RERUN_GUIDANCE]
 
     if result.trust_report and result.trust_report.domains:
         lines += ["", "## Trust Provenance", ""]
@@ -408,13 +416,18 @@ def format_sarif(result: ScanResult) -> str:
         if finding.rule_id in seen_rules:
             continue
         explanation = _finding_explanation(finding, surface=result.scope)
+        help_lines = [finding.remediation or "Review and remediate this finding."]
+        if example := get_rule_safe_example(finding.rule_id):
+            help_lines.append(example)
+        help_lines.append(_RERUN_GUIDANCE)
         rules.append(
             {
                 "id": finding.rule_id,
                 "name": finding.title,
                 "shortDescription": {"text": finding.title},
                 "fullDescription": {"text": finding.description},
-                "help": {"text": finding.remediation or "Review and remediate this finding."},
+                "helpUri": explanation["docsUrl"],
+                "help": {"text": "\n\n".join(help_lines)},
                 "properties": {
                     "tags": [finding.category, finding.source],
                     "precision": explanation["confidence"],

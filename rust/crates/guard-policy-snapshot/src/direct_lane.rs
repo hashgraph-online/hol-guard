@@ -63,6 +63,12 @@ pub const DIRECT_LANE_MAX_INTEGRITY_DEGRADED_REASONS: usize = 16;
 pub struct DirectLaneBindingV1 {
     pub workspaces: Vec<String>,
     pub inputs: Vec<DirectLaneInputV1>,
+    /// Exact private file held by the publisher of this accepted binding.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_readiness_lease: Option<WorkspaceReadinessLease>,
+    /// Exact Windows workspace publication, independent of the evidence consumer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub windows_workspace_readiness_lease: Option<WindowsWorkspaceReadinessLease>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home_dir: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -71,6 +77,8 @@ pub struct DirectLaneBindingV1 {
     pub local_cli_block_rules: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence_drain: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence_consumer: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contained_sink_command: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -107,6 +115,46 @@ pub struct DirectLaneBindingV1 {
     /// resident queued it. Without it the drain records every activity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resident_activity: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceReadinessLease {
+    pub publication: String,
+    pub device: u64,
+    pub inode: u64,
+}
+
+impl WorkspaceReadinessLease {
+    pub fn valid_publication(publication: &str) -> bool {
+        publication.len() == 32
+            && publication
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct WindowsWorkspaceReadinessLease {
+    pub publication: String,
+    pub file_id: String,
+}
+
+impl WindowsWorkspaceReadinessLease {
+    fn is_valid(&self) -> bool {
+        let Some((volume, file)) = self.file_id.split_once('-') else {
+            return false;
+        };
+        WorkspaceReadinessLease::valid_publication(&self.publication)
+            && volume.len() == 16
+            && file.len() == 32
+            && file.as_bytes().iter().any(|byte| *byte != b'0')
+            && volume
+                .bytes()
+                .chain(file.bytes())
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    }
 }
 
 /// A process environment whose `Debug` output never shows the values.
@@ -204,6 +252,40 @@ pub struct DirectLaneStatV1 {
 
 impl DirectLaneBindingV1 {
     pub fn is_valid(&self) -> bool {
+        if self
+            .windows_workspace_readiness_lease
+            .as_ref()
+            .is_some_and(|lease| {
+                !cfg!(windows) || self.workspace_readiness_lease.is_some() || !lease.is_valid()
+            })
+        {
+            return false;
+        }
+        if self
+            .evidence_consumer
+            .as_deref()
+            .is_some_and(|publication| {
+                let readiness_matches = self
+                    .workspace_readiness_lease
+                    .as_ref()
+                    .is_some_and(|lease| lease.publication == publication);
+                let windows_ack = cfg!(windows) && self.workspace_readiness_lease.is_none();
+                self.evidence_drain != Some(true)
+                    || !WorkspaceReadinessLease::valid_publication(publication)
+                    || !(readiness_matches || windows_ack)
+            })
+        {
+            return false;
+        }
+        if self
+            .workspace_readiness_lease
+            .as_ref()
+            .is_some_and(|lease| {
+                !WorkspaceReadinessLease::valid_publication(&lease.publication) || lease.inode == 0
+            })
+        {
+            return false;
+        }
         if self.workspaces.len() > DIRECT_LANE_MAX_WORKSPACES
             || self.inputs.len() > DIRECT_LANE_MAX_INPUTS
         {

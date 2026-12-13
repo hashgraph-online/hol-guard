@@ -368,7 +368,9 @@ pub(super) fn settle_package(
         .ok_or(EVIDENCE_FULL),
         Some((message, data)) => {
             let offered = match reserved {
-                Some(slot) => slot.offer(evidence),
+                // As the queue's own `offer`, a relay record carries no
+                // direct answer's activity.
+                Some(slot) => slot.offer(evidence, false),
                 None => policy_store.direct_evidence().offer(evidence),
             };
             if offered {

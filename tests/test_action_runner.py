@@ -499,7 +499,7 @@ def test_action_runner_creates_pr_comment_for_pull_request_event(monkeypatch, tm
     )
     assert "## Guard repo scan" in captured["body"]
     assert "- Score delta: `+0` points" in captured["body"]
-    assert "- Coverage:" in captured["body"]
+    assert "- Check coverage:" in captured["body"]
     assert "- Confidence: `" in captured["body"]
     assert "- Evidence freshness: `fresh`" in captured["body"]
     assert "- Evidence age: `" in captured["body"]
@@ -585,7 +585,8 @@ def test_scan_pr_comment_shows_delta_and_first_remediation() -> None:
     )
 
     assert "- Score delta: `-10` points" in body
-    assert "- Coverage: `70%` (7/10 points)" in body
+    assert "- Check coverage: `100%`" in body
+    assert "- Points earned: `7/10`" in body
     assert "- Confidence: `low`" in body
     assert "- Evidence freshness: `fresh`" in body
     assert "- First remediation: Pin the action to a full commit SHA." in body
@@ -611,7 +612,8 @@ def test_scan_pr_comment_shows_delta_and_first_remediation() -> None:
     )
 
     assert "- Score delta: -10 points" in summary
-    assert "- Coverage: 70% (7/10 points)" in summary
+    assert "- Check coverage: 100%" in summary
+    assert "- Points earned: 7/10" in summary
     assert "- Evidence freshness: fresh" in summary
     assert "- First remediation: Pin the action to a full commit SHA." in summary
 

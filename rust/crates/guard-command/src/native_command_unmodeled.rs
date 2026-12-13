@@ -314,8 +314,9 @@ impl CompiledNativeCommandControls {
         // of a file read beside one that could not be, and this floor starts
         // at `review` and only rises.
         let sourced_bounded = sources_files && sourced.is_some();
-        if shell.contains("$'")
-            || shell.contains("$\"")
+        // A `$` inside single quotes, as in `grep -l 'x$'`, opens no quote
+        // (see `opens_dollar_quote`).
+        if crate::shell_plain_ansi_c::opens_dollar_quote(shell)
             // Reading `$((...))` as arithmetic rather than a program holds
             // only while every name it reads is bound to a number: a name
             // bound by `read`, `for` or another name may hold a subscript
@@ -335,6 +336,9 @@ impl CompiledNativeCommandControls {
             return None;
         }
         let mut named = named_words(text);
+        // Code the launch loads before its own text, which names no program
+        // here: every active extension may own what it starts.
+        let mut startup_unproven = false;
         for source in sourced.iter().flatten() {
             // The owners come from the same reading that bounded them. A
             // program named only in a comment or in a wrapper nothing calls
@@ -447,11 +451,16 @@ impl CompiledNativeCommandControls {
                 // words `named` already holds. The file was not there to read
                 // yet, which is all that made it look unopened.
                 None if written::runs_only_scripts_it_wrote(text, context) => {}
-                None => named.extend(
-                    compound::listed_inline_sources(&bare, sourced_bounded, context)?
-                        .iter()
-                        .flat_map(|source| named_words(source)),
-                ),
+                None => {
+                    let listed = compound::listed_inline_sources(&bare, sourced_bounded, context)?;
+                    startup_unproven |= listed.startup_unproven;
+                    named.extend(
+                        listed
+                            .programs
+                            .iter()
+                            .flat_map(|source| named_words(source)),
+                    );
+                }
             }
         }
         // The programs read out of an `xargs`, a `find -exec` or an
@@ -526,9 +535,15 @@ impl CompiledNativeCommandControls {
             let extension = &self.program.extensions[index];
             let compatibility = compatibility_executables(&extension.extension_id);
             let extension_names = self.program.extension_names(index, compatibility);
-            let owns = extension_names
-                .as_ref()
-                .is_none_or(|names| names.is_empty() || !names.is_disjoint(&named));
+            // Code the text does not show may start any program, so the
+            // catalog's own floors do not apply to it: a default would block
+            // every launch that carries one. What the user turned off still
+            // does, for the program it covers is out of reach however it is
+            // started.
+            let owns = (startup_unproven && self.disabled_by_the_user(index))
+                || extension_names
+                    .as_ref()
+                    .is_none_or(|names| names.is_empty() || !names.is_disjoint(&named));
             if !owns
                 || spelled_out
                     && kubernetes::secret_read_out_of_reach(&extension.extension_id, &bare)
@@ -585,18 +600,23 @@ impl CompiledNativeCommandControls {
             })
     }
 
-    /// The floor the extension would apply to its strongest rule, as an
-    /// uncertain observation owned by it would take.
-    fn extension_floor(&self, index: usize) -> &'static str {
+    /// The user turned the extension off, or one of its permissions.
+    fn disabled_by_the_user(&self, index: usize) -> bool {
         let extension = &self.program.extensions[index];
-        if self.blocked_extensions.contains(&extension.extension_id)
+        self.blocked_extensions.contains(&extension.extension_id)
             || extension
                 .permissions
                 .iter()
                 .any(|permission| self.blocked_permissions.contains(&permission.permission_id))
-        {
+    }
+
+    /// The floor the extension would apply to its strongest rule, as an
+    /// uncertain observation owned by it would take.
+    fn extension_floor(&self, index: usize) -> &'static str {
+        if self.disabled_by_the_user(index) {
             return "block";
         }
+        let extension = &self.program.extensions[index];
         self.program
             .extension_rules(index)
             .map(|rule| {
@@ -2029,6 +2049,10 @@ mod heredoc_substitution_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_home_program_tests.rs"]
 mod home_program_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_quoted_dollar_tests.rs"]
+mod quoted_dollar_tests;
 
 /// `command` with each escape-free ANSI-C word written single-quoted, and
 /// each `${NAME:-$(...)}` written as the substitution it holds (see

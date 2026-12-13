@@ -97,6 +97,12 @@ fn skips_native_bridge(syntax: &mut Syntax, command: &str) -> bool {
 
 /// `cursor_hook_script_bakes_ephemeral_cli`.
 pub(crate) fn bakes_ephemeral_cli(source: &str, windows: bool) -> bool {
+    if let Some(descriptor) = crate::cursor_hook_descriptor::parse(source.as_bytes()) {
+        return descriptor
+            .recovery_command
+            .first()
+            .is_some_and(|argv0| ephemeral_desktop_cli(argv0, windows));
+    }
     is_managed_script(source)
         && BAKED_ARGV.iter().any(|name| {
             assignment_argv(source, name)

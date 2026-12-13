@@ -99,12 +99,38 @@ pub(super) fn run_publish_steps(
     run_on_host(suffix, "The Git steps", workspace, &[], signals)
 }
 
-/// Whether the resident's answer lets a command run as it stands.
+/// Whether the resident's answer lets a command run as it stands: an
+/// outright allow, or the silent warning an installed `warn` default puts
+/// over an action the native evaluator proved safe. Guard ships with
+/// `default_action = "warn"`, so on a default install every proven-safe
+/// action answers with that warning; it runs on the host without a word to
+/// the agent, and must not stop the same action inside a sandbox. Any other
+/// warning, an observed answer, or a stronger floor still refuses.
 pub(super) fn proven(response: &Map<String, Value>) -> bool {
     let text = |name: &str| response.get(name).and_then(Value::as_str);
-    text("decision") == Some("allow")
-        && text("policy_action") == Some("allow")
-        && response.get("observe_mode") != Some(&Value::Bool(true))
+    let plain = match text("policy_action") {
+        Some("allow") => true,
+        Some("warn") => text("reason_code") == Some("native_policy_warning"),
+        _ => false,
+    };
+    allows(response) && plain && response.get("observe_mode") != Some(&Value::Bool(true))
+}
+
+/// Whether the answer's verdict is allow. A Claude Code answer states a
+/// deny at the top level but an allow only as the hook's
+/// `permissionDecision`, so the nested verdict counts when no top-level one
+/// is given; a top-level verdict, when present, must itself be an allow.
+fn allows(response: &Map<String, Value>) -> bool {
+    match response.get("decision") {
+        Some(decision) => decision.as_str() == Some("allow"),
+        None => {
+            response
+                .get("hookSpecificOutput")
+                .and_then(|output| output.get("permissionDecision"))
+                .and_then(Value::as_str)
+                == Some("allow")
+        }
+    }
 }
 
 /// Run `script` on the host from `workspace`, with a search path that

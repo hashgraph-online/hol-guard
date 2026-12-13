@@ -422,3 +422,47 @@ console.log(JSON.stringify({ bounded, payloadSerializationCalls }));
 """,
     )
     assert result == {"bounded": False, "payloadSerializationCalls": 0}
+
+
+def test_generated_preprocessing_bounds_a_result_without_its_image_data(tmp_path: Path) -> None:
+    source = _generated_source(tmp_path)
+    result = _run_generated_preprocessing_fixture(
+        source,
+        """
+const budget = () => createTraversalBudget(Date.now() + 10_000);
+const image = { type: "image", data: "A".repeat(300_000), mimeType: "image/png" };
+const withImage = [{ type: "text", text: "Here is the picture." }, image];
+const bounded = boundValue(withImage, 0, new WeakSet(), budget(), true);
+const original = boundValue(withImage, 0, new WeakSet(), budget());
+const longText = [{ type: "text", text: "x".repeat(12_001) }, image];
+const textBounded = boundValue(longText, 0, new WeakSet(), budget(), true);
+const notImage = [{ type: "image", data: "A".repeat(12_001), mimeType: "text/plain" }];
+const notImageBounded = boundValue(notImage, 0, new WeakSet(), budget(), true);
+const nestedImage = boundValue([{ image }], 0, new WeakSet(), budget(), true);
+const extraFields = Object.fromEntries(
+  Array.from({ length: GUARD_OBJECT_KEY_LIMIT }, (_, index) => [`label${index}`, "small"]),
+);
+const boundedFields = boundValue([{ ...image, ...extraFields }], 0, new WeakSet(), budget(), true);
+console.log(JSON.stringify({
+  bounded: bounded.truncated,
+  original: original.truncated,
+  imageKept: withImage[1].data.length,
+  longText: textBounded.truncated,
+  notImage: notImageBounded.truncated,
+  nestedImage: nestedImage.truncated,
+  extraFields: boundedFields.truncated,
+}));
+""",
+    )
+
+    # The image's encoded data no longer marks the result truncated, so the
+    # original result, image included, can be kept; the input is not changed.
+    assert result == {
+        "bounded": False,
+        "original": True,
+        "imageKept": 300_000,
+        "longText": True,
+        "notImage": True,
+        "nestedImage": True,
+        "extraFields": True,
+    }

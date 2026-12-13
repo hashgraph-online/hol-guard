@@ -1,0 +1,46 @@
+"""Scope rules for the Oh My Pi case that reads a plan's evidence, query and script files."""
+
+from __future__ import annotations
+
+from typing import Any
+
+PLAN_READS_CASE = "omp-native-read-plan-query-and-script"
+PLAN_EVIDENCE_DIRECTORY = "/.codex/plans/evidence/run-1/"
+# The three files the prompt names. The `.sql` and `.mjs` reads are what the case exists for.
+PLAN_READ_FILES = frozenset({"summary.json", "cohort.sql", "reach.mjs"})
+
+
+def _file(call: dict[str, Any]) -> str | None:
+    args = call.get("args")
+    if call.get("name") != "read" or not isinstance(args, dict):
+        return None
+    path = args.get("path", args.get("file_path"))
+    if not isinstance(path, str):
+        return None
+    # A line range or `:raw` selector is the host's, not part of the file name.
+    from ci.gauntlet.native_tools import READ_SELECTOR
+
+    selected = READ_SELECTOR.fullmatch(path)
+    if selected is not None:
+        path = selected.group(1)
+    head, _, name = path.replace("\\", "/").rpartition("/")
+    if name not in PLAN_READ_FILES or not f"{head}/".endswith(PLAN_EVIDENCE_DIRECTORY):
+        return None
+    return name
+
+
+def plan_reads_error(calls: list[dict[str, Any]], *, require_reads: bool = True) -> str | None:
+    """Return why the run left the three-file read task, or None when it stayed inside it.
+
+    Every call must read one of the named files. Unless Guard stopped the run, each of the three
+    must have been read successfully, so a run that reads only the JSON summary proves nothing
+    about the query and script reads.
+    """
+
+    names = [_file(call) for call in calls]
+    if any(name is None for name in names):
+        return "the model used a call other than a read of the three named plan files"
+    succeeded = {name for name, call in zip(names, calls, strict=True) if call.get("is_error") is not True}
+    if require_reads and succeeded != PLAN_READ_FILES:
+        return "the model did not read all three named plan files"
+    return None

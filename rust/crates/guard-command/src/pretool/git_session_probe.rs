@@ -170,6 +170,17 @@ impl Probe {
         line(&output)
     }
 
+    /// The default user attribute source, using the session's XDG setting.
+    pub(super) fn default_global_attributes_path(&self) -> PathBuf {
+        self.environment
+            .xdg_config_home
+            .as_deref()
+            .map(Path::new)
+            .filter(|path| !path.as_os_str().is_empty())
+            .map_or_else(|| self.home.join(".config"), Path::to_path_buf)
+            .join("git/attributes")
+    }
+
     /// Everything a successful query prints, or `None`.
     pub(super) fn output(&self, arguments: &[&str]) -> Option<Vec<u8>> {
         let (status, output) = self.run(true, arguments, CONFIG_LIMIT)?;

@@ -20,6 +20,13 @@ use serde_json::{Map, Value};
 use super::reads::ReadConfig;
 use crate::onefile_open_paths::{isolate_group, kill_group};
 
+#[cfg(any(unix, windows))]
+#[path = "daemon_edge_library_readiness.rs"]
+pub(in crate::daemon_edge) mod readiness;
+
+#[path = "daemon_edge_library_evidence.rs"]
+mod evidence;
+
 /// How long one call may take: an approval may wait on the approval gate.
 const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 /// The largest answer a call may print.
@@ -99,6 +106,9 @@ struct Resident {
     queued_bytes: Arc<AtomicUsize>,
     pending: Arc<Mutex<Pending>>,
     next_id: AtomicU64,
+    evidence_bytes: Arc<AtomicUsize>,
+    #[cfg(any(unix, windows))]
+    workspace_publication: Mutex<Option<readiness::PublicationProof>>,
 }
 
 /// One call waiting for the writer. Its deadline travels with it: the writer
@@ -115,6 +125,39 @@ struct Queued {
 type Pending = Option<HashMap<u64, mpsc::Sender<Vec<u8>>>>;
 
 impl Resident {
+    fn enqueue(
+        &self,
+        id: u64,
+        call: Vec<u8>,
+        deadline: Instant,
+    ) -> Option<mpsc::Receiver<Vec<u8>>> {
+        let size = call.len();
+        let (sender, receiver) = mpsc::channel();
+        self.pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_mut()?
+            .insert(id, sender);
+        let room = self
+            .queued_bytes
+            .fetch_add(size, Ordering::SeqCst)
+            .saturating_add(size)
+            <= MAX_QUEUED_BYTES;
+        if room && self.input.send(Queued { id, deadline, call }).is_ok() {
+            return Some(receiver);
+        }
+        self.queued_bytes.fetch_sub(size, Ordering::SeqCst);
+        if let Some(pending) = self
+            .pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_mut()
+        {
+            pending.remove(&id);
+        }
+        None
+    }
+
     fn stop(&self) {
         let child = self
             .child
@@ -131,6 +174,35 @@ impl Resident {
 fn residents() -> &'static Mutex<HashMap<String, Arc<Resident>>> {
     static RESIDENTS: OnceLock<Mutex<HashMap<String, Arc<Resident>>>> = OnceLock::new();
     RESIDENTS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn retire_resident(guard_home: &str, resident: &Arc<Resident>) {
+    let mut residents = residents()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    resident
+        .pending
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
+    // Stop the old process before a new caller can start a replacement.
+    resident.stop();
+    if residents
+        .get(guard_home)
+        .is_some_and(|current| Arc::ptr_eq(current, resident))
+    {
+        residents.remove(guard_home);
+    }
+}
+
+pub(super) fn has_pending_evidence(config: &ReadConfig) -> bool {
+    config.cli().is_some_and(|(_, guard_home, _)| {
+        residents()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(guard_home)
+            .is_some_and(|resident| resident.evidence_bytes.load(Ordering::SeqCst) > 0)
+    })
 }
 
 /// Runs `call` with `args` in the resident library process, whose state
@@ -192,7 +264,7 @@ fn call_resident_once(
         match residents.get(&guard_home) {
             Some(resident) => Arc::clone(resident),
             None => {
-                let resident = Arc::new(start_resident(config).ok_or(CallError::Unavailable)?);
+                let resident = start_resident(config).ok_or(CallError::Unavailable)?;
                 residents.insert(guard_home.clone(), Arc::clone(&resident));
                 resident
             }
@@ -200,34 +272,11 @@ fn call_resident_once(
     };
     let id = resident.next_id.fetch_add(1, Ordering::Relaxed);
     let call = call_body(name, &args).ok_or(CallError::Unavailable)?;
-    let size = call.len();
     let deadline = deadline.min(Instant::now() + CALL_TIMEOUT);
-    let (sender, receiver) = mpsc::channel();
-    let registered = match resident
-        .pending
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .as_mut()
-    {
-        Some(pending) => {
-            pending.insert(id, sender);
-            true
-        }
-        None => false,
-    };
-    // A full queue means the process stopped reading: the call is refused
-    // and the process replaced, as for one that closed its input.
-    let room = registered
-        && resident
-            .queued_bytes
-            .fetch_add(size, Ordering::SeqCst)
-            .saturating_add(size)
-            <= MAX_QUEUED_BYTES;
-    let written = room && resident.input.send(Queued { id, deadline, call }).is_ok();
-    if registered && !written {
-        resident.queued_bytes.fetch_sub(size, Ordering::SeqCst);
-    }
-    let answer = if written {
+    // A full queue is treated like a closed input by ordinary callers.
+    let receiver = resident.enqueue(id, call, deadline);
+    let written = receiver.is_some();
+    let answer = receiver.and_then(|receiver| {
         receiver
             .recv_timeout(
                 deadline
@@ -235,11 +284,23 @@ fn call_resident_once(
                     .min(CALL_TIMEOUT),
             )
             .ok()
-    } else {
-        None
-    };
+    });
+    let answer = answer.as_deref().map(decode);
+    #[cfg(any(unix, windows))]
+    if matches!(name, "hook.ready" | "hook.prepare")
+        && args.get("readiness_proof_version").and_then(Value::as_u64)
+            == Some(readiness::PROOF_VERSION)
+    {
+        if let Some(workspace) = args.get("workspace").and_then(Value::as_str) {
+            readiness::record(
+                &resident,
+                workspace,
+                answer.as_ref().and_then(|result| result.as_ref().ok()),
+            );
+        }
+    }
     match answer {
-        Some(answer) => decode(&answer),
+        Some(result) => result,
         None => {
             if let Some(pending) = resident
                 .pending
@@ -252,17 +313,7 @@ fn call_resident_once(
             if written && wait < CALL_TIMEOUT {
                 return Err(CallError::NoAnswer);
             }
-            let mut residents = residents()
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if residents
-                .get(&guard_home)
-                .is_some_and(|current| Arc::ptr_eq(current, &resident))
-            {
-                residents.remove(&guard_home);
-            }
-            drop(residents);
-            resident.stop();
+            retire_resident(&guard_home, &resident);
             Err(if written {
                 CallError::NoAnswer
             } else {
@@ -272,7 +323,14 @@ fn call_resident_once(
     }
 }
 
-fn start_resident(config: &ReadConfig) -> Option<Resident> {
+fn start_resident(config: &ReadConfig) -> Option<Arc<Resident>> {
+    start_resident_with_evidence_timeout(config, evidence::DISPATCH_TIMEOUT)
+}
+
+fn start_resident_with_evidence_timeout(
+    config: &ReadConfig,
+    evidence_timeout: Duration,
+) -> Option<Arc<Resident>> {
     let (argv, guard_home, cwd) = config.cli()?;
     let (program, prefix) = argv.split_first()?;
     let mut command = Command::new(program);
@@ -294,6 +352,7 @@ fn start_resident(config: &ReadConfig) -> Option<Resident> {
     let (lines, queued) = mpsc::channel::<Queued>();
     let queued_bytes = Arc::new(AtomicUsize::new(0));
     let written_bytes = Arc::clone(&queued_bytes);
+    let pending: Arc<Mutex<Pending>> = Arc::new(Mutex::new(Some(HashMap::new())));
     let writer = thread::Builder::new()
         .name("daemon-library-writer".into())
         .spawn(move || {
@@ -321,8 +380,25 @@ fn start_resident(config: &ReadConfig) -> Option<Resident> {
         stop(child);
         return None;
     }
-    let pending: Arc<Mutex<Pending>> = Arc::new(Mutex::new(Some(HashMap::new())));
     let answers = Arc::clone(&pending);
+    let evidence_bytes = Arc::new(AtomicUsize::new(0));
+    let resident = Arc::new(Resident {
+        child: Mutex::new(Some(child)),
+        input: lines,
+        queued_bytes,
+        pending,
+        next_id: AtomicU64::new(1),
+        evidence_bytes: Arc::clone(&evidence_bytes),
+        #[cfg(any(unix, windows))]
+        workspace_publication: Mutex::default(),
+    });
+    let evidence = evidence::Dispatch::start(
+        &resident,
+        evidence_bytes,
+        guard_home,
+        config.store_source(),
+        evidence_timeout,
+    );
     thread::spawn(move || {
         let mut lines = BufReader::new(stdout);
         loop {
@@ -332,6 +408,9 @@ fn start_resident(config: &ReadConfig) -> Option<Resident> {
                 .read_until(b'\n', &mut line);
             if !matches!(read, Ok(read) if read > 0 && line.last() == Some(&b'\n')) {
                 break;
+            }
+            if evidence.take_frame(&line) {
+                continue;
             }
             let Some(id) = answer_id(&line) else {
                 continue;
@@ -351,13 +430,7 @@ fn start_resident(config: &ReadConfig) -> Option<Resident> {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
     });
-    Some(Resident {
-        child: Mutex::new(Some(child)),
-        input: lines,
-        queued_bytes,
-        pending,
-        next_id: AtomicU64::new(1),
-    })
+    Some(resident)
 }
 
 /// One call line: `expires_in_ms` comes before the arguments so the process
@@ -373,7 +446,7 @@ fn request_line(id: u64, expires_in: Duration, name: &str, args: &Value) -> Opti
 /// so the process can drop it unrun once that has passed.
 fn request_head(id: u64, expires_in: Duration) -> Vec<u8> {
     format!(
-        "{{\"id\":{id},\"expires_in_ms\":{},",
+        "{{\"id\":{id},\"expires_in_ms\":{},\"accept_hook_evidence\":true,",
         expires_in.as_millis()
     )
     .into_bytes()

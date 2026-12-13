@@ -42,7 +42,43 @@ _SOURCE_SUFFIXES = {".cjs", ".js", ".json", ".jsx", ".mjs", ".py", ".ts", ".tsx"
 _MAX_TARGET_SIZE_BYTES = 1_000_000
 _MAX_STATIC_TARGETS = 512
 DEFAULT_CISCO_MCP_TIMEOUT_SECONDS = 30.0
+CISCO_MCP_SETUP_GUIDANCE = (
+    "Use the repository's scanner Docker image or install the cisco-mcp dependency group in a source checkout "
+    "with Python 3.11.4 or later, then rerun the scan."
+)
 _CISCO_MCP_SECRET_ENV_NAMES = frozenset({"MCP_SCANNER_API_KEY", "MCP_SCANNER_LLM_API_KEY"})
+# Public identifiers from the pinned Cisco MCP Scanner rule catalog and threat mappings.
+# A remote response can contain values outside these vocabularies.
+_CISCO_MCP_RULE_NAMES = {
+    "yara": frozenset(
+        {
+            "coercive_injection",
+            "command_injection",
+            "code_execution",
+            "credential_harvesting",
+            "data_exfiltration",
+            "prompt_injection",
+            "script_injection",
+            "sql_injection",
+            "system_manipulation",
+            "tool_poisoning",
+        }
+    ),
+    "llm": frozenset({"DATA EXFILTRATION", "PROMPT INJECTION", "TOOL POISONING", "TOOL SHADOWING"}),
+    "api": frozenset(
+        {
+            "CODE_DETECTION",
+            "HARASSMENT",
+            "HATE_SPEECH",
+            "PROFANITY",
+            "PROMPT_INJECTION",
+            "SECURITY_VIOLATION",
+            "SEXUAL_CONTENT_AND_EXPLOITATION",
+            "SOCIAL_DIVISION_AND_POLARIZATION",
+            "VIOLENCE_AND_PUBLIC_SAFETY_THREATS",
+        }
+    ),
+}
 T = TypeVar("T")
 
 
@@ -230,10 +266,9 @@ def _run_cisco_mcp_scan_isolated(
                 message="Cisco MCP scanner timed out before it could finish.",
             )
         if result.returncode != 0:
-            detail = result.stderr.strip() or result.stdout.strip() or f"exit code {result.returncode}"
             return _build_summary(
                 status=CiscoIntegrationStatus.FAILED,
-                message=f"Cisco MCP scanner failed in its isolated process: {detail[:512]}",
+                message=f"Cisco MCP scanner's isolated process ended with exit code {result.returncode}.",
             )
         payload = json.loads(
             read_text_file_within_root(
@@ -243,10 +278,10 @@ def _run_cisco_mcp_scan_isolated(
             )
         )
         return _summary_from_payload(payload)
-    except (OSError, UnicodeError, ValueError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError):
         return _build_summary(
             status=CiscoIntegrationStatus.FAILED,
-            message=f"Cisco MCP scanner isolation failed: {exc}",
+            message="Cisco MCP scanner's isolated process could not run or return a valid report.",
         )
     finally:
         output_path.unlink(missing_ok=True)
@@ -392,50 +427,28 @@ def _relative_path(plugin_dir: Path, file_path: Path) -> str:
         return file_path.as_posix()
 
 
-def _normalize_rule_fragment(value: str) -> str:
-    normalized = []
-    for character in value.upper():
-        normalized.append(character if character.isalnum() else "-")
-    return "".join(normalized).strip("-") or "FINDING"
-
-
-def _extract_rule_id(details: object, threat_category: str) -> str:
-    if isinstance(details, dict):
+def _extract_rule_id(details: object, analyzer: str) -> str:
+    if not isinstance(details, dict) or analyzer not in _CISCO_MCP_RULE_NAMES:
+        return "CISCO-MCP-SCANNER"
+    if analyzer == "yara":
         raw_response = details.get("raw_response")
-        if isinstance(raw_response, dict):
-            candidate = raw_response.get("rule")
-            if isinstance(candidate, str) and candidate.strip():
-                return f"CISCO-MCP-{_normalize_rule_fragment(candidate)}"
+        candidate = raw_response.get("rule") if isinstance(raw_response, dict) else None
+    else:
         candidate = details.get("threat_type")
-        if isinstance(candidate, str) and candidate.strip():
-            return f"CISCO-MCP-{_normalize_rule_fragment(candidate)}"
-    return f"CISCO-MCP-{_normalize_rule_fragment(threat_category)}"
+    if isinstance(candidate, str) and candidate in _CISCO_MCP_RULE_NAMES[analyzer]:
+        return "CISCO-MCP-" + candidate.upper().replace("_", "-").replace(" ", "-")
+    return "CISCO-MCP-SCANNER"
 
 
-def _extract_description(summary: str, details: object) -> str:
-    if isinstance(details, dict):
-        evidence = details.get("evidence")
-        if isinstance(evidence, str) and evidence.strip():
-            return evidence.strip()
-    return summary or "Cisco MCP scanner reported a potential issue."
-
-
-def _extract_title(summary: str, threat_category: str) -> str:
-    if summary:
-        return summary
-    return threat_category.replace("_", " ").title() or "Cisco MCP scanner finding"
-
-
-def _normalize_finding(plugin_dir: Path, file_path: Path, finding: object) -> Finding:
-    summary = str(getattr(finding, "summary", "") or "")
+def _normalize_finding(plugin_dir: Path, file_path: Path, finding: object, *, analyzer: str) -> Finding:
     details = getattr(finding, "details", {})
-    threat_category = str(getattr(finding, "threat_category", "") or "mcp-security")
+    # Analyzer prose can quote the scanned configuration.
     return Finding(
-        rule_id=_extract_rule_id(details, threat_category),
+        rule_id=_extract_rule_id(details, analyzer),
         severity=severity_from_value(str(getattr(finding, "severity", "info") or "info")),
         category="security",
-        title=_extract_title(summary, threat_category),
-        description=_extract_description(summary, details),
+        title="Cisco MCP Scanner finding",
+        description="Review the reported rule and the MCP configuration at the listed location.",
         file_path=_relative_path(plugin_dir, file_path),
         source="cisco-mcp-scanner",
     )
@@ -647,11 +660,10 @@ async def _scan_targets_multi(
     plugin_dir: Path,
     targets: tuple[_StaticScanTarget, ...],
     analyzers: tuple[tuple[str, _CiscoAnalyzer], ...],
-) -> tuple[tuple[Finding, ...], int, tuple[str, ...], dict[str, str], tuple[str, ...]]:
+) -> tuple[tuple[Finding, ...], int, tuple[str, ...], tuple[str, ...]]:
     findings: list[Finding] = []
     targets_scanned = 0
     successful_analyzers: set[str] = set()
-    analyzer_errors: dict[str, str] = {}
     analyzer_failures: set[str] = set()
     for target in targets:
         try:
@@ -669,27 +681,23 @@ async def _scan_targets_multi(
                         "file_path": str(target.read_path),
                     },
                 )
-            except Exception as exc:
+            except Exception:
                 analyzer_failures.add(analyzer_name)
-                if analyzer_name not in analyzer_errors:
-                    analyzer_errors[analyzer_name] = str(exc)
                 continue
             successful_analyzers.add(analyzer_name)
             for finding in external_findings:
-                normalized = _normalize_finding(plugin_dir, target.read_path, finding)
+                normalized = _normalize_finding(plugin_dir, target.read_path, finding, analyzer=analyzer_name)
                 findings.append(normalized)
     # Preserve configured order for deterministic output
     ordered_successful = tuple(name for name, _ in analyzers if name in successful_analyzers)
-    # Only report errors for analyzers that never succeeded
-    failed_only = {n: e for n, e in analyzer_errors.items() if n not in successful_analyzers}
-    return tuple(findings), targets_scanned, ordered_successful, failed_only, tuple(sorted(analyzer_failures))
+    return tuple(findings), targets_scanned, ordered_successful, tuple(sorted(analyzer_failures))
 
 
 def _not_installed_summary(mode: str) -> CiscoMcpScanSummary:
     if mode == "on":
         return _build_summary(
             status=CiscoIntegrationStatus.UNAVAILABLE,
-            message="Cisco MCP scanner is required but not installed. Ensure package dependencies are installed.",
+            message=f"Cisco MCP scanning was requested but the analyzer is unavailable. {CISCO_MCP_SETUP_GUIDANCE}",
         )
     return _build_summary(
         status=CiscoIntegrationStatus.UNAVAILABLE,
@@ -753,10 +761,10 @@ def _run_cisco_mcp_scan_in_process(
             components = _load_mcp_scanner_components()
     except ImportError:
         return _not_installed_summary(mode)
-    except Exception as exc:
+    except Exception:
         return _build_summary(
             status=CiscoIntegrationStatus.FAILED,
-            message=f"Cisco MCP scanner failed to load: {exc}",
+            message="Cisco MCP scanner failed to load its analyzers.",
         )
 
     try:
@@ -768,7 +776,7 @@ def _run_cisco_mcp_scan_in_process(
         scan_awaitable = _scan_targets_multi(plugin_dir, targets, tuple(analyzers))
         if timeout_seconds is not None:
             scan_awaitable = asyncio.wait_for(scan_awaitable, timeout=timeout_seconds)
-        findings, targets_scanned, successful_analyzers, analyzer_errors, analyzer_failures = _run_awaitable(
+        findings, targets_scanned, successful_analyzers, analyzer_failures = _run_awaitable(
             scan_awaitable,
             timeout_seconds=timeout_seconds,
         )
@@ -777,18 +785,17 @@ def _run_cisco_mcp_scan_in_process(
             status=CiscoIntegrationStatus.TIMED_OUT,
             message="Cisco MCP scanner timed out before it could finish.",
         )
-    except Exception as exc:
+    except Exception:
         return _build_summary(
             status=CiscoIntegrationStatus.FAILED,
-            message=f"Cisco MCP scanner failed: {exc}",
+            message="Cisco MCP scanner could not complete static analysis.",
         )
 
     # When all configured analyzers failed, report as failed
-    if not successful_analyzers and analyzer_errors:
-        error_details = "; ".join(f"{n}: {e}" for n, e in analyzer_errors.items())
+    if not successful_analyzers and analyzer_failures:
         return _build_summary(
             status=CiscoIntegrationStatus.FAILED,
-            message=f"All configured analyzers failed: {error_details}",
+            message=f"All configured Cisco MCP analyzers failed ({', '.join(analyzer_failures)}).",
             analyzer_gaps=analyzer_failures,
         )
     # When no targets were scanned, no analyzer actually ran

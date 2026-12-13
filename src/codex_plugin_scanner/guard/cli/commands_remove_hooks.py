@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
 
 from ..approval_gate import ApprovalGateError
-from ..hook_removal import format_removal_summary, plan_hook_removal, remove_all_guard_hooks
-from ..hook_removal_presence import removal_gate_enabled, require_typed_presence
+from ..hook_removal import confirm_hook_removal, format_removal_summary, remove_all_guard_hooks
+from ..hook_removal_presence import removal_gate_enabled
 from .approval_gate_prompt import print_approval_gate_error
 from .commands_lifecycle_gate import LifecycleGateRequirement, lifecycle_authority_home
 from .commands_parser_hooks import configure_guard_hooks_parser as configure_guard_hooks_parser
@@ -47,24 +47,27 @@ def run_hook_removal(
             requirement=LifecycleGateRequirement(HOOKS_REMOVE_ACTION, "all"),
         )
         if not removal_gate_enabled(authority_home):
-            plans = plan_hook_removal(context, store)
-            affected = ", ".join(plan.harness for plan in plans) or "no apps"
             try:
-                require_typed_presence(affected=affected)
+                confirm_hook_removal(context, store)
             except ApprovalGateError as error:
                 return print_approval_gate_error(error, as_json=as_json, output_stream=output_stream)
     report = remove_all_guard_hooks(context=context, store=store, dry_run=dry_run)
+    stop_failure: str | None = None
     if bool(getattr(args, "stop_daemon", False)) and not dry_run:
-        from ..daemon_stop import stop_guard_daemon
+        from ..daemon_stop import DaemonStopUnconfirmedError, stop_guard_daemon
 
-        report["daemon"] = stop_guard_daemon(guard_home)
+        try:
+            report["daemon"] = stop_guard_daemon(guard_home)
+        except DaemonStopUnconfirmedError as error:
+            report["daemon"] = error.as_payload()
+            stop_failure = str(error)
     if as_json:
         print(json.dumps(report, sort_keys=True), file=output_stream or sys.stdout)
     else:
         print(format_removal_summary(report), file=output_stream or sys.stdout)
         if isinstance(report.get("daemon"), dict):
-            print("Guard daemon stopped.", file=output_stream or sys.stdout)
-    return 0 if report.get("status") != "partial" else 1
+            print(stop_failure or "Guard daemon stopped.", file=output_stream or sys.stdout)
+    return int(report.get("status") == "partial" or stop_failure is not None)
 
 
 def _run_guard_hooks_command(

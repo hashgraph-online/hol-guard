@@ -5,7 +5,7 @@ use std::fs::OpenOptions;
 use std::io::Read;
 use std::path::Path;
 
-pub(super) fn validate_private_directory(path: &Path) -> Result<(), String> {
+pub(crate) fn validate_private_directory(path: &Path) -> Result<(), String> {
     let metadata = fs::symlink_metadata(path)
         .map_err(|_| "native_policy_snapshot_parent_invalid".to_owned())?;
     if metadata.file_type().is_symlink() || !metadata.is_dir() {

@@ -361,6 +361,7 @@ pub(super) fn omp_grep_scope_proven(
 fn listing_root(target: &str, home_dir: Option<&str>, cwd: Option<&str>) -> Option<PathBuf> {
     unfiltered_directory_root(target, home_dir, cwd)
         .or_else(|| verified_directory_root(target, home_dir, cwd))
+        .or_else(|| super::search::committed_hidden_search_root(target, home_dir, cwd))
 }
 
 fn unfiltered_directory_root(

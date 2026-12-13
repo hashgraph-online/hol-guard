@@ -8,6 +8,9 @@ use serde_json::{json, Map, Value};
 use super::{after, caller, dispatch, Home};
 use crate::runner_authority_op::KindResult;
 
+#[path = "tests_cursor_rebind.rs"]
+mod cursor_rebind_tests;
+
 /// A frozen caller stamp whose launcher is a real executable in `home`, so
 /// the attestation reads its identity, and whose native runtime is `bridge`,
 /// or has none when null.
@@ -244,6 +247,98 @@ fn cursor_install_then_uninstall_returns_the_users_hooks_file() {
     run(&home, "uninstall", bridge()).unwrap();
     let cleaned: Value = serde_json::from_str(&fs::read_to_string(&hooks).unwrap()).unwrap();
     assert_eq!(cleaned, original);
+}
+
+#[cfg(unix)]
+#[test]
+fn cursor_uninstall_restores_settings_beside_unused_hook_links() {
+    for (descriptor, symlink) in [(false, true), (true, true), (true, false)] {
+        uninstall_beside_unused_hook_files(descriptor, symlink);
+    }
+}
+
+#[cfg(unix)]
+fn uninstall_beside_unused_hook_files(descriptor: bool, use_symlink: bool) {
+    use std::os::unix::fs::symlink;
+
+    let home = Home::new();
+    let cursor = home.home().join(".cursor");
+    let hooks = cursor.join("hooks.json");
+    let editor = cursor.join("mcp.json");
+    let original_hooks = r#"{"version":1,"hooks":{}}"#;
+    let original_editor = r#"{"mcpServers":{},"userSetting":true}"#;
+    write(&hooks, original_hooks);
+    write(&editor, original_editor);
+    let mut caller = stamped(&home, &bridge());
+    if descriptor {
+        caller["native_runtime"]["features"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!(crate::cursor_hook_descriptor::FEATURE));
+    }
+    let mut request = json!({
+        "harness": "cursor",
+        "op": "install",
+        "context": home.context(json!({"PATH": ""})),
+    });
+    request["context"]["caller"] = caller;
+    let answer = dispatch(&request).unwrap();
+    for change in answer["files"].as_array().unwrap() {
+        if change["after"].is_string() {
+            write(Path::new(change["path"].as_str().unwrap()), &after(change));
+        }
+    }
+    let (active_name, unused_name) = if descriptor {
+        (
+            crate::cursor_hook_descriptor::FILE_NAME,
+            "hol-guard-cursor-hook.py",
+        )
+    } else {
+        (
+            "hol-guard-cursor-hook.py",
+            crate::cursor_hook_descriptor::FILE_NAME,
+        )
+    };
+    assert!(fs::read_to_string(&hooks).unwrap().contains(active_name));
+    assert_ne!(fs::read_to_string(&editor).unwrap(), original_editor);
+    if !descriptor {
+        let active = cursor.join("hooks").join(active_name);
+        let source = fs::read_to_string(&active).unwrap();
+        fs::write(active, source.replace('\n', "\r")).unwrap();
+    }
+
+    let target = home.home().with_file_name("user-owned.json");
+    let target_text = crate::cursor_hook_descriptor::render(
+        home.guard().to_string_lossy().into_owned(),
+        None,
+        vec!["user-command".into()],
+    )
+    .unwrap();
+    write(&target, &target_text);
+    let links = [
+        cursor.join("hooks").join(unused_name),
+        home.guard().join("managed/cursor").join(unused_name),
+    ];
+    for path in &links {
+        if use_symlink {
+            symlink(&target, path).unwrap();
+        } else {
+            fs::write(path, [0xff]).unwrap();
+        }
+    }
+
+    run(&home, "uninstall", bridge()).unwrap();
+    assert_eq!(fs::read_to_string(hooks).unwrap(), original_hooks);
+    assert_eq!(fs::read_to_string(editor).unwrap(), original_editor);
+    assert!(!cursor.join("hooks").join(active_name).exists());
+    for path in &links {
+        if use_symlink {
+            assert_eq!(fs::read_link(path).unwrap(), target);
+        } else {
+            assert_eq!(fs::read(path).unwrap(), [0xff]);
+        }
+    }
+    assert_eq!(fs::read_to_string(target).unwrap(), target_text);
 }
 
 #[test]

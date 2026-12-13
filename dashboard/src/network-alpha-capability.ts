@@ -11,7 +11,7 @@ export type AgentNetworkAlphaCapabilityV1 = {
   protocol_version: string;
   issued_at: string;
   expires_at: string;
-  revocation_reference: string | null;
+  revocation_reference: string;
   signing_key_id: string;
   signature: string;
 };
@@ -55,5 +55,6 @@ export function isValidAgentNetworkAlphaCapability(value: unknown): value is Age
     && capability.signature.length >= 64
     && capability.signature.length <= 256
     && /^[A-Za-z0-9_-]+={0,2}$/.test(capability.signature)
-    && (capability.revocation_reference === null || boundedAscii(capability.revocation_reference));
+    && typeof capability.revocation_reference === "string"
+    && /^[A-Za-z0-9._:-]{1,128}$/.test(capability.revocation_reference);
 }

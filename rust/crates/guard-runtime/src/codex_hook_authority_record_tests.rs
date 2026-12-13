@@ -121,6 +121,29 @@ fn request_round_trips_within_its_window() {
 }
 
 #[test]
+fn native_review_request_assembly_preserves_the_signed_bytes_and_operation() {
+    for kind in ["repair_request", "inverse_request"] {
+        let mut request = base("seal_review_request", kind);
+        request.insert("guard_home".into(), json!(HOME));
+        request.insert("config_path".into(), json!(CONFIG));
+        request.insert("now_monotonic".into(), json!(10.0));
+        request.insert("signed_at".into(), json!("op-1"));
+        request.insert(
+            "payload".into(),
+            json!({"plan": {"operation_id": "op-1"}, "subject": "codex"}),
+        );
+        let legacy = request_payload(Kind::parse(kind).unwrap(), 10.0, 310.0);
+        assert_eq!(
+            call(Value::Object(request.clone())),
+            seal_request(kind, legacy, Some("op-1"))
+        );
+        request.insert("signed_at".into(), json!("another-operation"));
+        let encoded = Value::Object(request).to_string();
+        assert_eq!(run_command(encoded.as_bytes()).unwrap_err(), invalid());
+    }
+}
+
+#[test]
 fn request_refuses_expiry_context_and_other_purpose() {
     let kind = Kind::RepairRequest;
     let text = sealed_text(&seal_request(

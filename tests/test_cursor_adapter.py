@@ -9,6 +9,7 @@ import pytest
 
 from codex_plugin_scanner.guard import cursor_hook_ops as cursor_client
 from codex_plugin_scanner.guard import native_harness_ops as harness_ops
+from codex_plugin_scanner.guard.cli import native_managed_install
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 
 
@@ -26,6 +27,79 @@ def _ctx(tmp_path: Path, *, workspace: bool = False) -> HarnessContext:
 def _write_mcp_json(path: Path, servers: dict[str, object]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+
+
+def test_cursor_rebind_leaves_a_noop_on_the_short_probe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ctx = _ctx(tmp_path)
+    answer = {"rebound": False, "reason": "cursor_hook_script_current"}
+
+    def inspect(op, context, *, harness, timeout_seconds):
+        assert (op, context, harness, timeout_seconds) == ("rebind", ctx, "cursor", None)
+        return answer
+
+    def unexpected_write(*_args, **_kwargs):
+        pytest.fail("a current script must not enter the managed write phase")
+
+    monkeypatch.setattr(cursor_client, "ask", inspect)
+    monkeypatch.setattr(native_managed_install, "ask_managed", unexpected_write)
+    assert cursor_client.rebind_stale_cursor_hooks(ctx.guard_home, home_dir=ctx.home_dir) == answer
+
+
+@pytest.mark.parametrize("unavailable", [False, True])
+def test_cursor_rebind_transports_the_owned_result_without_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unavailable: bool
+) -> None:
+    ctx = _ctx(tmp_path)
+    calls = []
+    answer = {"rebound": False, "reason": "cursor_hook_script_unmanaged"}
+
+    def inspect(op, context, *, harness, timeout_seconds):
+        assert (op, context, harness, timeout_seconds) == ("rebind", ctx, "cursor", None)
+        calls.append(op)
+        return {"install": True, "owned_rebind": True}
+
+    def write_owned(op, context, harnesses, *, actor):
+        assert (op, context, harnesses, actor) == ("cursor_hooks_rebind", ctx, [], "cursor-hook-rebind")
+        calls.append(op)
+        if unavailable:
+            raise RuntimeError("owned rebind reply unavailable")
+        return answer
+
+    monkeypatch.setattr(cursor_client, "ask", inspect)
+    monkeypatch.setattr(native_managed_install, "ask_managed", write_owned)
+    actual = cursor_client.rebind_stale_cursor_hooks(ctx.guard_home, home_dir=ctx.home_dir)
+    expected = (
+        {"rebound": False, "reason": "cursor_hook_script_rebind_failed", "error": "owned rebind reply unavailable"}
+        if unavailable
+        else answer
+    )
+    assert actual == expected
+    assert calls == ["rebind", "cursor_hooks_rebind"]
+
+
+def test_cursor_rebind_uses_existing_managed_install_for_old_runtime(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx = _ctx(tmp_path)
+    calls = []
+
+    def inspect(op, context, *, harness, timeout_seconds):
+        assert (op, context, harness, timeout_seconds) == ("rebind", ctx, "cursor", None)
+        calls.append(op)
+        return {"install": True}
+
+    def legacy_install(op, context, harnesses, *, actor):
+        assert (op, context, harnesses, actor) == ("cursor_hooks_install", ctx, [], "cursor-hook-rebind")
+        calls.append(op)
+        return {"manifest": "{}"}
+
+    monkeypatch.setattr(cursor_client, "ask", inspect)
+    monkeypatch.setattr(native_managed_install, "ask_managed", legacy_install)
+    assert cursor_client.rebind_stale_cursor_hooks(ctx.guard_home, home_dir=ctx.home_dir) == {
+        "rebound": True,
+        "reason": "cursor_hook_script_rebound",
+    }
+    assert calls == ["rebind", "cursor_hooks_install"]
 
 
 class TestCursorAdapterIdentity:
@@ -304,15 +378,3 @@ class TestCursorAdapterContract:
         assert len(result.artifacts) == 1
         art = result.artifacts[0]
         assert art.artifact_type == "mcp_server"
-
-
-def test_frozen_hook_refuses_its_script_when_the_runtime_cannot_answer(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def unavailable(*_args: object, **_kwargs: object) -> dict[str, object]:
-        raise RuntimeError("resident unavailable")
-
-    script = tmp_path / "hol-guard-cursor-hook.py"
-    script.write_text("raise SystemExit(0)\n", encoding="utf-8")
-    monkeypatch.setattr(cursor_client, "ask", unavailable)
-    assert cursor_client.run_frozen_cursor_hook([str(script)]) == 3

@@ -14,7 +14,7 @@ use serde_json::{json, Map, Value};
 
 use super::inspect::{resolve_lenient, sha256_hex};
 use super::publication::Call;
-use super::{Fault, Step};
+use super::{Ask, Fault, Step};
 use crate::codex_hook_authority_record::python_json::python_canonical_json;
 use crate::runtime_transition_record::check_change;
 
@@ -37,6 +37,48 @@ pub(super) fn plan(call: &mut Call<'_>) -> Step<Value> {
         sha256_hex(canonical.as_bytes())
     );
     Ok(json!({ "payload": payload, "subject": subject }))
+}
+
+/// Bind the retained authority receipt to the plan while the before
+/// generation still holds. Return only the checked plan and the check result.
+pub(super) fn verify_before(args: &Map<String, Value>, ask: &Ask) -> Value {
+    match checked_before(args, ask, super::publication_receipt::load) {
+        Ok(value) => json!({"ok": true, "events": [], "value": value}),
+        Err(fault) => json!({"error": fault.to_json(), "events": []}),
+    }
+}
+
+pub(super) fn checked_before(
+    args: &Map<String, Value>,
+    ask: &Ask,
+    load_receipt: impl FnOnce(&mut Call<'_>) -> Step<Value>,
+) -> Step<Value> {
+    let mut answer = plan(&mut Call {
+        args,
+        budget: &ask.budget,
+        events: Vec::new(),
+    })?;
+    let files = answer["payload"]["files"].as_array().ok_or(INVALID)?;
+    super::compare(files, "before", false, ask)?;
+    let receipt = json!({
+        "home": args["home"],
+        "config": args["config"],
+        "expect_manifest": args["change"]["after"],
+        "mismatch": "authority_repair_request_plan_invalid",
+    });
+    let mut receipt_call = Call {
+        args: receipt.as_object().ok_or(INVALID)?,
+        budget: &ask.budget,
+        events: Vec::new(),
+    };
+    load_receipt(&mut receipt_call)?;
+    // The plan's binding checks live runtime metadata independently of the
+    // file digests. Repeat them after receipt authentication.
+    let rechecked = payload(args)?;
+    let files = rechecked["files"].as_array().ok_or(INVALID)?;
+    super::compare(files, "before", false, ask)?;
+    answer["before_verified"] = Value::Bool(true);
+    Ok(answer)
 }
 
 fn text<'a>(args: &'a Map<String, Value>, key: &str) -> Step<&'a str> {

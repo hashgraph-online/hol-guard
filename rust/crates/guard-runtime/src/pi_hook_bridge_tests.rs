@@ -145,6 +145,40 @@ fn a_protected_harness_still_denies_when_its_daemon_is_down() {
 }
 
 #[test]
+fn an_unconfirmed_resident_reply_never_reaches_the_daemon() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    for (posture, mode, decision, code) in [
+        (
+            "protected",
+            "enforce",
+            "deny",
+            "native_hook_delivery_unconfirmed",
+        ),
+        ("watch", "observe", "allow", "watch_monitor_unavailable"),
+    ] {
+        let home = home_with_daemon(
+            &format!("pi-bridge-unconfirmed-{posture}"),
+            listener.local_addr().unwrap().port(),
+        );
+        let config = home_config(&home, "pi");
+        crate::hook_watch_posture::tests::sign_postures(&home.home, mode, &[("pi", posture)]);
+        for miss in [DirectMiss::DeliveryUnconfirmed, DirectMiss::Unanswered] {
+            let (status, body) =
+                reply_with_direct(&config, PRE_TOOL, soon(), |_, _| Err(miss)).unwrap();
+            let response: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(status, 200);
+            assert_eq!(response["decision"], decision);
+            assert_eq!(response["reason_code"], code);
+            assert_eq!(
+                listener.accept().unwrap_err().kind(),
+                std::io::ErrorKind::WouldBlock
+            );
+        }
+    }
+}
+
+#[test]
 fn watch_releases_infrastructure_denials_but_not_real_security_denials() {
     let infrastructure = r#"{"decision":"deny","reason_code":"native_policy_not_ready"}"#;
     let security = r#"{"decision":"deny","reason_code":"command_denied"}"#;

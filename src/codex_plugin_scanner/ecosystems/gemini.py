@@ -2,13 +2,66 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
+from ..path_support import path_entry_exists, read_text_file_within_root
 from ._json_support import load_json_object
 from .base import iter_safe_recursive_files
 from .types import Ecosystem, NormalizedPackage, PackageCandidate
 
 _load_json = load_json_object
+HOOKS_CONFIG = "hooks/hooks.json"
+_HOOK_EVENTS = frozenset(
+    {
+        "AfterAgent",
+        "AfterModel",
+        "AfterTool",
+        "BeforeAgent",
+        "BeforeModel",
+        "BeforeTool",
+        "BeforeToolSelection",
+        "Notification",
+        "PreCompress",
+        "SessionEnd",
+        "SessionStart",
+    }
+)
+
+
+def _extension_hook_events(root: Path, path: Path) -> tuple[tuple[str, ...], bool]:
+    try:
+        if path.parent.is_symlink():
+            return (), False
+        config = json.loads(read_text_file_within_root(root, path))
+    except (OSError, ValueError, RecursionError):
+        return (), False
+    if not isinstance(config, dict) or not isinstance(hooks := config.get("hooks"), dict):
+        return (), False
+
+    events: set[str] = set()
+    complete = True
+    for event, groups in hooks.items():
+        if event not in _HOOK_EVENTS or not isinstance(groups, list):
+            complete = False
+            continue
+        for group in groups:
+            if not isinstance(group, dict) or not isinstance(commands := group.get("hooks"), list):
+                complete = False
+                continue
+            if not isinstance(group.get("matcher", ""), str) or not isinstance(group.get("sequential", False), bool):
+                complete = False
+            for hook in commands:
+                if (
+                    not isinstance(hook, dict)
+                    or hook.get("type") != "command"
+                    or not isinstance(command := hook.get("command"), str)
+                    or not command.strip()
+                ):
+                    complete = False
+                    continue
+                events.add(event)
+    return tuple(sorted(events)), complete
 
 
 class GeminiAdapter:
@@ -45,6 +98,16 @@ class GeminiAdapter:
         context_file = manifest.get("contextFileName")
         if isinstance(context_file, str) and context_file.strip():
             components["context_files"] = (context_file,)
+        hook_events: tuple[str, ...] = ()
+        hooks_path = root / HOOKS_CONFIG
+        metadata = {key: value for key in ("description", "publisher") if isinstance((value := manifest.get(key)), str)}
+        if hooks_path.parent.is_symlink():
+            metadata["hooks_incomplete"] = "true"
+        elif path_entry_exists(hooks_path):
+            components["hooks"] = (HOOKS_CONFIG,)
+            hook_events, complete = _extension_hook_events(root, hooks_path)
+            if not complete:
+                metadata["hooks_incomplete"] = "true"
         raw_name = manifest.get("name")
         raw_version = manifest.get("version")
 
@@ -55,9 +118,8 @@ class GeminiAdapter:
             manifest_path=candidate.manifest_path,
             name=raw_name if isinstance(raw_name, str) else None,
             version=raw_version if isinstance(raw_version, str) else None,
-            metadata={
-                key: value for key in ("description", "publisher") if isinstance((value := manifest.get(key)), str)
-            },
+            metadata=metadata,
             components=components,
             raw_manifest=manifest,
+            component_manifests=({"hooks": hook_events},) if hook_events else (),
         )

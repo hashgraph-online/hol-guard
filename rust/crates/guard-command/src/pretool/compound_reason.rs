@@ -11,6 +11,43 @@ use crate::CanonicalCommandV1;
 
 const MAX_NAMED_STEPS: usize = 3;
 
+/// A path lookup can answer presence without exposing shell definitions
+/// or starting an untrusted program. Never echo an operand into the hint.
+fn discovery_reason(model: &CanonicalCommandV1) -> Option<String> {
+    if model.dialect != "posix" || model.transport != "shell_string" {
+        return None;
+    }
+    let text = model.normalized_text.as_str();
+    let (lookup, invocation) = match model.segments.len() {
+        1 => (text, None),
+        2 => {
+            let (first, second) = text.split_once("&&").or_else(|| text.split_once(';'))?;
+            (first, Some(second))
+        }
+        _ => return None,
+    };
+    let mut words = lookup.split_ascii_whitespace();
+    match words.next()? {
+        "which" | "type" | "whence" => {}
+        "command" if matches!(words.next(), Some("-v" | "-V")) => {}
+        _ => return None,
+    }
+    let name = words.next()?;
+    if words.next().is_some() || !safe_token(name, 48, |c| matches!(c, '.' | '_' | '+')) {
+        return None;
+    }
+    if let Some(command) = invocation {
+        let mut args = command.split_ascii_whitespace();
+        if args.next()? != name
+            || !matches!(args.next()?, "--version" | "--help" | "-V" | "-h")
+            || args.next().is_some()
+        {
+            return None;
+        }
+    }
+    Some("Check availability now with `type -p NAME` alone, replacing NAME with the tool name. This checks the path without printing shell definitions or running the program. Use package metadata if you need its version. The original command still requires review.".to_owned())
+}
+
 /// A review reason naming the unproven steps of an otherwise proven compound
 /// command, or `None` when the generic reason applies.
 pub(super) fn unproven_steps_reason(
@@ -18,11 +55,13 @@ pub(super) fn unproven_steps_reason(
     context: super::PathContext<'_>,
 ) -> Option<String> {
     let total = model.segments.len();
-    if total < 2
-        || model.confidence != "exact"
-        || model.path_overridden
-        || !model.wrapper_chain.is_empty()
-    {
+    if model.confidence != "exact" || model.path_overridden || !model.wrapper_chain.is_empty() {
+        return None;
+    }
+    if let Some(reason) = discovery_reason(model) {
+        return Some(reason);
+    }
+    if total < 2 {
         return None;
     }
     let cwd = verified_cwd_compound_context(model, context);

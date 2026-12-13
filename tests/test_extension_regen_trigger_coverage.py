@@ -100,6 +100,10 @@ def test_regen_keeps_main_scope_and_verified_snapshot_publication() -> None:
         None,
     )
     assert publish is not None, "Missing verified snapshot publication step"
+    upstream_only = "github.repository == 'hashgraph-online/hol-guard'"
+    assert publish["if"] == upstream_only
+    assert upstream_only in workflow["jobs"]["claim-notice-plan"]["if"]
+    assert upstream_only in workflow["jobs"]["claim-notices"]["if"]
     assert "scripts/publish_extension_delivery.py" in publish["run"]
     assert "gh pr create" not in publish["run"]
     assert "--admin" not in publish["run"]

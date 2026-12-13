@@ -338,6 +338,42 @@ pub(crate) fn require_extension_control(
     )
 }
 
+#[cfg(feature = "agent_network_mls")]
+pub(crate) fn consume_network_launch(
+    home: &Path,
+    wire: &guard_contracts::ApprovalGateGrantWireV1,
+    digest: &str,
+    nonce: &str,
+) -> Result<(), ApprovalGateErrorV1> {
+    let state = load_state(home);
+    if !enabled(&state)
+        || state["fail_closed"] == true
+        || crate::approval_gate_state::verifier(&state).is_none()
+        || wire.used_cooldown
+    {
+        return Err(err(
+            "approval_gate_required",
+            "Approve this launch once.",
+            403,
+        ));
+    }
+    crate::approval_gate_op::grants().validate_and_consume(
+        &home.to_string_lossy(),
+        &crate::approval_gate_op::grant_from_wire(wire),
+        epoch(Some(&wire.expires_at)),
+        Some("network_launch"),
+        true,
+        Some("allow"),
+        Some("once"),
+        Some(digest),
+        Some(nonce),
+        factor_generation(&state),
+        totp_enabled(&state),
+        totp_state_valid(home, &state),
+        epoch(None),
+    )
+}
+
 /// `consume_extension_control_grant` (:704-724).
 pub(crate) fn consume_extension_control_grant(
     guard_home: &Path,

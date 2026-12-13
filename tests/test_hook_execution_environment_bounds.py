@@ -8,13 +8,20 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
+from codex_plugin_scanner.guard.hook_execution_environment import (
+    HOOK_EXECUTION_ENVIRONMENT_KEY,
+    collect_hook_execution_environment,
+)
 from codex_plugin_scanner.guard.native_hook_edge import _encode_hook_envelope
 
 
 def encode(root: Path) -> bytes | None:
     return _encode_hook_envelope(
-        payload={"tool_name": "read", "tool_input": {"path": "ordinary.txt"}},
+        payload={
+            "tool_name": "read",
+            "tool_input": {"path": "ordinary.txt"},
+            HOOK_EXECUTION_ENVIRONMENT_KEY: collect_hook_execution_environment(),
+        },
         harness="omp",
         event="PreToolUse",
         guard_home=root,

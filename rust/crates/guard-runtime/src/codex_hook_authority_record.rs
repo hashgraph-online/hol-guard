@@ -10,12 +10,12 @@
 //! - `repair_request` and `inverse_request`: the private review artifacts
 //!   a repair or publication inverse is captured in.
 //!
-//! The caller reads the key and the files; the runtime decides what a record
-//! may contain and whether it opens. Ops:
+//! The runtime decides what a record may contain and whether it opens. Ops:
 //!
 //! - `seal` signs `payload` and answers `{text}`, the record's exact bytes;
 //! - `open` authenticates `text` against the expected context and answers
 //!   `{payload}` without its authentication (plus `signed_at`);
+//! - `review_request_file` authenticates or rechecks an exact private review file;
 //! - `receipt_manifest` checks an authenticated manifest against the
 //!   receipt's context;
 //! - `repair_proof` answers `{matches}` for a native verification proof
@@ -35,6 +35,10 @@ use serde_json::{json, Map, Value};
 mod opening;
 #[path = "codex_hook_authority_json.rs"]
 pub(crate) mod python_json;
+#[path = "codex_hook_authority_review_file.rs"]
+mod review_file;
+#[path = "codex_hook_authority_review_request.rs"]
+mod review_request;
 
 use opening::*;
 use python_json::{parse_python_json, python_canonical_json};
@@ -49,6 +53,7 @@ const MAX_REQUEST_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_KEY_BYTES: usize = 1024;
 const MAX_SNAPSHOT: usize = 4 * 1024 * 1024;
 const REVIEW_SECONDS: f64 = 300.0;
+pub(crate) const REVIEW_REQUEST_ASSEMBLY_FEATURE: &str = "codex-hook-review-request-assembly-v1";
 // Canonical JSON preserves each timestamp; subtracting the loaded values can
 // exceed the signed window by a few ulps.
 const REVIEW_TIMESTAMP_SLACK_SECONDS: f64 = 1e-6;
@@ -150,6 +155,11 @@ struct Request {
     signed_at: Option<String>,
     text: Option<String>,
     path: Option<String>,
+    expected_sha256: Option<String>,
+    inverse_request: Option<Map<String, Value>>,
+    budget_ms: Option<u64>,
+    #[serde(default)]
+    verify_only: bool,
     guard_home: Option<String>,
     config_path: Option<String>,
     #[serde(default)]
@@ -194,8 +204,18 @@ fn answer(request: &Request) -> Result<Value, String> {
         return Err(invalid());
     }
     Ok(match request.op.as_str() {
-        "seal" => seal(request)?,
+        "seal" | "seal_review_request" => seal(request)?,
         "open" => open(request)?,
+        "review_request_file" => review_file::answer(request)?,
+        "create_review_request_file" => review_file::create(request)?,
+        "rebuild_reviewed_inverse" => {
+            let arguments = request.inverse_request.as_ref().ok_or_else(invalid)?;
+            crate::transition_files::rebuild_reviewed_inverse(arguments)?
+        }
+        "bind_repair_verification" => {
+            let arguments = request.payload.as_ref().ok_or_else(invalid)?;
+            crate::transition_files::bind_repair_verification(arguments)?
+        }
         "receipt_manifest" => receipt_manifest(request)?,
         "manifest_build" => match secret(request)? {
             Ok(held) => crate::codex_hook_manifest_build::answer(
@@ -294,7 +314,20 @@ fn seal(request: &Request) -> Result<Value, String> {
         Ok(secret) => secret,
         Err(reason) => return Ok(refused(reason)),
     };
-    let mut payload = request.payload.clone().ok_or_else(invalid)?;
+    let payload = if request.op == "seal_review_request" {
+        review_request::payload(request, kind, &secret)?
+    } else {
+        request.payload.clone().ok_or_else(invalid)?
+    };
+    seal_payload(request, kind, &secret, payload)
+}
+
+fn seal_payload(
+    request: &Request,
+    kind: Kind,
+    secret: &Secret,
+    mut payload: Map<String, Value>,
+) -> Result<Value, String> {
     if payload.contains_key("authentication")
         || text(payload.get("schema")) != Some(kind.schema())
         || text(payload.get("installation_id")) != Some(secret.installation_id.as_str())
@@ -351,33 +384,6 @@ fn seal(request: &Request) -> Result<Value, String> {
         return Ok(refused(kind.too_large()));
     }
     Ok(json!({"text": bytes}))
-}
-
-/// Authenticate a record against the context the caller expects.
-fn open(request: &Request) -> Result<Value, String> {
-    let kind = kind(request)?;
-    let secret = match secret(request)? {
-        Ok(secret) => secret,
-        Err(reason) => return Ok(refused(reason)),
-    };
-    let raw = request.text.as_deref().ok_or_else(invalid)?;
-    let guard_home = request.guard_home.as_deref().ok_or_else(invalid)?;
-    let outcome = match kind {
-        Kind::Recovery => open_recovery(raw, guard_home, request.live_config_conflict, &secret),
-        Kind::Receipt => {
-            let config = request.config_path.as_deref().ok_or_else(invalid)?;
-            open_receipt(raw, guard_home, config, &secret)
-        }
-        Kind::RepairRequest | Kind::InverseRequest => {
-            let config = request.config_path.as_deref().ok_or_else(invalid)?;
-            let now = request.now_monotonic.ok_or_else(invalid)?;
-            open_request(kind, raw, guard_home, config, now, &secret)
-        }
-    };
-    Ok(match outcome {
-        Ok((payload, signed_at)) => json!({"payload": payload, "signed_at": signed_at}),
-        Err(reason) => refused(reason),
-    })
 }
 
 /// An authenticated manifest must describe the receipt's own global config.

@@ -205,15 +205,24 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Publish complete immutable distribution and compatibility snapshot
+        # Publication is upstream-only: on a fork this step skips instead of
+        # failing the delivery repository-identity check.
+        if: github.repository == 'hashgraph-online/hol-guard'
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ github.sha }}
           PUBLICATION_ID: ${{ github.run_id }}.${{ github.run_attempt }}
         run: uv run --no-sync python scripts/publish_extension_delivery.py --source-sha "$SOURCE_SHA" --publication-id "$PUBLICATION_ID" --directory extension-distribution
+      - name: Skip upstream publication on a fork
+        if: github.repository != 'hashgraph-online/hol-guard'
+        shell: bash
+        run: |
+          echo "Skipping upstream publication: this repository is a fork."
 
   claim-notice-plan:
     needs: regen
-    if: github.ref == 'refs/heads/main'
+    # The claim plan targets upstream pull requests; it has no meaning on a fork.
+    if: github.ref == 'refs/heads/main' && github.repository == 'hashgraph-online/hol-guard'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -262,7 +271,8 @@ jobs:
 
   claim-notices:
     needs: claim-notice-plan
-    if: needs.claim-notice-plan.outputs.pull_requests != '[]'
+    # The claim notices target upstream pull requests; they have no meaning on a fork.
+    if: needs.claim-notice-plan.outputs.pull_requests != '[]' && github.repository == 'hashgraph-online/hol-guard'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     strategy:

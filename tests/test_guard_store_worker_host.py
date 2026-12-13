@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from codex_plugin_scanner.guard.review_event_wake import ReviewEventWakeSignal
 from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.guard.workers.host import DurableWorkerRefresh, WorkerHost
 
@@ -54,12 +56,47 @@ def test_a_malformed_refresh_request_is_left_unanswered(tmp_path: Path) -> None:
 def test_the_worker_host_answers_a_waiting_request(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     store = GuardStore(tmp_path)
     store.request_worker_refresh(nonce="n1", now=_NOW)
-    host = WorkerHost.__new__(WorkerHost)
-    host.store = store
+    host = WorkerHost(store, home_dir=tmp_path)
     monkeypatch.setattr(host, "refresh_queues", lambda: (True, True), raising=False)
     host.answer_refresh_request()
     assert store.take_worker_refresh_request() is None
     assert store.worker_refresh_status(nonce="n1") == {"running": True, "sync_running": True}
+
+
+def test_worker_host_wakes_review_sync_for_new_outbox_generations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = GuardStore(tmp_path)
+    host = WorkerHost(store, home_dir=tmp_path)
+    signal = ReviewEventWakeSignal()
+    monkeypatch.setattr(host, "_cloud_review_sync", SimpleNamespace(wake_signal=signal))
+    generations = iter((11, 11, 12))
+    monkeypatch.setattr(store, "take_worker_refresh_state", lambda: (None, next(generations)))
+
+    for expected in (1, 1, 2):
+        host.answer_refresh_request()
+        assert signal.generation() == expected
+
+
+def test_worker_host_discards_a_poll_that_raced_with_a_local_wake(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = GuardStore(tmp_path)
+    host = WorkerHost(store, home_dir=tmp_path)
+    signal = ReviewEventWakeSignal()
+    monkeypatch.setattr(host, "_cloud_review_sync", SimpleNamespace(wake_signal=signal))
+
+    def take_state() -> tuple[None, int]:
+        signal.notify_if_outbox_changed(12)
+        return None, 11
+
+    monkeypatch.setattr(store, "take_worker_refresh_state", take_state)
+    host.answer_refresh_request()
+    assert signal.generation() == 1
+
+    monkeypatch.setattr(store, "take_worker_refresh_state", lambda: (None, 13))
+    host.answer_refresh_request()
+    assert signal.generation() == 2
 
 
 def test_an_unanswered_refresh_reports_nothing_running(tmp_path: Path) -> None:

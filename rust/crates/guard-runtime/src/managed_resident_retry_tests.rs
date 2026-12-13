@@ -29,6 +29,7 @@ fn stale_transport_retry_allowlist_preserves_auth_and_integrity_failures() {
             &crate::resident_client::ResidentClientError {
                 code: code.to_owned(),
                 retryable_teardown: false,
+                request_may_have_arrived: false,
             }
         ));
     }
@@ -47,6 +48,7 @@ fn stale_transport_retry_allowlist_preserves_auth_and_integrity_failures() {
                 &crate::resident_client::ResidentClientError {
                     code: code.to_owned(),
                     retryable_teardown,
+                    request_may_have_arrived: false,
                 }
             ));
         }
@@ -55,12 +57,14 @@ fn stale_transport_retry_allowlist_preserves_auth_and_integrity_failures() {
         &crate::resident_client::ResidentClientError {
             code: "native_client_auth_nonce_failed".to_owned(),
             retryable_teardown: true,
+            request_may_have_arrived: false,
         }
     ));
     assert!(!is_retryable_live_request_error(
         &crate::resident_client::ResidentClientError {
             code: "native_client_auth_nonce_failed".to_owned(),
             retryable_teardown: false,
+            request_may_have_arrived: false,
         }
     ));
 }

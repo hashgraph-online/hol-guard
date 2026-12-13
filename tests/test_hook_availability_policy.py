@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from codex_plugin_scanner.guard.native_hook_render import (
     availability_harness_response,
 )
@@ -55,6 +57,136 @@ def test_runtime_availability_reuses_the_rust_answer(monkeypatch) -> None:
     }
     assert len(calls) == 1
     policy._RUNTIME_AVAILABILITY_CACHE.clear()
+
+
+@pytest.mark.parametrize(
+    ("event", "route"),
+    [("copilotPermissionRequest", "permission_passthrough"), (None, "permission_passthrough"), (None, None)],
+)
+def test_worker_event_route_projects_only_routing_metadata(
+    event: str | None, route: str | None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from codex_plugin_scanner.guard import native_hook_availability as policy
+
+    def project(request, *, guard_home, deadline):
+        assert request == {
+            "event": "copilotPermissionRequest",
+            "worker_route_request": {"harness": "copilot", "tool_name": "Read"},
+        }
+        assert guard_home == tmp_path
+        assert deadline == 123.0
+        if route is None:
+            return {"event_name": "PermissionRequest"}
+        return {
+            "event_name": "PermissionRequest",
+            "worker_event_name": event,
+            "worker_route": route,
+        }
+
+    monkeypatch.setattr(policy, "_native_availability", project)
+    assert policy.native_worker_event_route(
+        {
+            "event": "copilotPermissionRequest",
+            "tool_name": "Read",
+            "tool_input": {"path": "sample.txt"},
+            "tool_response": "output",
+        },
+        harness="copilot",
+        event_name=None,
+        guard_home=tmp_path,
+        deadline=123.0,
+    ) == ((event, route) if event is not None else (None, None))
+
+
+@pytest.mark.parametrize(
+    ("tool_name", "forwarded"),
+    [(" " * 4096 + "AskUserQuestion", "AskUserQuestion"), ("x" * 4097, None)],
+)
+def test_worker_event_route_omits_oversized_tool_names_but_preserves_routing(
+    tool_name: str, forwarded: str | None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from codex_plugin_scanner.guard import native_hook_availability as policy
+
+    def project(request, **_transport):
+        if forwarded is None:
+            assert request == {
+                "hook_event_name": "PostToolUse",
+                "worker_route_request": {"harness": "claude-code"},
+            }
+            return {"worker_event_name": "PostToolUse", "worker_route": "hook_review"}
+        assert request["worker_route_request"] == {"harness": "claude-code", "tool_name": forwarded}
+        return {"worker_event_name": "PostToolUse", "worker_route": "claude_question"}
+
+    monkeypatch.setattr(policy, "_native_availability", project)
+    assert policy.native_worker_event_route(
+        {"hook_event_name": "PostToolUse", "tool_name": tool_name},
+        harness="claude-code",
+        event_name=None,
+        guard_home=tmp_path,
+        deadline=None,
+    ) == ("PostToolUse", "hook_review" if forwarded is None else "claude_question")
+
+
+@pytest.mark.parametrize("standalone_route", ["permission_passthrough", None])
+def test_worker_route_uses_local_rust_when_older_resident_only_supplies_event(
+    standalone_route: str | None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from codex_plugin_scanner.guard import native_hook_availability as policy
+
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.native_hook_render.native_hook_availability",
+        lambda *_args, **_kwargs: {"event_name": "PermissionRequest"},
+    )
+
+    def standalone(request, *, deadline):
+        assert request == {
+            "event": "copilotPermissionRequest",
+            "worker_route_request": {"harness": "copilot"},
+        }
+        assert deadline == 123.0
+        if standalone_route is None:
+            return {"event_name": "PermissionRequest"}
+        return {"worker_event_name": "copilotPermissionRequest", "worker_route": standalone_route}
+
+    monkeypatch.setattr(policy, "_runtime_availability", standalone)
+    assert policy.native_worker_event_route(
+        {"event": "copilotPermissionRequest"},
+        harness="copilot",
+        event_name=None,
+        guard_home=tmp_path,
+        deadline=123.0,
+    ) == (("copilotPermissionRequest", standalone_route) if standalone_route is not None else (None, None))
+
+
+@pytest.mark.parametrize("harness", ["Claude_Code", None])
+@pytest.mark.parametrize("decoded", [False, True])
+def test_legacy_runtime_harness_uses_installed_rust_for_an_older_resident(
+    harness: str | None, decoded: bool, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from codex_plugin_scanner.guard import native_hook_availability as policy
+
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.native_hook_render.native_hook_availability",
+        lambda *_args, **_kwargs: {"event_name": "PreToolUse"},
+    )
+
+    def runtime_answer(feature, command, request, **kwargs):
+        assert feature == "native-hook-availability-v1"
+        assert command == "hook-availability"
+        assert request == (
+            {"runtime_harness_values": ["Claude_Code"]}
+            if decoded
+            else {"runtime_harness_query": "runtime-harness=Claude_Code"}
+        )
+        assert kwargs["deadline"] == 123.0
+        return {"runtime_harness": harness}
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.mdm.runtime_request.runtime_answer", runtime_answer)
+    if decoded:
+        result = policy.native_runtime_harness_values(["Claude_Code"], guard_home=tmp_path, deadline=123.0)
+    else:
+        result = policy.native_runtime_harness_query("runtime-harness=Claude_Code", guard_home=tmp_path, deadline=123.0)
+    assert result == {"runtime_harness": harness}
 
 
 def test_availability_response_uses_the_native_renderer(monkeypatch, tmp_path: Path) -> None:

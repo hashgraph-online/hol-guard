@@ -1,0 +1,95 @@
+"""Native harness projection and route-aware hook envelope transport."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from codex_plugin_scanner.guard.hook_review import hook_worker
+from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
+from codex_plugin_scanner.guard.native_hook_edge import review_raw_hook_native
+from codex_plugin_scanner.guard.store import GuardStore
+from tests.test_native_hook_edge import _advertise, _edge_result
+
+# pyright: reportPrivateUsage=false
+
+pytestmark = pytest.mark.usefixtures("approval_questionnaire_mode")
+
+
+@pytest.mark.parametrize(
+    ("value", "projection", "expected_harness"),
+    [
+        (" cursor ", {"runtime_harness": "cursor"}, "cursor"),
+        ("", {"runtime_harness": None}, "codex"),
+        ("cursor", None, None),
+    ],
+)
+def test_hook_worker_uses_native_library_harness_override(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    value: str,
+    projection: dict[str, object] | None,
+    expected_harness: str | None,
+) -> None:
+    guard_home = tmp_path / "guard-home"
+
+    def resolve(values: list[str], **kwargs: object) -> dict[str, object] | None:
+        assert values == ["pi", value]
+        assert kwargs["guard_home"] == guard_home
+        return projection
+
+    monkeypatch.setattr(hook_worker, "native_runtime_harness_values", resolve)
+    monkeypatch.setattr(HookWorker, "_review_native_edge", lambda _self, **kwargs: {"harness": kwargs["harness"]})
+    monkeypatch.setattr(hook_worker, "unavailable_event_response", lambda *_args, **_kwargs: {"harness": None})
+    worker = HookWorker(store=GuardStore(guard_home), publish_native_policy=False)
+    try:
+        result = worker.review_http_payload(
+            payload={},
+            params={"runtime-harness": ["pi", value]},
+            default_harness="codex",
+            home_dir=tmp_path,
+            guard_home=guard_home,
+            workspace=None,
+            event_name="PreToolUse",
+            worker_route="hook_review",
+        )
+    finally:
+        worker.close()
+    assert result == {"harness": expected_harness}
+
+
+@pytest.mark.parametrize("modern", [False, True])
+def test_native_edge_transports_the_trusted_source_route(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, modern: bool
+) -> None:
+    features = ["native-hook-edge-envelope-v1"]
+    if modern:
+        features.append("native-hook-edge-source-route-v1")
+    captured = _advertise(tmp_path, monkeypatch, *features)
+    assert (
+        review_raw_hook_native(
+            payload={"hook_event_name": "PreToolUse", "tool_input": {"command": "pwd"}},
+            harness="claude",
+            event="PreToolUse",
+            guard_home=tmp_path,
+            home_dir=tmp_path,
+            cwd=tmp_path,
+            source_ref_external_allowed=False,
+            source_route_harness=" OMP ",
+            observe_mode=False,
+            deadline=None,
+            policy_snapshot={"generation": 1},
+        )
+        == _edge_result()
+    )
+    encoded = captured["payload"]
+    assert isinstance(encoded, bytes)
+    sent = json.loads(encoded)
+    if modern:
+        assert sent["source_route_harness"] == " OMP "
+        assert "source_ref_external_allowed" not in sent["source"]
+    else:
+        assert "source_route_harness" not in sent
+        assert sent["source"]["source_ref_external_allowed"] is True

@@ -132,6 +132,28 @@ const SAFE_ALTERNATIVE_GUIDANCE: &str = "This action remains blocked. Continue w
 const APPROVAL_WAIT: &str = "It is waiting for the user's approval in the HOL Guard inbox \
      (`hol-guard approvals`). \
      Do not retry it until it is approved; continue with other work meanwhile.";
+/// In silent mode OMP can act on a narrower read while a review is open.
+/// Keep the request, signed link and resume handle. Only replace our own
+/// trailing wait instructions, never connector or unbound approval text.
+pub(crate) fn suggest_next_step(harness: &str, ask: bool, code: &str, reason: &mut String) -> bool {
+    if ask || harness != "omp" || !reason.ends_with(APPROVAL_WAIT) {
+        return false;
+    }
+    let step = match code {
+        "native_command_review_required" | "native_file_read_review" => {
+            "Continue now with a narrower permitted read or independent work."
+        }
+        "native_file_write_review" | "native_policy_reapproval_required" => {
+            "Continue with independent checks or draft the change in memory."
+        }
+        _ => return false,
+    };
+    reason.truncate(reason.len() - APPROVAL_WAIT.len());
+    reason.push_str(step);
+    reason.push_str(" Leave this action pending in HOL Guard. Do not repeat it or try an equivalent action without approval.");
+    true
+}
+
 /// `_NOT_QUEUED`.
 const NOT_QUEUED: &str = "No approval is waiting in HOL Guard for this action. Do not retry the \
      same action or work around the block; continue with a permitted alternative or tell the user what is \
@@ -347,9 +369,14 @@ pub(crate) fn safe_alternative_reason_with_retry(
     if reason_code.is_none() && approval_queued.is_none() {
         return py_strip(&format!("{reason} {SAFE_ALTERNATIVE_GUIDANCE}")).to_owned();
     }
-    let hint = if [BUILD_REVIEW_PREFIX, READ_REVIEW_PREFIX, CHAIN_REVIEW_PREFIX]
-        .iter()
-        .any(|prefix| reason.starts_with(prefix))
+    let hint = if [
+        BUILD_REVIEW_PREFIX,
+        READ_REVIEW_PREFIX,
+        CHAIN_REVIEW_PREFIX,
+        "Check availability now with `type -p NAME`",
+    ]
+    .iter()
+    .any(|prefix| reason.starts_with(prefix))
     {
         ""
     } else if reason.starts_with(UNPROVEN_REVIEW_PREFIX)

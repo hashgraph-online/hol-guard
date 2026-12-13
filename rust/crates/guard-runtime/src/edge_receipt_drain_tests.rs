@@ -180,6 +180,7 @@ fn the_drain_records_a_fence_wait_once_as_the_daemon_window_would() {
 #[test]
 fn the_drain_seals_a_codex_receipt_once_while_the_capture_is_on() {
     use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
 
     let home = store_home("drain-records-capture");
     std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -208,7 +209,25 @@ fn the_drain_seals_a_codex_receipt_once_while_the_capture_is_on() {
     record["payload"] = payload;
     let queue = DirectEvidenceQueue::default();
     assert!(offer_direct(&queue, &home, record, true));
-    assert_settled(&drained(&queue, &home, Some("guard")));
+    // A cold writer can spend the first page's capture budget before it seals
+    // the receipt. Keep testing the same cursor so deferred capture is retried.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let settled = loop {
+        let page = drained(&queue, &home, Some("guard"));
+        let records = page["records"].as_array().unwrap();
+        if records.is_empty() {
+            break page;
+        }
+        assert_eq!(records.len(), 1, "{page}");
+        assert_eq!(records[0]["harness"], json!("codex"), "{page}");
+        assert!(records[0].get("capture_recorded").is_none(), "{page}");
+        assert!(
+            Instant::now() < deadline,
+            "capture was never settled: {page}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_settled(&settled);
     // A page sent again seals nothing twice.
     assert_settled(&drained(&queue, &home, Some("guard")));
     let rows = std::fs::read_to_string(home.join("diagnostics/codex-binding-capture.run-1.jsonl"))
@@ -256,5 +275,33 @@ fn the_drain_marks_no_notice_a_record_does_not_name() {
     assert!(offer_direct(&queue, &home, allowed(&edge), false));
     let records = drained(&queue, &home, Some("guard"))["records"].clone();
     assert!(records[0].get("connector_notice_raised").is_none());
+    writer(&home, json!({"action": "stop", "timeout_seconds": 10.0}));
+}
+
+#[test]
+fn the_resident_settles_an_activity_the_writer_refuses_instead_of_retrying_it() {
+    let home = store_home("native-commit-refused-activity");
+    let (_, edge) = answered(&home, true);
+    let queue = DirectEvidenceQueue::default();
+    // The writer's journal refuses this policy action, so no retry can ever
+    // record the activity; the receipt beside it is still recorded.
+    let mut record = allowed(&edge);
+    record["harness_response"] = json!({"policy_action": "not-a-guard-action"});
+    assert!(queue.offer_answer(record, true));
+
+    let committed: Value = serde_json::from_slice(
+        &crate::hook_direct_evidence::commit_test_batch(
+            home.to_str().unwrap(),
+            &queue,
+            Some("guard"),
+        )
+        .expect("a refused activity must not leave the page unhandled"),
+    )
+    .unwrap();
+    assert_eq!(committed["record_count"], json!(1), "{committed}");
+    assert_eq!(committed["more"], json!(false), "{committed}");
+    assert_eq!(queue.pending_len(), 0);
+    assert_eq!(receipts_accepted(&home), json!(1));
+    assert_eq!(activities_accepted(&home), json!(0));
     writer(&home, json!({"action": "stop", "timeout_seconds": 10.0}));
 }

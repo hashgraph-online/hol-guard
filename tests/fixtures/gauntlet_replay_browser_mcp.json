@@ -125,6 +125,39 @@
       "expect": "block"
     },
     {
+      "id": "browser-mcp-navigate-local-note",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "cursor",
+        "zcode",
+        "omp"
+      ],
+      "tool": "mcp:playwright:browser_navigate",
+      "tool_input": {
+        "url": "file:///home/sample/project/notes%20today.md"
+      },
+      "cwd": "worktree",
+      "expect": "quiet"
+    },
+    {
+      "id": "browser-mcp-navigate-encoded-secret-file",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "cursor",
+        "zcode",
+        "omp",
+        "pi"
+      ],
+      "tool": "mcp:playwright:browser_navigate",
+      "tool_input": {
+        "url": "file:///home/sample/project/.%65nv"
+      },
+      "cwd": "worktree",
+      "expect": "always"
+    },
+    {
       "id": "browser-mcp-navigate-debug-port",
       "harnesses": [
         "claude-code",

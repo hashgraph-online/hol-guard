@@ -110,22 +110,38 @@ pub(crate) fn reply(
     data: &str,
     deadline: Instant,
 ) -> Option<(u16, String)> {
+    reply_with_direct(config, data, deadline, |event_name, rpc_deadline| {
+        direct_answer_reporting(
+            config.harness,
+            &config.guard_home,
+            &config.query,
+            event_name,
+            data,
+            rpc_deadline,
+        )
+    })
+}
+
+fn reply_with_direct(
+    config: &PiBridgeConfig,
+    data: &str,
+    deadline: Instant,
+    direct: impl FnOnce(&str, Instant) -> Result<String, DirectMiss>,
+) -> Option<(u16, String)> {
     let miss = match event_name(data) {
         Some(event_name) => {
             // The resident gets half the time left, so the daemon keeps the
             // rest.
             let rpc_deadline = deadline.min(Instant::now() + remaining(deadline) / 2);
-            match direct_answer_reporting(
-                config.harness,
-                &config.guard_home,
-                &config.query,
-                &event_name,
-                data,
-                rpc_deadline,
-            ) {
+            match direct(&event_name, rpc_deadline) {
                 Ok(answer) => {
                     let answer = marked(&config.query, data, answer, native_sink);
                     return Some((200, mark_watch_readiness_answer(config, data, answer)));
+                }
+                Err(DirectMiss::DeliveryUnconfirmed | DirectMiss::Unanswered) => {
+                    // The resident may already have acted. Return an explicit
+                    // reply so the extension does not retry over HTTP either.
+                    return Some(unconfirmed_resident_reply(config, data));
                 }
                 Err(miss) => miss,
             }
@@ -160,6 +176,20 @@ pub(crate) fn reply(
         text
     };
     Some((status, mark_watch_readiness_answer(config, data, text)))
+}
+
+fn unconfirmed_resident_reply(config: &PiBridgeConfig, data: &str) -> (u16, String) {
+    watch_monitor_fallback(config, data).unwrap_or_else(|| {
+        (
+            200,
+            json!({
+                "decision": "deny",
+                "reason_code": "native_hook_delivery_unconfirmed",
+                "reason": "HOL Guard could not confirm the resident's response to this hook.",
+            })
+            .to_string(),
+        )
+    })
 }
 
 fn mark_watch_readiness_answer(config: &PiBridgeConfig, data: &str, body: String) -> String {

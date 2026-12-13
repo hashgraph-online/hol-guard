@@ -7,8 +7,8 @@
 //! verdict.
 
 use crate::daemon_route_paths::{
-    browser_connect_session_allowed, hosted_dashboard_api_path, protection_repair_session_allowed,
-    segments, session_path, supply_chain_claim_action,
+    agent_network_dashboard_path, browser_connect_session_allowed, hosted_dashboard_api_path,
+    protection_repair_session_allowed, segments, session_path, supply_chain_claim_action,
 };
 use guard_contracts::{DaemonRoutePayloadV1, DaemonSessionClaimsV1, DaemonSessionPayloadV1};
 
@@ -108,6 +108,15 @@ pub(crate) fn session_authorize(request: &SessionRequest<'_>) -> DaemonRoutePayl
 fn decide(request: &SessionRequest<'_>) -> (bool, Option<String>) {
     let claims = request.claims;
     let surface = claims.surface.as_deref();
+    if let Some(path) = request.path.strip_prefix("/v1/agent-network/") {
+        let allowed = surface == Some("dashboard")
+            && claims.request_id.is_none()
+            && !request
+                .request_origin
+                .is_some_and(|origin| HOSTED_ORIGINS.contains(&origin))
+            && agent_network_dashboard_path(request.method, path);
+        return (allowed, None);
+    }
     if surface == Some(PROTECTION_REPAIR_SURFACE) {
         return (
             protection_repair_session_allowed(request.method, request.path),

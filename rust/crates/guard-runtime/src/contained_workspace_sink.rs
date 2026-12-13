@@ -15,7 +15,6 @@
 //! Rust owns every verdict: the resident's receipt, the operations' plan.
 
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -27,6 +26,9 @@ mod daemon;
 mod directory;
 #[path = "contained_esbuild_image.rs"]
 mod esbuild_image;
+#[path = "contained_workspace_sink_failure_record.rs"]
+mod failure_record;
+pub(crate) use failure_record::run;
 #[path = "contained_workspace_sink_filters.rs"]
 mod filters;
 #[path = "contained_workspace_sink_grant.rs"]
@@ -68,7 +70,7 @@ use plan_check::{plan_paths, sibling_root, validated_plan};
 use runner::{bootstrap_init, Launch, PrivateRoot};
 use snapshot::read_request;
 
-pub(crate) use directory::directory_change;
+pub(crate) use directory::{directory_change, directory_request};
 #[cfg(all(unix, test))]
 pub(crate) use filters::matched;
 #[cfg(unix)]
@@ -230,27 +232,11 @@ impl Arguments {
     }
 }
 
-/// `contained-workspace-sink --harness H --guard-home G --workspace W
-/// --request-file R --request-sha256 D --home HOME`: the exit code.
-pub(crate) fn run(args: &[String]) -> i32 {
-    let signals = process::Signals::install();
-    let Some(arguments) = Arguments::parse(args) else {
-        return report(&Failure::unauthorized());
-    };
-    match sink(&arguments, &signals) {
-        Ok(code) => code,
-        Err(failure) => report(&failure),
-    }
-}
-
-fn report(failure: &Failure) -> i32 {
-    let mut stderr = std::io::stderr().lock();
-    let _ = writeln!(stderr, "{}: {}", failure.reason, failure.message);
-    let _ = stderr.flush();
-    failure.exit_code
-}
-
-fn sink(arguments: &Arguments, signals: &process::Signals) -> Outcome<i32> {
+fn sink(
+    arguments: &Arguments,
+    signals: &process::Signals,
+    seen: &mut failure_record::Seen,
+) -> Outcome<i32> {
     let workspace = std::fs::canonicalize(&arguments.workspace)
         .ok()
         .filter(|path| path.is_dir())
@@ -264,9 +250,11 @@ fn sink(arguments: &Arguments, signals: &process::Signals) -> Outcome<i32> {
         arguments,
         workspace: path_text(&workspace)?,
     };
+    seen.payload = Some(payload.clone());
     let receipt = authority
         .authorize(&payload)
         .ok_or_else(Failure::unauthorized)?;
+    seen.kind = failure_record::kind(&receipt);
     wrapper::contained(&payload, &workspace, &authority, &receipt, signals)
 }
 

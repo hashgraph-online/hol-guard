@@ -28,13 +28,23 @@ class TestEvaluatorRule:
     pytestmark = pytest.mark.usefixtures("package_intent_native")
 
     @staticmethod
-    def _evaluate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, npm_version: str | None):
-        monkeypatch.setattr(native_supply_chain_eval, "_test_registry_metadata_override", ZOD_METADATA)
+    def _evaluate(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, npm_version: str | None,
+        *, popular: bool = False, effective_cwd: Path | None = None,
+    ):
+        metadata = dict(ZOD_METADATA)
+        if popular:
+            metadata["https://api.npmjs.org/downloads/point/last-week/zod"] = {
+                "package": "zod", "downloads": 100_000,
+            }
+        monkeypatch.setattr(native_supply_chain_eval, "_test_registry_metadata_override", metadata)
         workspace = tmp_path / "workspace"
         workspace.mkdir(exist_ok=True)
         artifact = artifact_from_command_fixture(command, workspace=workspace)
         if npm_version is not None:
             artifact = replace(artifact, metadata={**artifact.metadata, "verified_npm_version": npm_version})
+        if effective_cwd is not None:
+            artifact = replace(artifact, metadata={**artifact.metadata, "effective_cwd": str(effective_cwd)})
         return evaluate_package_request_artifact(
             artifact=artifact,
             store=GuardStore(tmp_path / "home"),
@@ -150,6 +160,86 @@ class TestEvaluatorRule:
         assert evaluation.decision != "allow"
         assert not any(package.get("scriptFreeRegistryInstall") for package in evaluation.packages)
         assert evaluation.review_settlement[0] != "allow"
+
+
+    @pytest.mark.parametrize(
+        ("command", "npm_version", "npmrc", "allowed"),
+        [
+            ("npm install zod", "11.9.0", None, True),
+            ("npm install zod", "11.9.0", "registry=https://example.test/\n", False),
+            ("npm install zod --registry=https://example.test/", "11.9.0", None, False),
+            ("npm install zod --reg=https://example.test/", "11.9.0", None, False),
+            ("npm install zod", None, None, False),
+        ],
+    )
+    def test_popularity_requires_public_registry_proof(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str,
+        npm_version: str | None, npmrc: str | None, allowed: bool,
+    ) -> None:
+        workspace = tmp_path / "workspace"
+        workspace.mkdir()
+        if npmrc is not None:
+            (workspace / ".npmrc").write_text(npmrc, encoding="utf-8")
+        evaluation = self._evaluate(tmp_path, monkeypatch, command, npm_version, popular=True)
+        assert bool(any(p.get("popularRegistryPackage") for p in evaluation.packages)) == allowed
+        assert (evaluation.review_settlement[0] == "allow") == allowed
+
+    def test_popularity_keeps_explicit_review(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        review_package_signals(tmp_path / "home", "package_unknown", "package_script")
+        evaluation = self._evaluate(tmp_path, monkeypatch, "npm install zod", "11.9.0", popular=True)
+        assert evaluation.decision == "ask"
+        assert not any(p.get("popularRegistryPackage") for p in evaluation.packages)
+        assert evaluation.review_settlement[0] != "allow"
+
+    def test_popularity_checks_ancestor_npmrc(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        project = tmp_path / "workspace" / "packages" / "app"
+        cwd = project / "src"
+        cwd.mkdir(parents=True)
+        (project / "package.json").write_text("{}", encoding="utf-8")
+        (project / ".npmrc").write_text("registry=https://example.test/\n", encoding="utf-8")
+        evaluation = self._evaluate(
+            tmp_path, monkeypatch, "npm install zod", "11.9.0", popular=True, effective_cwd=cwd,
+        )
+        assert not any(p.get("popularRegistryPackage") for p in evaluation.packages)
+        assert evaluation.review_settlement[0] != "allow"
+
+    def test_popularity_keeps_review_for_unproved_yarn_resolutions(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        self._project(tmp_path, {"dependencies": {"zod": "3.23.8"}})
+        workspace = tmp_path / "workspace"
+        (workspace / "yarn.lock").write_text(
+            '# yarn lockfile v1\n\nzod@3.23.8:\n'
+            '  version "3.23.8"\n'
+            '  resolved "https://example.invalid/zod-3.23.8.tgz"\n',
+            encoding="utf-8",
+        )
+        evaluation = self._evaluate(tmp_path, monkeypatch, "npm install zod", "11.9.0", popular=True)
+        assert not any(p.get("popularRegistryPackage") for p in evaluation.packages)
+        assert evaluation.review_settlement[0] != "allow"
+
+    @pytest.mark.parametrize("lockname", ["package-lock.json", "npm-shrinkwrap.json", "node_modules/.package-lock.json"])
+    @pytest.mark.parametrize("public", [True, False])
+    def test_popularity_checks_locked_source(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lockname: str, public: bool,
+    ) -> None:
+        self._project(tmp_path, {"dependencies": {"zod": "^3.23.8"}})
+        workspace = tmp_path / "workspace"
+        lockfile = workspace / lockname
+        lockfile.parent.mkdir(parents=True, exist_ok=True)
+        registry = "registry.npmjs.org" if public else "example.test"
+        lockfile.write_text(json.dumps({
+            "name": "example", "lockfileVersion": 3,
+            "packages": {
+                "": {"name": "example", "dependencies": {"zod": "^3.23.8"}},
+                "node_modules/zod": {
+                    "version": "3.23.8", "resolved": f"https://{registry}/zod/-/zod-3.23.8.tgz",
+                },
+            },
+        }), encoding="utf-8")
+        evaluation = self._evaluate(tmp_path, monkeypatch, "npm install zod", "11.9.0", popular=True)
+        assert bool(any(p.get("popularRegistryPackage") for p in evaluation.packages)) == public
+        assert (evaluation.review_settlement[0] == "allow") == public
 
 
 @pytest.mark.parametrize(

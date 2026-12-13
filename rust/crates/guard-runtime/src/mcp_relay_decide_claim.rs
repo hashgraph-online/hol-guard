@@ -91,6 +91,7 @@ pub(crate) fn claim(
     request: &McpRelayClaimRequestV1,
     policy_store: &PolicySnapshotStore,
 ) -> Result<Vec<u8>, String> {
+    let _producer = policy_store.direct_evidence().track_producer();
     let started = Instant::now();
     let answer = policy_store
         .mcp_relay_claims()

@@ -225,6 +225,7 @@ mod mapping_tests;
 mod node_tool_plan;
 mod paths;
 mod profiles;
+mod startup_modules;
 mod system_tools;
 #[cfg(all(test, unix))]
 mod system_tools_tests;

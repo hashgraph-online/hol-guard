@@ -44,7 +44,7 @@ mod detected_harnesses;
 mod guard_home_redirect;
 
 /// The longest a request may wait for the locks, as the owned ops cap it.
-const MAX_WAIT: Duration = Duration::from_secs(600);
+pub(super) const MAX_WAIT: Duration = Duration::from_secs(600);
 
 fn number(fields: &Map<String, Value>, key: &str) -> Owned<u64> {
     fields.get(key).and_then(Value::as_u64).ok_or(INVALID)
@@ -257,6 +257,8 @@ pub(super) fn adapter(op: &str, spec: &Spec, ctx: &Ctx, fields: &Map<String, Val
 pub(super) fn route(op: &str, ctx: &Ctx, fields: &Map<String, Value>) -> Option<KindResult> {
     Some(match op {
         "managed_install" => managed(ctx, fields),
+        "hook_removal_target" => super::managed_hook_removal::run(ctx, fields),
+        "hook_removal_workflow" => super::managed_hook_removal::workflow(ctx, fields),
         "managed_update" => managed_update::dispatch(ctx, fields),
         "managed_install_record" => answer(record(ctx, fields)),
         "managed_install_guidance" => answer(guidance_after(ctx, fields)),
@@ -265,6 +267,8 @@ pub(super) fn route(op: &str, ctx: &Ctx, fields: &Map<String, Value>) -> Option<
         "shim_install" => standalone_install::shim(ctx, fields),
         "profile_install" => standalone_install::profile(ctx, fields),
         "cursor_hooks_install" => standalone_install::cursor_hooks(ctx, fields),
+        "cursor_hooks_rebind" => standalone_install::cursor_rebind(ctx, fields),
+        "claude_refresh_owned" => standalone_install::claude_refresh(ctx, fields),
         "detected_harnesses" => answer(detected_harnesses::run(ctx, fields)),
         "guard_home_redirected" => answer(guard_home_redirect::run(ctx)),
         "detect_all" => answer(detect_merged::all(ctx, fields)),

@@ -362,14 +362,14 @@ fn project_npmrc_overrides_registry(
     artifact: &GuardArtifact,
     workspace_dir: Option<&Path>,
 ) -> bool {
-    let mut roots: Vec<PathBuf> = workspace_dir.map(Path::to_path_buf).into_iter().collect();
-    if let Some(cwd) = optional_string(artifact.metadata.get("effective_cwd")) {
-        roots.push(PathBuf::from(cwd));
-    }
+    let Some(roots) = registry_project_directories(artifact, workspace_dir) else {
+        return true;
+    };
     roots.iter().any(|root| {
         let path = root.join(".npmrc");
-        let Ok(metadata) = std::fs::symlink_metadata(&path) else {
-            return false;
+        let metadata = match std::fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) => return error.kind() != std::io::ErrorKind::NotFound,
         };
         if !metadata.is_file() || metadata.len() > MAX_NPMRC_BYTES {
             return true;
@@ -377,14 +377,41 @@ fn project_npmrc_overrides_registry(
         let Ok(text) = crate::pretool::regular_file::read_regular_to_string(&path) else {
             return true;
         };
-        text.lines().any(npmrc_redirects_fetch)
+        text.split(['\n', '\r']).any(npmrc_redirects_fetch)
     })
+}
+
+/// npm can select a local prefix above the working directory. Inspect both
+/// the workspace and effective cwd, including their lexical and canonical
+/// ancestors; an unknown directory cannot prove a public registry install.
+pub(super) fn registry_project_directories(
+    artifact: &GuardArtifact,
+    workspace_dir: Option<&Path>,
+) -> Option<BTreeSet<PathBuf>> {
+    let mut roots: Vec<PathBuf> = workspace_dir.map(Path::to_path_buf).into_iter().collect();
+    if let Some(cwd) = optional_string(artifact.metadata.get("effective_cwd")) {
+        roots.push(PathBuf::from(cwd));
+    }
+    if roots.is_empty() {
+        return None;
+    }
+    let mut directories = BTreeSet::new();
+    for root in roots {
+        if !root.is_absolute() || !root.is_dir() {
+            return None;
+        }
+        let canonical = root.canonicalize().ok()?;
+        for directory in root.ancestors().chain(canonical.ancestors()) {
+            directories.insert(directory.to_path_buf());
+        }
+    }
+    Some(directories)
 }
 
 /// npm settings that change where packages come from, how their transport is
 /// trusted, or where they are installed. Command-line flags outrank a project
 /// `.npmrc`, but none of these is checked on the command line by the rule.
-const FETCH_REDIRECTING_KEYS: [&str; 14] = [
+const FETCH_REDIRECTING_KEYS: [&str; 15] = [
     "registry",
     "replace-registry-host",
     "strict-ssl",
@@ -399,6 +426,7 @@ const FETCH_REDIRECTING_KEYS: [&str; 14] = [
     "global",
     "location",
     "globalconfig",
+    "userconfig",
 ];
 
 fn npmrc_redirects_fetch(line: &str) -> bool {
@@ -407,7 +435,8 @@ fn npmrc_redirects_fetch(line: &str) -> bool {
         return false;
     }
     let key = key.trim_matches(['"', '\'']).to_ascii_lowercase();
-    key.ends_with(":registry") || FETCH_REDIRECTING_KEYS.contains(&key.as_str())
+    let key = key.strip_suffix("[]").unwrap_or(&key);
+    key.ends_with(":registry") || FETCH_REDIRECTING_KEYS.contains(&key)
 }
 
 #[cfg(test)]

@@ -164,10 +164,15 @@ fn heartbeat(reads: &NativeReads, config: &ReadConfig, args: &Value) -> Option<V
         "started_at": text("started_at")?,
         "last_heartbeat_at": isoformat(now_micros())?,
     });
-    reads
+    let answer = reads
         .store_write(config, "upsert_runtime_state", record)
         .ok()
-        .map(|_| json!({"ok": true}))
+        .map(|_| json!({"ok": true}));
+    #[cfg(feature = "agent_network_mls")]
+    if answer.is_some() {
+        crate::agent_network_local::kick_membership_relay(config.guard_home());
+    }
+    answer
 }
 
 /// Whether durable work keeps an idle daemon alive: a pending review or a

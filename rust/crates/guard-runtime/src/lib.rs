@@ -112,6 +112,7 @@ mod bounded_hook_bridge_render;
 mod browser_cli;
 mod browser_connect_cli;
 mod browser_connect_guidance;
+mod browser_connect_link;
 mod browser_debug_ports;
 mod browser_driver_builder_command;
 mod browser_driver_connect;
@@ -266,6 +267,7 @@ mod codex_hook_manifest_build;
 mod codex_hook_manifest_iso_time;
 mod codex_hook_manifest_refusal;
 mod codex_hook_manifest_verify_op;
+mod codex_hook_observation_identity;
 mod codex_hook_paths_op;
 #[cfg(unix)]
 mod codex_hook_private_group;
@@ -355,6 +357,7 @@ mod contained_op;
 mod contained_output_match;
 #[cfg(windows)]
 mod contained_output_match_windows;
+mod contained_quiet_pytest;
 mod contained_test_request;
 #[cfg(unix)]
 mod contained_workspace_grant_plan;
@@ -435,6 +438,7 @@ mod cursor_hook_config;
 #[cfg(test)]
 #[path = "adapters/cursor_hook_config_tests.rs"]
 mod cursor_hook_config_tests;
+mod cursor_hook_descriptor;
 #[path = "adapters/cursor_hook_rebind.rs"]
 mod cursor_hook_rebind;
 #[cfg(test)]
@@ -517,6 +521,7 @@ mod edge_exact_command_allow;
 mod edge_exact_command_review;
 mod edge_exact_command_spelling;
 mod edge_git_push;
+mod edge_payload_reference;
 mod edge_post_tool_delivery;
 mod edge_receipt;
 mod edge_review_evidence;
@@ -548,6 +553,8 @@ mod git_execution_safety_checks;
 mod git_execution_safety_config;
 mod git_execution_safety_op;
 mod git_execution_safety_probe;
+#[cfg(all(test, unix))]
+mod git_execution_safety_push_repo_tests;
 #[cfg(all(test, unix))]
 mod git_execution_safety_repo_tests;
 #[cfg(test)]
@@ -854,6 +861,7 @@ mod hook_cli_claude_text;
 mod hook_cli_emit;
 mod hook_cli_emit_redaction;
 mod hook_cli_emit_redaction_text;
+mod hook_cli_input;
 #[cfg(test)]
 mod hook_decision_apply_patch_gate_tests;
 mod hook_decision_artifact_directive;
@@ -880,6 +888,8 @@ mod hook_decision_settle;
 mod hook_direct;
 mod hook_direct_counters;
 mod hook_direct_evidence;
+#[cfg(any(unix, windows))]
+mod hook_direct_readiness;
 mod hook_env_stamp;
 mod hook_exit_code_op;
 mod hook_fail_closed_envelopes;
@@ -887,6 +897,7 @@ mod hook_failure_op;
 mod hook_launch_scan;
 #[path = "adapters/hook_python_identity.rs"]
 mod hook_python_identity;
+mod hook_removal_presence;
 mod hook_removal_prune;
 mod hook_removal_sweep;
 mod hook_watch_posture;
@@ -979,6 +990,8 @@ mod hook_render_posture;
 mod hook_review_binding_op;
 mod hook_review_pause_effect_op;
 mod hook_review_pause_op;
+mod hook_review_reuse_completion;
+mod hook_worker_route;
 mod insights_share_payload;
 mod installation_continuity;
 mod integrations_providers_cli;
@@ -1298,6 +1311,8 @@ mod qoder_detect;
 #[path = "adapters/qoder_hook_config.rs"]
 mod qoder_hook_config;
 mod receipt_embedded_scripts;
+#[cfg(test)]
+mod registry_popularity_tests;
 mod registry_trust;
 #[cfg(test)]
 mod registry_vectors_tests;
@@ -1313,6 +1328,7 @@ mod resident_diagnostics;
 mod resident_endpoint;
 mod resident_health_counters;
 mod resident_health_op;
+mod resident_hook_edge_envelope;
 mod resident_inspection_host;
 mod resident_inspection_services;
 mod resident_op_features;

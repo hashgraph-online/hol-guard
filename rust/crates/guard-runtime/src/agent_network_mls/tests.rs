@@ -142,7 +142,7 @@ fn update_remove_and_replay_are_handled_by_mls_state() {
         "replayed commit must fail"
     );
 
-    let removal = alice_group.remove_first_other_member().expect("remove bob");
+    let removal = alice_group.remove_member_at(1).expect("remove bob");
     bob_group
         .apply_commit(&removal)
         .expect("bob observes removal");

@@ -86,3 +86,31 @@ fn a_pipeline_that_can_print_other_text_is_not_a_count() {
         assert!(!prints_count(body), "{body}");
     }
 }
+
+/// A stage before the last may drop its errors or pass them on: the last
+/// stage alone writes the value, and keeps its own errors out of it.
+#[test]
+fn an_earlier_stage_may_drop_or_pass_on_its_errors() {
+    for body in [
+        "git status --porcelain 2>&1 | wc -l",
+        "git status --porcelain 2>/dev/null | wc -l",
+        "pgrep cargo 2>&1 | grep -v x 2>/dev/null | wc -l",
+    ] {
+        assert!(prints_count(body), "{body}");
+    }
+    for body in [
+        "git status --porcelain | wc -l 2>&1",
+        "git status --porcelain | wc -l 2>/dev/null",
+        "grep -c ok out.log 2>&1",
+        // A file target, another descriptor, a quoted or split `2`.
+        "git status --porcelain 2>err.txt | wc -l",
+        "git status --porcelain 2>&2 | wc -l",
+        "git status --porcelain 2>/dev/nullx | wc -l",
+        "git status --porcelain '2'>/dev/null | wc -l",
+        "git status --porcelain 2 >/dev/null | wc -l",
+        "git status --porcelain x2>/dev/null | wc -l",
+        "git status --porcelain >/dev/null | wc -l",
+    ] {
+        assert!(!prints_count(body), "{body}");
+    }
+}

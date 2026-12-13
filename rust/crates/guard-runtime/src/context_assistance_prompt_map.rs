@@ -52,7 +52,7 @@ const SHOWN_NOTE: &str = "Code under a range is that whole definition as the fil
 const NAMED_TITLE: &str = "Definitions this request names:";
 const CHANGED_TESTS_TITLE: &str = "Tests that use the changed definitions:";
 /// The most of the map's text, besides the code it shows whole.
-const MAX_MAP_CHARS: usize = 3_000;
+const MAX_MAP_CHARS: usize = 1_800;
 /// A definition longer than this many lines is given by its first line and
 /// its members' lines, so it is not read whole.
 const LONG_SECTION: usize = 150;

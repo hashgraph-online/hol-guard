@@ -21,10 +21,9 @@ from codex_plugin_scanner.guard.codex_live_decision import (
     complete_codex_live_decision,
     resolve_codex_live_allow_authority,
 )
-from codex_plugin_scanner.guard.codex_live_decision_revalidation import revalidate_codex_live_allow
 from codex_plugin_scanner.guard.continuation_contract import ContinuationOffer
 from codex_plugin_scanner.guard.continuation_payload import offer_hash
-from codex_plugin_scanner.guard.continuation_runtime import _live_hook_recorded_offer
+from codex_plugin_scanner.guard.continuation_runtime import _continuation_replay_plan
 from codex_plugin_scanner.guard.continuation_runtime_local import apply_local_approval_continuation
 from codex_plugin_scanner.guard.continuation_snapshot import validated_continuation_snapshot
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
@@ -38,6 +37,7 @@ from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.guard.store_event_receipts import EXACT_CLOUD_AUTHORITY_KIND
 from tests.native_pretool_edge_fixtures import canonical_receipt_bytes
 from tests.native_review_evidence_support import with_review_evidence
+from tests.test_codex_live_decision_revalidation import revalidate_codex_live_allow
 from tests.test_native_command_observations import _edge, _observations, _receipt
 
 _HARNESS = "codex"
@@ -608,6 +608,8 @@ def _frozen_block(wait_deadline: str) -> tuple[dict[str, object], dict[str, obje
         "continuation_capability": "suspended-response",
         "continuation_action": "block",
         "continuation_status": "blocked_not_resumed",
+        "continuation_completed_at": "2026-10-29T03:15:15+02:00",
+        "continuation_evidence": [{"evidenceId": "evidence-frozen-block"}],
     }
     return {"continuation_snapshot": snapshot}, resume, retry_only
 
@@ -624,12 +626,12 @@ def test_a_frozen_deadline_keeps_its_offset_when_the_block_is_replayed(native_co
     )
     resume["continuation_offer_hash"] = offer_hash(recorded)
 
-    replay = _live_hook_recorded_offer(request_row, resume, offer=retry_only, action="block")
+    frozen, frozen_hash, replay = _continuation_replay_plan(request_row, resume, offer=retry_only, action="block")
 
     assert replay is not None
-    frozen, frozen_hash = replay
-    assert frozen.capability == "suspended-response"
+    assert frozen == recorded
     assert frozen_hash == resume["continuation_offer_hash"]
+    assert replay.evidence_id == "evidence-frozen-block"
 
 
 @pytest.mark.parametrize("deadline", ["not-a-time", "2026-10-29T03:15:00"])
@@ -637,7 +639,10 @@ def test_a_frozen_deadline_that_cannot_be_read_declines_the_replay(native_contex
     request_row, resume, retry_only = _frozen_block(deadline)
     resume["continuation_offer_hash"] = "sha256:" + "0" * 64
 
-    assert _live_hook_recorded_offer(request_row, resume, offer=retry_only, action="block") is None
+    selected, selected_hash, replay = _continuation_replay_plan(request_row, resume, offer=retry_only, action="block")
+    assert selected == retry_only
+    assert selected_hash == offer_hash(retry_only)
+    assert replay is None
 
 
 def test_a_retry_folded_into_the_pending_row_releases_the_retrying_hook(

@@ -53,6 +53,7 @@ fn envelope(digest: Option<&str>, recording_only: bool) -> GuardHookEnvelopeV2 {
         observe_local_cli: false,
         record_receipt: false,
         record_activity: false,
+        post_tool_evidence_ack: false,
         record_pre_tool_activity: false,
         structured_output_config: None,
         containment_sink: None,

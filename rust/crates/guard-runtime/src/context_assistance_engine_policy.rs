@@ -54,6 +54,11 @@ pub(super) fn policy_current(
         return Err(RuntimeError::ScopeDenied);
     }
     if effective(home, &scope.root).is_ok_and(|config| config == scope.policy) {
+        #[cfg(feature = "agent_network_mls")]
+        if scope.graph.refresh_network_sources(runtime, home)? {
+            scope.clear_contexts();
+            return Err(RuntimeError::ContextStale);
+        }
         return Ok(());
     }
     scope.revoked = true;
@@ -64,6 +69,38 @@ pub(super) fn policy_current(
     close_graph(runtime, &mut scope.graph)?;
     Err(RuntimeError::ScopeDenied)
 }
+#[cfg(feature = "agent_network_mls")]
+impl Engine {
+    pub(crate) fn check_network_work_scope(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        scope_id: &str,
+        workspace_id: &str,
+        root: &std::path::Path,
+        pack_digest: &str,
+    ) -> Result<(), RuntimeError> {
+        let scope = self
+            .scopes
+            .get_mut(scope_id)
+            .ok_or(RuntimeError::ScopeDenied)?;
+        policy_current(&self.home, scope, runtime)?;
+        if scope.app != "dashboard"
+            || scope.graph.network_workspace_id() != Some(workspace_id)
+            || scope.root.path() != root
+            || !scope.graph.is_shared()
+            || !scope.policy.features.execution_context
+            || !scope.policy.sources.native_policy_facts
+            || !scope
+                .sources
+                .values()
+                .any(|file| file.sha256 == pack_digest)
+        {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        current_sources(scope)
+    }
+}
+
 pub(super) fn policy_document() -> ContextDocument {
     ContextDocument { id:"guard-policy-facts".into(), start_line:1,
         text:"Guard provides Allow once and Always allow for supported executable reviews. Context assistance supplies data and grants no command approval.".into() }

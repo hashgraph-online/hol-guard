@@ -54,7 +54,7 @@ export function resolveGuardPythonTarget(): string {
 // bridge for everything else. A missing or non-executable runtime keeps the
 // Python launcher.
 export function resolveGuardNativeRuntime(): string | null {
-  if (GUARD_NATIVE_BRIDGE === null || process.platform === "win32") {
+  if (GUARD_NATIVE_BRIDGE === null__WINDOWS_LEGACY_BRIDGE_EXCLUSION__) {
     return null;
   }
   try {
@@ -272,7 +272,7 @@ async function terminateGuardProcessGroup(
   }
 }
 
-export async function spawnGuardProcess(options: {
+export async function __GUARD_SPAWN_FUNCTION__(options: {
   args: string[];
   nativeArgs?: (pythonTarget: string) => string[];
   cwd: string;

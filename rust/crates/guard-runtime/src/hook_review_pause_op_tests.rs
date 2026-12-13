@@ -1,5 +1,8 @@
-use super::{evaluate, Request};
-use serde_json::Value;
+use super::{evaluate, render_response, Request};
+use crate::guard_store_native_review_consume_tests::{call, settle_home};
+use guard_command::hook_responses::Object;
+use rusqlite::Connection;
+use serde_json::{json, Value};
 
 fn base_request() -> Request {
     Request {
@@ -14,6 +17,7 @@ fn base_request() -> Request {
         containment_receipt_only: false,
         package_response: false,
         retry_peek: false,
+        include_reuse_fallback: false,
     }
 }
 
@@ -36,6 +40,93 @@ fn blocks_and_binding_failures_precede_every_later_disposition() {
     req.policy_binding_valid = false;
     req.saved_decision = true;
     assert_eq!(action(req), "policy_binding");
+}
+
+#[test]
+fn a_store_peek_can_choose_the_pause_without_spending_or_taking_the_write_lock() {
+    for (block, saved, action) in [
+        (false, false, "reuse"),
+        (false, true, "saved_decision"),
+        (true, false, "reuse"),
+    ] {
+        let (home, mut args) = settle_home(&format!("combined-review-plan-{block}-{saved}"), block);
+        args["spend"] = json!(false);
+        args["peek"] = json!(true);
+        let reuse = if block { "blocked" } else { "pending" };
+        let ordinary = call(&home, &args, "settle_native_review_reuse");
+        assert_eq!(ordinary["payload"], reuse, "{ordinary}");
+        args["pause_plan"] = json!({
+            "saved_decision": saved,
+            "custom_response": false,
+            "containment_receipt_only": false,
+            "package_response": false,
+        });
+        let effect = |args: &Value| {
+            call(
+                &home,
+                &json!({"action": "reuse", "method": "settle_native_review_reuse", "args": args}),
+                "hook_review_pause_effect",
+            )
+        };
+        let writer = Connection::open(home.join("guard.db")).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let reply = effect(&args);
+        assert_eq!(reply["status"], "ok", "{reply}");
+        assert_eq!(
+            reply["payload"],
+            json!({"reuse": reuse, "action": action, "without_reuse": (!saved).then_some("queue")})
+        );
+        args["include_terminal_reuse"] = json!(true);
+        let advertised = effect(&args);
+        assert_eq!(advertised["status"], "ok", "{advertised}");
+        let mut expected = reply["payload"].clone();
+        expected["terminal_reuse"] = json!(true);
+        assert_eq!(advertised["payload"], expected);
+        args["select_without_spend"] = json!(true);
+        let selected = effect(&args);
+        assert_eq!(selected["status"], "ok", "{selected}");
+        let selected_action = if saved {
+            "saved_decision"
+        } else if block {
+            "reuse"
+        } else {
+            "queue"
+        };
+        assert_eq!(
+            selected["payload"],
+            json!({
+                "reuse": block.then_some("blocked"),
+                "action": selected_action,
+                "without_reuse": (selected_action == "reuse").then_some("queue"),
+                "selected_without_spend": true,
+            })
+        );
+        args["terminal_selection"] = json!({"terminal_review": {}});
+        let invalid = effect(&args);
+        assert_eq!(invalid["status"], "error", "{invalid}");
+        assert_eq!(
+            invalid["payload"]["message"],
+            "native_review_reuse_completion_invalid"
+        );
+        args.as_object_mut().unwrap().remove("terminal_selection");
+        writer.execute_batch("ROLLBACK").unwrap();
+        drop(writer);
+
+        args["spend"] = json!(true);
+        let invalid = effect(&args);
+        assert_eq!(invalid["status"], "error", "{invalid}");
+        assert_eq!(
+            invalid["payload"]["message"],
+            "native_hook_review_pause_plan_invalid"
+        );
+        args.as_object_mut().unwrap().remove("pause_plan");
+        let final_reply = call(&home, &args, "settle_native_review_reuse");
+        assert_eq!(
+            final_reply["payload"],
+            if block { "blocked" } else { "allowed" }
+        );
+        std::fs::remove_dir_all(home).unwrap();
+    }
 }
 
 #[test]
@@ -83,4 +174,39 @@ fn malformed_reuse_is_rejected_fail_closed() {
         evaluate(&req).unwrap_err(),
         "hook_review_pause_payload_invalid"
     );
+}
+
+#[test]
+fn reuse_plan_carries_its_other_disposition_only_when_requested() {
+    let mut request = base_request();
+    request.reuse = Some("pending".into());
+    request.containment_receipt_only = true;
+    request.package_response = true;
+    let legacy: Value = serde_json::from_slice(&evaluate(&request).unwrap()).unwrap();
+    assert_eq!(legacy["result"]["action"], "reuse");
+    assert!(legacy["result"].get("without_reuse").is_none());
+
+    request.include_reuse_fallback = true;
+    let modern: Value = serde_json::from_slice(&evaluate(&request).unwrap()).unwrap();
+    assert_eq!(modern["result"]["action"], "reuse");
+    assert_eq!(modern["result"]["without_reuse"], "containment");
+
+    request.saved_decision = true;
+    let saved: Value = serde_json::from_slice(&evaluate(&request).unwrap()).unwrap();
+    assert_eq!(saved["result"]["action"], "saved_decision");
+    assert!(saved["result"].get("without_reuse").is_none());
+}
+
+#[test]
+fn selected_pause_response_uses_the_canonical_pretool_shape() {
+    let verdict: Object = serde_json::from_value(serde_json::json!({
+        "decision": "allow",
+        "minimum_action": "allow",
+        "policy_action": "allow",
+        "reason_code": "saved_exact_action_allow"
+    }))
+    .unwrap();
+    let response = render_response("pi", &verdict, "accepted");
+    assert_eq!(response["decision"], "allow");
+    assert_eq!(response["approval_reuse_status"], "accepted");
 }

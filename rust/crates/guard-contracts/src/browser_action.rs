@@ -308,6 +308,18 @@ impl From<BrowserProfileModeV1> for BrowserCardProfileLineV1 {
     }
 }
 
+/// Something about a site's address the person should notice before approving.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserSiteAddressFlagV1 {
+    /// A label is internationalized (`xn--`), so its letters can imitate another site's name.
+    International,
+    /// The address is a bare IP address, not a site name.
+    IpAddress,
+    /// The address is on a private, link-local or shared network, not the public internet.
+    LocalNetwork,
+}
+
 /// Site line on the card.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -315,6 +327,13 @@ pub struct BrowserCardSiteV1 {
     pub origin: Option<String>,
     pub first_visit_in_task: bool,
     pub left_granted_site: bool,
+    /// The site's registrable domain (public suffix plus one label), the part of the host that
+    /// names who owns it. Absent when it is the whole host, an IP address, or unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registrable_domain: Option<String>,
+    /// Address facts to notice, in a fixed order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub address_flags: Vec<BrowserSiteAddressFlagV1>,
 }
 
 /// "What exactly" block. Input preview comes from the live pending request only.

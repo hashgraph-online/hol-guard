@@ -32,6 +32,7 @@ pub mod browser_action_project;
 pub(crate) mod browser_action_target;
 pub mod browser_card;
 pub mod browser_card_provider;
+mod browser_card_site;
 pub mod browser_cdp_methods;
 pub mod browser_driver_compile;
 pub mod browser_driver_enablement;
@@ -606,6 +607,7 @@ mod contained_inline_target;
 pub fn git_read_only_invocation(argv: &[String]) -> bool {
     contained_git::read_only_invocation(argv).is_some()
 }
+pub mod agent_network_transport;
 mod contained_node_tool;
 mod contained_package_test;
 mod contained_prefix;
@@ -724,4 +726,5 @@ mod verified_read_plan_tests;
 pub mod vite_output;
 #[cfg(test)]
 mod vite_output_tests;
+pub mod windows_path_spelling;
 pub mod windows_script_ops;

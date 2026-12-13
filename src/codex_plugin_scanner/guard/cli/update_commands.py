@@ -53,6 +53,7 @@ from ..store import GuardStore
 from ..updates.update_refresh_program import DAEMON_REFRESH_SCRIPT
 from .install_commands import apply_managed_install
 from .managed_install_context import managed_install_context as _repair_context_from_managed_install
+from .native_managed_update import native_update_repair
 from .native_wheel_sources import NativeWheelError, is_alpha_version
 from .update_alpha_tag_lookup import build_alpha_liveness_checker
 from .update_artifact import (
@@ -62,7 +63,6 @@ from .update_artifact import (
     recover_local_wheel_original,
     stage_trusted_wheel,
 )
-from .update_bounded_hook_refresh import refresh_bounded_hook_clients
 from .update_desktop_apply import (
     desktop_update_status_state,
     finalize_desktop_update_status,
@@ -70,7 +70,6 @@ from .update_desktop_apply import (
 )
 from .update_desktop_core import is_desktop_managed_runtime
 from .update_fresh_alpha import confirm_reserved_alpha
-from .update_grok_repair import append_grok_repair
 from .update_install_verify import verify_installed_distribution
 from .update_native_marker import (
     forget_native_wheel_install,
@@ -3036,12 +3035,12 @@ def _repair_supported_harnesses_in_process(
         repaired_installs.append(repaired_cursor)
     if cursor_warning is not None:
         repair_notes.append(cursor_warning)
-    append_grok_repair(repaired_installs, repair_notes, context=context, store=store, workspace=workspace, now=now)
-    refreshed_clients, refresh_warnings = refresh_bounded_hook_clients(
-        context=context, store=store, workspace=workspace, now=now
-    )
-    repaired_installs.extend(refreshed_clients)
-    repair_notes.extend(refresh_warnings)
+    for repair_kind in ("grok", "bounded"):
+        repaired, warnings = native_update_repair(
+            repair_kind, context=context, store=store, workspace=workspace, now=now
+        )
+        repaired_installs.extend(repaired)
+        repair_notes.extend(warnings)
     legacy_omp_migration, legacy_omp_warning = _migrate_legacy_omp_install(
         context=context,
         store=store,

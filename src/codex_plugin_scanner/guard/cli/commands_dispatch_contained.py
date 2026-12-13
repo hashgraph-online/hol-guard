@@ -63,11 +63,13 @@ def _run_guard_execute_contained_test_command(
     **_kwargs: object,
 ) -> int:
     from ..desktop_core_currency import OUT_OF_SYNC_REASON, superseded_desktop_core
-    from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY, collect_hook_execution_environment
+    from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
+    from ..native_payload_facts import current_hook_execution_environment
     from ..runtime.contained_test_hook import read_contained_test_request, run_authorized_contained_test
     from ..runtime.restricted_pytest import RestrictedPytestError
     from ..runtime.restricted_workspace_grant_lookup import grant_store
     from .commands_hook_native_authority import try_native_hook_authority
+    from .contained_failure_note import record_contained_failure
 
     if guard_home is None or workspace is None or context is None or store is None:
         return 126
@@ -83,7 +85,29 @@ def _run_guard_execute_contained_test_command(
                 f"Execution directory is unavailable: {error}",
             ) from error
 
+    seen: dict[str, object] = {}
+
+    def authorize(original: dict[str, object]) -> dict[str, object]:
+        cwd = execution_workspace(original)
+        deadline = time.monotonic() + CONTAINED_SINK_AUTHORITY_SECONDS
+        seen["receipt"] = answer = try_native_hook_authority(
+            # Reuse the launch process's context for this exact sink attempt.
+            payload={
+                **original,
+                "guard_containment_receipt_only": True,
+                HOOK_EXECUTION_ENVIRONMENT_KEY: current_hook_execution_environment(deadline=deadline),
+            },
+            harness=str(getattr(args, "harness", "omp")),
+            home_dir=context.home_dir,
+            guard_home=guard_home,
+            workspace=cwd,
+            store=store,
+            deadline=deadline,
+        )
+        return answer
+
     request_validated = False
+    payload: dict[str, object] | None = None
     try:
         payload = read_contained_test_request(
             Path(args.request_file),
@@ -104,25 +128,18 @@ def _run_guard_execute_contained_test_command(
                 workspace=workspace,
                 timeout_seconds=int(args.timeout_seconds),
                 home_dir=context.home_dir,
-                authorize=lambda original: try_native_hook_authority(
-                    # The adapter snapshots the hook payload before stamping it, so
-                    # declare the environment this process will launch the command
-                    # from rather than letting Rust fall back to the resident's.
-                    payload={
-                        **original,
-                        "guard_containment_receipt_only": True,
-                        HOOK_EXECUTION_ENVIRONMENT_KEY: collect_hook_execution_environment(),
-                    },
-                    harness=str(getattr(args, "harness", "omp")),
-                    home_dir=context.home_dir,
-                    guard_home=guard_home,
-                    workspace=execution_workspace(original),
-                    store=store,
-                    deadline=time.monotonic() + CONTAINED_SINK_AUTHORITY_SECONDS,
-                ),
+                authorize=authorize,
             )
     except RestrictedPytestError as error:
         print(f"{error.reason_code}: {error}", file=sys.stderr)
+        record_contained_failure(
+            store,
+            harness=str(getattr(args, "harness", "omp")),
+            receipt=seen.get("receipt"),
+            reason_code=error.reason_code,
+            exit_code=error.exit_code,
+            payload=payload,
+        )
         return error.exit_code
     finally:
         # A validated request is single-use. The sink removes it for every

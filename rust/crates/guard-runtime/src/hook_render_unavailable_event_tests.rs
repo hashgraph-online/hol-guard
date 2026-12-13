@@ -1,4 +1,34 @@
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
+
+#[test]
+fn cli_outage_resolves_the_missing_worker_destination() {
+    let params = Map::from_iter([
+        ("event_name".into(), json!("PostToolUse")),
+        ("reason".into(), json!("Worker unavailable.")),
+        (
+            "reason_code".into(),
+            json!("native_hook_worker_unavailable"),
+        ),
+    ]);
+    let ordinary = super::availability_harness_response("pi-agent", &params).unwrap();
+    assert!(!ordinary.contains_key("structured_outage"));
+    let mut missing = params;
+    missing.insert("missing_worker".to_owned(), json!(true));
+    let mut rendered = super::availability_harness_response("pi-agent", &missing).unwrap();
+    assert_eq!(
+        rendered.remove("structured_outage").unwrap(),
+        json!({
+            "structured_content_mediation": {
+                "schema": "guard-structured-content-mediation.v1",
+                "action": "withhold",
+                "reason_code": "structured_native_edge_unavailable",
+            },
+        })
+    );
+    assert_eq!(rendered, ordinary);
+    let other = super::availability_harness_response("codex", &missing).unwrap();
+    assert_eq!(other["structured_outage"], json!({}));
+}
 
 /// A resident that could not answer leaves the action blocked, and the text
 /// tells the agent to retry the same action instead of rewriting a command
@@ -56,5 +86,29 @@ fn a_post_tool_fallback_never_asks_to_retry_the_action() {
                 "{harness} {event}: {rendered}"
             );
         }
+    }
+}
+
+#[test]
+fn restart_refusal_names_repair_only_for_events_that_can_be_retried() {
+    for (event, names_repair) in [
+        ("PreToolUse", true),
+        ("UserPromptSubmit", true),
+        ("PostToolUse", false),
+    ] {
+        let input = json!({
+            "harness": "codex",
+            "payload": {"hook_event_name": event},
+            "reason_code": "native_hook_event_unavailable",
+            "failure_code": crate::managed_resident::RESTART_CIRCUIT_OPEN,
+        });
+        let standalone = super::cli(&serde_json::to_vec(&input).unwrap()).unwrap();
+        let resident = super::response("codex", event, false, input.as_object().unwrap()).unwrap();
+        assert_eq!(standalone["response"], resident);
+        assert_eq!(
+            resident.to_string().contains("hol-guard repair"),
+            names_repair,
+            "{event}: {resident}"
+        );
     }
 }

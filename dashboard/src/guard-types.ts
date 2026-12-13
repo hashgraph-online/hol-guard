@@ -1391,10 +1391,19 @@ export type GuardBrowserQuietOfferV1 = {
   reason_label: string;
 };
 
+export type GuardBrowserSiteAddressFlagV1 = "international" | "ip_address" | "local_network";
+
 export type GuardBrowserCardV1 = {
   headline: string;
   verb: GuardBrowserVerbV1;
-  site: { origin: string | null; first_visit_in_task: boolean; left_granted_site: boolean };
+  site: {
+    origin: string | null;
+    first_visit_in_task: boolean;
+    left_granted_site: boolean;
+    /** The registrable domain when it is shorter than the host; absent otherwise. */
+    registrable_domain?: string | null;
+    address_flags?: GuardBrowserSiteAddressFlagV1[];
+  };
   profile_line: GuardBrowserProfileLineV1;
   detail: {
     element_preview: string | null;
