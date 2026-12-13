@@ -107,6 +107,7 @@ def test_post_tool_refresh_needs_deadline_and_publisher(
 def test_post_tool_refresh_failure_keeps_unavailable_answer(
     worker: HookWorker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
 ) -> None:
+    monkeypatch.setattr(review, "native_review_retry_decision", Mock(return_value={"decision": "refresh"}))
     monkeypatch.setattr(worker, "_native_policy_snapshot", Mock(side_effect=error))
     codes = [review.SNAPSHOT_NOT_CURRENT_ERROR]
     reasons, calls = _post_tool_rejections(worker, tmp_path, monkeypatch, codes, time.monotonic() + 2)

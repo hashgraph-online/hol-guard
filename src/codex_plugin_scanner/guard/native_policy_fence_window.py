@@ -92,13 +92,16 @@ def _fence_request(
     ):
         # The standalone planner is read-only. Fence waits must still use the
         # resident, which owns registration for the resulting attempt.
-        fallback = runtime_answer(
-            "hook-review-refresh-v1",
-            "hook-review-refresh",
-            lambda: {**request, "remaining_ms": _remaining_ms(deadline, time.monotonic())},
-            deadline=deadline,
-            output_limit=4096,
-        )
+        try:
+            fallback = runtime_answer(
+                "hook-review-refresh-v1",
+                "hook-review-refresh",
+                lambda: {**request, "remaining_ms": _remaining_ms(deadline, time.monotonic())},
+                deadline=deadline,
+                output_limit=4096,
+            )
+        except (OSError, RuntimeError, TypeError, ValueError):
+            return None
         if fallback is not None and fallback.get("schema") == _RESULT_SCHEMA:
             return _bound_fence_result(fallback, request_id)
     return None
