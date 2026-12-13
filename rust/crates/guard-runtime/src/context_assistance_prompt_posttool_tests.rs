@@ -161,6 +161,34 @@ fn a_failing_test_run_points_at_the_test_and_what_it_calls() {
     );
 }
 
+/// Codex sends a shell call's output as `output`, or as the text itself;
+/// both are read like Claude Code's `stdout`.
+#[test]
+fn a_failing_test_run_from_codex_points_at_the_test() {
+    let project = Project::new();
+    let output = "FAILED tests/test_utils.py::test_urlize - AssertionError\n1 failed, 1 passed";
+    let expected =
+        "Failing test_urlize is at tests/test_utils.py:4-5; it calls urlize at src/pkg/utils.py:8-11";
+    for response in [json!({"output": output}), json!(output)] {
+        let payload = json!({
+            "tool_name": "Bash",
+            "tool_input": {"command": "python -m pytest -q tests"},
+            "tool_response": response,
+        });
+        assert_eq!(project.note(payload, None).as_deref(), Some(expected));
+    }
+}
+
+/// Pointers go only to apps that show a tool hook's context to the model.
+#[test]
+fn pointers_go_to_claude_code_and_codex_only() {
+    assert!(shows_pointers("claude-code"));
+    assert!(shows_pointers("codex"));
+    for other in ["cursor", "omp", "pi", "kimi", "cline"] {
+        assert!(!shows_pointers(other), "{other}");
+    }
+}
+
 /// A test in a class is found in that class, not in another class with a
 /// method of the same name, and a decorated test is found past its
 /// decorators.

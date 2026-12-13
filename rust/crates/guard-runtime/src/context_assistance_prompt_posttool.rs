@@ -1,7 +1,7 @@
-//! CIGAR's pointers after a tool call. When Claude Code searches the project
-//! for a name, CIGAR says where that name is defined; when a pytest run
-//! fails, it says where each failing test is and which project code it
-//! calls. The pointer is a line or two of `path:start-end`, never code, and
+//! CIGAR's pointers after a tool call. When Claude Code or Codex searches
+//! the project for a name, CIGAR says where that name is defined; when a
+//! pytest run fails, it says where each failing test is and which project
+//! code it calls. The pointer is a line or two of `path:start-end`, never code, and
 //! each one is given once per session.
 #[path = "context_assistance_prompt_covering.rs"]
 mod covering;
@@ -163,6 +163,12 @@ pub(super) fn note(
         .map(|(_, line)| line.as_str())
         .collect();
     Some(text.join("\n"))
+}
+
+/// Whether the app shows a `PostToolUse` hook's `additionalContext` to the
+/// model: Claude Code and Codex do.
+pub(super) fn shows_pointers(harness: &str) -> bool {
+    matches!(harness, "claude-code" | "codex")
 }
 
 /// The names a search call looks for: a Grep pattern's identifiers, or
@@ -502,10 +508,12 @@ fn command(input: &Value) -> &str {
     input.get("command").and_then(Value::as_str).unwrap_or("")
 }
 
+/// A shell call's output: Claude Code sends `stdout`, Codex `output` or the
+/// text itself.
 fn output(payload: &Value) -> &str {
     let response = payload.get("tool_response");
     response
-        .and_then(|value| value.get("stdout"))
+        .and_then(|value| value.get("stdout").or_else(|| value.get("output")))
         .or(response)
         .and_then(Value::as_str)
         .unwrap_or("")
