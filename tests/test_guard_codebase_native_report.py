@@ -69,10 +69,10 @@ def test_public_codebases_list_routes_both_formats_to_native_without_changing_ro
     _, warning_text = run(store, ["list"], config=config)
     assert warning_text == f"{older_text}\n{values['warning']}\n"
     assert seen == [
-        ("list_workspace_assessment_worktrees", {"report_format": "json", "checks_disabled": False}),
-        ("list_workspace_assessment_worktrees", {"report_format": "text", "checks_disabled": False}),
-        ("list_workspace_assessment_worktrees", {"report_format": "json", "checks_disabled": True}),
-        ("list_workspace_assessment_worktrees", {"report_format": "text", "checks_disabled": True}),
+        ("read_workspace_assessment_codebase_report", {"report_format": "json", "checks_disabled": False}),
+        ("read_workspace_assessment_codebase_report", {"report_format": "text", "checks_disabled": False}),
+        ("read_workspace_assessment_codebase_report", {"report_format": "json", "checks_disabled": True}),
+        ("read_workspace_assessment_codebase_report", {"report_format": "text", "checks_disabled": True}),
     ]
 
 
@@ -104,7 +104,7 @@ def test_invalid_or_unavailable_later_page_prints_no_partial_listing(
     calls: list[dict[str, object]] = []
 
     def page(method: str, args: Mapping[str, object]) -> dict[str, object]:
-        assert method == "list_workspace_assessment_worktrees"
+        assert method == "read_workspace_assessment_codebase_report"
         calls.append(dict(args))
         if len(calls) == 1:
             return first
@@ -126,6 +126,19 @@ def test_invalid_or_unavailable_later_page_prints_no_partial_listing(
         _ = run_codebases_command(args, store=store, output_stream=output)
     assert len(calls) == 2
     assert output.getvalue() == ""
+
+
+@pytest.mark.parametrize("as_json", [False, True])
+def test_raw_worktree_reply_never_negotiates_legacy(monkeypatch: pytest.MonkeyPatch, as_json: bool) -> None:
+    class RawStore:
+        def _native_store_call(self, method: str, args: Mapping[str, object]) -> object:
+            assert method == "read_workspace_assessment_codebase_report"
+            assert "after" not in args
+            return {"items": [], "next": None}
+
+    monkeypatch.setattr(native_codebase_report, "needs_older_report", lambda: False)
+    with pytest.raises(RuntimeError, match="native Codebases report returned no answer"):
+        _ = native_codebase_report.build_native_report(RawStore(), as_json=as_json, checks_disabled=False)
 
 
 @pytest.mark.usefixtures("native_approval_reuse_runtime")

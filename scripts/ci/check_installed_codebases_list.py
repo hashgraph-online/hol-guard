@@ -14,7 +14,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 _FEATURE = "codebase-check-report-v1"
-_OPERATION = "list_workspace_assessment_worktrees"
+_OPERATION = "read_workspace_assessment_codebase_report"
 _ROW_COUNT = 515
 
 

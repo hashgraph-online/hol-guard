@@ -9,7 +9,7 @@ from typing import Protocol, cast
 from .native_runtime import native_runtime_status
 
 _FEATURE = "codebase-check-report-v1"
-_METHOD = "list_workspace_assessment_worktrees"
+_METHOD = "read_workspace_assessment_codebase_report"
 _MAX_PAGES = 4096
 _UNAVAILABLE = "native Codebases report returned no answer"
 _TEXT_FIELDS = frozenset({"codebase_key", "worktree_key", "root", "check_state"})

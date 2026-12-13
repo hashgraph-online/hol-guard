@@ -41,6 +41,7 @@ pub(crate) fn handles(method: &str) -> bool {
         || matches!(
             method,
             "list_workspace_assessment_worktrees"
+                | "read_workspace_assessment_codebase_report"
                 | "list_workspace_assessment_runs"
                 | "latest_workspace_assessment_run"
         )
@@ -49,9 +50,7 @@ pub(crate) fn handles(method: &str) -> bool {
 pub(crate) fn dispatch(connection: &Connection, method: &str, args: &Args) -> StoreResult<Value> {
     match method {
         _ if latest::handles(method) => latest::dispatch(connection, method, args),
-        "list_workspace_assessment_worktrees" if args.0.contains_key("report_format") => {
-            codebase_report::report(connection, args)
-        }
+        "read_workspace_assessment_codebase_report" => codebase_report::report(connection, args),
         "list_workspace_assessment_worktrees" => worktrees(connection, args),
         "list_workspace_assessment_runs" => runs(connection, args),
         _ => latest_assessed(connection, args),
