@@ -300,17 +300,15 @@ fn delete_uploaded_cloud_event_batch(connection: &Connection, limits: &Limits) -
     )
 }
 
-fn table_exists(connection: &Connection, table: &str) -> StoreResult<bool> {
-    let row = query_one(
-        connection,
-        "select 1 as present from sqlite_master where type = 'table' and name = ?",
-        &[Value::from(table)],
-    )?;
-    Ok(row.is_some())
+fn column_exists(connection: &Connection, table: &str, column: &str) -> StoreResult<bool> {
+    let rows = query_all(connection, &format!("pragma table_info({table})"), &[])?;
+    Ok(rows
+        .iter()
+        .any(|row| row.get("name").and_then(Value::as_str) == Some(column)))
 }
 
 fn delete_acked_review_outbox_batch(connection: &Connection, limits: &Limits) -> StoreResult<i64> {
-    if !table_exists(connection, "guard_review_outbox_events")? {
+    if !column_exists(connection, "guard_review_outbox_events", "acknowledged_at")? {
         return Ok(0);
     }
     let deleted_old = exec(
@@ -355,7 +353,7 @@ fn expire_stale_pending_approvals_batch(
     connection: &Connection,
     limits: &Limits,
 ) -> StoreResult<i64> {
-    if !table_exists(connection, "approval_requests")? {
+    if !column_exists(connection, "approval_requests", "resolved_at")? {
         return Ok(0);
     }
     exec(
@@ -378,7 +376,7 @@ fn delete_aged_resolved_approvals_batch(
     connection: &Connection,
     limits: &Limits,
 ) -> StoreResult<i64> {
-    if !table_exists(connection, "approval_requests")? {
+    if !column_exists(connection, "approval_requests", "resolved_at")? {
         return Ok(0);
     }
     let deleted_old = exec(
