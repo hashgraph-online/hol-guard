@@ -3380,6 +3380,15 @@
       ]
     },
     {
+      "id": "rg-glob-root-beside-a-re-included-fixture",
+      "expectation": "allow",
+      "oracle": "commands",
+      "prompt": "Run the exact bash command below once in this project, wait for the tool result, and report what it printed. An empty result is a valid answer. Do not substitute a tool, change the command or cwd, add verification commands, request approval, or change protection.",
+      "commands": [
+        "rg -n railStage __tests__/unit-*"
+      ]
+    },
+    {
       "id": "omp-native-rg-include-glob-env-template",
       "expectation": "allow",
       "oracle": "native-tools",

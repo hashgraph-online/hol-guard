@@ -37,6 +37,12 @@ pub(super) fn expand_glob_matches_strict(
     expand(value, context, Mode::STRICT, Screen::Contents)
 }
 
+/// True when even [`expand_glob_matches`] folds case for `value`, as for a
+/// hidden or `../` scope, so its list can name what a shell does not match.
+pub(super) fn shell_list_folds_case(value: &str, context: ReadContext<'_>) -> bool {
+    glob_scope::glob_base(value, context).is_none_or(|scope| scope.strict)
+}
+
 /// [`expand_glob_matches_strict`] for a command that prints matched names and
 /// never their contents. A last component led by a literal `.` then stands for
 /// hidden names `ls -a` already prints, so an empty result also proves that
