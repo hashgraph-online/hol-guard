@@ -21,6 +21,31 @@ Critical findings and a failed policy set the weighted score to zero and block t
 
 The verified scan tier requires fresh, complete checks, a passing local behavior receipt, a full source commit and SHA-256 digest, and at least 90 points in both static security and check conformance. The tier describes the observed scan. Confirm publisher ownership and release integrity separately. The weighted score still reflects missing provenance and maintenance evidence.
 
+## Why two scans can score 82 and need different actions
+
+An analyzer can start successfully and still skip files. Check `coverage.analyzerGaps` when
+`decision.reasonCodes` includes `analyzer_coverage_incomplete`. A `review` decision tells you to
+inspect the gap and rerun the affected checks. It does not imply the skipped file is dangerous.
+
+These synthetic examples use `security-score.v4`. To isolate the effect of each decision rule,
+they hold the static score and point coverage at 100. The baseline has a source commit, package
+digest and successful local discovery. It has no lockfile or maintenance evidence. Each row
+changes one condition. The reported weighted score rounds to the nearest integer, with ties
+going to the even integer.
+
+| Change from baseline | Weighted score | Safety gate | Confidence | Tier |
+| --- | ---: | --- | --- | --- |
+| None | 82 | pass | high | verified |
+| Analyzer skipped an input | 82 | review | medium | reviewed |
+| Analyzer unavailable | 82 | review | medium | reviewed |
+| Evidence expired | 82 | review | medium | reviewed |
+| Static scan only, no behavior receipt | 68 | pass | medium | reviewed |
+| High severity finding | 69 | review | high | reviewed |
+| Critical finding | 0 | blocked | high | blocked |
+
+Confidence describes the evidence. A scanner can have high confidence in a critical finding.
+Use the safety gate and the reasons alongside the score.
+
 ## Check the evidence before relying on a result
 
 - Match the source revision or package digest to the artifact you are reviewing. Keep the scanner version and score version with any saved report.
