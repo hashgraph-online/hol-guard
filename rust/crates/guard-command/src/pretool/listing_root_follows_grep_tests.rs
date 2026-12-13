@@ -121,6 +121,12 @@ impl Fixture {
             ("qoder", "Glob", json!({"pattern": pattern, "path": path})),
             ("devin", "glob", json!({"pattern": pattern, "path": path})),
             ("omp", "find", json!({"pattern": pattern, "path": path})),
+            // An absolute pattern replaces `path` in the host's own lookup.
+            (
+                "omp",
+                "find",
+                json!({"pattern": format!("{path}/{pattern}"), "path": "."}),
+            ),
             (
                 "omp",
                 "grep",

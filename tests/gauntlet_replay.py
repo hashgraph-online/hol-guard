@@ -62,6 +62,7 @@ FIXED = {
     "todo": "todo",
     "todo_write": "todo_write",
     "ls": "ls",
+    "find": "find",
     "ask_user_question": "AskUserQuestion",
     "read_notifications": "ReadNotifications",
     "list_agents": "ListAgents",

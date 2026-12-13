@@ -87,6 +87,8 @@ _FIXED_TOOLS = {
     "todo": "todo",
     "todo_write": "todo_write",
     "ls": "ls",
+    # Oh My Pi's names-only `find`: an absolute `pattern` replaces `path` in the host's lookup.
+    "find": "find",
     # Claude Code's built-in question prompt reaches Guard only after the user answers.
     "ask_user_question": "AskUserQuestion",
     # Claude Code's session notification inbox: no arguments, host-queued results only.
