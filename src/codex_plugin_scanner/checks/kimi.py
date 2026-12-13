@@ -15,6 +15,7 @@ from .code_quality import check_no_eval, check_no_shell_injection
 from .kimi_support import looks_like_path, manifest_label, object_sequence
 from .security import (
     DANGEROUS_MCP_PATTERNS,
+    ArchiveCoverage,
     check_credential_access,
     check_license,
     check_no_approval_bypass_defaults,
@@ -481,7 +482,8 @@ def run_kimi_checks(package: NormalizedPackage) -> tuple[CheckResult, ...]:
 
     files = _bundle_files(package)
     uninspected: list[UninspectedBinary] = []
-    credential_checks = check_credential_access(package.root_path, files, uninspected=uninspected)
+    archives = ArchiveCoverage()
+    credential_checks = check_credential_access(package.root_path, files, uninspected=uninspected, archives=archives)
     return (
         check_kimi_manifest(package),
         check_kimi_declared_paths(package),
@@ -494,4 +496,5 @@ def run_kimi_checks(package: NormalizedPackage) -> tuple[CheckResult, ...]:
         check_no_eval(package.root_path, files),
         check_no_shell_injection(package.root_path, files),
         *((uninspected_binary_check(package.root_path.resolve(), uninspected),) if uninspected else ()),
+        *archives.checks(),
     )

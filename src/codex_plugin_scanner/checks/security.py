@@ -102,7 +102,9 @@ MAX_SECRET_MATCHES_PER_FILE = 10_000
 MAX_SCAN_DEPTH = 64
 MAX_UNINSPECTED_BINARIES = 64
 
+ARCHIVE_EXTS = {".zip", ".tar", ".gz", ".7z", ".rar"}
 BINARY_EXTS = {
+    *ARCHIVE_EXTS,
     ".png",
     ".jpg",
     ".jpeg",
@@ -114,11 +116,6 @@ BINARY_EXTS = {
     ".ttf",
     ".eot",
     ".otf",
-    ".zip",
-    ".tar",
-    ".gz",
-    ".7z",
-    ".rar",
     ".wasm",
     ".pyc",
     ".so",
@@ -203,10 +200,49 @@ def _raise_walk_error(error: OSError) -> None:
     raise ScanInputUnreadableError(f"filesystem traversal failed: {reason}") from error
 
 
+class ArchiveCoverage:
+    """Count files omitted by extension without retaining names or opening archives."""
+
+    def __init__(self) -> None:
+        self.count = 0
+
+    def checks(self) -> tuple[CheckResult, ...]:
+        if not self.count:
+            return ()
+        message = f"{self.count} file(s) with archive extensions were excluded from text inspection."
+        finding = Finding(
+            rule_id="UNINSPECTED_PACKAGED_ARCHIVE",
+            severity=Severity.INFO,
+            category="Security",
+            title="Archive contents were not inspected",
+            description=message,
+            remediation="Review the packaged files separately and compare them with the scanned source before use.",
+        )
+        return (
+            CheckResult(
+                name="Packaged archive coverage",
+                passed=False,
+                completed=False,
+                points=0,
+                max_points=0,
+                message=message,
+                findings=(finding,),
+            ),
+        )
+
+
+def _exclude_binary(root: Path, path: Path, archives: ArchiveCoverage | None) -> bool:
+    suffix = path.suffix.lower()
+    if archives is not None and suffix in ARCHIVE_EXTS and resolves_within_root(root, path, require_exists=True):
+        archives.count += 1
+    return suffix in BINARY_EXTS
+
+
 def _scan_all_files(
     plugin_dir: Path,
     files: tuple[Path, ...] | None = None,
     uninspected: list[UninspectedBinary] | None = None,
+    archives: ArchiveCoverage | None = None,
 ) -> list[Path]:
     """Recursively find all files, skipping excluded dirs.
 
@@ -219,10 +255,10 @@ def _scan_all_files(
         try:
             for path in files:
                 metadata = path.lstat()
-                if (
-                    stat.S_ISREG(metadata.st_mode)
-                    and path.suffix.lower() not in BINARY_EXTS
-                    and resolves_within_root(plugin_dir, path, require_exists=True)
+                if not stat.S_ISREG(metadata.st_mode):
+                    continue
+                if not _exclude_binary(plugin_dir, path, archives) and resolves_within_root(
+                    plugin_dir, path, require_exists=True
                 ):
                     discovered.append(path.resolve(strict=True))
         except OSError as error:
@@ -254,7 +290,7 @@ def _scan_all_files(
                 raise ScanBudgetExceededError(f"filesystem entries exceeded {MAX_SCAN_ENTRIES}")
             for name in sorted(names):
                 path = current / name
-                if path.is_symlink() or not path.is_file() or path.suffix.lower() in BINARY_EXTS:
+                if path.is_symlink() or not path.is_file() or _exclude_binary(resolved_root, path, archives):
                     continue
                 if not resolves_within_root(resolved_root, path, require_exists=True):
                     continue
@@ -739,11 +775,12 @@ def _check_no_hardcoded_secrets(
     files: tuple[Path, ...] | None,
     runtime_findings: list[Finding],
     uninspected: list[UninspectedBinary],
+    archives: ArchiveCoverage | None = None,
 ) -> CheckResult:
     findings: list[tuple[str, int]] = []
     resolved_plugin_dir = plugin_dir.resolve()
     try:
-        for fpath in _scan_all_files(resolved_plugin_dir, files, uninspected):
+        for fpath in _scan_all_files(resolved_plugin_dir, files, uninspected, archives):
             relative_path = fpath.relative_to(resolved_plugin_dir)
             try:
                 content = read_text_file_within_root(
@@ -811,11 +848,12 @@ def check_credential_access(
     files: tuple[Path, ...] | None = None,
     *,
     uninspected: list[UninspectedBinary] | None = None,
+    archives: ArchiveCoverage | None = None,
 ) -> tuple[CheckResult, CheckResult]:
     """Scan once and keep literal scoring separate from advisory capabilities."""
     runtime_findings: list[Finding] = []
     skipped = uninspected if uninspected is not None else []
-    literal_check = _check_no_hardcoded_secrets(plugin_dir, files, runtime_findings, skipped)
+    literal_check = _check_no_hardcoded_secrets(plugin_dir, files, runtime_findings, skipped, archives)
     complete = all(finding.rule_id == "HARDCODED_SECRET" for finding in literal_check.findings)
     if not complete:
         skipped.clear()
@@ -1359,7 +1397,8 @@ def run_security_checks(
 ) -> tuple[CheckResult, ...]:
     """Run the security checks; ``instruction_files`` are read as agent instructions by the approval check."""
     uninspected: list[UninspectedBinary] = []
-    credential_checks = check_credential_access(plugin_dir, uninspected=uninspected)
+    archives = ArchiveCoverage()
+    credential_checks = check_credential_access(plugin_dir, uninspected=uninspected, archives=archives)
     return (
         check_security_md(plugin_dir),
         check_license(plugin_dir),
@@ -1373,4 +1412,5 @@ def run_security_checks(
         ),
         check_no_approval_bypass_defaults(plugin_dir, instruction_files=instruction_files),
         *((uninspected_binary_check(plugin_dir.resolve(), uninspected),) if uninspected else ()),
+        *archives.checks(),
     )
