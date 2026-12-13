@@ -71,6 +71,7 @@ fn a_workspace_holding_a_protected_file_keeps_the_review() {
         ("sensitive-password-file", "config/password.txt"),
         ("sensitive-secrets-json", "secrets.json"),
         ("sensitive-auth-token", "deploy/auth_token.txt"),
+        ("sensitive-git-password", ".git/password.txt"),
     ] {
         let ws = project(name);
         let _cleanup = Cleanup(ws.clone());
@@ -109,10 +110,11 @@ fn an_npm_shim_link_inside_the_workspace_still_runs_in_the_sandbox() {
     std::os::unix::fs::symlink("node_modules", ws.join("modules")).unwrap();
     for command in SCRIPTS {
         let (reason, action, _) = outcome(&ws, command);
-        assert_ne!(reason, "native_sensitive_access_review", "{command}");
         assert_ne!(action, "allow", "{command}");
         if host() {
             assert_eq!(reason, CONTAINED, "{command}");
+        } else {
+            assert_eq!(reason, "native_sensitive_access_review", "{command}");
         }
     }
 }

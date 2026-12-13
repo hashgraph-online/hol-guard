@@ -128,6 +128,11 @@ pub(super) fn workspace_holds_no_readable_credential_file(workspace: &Path) -> b
     else {
         return false;
     };
+    // A linked worktree keeps its Git data outside the workspace, where this
+    // walk cannot see it.
+    if crate::pretool::worktree_writes::linked_worktree_common_dir(workspace).is_some() {
+        return false;
+    }
     let Ok(root) = workspace.canonicalize() else {
         return false;
     };
@@ -157,7 +162,10 @@ pub(super) fn workspace_holds_no_readable_credential_file(workspace: &Path) -> b
                 return false;
             }
             let relative = relative.replace('\\', "/");
-            if relative == ".git" || withheld.iter().any(|rule| rule.is_match(&relative)) {
+            // `.git` is walked like any other directory: the sandbox lets a
+            // program read it, so a credential-named or hard-linked file there
+            // keeps the review too.
+            if withheld.iter().any(|rule| rule.is_match(&relative)) {
                 continue;
             }
             if guard_secure_fs::credential_named_path(Path::new(&relative))
