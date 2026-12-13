@@ -379,11 +379,15 @@ def check_npm_install_scripts(plugin_dir: Path) -> CheckResult:
 
     declared = []
     completed = True
+    has_native_build_override = False
     for hook in _NPM_INSTALL_EVENTS:
         command: object = scripts.get(hook, "")
         if not isinstance(command, str):
             completed = False
-        elif command.strip():
+            continue
+        if command and hook in ("install", "preinstall"):
+            has_native_build_override = True
+        if command.strip():
             declared.append(hook)
 
     findings: list[Finding] = []
@@ -400,7 +404,7 @@ def check_npm_install_scripts(plugin_dir: Path) -> CheckResult:
                 file_path="package.json",
             )
         )
-    if document.get("gypfile") is not False and not any(scripts.get(hook) for hook in ("install", "preinstall")):
+    if document.get("gypfile") is not False and not has_native_build_override:
         try:
             native_build = (plugin_dir / "binding.gyp").lstat()
         except FileNotFoundError:

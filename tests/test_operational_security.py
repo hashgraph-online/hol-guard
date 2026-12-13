@@ -80,6 +80,7 @@ def test_npm_install_script_check_reports_partial_data_and_keeps_known_hooks(tmp
         ('{"scripts":{"postinstall":"echo setup"}}', ["binding.gyp", "package.json"]),
         ('{"scripts":{"preinstall":"echo setup"}}', ["package.json"]),
         ('{"scripts":{"install":"echo setup"}}', ["package.json"]),
+        ('{"scripts":{"install":"  "}}', []),
         ('{"gypfile":false}', []),
     ],
 )
@@ -96,6 +97,17 @@ def test_npm_native_build_reports_install_default_in_scan(tmp_path: Path, manife
     assert sorted(finding.file_path or "" for finding in findings) == expected_paths
     assert all(finding.severity.value == "info" for finding in findings)
     assert "fixture_build" not in json.dumps(build_json_payload(result))
+
+
+def test_invalid_install_command_preserves_native_build_finding(tmp_path: Path):
+    _write_file(tmp_path / "package.json", '{"scripts":{"install":5}}')
+    _write_file(tmp_path / "binding.gyp", "{}")
+
+    check = check_npm_install_scripts(tmp_path)
+
+    assert check.applicable and not check.completed
+    (finding,) = check.findings
+    assert finding.file_path == "binding.gyp"
 
 
 def test_npm_install_script_check_leaves_symbolic_native_build_incomplete(tmp_path: Path):
