@@ -258,6 +258,7 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     let (status, retry) = quarantine_context(recipient_home.path(), &request);
     assert_eq!(status, 202);
     assert_eq!(retry["package_id"], first["package_id"]);
+    assert_eq!(retry["state"], "quarantined");
     assert_eq!(retry["deduplicated"], true);
     assert_eq!(load(recipient_home.path()).context_proposals.len(), 1);
 
@@ -398,19 +399,21 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     assert_eq!(status, 200);
     assert_eq!(preview["documents"][0]["text"], "Private source example");
 
-    let mut expired_sealed = received.clone();
-    let failed = expired_sealed
-        .context_proposals
-        .iter_mut()
-        .find(|proposal| proposal.package.package_id == "sealed-context")
-        .unwrap();
+    let mut failed = proposal.clone();
     let delivery_source = failed.verified_source.clone().unwrap();
     failed.package.expires_at = "2000-01-01T00:00:00Z".into();
     failed.cigar_scope_id = Some("reviewed-workspace".into());
-    assert!(super::super::context::retire_expired_context(
-        &mut expired_sealed,
-        chrono::Utc::now()
-    ));
+    // The first request after a restart may be a retry, before any list refresh.
+    let retry_home = tempfile::tempdir().unwrap();
+    let mut retry_state = load(retry_home.path());
+    retry_state.context_proposals.push(failed);
+    save(retry_home.path(), &retry_state).unwrap();
+    let (status, replay) =
+        apply_relay_context_enabled(retry_home.path(), &sealed, Some(receiving_runtime));
+    assert_eq!(status, 202);
+    assert_eq!(replay["state"], "expired");
+    assert_eq!(replay["deduplicated"], true);
+    let expired_sealed = load(retry_home.path());
     assert!(!expired_sealed
         .context_proposals
         .iter()
@@ -541,9 +544,11 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
         ),
         Err(RuntimeError::ContextStale),
     );
+    let expired_context_retry =
+        json!({"package_id":"context-example","state":"expired","deduplicated":true});
     assert_eq!(
         quarantine_context(recipient_home.path(), &request),
-        (202, retry.clone())
+        (202, expired_context_retry.clone())
     );
 
     let mut incoming = delivery;
@@ -560,8 +565,6 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     );
     let pruned = load(recipient_home.path());
     assert_eq!(pruned.context_proposals.len(), 3);
-    let expired_context_retry =
-        json!({"package_id":"context-example","state":"expired","deduplicated":true});
     assert_eq!(
         quarantine_context(recipient_home.path(), &request),
         (202, expired_context_retry.clone())
