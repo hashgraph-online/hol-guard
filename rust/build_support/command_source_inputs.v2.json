@@ -879,6 +879,7 @@
       "src/pretool/search_pattern_clearance.rs",
       "src/pretool/search_pattern_literals.rs",
       "src/pretool/search_pattern_text.rs",
+      "src/pretool/search_root_tmp_alias_tests.rs",
       "src/pretool/search_scope.rs",
       "src/pretool/search_scope_absent.rs",
       "src/pretool/search_scope_budget.rs",
