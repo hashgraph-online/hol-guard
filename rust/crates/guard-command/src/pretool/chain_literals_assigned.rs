@@ -39,8 +39,9 @@
 //!   substitution, reads a heredoc, spans lines or holds an unquoted pattern
 //!   character (`*`, `?`, `[`);
 //! - the name appears anywhere except as `$NAME` or `${NAME}` after the
-//!   assignment and while it holds: assigned again, modified, sliced, escaped,
-//!   inside another substitution or a heredoc body;
+//!   assignment and while it holds: assigned again (other than by a later
+//!   standalone assignment of a substitution, which ends it), modified,
+//!   sliced, escaped, inside another substitution or a heredoc body;
 //! - the text has a comment or `$'...'` quoting, whose quotes this scan does
 //!   not read as the shell does.
 
@@ -137,6 +138,16 @@ fn inline_span(
     } else {
         masked.len()
     };
+    // A later standalone assignment of the same name, as an unrolled loop
+    // writes `n=$(wc -l < a); echo "$n"; n=$(wc -l < b); echo "$n"`, ends
+    // this value: the expansions after it read the new one, which a later
+    // round reads out in turn.
+    let rebound = spans
+        .iter()
+        .filter(|other| other.start > assignment.value_end && other.start < scope_end)
+        .filter_map(|other| self::assignment(chars, masked, spans, other))
+        .find(|other| other.name == assignment.name)
+        .map(|other| other.name_start);
     let substitution = format!("$({})", assignment.body);
     let begins = command_begins(masked, spans);
     let literal = single_quoted(masked, spans);
@@ -154,7 +165,7 @@ fn inline_span(
                 chars[at - 1],
                 ' ' | '\t' | '.' | ',' | '-' | '/' | '"' | '\'' | '=' | '%'
             );
-        if at == assignment.name_start || own_word {
+        if at == assignment.name_start || own_word || rebound.is_some_and(|start| at >= start) {
             continue;
         }
         if at <= assignment.value_end

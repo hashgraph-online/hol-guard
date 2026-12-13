@@ -389,6 +389,7 @@ pub mod pretool_quoted_route_reads;
 pub mod pretool_quoted_separator_floor;
 pub mod pretool_read_directory_globs;
 pub mod pretool_read_output_scratch;
+pub mod pretool_reassigned_capture;
 pub mod pretool_recoverable_removal;
 pub mod pretool_recursive_copies;
 pub mod pretool_recursive_file_search;

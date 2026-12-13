@@ -1,0 +1,118 @@
+//! A name assigned a substitution again later in the chain, as an unrolled
+//! loop writes it: `n=$(wc -l < a.md); echo "a.md $n"; n=$(wc -l < b.md);
+//! echo "b.md $n"`. Each value holds until the next assignment of the name.
+
+use crate::git_helper_fixture::github_controls;
+use serde_json::json;
+use std::path::{Path, PathBuf};
+
+fn fixture(label: &str) -> PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/reassigned-capture-fixtures")
+        .join(format!("{label}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("home/project")).unwrap();
+    std::fs::create_dir_all(root.join("home/.ssh")).unwrap();
+    for file in ["a.md", "b.md"] {
+        std::fs::write(root.join("home/project").join(file), "x\n").unwrap();
+    }
+    std::fs::write(root.join("home/.ssh/id_ed25519"), "fixture\n").unwrap();
+    std::fs::canonicalize(root).unwrap()
+}
+
+fn decision(root: &Path, harness: &str, command: &str) -> (String, String) {
+    let home = root.join("home");
+    let cwd = home.join("project");
+    let result = guard_command::pretool::evaluate_pre_tool_envelope_with_context(
+        harness,
+        "PreToolUse",
+        &json!({"tool_name": "bash", "tool_input": {"command": command}}),
+        Some(&github_controls("enabled")),
+        None,
+        home.to_str(),
+        cwd.to_str(),
+    );
+    (result.minimum_action, result.reason_code)
+}
+
+const HARNESSES: [&str; 3] = ["codex", "omp", "claude-code"];
+
+#[test]
+fn reassigned_captures_and_the_loops_that_write_them_are_exact_safe() {
+    let root = fixture("allow");
+    for command in [
+        "n=$(wc -l < a.md); echo \"a.md $n\"; n=$(wc -l < b.md); echo \"b.md $n\"",
+        "n=$(wc -l a.md); echo \"$n\"; n=$(wc -l b.md); echo \"$n\"",
+        "for f in a.md b.md; do n=$(wc -l < \"$f\"); echo \"$f $n\"; done",
+        "for f in a.md b.md; do n=$(wc -l \"$f\"); echo \"$f: ${n}\"; done",
+        "for f in a.md; do lines=$(wc -l \"$f\")\n echo \"$lines\"; done",
+    ] {
+        for harness in HARNESSES {
+            assert_eq!(
+                decision(&root, harness, command),
+                ("allow".to_owned(), "native_exact_safe_command".to_owned()),
+                "{harness}: {command}"
+            );
+        }
+    }
+}
+
+#[test]
+fn captures_that_read_secrets_or_run_their_value_keep_their_review() {
+    let root = fixture("refused");
+    for command in [
+        "n=$(wc -l a.md); echo \"$n\"; n=$(cat ~/.ssh/id_ed25519); echo \"$n\"",
+        "n=$(wc -l a.md); n=$(cat ~/.ssh/id_ed25519); echo \"$n\"",
+        "for f in a.md ~/.ssh/id_ed25519; do n=$(cat \"$f\"); echo \"$n\"; done",
+        "n=$(wc -l a.md); echo \"$n\"; n=$(echo rm); $n -rf x",
+        "for f in a.md; do n=$(echo rm); $n -rf \"$f\"; done",
+        "for f in a.md; do n=$(wc -l \"$f\") sh -c \"$n\"; done",
+        "for f in a.md; do PATH=$(pwd); wc -l \"$f\"; done",
+    ] {
+        for harness in HARNESSES {
+            let (action, reason) = decision(&root, harness, command);
+            assert_ne!(action, "allow", "{harness}: {command} ({reason})");
+        }
+    }
+}
+
+#[test]
+fn lowercase_names_the_shell_keeps_only_in_upper_case_are_ordinary() {
+    let root = fixture("upper-only");
+    for command in [
+        "lines=1",
+        "columns=80",
+        "lines=$(wc -l a.md)\necho \"$lines\"",
+        "lines=$(wc -l < a.md); echo \"$lines\"",
+        "user=$(whoami); echo \"$user\"",
+    ] {
+        for harness in HARNESSES {
+            assert_eq!(
+                decision(&root, harness, command),
+                ("allow".to_owned(), "native_exact_safe_command".to_owned()),
+                "{harness}: {command}"
+            );
+        }
+    }
+}
+
+#[test]
+fn lowercase_names_the_shell_keeps_for_itself_stay_refused() {
+    let root = fixture("lower-special");
+    for command in [
+        "path=(/tmp/bin); wc -l a.md",
+        "fpath=(/tmp/fn); wc -l a.md",
+        "cdpath=/tmp; wc -l a.md",
+        "argv=(x); wc -l a.md",
+        "reply=x; wc -l a.md",
+        "editor=vim; echo \"$editor\"",
+        "shell=zsh; echo \"$shell\"",
+        "LINES=1; PATH=/tmp/bin; wc -l a.md",
+        "lines=$(cat ~/.ssh/id_ed25519); echo \"$lines\"",
+    ] {
+        for harness in HARNESSES {
+            let (action, reason) = decision(&root, harness, command);
+            assert_ne!(action, "allow", "{harness}: {command} ({reason})");
+        }
+    }
+}
