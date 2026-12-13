@@ -13,7 +13,6 @@ import pytest
 from codex_plugin_scanner.guard.hook_execution_environment import (
     LIBRARY_SEARCH_PATH_NAMES,
     collect_hook_execution_environment,
-    pager_default_equivalent,
 )
 from tests import pi_extension_support as pi_extension_source
 
@@ -63,7 +62,6 @@ def test_python_sender_agrees_on_default_equivalent_pagers(
 
     context = collect_hook_execution_environment()
 
-    assert pager_default_equivalent(pager) is expected
     assert context["pager_disabled"] is context["git_pager_disabled"] is expected
 
 
@@ -110,6 +108,10 @@ def test_pi_sender_keeps_present_but_empty_pager_names(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # Both senders must see the same names, including on CI runners whose
+    # Python loader path is filtered from CLI admission by the test fixture.
+    for name in LIBRARY_SEARCH_PATH_NAMES:
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("GIT_PAGER", "")
     monkeypatch.setenv("PAGER", "delta")
     env = dict(os.environ)

@@ -63,7 +63,6 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "native_workspace_review_replay_marker"
         | "native_workspace_review_replay_scan"
         | "workspace_review_enrollment_due"
-        | "fleet_posture_state"
         | "fleet_posture_cached_diagnostics"
         | "fleet_posture_cached_runtimes"
         | "stored_fleet_posture_hash_key"
@@ -194,6 +193,8 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "policy_bundle_trust_rows"
         // The Guard Cloud status rows, read as one view.
         | "cloud_status_rows"
+        // Fleet opt-out, inventory request and accepted status, read as one view.
+        | "fleet_posture_state"
         // Several named rows a caller combines, read as one view.
         | "sync_payload_snapshot"
         // Every named command queue lane, read as one view.

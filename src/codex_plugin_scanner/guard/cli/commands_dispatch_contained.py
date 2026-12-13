@@ -65,6 +65,7 @@ def _run_guard_execute_contained_test_command(
     from ..desktop_core_currency import OUT_OF_SYNC_REASON, superseded_desktop_core
     from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
     from ..native_payload_facts import current_hook_execution_environment
+    from ..native_resident_client import native_resident_client_failure_code, native_resident_client_first_failure
     from ..runtime.contained_test_hook import read_contained_test_request, run_authorized_contained_test
     from ..runtime.restricted_pytest import RestrictedPytestError
     from ..runtime.restricted_workspace_grant_lookup import grant_store
@@ -86,24 +87,37 @@ def _run_guard_execute_contained_test_command(
             ) from error
 
     seen: dict[str, object] = {}
+    diagnosis: dict[str, object] = {}
 
     def authorize(original: dict[str, object]) -> dict[str, object]:
         cwd = execution_workspace(original)
-        deadline = time.monotonic() + CONTAINED_SINK_AUTHORITY_SECONDS
-        seen["receipt"] = answer = try_native_hook_authority(
-            # Reuse the launch process's context for this exact sink attempt.
-            payload={
-                **original,
-                "guard_containment_receipt_only": True,
-                HOOK_EXECUTION_ENVIRONMENT_KEY: current_hook_execution_environment(deadline=deadline),
-            },
-            harness=str(getattr(args, "harness", "omp")),
-            home_dir=context.home_dir,
-            guard_home=guard_home,
-            workspace=cwd,
-            store=store,
-            deadline=deadline,
-        )
+        started = time.monotonic()
+        deadline = started + CONTAINED_SINK_AUTHORITY_SECONDS
+        diagnosis.clear()
+        # Rendering an unavailable runtime's refusal makes requests of its
+        # own, which replace the context's failure code; keep the first.
+        with native_resident_client_first_failure() as first_failure:
+            seen["receipt"] = answer = try_native_hook_authority(
+                # Reuse the launch process's context for this exact sink attempt.
+                payload={
+                    **original,
+                    "guard_containment_receipt_only": True,
+                    HOOK_EXECUTION_ENVIRONMENT_KEY: current_hook_execution_environment(deadline=deadline),
+                },
+                harness=str(getattr(args, "harness", "omp")),
+                home_dir=context.home_dir,
+                guard_home=guard_home,
+                workspace=cwd,
+                store=store,
+                deadline=deadline,
+                trace=diagnosis,
+            )
+        # Codes and a time only: what a failure record carries to say why the
+        # resident did not answer.
+        diagnosis["authority_elapsed_ms"] = int((time.monotonic() - started) * 1000)
+        cause = first_failure[0] if first_failure else native_resident_client_failure_code()
+        if cause:
+            diagnosis["cause"] = cause
         return answer
 
     request_validated = False
@@ -139,6 +153,7 @@ def _run_guard_execute_contained_test_command(
             reason_code=error.reason_code,
             exit_code=error.exit_code,
             payload=payload,
+            diagnosis=diagnosis,
         )
         return error.exit_code
     finally:

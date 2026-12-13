@@ -22,6 +22,36 @@ pub(crate) fn answer(fields: &Map<String, Value>) -> KindResult {
     Ok(json!({"readiness": {"state": state, "reason_code": reason, "detail": detail}}))
 }
 
+pub(crate) fn display_answer(fields: &Map<String, Value>) -> KindResult {
+    let (state, mut reason, _) = readiness(fields.get("setup_status"), fields.get("runtime_probe"));
+    // Global doctor may omit the raw probe from its JSON projection. Carry
+    // a known reason from that projection only when both states are unknown.
+    if state == "unknown"
+        && fields.get("projected_state").and_then(Value::as_str) == Some("unknown")
+    {
+        if let Some(projected) = fields
+            .get("projected_reason")
+            .and_then(Value::as_str)
+            .and_then(known_display_reason)
+        {
+            reason = projected;
+        }
+    }
+    Ok(json!({"readiness": {"state": state, "reason_code": reason}}))
+}
+
+fn known_display_reason(reason: &str) -> Option<&'static str> {
+    match reason {
+        "guard_setup_broken" => Some("guard_setup_broken"),
+        "hook_registration_unconfirmed" => Some("hook_registration_unconfirmed"),
+        "harness_probe_failed" => Some("harness_probe_failed"),
+        "harness_probe_timed_out" => Some("harness_probe_timed_out"),
+        "harness_probe_not_run" => Some("harness_probe_not_run"),
+        "hook_evaluation_unverified" => Some("hook_evaluation_unverified"),
+        _ => None,
+    }
+}
+
 fn readiness(
     setup_status: Option<&Value>,
     probe: Option<&Value>,
@@ -99,7 +129,7 @@ fn probe_results(probe: Option<&Value>) -> Vec<&Map<String, Value>> {
 mod tests {
     use serde_json::{json, Value};
 
-    use super::readiness;
+    use super::{display_answer, readiness};
 
     fn reason(setup: Value, probe: Value) -> (&'static str, &'static str) {
         let (state, reason, _) = readiness(Some(&setup), Some(&probe));
@@ -149,6 +179,50 @@ mod tests {
             reason(active, json!([{"ok": false}])).1,
             "hook_evaluation_unverified"
         );
+    }
+
+    #[test]
+    fn table_carries_only_known_unknown_projection_reasons() {
+        for (setup, projection, reason, expected_state, expected_reason) in [
+            (
+                "active",
+                "unknown",
+                "harness_probe_failed",
+                "unknown",
+                "harness_probe_failed",
+            ),
+            (
+                "active",
+                "unknown",
+                "unrelated",
+                "unknown",
+                "hook_evaluation_unverified",
+            ),
+            (
+                "active",
+                "pass",
+                "harness_probe_failed",
+                "unknown",
+                "hook_evaluation_unverified",
+            ),
+            (
+                "broken",
+                "unknown",
+                "harness_probe_not_run",
+                "fail",
+                "guard_setup_broken",
+            ),
+        ] {
+            let request = json!({
+                "setup_status": setup,
+                "runtime_probe": null,
+                "projected_state": projection,
+                "projected_reason": reason,
+            });
+            let result = display_answer(request.as_object().unwrap()).unwrap();
+            assert_eq!(result["readiness"]["state"], expected_state);
+            assert_eq!(result["readiness"]["reason_code"], expected_reason);
+        }
     }
 
     #[test]

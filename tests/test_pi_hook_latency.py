@@ -99,11 +99,13 @@ def test_omp_tool_hook_review_outlasts_a_loaded_host() -> None:
     assert "const GUARD_TOOL_HOOK_TIMEOUT_MS = GUARD_TIMEOUT_MS;" in pi
     tool_hook = "deadlineAt: hookDeadlineAt, daemonTimeoutMs: GUARD_TOOL_HOOK_DAEMON_MS }"
     assert omp.count(tool_hook) == 2
-    assert "hookDeadlineAt = Date.now() + GUARD_TOOL_HOOK_TIMEOUT_MS - GUARD_DEADLINE_RESERVE_MS" in omp
+    assert "hookDeadlineAt = Math.min(Date.now(), setupDeadlineAt) + GUARD_TOOL_HOOK_TIMEOUT_MS" in omp
+    assert "setupDeadlineAt" not in pi
     omp_host_timeout_ms = 30_000
     daemon_ms = 8500 - constant("GUARD_TIMEOUT_MS") + constant("GUARD_DAEMON_TIMEOUT_MS")
     assert daemon_ms > 2 * constant("GUARD_DAEMON_TIMEOUT_MS")
-    assert 8500 < omp_host_timeout_ms
+    assert "const setupDeadlineAt = Date.now() + 19_000;" in omp
+    assert 19_000 + 8500 < omp_host_timeout_ms
 
 
 def test_headless_prompt_review_outlasts_a_cold_first_prompt() -> None:

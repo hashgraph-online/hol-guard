@@ -82,6 +82,21 @@
  "retirement_ledger": "docs/guard/contracts/runtime-retirement-ledger.v1.json",
  "retired_modules": [
   {
+   "path": "src/codex_plugin_scanner/guard/continuation_payload.py",
+   "module": "codex_plugin_scanner.guard.continuation_payload",
+   "source_sha256": "c8ef2dad50c5b12e49ce7bd345501f365edbb0b71dea28f6b968ef6d6ff55d45",
+   "forbidden_symbols": [
+    "previous_result",
+    "bounded_reason"
+   ],
+   "native_replacements": [
+    "rust/crates/guard-runtime/src/continuation_public.rs",
+    "rust/crates/guard-runtime/src/continuation_authority_op.rs",
+    "rust/crates/guard-runtime/src/continuation_store.rs",
+    "rust/crates/guard-runtime/src/continuation_grants.rs"
+   ]
+  },
+  {
    "path": "src/codex_plugin_scanner/guard/codex_live_hook_target.py",
    "module": "codex_plugin_scanner.guard.codex_live_hook_target",
    "source_sha256": "6fa7d213d7d312277c0160d4de86f27a31e391fb876635c743c64248d3a7c064",
@@ -2467,18 +2482,6 @@
    "native_replacements": [
     "rust/crates/guard-command/src/policy_document.rs",
     "rust/crates/guard-runtime/src/policy_document_op.rs"
-   ]
-  },
-  {
-   "path": "src/codex_plugin_scanner/guard/continuation_payload.py",
-   "source_sha256": "59edb10a1c1aa0fdc1f5a8e646a928a573e817ca457344a525ea3b0bfb755d5a",
-   "forbidden_symbols": [
-    "sha256"
-   ],
-   "native_replacements": [
-    "rust/crates/guard-runtime/src/continuation_authority_op.rs",
-    "rust/crates/guard-runtime/src/continuation_store.rs",
-    "rust/crates/guard-runtime/src/continuation_grants.rs"
    ]
   },
   {

@@ -109,6 +109,7 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "protect_guidance" => crate::protect_guidance::dispatch(args),
         "runtime_cloud_status" => crate::runtime_cloud_status::dispatch(args),
         "runtime_headline" => crate::runtime_headline::dispatch(args),
+        "policy_delivery_status" => crate::policy_delivery_status::dispatch(args),
         "developer_inspection_authority" => {
             crate::developer_inspection_authority_op::dispatch(args)
         }
@@ -134,7 +135,14 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "continuation_replay_plan" | "continuation_replay_source_plan" => {
             crate::continuation_authority_op::replay_plan(args)
         }
+        "continuation_legacy_frozen_offer" => {
+            crate::continuation_authority_op::legacy_frozen_offer(args)
+        }
         "continuation_request_offer" => crate::continuation_authority_op::request_offer(args),
+        "continuation_public_offer" => crate::continuation_authority_op::public::public_offer(args),
+        "continuation_pending_claim" => {
+            crate::continuation_authority_op::public::pending_claim(args)
+        }
         "projection_approval"
         | "projection_receipt"
         | "projection_surfaces"
@@ -325,8 +333,8 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
     }
 }
 
-/// These two pure projections read only the supplied fields. Compute them in
-/// the pinned client before resident discovery. Stateful kinds stay resident.
+/// Project continuation fields in the pinned client before discovery, including
+/// transient evidence for a pending claim. Store and delivery calls stay resident.
 pub(crate) fn client_identity(
     state_base: &std::path::Path,
     payload: &[u8],
@@ -334,6 +342,9 @@ pub(crate) fn client_identity(
     let wire = std::str::from_utf8(payload).ok()?;
     if !wire.contains("continuation_correlation")
         && !wire.contains("continuation_validate_snapshot")
+        && !wire.contains("continuation_public_offer")
+        && !wire.contains("continuation_pending_claim")
+        && !wire.contains("continuation_legacy_frozen_offer")
     {
         return None;
     }
@@ -345,7 +356,11 @@ pub(crate) fn client_identity(
         serde_json::from_value(envelope.get_mut("request")?.take()).ok()?;
     if !matches!(
         request.kind.as_str(),
-        "continuation_correlation" | "continuation_validate_snapshot"
+        "continuation_correlation"
+            | "continuation_validate_snapshot"
+            | "continuation_public_offer"
+            | "continuation_pending_claim"
+            | "continuation_legacy_frozen_offer"
     ) {
         return None;
     }

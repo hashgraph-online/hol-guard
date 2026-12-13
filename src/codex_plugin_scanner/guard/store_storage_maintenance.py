@@ -21,12 +21,12 @@ STORAGE_QUERY_INDEX_MIGRATION_VERSION: Final = 21
 STORAGE_HOT_PATH_INDEX_MIGRATION_VERSION: Final = 35
 STORAGE_OUTBOX_APPROVAL_INDEX_MIGRATION_VERSION: Final = 36
 DEFAULT_STORAGE_MAINTENANCE_BATCH_SIZE: Final = 500
-DEFAULT_RECEIPT_DETAIL_LIMIT: Final = 250_000
-DEFAULT_GUARD_EVENT_LIMIT: Final = 250_000
+DEFAULT_RECEIPT_DETAIL_LIMIT: Final = 50_000
+DEFAULT_GUARD_EVENT_LIMIT: Final = 50_000
 DEFAULT_UPLOADED_CLOUD_EVENT_LIMIT: Final = 10_000
 UPLOADED_CLOUD_EVENT_RETAIN_DAYS: Final = 7
-STORAGE_MAINTENANCE_BUSY_TIMEOUT_MS: Final = 25
-STORAGE_HOUSEKEEPING_BUSY_TIMEOUT_SECONDS: Final = 0.05
+STORAGE_MAINTENANCE_BUSY_TIMEOUT_MS: Final = 250
+STORAGE_HOUSEKEEPING_BUSY_TIMEOUT_SECONDS: Final = 0.25
 _MAX_BATCH_SIZE: Final = 10_000
 
 
@@ -39,6 +39,9 @@ class StorageMaintenanceResult:
     guard_events_deleted: int
     cloud_events_deleted: int
     pages_reclaimed: int
+    acked_outbox_deleted: int = 0
+    stale_approvals_expired: int = 0
+    aged_approvals_deleted: int = 0
 
 
 _HOT_PATH_INDEX_STATEMENTS: Final[tuple[str, ...]] = (
@@ -214,6 +217,11 @@ class StoreStorageMaintenanceMixin:
         return result
 
 
+def _optional_non_negative_int(payload: Mapping[str, object], key: str) -> int:
+    value = payload.get(key)
+    return value if type(value) is int and value >= 0 else 0
+
+
 def _result_from_payload(payload: object) -> StorageMaintenanceResult:
     if not isinstance(payload, dict):
         raise ValueError("native_storage_maintenance_payload_invalid")
@@ -236,6 +244,9 @@ def _result_from_payload(payload: object) -> StorageMaintenanceResult:
         guard_events_deleted=payload["guard_events_deleted"],
         cloud_events_deleted=payload["cloud_events_deleted"],
         pages_reclaimed=payload["pages_reclaimed"],
+        acked_outbox_deleted=_optional_non_negative_int(payload, "acked_outbox_deleted"),
+        stale_approvals_expired=_optional_non_negative_int(payload, "stale_approvals_expired"),
+        aged_approvals_deleted=_optional_non_negative_int(payload, "aged_approvals_deleted"),
     )
 
 
