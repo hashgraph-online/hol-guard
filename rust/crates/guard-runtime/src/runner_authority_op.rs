@@ -112,9 +112,6 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "developer_inspection_authority" => {
             crate::developer_inspection_authority_op::dispatch(args)
         }
-        "continuation_authority" => crate::continuation_authority_op::evaluate(args),
-        "continuation_store_coordinate" => crate::continuation_authority_op::coordinate_store(args),
-        "continuation_replay_plan" => crate::continuation_authority_op::replay_plan(args),
         "continuation_correlation" => {
             let id = args["request_id"].as_str().ok_or(ERR_INVALID)?;
             let correlation = crate::guard_store_outbox_identity::continuation_correlation(
@@ -131,6 +128,9 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
             );
             Ok(serde_json::json!({"snapshot":snapshot}))
         }
+        "continuation_authority" => crate::continuation_authority_op::evaluate(args),
+        "continuation_store_coordinate" => crate::continuation_authority_op::coordinate_store(args),
+        "continuation_replay_plan" => crate::continuation_authority_op::replay_plan(args),
         "continuation_request_offer" => crate::continuation_authority_op::request_offer(args),
         "projection_approval"
         | "projection_receipt"
