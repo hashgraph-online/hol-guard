@@ -28,11 +28,31 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+_STALE_FOREIGN_HEARTBEAT_SECONDS = 60.0
+
+
+def _foreign_row_is_reclaimable(state: Mapping[str, object], *, port: int) -> bool:
+    if state.get("daemon_port") == port:
+        return True
+    heartbeat = state.get("last_heartbeat_at")
+    if not isinstance(heartbeat, str) or not heartbeat:
+        return True
+    try:
+        parsed = datetime.fromisoformat(heartbeat.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        age = (datetime.now(timezone.utc) - parsed).total_seconds()
+        return age > _STALE_FOREIGN_HEARTBEAT_SECONDS
+    except ValueError:
+        return True
+
+
 def daemon_registration(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
     """Re-registers the serving daemon's runtime row.
 
     Returns the session the row names afterwards, or ``None`` when it could
-    not be written or read. A row another live session owns is left alone.
+    not be written or read. A row another live session owns on another port is
+    left alone; a stale or same-port predecessor row is reclaimed.
     """
 
     from .request_host import load_runtime_identity
@@ -42,18 +62,34 @@ def daemon_registration(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         return {"session_id": None, "expected": None}
     identity = load_runtime_identity(store.guard_home)
     session_id = identity.get("session_id") or ""
+    started_at = identity.get("started_at") or ""
+    now = _now()
     try:
         written = store.try_touch_runtime_state(
             session_id=session_id,
-            last_heartbeat_at=_now(),
+            last_heartbeat_at=now,
             timeout_seconds=1.0,
             registration=GuardRuntimeRegistration(
                 daemon_host="127.0.0.1",
                 daemon_port=port,
-                started_at=identity.get("started_at") or "",
+                started_at=started_at,
             ),
         )
         state = store.get_runtime_state() if written else None
+        if (
+            session_id
+            and isinstance(state, dict)
+            and state.get("session_id") != session_id
+            and _foreign_row_is_reclaimable(state, port=port)
+        ):
+            store.upsert_runtime_state(
+                session_id=session_id,
+                daemon_host="127.0.0.1",
+                daemon_port=port,
+                started_at=started_at,
+                last_heartbeat_at=now,
+            )
+            state = store.get_runtime_state()
     except _EXPECTED_ERRORS:
         state = None
     current = state.get("session_id") if isinstance(state, dict) else None
