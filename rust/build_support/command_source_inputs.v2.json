@@ -948,6 +948,7 @@
       "src/pretool/url_secrets.rs",
       "src/pretool/venv_activation_commands.rs",
       "src/pretool/venv_activation_projection.rs",
+      "src/pretool/venv_bin_listing.rs",
       "src/pretool/venv_command_position.rs",
       "src/pretool/venv_program_path.rs",
       "src/pretool/version_probes.rs",
