@@ -21084,6 +21084,12 @@ async function fetchCommandActivityApi(input, init) {
   }
   return fetchWithGuardAuth(input, init);
 }
+async function fetchFrictionMetricsApi(input, init) {
+  if (typeof input !== "string" || !/^\/v1\/metrics\/friction\?days=(?:7|30|90)$/.test(input)) {
+    throw new Error("Invalid friction metrics API path");
+  }
+  return fetchWithGuardAuth(input, init);
+}
 async function fetchExtensionControlApi(input, init) {
   const approvedPath = typeof input === "string" && /^\/v1\/extension-controls\/(?:catalog|effective|history|preview|test|apply|refresh|recover-authority|acknowledge-degraded)$/.test(input);
   if (!approvedPath) {
@@ -33753,7 +33759,7 @@ function rateText(rate2) {
 function HarnessTable(props) {
   const rows = props.metrics.harnesses.filter((row) => props.harness === null || row.harness === props.harness);
   if (rows.length === 0) return null;
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overflow-x-auto", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "w-full min-w-[28rem] text-left text-sm", children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overflow-x-auto", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "w-full min-w-[20rem] text-left text-sm", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("caption", { className: "sr-only", children: "Interruptions by harness" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "border-b border-slate-100 text-xs text-slate-500", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-2 pr-3 font-medium", children: "Harness" }),
@@ -33775,7 +33781,7 @@ function FrictionMetricsPanel(props) {
   reactExports.useEffect(() => {
     const controller = new AbortController();
     setState((current) => ({ kind: "loading", previous: current.kind === "ready" ? current.data : current.previous }));
-    fetchFrictionMetrics(days, controller.signal, fetchCommandActivityApi).then(
+    fetchFrictionMetrics(days, controller.signal, fetchFrictionMetricsApi).then(
       (data) => setState({ kind: "ready", data }),
       () => {
         if (controller.signal.aborted) return;
@@ -33790,7 +33796,7 @@ function FrictionMetricsPanel(props) {
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-3", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "friction-metrics-title", className: "font-mono text-[11px] font-semibold uppercase tracking-[0.22em] text-brand-blue", children: "Interruptions" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-xs text-slate-500", children: props.harness ? "Totals cover every harness. The table shows this harness." : "Totals leave out harnesses excluded from the summary." })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-xs text-slate-500", children: props.harness ? "Totals cover every harness. The table shows this harness." : "How often Guard stopped the agent, and how sandboxed runs went." })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         SegmentedControl,

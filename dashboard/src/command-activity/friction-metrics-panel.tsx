@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { SegmentedControl } from "../approval-center-primitives";
-import { fetchCommandActivityApi } from "../guard-api";
+import { fetchFrictionMetricsApi } from "../guard-api";
 import {
   fetchFrictionMetrics,
   formatRunDuration,
@@ -37,7 +37,7 @@ function HarnessTable(props: { metrics: FrictionMetrics; harness: string | null 
   if (rows.length === 0) return null;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[28rem] text-left text-sm">
+      <table className="w-full min-w-[20rem] text-left text-sm">
         <caption className="sr-only">Interruptions by harness</caption>
         <thead>
           <tr className="border-b border-slate-100 text-xs text-slate-500">
@@ -73,7 +73,7 @@ export function FrictionMetricsPanel(props: { harness?: string | null }) {
   useEffect(() => {
     const controller = new AbortController();
     setState((current) => ({ kind: "loading", previous: current.kind === "ready" ? current.data : current.previous }));
-    fetchFrictionMetrics(days, controller.signal, fetchCommandActivityApi).then(
+    fetchFrictionMetrics(days, controller.signal, fetchFrictionMetricsApi).then(
       (data) => setState({ kind: "ready", data }),
       () => {
         if (controller.signal.aborted) return;
@@ -94,7 +94,7 @@ export function FrictionMetricsPanel(props: { harness?: string | null }) {
             Interruptions
           </h2>
           <p className="mt-1 text-xs text-slate-500">
-            {props.harness ? "Totals cover every harness. The table shows this harness." : "Totals leave out harnesses excluded from the summary."}
+            {props.harness ? "Totals cover every harness. The table shows this harness." : "How often Guard stopped the agent, and how sandboxed runs went."}
           </p>
         </div>
         <SegmentedControl

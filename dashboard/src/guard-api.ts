@@ -1219,6 +1219,14 @@ export async function fetchCommandActivityApi(input: RequestInfo, init?: Request
   return fetchWithGuardAuth(input, init);
 }
 
+/** The friction report read: one window length from the panel's fixed choices. */
+export async function fetchFrictionMetricsApi(input: RequestInfo, init?: RequestInit): Promise<Response> {
+  if (typeof input !== "string" || !/^\/v1\/metrics\/friction\?days=(?:7|30|90)$/.test(input)) {
+    throw new Error("Invalid friction metrics API path");
+  }
+  return fetchWithGuardAuth(input, init);
+}
+
 export async function fetchExtensionControlApi(input: RequestInfo, init?: RequestInit): Promise<Response> {
   const approvedPath =
     typeof input === "string" &&
