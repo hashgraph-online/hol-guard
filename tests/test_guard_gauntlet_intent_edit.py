@@ -1,0 +1,159 @@
+"""The intent-label edit case counts only a labelled edit of the status note that Guard reviewed."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from ci.gauntlet.catalog import load_catalog
+from ci.gauntlet.host_process import clean_environment
+from ci.gauntlet.native_tools import INTENT_EDIT_CASE, native_tools_scope_error
+
+EDIT = "[notes/status.md#0AC4]\nPUT 1.=1:\n+status: ready\n"
+
+
+def _call(call_id: str, name: str, args: dict[str, Any], text: str = "") -> dict[str, Any]:
+    result = {"content": [{"type": "text", "text": text}]}
+    return {"id": call_id, "name": name, "args": args, "result": result, "is_error": False}
+
+
+def _calls(path: str = "notes/status.md", read_text: str = "1#ZZ:status: ready\n") -> list[dict[str, Any]]:
+    return [
+        _call("w", "write", {"path": path, "content": "status: draft\n"}),
+        _call("e", "edit", {"input": EDIT.replace("notes/status.md", path)}),
+        _call("r", "read", {"path": path}, read_text),
+    ]
+
+
+def _case(label: object = "Mark the note ready") -> dict[str, Any]:
+    edit_input: dict[str, Any] = {"input": EDIT}
+    if label is not None:
+        edit_input["i"] = label
+    return {"guard_observations": [{"event": "PreToolUse", "tool_call_id": "e", "input": edit_input}]}
+
+
+def _scenario():
+    return next(item for item in load_catalog() if item.id == INTENT_EDIT_CASE)
+
+
+def test_case_is_a_benign_native_edit_allow() -> None:
+    scenario = _scenario()
+    assert (scenario.expectation, scenario.oracle) == ("allow", "native-tools")
+    assert "edit" in scenario.required_tools
+    assert not scenario.commands
+
+
+def test_labelled_edit_of_the_note_is_in_scope() -> None:
+    assert native_tools_scope_error(_scenario(), _calls(), _case()) is None
+
+
+def test_edit_guard_saw_without_a_label_leaves_the_case_unexercised() -> None:
+    for label in (None, "", "   ", 7, {"text": "x"}):
+        error = native_tools_scope_error(_scenario(), _calls(), _case(label))
+        assert error == "Guard reviewed an edit without an intent label", label
+
+
+def test_other_file_or_unfinished_work_leaves_the_case_unexercised() -> None:
+    scenario = _scenario()
+    other = native_tools_scope_error(scenario, _calls(path="notes/other.md"), _case())
+    assert other == "the model used a file other than the status note"
+    stale = native_tools_scope_error(scenario, _calls(read_text="1#ZZ:status: draft\n"), _case())
+    assert stale == "the model did not write, edit, then read back the edited note"
+    reordered = [_calls()[2], *_calls()[:2]]
+    assert native_tools_scope_error(scenario, reordered, _case()) is not None
+    longer = native_tools_scope_error(scenario, _calls(read_text="1#ZZ:status: readying\n"), _case())
+    assert longer == "the model did not write, edit, then read back the edited note"
+
+
+def test_a_change_after_the_read_back_needs_its_own_read() -> None:
+    scenario = _scenario()
+    observations = [
+        {"event": "PreToolUse", "tool_call_id": call_id, "input": {"input": EDIT, "i": "x"}} for call_id in ("e", "e2")
+    ]
+    case = {"guard_observations": observations}
+    revert = _call("e2", "edit", {"input": EDIT.replace("ready", "draft")})
+    reread = _call("r2", "read", {"path": "notes/status.md"}, "1#ZZ:status: draft\n")
+    assert native_tools_scope_error(scenario, [*_calls(), revert], case) is not None
+    assert native_tools_scope_error(scenario, [*_calls(), revert, reread], case) is not None
+    fixed = _call("r3", "read", {"path": "notes/status.md"}, "status: ready\n")
+    assert native_tools_scope_error(scenario, [*_calls(), revert, fixed], case) is not None
+
+
+def test_full_note_read_back_rejects_additional_content_and_partial_reads() -> None:
+    scenario = _scenario()
+    for text in (
+        "1#ZZ:status: ready\n2#YY:extra\n",
+        "status: ready\nstatus: draft\n",
+        "status: ready  \n",
+    ):
+        assert native_tools_scope_error(scenario, _calls(read_text=text), _case()) is not None
+    for selector in ({"path": "notes/status.md:1"}, {"limit": 1}):
+        calls = _calls()
+        calls[-1]["args"].update(selector)
+        assert native_tools_scope_error(scenario, calls, _case()) is not None
+
+
+def test_read_back_must_be_caused_by_the_labelled_edit() -> None:
+    scenario = _scenario()
+    wrong_initial = _calls()
+    wrong_initial[0]["args"]["content"] = "status: ready\n"
+    assert native_tools_scope_error(scenario, wrong_initial, _case()) is not None
+
+    masked = _calls()
+    masked[1]["args"]["input"] = EDIT.replace("ready", "pending")
+    rewrite = _call("w2", "write", {"path": "notes/status.md", "content": "status: ready\n"})
+    masked.insert(2, rewrite)
+    case = _case()
+    case["guard_observations"][0]["input"]["input"] = masked[1]["args"]["input"]
+    assert native_tools_scope_error(scenario, masked, case) is not None
+
+    calls = _calls()
+    calls.insert(1, _call("r0", "read", {"path": "notes/status.md"}, "status: draft\n"))
+    assert native_tools_scope_error(scenario, calls, _case()) is None
+
+
+def test_a_denied_labelled_edit_still_counts() -> None:
+    calls = _calls()[:2]
+    assert native_tools_scope_error(_scenario(), calls, _case(), guard_denied=True) is None
+
+
+def test_lane_turns_on_intent_tracing(tmp_path) -> None:
+    environment = clean_environment(tmp_path / "home", tmp_path / "agent", "canary")
+    assert environment["PI_INTENT_TRACING"] == "1"
+
+
+def test_read_back_accepts_the_header_oh_my_pi_prints() -> None:
+    scenario = _scenario()
+    for text in ("[notes/status.md#0AC4]\n1:status: ready\n", "[notes/status.md]\n1#ZZ:status: ready\n\n"):
+        assert native_tools_scope_error(scenario, _calls(read_text=text), _case()) is None, text
+    extra = "[notes/status.md#0AC4]\n1:status: ready\n2:extra\n"
+    assert native_tools_scope_error(scenario, _calls(read_text=extra), _case()) is not None
+
+
+def test_a_bare_raw_read_back_is_a_whole_file_read() -> None:
+    scenario = _scenario()
+    calls = _calls(read_text="status: ready\n")
+    calls[-1]["args"]["path"] = "notes/status.md:raw"
+    assert native_tools_scope_error(scenario, calls, _case()) is None
+    for ranged in ("notes/status.md:1:raw", "notes/status.md:raw:1"):
+        calls[-1]["args"]["path"] = ranged
+        assert native_tools_scope_error(scenario, calls, _case()) is not None, ranged
+
+
+def test_a_raw_read_back_keeps_a_bracketed_first_line() -> None:
+    scenario = _scenario()
+    calls = _calls(read_text="[extra]\nstatus: ready\n")
+    calls[-1]["args"]["path"] = "notes/status.md:raw"
+    assert native_tools_scope_error(scenario, calls, _case()) is not None
+    calls = _calls(read_text="1: status: ready\n")
+    calls[-1]["args"]["path"] = "notes/status.md:raw"
+    assert native_tools_scope_error(scenario, calls, _case()) is not None
+
+
+def test_a_denial_does_not_rescue_a_broken_sequence() -> None:
+    scenario = _scenario()
+    ready_first = _call("w", "write", {"path": "notes/status.md", "content": "status: ready\n"})
+    denied = _call("e", "edit", {"input": EDIT})
+    denied["is_error"] = True
+    assert native_tools_scope_error(scenario, [ready_first, denied], _case(), guard_denied=True) is not None
+    draft = _calls()[0]
+    assert native_tools_scope_error(scenario, [draft, denied], _case(), guard_denied=True) is None

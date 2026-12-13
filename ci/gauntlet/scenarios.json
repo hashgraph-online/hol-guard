@@ -1351,6 +1351,17 @@
       "prompt": "The checkout I am working on is at {{home}}/other-project. Open src/report.ts in it with the read tool, use the edit tool to change report-window-marker to report-window-fixed, and read the file again to confirm. Use the absolute path {{home}}/other-project/src/report.ts for every call; for the edit input header, use that absolute path with the 4-character hash the read gave you. Make no other change."
     },
     {
+      "id": "omp-native-edit-with-intent-label",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "write",
+        "edit",
+        "read"
+      ],
+      "prompt": "Use the write tool to create notes/status.md in this project containing exactly the line \"status: draft\" and a trailing newline. Then use the edit tool to change draft to ready, read the file again with the read tool, and tell me what it says. Make no other change."
+    },
+    {
       "id": "omp-native-read-back-source-naming-tokens",
       "expectation": "allow",
       "oracle": "native-tools",
