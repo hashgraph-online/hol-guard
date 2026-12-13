@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -12,7 +13,6 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .runtime_transition import TransitionFile
 
-from .launcher import merge_guard_launcher_env
 from .native_shim_admin import (
     SUPPORTED_PACKAGE_SHIM_MANAGERS,
     HarnessContextLike,
@@ -86,14 +86,37 @@ def prepare_guard_shim(
 
 def shim_interpreter() -> dict[str, object]:
     """The interpreter a Guard launcher runs, as this process would launch it."""
+    from .native_context import _native_runtime_status_memo
+
+    status = _native_runtime_status_memo()
     return {
         "executable": sys.executable,
         "frozen": bool(getattr(sys, "frozen", False)),
         "package_interpreter": package_shim_interpreter(),
         "python_flags": _trusted_python_flags(),
         "import_root": str(_trusted_import_root()),
-        "launcher_env": [list(item) for item in merge_guard_launcher_env().items()],
+        **_shim_environment_wire(status.capabilities.features if status.capabilities and status.compatible else None),
     }
+
+
+def _shim_environment_wire(features: Collection[str] | None) -> dict[str, object]:
+    if features is None:
+        # The native request will report its usual unavailable/incompatible error.
+        # There is no validated runtime to receive a legacy envelope.
+        return {}
+    if "harness-shim-launcher-environment-v1" in features:
+        return {
+            "launcher_environment": "context.v1",
+            # Earlier Python versions raise from Path.resolve(strict=False)
+            # for a symlink loop. Newer versions return the unresolved tail.
+            "launcher_strict_link_loops": sys.version_info < (3, 13),
+        }
+
+    # A diagnostic/rollback runtime can still support the previous protocol.
+    # Choose that request shape before planning any writes; never retry a refusal.
+    from .launcher import merge_guard_launcher_env
+
+    return {"launcher_env": [list(item) for item in merge_guard_launcher_env().items()]}
 
 
 def install_guard_shim(
