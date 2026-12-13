@@ -12,7 +12,12 @@ fn failure(reason_code: &str) -> SpooledFailure {
             direct_defer: None,
             authority_elapsed_ms: Some(31_000),
         },
+        failure_id: None,
     }
+}
+
+fn claimed(home: &Path) -> Vec<String> {
+    names_ending(&spool_directory(home), CLAIM_SUFFIX)
 }
 
 fn names(home: &Path) -> Vec<String> {
@@ -52,7 +57,9 @@ fn a_refused_failure_stays_saved_for_the_next_drain() {
 #[test]
 fn the_saved_file_holds_codes_only() {
     let home = tempfile::tempdir().unwrap();
-    assert!(spool(home.path(), &failure("fixture_denial")));
+    let mut saved = failure("fixture_denial");
+    saved.failure_id = super::super::new_failure_id();
+    assert!(spool(home.path(), &saved));
     let [name] = names(home.path()).try_into().unwrap();
     let text = std::fs::read_to_string(spool_directory(home.path()).join(name)).unwrap();
     let saved: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -63,6 +70,7 @@ fn the_saved_file_holds_codes_only() {
         [
             "diagnosis",
             "exit_code",
+            "failure_id",
             "harness",
             "kind",
             "occurred_at",
@@ -129,4 +137,60 @@ fn a_planted_symlink_is_never_followed_or_removed() {
     assert_eq!(seen, ["fixture_denial"]);
     assert!(std::fs::symlink_metadata(&link).is_ok());
     assert!(target.exists());
+}
+
+#[test]
+fn a_claim_is_kept_until_settled_and_saved_again_when_lost() {
+    let home = tempfile::tempdir().unwrap();
+    assert!(spool(home.path(), &failure("claimed")));
+    let taken = claim(home.path(), |_| true);
+    assert_eq!(taken.len(), 1);
+    // Handed over but not stored: not saved for another drain, not gone.
+    assert!(names(home.path()).is_empty());
+    assert_eq!(claimed(home.path()).len(), 1);
+    assert!(claim(home.path(), |_| panic!("claimed once")).is_empty());
+    // Lost on the way: saved again for the next drain.
+    settle(home.path(), &taken, false);
+    assert_eq!(names(home.path()).len(), 1);
+    assert!(claimed(home.path()).is_empty());
+    let taken = claim(home.path(), |_| true);
+    settle(home.path(), &taken, true);
+    assert!(names(home.path()).is_empty());
+    assert!(claimed(home.path()).is_empty());
+}
+
+#[test]
+fn a_stopped_residents_claims_are_saved_again() {
+    let home = tempfile::tempdir().unwrap();
+    assert!(spool(home.path(), &failure("orphan")));
+    assert_eq!(claim(home.path(), |_| true).len(), 1);
+    restore_claims(home.path());
+    let mut seen = Vec::new();
+    drain(home.path(), |saved| {
+        seen.push(saved.reason_code.clone());
+        true
+    });
+    assert_eq!(seen, ["orphan"]);
+}
+
+#[test]
+fn a_claim_still_holds_its_slot() {
+    let home = tempfile::tempdir().unwrap();
+    for _ in 0..MAX_SPOOLED {
+        assert!(spool(home.path(), &failure("fixture_denial")));
+    }
+    assert_eq!(claim(home.path(), |_| true).len(), DRAIN_PAGE);
+    assert!(!spool(home.path(), &failure("fixture_denial")));
+}
+
+#[test]
+fn a_failure_the_live_writer_took_is_not_handed_over_again() {
+    let home = tempfile::tempdir().unwrap();
+    let mut taken = failure("taken_live");
+    taken.failure_id = super::super::new_failure_id();
+    assert!(spool(home.path(), &taken));
+    remember_taken(taken.failure_id.as_deref().unwrap());
+    assert!(claim(home.path(), |_| panic!("already recorded")).is_empty());
+    assert!(names(home.path()).is_empty());
+    assert!(claimed(home.path()).is_empty());
 }

@@ -115,8 +115,12 @@ pub(crate) fn failure_event(
     reason_code: &str,
     exit_code: i32,
     diagnosis: &Diagnosis,
+    failure_id: Option<&str>,
 ) -> Map<String, Value> {
     let mut event = Map::new();
+    if let Some(id) = failure_id {
+        event.insert("failure_id".to_owned(), json!(id));
+    }
     event.insert("harness".to_owned(), json!(harness));
     event.insert("kind".to_owned(), json!(kind));
     event.insert("reason_code".to_owned(), json!(reason_code));
@@ -193,6 +197,7 @@ fn report(
         .filter(|kind| !kind.is_empty())
         .unwrap_or(UNAUTHORIZED_KIND)
         .to_owned();
+    let failure_id = new_failure_id();
     // Taken before the send, so a failure saved after a slow miss keeps the
     // time it happened.
     let saved = spool::SpooledFailure {
@@ -202,6 +207,7 @@ fn report(
         reason_code: request.reason_code.clone(),
         exit_code: request.exit_code,
         diagnosis: request.diagnosis.clone(),
+        failure_id: failure_id.clone(),
     };
     // A miss saves the failure for the writer; only a failure that cannot be
     // saved either takes the miss's own answer.
@@ -212,7 +218,7 @@ fn report(
             otherwise
         }
     };
-    match send_live(request, kind, &home, send) {
+    match send_live(request, kind, failure_id, &home, send) {
         Recording::Recorded => Recording::Recorded,
         otherwise => missed(otherwise),
     }
@@ -221,6 +227,7 @@ fn report(
 fn send_live(
     request: RecordRequest,
     kind: String,
+    failure_id: Option<String>,
     home: &Path,
     send: impl FnOnce(&Path, &[u8], Instant) -> Result<Vec<u8>, DirectMiss>,
 ) -> Recording {
@@ -247,6 +254,7 @@ fn send_live(
             exit_code: request.exit_code,
             payload: request.payload,
             diagnosis: request.diagnosis,
+            failure_id,
         }),
     };
     let Ok(digest) = request_digest_with_limit(&wire, MAX_REQUEST_BYTES) else {
@@ -299,6 +307,20 @@ pub(crate) struct ContainedFailure {
     payload: Option<Map<String, Value>>,
     #[serde(default, skip_serializing_if = "Diagnosis::is_empty")]
     diagnosis: Diagnosis,
+    /// Names this failure across its live attempt and any saved copy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    failure_id: Option<String>,
+}
+
+/// A fresh id for one failure, shared by its live attempt and saved copy.
+pub(crate) fn new_failure_id() -> Option<String> {
+    let mut id = [0u8; 16];
+    getrandom::fill(&mut id).ok()?;
+    Some(hex::encode(id))
+}
+
+pub(crate) fn is_failure_id(text: &str) -> bool {
+    text.len() == 32 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 pub(crate) fn is_name(text: &str) -> bool {
@@ -311,6 +333,7 @@ impl ContainedFailure {
             .into_iter()
             .all(|name| is_name(name))
             || !self.diagnosis.is_valid()
+            || !self.failure_id.as_deref().is_none_or(is_failure_id)
         {
             return Err(WriterError(
                 "invalid_contained_failure",
@@ -324,6 +347,7 @@ impl ContainedFailure {
             &self.reason_code,
             self.exit_code,
             &self.diagnosis,
+            self.failure_id.as_deref(),
         );
         let failed = self.payload.as_ref().map(|payload| {
             let mut failed = payload.clone();
@@ -341,6 +365,12 @@ impl ContainedFailure {
         // The live writer's pending store failure rides on this reply as on
         // any submission, so the fallback client starts its recovery here.
         let ((activity, event), fatal) = recorded.unwrap_or(((false, false), Value::Null));
+        if event {
+            // A saved copy of this failure is then not handed over again.
+            if let Some(id) = &self.failure_id {
+                spool::remember_taken(id);
+            }
+        }
         let mut reply = queued_payload(event, (0, fatal));
         reply["activity_queued"] = Value::Bool(activity);
         Ok(reply)

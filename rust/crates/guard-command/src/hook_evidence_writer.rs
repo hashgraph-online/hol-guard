@@ -1340,6 +1340,15 @@ impl RuntimeHookEvidenceWriter {
         }
     }
 
+    /// True when every record this writer accepted is stored or dropped:
+    /// none is queued, popped for a batch, journaled awaiting the store, or
+    /// being written. A record submitted before a settled check has been
+    /// stored, or counted in `stats().dropped`.
+    pub fn is_settled(&self) -> bool {
+        let state = self.lock_state();
+        state.records.is_empty() && state.durable.is_empty() && !state.in_flight
+    }
+
     /// `stats()` (:288-311).
     pub fn stats(&self) -> RuntimeHookEvidenceWriterStats {
         let state = self.lock_state();
@@ -1834,6 +1843,9 @@ impl EvidenceWorker {
         while let Some(record) = waiting.pop_back() {
             state.records.push_front(record);
         }
+        // A popped batch is in no queue and not yet journaled; mark it in
+        // flight under the same lock, so `is_settled` never misses it.
+        state.in_flight |= !batch.is_empty();
         batch
     }
 

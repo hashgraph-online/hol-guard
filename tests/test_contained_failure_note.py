@@ -158,11 +158,14 @@ def test_the_failure_says_why_the_resident_did_not_answer(tmp_path, monkeypatch,
     # cause, so a slow or absent resident could not be told apart afterwards.
     from codex_plugin_scanner.guard import native_resident_client
 
-    monkeypatch.setattr(native_resident_client, "native_resident_client_failure_code", lambda: "resident_ack_timeout")
     captured = []
 
     def review(*, trace, **_kwargs):
         trace["direct_defer"] = "resident_not_ready"
+        native_resident_client.record_native_resident_client_failure_code("resident_ack_timeout")
+        # Rendering the refusal replaced the code; the first one is the cause.
+        native_resident_client.record_native_resident_client_failure_code(None)
+        native_resident_client.record_native_resident_client_failure_code("native_client_timed_out")
         return {"decision": "deny", "reason_code": "native_pre_tool_unavailable"}
 
     def native(_feature, _command, request, *, on_dispatch, **_kwargs):

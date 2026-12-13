@@ -74,6 +74,7 @@ fn launcher_projects_the_failure_and_accepts_only_its_bound_receipt() {
         ),
     ] {
         let home = tempfile::tempdir().unwrap();
+        let mut sent_id = None;
         let recorded = report(
             request(home.path(), profile, diagnosis()),
             |directory, body, _deadline| {
@@ -93,6 +94,9 @@ fn launcher_projects_the_failure_and_accepts_only_its_bound_receipt() {
                 assert!(envelope["request"]
                     .get("required_execution_profile")
                     .is_none());
+                let id = envelope["request"]["failure_id"].as_str().unwrap();
+                assert!(is_failure_id(id));
+                sent_id = Some(id.to_owned());
                 let wire: HookEvidenceWriterRequestV1 =
                     serde_json::from_value(envelope["request"].clone()).unwrap();
                 response.map(|bound| reply(&wire, bound))
@@ -109,6 +113,11 @@ fn launcher_projects_the_failure_and_accepts_only_its_bound_receipt() {
             assert_eq!(failure.kind, kind);
             assert_eq!(failure.reason_code, "fixture_denial");
             assert_eq!(failure.diagnosis, diagnosis());
+            // An unbound reply may still have been recorded: the saved copy
+            // names the same failure, so the two are one.
+            if sent_id.is_some() {
+                assert_eq!(failure.failure_id, sent_id);
+            }
         }
     }
 }
@@ -159,7 +168,16 @@ fn a_diagnosis_carries_only_codes_and_a_bounded_time() {
     ] {
         assert!(!bad.is_valid(), "{bad:?}");
     }
-    let event = failure_event("omp", "unauthorized", "fixture_denial", 126, &diagnosis());
+    let id = new_failure_id().unwrap();
+    let event = failure_event(
+        "omp",
+        "unauthorized",
+        "fixture_denial",
+        126,
+        &diagnosis(),
+        Some(&id),
+    );
+    assert_eq!(event["failure_id"], id.as_str());
     assert_eq!(event["cause"], "resident_ack_timeout");
     assert_eq!(event["direct_defer"], "payload_unsupported");
     assert_eq!(event["authority_elapsed_ms"], 8_412);
@@ -169,6 +187,9 @@ fn a_diagnosis_carries_only_codes_and_a_bounded_time() {
         "fixture_denial",
         126,
         &Diagnosis::default(),
+        None,
     );
     assert_eq!(plain.len(), 4);
+    assert!(!is_failure_id("ABC"));
+    assert!(!is_failure_id(&"g".repeat(32)));
 }

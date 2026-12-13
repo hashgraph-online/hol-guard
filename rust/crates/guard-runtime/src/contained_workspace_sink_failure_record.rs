@@ -16,9 +16,10 @@ use serde_json::{json, Map, Value};
 
 use super::{Arguments, Failure};
 use crate::codex_hook_bridge_direct::STATE_DIRECTORY;
+pub(super) use crate::hook_evidence_writer_op::contained_failure::Diagnosis;
 use crate::hook_evidence_writer_op::{
     contained_failure::{
-        recording_note, saved_note, spool, Diagnosis, RECORD_BUDGET_MS, UNAUTHORIZED_KIND,
+        new_failure_id, recording_note, saved_note, spool, RECORD_BUDGET_MS, UNAUTHORIZED_KIND,
     },
     HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA,
 };
@@ -37,6 +38,8 @@ pub(super) struct Seen {
     pub(super) payload: Option<Map<String, Value>>,
     pub(super) kind: Option<String>,
     pub(super) diagnosis: Diagnosis,
+    /// Shared by the live record and a saved copy.
+    pub(super) failure_id: Option<String>,
 }
 
 /// The containment kind a receipt names.
@@ -71,6 +74,7 @@ pub(super) fn run_with(args: &[String], send: impl FnOnce(&Path, &[u8], Instant)
         Err(failure) => failure,
     };
     let occurred_at = Timestamp::now_utc().isoformat();
+    seen.failure_id = new_failure_id();
     let state_base = arguments.guard_home.join(STATE_DIRECTORY);
     let recorded = request(&arguments, &seen, &failure)
         .is_some_and(|body| send(&state_base, &body, Instant::now() + RECORD_BUDGET));
@@ -93,6 +97,7 @@ fn save(arguments: &Arguments, seen: &Seen, failure: &Failure, occurred_at: Stri
             reason_code: failure.reason.clone(),
             exit_code: failure.exit_code,
             diagnosis: seen.diagnosis.clone(),
+            failure_id: seen.failure_id.clone(),
         },
     )
 }
@@ -127,6 +132,9 @@ pub(super) fn request(arguments: &Arguments, seen: &Seen, failure: &Failure) -> 
     });
     if let Some(payload) = &seen.payload {
         request["payload"] = Value::Object(payload.clone());
+    }
+    if let Some(id) = &seen.failure_id {
+        request["failure_id"] = json!(id);
     }
     if !seen.diagnosis.is_empty() {
         request["diagnosis"] = serde_json::to_value(&seen.diagnosis).ok()?;

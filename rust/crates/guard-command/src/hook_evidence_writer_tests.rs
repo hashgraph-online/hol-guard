@@ -960,9 +960,12 @@ fn a_receipt_handoff_returns_before_the_store_has_written_it() {
     // Durable first: the record is in the journal before the store sees it.
     assert_eq!(handed_off.receipt_durable_pending, 1);
     assert_eq!(journal.records().len(), 1);
+    // Journaled but not stored: a caller deleting its own copy must wait.
+    assert!(!writer.is_settled());
 
     gate.release();
     assert!(writer.stop(DRAIN_BUDGET_SECONDS));
+    assert!(writer.is_settled());
     let drained = writer.stats();
     assert_eq!(drained.receipt_processed, 1);
     assert_eq!(drained.receipt_durable_pending, 0);

@@ -17,6 +17,7 @@ from contextvars import ContextVar
 from pathlib import Path
 
 from .native_process_stop_scope import native_process_stop_requested
+from .native_resident_failure_code import FailureCodeVar
 from .native_resident_revival import (
     RESTART_BLOCKED_CODE,
     HoldKey,
@@ -114,10 +115,7 @@ _MAX_PERSISTENT_CLIENTS = 16
 # keeps a child process alive. A stream parked this long behind a newer one is
 # retired, so bursts keep their streams warm and a quiet process sheds them.
 _IDLE_STREAM_TTL_SECONDS = 30.0
-_LAST_FAILURE_CODE: ContextVar[str | None] = ContextVar(
-    "native_resident_client_failure_code",
-    default=None,
-)
+_LAST_FAILURE_CODE = FailureCodeVar("native_resident_client_failure_code")
 # The pool whose restart hold produced the current context's refusal. A caller
 # deciding whether to wait out that hold needs the key it was armed under, not
 # whichever runtime happens to hold the longest one.

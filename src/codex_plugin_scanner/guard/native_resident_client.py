@@ -45,6 +45,11 @@ def native_resident_client_failure_code() -> str | None:
     return _LAST_FAILURE_CODE.get()
 
 
+def native_resident_client_first_failure() -> contextlib.AbstractContextManager[list[str]]:
+    """Keep the first failure code this context sets while the block runs."""
+    return _LAST_FAILURE_CODE.first_failure()
+
+
 def native_resident_client_failure_hold_key() -> HoldKey | None:
     """Return the hold key behind the current context's restart refusal."""
     return _LAST_HOLD_KEY.get()
@@ -485,6 +490,7 @@ __all__ = [
     "close_native_residents",
     "native_resident_client_failure_code",
     "native_resident_client_failure_hold_key",
+    "native_resident_client_first_failure",
     "native_resident_client_ready",
     "native_resident_client_request",
     "native_resident_client_request_if_idle",
