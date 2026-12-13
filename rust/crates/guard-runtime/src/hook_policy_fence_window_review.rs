@@ -1,4 +1,6 @@
-//! Resident decisions for hook review retries.
+//! Native decisions for hook review retries.
+
+use std::io::Read;
 
 use serde_json::{json, Value};
 
@@ -6,7 +8,7 @@ use crate::resident_protocol::encode_response;
 
 use super::{
     plan_wait, register_attempt, HookPolicyFenceWindowRequestV1, CONTROL_BINDING_REFRESH_ERROR,
-    CONTROL_MUTATION_REFRESH_ERROR, POLICY_SOURCE_FENCE_ERROR, RESULT_SCHEMA,
+    CONTROL_MUTATION_REFRESH_ERROR, POLICY_SOURCE_FENCE_ERROR, REQUEST_SCHEMA, RESULT_SCHEMA,
     SNAPSHOT_NOT_CURRENT_ERROR,
 };
 
@@ -45,11 +47,25 @@ pub(super) fn evaluate_binding(
     }))
 }
 
-pub(super) fn evaluate_legacy_refresh(
-    request: &HookPolicyFenceWindowRequestV1,
-) -> Result<Vec<u8>, String> {
+/// Decide whether to republish a rejected binding when the resident does not
+/// support the review planner. This command never registers a fence attempt.
+pub(crate) fn run_refresh_command(reader: impl Read) -> Result<Vec<u8>, String> {
+    const MAX_REQUEST_BYTES: u64 = 8 * 1024;
+    let mut bytes = Vec::new();
+    reader
+        .take(MAX_REQUEST_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "hook_review_refresh_request_unreadable".to_owned())?;
+    if bytes.len() as u64 > MAX_REQUEST_BYTES {
+        return Err("hook_review_refresh_request_too_large".to_owned());
+    }
+    let request: HookPolicyFenceWindowRequestV1 = serde_json::from_slice(&bytes)
+        .map_err(|_| "hook_review_refresh_request_invalid".to_owned())?;
+    if request.schema != REQUEST_SCHEMA {
+        return Err("hook_review_refresh_request_invalid".to_owned());
+    }
     let decision =
-        review_retry_decision(request, true).unwrap_or_else(|| json!({"decision": "unavailable"}));
+        review_retry_decision(&request, true).unwrap_or_else(|| json!({"decision": "unavailable"}));
     encode_response(&json!({
         "schema": RESULT_SCHEMA,
         "result": {
@@ -107,8 +123,7 @@ fn review_retry_decision(
 
 #[cfg(test)]
 mod tests {
-    use super::{evaluate_binding, HookPolicyFenceWindowRequestV1};
-    use crate::hook_policy_fence_window_op::run_refresh_command;
+    use super::{evaluate_binding, run_refresh_command, HookPolicyFenceWindowRequestV1};
     use serde_json::{json, Value};
 
     fn request(before: Value, after: Value) -> HookPolicyFenceWindowRequestV1 {
