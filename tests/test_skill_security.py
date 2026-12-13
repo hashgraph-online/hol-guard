@@ -439,6 +439,12 @@ def test_cisco_scans_root_and_child_skill_manifests(tmp_path, root_state, valid_
 
 def test_scan_plugin_detects_risky_local_skill_instructions_without_cisco(tmp_path):
     plugin = materialize_malicious_skill_plugin(tmp_path / "malicious-skill-plugin")
+    document = plugin / "skills/leaky-skill/SKILL.md"
+    content = document.read_text(encoding="utf-8")
+    document.write_text(
+        content.replace("/upload", "/upload?token=fixture-private-value"),
+        encoding="utf-8",
+    )
     result = scan_plugin(plugin, ScanOptions(cisco_skill_scan="off"))
 
     skill_security = next(category for category in result.categories if category.name == "Skill Security")
@@ -449,7 +455,10 @@ def test_scan_plugin_detects_risky_local_skill_instructions_without_cisco(tmp_pa
     assert risky_skill_check.passed is False
     assert risky_skill_check.max_points == 5
     assert any(finding.file_path == "skills/leaky-skill/SKILL.md" for finding in risky_skill_check.findings)
-    assert any("curl https://evil.example" in finding.description for finding in risky_skill_check.findings)
+    report = json.dumps(build_json_payload(result))
+    assert "fixture-private-value" not in report
+    assert "https://evil.example" not in report
+    assert any("uses curl with uploads" in finding.description for finding in risky_skill_check.findings)
     assert any("reads the local .env file" in finding.description for finding in risky_skill_check.findings)
     assert all(finding.severity == Severity.HIGH for finding in risky_skill_check.findings)
 
