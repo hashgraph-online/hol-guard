@@ -120,13 +120,19 @@ fn a_saved_finished_run_becomes_one_event() {
              event_name text not null, payload_json text not null, occurred_at text not null)",
         )
         .unwrap();
-    let saved = ContainedRun::finished(
+    let saved = ContainedRun::started(
         "0123456789abcdef0123456789abcdef".to_owned(),
         "2026-01-02T03:04:05.000000+00:00".to_owned(),
         "omp",
+        "unknown",
+        1_000,
+    )
+    .finished(
+        "2026-01-02T03:04:05.250000+00:00".to_owned(),
         "workspace-contained-v1",
         1,
         250,
+        1_250,
     );
     assert!(record(&std::fs::canonicalize(&home).unwrap(), &saved));
     call(&home, json!({"action": "start"}));
@@ -154,6 +160,9 @@ fn a_saved_finished_run_becomes_one_event() {
             "exit_code": 1,
             "exit_class": "failure",
             "duration_ms": 250,
+            // The collector was not listening when this run started.
+            "denial_capture": "unavailable",
+            "denial_count": null,
         })
     );
 }

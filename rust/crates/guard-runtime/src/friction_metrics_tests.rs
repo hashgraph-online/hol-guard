@@ -600,6 +600,9 @@ fn finished_runs_are_counted_by_exit_class_with_duration_percentiles() {
     let text = render(&value);
     assert!(text
         .contains("Finished contained runs: 8 (5 success, 2 failure, 1 not runnable, 0 signal)"));
+    // Runs recorded before denial capture existed are never counted as captured.
+    assert_eq!(runs["denials"]["capturedRuns"], 0);
+    assert!(runs["denials"]["boxInducedFailureRate"].is_null());
     assert!(!text.contains("r5"), "a run id never reaches the report");
 }
 
@@ -613,4 +616,93 @@ fn no_finished_runs_leave_percentiles_unknown() {
     assert_eq!(percentile(&[7], 95), Some(7));
     assert_eq!(percentile(&[1, 2, 3, 4], 50), Some(2));
     assert_eq!(percentile(&[1, 2, 3, 4], 95), Some(4));
+}
+
+fn captured(c: &Connection, run: &str, class: &str, capture: &str, denials: Option<u64>) {
+    let payload = serde_json::json!({
+        "run_id": run,
+        "harness": "harness-a",
+        "kind": "workspace-contained-v1",
+        "exit_code": if class == "success" { 0 } else { 1 },
+        "exit_class": class,
+        "duration_ms": 10,
+        "denial_capture": capture,
+        "denial_count": denials,
+    });
+    c.execute(
+        "insert into guard_events (event_name, payload_json, occurred_at) values ('contained_run_finished', ?1, ?2)",
+        params![payload.to_string(), "2026-01-03T00:00:00+00:00"],
+    )
+    .expect("captured run");
+}
+
+#[test]
+fn a_failure_with_a_denial_in_the_same_run_is_box_induced() {
+    let c = seeded();
+    captured(&c, "a", "failure", "macos_sandbox_log", Some(2));
+    captured(&c, "b", "not_runnable", "macos_sandbox_log", Some(1));
+    captured(&c, "c", "failure", "macos_sandbox_log", Some(0));
+    captured(&c, "d", "success", "macos_sandbox_log", Some(4));
+    captured(&c, "e", "success", "macos_sandbox_log", Some(0));
+    // Not captured: never in the rate, whatever its exit.
+    captured(&c, "f", "failure", "unavailable", None);
+    captured(&c, "g", "unfinished", "unavailable", None);
+
+    let counts = collect_from(&c, &test_window()).expect("counts");
+    let value = report(&counts, &test_window(), &[]);
+    let runs = &value["inWindow"]["containedRuns"];
+    assert_eq!(runs["finished"], 6);
+    assert_eq!(runs["unfinished"], 1);
+    assert_eq!(
+        runs["denials"],
+        serde_json::json!({
+            "capturedRuns": 5,
+            "runsWithDenials": 3,
+            "boxInducedFailures": 2,
+            "boxInducedFailureRate": 0.4,
+        })
+    );
+    let text = render(&value);
+    assert!(text.contains("1 never reported an exit"), "{text}");
+    assert!(
+        text.contains("Box-induced failures: 2 of 5 runs with captured denials (rate 0.4)"),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_health_details_carry_the_last_week_of_contained_runs() {
+    let c = store();
+    captured(&c, "a", "failure", "macos_sandbox_log", Some(1));
+    captured(&c, "b", "success", "macos_sandbox_log", Some(0));
+    captured(&c, "c", "unfinished", "unavailable", None);
+    let now = Utc.with_ymd_and_hms(2026, 1, 5, 0, 0, 0).unwrap();
+    let health = super::health::from_connection(&c, now).expect("health");
+    assert_eq!(
+        health,
+        serde_json::json!({
+            "window_days": 7,
+            "finished": 2,
+            "unfinished": 1,
+            "captured_runs": 2,
+            "box_induced_failures": 1,
+            "box_induced_failure_rate": 0.5,
+        })
+    );
+    // A week later the same runs fall out of the window.
+    let later = Utc.with_ymd_and_hms(2026, 1, 20, 0, 0, 0).unwrap();
+    let health = super::health::from_connection(&c, later).expect("health");
+    assert_eq!(health["finished"], 0);
+    assert!(health["box_induced_failure_rate"].is_null());
+}
+
+#[test]
+fn the_health_details_report_null_without_a_store() {
+    let home = tempfile::tempdir().expect("home");
+    let value = super::contained_run_health(
+        home.path(),
+        Utc::now(),
+        std::time::Duration::from_millis(10),
+    );
+    assert!(value.is_null());
 }

@@ -28,6 +28,11 @@ hol-guard metrics --until 2026-12-13 --exclude-harness example-rig
 - **Approval reuse:** saved approvals accepted against calls where none applied.
 - **Prevented:** hook outcomes stopped by a block or by a sandbox requirement.
 - **Contained-run failures** recorded in the window.
+- **Contained runs:** finished runs by exit class with duration p50 and p95, runs that never
+  reported an exit, and box-induced failures. A box-induced failure is a run that exited non-zero
+  with at least one sandbox denial recorded for that same run. Its rate is taken over the runs whose
+  denials were captured, so it is `null` on a platform that cannot capture them yet (Linux today),
+  never a misleading zero.
 - **Ask families:** unproven command, package policy, secret-name screen, file tool review,
   persistence, Git context, sandbox cannot run, unreviewed MCP tool, other. Families are matched on
   Guard's own review summary text, so they are good for proportions, not exact counts.

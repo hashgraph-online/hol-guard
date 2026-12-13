@@ -65,12 +65,29 @@ When the Guard runtime is not running, nothing can be recorded and the agent's
 note says so. Failures that happen before Guard can tell which Guard home the
 run belongs to (a malformed launcher invocation) are not recorded either.
 
-Every contained run that the sandbox launched and that returned an exit status
-also leaves one `contained_run_finished` event: harness, kind, exit status, an
-exit class (`success`, `failure`, `not_runnable` for 126 and 127, `signal` for
-129 to 192) and the run's duration in milliseconds. It holds no command, path or
-output. `hol-guard metrics` reports these counts and the duration percentiles,
-so the share of runs that fail can be read against the runs that finished.
+Every contained run also leaves one `contained_run_finished` event: harness,
+kind, exit status, an exit class (`success`, `failure`, `not_runnable` for 126
+and 127, `signal` for 129 to 192) and the run's duration in milliseconds. Guard
+saves a started copy of the record before the sandbox launches and replaces it
+when the run exits. A run that never exits, because the resident or the machine
+stopped under it, is recorded 35 minutes later with the class `unfinished` and a
+null exit status, so a run can no longer vanish without a record.
+
+On macOS each sandbox denial is tagged with the run's id, and Guard counts the
+tagged denials the system log reports for that run. The event carries
+`denial_capture` (`macos_sandbox_log`, or `unavailable` when the log listener
+was not running when the run started, and on Linux today), `denial_count`, and,
+when captured, counts by operation class (such as `file-read`, `file-write`,
+`network`, `process-exec`) and by path class (such as `home`, `temp`,
+`system`, `device`, `git-metadata`). Guard waits three seconds after
+the exit before recording, so late log entries are counted. The event holds no
+command, path or output.
+
+`hol-guard metrics` reports these counts, the duration percentiles and the
+box-induced failure rate: runs that exited non-zero with at least one denial,
+over the runs whose denials were captured. The Guard runtime's health details
+(`/v1/healthz/details`) carry the same seven-day summary under
+`contained_runs`.
 
 For false-positive triage, group `contained_run_failed` events by reason code,
 kind and harness. A reason code that recurs for one harness on ordinary work is

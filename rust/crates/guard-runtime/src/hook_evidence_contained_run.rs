@@ -1,17 +1,26 @@
-//! Record every contained run that ran its command, not only the failures.
+//! Record every contained run that reached its command, not only failures.
 //!
 //! A failed run is recorded as `contained_run_failed`. A run whose command
 //! ran to an exit, zero or not, was recorded nowhere, so Guard could not say
 //! how often the box was used, how long a contained command took or how
 //! often a contained command failed. The sink now saves one small record per
-//! finished run, and the resident's writer turns it into a
-//! `contained_run_finished` event (see `friction-metrics.md`).
+//! run, and the resident's writer turns it into a `contained_run_finished`
+//! event (see `friction-metrics.md`).
 //!
-//! A finished run never waits on the resident: the record is saved to its
-//! own directory and taken by the writer's next drain, the same way a
-//! failure the resident did not take in time is. The record holds a run id,
-//! the harness, the containment kind, the exit code and its class, and the
-//! duration. It never holds the command, a path or any output.
+//! The record is saved when the run is authorized to start, and saved again
+//! under the same name when its command exits. A run that never reports its
+//! exit (the sink was killed, the machine slept) still leaves its first
+//! copy, which the writer records as `unfinished` once the run could no
+//! longer be going; a run that fails before its command starts removes it.
+//!
+//! A run never waits on the resident: the record is saved to its own
+//! directory and taken by the writer's next drain, the same way a failure the
+//! resident did not take in time is. A finished copy waits a few seconds
+//! first, so the denials the box logged for the run reach the collector
+//! before the event is written. The record holds a run id, the harness, the
+//! containment kind, the exit code and its class, the duration, and when the
+//! run started and was saved. It never holds the command, a path or any
+//! output; the event adds the run's denial counts by class.
 
 use guard_command::hook_evidence_writer::{
     RuntimeHookEvidenceSettlement, CONTAINED_RUN_FINISHED_EVENT,
@@ -20,23 +29,36 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use super::spool::{self, Handling, Spooled};
+use crate::contained_denial_collector::{self as collector, Capture};
 
 pub(crate) const RUN_DIRECTORY: &str = "contained-runs.v1";
 /// The longest duration a record carries: one day. A longer run is clamped.
 const MAX_DURATION_MS: u64 = 24 * 60 * 60 * 1000;
+/// How long a finished copy waits for the denials its run logged.
+pub(crate) const DENIAL_SETTLE_MS: u64 = 3_000;
+/// When a run with no exit is recorded as unfinished: the sink's own run
+/// ceiling of thirty minutes, plus five.
+pub(crate) const UNFINISHED_AFTER_MS: u64 = 35 * 60 * 1000;
+/// The class of a run that never reported its exit.
+pub(crate) const UNFINISHED: &str = "unfinished";
 
-/// One contained run whose command ran to an exit.
+/// One contained run that was authorized to start.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ContainedRun {
-    /// Names the run, so later evidence about the same run (a denial the box
-    /// logged, for one) can be joined to it.
+    /// Names the run. The box tags each denial with it, so the run's
+    /// denials can be joined to it.
     pub(crate) run_id: String,
     pub(crate) occurred_at: String,
     pub(crate) harness: String,
     pub(crate) kind: String,
-    pub(crate) exit_code: i32,
+    /// `None` until the command exits.
+    pub(crate) exit_code: Option<i32>,
     pub(crate) duration_ms: u64,
+    /// Unix milliseconds.
+    pub(crate) started_ms: u64,
+    /// Unix milliseconds this copy was saved.
+    pub(crate) saved_ms: u64,
 }
 
 /// What an exit code says about how the command ended.
@@ -59,26 +81,93 @@ pub(crate) fn record(guard_home: &std::path::Path, run: &ContainedRun) -> bool {
     spool::save(guard_home, run)
 }
 
+/// Remove the saved copy of a run that ended before its command started.
+pub(crate) fn forget(guard_home: &std::path::Path, run: &ContainedRun) {
+    spool::discard(guard_home, run);
+}
+
 impl ContainedRun {
-    /// A record for a run that ended with `exit_code` after `duration_ms`.
-    pub(crate) fn finished(
+    /// A record for a run that is starting at `started_ms`.
+    pub(crate) fn started(
         run_id: String,
         occurred_at: String,
         harness: &str,
         kind: &str,
-        exit_code: i32,
-        duration_ms: u128,
+        started_ms: u64,
     ) -> Self {
         Self {
             run_id,
             occurred_at,
             harness: harness.to_owned(),
             kind: kind.to_owned(),
-            exit_code,
-            duration_ms: u64::try_from(duration_ms)
-                .unwrap_or(MAX_DURATION_MS)
-                .min(MAX_DURATION_MS),
+            exit_code: None,
+            duration_ms: 0,
+            started_ms,
+            saved_ms: started_ms,
         }
+    }
+
+    /// This run, ended with `exit_code` after `duration_ms`, saved at
+    /// `saved_ms`.
+    pub(crate) fn finished(
+        mut self,
+        occurred_at: String,
+        kind: &str,
+        exit_code: i32,
+        duration_ms: u128,
+        saved_ms: u64,
+    ) -> Self {
+        self.occurred_at = occurred_at;
+        kind.clone_into(&mut self.kind);
+        self.exit_code = Some(exit_code);
+        self.duration_ms = u64::try_from(duration_ms)
+            .unwrap_or(MAX_DURATION_MS)
+            .min(MAX_DURATION_MS);
+        self.saved_ms = saved_ms.max(self.started_ms);
+        self
+    }
+
+    /// The exit class, or `unfinished` for a run with no exit.
+    pub(crate) fn class(&self) -> &'static str {
+        self.exit_code.map_or(UNFINISHED, exit_class)
+    }
+
+    /// How a drain at `now_ms` handles this copy.
+    pub(crate) fn handling_at(&self, now_ms: u64) -> Handling {
+        let due = match self.exit_code {
+            Some(_) => self.saved_ms.saturating_add(DENIAL_SETTLE_MS),
+            None => self.started_ms.saturating_add(UNFINISHED_AFTER_MS),
+        };
+        if now_ms < due {
+            Handling::Keep
+        } else {
+            Handling::Submit
+        }
+    }
+
+    /// The event for this run with what the collector saw of its denials.
+    pub(crate) fn event_with(&self, capture: &Capture) -> Map<String, Value> {
+        let mut event = Map::new();
+        event.insert("run_id".to_owned(), json!(self.run_id));
+        event.insert("harness".to_owned(), json!(self.harness));
+        event.insert("kind".to_owned(), json!(self.kind));
+        event.insert("exit_code".to_owned(), json!(self.exit_code));
+        event.insert("exit_class".to_owned(), json!(self.class()));
+        event.insert("duration_ms".to_owned(), json!(self.duration_ms));
+        event.insert("denial_capture".to_owned(), json!(capture.source));
+        let denials = capture.denials.as_ref();
+        event.insert(
+            "denial_count".to_owned(),
+            json!(denials.map(|denials| denials.count)),
+        );
+        if let Some(denials) = denials {
+            event.insert(
+                "denials_by_operation".to_owned(),
+                json!(denials.by_operation),
+            );
+            event.insert("denials_by_path".to_owned(), json!(denials.by_path));
+        }
+        event
     }
 }
 
@@ -92,27 +181,27 @@ impl Spooled for ContainedRun {
                 .into_iter()
                 .all(|name| super::is_name(name))
             && self.duration_ms <= MAX_DURATION_MS
+            && self.saved_ms >= self.started_ms
     }
 
     fn event(&self) -> Map<String, Value> {
-        let mut event = Map::new();
-        event.insert("run_id".to_owned(), json!(self.run_id));
-        event.insert("harness".to_owned(), json!(self.harness));
-        event.insert("kind".to_owned(), json!(self.kind));
-        event.insert("exit_code".to_owned(), json!(self.exit_code));
-        event.insert("exit_class".to_owned(), json!(exit_class(self.exit_code)));
-        event.insert("duration_ms".to_owned(), json!(self.duration_ms));
-        event
+        self.event_with(&collector::capture(&self.run_id, self.started_ms))
     }
 
     fn occurred_at(&self) -> &str {
         &self.occurred_at
     }
 
-    /// A finished run is only ever saved, never sent live, so every copy is
-    /// handed over.
+    /// A run is only ever saved, never sent live. A finished copy waits for
+    /// its denials, and a copy with no exit waits until the run could no
+    /// longer be going.
     fn handling(&self, _now: RuntimeHookEvidenceSettlement) -> Handling {
-        Handling::Submit
+        self.handling_at(collector::now_ms())
+    }
+
+    /// One name per run, so the finished copy replaces the started one.
+    fn file_stem(&self) -> Option<String> {
+        Some(format!("{:016}-{}", self.started_ms, self.run_id))
     }
 }
 

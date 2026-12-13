@@ -14,8 +14,12 @@ use std::path::PathBuf;
 use chrono::{DateTime, Duration, NaiveDate, SecondsFormat, Utc};
 use serde_json::{json, Value};
 
+#[path = "friction_metrics_health.rs"]
+mod health;
 #[path = "friction_metrics_query.rs"]
 mod query;
+
+pub(crate) use health::contained_runs as contained_run_health;
 #[cfg(test)]
 #[path = "friction_metrics_tests.rs"]
 mod tests;
@@ -309,6 +313,16 @@ fn report(counts: &query::Counts, window: &Window, exclude: &[String]) -> Value 
                     "p50": counts.contained_runs.duration_p50_ms,
                     "p95": counts.contained_runs.duration_p95_ms,
                 },
+                "unfinished": counts.contained_runs.unfinished,
+                "denials": {
+                    "capturedRuns": counts.contained_runs.captured,
+                    "runsWithDenials": counts.contained_runs.with_denials,
+                    "boxInducedFailures": counts.contained_runs.box_induced,
+                    "boxInducedFailureRate": share(
+                        counts.contained_runs.box_induced,
+                        counts.contained_runs.captured,
+                    ),
+                },
             },
             "askFamilies": families,
         },
@@ -383,7 +397,8 @@ Recorded contained-run failures: {}\n",
     let class = |name: &str| runs["byExitClass"][name].clone();
     text.push_str(&format!(
         "Finished contained runs: {} ({} success, {} failure, {} not runnable, {} signal), \
-duration p50 {} ms, p95 {} ms\n\nAsk families:\n",
+duration p50 {} ms, p95 {} ms; {} never reported an exit\n\
+Box-induced failures: {} of {} runs with captured denials (rate {})\n\nAsk families:\n",
         runs["finished"],
         class("success"),
         class("failure"),
@@ -391,6 +406,10 @@ duration p50 {} ms, p95 {} ms\n\nAsk families:\n",
         class("signal"),
         number(&runs["durationMs"]["p50"]),
         number(&runs["durationMs"]["p95"]),
+        runs["unfinished"],
+        runs["denials"]["boxInducedFailures"],
+        runs["denials"]["capturedRuns"],
+        number(&runs["denials"]["boxInducedFailureRate"]),
     ));
     for row in win["askFamilies"].as_array().into_iter().flatten() {
         text.push_str(&format!(

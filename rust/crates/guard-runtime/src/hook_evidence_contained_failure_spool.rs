@@ -86,8 +86,15 @@ pub(crate) trait Spooled: Serialize + DeserializeOwned {
     fn occurred_at(&self) -> &str;
     /// How a drain reading `now` handles this record.
     fn handling(&self, now: RuntimeHookEvidenceSettlement) -> Handling;
+    /// A fixed file name, without its suffix, for a record saved more than
+    /// once: a later save replaces the earlier one. `None` names each save
+    /// afresh.
+    fn file_stem(&self) -> Option<String> {
+        None
+    }
 }
 
+#[cfg(test)]
 fn spool_directory(guard_home: &Path) -> PathBuf {
     directory_of::<SpooledFailure>(guard_home)
 }
@@ -119,18 +126,41 @@ pub(crate) fn save<T: Spooled>(guard_home: &Path, record: &T) -> bool {
             .and_then(|_| {
                 crate::resident_state::ensure_private_directory_under(&directory, guard_home, true)
             });
-    if ready.is_err() || saved_count(&directory) >= MAX_SPOOLED {
+    if ready.is_err() {
         return false;
     }
-    let mut nonce = [0u8; 8];
-    if getrandom::fill(&mut nonce).is_err() {
+    let path = match record.file_stem() {
+        Some(stem) => directory.join(format!("{stem}{SPOOL_SUFFIX}")),
+        None => {
+            let mut nonce = [0u8; 8];
+            if getrandom::fill(&mut nonce).is_err() {
+                return false;
+            }
+            let millis = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |elapsed| elapsed.as_millis());
+            directory.join(format!("{millis:016}-{}{SPOOL_SUFFIX}", hex::encode(nonce)))
+        }
+    };
+    // Replacing a saved record never grows the directory.
+    let replaces = fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_file());
+    if !replaces && saved_count(&directory) >= MAX_SPOOLED {
         return false;
     }
-    let millis = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis());
-    let path = directory.join(format!("{millis:016}-{}{SPOOL_SUFFIX}", hex::encode(nonce)));
     crate::managed_resident::private_file::write_private(&path, &bytes, guard_home).is_ok()
+}
+
+/// Remove the saved copy of `record`, which has a fixed file name. A record
+/// a drain already claimed is left to it.
+pub(crate) fn discard<T: Spooled>(guard_home: &Path, record: &T) {
+    let (Some(stem), Some(directory)) = (record.file_stem(), checked_directory::<T>(guard_home))
+    else {
+        return;
+    };
+    let path = directory.join(format!("{stem}{SPOOL_SUFFIX}"));
+    if fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_file()) {
+        let _ = fs::remove_file(path);
+    }
 }
 
 /// The saved failures in `directory`, oldest first.
@@ -251,6 +281,9 @@ fn last_drains() -> &'static Mutex<HashMap<PathBuf, Instant>> {
 /// Record what the sink saved for `guard_home`, when this home was not
 /// checked within the interval. The caller holds the home's writer slot.
 pub(crate) fn drain_due(guard_home: &Path, writer: &RuntimeHookEvidenceWriter) {
+    // The process that drains finished runs is the one that counts their
+    // denials, so its collector starts with the first drain.
+    crate::contained_denial_collector::ensure_started();
     drain_due_of::<SpooledFailure>(guard_home, writer);
     drain_due_of::<super::run::ContainedRun>(guard_home, writer);
 }
@@ -315,6 +348,7 @@ fn checked_directory<T: Spooled>(guard_home: &Path) -> Option<PathBuf> {
 }
 
 /// Delete claimed failures the writer stored, or save them again.
+#[cfg(test)]
 pub(crate) fn settle(guard_home: &Path, names: &[String], stored: bool) {
     settle_of::<SpooledFailure>(guard_home, names, stored);
 }
@@ -374,6 +408,7 @@ pub(crate) fn claim(guard_home: &Path, submit: impl FnMut(&SpooledFailure) -> bo
 /// not a valid saved failure is removed: nothing can ever record it. Files
 /// skipped or removed do not use up the page, so a run of them at the front
 /// never hides the failures behind it.
+#[cfg(test)]
 pub(crate) fn claim_with(
     guard_home: &Path,
     handling: impl FnMut(&SpooledFailure) -> Handling,
