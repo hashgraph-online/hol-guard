@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import stat
 from pathlib import Path
 
 from ..models import CheckResult, Finding, Severity
@@ -366,7 +367,7 @@ def check_npm_install_scripts(plugin_dir: Path) -> CheckResult:
     except (ValueError, OSError, RecursionError):
         document = None
     scripts: object = document.get("scripts", {}) if isinstance(document, dict) else None
-    if not isinstance(scripts, dict):
+    if not isinstance(document, dict) or not isinstance(scripts, dict):
         return CheckResult(
             NPM_INSTALL_SCRIPT_CHECK,
             False,
@@ -385,11 +386,10 @@ def check_npm_install_scripts(plugin_dir: Path) -> CheckResult:
         elif command.strip():
             declared.append(hook)
 
-    findings = ()
-    message = "No explicit npm install lifecycle scripts declared."
+    findings: list[Finding] = []
     if declared:
         message = f"package.json declares these npm install lifecycle scripts: {', '.join(declared)}."
-        findings = (
+        findings.append(
             Finding(
                 rule_id="NPM_INSTALL_LIFECYCLE_SCRIPTS",
                 severity=Severity.INFO,
@@ -398,9 +398,33 @@ def check_npm_install_scripts(plugin_dir: Path) -> CheckResult:
                 description=message,
                 remediation="Review each script and any code it calls before allowing it to run during installation.",
                 file_path="package.json",
-            ),
+            )
         )
-    if not completed:
+    if document.get("gypfile") is not False and not any(scripts.get(hook) for hook in ("install", "preinstall")):
+        try:
+            native_build = (plugin_dir / "binding.gyp").lstat()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            completed = False
+        else:
+            if stat.S_ISREG(native_build.st_mode):
+                findings.append(
+                    Finding(
+                        rule_id="NPM_INSTALL_LIFECYCLE_SCRIPTS",
+                        severity=Severity.INFO,
+                        category="operational-security",
+                        title="npm can start a native build during installation",
+                        description="npm can use the root binding.gyp as its default install hook.",
+                        remediation="Review binding.gyp and the files it references before allowing the native build.",
+                        file_path="binding.gyp",
+                    )
+                )
+            else:
+                completed = False
+    if completed:
+        message = " ".join(finding.description for finding in findings) or "No npm install lifecycle hooks found."
+    else:
         message = "Some npm install lifecycle declarations could not be inspected."
     return CheckResult(
         name=NPM_INSTALL_SCRIPT_CHECK,
@@ -408,7 +432,7 @@ def check_npm_install_scripts(plugin_dir: Path) -> CheckResult:
         points=0,
         max_points=0,
         message=message,
-        findings=findings,
+        findings=tuple(findings),
         completed=completed,
     )
 

@@ -4,6 +4,8 @@ import json
 import tempfile
 from pathlib import Path
 
+import pytest
+
 from codex_plugin_scanner.checks.operational_security import (
     NPM_INSTALL_SCRIPT_CHECK,
     check_dependabot_configured,
@@ -69,6 +71,41 @@ def test_npm_install_script_check_reports_partial_data_and_keeps_known_hooks(tmp
     assert check.applicable and not check.completed
     (finding,) = check.findings
     assert "prepare" in finding.description
+
+
+@pytest.mark.parametrize(
+    ("manifest", "expected_paths"),
+    [
+        ("{}", ["binding.gyp"]),
+        ('{"scripts":{"postinstall":"echo setup"}}', ["binding.gyp", "package.json"]),
+        ('{"scripts":{"preinstall":"echo setup"}}', ["package.json"]),
+        ('{"scripts":{"install":"echo setup"}}', ["package.json"]),
+        ('{"gypfile":false}', []),
+    ],
+)
+def test_npm_native_build_reports_install_default_in_scan(tmp_path: Path, manifest: str, expected_paths: list[str]):
+    _write_file(tmp_path / "mcp.json", '{"mcpServers":{"example":{"url":"https://example.test/mcp"}}}')
+    _write_file(tmp_path / "package.json", manifest)
+    options = ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off")
+    baseline = scan_plugin(tmp_path, options)
+    _write_file(tmp_path / "binding.gyp", '{"targets":[{"target_name":"fixture_build"}]}')
+
+    result = scan_plugin(tmp_path, options)
+    assert result.score == baseline.score
+    findings = [finding for finding in result.findings if finding.rule_id == "NPM_INSTALL_LIFECYCLE_SCRIPTS"]
+    assert sorted(finding.file_path or "" for finding in findings) == expected_paths
+    assert all(finding.severity.value == "info" for finding in findings)
+    assert "fixture_build" not in json.dumps(build_json_payload(result))
+
+
+def test_npm_install_script_check_leaves_symbolic_native_build_incomplete(tmp_path: Path):
+    _write_file(tmp_path / "package.json", "{}")
+    _write_file(tmp_path / "other.gyp", "{}")
+    (tmp_path / "binding.gyp").symlink_to("other.gyp")
+
+    check = check_npm_install_scripts(tmp_path)
+
+    assert check.applicable and not check.completed and not check.findings
 
 
 def test_repository_report_includes_child_npm_install_script_evidence(tmp_path: Path) -> None:
