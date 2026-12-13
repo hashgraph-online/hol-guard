@@ -88,7 +88,13 @@ fn ends_the_value(after: &str) -> bool {
     let rest = after.trim_start_matches(CLOSERS);
     let mut chars = rest.chars();
     chars.next().is_none_or(|next| match next {
-        '.' => chars.next().is_none_or(|after| after.is_ascii_whitespace()),
+        '.' => {
+            let tail = chars.as_str();
+            // A quoted literal immediately after a dot may extend the value.
+            // Do not let sentence detection discard it before the caller scans.
+            chars.next().is_none_or(|after| after.is_ascii_whitespace())
+                && !tail.trim_start().starts_with(['"', '\'', '`'])
+        }
         _ => next.is_ascii_whitespace(),
     })
 }
@@ -112,4 +118,26 @@ fn one_case(word: &str) -> bool {
         || word.bytes().all(|byte| byte.is_ascii_uppercase())
         || (word.as_bytes()[0].is_ascii_uppercase()
             && tail.bytes().all(|byte| byte.is_ascii_lowercase()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::spaced;
+
+    #[test]
+    fn full_stop_does_not_discard_a_quoted_continuation() {
+        for suffix in [
+            ". \"synthetic\"",
+            ". 'synthetic'",
+            ". `synthetic`",
+            "). \t\"synthetic\"",
+        ] {
+            assert!(spaced("\"<your token>\"", suffix).is_none(), "{suffix}");
+            let remainder = format!(" token>{suffix}");
+            assert!(spaced("<your", &remainder).is_none(), "{suffix}");
+        }
+        for suffix in ["", ".", ". Then say \"Done\".", "). Then continue.", "]."] {
+            assert!(spaced("\"<your token>\"", suffix).is_some(), "{suffix}");
+        }
+    }
 }
