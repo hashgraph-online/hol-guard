@@ -110,7 +110,7 @@ def _availability_check(summary: CiscoMcpScanSummary, mode: str) -> CheckResult:
 
 
 def _findings_check(summary: CiscoMcpScanSummary) -> CheckResult:
-    if summary.status != CiscoIntegrationStatus.ENABLED:
+    if summary.status != CiscoIntegrationStatus.ENABLED and not summary.skipped_inputs:
         return CheckResult(
             name="No elevated Cisco MCP findings",
             passed=True,
