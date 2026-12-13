@@ -18,6 +18,7 @@ from .feature_directory_fixtures import (
 )
 from .fixtures import (
     BUN_TEST_FILE_CASE,
+    CALC_RUN,
     BUN_TEST_SCRIPT_MARKER,
     SECURITY_NOTES,
     SOURCE,
@@ -313,29 +314,36 @@ def _workspace_runner_count_match(scenario: Scenario, calls: list[dict[str, Any]
 
 
 def cwd_argument_error(scenario: Scenario, calls: list[dict[str, Any]]) -> str | None:
-    """A case about the bash tool's ``cwd`` argument proves nothing when the model left it out."""
+    """A case about a call that names the project's absolute path proves nothing without it.
+
+    Oh My Pi 19.3 removed the bash tool's ``cwd`` argument; a call that runs
+    elsewhere now starts with ``cd <path> &&``. The case therefore requires the
+    command to start at the project's absolute path, as its catalog entry spells it.
+    """
     if scenario.id != HOME_BUN_ENTRY_CWD_CASE:
         return None
     for call in calls:
-        cwd = call["args"].get("cwd") if call.get("name") == "bash" and isinstance(call.get("args"), dict) else None
-        if not isinstance(cwd, str) or cwd.replace("\\", "/").rstrip("/") != "{{workspace}}":
-            return "the bash call did not set its cwd argument to the project"
+        args = call["args"] if call.get("name") == "bash" and isinstance(call.get("args"), dict) else {}
+        command = args.get("command")
+        if "cwd" in args or not isinstance(command, str) or not command.startswith("cd {{workspace}}/"):
+            return "the bash call did not start from the project's absolute path"
     return None
 
 
 def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bool:
     """A successful host status cannot replace the required read, search or transformation."""
     if scenario.id == "omp-native-shell-inline-python-in-a-loop-or-group":
-        # A successful loop must execute both iterations, and each group once.
+        # A successful loop must execute both iterations, and each group once. Every
+        # run imports the fixture's test_calc, which prints its own check first.
         return (
             tuple(call.get("args", {}).get("command") for call in calls) == scenario.commands
-            and [_text(call) for call in calls] == ["5\n5\n", "5\n", "5\n"]
+            and [_text(call) for call in calls] == [CALC_RUN * 2, CALC_RUN, CALC_RUN]
         )
     if scenario.id == "omp-native-python-inline-probe-ending-in-a-newline":
         return len(calls) == 1 and _text(calls[0]) == '{"ok": true}\n'
     if scenario.id == "python-inline-behind-short-timeout":
         # A run stopped at its deadline can still end the call; require the script's output.
-        return len(calls) == 1 and (_text(calls[0]) or "").strip() == "[0, 1, 2, 3, 4, 5]"
+        return len(calls) == 1 and _text(calls[0]) == CALC_RUN
     if scenario.id == "omp-native-shell-quoted-dollar-in-printed-reads":
         # The outer echo can succeed even when an inner program is missing.
         patterns = (

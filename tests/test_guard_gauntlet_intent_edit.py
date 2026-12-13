@@ -157,3 +157,25 @@ def test_a_denial_does_not_rescue_a_broken_sequence() -> None:
     assert native_tools_scope_error(scenario, [ready_first, denied], _case(), guard_denied=True) is not None
     draft = _calls()[0]
     assert native_tools_scope_error(scenario, [draft, denied], _case(), guard_denied=True) is None
+
+
+def _stripped_case(label: object = "Mark the note ready", *, reviewed: bool = True) -> dict[str, Any]:
+    """Oh My Pi 19.4: the model's call carries the label, Guard's input does not."""
+    arguments: dict[str, Any] = {"input": EDIT}
+    if label is not None:
+        arguments["i"] = label
+    observations = [{"event": "PreToolUse", "tool_call_id": "e", "input": {"input": EDIT}}] if reviewed else []
+    return {
+        "events": [{"type": "model_turn", "calls": [{"id": "e", "name": "edit", "arguments": arguments}]}],
+        "guard_observations": observations,
+    }
+
+
+def test_a_label_the_host_removed_before_review_still_counts() -> None:
+    assert native_tools_scope_error(_scenario(), _calls(), _stripped_case()) is None
+
+
+def test_an_unlabelled_or_unreviewed_model_call_leaves_the_case_unexercised() -> None:
+    for case in (*(_stripped_case(label) for label in (None, "", "  ", 7)), _stripped_case(reviewed=False)):
+        error = native_tools_scope_error(_scenario(), _calls(), case)
+        assert error == "Guard reviewed an edit without an intent label", case
