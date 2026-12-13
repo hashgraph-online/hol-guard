@@ -73,6 +73,8 @@ fn a_capture_whose_body_escapes_the_name_letter_is_exact_safe() {
         "n=$(wc -l < a.md); printf \"lines: %s\\n\" \"$n\"",
         "printf 'a\\n'; n=$(wc -l < a.md); echo \"$n\"",
         "for f in a.md b.md; do n=$(wc -l < \"$f\"); printf '%s %s\\n' \"$f\" \"$n\"; done",
+        "for f in a.md b.md; do n=$(wc -l < \"$f\"); printf '%s | %s\\n' \"$f\" \"$n\"; done",
+        "for f in a.md; do n=$(wc -c < \"$f\"); echo \"$f & $n\"; done",
     ] {
         for harness in HARNESSES {
             assert_eq!(

@@ -61,12 +61,38 @@ pub(super) fn read(
 /// anywhere else. A value handed to a launcher, an interpreter, a `trap` or a
 /// test that ends a poll keeps the loop refused.
 pub(super) fn readable<'a>(item: &str, captured: &'a [String]) -> &'a [String] {
-    let stage = item.rsplit(['|', '&']).next().unwrap_or(item);
-    if matches!(stage.split_whitespace().next(), Some("echo" | "printf")) {
+    if matches!(
+        stage(item).split_whitespace().next(),
+        Some("echo" | "printf")
+    ) {
         captured
     } else {
         &[]
     }
+}
+
+/// The text of the pipeline stage `item` ends in: what follows the last `|` or
+/// `&` outside quotes. A separator inside quotes, as in `printf '%s | %s\n'`,
+/// is text the program prints.
+fn stage(item: &str) -> &str {
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    let mut start = 0;
+    for (index, character) in item.char_indices() {
+        if escaped {
+            escaped = false;
+        } else if single {
+            single = character != '\'';
+        } else {
+            match character {
+                '\\' => escaped = true,
+                '\'' if !double => single = true,
+                '"' => double = !double,
+                '|' | '&' if !double => start = index + 1,
+                _ => {}
+            }
+        }
+    }
+    &item[start..]
 }
 
 /// The name `item`, the text read so far, assigns when it is `NAME=` alone.
