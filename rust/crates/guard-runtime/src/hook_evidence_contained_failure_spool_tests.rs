@@ -183,8 +183,14 @@ fn a_claim_still_holds_its_slot() {
     assert!(!spool(home.path(), &failure("fixture_denial")));
 }
 
-fn reading(settled: bool, accepted: u64, dropped: u64) -> RuntimeHookEvidenceSettlement {
+fn reading(
+    writer: u64,
+    settled: bool,
+    accepted: u64,
+    dropped: u64,
+) -> RuntimeHookEvidenceSettlement {
     RuntimeHookEvidenceSettlement {
+        writer,
         settled,
         accepted,
         dropped,
@@ -203,16 +209,15 @@ fn a_failure_the_live_writer_took_waits_for_it_and_follows_its_drops() {
         dropped: 1,
     });
     // In flight at the writer that took it: kept, neither sent nor removed.
-    assert_eq!(handling(&taken, 7, reading(false, 3, 1)), Handling::Keep);
+    assert_eq!(handling(&taken, reading(7, false, 3, 1)), Handling::Keep);
     // Settled there with nothing dropped since: its copy is stored.
-    assert_eq!(handling(&taken, 7, reading(true, 4, 1)), Handling::Remove);
-    // A drop since, another writer, or a newer one at the same address: the
-    // live copy may be lost, so the saved one is handed over.
-    assert_eq!(handling(&taken, 7, reading(true, 4, 2)), Handling::Submit);
-    assert_eq!(handling(&taken, 8, reading(true, 4, 1)), Handling::Submit);
-    assert_eq!(handling(&taken, 7, reading(true, 2, 1)), Handling::Submit);
+    assert_eq!(handling(&taken, reading(7, true, 4, 1)), Handling::Remove);
+    // A drop since, or another writer (a replacement that took the stopped
+    // one's place included): the live copy may be lost, so it is handed over.
+    assert_eq!(handling(&taken, reading(7, true, 4, 2)), Handling::Submit);
+    assert_eq!(handling(&taken, reading(8, true, 9, 1)), Handling::Submit);
     assert_eq!(
-        handling(&failure("never_live"), 7, reading(true, 4, 1)),
+        handling(&failure("never_live"), reading(7, true, 4, 1)),
         Handling::Submit
     );
 }

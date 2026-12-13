@@ -973,6 +973,26 @@ fn a_receipt_handoff_returns_before_the_store_has_written_it() {
 }
 
 #[test]
+fn every_writer_reports_its_own_instance() {
+    // A writer that replaces a stopped one may reuse its address, so a
+    // caller tells writers apart by this instance, never by address.
+    let first = queue_writer(
+        StubStore::new(queue_home(), false),
+        RecordingJournal::new(),
+        8,
+    );
+    let second = queue_writer(
+        StubStore::new(queue_home(), false),
+        RecordingJournal::new(),
+        8,
+    );
+    assert_ne!(first.settlement().writer, second.settlement().writer);
+    assert_eq!(first.settlement().writer, first.settlement().writer);
+    assert!(first.stop(DRAIN_BUDGET_SECONDS));
+    assert!(second.stop(DRAIN_BUDGET_SECONDS));
+}
+
+#[test]
 fn receipt_handoffs_preserve_submission_order() {
     let store = StubStore::with_receipts(queue_home(), ReceiptBehaviour::Accept);
     let journal = RecordingJournal::new();

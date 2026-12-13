@@ -137,8 +137,8 @@ fn claim_name(name: &str) -> String {
 /// A failure the live writer took, with that writer's progress around it.
 pub(crate) struct Taken {
     pub(crate) id: String,
-    /// The writer, by address while its slot holds it.
-    pub(crate) writer: usize,
+    /// The writer's instance.
+    pub(crate) writer: u64,
     /// Its accepted count after it took the failure.
     pub(crate) accepted: u64,
     /// Its dropped count before.
@@ -150,17 +150,14 @@ fn recent_ids() -> &'static Mutex<VecDeque<Taken>> {
     RECENT.get_or_init(|| Mutex::new(VecDeque::new()))
 }
 
-fn address(writer: &RuntimeHookEvidenceWriter) -> usize {
-    std::ptr::from_ref(writer) as usize
-}
-
 /// Remember that the live `writer` took the failure `id`. `dropped` is its
 /// dropped count from before it was handed the failure.
 pub(crate) fn remember_taken(id: &str, writer: &RuntimeHookEvidenceWriter, dropped: u64) {
+    let reading = writer.settlement();
     remember(Taken {
         id: id.to_owned(),
-        writer: address(writer),
-        accepted: writer.settlement().accepted,
+        writer: reading.writer,
+        accepted: reading.accepted,
         dropped,
     });
 }
@@ -184,14 +181,10 @@ pub(crate) enum Handling {
     Remove,
 }
 
-/// How a drain for the writer at `writer`, reading `now`, handles `failure`.
+/// How a drain reading `now` from its writer handles `failure`.
 /// Only the writer that took the live copy, with nothing dropped since, can
 /// vouch for it; otherwise the saved copy is handed over.
-pub(crate) fn handling(
-    failure: &SpooledFailure,
-    writer: usize,
-    now: RuntimeHookEvidenceSettlement,
-) -> Handling {
+pub(crate) fn handling(failure: &SpooledFailure, now: RuntimeHookEvidenceSettlement) -> Handling {
     let Some(id) = failure.failure_id.as_deref() else {
         return Handling::Submit;
     };
@@ -199,7 +192,7 @@ pub(crate) fn handling(
     let Some(taken) = recent.iter().rev().find(|taken| taken.id == id) else {
         return Handling::Submit;
     };
-    if taken.writer != writer || now.accepted < taken.accepted || now.dropped != taken.dropped {
+    if taken.writer != now.writer || now.accepted < taken.accepted || now.dropped != taken.dropped {
         Handling::Submit
     } else if now.settled {
         Handling::Remove
@@ -210,10 +203,9 @@ pub(crate) fn handling(
 
 /// Failures handed to one writer and not yet known to be stored.
 struct Claims {
-    /// The writer they went to, by address while its slot holds it.
-    writer: usize,
-    /// Its accepted count after they went, so a newer writer at the same
-    /// address is told apart.
+    /// The writer instance they went to.
+    writer: u64,
+    /// Its accepted count after they went.
     accepted: u64,
     /// Its dropped count before they went.
     dropped: u64,
@@ -244,12 +236,11 @@ pub(crate) fn drain_due(guard_home: &Path, writer: &RuntimeHookEvidenceWriter) {
         }
         last.insert(guard_home.to_path_buf(), now);
     }
-    let address = address(writer);
     let mut held = claims().lock().unwrap_or_else(|e| e.into_inner());
     if let Some(claimed) = held.get(guard_home) {
         // One reading, so a drop cannot land between the count and the check.
         let now = writer.settlement();
-        let intact = claimed.writer == address
+        let intact = claimed.writer == now.writer
             && now.accepted >= claimed.accepted
             && now.dropped == claimed.dropped;
         if intact && !now.settled {
@@ -264,7 +255,7 @@ pub(crate) fn drain_due(guard_home: &Path, writer: &RuntimeHookEvidenceWriter) {
     let before = writer.settlement();
     let names = claim_with(
         guard_home,
-        |failure| handling(failure, address, before),
+        |failure| handling(failure, before),
         |failure| {
             writer.submit_guard_event(
                 CONTAINED_RUN_FAILED_EVENT,
@@ -278,7 +269,7 @@ pub(crate) fn drain_due(guard_home: &Path, writer: &RuntimeHookEvidenceWriter) {
         held.insert(
             guard_home.to_path_buf(),
             Claims {
-                writer: address,
+                writer: before.writer,
                 accepted,
                 dropped: before.dropped,
                 names,

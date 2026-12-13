@@ -963,6 +963,8 @@ fn _command_activity_record_from_json(value: &Map<String, Value>) -> Option<Comm
 /// [`RuntimeHookEvidenceWriter::settlement`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuntimeHookEvidenceSettlement {
+    /// Which writer this reading is from: unique within the process.
+    pub writer: u64,
     pub settled: bool,
     pub accepted: u64,
     pub dropped: u64,
@@ -1048,6 +1050,9 @@ pub struct RuntimeHookEvidenceWriter {
     condition: Arc<(Mutex<EvidenceState>, Condvar)>,
     correlation_key: Mutex<Option<InstallationCorrelationKey>>,
     thread: Mutex<Option<JoinHandle<()>>>,
+    /// Unique among the writers this process created, so a writer that
+    /// replaces a stopped one is never taken for it.
+    instance: u64,
 }
 
 #[allow(dead_code)]
@@ -1091,6 +1096,10 @@ impl RuntimeHookEvidenceWriter {
             condition: Arc::new((Mutex::new(EvidenceState::default()), Condvar::new())),
             correlation_key: Mutex::new(correlation_key),
             thread: Mutex::new(None),
+            instance: {
+                static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+                NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            },
         };
         writer._recover_journal();
         writer._spawn_thread();
@@ -1357,6 +1366,7 @@ impl RuntimeHookEvidenceWriter {
     pub fn settlement(&self) -> RuntimeHookEvidenceSettlement {
         let state = self.lock_state();
         RuntimeHookEvidenceSettlement {
+            writer: self.instance,
             settled: state.records.is_empty() && state.durable.is_empty() && !state.in_flight,
             accepted: state.accepted,
             dropped: state.dropped,
@@ -1671,7 +1681,8 @@ impl EvidenceWorker {
                 if !ready {
                     continue;
                 }
-                self.lock_state().in_flight = true;
+                // `next_batch` marked the whole batch in flight; it stays so
+                // until every record in it is settled below.
                 {
                     let mut state = self.lock_state();
                     if state.stopping
@@ -1680,7 +1691,6 @@ impl EvidenceWorker {
                             .is_some_and(|deadline| Instant::now() >= deadline)
                     {
                         state.degraded = true;
-                        state.in_flight = false;
                         continue;
                     }
                 }
@@ -1770,7 +1780,6 @@ impl EvidenceWorker {
                         }
                     }
                 }
-                state.in_flight = false;
             }
             self.settle_journal_batch(&settled);
             self.lock_state().in_flight = false;

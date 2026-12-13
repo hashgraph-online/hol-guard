@@ -206,6 +206,46 @@ def test_a_diagnostic_requests_failure_is_not_the_first_failure(tmp_path, monkey
     assert first == ["native_client_stream_failed"]
 
 
+def test_a_diagnostic_error_frame_leaves_the_failure_code_alone(tmp_path, monkeypatch):
+    # The decode recorded a diagnostic's error frame after its restore, so it
+    # replaced the caller's code and could take the first-failure slot.
+    import json
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner.guard import native_execution, native_resident_client
+    from codex_plugin_scanner.guard.native_approval_errors import FINITE_FAILURE_CODES
+
+    code = min(FINITE_FAILURE_CODES)
+    frame = json.dumps({"error": code, "retryable": True}).encode()
+    monkeypatch.setattr(native_execution, "native_resident_client_request", lambda **_kwargs: frame)
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(path=tmp_path / "runtime", sha256="0" * 64),
+        capabilities=SimpleNamespace(features=("resident-protocol-v2", "fixture-v1")),
+    )
+
+    def ask(*, diagnostic):
+        return native_execution._resident_request(
+            operation="fixture",
+            request={},
+            guard_home=tmp_path,
+            timeout_seconds=1.0,
+            required_feature="fixture-v1",
+            record_resilience=False,
+            diagnostic=diagnostic,
+            status=status,
+        )
+
+    native_resident_client.record_native_resident_client_failure_code(None)
+    with native_resident_client.native_resident_client_first_failure() as first:
+        ask(diagnostic=True)
+        assert native_resident_client.native_resident_client_failure_code() is None
+        ask(diagnostic=False)
+    assert native_resident_client.native_resident_client_failure_code() == code
+    assert first == [code]
+
+
 def test_a_diagnosis_keeps_only_codes_and_a_bounded_time():
     assert note._diagnosis(
         {"cause": "has space", "direct_defer": "/private/path", "authority_elapsed_ms": 10**9, "extra": "x"}
