@@ -124,11 +124,30 @@ pub fn venv_activation_target(command: &str, context: super::PathContext<'_>) ->
 /// whose flattened list would run more than the group does, such as
 /// `false && (a; b)`, keeps its own text: the sink executes what it plans.
 pub fn contained_target(command: &str, context: super::PathContext<'_>) -> Option<String> {
-    let ungrouped = super::runnable_ungrouped_command_list(command);
-    let text = ungrouped.as_deref().unwrap_or(command);
-    let projected = venv_activation_target(text, context).or(ungrouped);
-    let text = projected.as_deref().unwrap_or(command);
-    super::workspace_contained::home_cd::sink_target(text, context).or(projected)
+    contained_target_steps(command, context).pop()
+}
+
+/// Each text [`contained_target`] passes through on the way to its answer:
+/// the ungrouped list, the activation's command, then the home-resolved
+/// spelling, for whichever of those steps apply. Empty when the call is its
+/// own answer.
+pub(super) fn contained_target_steps(
+    command: &str,
+    context: super::PathContext<'_>,
+) -> Vec<String> {
+    let mut steps = Vec::new();
+    if let Some(ungrouped) = super::runnable_ungrouped_command_list(command) {
+        steps.push(ungrouped);
+    }
+    let text = steps.last().map_or(command, String::as_str);
+    if let Some(activated) = venv_activation_target(text, context) {
+        steps.push(activated);
+    }
+    let text = steps.last().map_or(command, String::as_str);
+    if let Some(resolved) = super::workspace_contained::home_cd::sink_target(text, context) {
+        steps.push(resolved);
+    }
+    steps
 }
 
 /// Bounded caller-supplied context, never authenticated provider facts.
@@ -1369,13 +1388,15 @@ fn evaluate_envelope(
         ..context
     };
     // The sink plans the text the runtime hands it: the submitted command, or
-    // its projection with a trailing group or activation removed.
-    let submitted = signals.command.as_deref();
-    let projected = submitted.and_then(|command| contained_target(command, path_context));
+    // its projection with a trailing group or activation removed and a home
+    // path resolved. The model may name any step of that projection.
+    let candidates: Option<Vec<String>> = signals.command.as_deref().map(|command| {
+        std::iter::once(command.to_owned())
+            .chain(contained_target_steps(command, path_context))
+            .collect()
+    });
     let contained_test_reason = command_model
-        .filter(|model| {
-            super::readonly_sink_shape::runs_as_judged(model, submitted, projected.as_deref())
-        })
+        .filter(|model| super::readonly_sink_shape::runs_as_judged(model, candidates.as_deref()))
         .and_then(|model| {
             super::restricted_test_commands::package_script::contained_test_reason(
                 model,
