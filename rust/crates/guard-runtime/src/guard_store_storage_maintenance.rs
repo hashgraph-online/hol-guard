@@ -301,26 +301,42 @@ fn delete_uploaded_cloud_event_batch(connection: &Connection, limits: &Limits) -
 }
 
 fn delete_acked_review_outbox_batch(connection: &Connection, limits: &Limits) -> StoreResult<i64> {
-    let boundary = rowid_boundary(
+    let deleted_old = exec(
         connection,
-        "guard_review_outbox_events",
-        limits.acked_outbox_limit,
-        "where acknowledged_at is not null",
-    )?;
-    exec(
+        "delete from guard_review_outbox_events where stream_sequence in ( \
+           select stream_sequence from guard_review_outbox_events \
+           where acknowledged_at is not null and acknowledged_at < ? \
+           order by acknowledged_at, stream_sequence limit ?)",
+        &[
+            Value::from(limits.cloud_cutoff),
+            Value::from(limits.batch_size),
+        ],
+    )?
+    .max(0);
+    let remaining = limits.batch_size - deleted_old;
+    if remaining <= 0 {
+        return Ok(deleted_old);
+    }
+    let acked_count = query_one(
+        connection,
+        "select count(*) as count from guard_review_outbox_events where acknowledged_at is not null",
+        &[],
+    )?
+    .map_or(0, |row| int(&row, "count"));
+    if acked_count <= limits.acked_outbox_limit {
+        return Ok(deleted_old);
+    }
+    let excess = (acked_count - limits.acked_outbox_limit).min(remaining);
+    let deleted_excess = exec(
         connection,
         "delete from guard_review_outbox_events where stream_sequence in ( \
            select stream_sequence from guard_review_outbox_events \
            where acknowledged_at is not null \
-             and (acknowledged_at < ? or (? is not null and rowid <= ?)) \
            order by acknowledged_at, stream_sequence limit ?)",
-        &[
-            Value::from(limits.cloud_cutoff),
-            boundary.clone(),
-            boundary,
-            Value::from(limits.batch_size),
-        ],
-    )
+        &[Value::from(excess)],
+    )?
+    .max(0);
+    Ok(deleted_old + deleted_excess)
 }
 
 fn expire_stale_pending_approvals_batch(
