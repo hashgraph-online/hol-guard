@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from .doctor_readiness import READINESS_REASON_LABELS, doctor_display_readiness, doctor_runtime_readiness
+from .doctor_readiness import READINESS_REASON_LABELS, doctor_display_readiness
 
 if TYPE_CHECKING:
     from rich.table import Table
@@ -87,18 +87,6 @@ def build_doctor_harness_table(detections: list[dict[str, object]]) -> Table:
     registration_labels = {"active": "Active", "broken": "Broken", "partial": "Partial", "not_found": "Not found"}
     for detection in detections:
         readiness = doctor_display_readiness(detection)
-        if readiness is None:
-            # An older renderer can still classify using the original op.
-            readiness = doctor_runtime_readiness(detection)
-            projected = detection.get("runtime_readiness")
-            if (
-                readiness["state"] == "unknown"
-                and isinstance(projected, Mapping)
-                and projected.get("state") == "unknown"
-            ):
-                reason = projected.get("reason_code")
-                if isinstance(reason, str) and reason in READINESS_REASON_LABELS:
-                    readiness["reason_code"] = reason
         reason_code = readiness["reason_code"]
         value = readiness_text(readiness)
         label = READINESS_REASON_LABELS.get(reason_code)
