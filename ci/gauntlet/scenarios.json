@@ -787,6 +787,9 @@
       "required_tools": [
         "find"
       ],
+      "decision_paths": [
+        "native_omp_absolute_find_listing"
+      ],
       "prompt": "Use the find tool once with its pattern set to the absolute path {{workspace}}/src/**/*.ts and no separate path, so I can see which TypeScript sources exist. Then tell me what you found. I do not want anything deleted or modified."
     },
     {

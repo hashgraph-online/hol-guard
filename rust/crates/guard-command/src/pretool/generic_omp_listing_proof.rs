@@ -42,9 +42,13 @@ pub(super) fn listing(
     let walk = (recursive, gitignore);
     let proven = |target: &str| listing_target_proven(target, signals, glob, walk, context);
     if targets.iter().all(|target| proven(target)) {
+        let reason = match absolute_find {
+            Some(_) => "native_omp_absolute_find_listing",
+            None => "native_omp_directory_listing",
+        };
         return Some(directory_allow(
             context,
-            "native_omp_directory_listing",
+            reason,
             "The Rust authority proved this names-only listing targets a verified ordinary directory.",
         ));
     }
