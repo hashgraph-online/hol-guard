@@ -88,6 +88,12 @@ fn a_leaf_glob_ending_in_a_slash_lists_like_the_bare_glob() {
     }
     let root = std::fs::canonicalize(&root).unwrap();
     let home = root.join("home");
+    // The proof refuses a group-writable directory, so a umask such as 002
+    // must not decide the allow cases.
+    owner_only(
+        &home,
+        &["", "work", "work/one", "work/two", "linked", "app"],
+    );
     std::fs::write(home.join("work/notes.txt"), "notes\n").unwrap();
     std::fs::write(home.join(".ssh/config"), "Host x\n").unwrap();
     std::os::unix::fs::symlink(home.join(".ssh"), home.join("linked/keys")).unwrap();
@@ -131,17 +137,25 @@ fn a_directories_only_glob_needs_a_directory_no_one_else_can_change() {
         "home/group/inner/one",
         "home/app",
         "home/tilde/~/work/one",
+        "home/loose/inner",
     ] {
         std::fs::create_dir_all(root.join(directory)).unwrap();
     }
     let root = std::fs::canonicalize(&root).unwrap();
     let home = root.join("home");
+    owner_only(
+        &home,
+        &["", "work", "work/one", "app", "tilde", "tilde/~", "loose"],
+    );
     let group_writable = std::fs::Permissions::from_mode(0o775);
     std::fs::set_permissions(home.join("shared"), group_writable.clone()).unwrap();
-    std::fs::set_permissions(home.join("group"), group_writable).unwrap();
+    std::fs::set_permissions(home.join("group"), group_writable.clone()).unwrap();
+    std::fs::set_permissions(home.join("loose"), group_writable).unwrap();
     let home_text = home.to_str().unwrap();
     let app = home.join("app");
     let tilde = home.join("tilde");
+    let loose_inner = home.join("loose/inner");
+    let absolute = format!("ls -d '{home_text}'/work/*/");
     for harness in ["codex", "omp", "claude-code"] {
         for (cwd, command, allowed) in [
             (&app, "ls -d ~/work/*/", true),
@@ -153,6 +167,12 @@ fn a_directories_only_glob_needs_a_directory_no_one_else_can_change() {
             // A quoted `~` names the working directory's own `~` entry.
             (&tilde, "ls -d \"~\"/work/*/", false),
             (&tilde, "ls -d ~/work/*/", false),
+            // Another user able to write the working directory, or one above
+            // it, could add that `~` entry once this check has run.
+            (&loose_inner, "ls -d \"~\"/work/*/", false),
+            (&loose_inner, "ls -d ~/work/*/", false),
+            // An absolute word does not read the working directory.
+            (&loose_inner, absolute.as_str(), true),
         ] {
             let (allow, reason) = decision(home_text, cwd.to_str().unwrap(), harness, command);
             assert_eq!(allow, allowed, "{harness}: {command} => {reason}");
@@ -169,4 +189,12 @@ fn a_directories_only_glob_needs_a_directory_no_one_else_can_change() {
         assert!(!allow, "{harness}: another shell HOME => {reason}");
     }
     let _ = std::fs::remove_dir_all(&root);
+}
+
+fn owner_only(home: &std::path::Path, directories: &[&str]) {
+    use std::os::unix::fs::PermissionsExt;
+    for directory in directories {
+        std::fs::set_permissions(home.join(directory), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
+    }
 }

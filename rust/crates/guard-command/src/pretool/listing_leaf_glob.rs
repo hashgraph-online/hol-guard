@@ -171,6 +171,9 @@ fn leaf_glob_matches(value: &str, context: super::super::PathContext<'_>) -> Opt
 /// for a link between this check and the expansion must not reach it:
 /// - `~` must be the shell's HOME, and no entry named `~` may sit in the
 ///   working directory, where a quoted `"~"/work/*/` would read instead;
+///   since another user able to write the working directory could add that
+///   entry after this check, a `~` word also needs a working directory that
+///   only the home's owner or root can change;
 /// - neither the directory nor any directory above it, as spelled or as
 ///   resolved, may be writable by anyone but the home's owner or root.
 fn directories_only_base_is_stable(
@@ -204,7 +207,22 @@ fn directories_only_base_is_stable(
         home.filter(|home| path.starts_with(home))
             .map(std::path::Path::to_path_buf)
     };
-    stable(base, top(base, home).as_deref())
+    let settled = |path: &std::path::Path| {
+        let canonical = std::fs::canonicalize(path).ok();
+        stable(path, top(path, home).as_deref())
+            && canonical.as_deref().is_some_and(|canonical| {
+                stable(
+                    canonical,
+                    top(canonical, canonical_home.as_deref()).as_deref(),
+                )
+            })
+    };
+    let cwd_settled = !directory.starts_with('~')
+        || context
+            .cwd
+            .is_some_and(|cwd| settled(std::path::Path::new(cwd)));
+    cwd_settled
+        && stable(base, top(base, home).as_deref())
         && stable(
             canonical_base,
             top(canonical_base, canonical_home.as_deref()).as_deref(),
