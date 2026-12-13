@@ -11,6 +11,7 @@ from ..native_hook_review_pause import (
     PausePlan,
     PauseSelection,
     complete_native_hook_review_reuse,
+    native_hook_review_claimed_pause_preview,
     native_hook_review_pause_preview,
     terminal_review_selection,
 )
@@ -80,13 +81,25 @@ def select_review_pause(
         if claimed_saved_allow_hash is None and not expired and claim_saved_approval
         else None
     )
-    preview = (
-        native_hook_review_pause_preview(
-            store, **reuse_identity, inputs=continuation, terminal=terminal, deadline=deadline
+    if claimed_saved_allow_hash is None:
+        preview = native_hook_review_pause_preview(
+            store,
+            **reuse_identity,
+            inputs=continuation,
+            terminal=terminal,
+            deadline=deadline,
+            select_without_spend=not claim_saved_approval and not expired,
         )
-        if claimed_saved_allow_hash is None
-        else None
-    )
+    elif not claim_saved_approval:
+        preview = native_hook_review_claimed_pause_preview(
+            store,
+            **reuse_identity,
+            claimed_saved_allow_hash=claimed_saved_allow_hash,
+            claimed_approval_request_id=claimed_approval_request_id,
+            inputs=continuation,
+        )
+    else:
+        preview = None
     if isinstance(preview, PauseSelection):
         if preview.disposition == "expired":
             raise TimeoutError("Native approval review deadline expired")
@@ -128,6 +141,8 @@ def select_review_pause(
         plan = standalone_plan(plan_inputs, guard_home=guard_home, deadline=deadline)
     else:
         require_review_time(deadline)
+    if preview is not None and preview.selected_without_spend:
+        return PauseSelection(plan.action, reuse_hint if plan.action == "reuse" else None)
     if plan.action != "reuse":
         return PauseSelection(plan.action)
     completion = None

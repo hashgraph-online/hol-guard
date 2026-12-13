@@ -7,14 +7,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..native_hook_availability import standalone_unavailable_event
+from ..native_hook_availability import standalone_unavailable_event, unavailable_reason_fields
 from ..native_hook_render import (
     native_render_recording_only_pre_tool,
     native_unavailable_event_response,
 )
 from ..native_resident_client import native_resident_client_failure_code
-from ..native_resident_revival import native_unavailable_reason
-from ..resident_evidence_dispatch import run_resident_evidence
+from ..resident_evidence_dispatch import dispatch_hook_evidence
 
 if TYPE_CHECKING:
     from .hook_worker_native import _HookWorkerNativeHost
@@ -26,7 +25,6 @@ class ReviewDelivery:
 
     reviewed_harness: str | None = None
     receipt: Mapping[str, object] | None = None
-    capture: bool = False
     receipt_recorded: bool = False
     activity_recorded: bool = False
     post_tool_evidence_uncertain: bool = False
@@ -61,14 +59,16 @@ def _handoff(
     if not callable(edge_submit):
         return
 
-    run_resident_evidence(
+    dispatch_hook_evidence(
         host,
-        lambda: edge_submit(
-            receipt=receipt,
-            receipt_recorded=receipt_recorded,
-            activity=activity,
-            activity_recorded=activity_recorded,
-        ),
+        "submit_hook_edge_evidence",
+        {
+            "receipt": receipt,
+            "receipt_recorded": receipt_recorded,
+            "activity": activity,
+            "activity_recorded": activity_recorded,
+        },
+        edge_submit,
     )
 
 
@@ -96,14 +96,14 @@ def submit_post_tool_edge(
     outstanding_receipt = None if receipt_recorded else receipt
     outstanding_payload = None if activity_recorded else payload
     if outstanding_receipt is not None or outstanding_payload is not None:
-        run_resident_evidence(
+        fields: dict[str, object] = {"harness": harness, "payload": outstanding_payload, "receipt": outstanding_receipt}
+        if discovery_recorded:
+            fields["discovery_recorded"] = True
+        dispatch_hook_evidence(
             host,
-            lambda: submit(
-                harness=harness,
-                payload=outstanding_payload,
-                receipt=outstanding_receipt,
-                **({"discovery_recorded": True} if discovery_recorded else {}),
-            ),
+            "submit_post_tool_edge_evidence",
+            fields,
+            submit,
         )
 
 
@@ -148,9 +148,8 @@ def _record_unavailable_native(
 ) -> dict[str, object]:
     failure_code = native_resident_client_failure_code()
     submit = getattr(host.activity_writer, "submit_pre_tool_activity", None)
-    default_reason = "HOL Guard could not check this action right now. Retry the same action once."
-    resolved_reason = reason or native_unavailable_reason(failure_code, default_reason)
-    prompt_reason = resolved_reason if resolved_reason != default_reason else None
+    reason_deadline = structured_outage.deadline if deadline is None and structured_outage is not None else deadline
+    reason_fields = unavailable_reason_fields(reason, failure_code, reason_deadline)
     try:
         native = native_unavailable_event_response(
             payload,
@@ -161,9 +160,8 @@ def _record_unavailable_native(
             record_pre_tool_activity=event_name == "PreToolUse" and callable(submit) and not watch_continue,
             include_structured_outage=structured_outage is not None,
             reason_code=reason_code,
-            reason=resolved_reason,
-            prompt_reason=prompt_reason,
             watch_continue=watch_continue and event_name == "PreToolUse",
+            **reason_fields,
         )
     except (OSError, RuntimeError, TypeError, ValueError):
         native = None
@@ -175,8 +173,7 @@ def _record_unavailable_native(
                 harness,
                 deadline=deadline,
                 reason_code=reason_code,
-                reason=resolved_reason,
-                prompt_reason=prompt_reason,
+                **reason_fields,
             )
         except (OSError, RuntimeError, TypeError, ValueError):
             native = None

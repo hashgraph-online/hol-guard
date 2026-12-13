@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import math
 import sqlite3
+import time
+import uuid
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import asdict
@@ -13,10 +15,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
+from .mdm.runtime_request import runtime_answer
 from .native_runner_authority import native_runner_authority
 
 if TYPE_CHECKING:
-    from .continuation_contract import ContinuationOffer, ContinuationResult
+    from .continuation_contract import ContinuationAction, ContinuationOffer, ContinuationResult
 
 _WAITS_KEY = "codex_hook_waits_for_browser_approval"
 _PROCESS_KEY = "codex_browser_wait_process"
@@ -34,6 +37,28 @@ class LiveHookTarget(NamedTuple):
     process_unavailable: bool
 
 
+def live_hook_target_args(operation: Mapping[str, object] | None, metadata: Mapping[str, object]) -> dict[str, object]:
+    declared = metadata.get(_WAITS_KEY) is True
+    identity = metadata.get(_PROCESS_KEY)
+    without_identity: dict[str, object] = {"operation": None, "metadata": {_WAITS_KEY: declared}}
+    if not isinstance(identity, Mapping) or (operation is None and not declared):
+        return without_identity
+    facts = {key: value for key in _METADATA_TEXT_KEYS if isinstance(value := metadata.get(key), str)}
+    carrier: dict[str, object] = {
+        "operation": None
+        if operation is None
+        else {
+            key: value for key in ("status", "updated_at", "created_at") if isinstance(value := operation.get(key), str)
+        },
+        "metadata": {**facts, _WAITS_KEY: declared, _PROCESS_KEY: dict(identity)},
+    }
+    try:
+        json.dumps(carrier, allow_nan=False, ensure_ascii=False).encode()
+    except (TypeError, ValueError):
+        return without_identity
+    return carrier
+
+
 def native_live_hook_target(
     guard_home: Path,
     *,
@@ -46,20 +71,10 @@ def native_live_hook_target(
     identity = metadata.get(_PROCESS_KEY)
     if not isinstance(identity, Mapping) or (operation is None and not declared):
         return fallback
-    facts = {key: value for key in _METADATA_TEXT_KEYS if isinstance(value := metadata.get(key), str)}
     try:
         answer = native_runner_authority(
             "codex_live_hook_target",
-            {
-                "operation": None
-                if operation is None
-                else {
-                    key: value
-                    for key in ("status", "updated_at", "created_at")
-                    if isinstance(value := operation.get(key), str)
-                },
-                "metadata": {**facts, _WAITS_KEY: declared, _PROCESS_KEY: dict(identity)},
-            },
+            live_hook_target_args(operation, metadata),
             guard_home=guard_home,
         )
         unavailable = answer.get("process_unavailable")
@@ -88,6 +103,15 @@ def offer_wire(offer: ContinuationOffer) -> dict[str, Any]:
     return cast(dict[str, Any], _wire(asdict(offer)))
 
 
+def offer_dto(value: Mapping[str, Any]) -> ContinuationOffer:
+    from .continuation_contract import ContinuationOffer
+
+    fields = dict(value)
+    if fields["wait_deadline"] is not None:
+        fields["wait_deadline"] = datetime.fromisoformat(fields["wait_deadline"])
+    return ContinuationOffer(**fields)
+
+
 def result_wire(result: ContinuationResult) -> dict[str, Any]:
     return cast(dict[str, Any], _wire(asdict(result)))
 
@@ -102,6 +126,46 @@ def result_dto(value: object) -> ContinuationResult | None:
     return ContinuationResult(**fields)
 
 
+def wait_for_claim_result(
+    guard_home: Path,
+    store_path: Path,
+    claim_request_id: str,
+    offer: ContinuationOffer,
+    action: ContinuationAction,
+    *,
+    deadline: float,
+) -> tuple[bool, ContinuationResult | None]:
+    request_id = uuid.uuid4().hex
+
+    def request() -> dict[str, object] | None:
+        # Leave time for the subprocess to return its last observation.
+        budget_ms = min(500, int((deadline - time.monotonic()) * 1_000) - 30)
+        if budget_ms <= 0:
+            return None
+        return {
+            "schema": "guard-continuation-claim-wait-request.v1",
+            "request_id": request_id,
+            "guard_home": str(guard_home),
+            "store_path": str(store_path),
+            "claim_request_id": claim_request_id,
+            "offer": offer_wire(offer),
+            "action": action,
+            "wait_ms": budget_ms,
+        }
+
+    response = runtime_answer(
+        "continuation-claim-wait-v1", "continuation-claim-wait", request, deadline=deadline, output_limit=64 * 1024
+    )
+    if (
+        response is None
+        or response.get("schema") != "guard-continuation-claim-wait-result.v1"
+        or response.get("request_id") != request_id
+        or "result" not in response
+    ):
+        return False, None
+    return True, result_dto(response["result"])
+
+
 def continuation_authority(call: str, *, guard_home: Path | None = None, **args: Any) -> dict[str, Any]:
     carrier = {"call": call, **args}
     for field, marker in (("operation", "operation_metadata_nonfinite"), ("operation_update", "metadata_nonfinite")):
@@ -112,7 +176,11 @@ def continuation_authority(call: str, *, guard_home: Path | None = None, **args:
             carrier[marker] = nonfinite
     if call.startswith("store_") and guard_home is not None:
         carrier["guard_home"] = str(guard_home)
-    result = native_runner_authority("continuation_authority", carrier, guard_home)
+    kind = {
+        "store_finalize_current": "continuation_store_finalize",
+        "store_coordinate": "continuation_store_coordinate",
+    }.get(call, "continuation_authority")
+    result = native_runner_authority(kind, carrier, guard_home)
     projected = result.get("operation_update")
     if isinstance(projected, dict) and isinstance(projected.get("metadata"), dict):
         metadata = projected["metadata"]

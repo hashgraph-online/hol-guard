@@ -144,6 +144,19 @@ pub(crate) fn cli_availability(input: &[u8]) -> Result<Value, String> {
 
 pub(crate) fn availability_query(payload: &Map<String, Value>) -> Value {
     let mut response = availability_response(payload);
+    if let Some(query) = payload.get("runtime_harness_query").and_then(Value::as_str) {
+        response["runtime_harness"] = json!(crate::daemon_edge::runtime_harness_from_query(query));
+    } else if let Some(values) = payload
+        .get("runtime_harness_values")
+        .and_then(Value::as_array)
+    {
+        let harness = values
+            .last()
+            .and_then(Value::as_str)
+            .map(py_strip)
+            .filter(|value| !value.is_empty());
+        response["runtime_harness"] = json!(harness);
+    }
     if let Some(route) = payload
         .get("worker_route_request")
         .and_then(Value::as_object)

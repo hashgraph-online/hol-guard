@@ -393,6 +393,7 @@ mod context_digest_result_check;
 mod context_mcp;
 mod context_usage_meter;
 mod continuation_authority_op;
+mod continuation_claim_wait;
 mod continuation_grants;
 mod continuation_lineage;
 mod continuation_metadata;

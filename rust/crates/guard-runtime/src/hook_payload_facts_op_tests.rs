@@ -47,6 +47,37 @@ fn cli_availability_projects_worker_routes_only_for_the_matching_event_and_harne
 }
 
 #[test]
+fn cli_availability_projects_the_last_nonempty_runtime_harness_value() {
+    for (query, harness) in [
+        (
+            "%72untime-harness=Claude_Code&runtime-harness=",
+            json!("Claude_Code"),
+        ),
+        ("runtime-harness=codex&runtime-harness=+%09", Value::Null),
+        ("runtime-harness=%20claude-code%20", json!("claude-code")),
+        ("unrelated=codex", Value::Null),
+    ] {
+        let input = json!({"runtime_harness_query": query});
+        let output = cli_availability(input.to_string().as_bytes()).unwrap();
+        assert_eq!(output.get("runtime_harness"), Some(&harness));
+    }
+}
+
+#[test]
+fn cli_availability_projects_the_final_decoded_runtime_harness_value() {
+    for (values, harness) in [
+        (json!(["codex", "\u{001c}Cursor\t"]), json!("Cursor")),
+        (json!(["codex", ""]), Value::Null),
+        (json!(["codex", false]), Value::Null),
+        (json!([]), Value::Null),
+    ] {
+        let input = json!({"runtime_harness_values": values});
+        let output = cli_availability(input.to_string().as_bytes()).unwrap();
+        assert_eq!(output.get("runtime_harness"), Some(&harness));
+    }
+}
+
+#[test]
 fn cli_admission_uses_a_bounded_seconds_or_milliseconds_hint() {
     for (payload, budget) in [
         (json!({}), 9.75),

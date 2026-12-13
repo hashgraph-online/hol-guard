@@ -55,14 +55,12 @@ def _valid_native_receipt() -> dict[str, object]:
 def test_native_receipt_link_records_the_edge_receipt() -> None:
     from codex_plugin_scanner.guard.hook_review.hook_worker_native import HookWorkerNativeMixin
 
-    host = SimpleNamespace(_last_native_decision_receipt=None)
+    host = SimpleNamespace()
     # The edge checked the receipt before it answered; only a non-mapping is refused here.
     assert HookWorkerNativeMixin._record_native_decision_receipt(host, ["not", "a", "receipt"]) is None
-    assert host._last_native_decision_receipt is None
     receipt = _valid_native_receipt()
     result = HookWorkerNativeMixin._record_native_decision_receipt(host, receipt)
-    assert result == receipt
-    assert host._last_native_decision_receipt == receipt
+    assert result is receipt
     assert HookWorkerNativeMixin._record_native_decision_receipt(host, None) is None
 
 
@@ -282,11 +280,6 @@ def test_the_daemon_records_a_pre_tool_activity_only_when_the_edge_did_not_queue
         return answer
 
     monkeypatch.setattr("codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native", edge)
-    # Evidence is submitted behind the answer; run it in line to observe it.
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker_native_evidence.run_resident_evidence",
-        lambda _host, act: act(),
-    )
     activities: list[object] = []
     writer = _ReceiptWriter()
     writer.submit_pre_tool_activity = lambda **kwargs: activities.append(kwargs["response"]["policy_action"]) or True  # pyright: ignore[reportAttributeAccessIssue]
@@ -309,7 +302,7 @@ def test_the_daemon_records_a_pre_tool_activity_only_when_the_edge_did_not_queue
     assert activities == ([] if recorded else ["warn"])
 
 
-def test_pre_tool_activity_uses_the_rust_edge_handoff(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_pre_tool_activity_uses_the_rust_edge_handoff() -> None:
     from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
 
     calls: list[dict[str, object]] = []
@@ -323,7 +316,6 @@ def test_pre_tool_activity_uses_the_rust_edge_handoff(monkeypatch: pytest.Monkey
 
     writer = _FinalWriter()
     host = SimpleNamespace(activity_writer=writer, evidence_dispatch=None)
-    monkeypatch.setattr(evidence, "run_resident_evidence", lambda _host, action: action())
 
     response = evidence._record_native_pre_activity(
         host,

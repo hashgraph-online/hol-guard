@@ -6,7 +6,6 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
-from ..native_codex_binding_capture import CodexBindingCaptureWriter
 from ..native_hook_decision import NativeHookDecisionError
 from ..native_hook_direct_route import native_or_daemon_edge
 from ..native_hook_render import (
@@ -76,7 +75,6 @@ if TYPE_CHECKING:
 
 class _HookWorkerNativeHost(Protocol):
     store: GuardStore
-    capture_writer: CodexBindingCaptureWriter | None
     daemon_origin: bool
 
     @property
@@ -91,10 +89,8 @@ class _HookWorkerNativeHost(Protocol):
     @property
     def policy_snapshot_publisher(self) -> object: ...
 
-    _last_native_decision_receipt: dict[str, object] | None
     _native_policy_snapshot: Callable[..., dict[str, object] | None]
     _native_runtime_status: Callable[[], NativeRuntimeStatus]
-    _hook_event_name: Callable[..., str | None]
     _review_raw_hook_native: Callable[..., dict[str, object] | None]
     _review_native_edge_with_snapshot: Callable[..., tuple[dict[str, object], bool]]
     _record_post_tool_activity: Callable[..., None]
@@ -127,8 +123,6 @@ def _containment_outage(
 
 class HookWorkerNativeMixin:
     """Native edge paths kept out of the worker facade."""
-
-    _last_native_decision_receipt: dict[str, object] | None = None
 
     def _apply_structured_unavailable_overlay(
         self: _HookWorkerNativeHost,
@@ -240,7 +234,6 @@ class HookWorkerNativeMixin:
                 accepted_receipt = self._record_native_decision_receipt(edge.get("receipt"))
                 if delivery is not None:
                     delivery.receipt = accepted_receipt
-                    delivery.capture = edge.get("harness") == "codex"
                     delivery.receipt_recorded = edge.get("receipt_recorded") is True
                     delivery.activity_recorded = edge.get("activity_recorded") is True
             if direct_answer:
@@ -472,11 +465,6 @@ class HookWorkerNativeMixin:
         return (_edge_harness_response(edge), True)
 
     def _record_native_decision_receipt(self: _HookWorkerNativeHost, receipt: object) -> Mapping[str, object] | None:
-        """Hold the edge's receipt for this hook; the edge checked it before answering."""
+        """Pass through the receipt the native edge already checked."""
 
-        self._last_native_decision_receipt = None
-        if not isinstance(receipt, dict):
-            return None
-        accepted: dict[str, object] = receipt
-        self._last_native_decision_receipt = accepted
-        return accepted
+        return receipt if isinstance(receipt, dict) else None

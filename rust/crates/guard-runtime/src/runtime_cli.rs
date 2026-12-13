@@ -102,6 +102,10 @@ pub(super) fn run() -> Result<(), String> {
         [command, rest @ ..] if command == codex_sandbox_check::CHECK_COMMAND => {
             std::process::exit(codex_sandbox_check::run(rest))
         }
+        #[cfg(unix)]
+        [command, rest @ ..] if command == binding_capture_op::CLI_COMMAND => {
+            binding_capture_op::run_cli(rest)
+        }
         // Guard Cloud's hosted action evaluator; the same JSON-lines loop as
         // `guard-cloud-action`, so a host with the wheel needs no other binary.
         [command, rest @ ..] if command == "cloud-action" => std::process::exit(
@@ -360,6 +364,13 @@ pub(super) fn run() -> Result<(), String> {
         }
         [command, flag] if hook_exit_code_op::is_command(command) && flag == "--stdin" => {
             let response = hook_exit_code_op::run_command(io::stdin().lock())?;
+            write_bytes_response(&response)
+        }
+        [command, flag]
+            if command == crate::hook_policy_fence_window_op::REVIEW_REFRESH_COMMAND
+                && flag == "--stdin" =>
+        {
+            let response = crate::hook_policy_fence_window_op::run_refresh_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
         [command, flag]

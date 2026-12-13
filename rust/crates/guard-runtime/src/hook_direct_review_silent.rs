@@ -63,7 +63,17 @@ pub(super) fn silent(
         }
         None => unlinked,
     };
-    let reason = setup_reason.unwrap_or(safe_reason);
+    let mut reason = setup_reason.unwrap_or(safe_reason);
+    let redirected = retry_reuses_approval
+        && setup.is_none()
+        && crate::blocked_request_mode::suggest_next_step(
+            context.harness,
+            ask,
+            reason_code,
+            context.guard_home,
+            context.home_dir,
+            &mut reason,
+        );
     // Approving a row that is neither bound to the retry nor eligible for an
     // exact-action Always cannot let the agent run the action, so the reason
     // does not send the user to approve it; nor does an MCP setup reason in
@@ -94,7 +104,7 @@ pub(super) fn silent(
     let notice = setup
         .as_ref()
         .map(|setup| setup.stored(context, oauth_source, &stored_id));
-    let hint = if retry_reuses_approval {
+    let hint = if retry_reuses_approval && !redirected {
         crate::blocked_request_mode::approval_wait_hint_for_home(
             &stored_id,
             context.guard_home,

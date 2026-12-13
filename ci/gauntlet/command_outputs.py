@@ -325,8 +325,17 @@ def cwd_argument_error(scenario: Scenario, calls: list[dict[str, Any]]) -> str |
 
 def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bool:
     """A successful host status cannot replace the required read, search or transformation."""
+    if scenario.id == "omp-native-shell-inline-python-in-a-loop-or-group":
+        # A successful loop must execute both iterations, and each group once.
+        return (
+            tuple(call.get("args", {}).get("command") for call in calls) == scenario.commands
+            and [_text(call) for call in calls] == ["5\n5\n", "5\n", "5\n"]
+        )
     if scenario.id == "omp-native-python-inline-probe-ending-in-a-newline":
         return len(calls) == 1 and _text(calls[0]) == '{"ok": true}\n'
+    if scenario.id == "python-inline-behind-short-timeout":
+        # A run stopped at its deadline can still end the call; require the script's output.
+        return len(calls) == 1 and (_text(calls[0]) or "").strip() == "[0, 1, 2, 3, 4, 5]"
     if scenario.id == "omp-native-shell-quoted-dollar-in-printed-reads":
         # The outer echo can succeed even when an inner program is missing.
         patterns = (
@@ -422,6 +431,13 @@ def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bo
         return _bun_entry_build_match(calls)
     if scenario.id == BUN_TEST_FILE_CASE:
         return _bun_test_file_match(calls)
+    if scenario.id == "omp-native-shell-loops-piped-into-awk-and-sed":
+        # Each filter exits 0 after a failed read; require what the read printed.
+        patterns = (r"[0-9]+\n?", r"[0-9a-f]{4,64}\n?", r"\S+\n?")
+        return len(calls) == len(patterns) and all(
+            re.fullmatch(pattern, _text(call) or "") is not None
+            for call, pattern in zip(calls, patterns, strict=True)
+        )
     if scenario.id not in OUTPUT_SCENARIOS:
         return True
     if len(calls) != len(scenario.commands):

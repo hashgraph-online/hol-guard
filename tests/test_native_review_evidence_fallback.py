@@ -125,24 +125,23 @@ def test_custom_rule_object_cannot_override_the_edge_block_stamp(tmp_path: Path)
 def test_policy_binding_failure_prefers_rust_fail_closed_renderer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from codex_plugin_scanner.guard.hook_review import hook_fail_closed
     from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
 
     seen: dict[str, object] = {}
 
-    def render(harness: str, verdict: Mapping[str, object], **kwargs: object) -> dict[str, object]:
-        seen.update(harness=harness, verdict=dict(verdict), kwargs=kwargs)
+    def render(harness: str, event_name: str, **kwargs: object) -> dict[str, object]:
+        seen.update(harness=harness, event_name=event_name, **kwargs)
         return {"decision": "deny", "renderer": "rust"}
 
-    monkeypatch.setattr(review, "native_render_fail_closed_verdict", render)
-    monkeypatch.setattr(review, "render_pre_tool", lambda *_args, **_kwargs: pytest.fail("legacy renderer used"))
+    monkeypatch.setattr(hook_fail_closed, "native_render_fail_closed_response", render)
 
-    response = review._policy_binding_failed("codex", {"decision": "deny"}, tmp_path)
+    response = review._policy_binding_failed("codex", tmp_path)
 
     assert response == {"decision": "deny", "renderer": "rust"}
     assert seen["harness"] == "codex"
-    verdict = seen["verdict"]
-    assert isinstance(verdict, dict)
-    assert verdict["reason_code"] == "native_review_policy_binding_invalid"
+    assert seen["event_name"] == "PreToolUse"
+    assert seen["reason_code"] == "native_review_policy_binding_invalid"
 
 
 @pytest.mark.parametrize(

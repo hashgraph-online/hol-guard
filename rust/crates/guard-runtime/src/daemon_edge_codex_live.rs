@@ -1,33 +1,33 @@
 //! Native preparation and worker handoff for a waiting Codex hook.
 
 use std::path::Path;
-use std::sync::{mpsc, Arc, Mutex, PoisonError};
-use std::thread;
 use std::time::{Duration, Instant};
 
-use guard_contracts::{
-    GuardStoreResultV1, HookAdapterHostV1, GUARD_STORE_MAX_REQUEST_BYTES, GUARD_STORE_RESULT_SCHEMA,
-};
-use hmac::{Hmac, Mac};
+use guard_contracts::{HookAdapterHostV1, GUARD_STORE_MAX_REQUEST_BYTES};
 use serde_json::{json, Map, Value};
-use sha2::Sha256;
 
 use crate::hook_adapter_op::codex_live_input::MAX_STORE_INPUT_BYTES;
 
 use super::super::super::records::now_isoformat;
-use super::super::super::{CodexOutboxWake, CodexOutboxWakeSlot};
 use super::{library, reply, CallError, NativeReads, ReadConfig, DROPPED};
 
+#[path = "daemon_edge_codex_live_prepared.rs"]
+mod prepared;
+#[cfg(any(unix, windows))]
+use prepared::repair_prepared_store_permissions;
+use prepared::{
+    call_codex_live_prepared, call_codex_live_store, codex_live_projected_review,
+    native_admission_retry, queue_outbox_wake, review_only_request, signed_prepared_args,
+    CODEX_LIVE_PREPARED,
+};
+
 pub(super) const CODEX_LIVE_DECISION: &str = "hook.codex_live_decision";
-const CODEX_LIVE_PREPARED: &str = "hook.codex_live_prepared";
-const CODEX_LIVE_PREPARED_DOMAIN: &[u8] = b"hol-guard:codex-live-prepared:v1\0";
 // Leave room below the library worker's line limit for the signed fresh reply.
 const CODEX_LIVE_FORWARD_LIMIT: usize = 1_500_000;
-const OUTBOX_WAKE_WAIT: Duration = Duration::from_secs(5);
-// A compatibility admission can record a relay binding the tool needs at
-// launch. Give it a brief chance to finish without holding the HTTP reply for
-// the normal library timeout.
-const COMPATIBILITY_ADMISSION_WAIT: Duration = Duration::from_secs(1);
+const FRESH_REVIEW_BUDGET_MS: u64 = 1_450;
+// Give an admission retry time to record the tool's relay binding without
+// holding the HTTP reply for the normal library timeout.
+const ADMISSION_RETRY_WAIT: Duration = Duration::from_secs(1);
 
 fn dropped(config: &ReadConfig, phase: &'static str) -> Option<(u16, Value, bool)> {
     let _ = super::super::record_diagnostic(
@@ -151,153 +151,6 @@ fn live_context_within_store_limit(
     escaped_bytes < GUARD_STORE_MAX_REQUEST_BYTES - 64 * 1024 - 128
 }
 
-fn call_codex_live_store(
-    config: &ReadConfig,
-    reads: &NativeReads,
-    method: &str,
-    args: Map<String, Value>,
-) -> Result<Option<GuardStoreResultV1>, ()> {
-    let Ok(state) = std::fs::canonicalize(Path::new(&config.guard_home).join("native-runtime"))
-    else {
-        return Ok(None);
-    };
-    let budget = Duration::from_millis(config.busy_timeout_ms);
-    let deadline = Instant::now() + budget;
-    let Ok(_gate) =
-        crate::hook_evidence_store_gate::hold_storage_gate(Path::new(&config.guard_home), budget)
-    else {
-        return Ok(None);
-    };
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
-        return Ok(None);
-    }
-    let timeout_ms = u64::try_from(remaining.as_micros().div_ceil(1_000)).map_err(|_| ())?;
-    let request = reads.store_request(config, method, args, timeout_ms);
-    let digest = crate::guard_store_op::request_digest(&request).map_err(|_| ())?;
-    let encoded = serde_json::to_vec(&json!({
-        "operation": "guard_store",
-        "deadline_budget_ms": timeout_ms,
-        "request": request,
-    }))
-    .map_err(|_| ())?;
-    let Some(raw) = crate::managed_resident::request_existing_owner(&state, &encoded, deadline)
-        .map_err(|_| ())?
-    else {
-        return Ok(None);
-    };
-    let wire = crate::strict_json_value(&raw).map_err(|_| ())?;
-    let reply: GuardStoreResultV1 = serde_json::from_value(wire).map_err(|_| ())?;
-    if reply.schema != GUARD_STORE_RESULT_SCHEMA
-        || reply.request_id != request.request_id
-        || reply.request_sha256 != digest
-        || reply.outbox_generation.is_some_and(|value| value < 0)
-    {
-        return Err(());
-    }
-    Ok(Some(reply))
-}
-
-/// Select the review inputs already bound to the waiting approval by the store.
-/// An absent projection leaves older residents' preparation usable.
-fn codex_live_projected_review(prepared: &Value, request_id: &str) -> Option<Value> {
-    let original = prepared.get("original_input")?;
-    let projected = &prepared["precheck"];
-    let facts = &projected["facts"];
-    let precheck = &original["precheck"];
-    let workspace = &projected["workspace"];
-    let payload = &original["hook_payload"];
-    let claimed_hash = &precheck["claimed_saved_allow_hash"];
-    let claimed_id = &precheck["claimed_approval_request_id"];
-    let valid_claim = (claimed_hash.is_null() && claimed_id.is_null())
-        || (claimed_hash.as_str().is_some_and(|hash| !hash.is_empty())
-            && claimed_id.as_str() == Some(request_id));
-    if original.as_object().is_none_or(|fields| fields.len() != 2)
-        || facts["request_id"] != request_id
-        || facts["authority_resolved"] != prepared["authority_resolved"]
-        || !(workspace.is_null() || workspace.is_string())
-        || !payload.is_array()
-        || precheck["review_required"] != true
-        || !precheck.as_object().is_some_and(|fields| {
-            fields.len() == 3
-                && fields.contains_key("claimed_saved_allow_hash")
-                && fields.contains_key("claimed_approval_request_id")
-        })
-        || !valid_claim
-    {
-        return Some(Value::Null);
-    }
-    Some(json!({
-        "workspace": workspace,
-        "claimed_saved_allow_hash": claimed_hash,
-        "claimed_approval_request_id": claimed_id,
-    }))
-}
-
-fn signed_prepared_args(config: &ReadConfig, message: Value) -> Result<Value, CallError> {
-    let encoded = serde_json::to_string(&message).map_err(|_| CallError::NoAnswer)?;
-    let mut mac = Hmac::<Sha256>::new_from_slice(&config.token).map_err(|_| CallError::NoAnswer)?;
-    mac.update(CODEX_LIVE_PREPARED_DOMAIN);
-    mac.update(encoded.as_bytes());
-    Ok(json!({"message": encoded, "signature": hex::encode(mac.finalize().into_bytes())}))
-}
-
-fn call_codex_live_prepared(config: &ReadConfig, message: Value) -> Result<Value, CallError> {
-    library::call_resident(
-        config,
-        CODEX_LIVE_PREPARED,
-        signed_prepared_args(config, message)?,
-    )
-}
-
-fn wake_outbox_after_settlement(reads: &NativeReads, config: &ReadConfig, generation: i64) {
-    let Some(current) = reads
-        .config()
-        .filter(|current| std::ptr::eq(current.as_ref(), config))
-    else {
-        return;
-    };
-    let wake = reads.codex_live_outbox_wake.get_or_init(|| {
-        let (signal, ready) = mpsc::sync_channel(1);
-        let pending: CodexOutboxWakeSlot = Arc::new(Mutex::new(None));
-        let slot = Arc::clone(&pending);
-        thread::Builder::new()
-            .name("daemon-codex-live-outbox".to_owned())
-            .spawn(move || {
-                for () in ready {
-                    let next = slot.lock().unwrap_or_else(PoisonError::into_inner).take();
-                    let Some((config, generation)) = next else {
-                        continue;
-                    };
-                    let message = json!({"store_effects": true, "outbox_generation": generation});
-                    if let Ok(args) = signed_prepared_args(&config, message) {
-                        let _ = library::call_resident_within(
-                            &config,
-                            CODEX_LIVE_PREPARED,
-                            args,
-                            OUTBOX_WAKE_WAIT,
-                        );
-                    }
-                }
-            })
-            .ok()?;
-        Some(CodexOutboxWake { pending, signal })
-    });
-    if let Some(wake) = wake {
-        // One pending notification is enough to read the durable outbox.
-        // Request threads can enqueue out of commit order.
-        let mut pending = wake.pending.lock().unwrap_or_else(PoisonError::into_inner);
-        if pending
-            .as_ref()
-            .is_none_or(|(config, queued)| !Arc::ptr_eq(config, &current) || generation > *queued)
-        {
-            *pending = Some((current, generation));
-        }
-        drop(pending);
-        let _ = wake.signal.try_send(());
-    }
-}
-
 fn complete_prepared(
     config: &ReadConfig,
     reads: &NativeReads,
@@ -344,7 +197,8 @@ fn complete_prepared(
         }
         "complete_codex_live_review"
     };
-    let result = match call_codex_live_store(config, reads, method, args) {
+    let deadline = Instant::now() + Duration::from_millis(config.busy_timeout_ms);
+    let result = match call_codex_live_store(config, reads, method, args, deadline) {
         Ok(Some(result)) => result,
         Ok(None) => return None,
         Err(()) => return dropped(config, "completion_store_result_unavailable"),
@@ -367,24 +221,28 @@ fn complete_prepared(
             ));
             let completed = body.get("completed") == Some(&Value::Bool(true));
             let needs_admission = completed
-                && !fresh_review.is_null()
+                && fresh_review["approval_reuse_status"] == "accepted"
                 && body.get("action").and_then(Value::as_str) == Some("allow")
                 && body.get("review_admission_handled") != Some(&Value::Bool(true));
             if let Some(generation) = generation {
-                wake_outbox_after_settlement(reads, config, generation);
+                queue_outbox_wake(reads, config, generation);
             }
             if needs_admission {
-                continuation["settled"] = Value::Object(body.clone());
-                continuation["outbox_generation"] = Value::Null;
-                // Even if the older admission callback fails, the spending
-                // decision is already durable and must not be submitted again.
-                if let Ok(args) = signed_prepared_args(config, std::mem::take(continuation)) {
-                    let _ = library::call_resident_within(
-                        config,
-                        CODEX_LIVE_PREPARED,
-                        args,
-                        COMPATIBILITY_ADMISSION_WAIT,
-                    );
+                let deadline = Instant::now() + ADMISSION_RETRY_WAIT;
+                if !native_admission_retry(config, reads, continuation, &now, deadline) {
+                    continuation["settled"] = Value::Object(body.clone());
+                    continuation["outbox_generation"] = Value::Null;
+                    if let Ok(args) = signed_prepared_args(config, std::mem::take(continuation)) {
+                        let remaining = deadline.saturating_duration_since(Instant::now());
+                        if !remaining.is_zero() {
+                            let _ = library::call_resident_within(
+                                config,
+                                CODEX_LIVE_PREPARED,
+                                args,
+                                remaining,
+                            );
+                        }
+                    }
                 }
             }
             body.remove("review_admission_handled");
@@ -451,8 +309,14 @@ fn codex_live_with_native_preparation(
         ("precheck_projection".to_owned(), Value::Bool(true)),
         ("live_input".to_owned(), original),
     ]);
-    let result = match call_codex_live_store(config, reads, "prepare_codex_live_decision", prepare)
-    {
+    let deadline = Instant::now() + Duration::from_millis(config.busy_timeout_ms);
+    let result = match call_codex_live_store(
+        config,
+        reads,
+        "prepare_codex_live_decision",
+        prepare,
+        deadline,
+    ) {
         Ok(Some(reply)) => reply,
         Ok(None) => return None,
         // Preparation may have committed an authority audit before its reply was lost.
@@ -494,10 +358,40 @@ fn codex_live_with_native_preparation(
         let Some(metadata) = continuation["prepared"].as_object_mut() else {
             return dropped(config, "preparation_projection_invalid");
         };
-        metadata.remove("original_input");
+        let original_input = metadata.remove("original_input");
         if needs_review {
-            let mut request = continuation.clone();
-            request["review_only"] = Value::Bool(true);
+            let projected_payload = original_input
+                .filter(|_| probe["projected_hook_payload"] == true)
+                .and_then(|mut original| original.as_object_mut()?.remove("hook_payload"));
+            let mut request = review_only_request(&continuation, projected_payload);
+            let projected = request["payload"]["projected_hook_payload"].is_array();
+            #[cfg(any(unix, windows))]
+            if projected && repair_prepared_store_permissions(Path::new(&config.guard_home)) {
+                request["payload"]["store_permissions_repaired"] = Value::Bool(true);
+            }
+            #[cfg(any(unix, windows))]
+            if projected
+                && request["projected_review"]["workspace"]
+                    .as_str()
+                    .is_some_and(|workspace| {
+                        library::readiness::workspace_ready(
+                            config,
+                            workspace,
+                            Instant::now() + Duration::from_millis(FRESH_REVIEW_BUDGET_MS),
+                        )
+                    })
+            {
+                // The worker still re-reads the live binding before review.
+                request["payload"]["workspace_policy_observed"] = Value::Bool(true);
+            }
+            if projected
+                && request["failure"].is_null()
+                && result
+                    .outbox_generation
+                    .is_some_and(|generation| queue_outbox_wake(reads, config, generation))
+            {
+                request["outbox_generation"] = Value::Null;
+            }
             let Ok(answer) = call_codex_live_prepared(config, request) else {
                 return dropped(config, "fresh_review_worker_unavailable");
             };
@@ -508,7 +402,7 @@ fn codex_live_with_native_preparation(
                 return dropped(config, "fresh_review_worker_result_invalid");
             };
             continuation["fresh_review"] = fresh_review.clone();
-            // The worker delivered the preparation wake before reviewing.
+            // The preparation wake was dispatched before this verdict.
             continuation["outbox_generation"] = Value::Null;
         }
         if let Some(answer) = complete_prepared(config, reads, &mut continuation) {

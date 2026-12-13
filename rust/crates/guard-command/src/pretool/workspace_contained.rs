@@ -48,7 +48,7 @@ mod credential_names;
 #[path = "workspace_contained_cwd.rs"]
 mod cwd;
 #[path = "workspace_contained_environment_reads.rs"]
-mod environment_reads;
+pub(crate) mod environment_reads;
 #[path = "workspace_contained_find_delete.rs"]
 mod find_delete;
 #[path = "workspace_contained_git.rs"]

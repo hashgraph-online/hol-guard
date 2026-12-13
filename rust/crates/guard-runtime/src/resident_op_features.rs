@@ -9,21 +9,25 @@ pub(crate) const CURSOR_BRIDGE_FEATURES: [&str; 3] = [
     crate::cursor_hook_descriptor::FEATURE,
 ];
 
-pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 10] = [
+pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 13] = [
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_WRITER_FEATURE,
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_POST_TOOL_FEATURE,
     crate::hook_evidence_writer_op::HOOK_POST_TOOL_EDGE_EVIDENCE_FEATURE,
     crate::hook_evidence_writer_op::HOOK_POST_TOOL_EDGE_EVIDENCE_V2_FEATURE,
     crate::hook_evidence_writer_op::HOOK_POST_TOOL_SINGLE_EVIDENCE_ROUTE_FEATURE,
+    "hook-post-tool-discovery-handoff-v1",
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_PRE_TOOL_FEATURE,
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_FINAL_PRE_TOOL_FEATURE,
     crate::hook_evidence_writer_op::HOOK_EDGE_EVIDENCE_FEATURE,
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_HEALTH_FEATURE,
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_HEALTH_ACK_FEATURE,
+    crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_OBSERVATION_FEATURE,
+    crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_HEALTH_TRANSITION_FEATURE,
 ];
 
 pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::resident_hook_edge_envelope::FEATURE,
+    crate::resident_hook_edge_envelope::SOURCE_ROUTE_FEATURE,
     crate::hook_worker_route::FEATURE,
     crate::hook_policy_fence_window_op::POST_TOOL_REVIEW_REFRESH_FEATURE,
     crate::hook_direct_counters::VIA_DAEMON_FEATURE,
@@ -74,6 +78,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     guard_contracts::APPROVAL_REUSE_DIAGNOSTIC_REUSE_FEATURE,
     guard_contracts::APPROVAL_BULK_ELIGIBILITY_FEATURE,
     guard_contracts::CODEX_REQUEST_RESUME_FEATURE,
+    crate::continuation_claim_wait::FEATURE,
     guard_contracts::APPROVAL_QUEUE_IDENTITY_FEATURE,
     guard_contracts::EXTENSION_CONTROL_TERMINAL_FEATURE,
     guard_contracts::APPROVAL_RESOLUTION_PLAN_FEATURE,
@@ -92,6 +97,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     guard_contracts::COMMAND_EXPRESSION_VALIDATION_FEATURE,
     guard_contracts::REVIEWED_INVOCATION_BINDINGS_FEATURE,
     guard_contracts::HOOK_RENDER_FEATURE,
+    crate::hook_render_op::unavailable_event::FAILURE_REASON_FEATURE,
     guard_contracts::GUARD_STORE_FEATURE,
     guard_contracts::APPROVAL_GATE_FEATURE,
     guard_contracts::PACKAGE_AUTHORITY_FEATURE,
@@ -333,6 +339,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-codex-mcp-setup-v1",
     "native-codex-app-server-target-v1",
     "native-hook-exit-code-v1",
+    crate::hook_policy_fence_window_op::REVIEW_REFRESH_FEATURE,
     "native-codex-hook-paths-v1",
     "native-workspace-skills-scan-v1",
     "native-store-quarantine-forensics-v1",

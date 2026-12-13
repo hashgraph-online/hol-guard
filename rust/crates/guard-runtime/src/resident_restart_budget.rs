@@ -27,7 +27,7 @@ const BUDGET_LOCK_RETRY_DELAY: Duration = Duration::from_millis(25);
 const BUDGET_LOCK_RETRIES: u32 = 20;
 const BUDGET_SCHEMA: &str = "hol-guard-resident-restart-budget.v1";
 const BUDGET_LOCK_FILE: &str = "restart-budget.lock";
-pub(super) const CIRCUIT_OPEN: &str = "native_resident_restart_circuit_open";
+pub(crate) const CIRCUIT_OPEN: &str = "native_resident_restart_circuit_open";
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

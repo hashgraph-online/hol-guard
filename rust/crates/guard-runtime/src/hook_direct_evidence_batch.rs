@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use serde_json::{json, Value};
 
-use super::{encode, DirectEvidenceQueue};
+use super::{encode, Batch, DirectEvidenceQueue};
 
 const PAGES_PER_WAKE: usize = 8;
 const BATCH_EXPIRED: &str = "direct_hook_evidence_batch_deadline";
@@ -30,12 +30,13 @@ pub(super) struct CommittedBatch {
 }
 
 impl CommittedBatch {
+    #[cfg(test)]
     pub(super) fn into_wire(
         self,
         queue: &DirectEvidenceQueue,
         acknowledged: Option<&str>,
     ) -> Result<Vec<u8>, String> {
-        self.into_wire_with_consumer(queue, acknowledged, None)
+        self.into_wire_with_consumer(queue, acknowledged, None, None)
     }
 
     pub(super) fn into_wire_with_consumer(
@@ -43,6 +44,7 @@ impl CommittedBatch {
         queue: &DirectEvidenceQueue,
         acknowledged: Option<&str>,
         consumer: Option<Value>,
+        batch: Option<&Batch>,
     ) -> Result<Vec<u8>, String> {
         let failed = self.failure.is_some();
         let mut page = json!({
@@ -69,6 +71,10 @@ impl CommittedBatch {
         }
         if let Some(totals) = self.native_totals {
             page["native_totals"] = totals;
+        }
+        if let Some(batch) = batch.filter(|batch| batch.observation.is_some()) {
+            page["observation"] =
+                super::observation::project(batch, &page, self.store_fatal.as_ref());
         }
         encode(page, self.store_fatal)
     }

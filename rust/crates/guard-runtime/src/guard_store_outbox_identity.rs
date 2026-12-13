@@ -98,6 +98,31 @@ pub(crate) fn correlation_shaped(text: &str) -> bool {
         })
 }
 
+/// Keep the first canonical correlation carried by the request, then derive
+/// one from the local request ID when no upstream binding was saved.
+pub(crate) fn continuation_correlation(
+    request: &Value,
+    metadata: &Value,
+    request_id: &str,
+) -> Option<String> {
+    [
+        &request["continuation_snapshot"],
+        &request["continuation_snapshot_json"],
+        metadata,
+        &request["decision_v2_json"],
+        &request["action_envelope_json"],
+        request,
+    ]
+    .into_iter()
+    .filter(|source| source.is_object())
+    .flat_map(|source| ["correlationId", "correlation_id"].map(|key| &source[key]))
+    .filter_map(Value::as_str)
+    .map(py_strip)
+    .find(|text| correlation_shaped(text))
+    .map(str::to_owned)
+    .or_else(|| correlation_id(request_id))
+}
+
 fn stripped(value: Option<&Value>) -> Option<&str> {
     let text = py_strip(value?.as_str()?);
     (!text.is_empty()).then_some(text)

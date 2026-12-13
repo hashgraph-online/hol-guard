@@ -6,12 +6,13 @@ import json
 import re
 import time
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from .hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
 from .native_approval_errors import resident_refusal_code
+from .native_hook_edge_envelope import _encode_hook_envelope
 from .native_payload_facts import current_hook_execution_environment
 from .native_post_tool_evidence import POST_TOOL_EVIDENCE_ACK_FEATURE, PRE_SEND_REFUSALS, PostToolEvidenceAttempt
 from .native_resident_client import (
@@ -28,6 +29,7 @@ from .native_runtime_resilience import (
 
 _EDGE_FEATURE = "hook-envelope-v2"
 _NATIVE_ENVELOPE_FEATURE = "native-hook-edge-envelope-v1"
+_SOURCE_ROUTE_FEATURE = "native-hook-edge-source-route-v1"
 _CLIENT_FEATURE = "native-resident-client-v1"
 _RESPONSE_FEATURE = "hook-harness-response-v1"
 # Python no longer re-checks the edge result or receipt; only a resident that
@@ -38,7 +40,6 @@ _SELF_CHECK_FEATURE = "edge-self-check-v1"
 STRUCTURED_OUTPUT_FEATURE = "edge-structured-output-v1"
 STRUCTURED_OUTPUT_BINDING_FEATURE = "edge-structured-output-binding-v1"
 _UNSUPPORTED_EVENT_CODE = "native_hook_event_unsupported"
-_MAX_REQUEST_BYTES = 6 * 1024 * 1024
 _LOCAL_CLI_RULE_FEATURE = "edge-local-cli-rule-v1"
 _LOCAL_CLI_RULE_STAMP_FEATURE = "edge-local-cli-rule-stamp-v1"
 # The custom extension rule is read after the review, and identifying a
@@ -211,96 +212,6 @@ def _decode_edge(payload: object) -> dict[str, Any] | None:
     return payload
 
 
-def _encode_hook_envelope(
-    *,
-    payload: dict[str, object],
-    harness: str,
-    event: str,
-    guard_home: Path,
-    home_dir: Path,
-    cwd: Path | None,
-    source_ref_external_allowed: bool,
-    deadline_budget_ms: int,
-    snapshot: Mapping[str, object],
-    execution_context_supported: bool = False,
-    request_id: str | None = None,
-    recording_only: bool = False,
-    local_cli_rules: Mapping[str, object] | None = None,
-    observe_local_cli: bool = False,
-    record_receipt: bool = False,
-    record_pre_tool_activity: bool = False,
-    record_activity: bool = False,
-    post_tool_evidence_ack: bool = False,
-    structured_output_config: Mapping[str, object] | None = None,
-    containment_sink: Sequence[str] | None = None,
-    native_sink: bool = False,
-    native_envelope: bool = False,
-) -> bytes | None:
-    raw_payload = dict(payload)
-    caller_context = raw_payload.pop(HOOK_EXECUTION_ENVIRONMENT_KEY, None)
-    envelope: dict[str, object] = {
-        "schema": "guard-hook-edge-client.v1" if native_envelope else "guard-hook-envelope.v2",
-        "request_id": request_id,
-        "harness": harness,
-        "event": event,
-        "raw_payload": raw_payload,
-        "deadline_budget_ms": deadline_budget_ms,
-        # The resident already authenticated and cached the full snapshot at
-        # push/startup. Keep the request binding compact so each hook only
-        # carries the generation and identity it must match, rather than
-        # re-deserializing and re-authenticating the complete policy.
-        "policy_snapshot": {
-            "generation": snapshot["generation"],
-            "policy_digest": snapshot.get("policy_digest"),
-            "runtime_identity": snapshot.get("runtime_identity"),
-        },
-        "source": {
-            "cwd": str(cwd) if cwd is not None else None,
-            "home_dir": str(home_dir),
-            "guard_home": str(guard_home),
-            "source_ref_external_allowed": source_ref_external_allowed,
-        },
-    }
-    if not native_envelope:
-        envelope["policy_generation"] = snapshot["generation"]
-    if recording_only:
-        envelope["recording_only"] = True
-    if local_cli_rules is not None:
-        envelope["local_cli_rules"] = dict(local_cli_rules)
-    if observe_local_cli:
-        envelope["observe_local_cli"] = True
-    if record_receipt:
-        envelope["record_receipt"] = True
-    # Legacy peers need the caller to expand the receipt's activity flags.
-    if record_pre_tool_activity or (record_receipt and not native_envelope):
-        envelope["record_pre_tool_activity"] = True
-    if record_activity or (record_receipt and not native_envelope):
-        envelope["record_activity"] = True
-    if post_tool_evidence_ack:
-        envelope["post_tool_evidence_ack"] = True
-    if structured_output_config is not None:
-        envelope["structured_output_config"] = dict(structured_output_config)
-    if containment_sink is not None:
-        sink: dict[str, object] = {"sink_command": list(containment_sink)}
-        if native_sink and not native_envelope:
-            sink["native_sink"] = True
-        envelope["containment_sink"] = sink
-    if execution_context_supported and caller_context is not None:
-        if not isinstance(caller_context, Mapping):
-            return None
-        cast(dict[str, Any], envelope["source"])["execution_environment"] = dict(caller_context)
-    try:
-        encoded = json.dumps(
-            envelope,
-            separators=(",", ":"),
-            ensure_ascii=False,
-            allow_nan=False,
-        ).encode()
-    except (TypeError, ValueError):
-        return None
-    return encoded if len(encoded) <= _MAX_REQUEST_BYTES else None
-
-
 def review_raw_hook_native(
     *,
     payload: dict[str, object],
@@ -312,6 +223,7 @@ def review_raw_hook_native(
     source_ref_external_allowed: bool,
     observe_mode: bool,
     deadline: float | None,
+    source_route_harness: str | None = None,
     policy_snapshot: Mapping[str, object] | None = None,
     runtime_status: NativeRuntimeStatus | None = None,
     request_id: str | None = None,
@@ -384,6 +296,12 @@ def review_raw_hook_native(
     ):
         return None
     native_envelope = _NATIVE_ENVELOPE_FEATURE in status.capabilities.features
+    if source_route_harness is not None and (
+        not native_envelope or _SOURCE_ROUTE_FEATURE not in status.capabilities.features
+    ):
+        # Older launchers can only transport the legacy envelope flag.
+        source_ref_external_allowed = source_route_harness.strip().lower().replace("_", "-") in {"pi", "omp"}
+        source_route_harness = None
     if local_cli_rules is not None and _REVIEW_PAYLOAD_FACTS_FEATURE in required_features and not native_envelope:
         local_cli_rules = {**local_cli_rules, "review_payload_facts": True}
     rust_probe_request_id = _rust_probe_request_id(payload)
@@ -442,6 +360,7 @@ def review_raw_hook_native(
         home_dir=home_dir,
         cwd=cwd,
         source_ref_external_allowed=source_ref_external_allowed,
+        source_route_harness=source_route_harness,
         deadline_budget_ms=deadline_budget_ms,
         snapshot=snapshot,
         execution_context_supported=execution_context_supported,

@@ -44,7 +44,7 @@ pub(crate) fn evaluate(args: &Value) -> KindResult {
     match args["call"].as_str().ok_or(ERR_INVALID)? {
         "project" => project(args),
         "snapshot" => Ok(json!({"snapshot": snapshot(&args["value"])})),
-        "coordinate" => coordinate(args),
+        "coordinate" => coordinate(args, false),
         "finalize" => finalize(args),
         "offer" => offer(args),
         "replay" => replay(args),
@@ -71,12 +71,59 @@ pub(crate) fn evaluate(args: &Value) -> KindResult {
     }
 }
 pub(crate) fn replay(args: &Value) -> KindResult {
-    let value = &args["prior"];
     let offer = &args["offer"];
-    if value["continuation_offer_hash"] != offer_hash(offer, false)?
-        || value["continuation_action"] != args["action"]
+    let hash = offer_hash(offer, false)?;
+    Ok(json!({"result": replay_result(&args["prior"], offer, &args["action"], &hash)}))
+}
+
+pub(crate) fn replay_plan(args: &Value) -> KindResult {
+    let offer = &args["offer"];
+    let existing = &args["prior"];
+    let action = &args["action"];
+    let mut selected = offer.clone();
+    let mut hash = offer_hash(offer, false)?;
+    let mut frozen_deadline = Value::Null;
+    // The original hook may finish after recording its offer but before the
+    // caller checks for a live hook. Only its exact terminal binding can
+    // replace the newly computed offer.
+    if offer["capability"] != "suspended-response"
+        && existing["continuation_capability"] == "suspended-response"
+        && existing["continuation_action"] == *action
+        && existing["continuation_status"]
+            .as_str()
+            .is_some_and(|status| status != "waiting")
     {
-        return Ok(json!({"result":Value::Null}));
+        let snapshot = snapshot(&args["snapshot"]);
+        if snapshot["capability"] == "suspended-response"
+            && snapshot["correlationId"] == offer["correlation_id"]
+        {
+            let frozen = json!({
+                "correlation_id": offer["correlation_id"],
+                "harness": offer["harness"],
+                "contract_version": offer["contract_version"],
+                "capability": "suspended-response",
+                "original_hook_attached": true,
+                "wait_deadline": snapshot["waitDeadline"],
+                "opaque_target_id": null,
+            });
+            let frozen_hash = offer_hash(&frozen, false)?;
+            if existing["continuation_offer_hash"] == frozen_hash {
+                selected = frozen;
+                hash = frozen_hash;
+                frozen_deadline = snapshot["waitDeadline"].clone();
+            }
+        }
+    }
+    Ok(json!({
+        "offer_hash": hash,
+        "frozen_deadline": frozen_deadline,
+        "result": replay_result(existing, &selected, action, &hash),
+    }))
+}
+
+fn replay_result(value: &Value, offer: &Value, action: &Value, hash: &str) -> Value {
+    if value["continuation_offer_hash"] != hash || value["continuation_action"] != *action {
+        return Value::Null;
     }
     let Some(state) = text(&value["continuation_status"]).filter(|s| {
         matches!(
@@ -90,7 +137,7 @@ pub(crate) fn replay(args: &Value) -> KindResult {
                 | "waiting"
         )
     }) else {
-        return Ok(json!({"result":Value::Null}));
+        return Value::Null;
     };
     let completed = text(&value["continuation_completed_at"])
         .filter(|value| has_time_zone(value))
@@ -102,16 +149,14 @@ pub(crate) fn replay(args: &Value) -> KindResult {
         .and_then(|values| values.iter().find(|v| v.is_object()))
         .and_then(|v| text(&v["evidenceId"]));
     let (Some(completed), Some(evidence)) = (completed, evidence) else {
-        return Ok(json!({"result":Value::Null}));
+        return Value::Null;
     };
     let reason = text(&value["continuation_reason"])
         .unwrap_or(state)
         .chars()
         .take(128)
         .collect::<String>();
-    Ok(
-        json!({"result":{"correlation_id":offer["correlation_id"],"capability":offer["capability"],"status":state,"reason":reason,"completed_at":completed,"evidence_id":evidence}}),
-    )
+    json!({"correlation_id":offer["correlation_id"],"capability":offer["capability"],"status":state,"reason":reason,"completed_at":completed,"evidence_id":evidence})
 }
 
 pub(crate) fn has_time_zone(value: &str) -> bool {
@@ -162,6 +207,18 @@ pub(crate) fn offer(args: &Value) -> KindResult {
         "contract_version":"guard.harness-continuation.v2"}}),
     )
 }
+
+pub(crate) fn request_offer(args: &Value) -> KindResult {
+    let correlation = crate::guard_store_outbox_identity::continuation_correlation(
+        &args["request"],
+        &args["operation_metadata"],
+        text(&args["request_id"]).ok_or(ERR_INVALID)?,
+    )
+    .ok_or(ERR_INVALID)?;
+    let mut facts = args["facts"].as_object().ok_or(ERR_INVALID)?.clone();
+    facts.insert("correlation_id".to_owned(), json!(correlation));
+    offer(&Value::Object(facts))
+}
 pub(crate) fn finalize(args: &Value) -> KindResult {
     let projection = project(args)?;
     let offer = &args["offer"];
@@ -211,7 +268,11 @@ fn make_result(offer: &Value, state: &str, reason: &str, args: &Value) -> Value 
     json!({"correlation_id":offer["correlation_id"],"capability":offer["capability"],"status":state,
         "reason":reason.chars().take(128).collect::<String>(),"completed_at":args["now"],"evidence_id":args["evidence_id"]})
 }
-fn coordinate(args: &Value) -> KindResult {
+pub(crate) fn coordinate_store(args: &Value) -> KindResult {
+    coordinate(args, true)
+}
+
+fn coordinate(args: &Value, attached_hook_waits: bool) -> KindResult {
     let offer = &args["offer"];
     let capability = text(&offer["capability"]).ok_or(ERR_INVALID)?;
     let terminal = if args["action"] == "block" {
@@ -231,6 +292,11 @@ fn coordinate(args: &Value) -> KindResult {
                 .ok_or(ERR_INVALID)?
     {
         Some(("manual_retry_required", "wait_window_expired"))
+    } else if attached_hook_waits && capability == "suspended-response" {
+        if offer["original_hook_attached"] != true || offer["wait_deadline"].is_null() {
+            return Err(ERR_INVALID);
+        }
+        Some(("waiting", "original_hook_waiting"))
     } else {
         None
     };

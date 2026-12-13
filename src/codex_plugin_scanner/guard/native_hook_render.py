@@ -122,6 +122,7 @@ def native_unavailable_event_response(
     reason_code: str | None = None,
     reason: str | None = None,
     prompt_reason: str | None = None,
+    failure_code: str | None = None,
     watch_continue: bool = False,
 ) -> dict[str, object] | None:
     """Ask Rust for the canonical event and its outage response.
@@ -144,10 +145,14 @@ def native_unavailable_event_response(
         params["reason"] = reason
     if prompt_reason is not None:
         params["prompt_reason"] = prompt_reason
+    if failure_code is not None:
+        params["failure_code"] = failure_code
     if watch_continue:
         params["watch_continue"] = True
+    # A foreign pre-upgrade resident rejects the new kind before recording.
+    # The installed standalone renderer can then apply the same failure code.
     rendered = native_render_cli(
-        "unavailable_event",
+        "unavailable_event_failure_reason" if failure_code is not None else "unavailable_event",
         harness,
         params,
         guard_home=guard_home,
@@ -210,6 +215,7 @@ def native_render_cli(
         "package_review_settle",
         "review_reuse",
         "unavailable_event",
+        "unavailable_event_failure_reason",
     }:
         payload = _render_payload(
             wire,

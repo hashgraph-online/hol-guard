@@ -86,11 +86,56 @@ fn an_authenticated_request_event_answers_its_parsed_snapshot() {
     assert_eq!(event["request_sequence"], 2);
     assert_eq!(event["native_replay"], Value::Null);
     assert_eq!(event["continuation_result"], Value::Null);
+    assert_eq!(event["continuation_snapshot"]["capability"], "unsupported");
     let snapshot = &event["snapshot"];
     assert_eq!(snapshot["changed_fields_json"], json!(["command"]));
     assert_eq!(snapshot["risk_signals_json"], json!({ "ratio": 0.1 }));
     assert_eq!(snapshot["continuation_snapshot_json"], Value::Null);
     assert_eq!(snapshot["artifact_name"], "x");
+}
+
+#[test]
+fn continuation_delivery_uses_the_frozen_snapshot_or_a_non_resumable_projection() {
+    let event_type = "review.request.created";
+    let correlation = "gcr_aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    let mut request = payload(event_type);
+    let snapshot = request["requestSnapshot"].as_object_mut().unwrap();
+    snapshot.insert("harness".into(), json!(" Pi "));
+    snapshot.insert(
+        "decision_v2_json".into(),
+        json!({"correlation_id": correlation}),
+    );
+    let event = decode(row(event_type, &request));
+    assert_eq!(
+        event["event"]["continuation_snapshot"],
+        json!({
+            "capability": "retry-only",
+            "correlationId": correlation,
+            "hookAttached": false,
+            "opaqueTargetId": null,
+            "waitDeadline": null,
+        }),
+    );
+    let mut frozen = json!({
+        "capability": "session-resume",
+        "correlationId": "gcr_11111111-2222-3333-4444-555555555555",
+        "hookAttached": false,
+        "opaqueTargetId": "target",
+        "waitDeadline": null,
+    });
+    request.get_mut("requestSnapshot").unwrap()["continuation_snapshot_json"] = frozen.clone();
+    let event = decode(row(event_type, &request));
+    assert_eq!(event["event"]["continuation_snapshot"], frozen);
+    frozen["hookAttached"] = json!(true);
+    request.get_mut("requestSnapshot").unwrap()["continuation_snapshot_json"] = frozen;
+    let event = decode(row(event_type, &request));
+    assert_eq!(
+        event["event"]
+            .as_object()
+            .unwrap()
+            .get("continuation_snapshot"),
+        Some(&Value::Null),
+    );
 }
 
 #[test]

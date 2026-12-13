@@ -292,6 +292,34 @@ pub fn parse_mapping_lone_surrogates(text: &str) -> Result<SurrogateMapped, Json
     })
 }
 
+/// Prefix for lossless lone-surrogate encoding. A genuine prefix is doubled.
+pub const SURROGATE_ESCAPE: char = '\u{F0800}';
+
+/// Parse legacy JSON into strings that distinguish lone surrogates from all
+/// Unicode scalars. A lone surrogate encodes as a prefix and a mapped scalar.
+pub fn parse_escaping_lone_surrogates(text: &str) -> Result<PyVal, JsonFailure> {
+    let mut parser = Parser::new(text, false, char::REPLACEMENT_CHARACTER, true);
+    parser.escape_surrogates = true;
+    parse_parser(parser).map(|(value, _)| value)
+}
+
+/// Decode a string returned by the lossless parser into Unicode code points,
+/// including lone UTF-16 surrogates.
+pub fn escaped_code_points(text: &str) -> impl Iterator<Item = u32> + '_ {
+    let mut characters = text.chars();
+    std::iter::from_fn(move || {
+        let first = characters.next()?;
+        if first == SURROGATE_ESCAPE {
+            if let Some(second) = characters.next() {
+                if in_surrogate_plane(second) {
+                    return Some(0xd800 + second as u32 - SURROGATE_PLANE_BASE);
+                }
+            }
+        }
+        Some(first as u32)
+    })
+}
+
 fn parse_parser(mut parser: Parser<'_>) -> Result<(PyVal, (bool, bool)), JsonFailure> {
     parser.skip_space();
     let value = parser.value(0)?;
@@ -311,6 +339,7 @@ struct Parser<'a> {
     lone_surrogate: char,
     /// Map lone surrogates onto [`SURROGATE_PLANE_BASE`] in keys and values.
     map_surrogates: bool,
+    escape_surrogates: bool,
     mapped: bool,
     plane_collision: bool,
     /// The key a [`JsonFailure::Duplicate`] names.
@@ -326,6 +355,7 @@ impl<'a> Parser<'a> {
             saw_lone_surrogate: false,
             lone_surrogate,
             map_surrogates,
+            escape_surrogates: false,
             mapped: false,
             plane_collision: false,
             duplicate: None,
@@ -499,12 +529,27 @@ impl<'a> Parser<'a> {
                                 }
                             };
                             let mut buffer = [0_u8; 4];
+                            if self.escape_surrogates
+                                && (character == SURROGATE_ESCAPE
+                                    || (0xd800..0xe000).contains(&code))
+                            {
+                                out.extend_from_slice(
+                                    SURROGATE_ESCAPE.encode_utf8(&mut buffer).as_bytes(),
+                                );
+                            }
                             out.extend_from_slice(character.encode_utf8(&mut buffer).as_bytes());
                         }
                         _ => return Err(JsonFailure::Syntax),
                     }
                 }
-                other => out.push(other),
+                other => {
+                    let prefix = "\u{F0800}".as_bytes();
+                    if self.escape_surrogates && self.text[self.position - 1..].starts_with(prefix)
+                    {
+                        out.extend_from_slice(prefix);
+                    }
+                    out.push(other);
+                }
             }
         }
         String::from_utf8(out).map_err(|_| JsonFailure::Syntax)

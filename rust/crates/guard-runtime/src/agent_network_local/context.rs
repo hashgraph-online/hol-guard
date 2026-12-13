@@ -167,6 +167,15 @@ pub(super) fn context_is_current(
     chrono::DateTime::parse_from_rfc3339(&package.expires_at).is_ok_and(|expiry| expiry > now)
 }
 
+// Call under NETWORK_STATE_LOCK so a replay sees the same durable outcome as a list.
+fn load_current_context(home: &Path) -> Result<State, (u16, Value)> {
+    let mut state = load(home);
+    if retire_expired_context(&mut state, chrono::Utc::now()) {
+        save(home, &state).map_err(|error| (500, json!({"error":error})))?;
+    }
+    Ok(state)
+}
+
 pub(crate) fn list_context(home: &Path) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
@@ -174,12 +183,10 @@ pub(crate) fn list_context(home: &Path) -> (u16, Value) {
     let _state_lock = NETWORK_STATE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut state = load(home);
-    if retire_expired_context(&mut state, chrono::Utc::now()) {
-        if let Err(error) = save(home, &state) {
-            return (500, json!({"error":error}));
-        }
-    }
+    let state = match load_current_context(home) {
+        Ok(state) => state,
+        Err(answer) => return answer,
+    };
     let items: Vec<_> = state
         .context_proposals
         .iter()
@@ -201,6 +208,7 @@ pub(super) fn proposal_metadata(proposal: &ContextProposal) -> Value {
         "contains_local_evidence":proposal.content_key.is_some(),
         "verified_source":proposal.verified_source.as_ref().map(|source| json!({
             "network_id":source.network_id,"sender_key_id":source.sender_key_id,
+            "ciphertext_digest":source.ciphertext_digest,
         })),
     })
 }
@@ -303,7 +311,10 @@ fn stage_context(
     let _state_lock = NETWORK_STATE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut state = load(home);
+    let mut state = match load_current_context(home) {
+        Ok(state) => state,
+        Err(answer) => return answer,
+    };
     // An exact replay returns the stored outcome without reopening the proposal
     // or consuming MLS receive state again.
     if let Some(record) = state

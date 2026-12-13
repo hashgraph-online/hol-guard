@@ -403,7 +403,12 @@ class NativePolicySnapshotPublisher(
         fraction = int.from_bytes(seed[:4], "big") / float(1 << 32)
         return min(_RENEWAL_JITTER_MAX_SECONDS, remaining_seconds * 0.05) * fraction
 
-    def _schedule_renewal_locked(self, snapshot: Mapping[str, object]) -> None:
+    def _schedule_renewal_locked(self, snapshot: Mapping[str, object], *, renewal_due_at_ms: int | None = None) -> None:
+        if renewal_due_at_ms is not None:
+            due_in = max(0.0, renewal_due_at_ms / 1_000 - self._wall_clock())
+            self._renewal_due_monotonic = self._monotonic_clock() + due_in
+            return
+        # Compatibility with publication runtimes that omit the renewal receipt.
         expires_at_ms = snapshot.get("expires_at_ms")
         if not isinstance(expires_at_ms, int):
             self._renewal_due_monotonic = self._monotonic_clock()

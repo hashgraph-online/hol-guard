@@ -51,7 +51,8 @@ pub fn hook_render_max_bytes(kind: &str) -> usize {
         | "muse_bridge"
         | "saved_approval"
         | "package_review_settle"
-        | "unavailable_event" => HOOK_RENDER_DAEMON_REPLY_MAX_BYTES,
+        | "unavailable_event"
+        | "unavailable_event_failure_reason" => HOOK_RENDER_DAEMON_REPLY_MAX_BYTES,
         "exact_command_block" => HOOK_RENDER_EXACT_COMMAND_BLOCK_MAX_BYTES,
         _ => HOOK_RENDER_MAX_BYTES,
     }

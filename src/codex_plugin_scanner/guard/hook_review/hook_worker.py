@@ -35,9 +35,8 @@ from typing import TYPE_CHECKING, Protocol, cast, final
 from ..codex_hook_launch_runtime import hook_processes_contained
 from ..config import load_guard_config
 from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
-from ..native_codex_binding_capture import CodexBindingCaptureWriter
 from ..native_hook_adapter import hook_adapter_memo
-from ..native_hook_availability import native_worker_event_route
+from ..native_hook_availability import native_runtime_harness_values, native_worker_event_route
 from ..native_hook_edge import review_raw_hook_native
 from ..native_policy_snapshot import get_native_policy_snapshot_publisher
 from ..native_policy_snapshot_acked import acked_snapshot_binding_for_store as acked_snapshot_binding_for_store
@@ -45,11 +44,11 @@ from ..native_policy_snapshot_constants import _PUBLISH_TIMEOUT_SECONDS, TRANSIE
 from ..native_post_tool_evidence import PostToolEvidenceAttempt
 from ..native_runtime import NativeRuntimeStatus, native_runtime_status
 from ..native_runtime_status_share import share_verified_runtime_status
-from ..resident_evidence_dispatch import ResidentEvidenceDispatch, run_resident_evidence
+from ..resident_evidence_dispatch import ResidentEvidenceDispatch, dispatch_hook_evidence
 from ..runtime.extension_control_runtime import current_extension_control_binding_digest
 from .hook_worker_native import HookWorkerNativeMixin
 from .hook_worker_readiness import prepare_workspace_policy, workspace_readiness_facts
-from .hook_worker_unavailable import legacy_worker_route, unavailable_event_response
+from .hook_worker_unavailable import unavailable_event_response
 
 if TYPE_CHECKING:
     from typing import TypedDict
@@ -61,6 +60,7 @@ if TYPE_CHECKING:
     class _NativeReviewOptions(TypedDict, total=False):
         post_tool_evidence: PostToolEvidenceAttempt
         request_id: str
+        source_route_harness: str
 
 
 class CommandActivityWriter(Protocol):
@@ -103,7 +103,6 @@ class HookWorker(HookWorkerNativeMixin):
         home_dir: Path | None = None,
         activity_writer: CommandActivityWriter | None = None,
         evidence_dispatch: ResidentEvidenceDispatch | None = None,
-        capture_writer: CodexBindingCaptureWriter | None = None,
         wait_for_native_policy: bool = True,
         publish_native_policy: bool = True,
         start_native_policy: bool = True,
@@ -118,9 +117,7 @@ class HookWorker(HookWorkerNativeMixin):
         # Without one, evidence is recorded on the thread that answered the
         # hook, exactly as it was before the dispatch existed.
         self.evidence_dispatch = evidence_dispatch
-        self.capture_writer = capture_writer
         self._publish_native_policy = publish_native_policy
-        self._last_native_decision_receipt: dict[str, object] | None = None
         from ..route_metrics import RouteMetricsRecorder
 
         self.metrics = RouteMetricsRecorder()
@@ -170,7 +167,8 @@ class HookWorker(HookWorkerNativeMixin):
         guard_home: Path,
         home_dir: Path,
         cwd: Path | None,
-        source_ref_external_allowed: bool,
+        source_ref_external_allowed: bool = False,
+        source_route_harness: str | None = None,
         observe_mode: bool,
         deadline: float | None,
         policy_snapshot: Mapping[str, object] | None = None,
@@ -191,6 +189,8 @@ class HookWorker(HookWorkerNativeMixin):
             options["post_tool_evidence"] = post_tool_evidence
         if request_id is not None:
             options["request_id"] = request_id
+        if source_route_harness is not None:
+            options["source_route_harness"] = source_route_harness
         return review_raw_hook_native(
             payload=payload,
             harness=harness,
@@ -359,22 +359,29 @@ class HookWorker(HookWorkerNativeMixin):
         # caller context and must not be replaced with the daemon environment.
         payload = dict(payload)
         payload.setdefault(HOOK_EXECUTION_ENVIRONMENT_KEY, None)
-        self._last_native_decision_receipt = None
         if runtime_harness is None and params:
-            runtime_harness = self._runtime_harness(params)
+            values = params.get("runtime-harness", [])
+            if values:
+                projection = native_runtime_harness_values(values, guard_home=guard_home, deadline=deadline)
+                resolved = projection.get("runtime_harness", False) if projection is not None else False
+                if resolved is not None and not isinstance(resolved, str):
+                    return unavailable_event_response(
+                        self,
+                        payload=payload,
+                        harness=default_harness,
+                        guard_home=guard_home,
+                        workspace=workspace,
+                        deadline=deadline,
+                    )
+                runtime_harness = resolved
         harness = runtime_harness or default_harness
         # Direct library callers may omit the daemon's Rust route. Project it
         # alongside the event so that they use the same routing rules.
-        if worker_route is None:
+        if worker_route is None or not event_name:
             event_name, worker_route = native_worker_event_route(
                 payload, harness=harness, event_name=event_name, guard_home=guard_home, deadline=deadline
             )
-        event_name = event_name or self._hook_event_name(payload, deadline)
-        if event_name is None and harness.strip().lower().replace("_", "-") == "claude-code":
-            candidate = payload.get("hook_event_name")
-            if isinstance(candidate, str) and candidate in {"PermissionRequest", "Stop", "Notification", "PostToolUse"}:
-                event_name = candidate
-        if event_name is None:
+        if worker_route is None or not event_name:
             return unavailable_event_response(
                 self,
                 payload=payload,
@@ -383,7 +390,6 @@ class HookWorker(HookWorkerNativeMixin):
                 workspace=workspace,
                 deadline=deadline,
             )
-        worker_route = worker_route if worker_route is not None else legacy_worker_route(harness, event_name, payload)
         lifecycle_settlement_attempted = False
         if worker_route == "claude_question":
             # The Rust resident owns the settlement transaction. Ask it before
@@ -476,21 +482,12 @@ class HookWorker(HookWorkerNativeMixin):
             return
 
         # Keep the writer round trip out of the hook's decision budget.
-        def record() -> None:
-            _ = writer.submit_post_tool_activity(harness=harness, event=event, payload=payload)
-
-        run_resident_evidence(self, record)
-
-    def _runtime_harness(self, params: Mapping[str, list[str]]) -> str | None:
-        values = params.get("runtime-harness", [])
-        if values and isinstance(values[-1], str) and values[-1].strip():
-            return values[-1].strip()
-        return None
-
-    def _hook_event_name(self, payload: Mapping[str, object], deadline: float | None = None) -> str | None:
-        from ..native_hook_render import canonical_hook_event_name
-
-        return canonical_hook_event_name(payload, guard_home=self.store.guard_home, deadline=deadline, for_worker=True)
+        dispatch_hook_evidence(
+            self,
+            "submit_post_tool_activity",
+            {"harness": harness, "event": event, "payload": payload},
+            writer.submit_post_tool_activity,
+        )
 
 
 __all__ = [

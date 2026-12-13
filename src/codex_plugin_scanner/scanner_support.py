@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from .integrations.cisco_skill_scanner import CiscoIntegrationStatus
 from .models import (
     CategoryResult,
     CheckResult,
+    Finding,
     IntegrationResult,
     PackageSummary,
     ScanOptions,
@@ -27,6 +29,21 @@ from .models import (
     build_severity_counts,
     get_grade,
 )
+
+
+def collect_repository_findings(categories: Iterable[CategoryResult]) -> tuple[Finding, ...]:
+    """Count identical findings with the same repository-relative path once."""
+    findings: list[Finding] = []
+    seen: set[Finding] = set()
+    for category in categories:
+        for check in category.checks:
+            for finding in check.findings:
+                if finding.file_path:
+                    if finding in seen:
+                        continue
+                    seen.add(finding)
+                findings.append(finding)
+    return tuple(findings)
 
 
 def build_skill_integration_results(
