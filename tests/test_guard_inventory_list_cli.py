@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -229,4 +230,72 @@ def test_output_goes_to_the_callers_stream(tmp_path: Path, capsys: pytest.Captur
     assert run_guard_command(args, output_stream=stream) == 0
 
     assert json.loads(stream.getvalue())["count"] == 3
+    assert capsys.readouterr().out == ""
+
+
+def test_capable_extensions_list_does_not_retry_invalid_native_response(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    from codex_plugin_scanner.guard import native_context, native_runner_authority
+
+    home = tmp_path / "home"
+    _seed(home)
+    status = native_context._native_runtime_status_memo()
+    assert status.capabilities is not None
+    capabilities = replace(status.capabilities, features=(*status.capabilities.features, "fleet-extension-rows-v1"))
+    monkeypatch.setattr(
+        native_context, "_native_runtime_status_memo", lambda: replace(status, capabilities=capabilities)
+    )
+
+    real_call = native_runner_authority.native_runner_authority
+    calls: list[str] = []
+
+    def respond(
+        kind: str,
+        args: Mapping[str, object],
+        guard_home: Path | None = None,
+        timeout_seconds: float | None = None,
+        *,
+        deadline_monotonic: float | None = None,
+    ) -> dict[str, object]:
+        if kind == "fleet_extension_rows":
+            calls.append(kind)
+            return {"kind": "extensions", "count": 1, "items": []}
+        if kind == "fleet_inventory_rows":
+            pytest.fail("a capable native response may not use the legacy projection")
+        return real_call(kind, args, guard_home, timeout_seconds, deadline_monotonic=deadline_monotonic)
+
+    monkeypatch.setattr(native_runner_authority, "native_runner_authority", respond)
+    with pytest.raises(
+        native_runner_authority.NativeRunnerAuthorityError, match="native_extensions_inventory_list_invalid"
+    ):
+        _run(capsys, "extensions", "list", "--home", str(home), "--json")
+    assert capsys.readouterr().out == ""
+    assert calls == ["fleet_extension_rows"]
+
+
+def test_failed_followup_inventory_page_is_not_published_as_a_partial_list(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    _seed(home)
+    first_row = GuardStore(home).list_inventory()[0]
+    real_call = GuardStore._native_store_call
+    calls: list[dict[str, object]] = []
+
+    def read(store: GuardStore, method: str, args: dict[str, object]) -> object:
+        if method != "list_artifact_inventory":
+            return real_call(store, method, args)
+        calls.append(args)
+        if len(calls) == 1:
+            return {"rows": [first_row], "next": {"artifact_id": "synthetic-first-row"}}
+        raise ValueError("synthetic_unavailable_inventory_page")
+
+    monkeypatch.setattr(GuardStore, "_native_store_call", read)
+    with pytest.raises(ValueError, match="synthetic_unavailable_inventory_page"):
+        _run(capsys, "extensions", "list", "--home", str(home), "--json")
+    assert len(calls) == 2
+    assert calls[1]["after"] == {"artifact_id": "synthetic-first-row"}
     assert capsys.readouterr().out == ""

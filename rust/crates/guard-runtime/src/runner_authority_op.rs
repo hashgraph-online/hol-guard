@@ -318,6 +318,7 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "cursor_editor_plan" => cursor_editor_plan::plan(args),
         "cursor_hook_script" => cursor_hook_script::dispatch(args),
         "fleet_inventory_rows"
+        | "fleet_extension_rows"
         | "fleet_inventory_items"
         | "fleet_posture_build"
         | "fleet_aibom_rows"
