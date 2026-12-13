@@ -253,6 +253,7 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
         .verified_source
         .as_ref()
         .unwrap();
+    let example_digest = &source.ciphertext_digest;
     assert_eq!(source.network_id, network_id);
     assert_eq!(source.sender_key_id, owner_state.device_key_id);
     let (status, retry) = quarantine_context(recipient_home.path(), &request);
@@ -397,6 +398,11 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     let (status, preview) = preview_verified_context(&received, "sealed-context");
     assert_eq!(status, 200);
     assert_eq!(preview["documents"][0]["text"], "Private source example");
+    let sealed_digest = preview["ciphertext_digest"].as_str().unwrap();
+    assert_eq!(
+        metadata["verified_source"]["ciphertext_digest"],
+        sealed_digest
+    );
 
     let mut expired_sealed = received.clone();
     let failed = expired_sealed
@@ -429,6 +435,7 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     let admission = admit_verified_context_enabled(
         recipient_home.path(),
         "sealed-context",
+        sealed_digest,
         "reviewed-workspace",
         |admission| {
             assert!(admission.eligible);
@@ -453,6 +460,7 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
         admit_verified_context_enabled(
             recipient_home.path(),
             "sealed-context",
+            sealed_digest,
             "reviewed-workspace",
             |admission| {
                 assert!(admission.existing_source.is_some());
@@ -491,6 +499,7 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
         admit_verified_context_enabled(
             archive_home.path(),
             "sealed-context",
+            sealed_digest,
             "reviewed-workspace",
             |_| panic!("an archived receipt must not reopen evidence"),
         )
@@ -501,6 +510,7 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
         admit_verified_context_enabled(
             archive_home.path(),
             "sealed-context",
+            sealed_digest,
             "different-workspace",
             |_| panic!("a different workspace must not receive archived evidence"),
         ),
@@ -511,6 +521,7 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     let result = admit_verified_context_enabled(
         recipient_home.path(),
         "context-example",
+        example_digest,
         "one-workspace",
         |admission| {
             assert!(admission.eligible);
@@ -524,6 +535,7 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
     let result = admit_verified_context_enabled(
         recipient_home.path(),
         "context-example",
+        example_digest,
         "another-workspace",
         |_| panic!("a retry must not reach another workspace"),
     );
@@ -536,6 +548,7 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
         admit_verified_context_enabled(
             recipient_home.path(),
             "context-example",
+            example_digest,
             "one-workspace",
             |_| panic!("an expired retry must not reach CIGAR"),
         ),

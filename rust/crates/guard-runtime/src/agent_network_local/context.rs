@@ -201,6 +201,7 @@ pub(super) fn proposal_metadata(proposal: &ContextProposal) -> Value {
         "contains_local_evidence":proposal.content_key.is_some(),
         "verified_source":proposal.verified_source.as_ref().map(|source| json!({
             "network_id":source.network_id,"sender_key_id":source.sender_key_id,
+            "ciphertext_digest":source.ciphertext_digest,
         })),
     })
 }

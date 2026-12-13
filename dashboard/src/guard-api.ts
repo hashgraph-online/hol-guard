@@ -2696,7 +2696,7 @@ export type AgentNetworkContextProposal = {
     expires_at: string;
   };
   state: "quarantined" | "admitted" | "rejected" | "reported";
-  verified_source?: { network_id: string; sender_key_id: string };
+  verified_source?: { network_id: string; sender_key_id: string; ciphertext_digest: string };
   cigar_scope_id?: string | null;
   contains_local_evidence?: boolean;
 };
@@ -2740,7 +2740,7 @@ export type NetworkWorkPreview = {
 };
 
 export function previewAgentNetworkContext(packageId: string, signal: AbortSignal) {
-  return readJson<{ package_id: string; documents: { id: string; text: string }[]; work?: NetworkWorkPreview }>(
+  return readJson<{ package_id: string; ciphertext_digest: string; documents: { id: string; text: string }[]; work?: NetworkWorkPreview }>(
     `/v1/agent-network/context/proposals/${encodeURIComponent(packageId)}/preview`,
     { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal, cache: "no-store" },
   );
@@ -2749,12 +2749,13 @@ export function previewAgentNetworkContext(packageId: string, signal: AbortSigna
 export async function updateAgentNetworkContextProposal(
   packageId: string,
   action: "admit" | "reject" | "report",
+  ciphertext_digest?: string,
   reason?: string,
 ): Promise<{ package_id: string; state: string }> {
   return readJson(`/v1/agent-network/context/proposals/${encodeURIComponent(packageId)}/${action}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(reason ? { reason } : {}),
+    body: JSON.stringify({ ciphertext_digest, reason }),
   });
 }
 

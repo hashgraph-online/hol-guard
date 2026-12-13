@@ -97,18 +97,39 @@ fn exercise_offer(mode: &str) {
     let mut stale = offer.clone();
     stale["epoch"] = json!(group.current_epoch() + 1);
     assert!(matches!(validate(stale), Err(RuntimeError::ContextStale)));
-    let failed = admit_verified_context_enabled(home, package_id, "reviewed", |_| {
+    let digest = preview["ciphertext_digest"].as_str().unwrap();
+    assert_eq!(digest, source.ciphertext_digest);
+    for decision in ["rejected", "reported"] {
+        let mut state = load(home);
+        for stale in [None, Some("different")] {
+            let error =
+                super::super::agents::transition_context(&mut state, package_id, decision, stale)
+                    .unwrap_err();
+            assert_eq!(error.1["error"], "context_not_current");
+        }
+        super::super::agents::transition_context(&mut state, package_id, decision, Some(digest))
+            .unwrap();
+        assert_eq!(state.context_proposals[0].state, decision);
+    }
+    assert_eq!(
+        admit_verified_context_enabled(home, package_id, &"0".repeat(64), "reviewed", |_| panic!()),
+        Err(RuntimeError::ContextStale)
+    );
+    assert!(load(home).context_proposals[0].cigar_scope_id.is_none());
+    let failed = admit_verified_context_enabled(home, package_id, digest, "reviewed", |_| {
         Err(RuntimeError::StorageOutcomeUnknown)
     });
     assert!(failed.is_err());
     assert!(load(home).work.is_empty());
-    assert!(admit_verified_context_enabled(home, package_id, "other", |_| panic!()).is_err());
-    admit_verified_context_enabled(home, package_id, "reviewed", |admission| {
+    assert!(
+        admit_verified_context_enabled(home, package_id, digest, "other", |_| panic!()).is_err()
+    );
+    admit_verified_context_enabled(home, package_id, digest, "reviewed", |admission| {
         assert!(admission.eligible && admission.documents.is_some());
         Ok(())
     })
     .unwrap();
-    admit_verified_context_enabled(home, package_id, "reviewed", |admission| {
+    admit_verified_context_enabled(home, package_id, digest, "reviewed", |admission| {
         assert!(admission.existing_source.is_some());
         Ok(())
     })
