@@ -41,6 +41,24 @@ pub(in crate::agent_network_local) struct Control {
     confirmed: bool,
 }
 
+#[cfg(feature = "agent_network_mls")]
+pub(super) fn needs_wake(work: &WorkRecord, action: &str) -> bool {
+    work.dispatch_key.is_some()
+        && matches!(action, "pause" | "stop" | "cancel" | "expire")
+        && work.control.as_ref().is_none_or(|c| c.action != action)
+}
+
+#[cfg(feature = "agent_network_mls")]
+pub(super) fn wake_resident(home: &Path) {
+    use super::super::resident_read::{lookup, Lookup};
+    // Cancellation is asynchronous. Give the worker a chance to exit, then
+    // collect its receipt. The heartbeat recovers slow or unavailable workers.
+    if let Ok(Some(_)) = lookup(home, Lookup::SyncNetworkWork {}) {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let _ = lookup(home, Lookup::SyncNetworkWork {});
+    }
+}
+
 pub(super) fn pending(work: &WorkRecord) -> Option<Value> {
     let control = work.control.as_ref().filter(|c| !c.confirmed)?;
     Some(json!({"action":control.action,"requested_at":control.requested_at}))

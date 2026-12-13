@@ -158,7 +158,16 @@ fn update_work(home: &Path, work_id: &str, action: &str, body: &Value) -> (u16, 
     {
         return (409, json!({"error":"work_handoff_conflict"}));
     }
+    #[cfg(feature = "agent_network_mls")]
+    let wake = controls::needs_wake(&state.work[index], action);
     if let Some(answer) = controls::handle(home, &mut state, index, action, body) {
+        #[cfg(feature = "agent_network_mls")]
+        if wake && answer.0 == 202 {
+            // The resident reads the saved journal itself. Never hold the writer
+            // lock across IPC or treat a successful wake as a control receipt.
+            drop(_state_lock);
+            controls::wake_resident(home);
+        }
         return answer;
     }
     let (next, result_digest) = {

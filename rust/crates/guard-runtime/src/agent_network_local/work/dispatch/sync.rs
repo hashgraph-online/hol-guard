@@ -143,8 +143,12 @@ mod tests {
             |_, _| true,
         )
         .unwrap();
+        let reserved = load(home);
+        assert!(controls::needs_wake(&reserved.work[0], "cancel"));
+        assert!(!controls::needs_wake(&reserved.work[0], "control"));
         assert_eq!(update_work(home, id, "cancel", &json!({})).0, 202);
         let mut state = load(home);
+        assert!(!controls::needs_wake(&state.work[0], "cancel"));
         assert!(needs_sync(&state));
         let work = &mut state.work[0];
         let receipt = |state| LaunchReceipt {
