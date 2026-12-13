@@ -143,12 +143,28 @@ mod tests {
             |_, _| true,
         )
         .unwrap();
-        let reserved = load(home);
-        assert!(controls::needs_wake(&reserved.work[0], "cancel"));
-        assert!(!controls::needs_wake(&reserved.work[0], "control"));
-        assert_eq!(update_work(home, id, "cancel", &json!({})).0, 202);
+        let mut wakes = 0;
+        let mut cancel = || {
+            update_work_with_wake(home, id, "cancel", &json!({}), |path| {
+                // Other parallel tests may briefly own the process-wide lock.
+                let start = std::time::Instant::now();
+                while NETWORK_STATE_LOCK.try_lock().is_err() {
+                    assert!(start.elapsed().as_secs() < 5, "wake held the journal lock");
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                let saved = load(path);
+                assert_eq!(
+                    controls::pending(&saved.work[0]).unwrap()["action"],
+                    "cancel"
+                );
+                wakes += 1;
+            })
+        };
+        let accepted = cancel();
+        assert_eq!(accepted.0, 202);
+        assert_eq!(cancel(), accepted);
+        assert_eq!(wakes, 1);
         let mut state = load(home);
-        assert!(!controls::needs_wake(&state.work[0], "cancel"));
         assert!(needs_sync(&state));
         let work = &mut state.work[0];
         let receipt = |state| LaunchReceipt {
