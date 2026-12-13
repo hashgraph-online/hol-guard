@@ -14,8 +14,9 @@ pub(super) fn proven(
 ) -> bool {
     targets.iter().all(|target| {
         // A `~` root is the tree proven here only when the shell expands it
-        // from the home Guard vetted.
-        (!target.starts_with('~') || context.shell_home_matches)
+        // from the home Guard vetted. No shell expands it on Windows, where
+        // `grep` opens a literal `~` directory below the working directory.
+        (!target.starts_with('~') || (!cfg!(windows) && context.shell_home_matches))
             && (tree::safe_recursive_target_excluding(
                 target,
                 context,

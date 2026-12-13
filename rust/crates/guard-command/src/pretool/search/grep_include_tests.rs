@@ -106,6 +106,20 @@ fn a_wildcard_include_is_proven_by_what_it_selects_below_the_root() {
             "{command}"
         );
     }
+    // A glob the walk cannot screen leaves a whole-tree proof. No shell
+    // expands the tilde on Windows, so the literal `~` directory `grep` would
+    // open there is not the home tree proven here.
+    for command in [
+        "-rn x --include *.test.* ~/work/app",
+        "-rln x ~/work/app --include=*.t*",
+    ] {
+        let arguments: Vec<String> = command.split(' ').map(str::to_owned).collect();
+        assert_eq!(
+            super::safe_grep_arguments(&arguments, context),
+            !cfg!(windows),
+            "{command}"
+        );
+    }
     std::fs::remove_dir_all(root).unwrap();
 }
 
