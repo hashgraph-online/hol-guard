@@ -51,6 +51,15 @@ fn push_components(
     Ok(())
 }
 
+// A POSIX double-slash root is distinct in pathlib. On Windows a leading
+// double slash instead introduces a UNC prefix, which Path parses natively.
+fn is_posix_double_slash_root(path: &Path) -> bool {
+    cfg!(unix)
+        && path
+            .to_str()
+            .is_some_and(|text| text.starts_with("//") && !text.starts_with("///"))
+}
+
 /// Preserve missing suffixes and follow an acyclic chain within the launcher
 /// request budget. A link is active only while resolving its own target, so
 /// later reuse in another component of the input does not count as a loop.
@@ -59,12 +68,7 @@ pub(super) fn resolve(
     budget: &mut Budget,
     strict_link_loops: bool,
 ) -> Result<PathBuf, ResolveError> {
-    if !path.is_absolute()
-        || cfg!(unix)
-            && path
-                .to_str()
-                .is_some_and(|text| text.starts_with("//") && !text.starts_with("///"))
-    {
+    if !path.is_absolute() || is_posix_double_slash_root(path) {
         return Err(ResolveError::Unresolved);
     }
     let mut pending = Vec::new();
@@ -198,5 +202,35 @@ mod tests {
             resolve(&root.join("link0"), &mut limited, false),
             Err(ResolveError::Limit)
         );
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn windows_unc_prefix_and_loop_code_are_not_posix_lookalikes() {
+        // Check the path grammar without looking up a network location.
+        for text in ["//example.invalid/share/plugin", r"C:\workspace\plugin"] {
+            let absolute = Path::new(text);
+            assert!(absolute.is_absolute());
+            assert!(!is_posix_double_slash_root(absolute));
+        }
+        assert!(is_link_loop(&std::io::Error::from_raw_os_error(1921)));
+        assert!(!is_link_loop(&std::io::Error::from_raw_os_error(2)));
+        assert!(!is_link_loop(&std::io::Error::from_raw_os_error(5)));
+    }
+}
+
+#[cfg(all(test, not(any(unix, windows))))]
+mod other_platform_tests {
+    use super::*;
+
+    #[test]
+    fn unknown_platform_does_not_ignore_a_failed_probe_after_a_detected_cycle() {
+        assert!(is_link_loop(&std::io::Error::other(
+            "unrecognized symlink metadata error"
+        )));
     }
 }

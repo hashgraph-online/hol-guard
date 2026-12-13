@@ -1220,6 +1220,22 @@
   },
   {
    "verdict": "posix-primitive",
+   "note": "Only POSIX treats an exactly double-slash root specially. Windows component parsing treats the double slash as a UNC prefix and keeps drive-qualified absolute paths. The Windows-only grammar test uses a synthetic UNC name without a network lookup and checks the interpreter's loop code separately.",
+   "file": "rust/crates/guard-runtime/src/adapters/harness_adapter/shim_launcher_paths.rs",
+   "item": "fn is_posix_double_slash_root -- cfg! expression",
+   "cfg": "unix",
+   "body": "f85a55888618"
+  },
+  {
+   "verdict": "other-platform",
+   "note": "This arm is only for targets that are neither Unix nor Windows, where there is no supported native launcher. It is checked only after an actual link cycle was observed and the final metadata probe failed; the strict caller rejects rather than ignoring the unknown platform error. The off-platform unit test checks that conservative error classification.",
+   "file": "rust/crates/guard-runtime/src/adapters/harness_adapter/shim_launcher_paths.rs",
+   "item": "fn is_link_loop(_error: &std::io::Error) -> bool",
+   "cfg": "not(any(unix, windows))",
+   "body": "a9ec13f10652"
+  },
+  {
+   "verdict": "posix-primitive",
    "note": "Windows has no execute bit; `os.access(path, os.X_OK)` there is true for any existing file, and `which` already narrows candidates by `PATHEXT`. Same answer as `shutil.which` on Windows.",
    "file": "rust/crates/guard-runtime/src/adapters/harness_adapter/which.rs",
    "item": "pub(crate) fn executable(path: &Path) -> bool",
