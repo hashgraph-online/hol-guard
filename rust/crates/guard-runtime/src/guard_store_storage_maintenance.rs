@@ -300,7 +300,19 @@ fn delete_uploaded_cloud_event_batch(connection: &Connection, limits: &Limits) -
     )
 }
 
+fn table_exists(connection: &Connection, table: &str) -> StoreResult<bool> {
+    let row = query_one(
+        connection,
+        "select 1 as present from sqlite_master where type = 'table' and name = ?",
+        &[Value::from(table)],
+    )?;
+    Ok(row.is_some())
+}
+
 fn delete_acked_review_outbox_batch(connection: &Connection, limits: &Limits) -> StoreResult<i64> {
+    if !table_exists(connection, "guard_review_outbox_events")? {
+        return Ok(0);
+    }
     let deleted_old = exec(
         connection,
         "delete from guard_review_outbox_events where stream_sequence in ( \
@@ -343,6 +355,9 @@ fn expire_stale_pending_approvals_batch(
     connection: &Connection,
     limits: &Limits,
 ) -> StoreResult<i64> {
+    if !table_exists(connection, "approval_requests")? {
+        return Ok(0);
+    }
     exec(
         connection,
         "update approval_requests \
@@ -363,6 +378,9 @@ fn delete_aged_resolved_approvals_batch(
     connection: &Connection,
     limits: &Limits,
 ) -> StoreResult<i64> {
+    if !table_exists(connection, "approval_requests")? {
+        return Ok(0);
+    }
     let deleted_old = exec(
         connection,
         "delete from approval_requests where request_id in ( \

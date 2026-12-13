@@ -11,7 +11,7 @@ use crate::guard_store_db::{
     exec, int, placeholders, query_all, query_one, text, StoreError, StoreResult,
 };
 
-const DEFAULT_COMMAND_ACTIVITY_DETAIL_LIMIT: i64 = 100_000;
+const DEFAULT_COMMAND_ACTIVITY_DETAIL_LIMIT: i64 = 120_000;
 
 fn optional_text(value: Option<&Value>) -> Option<String> {
     value.and_then(Value::as_str).map(str::to_owned)
