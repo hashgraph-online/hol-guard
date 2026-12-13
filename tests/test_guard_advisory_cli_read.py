@@ -69,7 +69,12 @@ def test_late_capable_read_never_returns_a_partial_list_or_match(
             self.calls.append(args)
             cursor = {"rowid": 1, "updated_at": "z"}
             if len(self.calls) == 1:
-                return {"items": ['{"id":"sample"}'], "scanned": 1, "more": True, "next": cursor}
+                return {
+                    "items": [["sample", "z", '{"id":"sample"}']],
+                    "scanned": 1,
+                    "more": True,
+                    "next": cursor,
+                }
             if fault == "invalid-json":
                 return {"invalid_payload": "{invalid payload"}
             if fault == "invalid-cursor":

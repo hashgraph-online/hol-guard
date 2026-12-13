@@ -87,13 +87,14 @@ def read_advisory_command(
         if advisory_id is not None and len(records) > 1:
             raise sqlite3.DatabaseError(_INVALID_PAGE)
         for record in records:
-            if not isinstance(record, str):
+            if not isinstance(record, list) or len(record) != 3 or not all(isinstance(value, str) for value in record):
                 raise sqlite3.DatabaseError(_INVALID_PAGE)
-            item: object = json.loads(record)
+            key, timestamp, payload = cast("list[str]", record)
+            item: object = json.loads(payload)
             if not isinstance(item, dict):
                 raise sqlite3.DatabaseError(_INVALID_PAGE)
             if advisory_id is None or not items:
-                items.append(cast("dict[str, object]", item))
+                items.append({"cache_key": key, "updated_at": timestamp, **cast("dict[str, object]", item)})
         if not more:
             break
         if remaining is not None:

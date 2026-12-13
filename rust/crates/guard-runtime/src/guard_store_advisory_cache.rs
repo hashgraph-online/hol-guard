@@ -154,8 +154,8 @@ fn severity_rank(value: &str) -> Option<usize> {
 }
 
 /// Produce one public list/lookup page from exactly the rows the raw cache would return.
-/// Keep the original object spelling in each wire cell, including the order of its
-/// keys and legacy JSON values. Payload fields override the default metadata.
+/// Carry only selected rows. Each is a compact [key, timestamp, raw JSON] tuple,
+/// avoiding additional escaping and leaving room for the page’s scan count.
 pub(crate) fn cli_page(connection: &Connection, args: &Args) -> StoreResult<Value> {
     let advisory_id = args
         .opt_str("advisory_id_json")?
@@ -176,9 +176,9 @@ pub(crate) fn cli_page(connection: &Connection, args: &Args) -> StoreResult<Valu
             // This cell is never printed or treated as a usable partial result.
             Err(_) => return Ok(json!({"invalid_payload": payload})),
         };
-        let Some(object) = parsed.as_dict() else {
+        if parsed.as_dict().is_none() {
             continue;
-        };
+        }
         let selected = if let Some(id) = advisory_id.as_deref() {
             items.is_empty()
                 && ["advisory_id", "id"].iter().any(|key| {
@@ -199,18 +199,10 @@ pub(crate) fn cli_page(connection: &Connection, args: &Args) -> StoreResult<Valu
         if !selected {
             continue;
         }
-        let key = row["publisher_key"].as_str().ok_or(INVALID_PAYLOAD)?;
-        let timestamp = row["updated_at"].as_str().ok_or(INVALID_PAYLOAD)?;
-        let fields = payload
-            .trim_start()
-            .strip_prefix('{')
-            .ok_or(INVALID_PAYLOAD)?;
-        let comma = if object.is_empty() { "" } else { "," };
-        items.push(format!(
-            "{{\"cache_key\":{},\"updated_at\":{}{comma}{fields}",
-            json!(key),
-            json!(timestamp)
-        ));
+        if !row["publisher_key"].is_string() || !row["updated_at"].is_string() {
+            return Err(INVALID_PAYLOAD);
+        }
+        items.push(json!([row["publisher_key"], row["updated_at"], payload]));
     }
     Ok(json!({
         "items": items,
@@ -270,11 +262,12 @@ mod cli_tests {
         assert_eq!(newest["scanned"], 3);
         let rows = newest["items"].as_array().unwrap();
         assert_eq!(rows.len(), 1);
-        let actual = rows[0].as_str().unwrap();
-        assert!(actual.starts_with(r#"{"cache_key":"first","updated_at":"z","severity":"HIGH""#));
-        let item: Value = serde_json::from_str(actual).unwrap();
-        assert_eq!(item["cache_key"], "from payload");
-        assert_eq!(item["title"], "first");
+        let actual = &rows[0];
+        assert_eq!(actual[0], "first");
+        assert_eq!(actual[1], "z");
+        let payload: Value = serde_json::from_str(actual[2].as_str().unwrap()).unwrap();
+        assert_eq!(payload["cache_key"], "from payload");
+        assert_eq!(payload["title"], "first");
 
         for id in ["primary", "shared"] {
             let result = page(
@@ -293,11 +286,7 @@ mod cli_tests {
             &db,
             json!({"limit": 1, "after":{"updated_at":"z","rowid":3}}),
         );
-        let actual = empty["items"][0].as_str().unwrap();
-        assert_eq!(
-            serde_json::from_str::<Value>(actual).unwrap(),
-            json!({"cache_key":"empty","updated_at":"b"})
-        );
+        assert_eq!(empty["items"][0], json!(["empty", "b", "{  }"]));
     }
 
     #[test]
@@ -308,10 +297,26 @@ mod cli_tests {
         let different = page(&db, json!({"advisory_id_json": r#""legacy-\uD801""#}));
         assert_eq!(different["items"], json!([]));
         let same = page(&db, json!({"advisory_id_json": r#""legacy-\uD800""#}));
-        assert!(same["items"][0]
-            .as_str()
-            .unwrap()
-            .ends_with(r#""counter":NaN}"#));
+        assert_eq!(same["items"][0][2], legacy);
+    }
+
+    #[test]
+    fn selected_wire_rows_reuse_the_raw_budget_with_escaped_metadata() {
+        let db = database();
+        let key = "quoted \"example\" and \\ path";
+        let payload = json!({"id": key, "title": "sample"}).to_string();
+        seed(&db, key, &payload, "z");
+        seed(&db, "other", r#"{"id":"other"}"#, "a");
+        let parameters = json!({"limit":1});
+        let args = Args(parameters.as_object().unwrap());
+        let raw = list(&db, &args).unwrap();
+        let selected = page(&db, parameters);
+        assert_eq!(selected["items"][0], json!([key, "z", payload]));
+        assert!(
+            serde_json::to_vec(&selected).unwrap().len() < serde_json::to_vec(&raw).unwrap().len()
+        );
+        let next = page(&db, json!({"after":{"updated_at":"z","rowid":1}}));
+        assert_eq!(next["items"][0][0], "other");
     }
 
     #[test]
