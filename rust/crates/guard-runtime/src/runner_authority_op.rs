@@ -322,6 +322,41 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
     }
 }
 
+/// These two pure projections read only the supplied fields. Compute them in
+/// the pinned client before resident discovery. Stateful kinds stay resident.
+pub(crate) fn client_identity(
+    state_base: &std::path::Path,
+    payload: &[u8],
+) -> Option<Result<Vec<u8>, String>> {
+    let wire = std::str::from_utf8(payload).ok()?;
+    if !wire.contains("continuation_correlation")
+        && !wire.contains("continuation_validate_snapshot")
+    {
+        return None;
+    }
+    let mut envelope = crate::strict_json_value(payload).ok()?;
+    if envelope["operation"] != "runner_authority" {
+        return None;
+    }
+    let request: RunnerAuthorityRequestV1 =
+        serde_json::from_value(envelope.get_mut("request")?.take()).ok()?;
+    if !matches!(
+        request.kind.as_str(),
+        "continuation_correlation" | "continuation_validate_snapshot"
+    ) {
+        return None;
+    }
+    let home = std::path::Path::new(&request.guard_home);
+    let same_home = state_base.parent().is_some_and(|expected| {
+        home == expected
+            || matches!((home.canonicalize(), expected.canonicalize()), (Ok(a), Ok(b)) if a == b)
+    });
+    if !home.is_absolute() || !same_home {
+        return Some(Err(ERR_INVALID.to_owned()));
+    }
+    Some(evaluate_runner_authority(&request))
+}
+
 fn evaluate(request: &RunnerAuthorityRequestV1) -> KindResult {
     if request.schema != RUNNER_AUTHORITY_REQUEST_SCHEMA {
         return Err(ERR_SCHEMA);

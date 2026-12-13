@@ -125,8 +125,6 @@ fn answer_unknown_continuation_projection(
             | "continuation_request_offer"
             | "continuation_offer_target"
             | "continuation_store_coordinate"
-            | "continuation_correlation"
-            | "continuation_validate_snapshot"
     ) || response["request_id"] != request.request_id
         || response["request_sha256"] != request_digest(&request).ok()?
     {

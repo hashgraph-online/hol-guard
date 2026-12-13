@@ -286,6 +286,9 @@ fn client_request_with_deadline_inner(
         let update_lock = crate::resident_update_lock::acquire_shared(state_base, &digest)?;
         Ok((digest, update_lock))
     })?;
+    if let Some(answer) = crate::runner_authority_op::client_identity(state_base, payload) {
+        return answer;
+    }
     if let Some(response) = observe(Phase::ClientDiscovery, || {
         try_live_or_restart(
             state_base,
