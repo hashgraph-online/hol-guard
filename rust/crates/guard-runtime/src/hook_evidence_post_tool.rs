@@ -18,23 +18,33 @@ pub(crate) struct PostToolActivity {
     payload: Option<Map<String, Value>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     receipt: Option<Map<String, Value>>,
+    /// Client acknowledgement consumed by the launcher before reaching the writer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    discovery_recorded: Option<bool>,
 }
 
 impl PostToolActivity {
     /// A single item has an equivalent operation on the older writer wire.
     pub(crate) fn into_submission(
-        self,
+        mut self,
         allow_combined: bool,
     ) -> Option<HookEvidenceWriterActionV1> {
+        let discovery_recorded = self.discovery_recorded.take();
+        if !allow_combined && discovery_recorded.is_some() {
+            return None;
+        }
         match (&self.harness, &self.event, &self.payload, &self.receipt) {
             (None, None, None, Some(_)) => self
                 .receipt
                 .map(|receipt| HookEvidenceWriterActionV1::SubmitNativeDecisionReceipt { receipt }),
-            (Some(_), Some(_), Some(_), None) => {
-                Some(HookEvidenceWriterActionV1::SubmitPostToolActivity(self))
-            }
-            (Some(_), Some(_), Some(_), Some(_)) if allow_combined => {
-                Some(HookEvidenceWriterActionV1::SubmitPostToolActivity(self))
+            (Some(_), Some(_), Some(_), receipt) if allow_combined || receipt.is_none() => {
+                if discovery_recorded == Some(true) {
+                    Some(HookEvidenceWriterActionV1::SubmitRemainingPostToolActivity(
+                        self,
+                    ))
+                } else {
+                    Some(HookEvidenceWriterActionV1::SubmitPostToolActivity(self))
+                }
             }
             _ => None,
         }
@@ -46,6 +56,12 @@ impl PostToolActivity {
         source: &str,
         record_discovery: bool,
     ) -> Result<Value, WriterError> {
+        if self.discovery_recorded.is_some() {
+            return Err(WriterError(
+                "invalid_post_tool_activity",
+                "discovery acknowledgement requires launcher translation".to_owned(),
+            ));
+        }
         let activity = match (&self.harness, &self.event, &self.payload) {
             (Some(harness), Some(event), Some(payload)) => Some((harness, event, payload)),
             (None, None, None) if self.receipt.is_some() => None,

@@ -21,11 +21,15 @@ from tests.test_resident_evidence_client import writer as writer
 
 
 @pytest.mark.parametrize("lost", [False, True])
+@pytest.mark.parametrize("native_handoff", [False, True])
 def test_partial_post_tool_ack_submits_only_remaining_activity(
-    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch, lost: bool
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch, lost: bool, native_handoff: bool
 ) -> None:
     status = _Status()
-    status.capabilities = SimpleNamespace(features=[POST_TOOL_EVIDENCE_ACK_FEATURE])
+    features = [POST_TOOL_EVIDENCE_ACK_FEATURE]
+    if native_handoff:
+        features.append("hook-post-tool-discovery-handoff-v1")
+    status.capabilities = SimpleNamespace(features=features)
     monkeypatch.setattr(resident_evidence_client, "native_runtime_status", lambda: status)
     calls: list[dict[str, Any]] = []
     answer = _answer({"queued": True})
@@ -44,7 +48,48 @@ def test_partial_post_tool_ack_submits_only_remaining_activity(
 
     (submission,) = calls
     assert submission["operation"] == "hook_post_tool_evidence"
-    assert submission["request"]["action"] == "submit_remaining_post_tool_activity"
+    if native_handoff:
+        assert submission["request"]["action"] == "submit_post_tool_activity"
+        assert submission["request"]["discovery_recorded"] is True
+    else:
+        assert submission["request"]["action"] == "submit_remaining_post_tool_activity"
+        assert "discovery_recorded" not in submission["request"]
+
+
+def test_discovery_handoff_preserves_activity_at_the_legacy_size_limit(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(path=writer.guard_home / "hol-guard-runtime", sha256=_Status().identity.sha256),
+        capabilities=SimpleNamespace(features=["resident-protocol-v2", POST_TOOL_EVIDENCE_ACK_FEATURE]),
+    )
+    monkeypatch.setattr(resident_evidence_client, "native_runtime_status", lambda: runtime)
+    sent: list[bytes] = []
+    answer = _answer({"queued": True})
+
+    def transport(*, payload: bytes, **_kwargs: object) -> bytes:
+        sent.append(payload)
+        return json.dumps(answer(request=json.loads(payload)["request"])).encode("utf-8")
+
+    monkeypatch.setattr(native_execution, "native_resident_client_request", transport)
+    receipt = {"decision_id": "decision-1"}
+    payload = {"tool_name": "fixture", "sample": "é" * 100}
+    assert writer.submit_post_tool_edge_evidence(
+        harness="codex", receipt=receipt, payload=payload, discovery_recorded=True
+    )
+    (legacy,) = sent
+    monkeypatch.setattr(resident_evidence_client, "_MAX_REQUEST_BYTES", len(legacy))
+    runtime.capabilities.features.append("hook-post-tool-discovery-handoff-v1")
+    assert writer.submit_post_tool_edge_evidence(
+        harness="codex", receipt=receipt, payload=payload, discovery_recorded=True
+    )
+    _, fallback = sent
+    request = json.loads(fallback)["request"]
+    assert request["action"] == "submit_remaining_post_tool_activity"
+    assert request["receipt"] == receipt
+    assert request["payload"] == payload
 
 
 @pytest.mark.parametrize("scenario", ["combined", "older", "oversize", "lost_reply"])

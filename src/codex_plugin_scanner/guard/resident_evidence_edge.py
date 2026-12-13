@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING
 
 from .native_post_tool_evidence import POST_TOOL_EVIDENCE_ACK_FEATURE
 
+_POST_TOOL_DISCOVERY_HANDOFF_FEATURE = "hook-post-tool-discovery-handoff-v1"
+
 if TYPE_CHECKING:
     from .resident_evidence_client import ResidentEvidenceClient
 
@@ -147,6 +149,16 @@ def submit_post_tool_edge_evidence(
 
     runtime = native_runtime_status()
     if runtime.capabilities is not None and POST_TOOL_EVIDENCE_ACK_FEATURE in runtime.capabilities.features:
+        if _POST_TOOL_DISCOVERY_HANDOFF_FEATURE in runtime.capabilities.features:
+            try:
+                return client._queued(
+                    {**request, "discovery_recorded": discovery_recorded},
+                    required_feature=POST_TOOL_EVIDENCE_ACK_FEATURE,
+                    runtime_status=runtime,
+                )
+            except _PostToolEdgeRequestTooLargeError:
+                # Only a local size refusal can retry with the smaller legacy wire.
+                pass
         modern_request = request
         if discovery_recorded and payload is not None:
             modern_request = {**request, "action": "submit_remaining_post_tool_activity"}
