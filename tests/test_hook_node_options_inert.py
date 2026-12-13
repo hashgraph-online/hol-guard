@@ -10,7 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
+from codex_plugin_scanner.guard.hook_execution_environment import (
+    LIBRARY_SEARCH_PATH_NAMES,
+    collect_hook_execution_environment,
+)
 from tests import pi_extension_support as pi_extension_source
 
 # Mirrors the cases in guard-contracts' execution_environment_tests.rs, which
@@ -80,6 +83,20 @@ def test_python_senders_mark_only_inert_node_options(
     value: str | None,
     expected: bool,
 ) -> None:
+    # An unrelated surrogate-escaped input would prevent native projection.
+    monkeypatch.setenv("PATH", os.defpath)
+    for name in (
+        "HOME",
+        "XDG_CONFIG_HOME",
+        "GIT_CONFIG_NOSYSTEM",
+        "GIT_CONFIG_COUNT",
+        "CARGO_HOME",
+        "GIT_PAGER",
+        "PAGER",
+        *LIBRARY_SEARCH_PATH_NAMES,
+        *(f"GIT_CONFIG_KEY_{index}" for index in range(8)),
+    ):
+        monkeypatch.delenv(name, raising=False)
     if value is None:
         monkeypatch.delenv("NODE_OPTIONS", raising=False)
     else:

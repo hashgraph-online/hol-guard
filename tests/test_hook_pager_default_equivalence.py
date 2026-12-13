@@ -108,6 +108,10 @@ def test_pi_sender_keeps_present_but_empty_pager_names(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # Both senders must see the same names, including on CI runners whose
+    # Python loader path is filtered from CLI admission by the test fixture.
+    for name in LIBRARY_SEARCH_PATH_NAMES:
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("GIT_PAGER", "")
     monkeypatch.setenv("PAGER", "delta")
     env = dict(os.environ)
