@@ -2,10 +2,35 @@
 
 import json
 
+import pytest
+
 from codex_plugin_scanner.models import ScanOptions, Severity
+from codex_plugin_scanner.path_support import DEFAULT_SAFE_READ_LIMIT_BYTES
 from codex_plugin_scanner.reporting import build_json_payload
 from codex_plugin_scanner.scanner import scan_plugin
 from tests.skill_fixture_support import materialize_malicious_skill_plugin, symlink_or_skip
+
+
+@pytest.mark.parametrize("unreadable_input", ["invalid UTF-8", "oversized"])
+def test_unreadable_local_skill_keeps_other_findings_and_reports_incomplete(tmp_path, unreadable_input):
+    plugin = materialize_malicious_skill_plugin(tmp_path / "plugin")
+    unreadable = plugin / "skills/unreadable/SKILL.md"
+    unreadable.parent.mkdir()
+    header = b"---\nname: unreadable\ndescription: Skill fixture\n---\n"
+    body = b"\xff" if unreadable_input == "invalid UTF-8" else b" " * DEFAULT_SAFE_READ_LIMIT_BYTES
+    unreadable.write_bytes(header + body)
+
+    result = scan_plugin(plugin, ScanOptions(cisco_skill_scan="off"))
+
+    skill_security = next(category for category in result.categories if category.name == "Skill Security")
+    check = next(check for check in skill_security.checks if check.name == "No risky local skill instructions")
+    assert check.completed is False
+    assert check.passed is False
+    assert check.points == 0
+    assert "could not be read safely" in check.message
+    assert any(finding.file_path == "skills/leaky-skill/SKILL.md" for finding in check.findings)
+    report = build_json_payload(result)["universal"]
+    assert "check_coverage_incomplete" in report["decision"]["reasonCodes"]
 
 
 def test_scan_plugin_detects_risky_local_skill_instructions_without_cisco(tmp_path):
