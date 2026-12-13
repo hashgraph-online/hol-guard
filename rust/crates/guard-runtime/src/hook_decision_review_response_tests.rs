@@ -106,11 +106,14 @@ fn silent_omp_reviews_keep_the_binding_and_offer_independent_work() {
         assert_eq!(response["approval_resume"]["request_id"], "abc");
         assert_eq!(response["decision"], "deny");
         inputs.ask = true;
-        assert!(answer(&inputs, None).to_string().contains("approvals wait"));
+        assert!(answer(&inputs, None)["reason"]
+            .as_str()
+            .unwrap()
+            .contains("approvals wait"));
         inputs.ask = false;
         inputs.queued = false;
         let absent = answer(&inputs, None);
-        assert!(!absent.to_string().contains(step));
+        assert!(!absent["reason"].as_str().unwrap().contains(step));
         assert!(!absent.contains_key("approval_resume"));
     }
 }
