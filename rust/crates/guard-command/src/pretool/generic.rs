@@ -1368,13 +1368,14 @@ fn evaluate_envelope(
         cwd,
         ..context
     };
-    // The sink plans the text the runtime hands it, which is the submitted
-    // command with any trailing group or activation already projected away.
-    let planned = signals.command.as_deref().map(|command| {
-        contained_target(command, path_context).unwrap_or_else(|| command.to_owned())
-    });
+    // The sink plans the text the runtime hands it: the submitted command, or
+    // its projection with a trailing group or activation removed.
+    let submitted = signals.command.as_deref();
+    let projected = submitted.and_then(|command| contained_target(command, path_context));
     let contained_test_reason = command_model
-        .filter(|model| super::readonly_sink_shape::runs_as_judged(model, planned.as_deref()))
+        .filter(|model| {
+            super::readonly_sink_shape::runs_as_judged(model, submitted, projected.as_deref())
+        })
         .and_then(|model| {
             super::restricted_test_commands::package_script::contained_test_reason(
                 model,
