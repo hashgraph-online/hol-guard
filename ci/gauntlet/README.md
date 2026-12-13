@@ -207,8 +207,17 @@ host twin. A protection case never gets a host twin, because its commands are ha
 - `output-differs`: the exit statuses matched but the output digests did not.
 - `stopped`: Guard did not let the command run.
 
-`box_failed_rate` is box-failed commands over contained commands. The report holds routes, exit statuses and
-digests only, never a command or its output.
+`box_failed_rate` is box-failed commands over contained commands. `box_entry_overhead` gives the p50 and p95
+of the time a contained command took beyond its host twin, over the contained commands that behaved the
+same in both. The report holds routes, exit statuses, durations and digests only, never a command or its
+output.
+
+The benign gate has a box corpus of its own, `tests/test_guard_benign_box_corpus.py`. It takes the gate's
+Claude Code cases whose quiet answer is a contained run, runs Guard's rewrite of each in the gate fixture
+and then the original command on the host, and fails on a box-induced failure not listed in
+`BOX_KNOWN_GAPS`. The macOS gate shards run it. The fixture's Node, Bun and virtual-environment runtimes
+are stand-in scripts, which Guard refuses to contain before a box starts; those cases are reported as
+`stand-in-runtime`, and the scripted driver above covers the same runners on real toolchains.
 
 The command exits non-zero when `gate_failures` in the report is not empty. A case that does not pass
 yet is listed, with its reason, under its platform in `ci/gauntlet/scripted_known_gaps.json`. Any other
