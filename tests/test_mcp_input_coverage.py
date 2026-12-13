@@ -14,6 +14,25 @@ from codex_plugin_scanner.scanner import scan_plugin
 from tests.test_mcp_security import FakeCiscoFinding, _write_plugin, run_cisco_mcp_scan
 
 
+@pytest.mark.parametrize("isolated", [True, False])
+@pytest.mark.parametrize("scenario", ["denied", "missing", "optional", "denied-default"])
+def test_config_preflight_preserves_input_gaps(monkeypatch, tmp_path: Path, isolated: bool, scenario: str) -> None:
+    scan = cisco_mcp_module.run_cisco_mcp_scan if isolated else cisco_mcp_module._run_cisco_mcp_scan_in_process
+    config = tmp_path / ".mcp.json"
+    resolve = Path.resolve
+
+    def checked(path: Path, strict: bool = False) -> Path:
+        if path == config and scenario.startswith("denied"):
+            raise PermissionError("private diagnostic")
+        return resolve(path, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", checked)
+    summary = scan(tmp_path, mode="on", config_path=config if scenario in {"missing", "denied"} else None)
+    assert summary.skipped_inputs == (scenario != "optional")
+    assert "private diagnostic" not in summary.message
+    assert ("No MCP configuration" in summary.message) == (scenario == "optional")
+
+
 def test_targets_scanned_counts_only_processed_targets(monkeypatch, tmp_path: Path) -> None:
     plugin_dir = tmp_path / "plugin"
     _write_plugin(plugin_dir)

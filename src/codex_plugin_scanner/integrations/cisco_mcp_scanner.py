@@ -541,6 +541,24 @@ def _cisco_mcp_scanner_runnable() -> bool:
     return True
 
 
+def _config_preflight(plugin_dir: Path, config_path: Path | None) -> Path | CiscoMcpScanSummary:
+    coverage = InputCoverage()
+    resolved = safe_resolved_static_target(
+        plugin_dir, config_path or plugin_dir / ".mcp.json", coverage, optional=config_path is None
+    )
+    if resolved is not None:
+        return resolved
+    return _build_summary(
+        status=CiscoIntegrationStatus.SKIPPED,
+        message=(
+            "MCP configuration could not be inspected."
+            if coverage.skipped
+            else "No MCP configuration found; Cisco MCP scan skipped."
+        ),
+        skipped_inputs=coverage.skipped,
+    )
+
+
 def _run_cisco_mcp_scan_in_process(
     plugin_dir: Path,
     mode: str = "auto",
@@ -557,11 +575,9 @@ def _run_cisco_mcp_scan_in_process(
             message="Cisco MCP scanning disabled by configuration.",
         )
 
-    if safe_resolved_static_target(plugin_dir, effective_config_path) is None:
-        return _build_summary(
-            status=CiscoIntegrationStatus.SKIPPED,
-            message="No MCP configuration found; Cisco MCP scan skipped.",
-        )
+    config = _config_preflight(plugin_dir, config_path)
+    if isinstance(config, CiscoMcpScanSummary):
+        return config
     runtime_message = cisco_runtime_unavailable_message()
     if runtime_message is not None:
         return _build_summary(
@@ -662,25 +678,18 @@ def run_cisco_mcp_scan(
             status=CiscoIntegrationStatus.SKIPPED,
             message="Cisco MCP scanning disabled by configuration.",
         )
-    resolved_plugin_dir = plugin_dir.resolve()
-    resolved_config_path = config_path.resolve() if config_path is not None else None
     # The isolated child starts a whole interpreter (in a packaged Guard, the
     # onefile runtime extracts itself again), so settle the outcomes it would
     # reach before loading Cisco code here, where they cost nothing.
-    if (
-        safe_resolved_static_target(resolved_plugin_dir, resolved_config_path or resolved_plugin_dir / ".mcp.json")
-        is None
-    ):
-        return _build_summary(
-            status=CiscoIntegrationStatus.SKIPPED,
-            message="No MCP configuration found; Cisco MCP scan skipped.",
-        )
+    config = _config_preflight(plugin_dir, config_path)
+    if isinstance(config, CiscoMcpScanSummary):
+        return config
     if not _cisco_mcp_scanner_runnable():
         return _not_installed_summary(mode)
     effective_timeout = DEFAULT_CISCO_MCP_TIMEOUT_SECONDS if timeout_seconds is None else timeout_seconds
     return _run_cisco_mcp_scan_isolated(
-        resolved_plugin_dir,
+        plugin_dir.resolve(),
         mode=mode,
         timeout_seconds=effective_timeout,
-        config_path=resolved_config_path,
+        config_path=config if config_path is not None else None,
     )
