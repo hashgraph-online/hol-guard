@@ -72,6 +72,9 @@ fn a_glob_root_that_matches_only_plain_files_is_searched_without_review() {
     for command in [
         "rg -n stage src/lib tests/unit-*",
         "rg -n stage tests/unit-*.test.ts",
+        // A case-sensitive shell may drop the glob, but `src/lib` stays, so
+        // rg never falls back to its working directory.
+        "rg -n stage src/lib tests/UNIT-*",
     ] {
         assert_eq!(action(&fixture, command), "allow", "{command}");
     }
@@ -89,6 +92,9 @@ fn a_glob_root_that_reaches_the_re_included_file_keeps_its_review() {
         // Case folding matches the unit files, but a case-sensitive shell
         // matches nothing and rg again walks the cwd.
         "rg -n stage tests/UNIT-*",
+        // A `../` scope folds case in both lists, so the shell may still
+        // match nothing.
+        "rg -n stage ../app/tests/UNIT-*",
     ] {
         assert_ne!(action(&fixture, command), "allow", "{command}");
     }

@@ -369,17 +369,19 @@ pub(in crate::pretool) fn glob_matches_nothing(value: &str, context: ReadContext
         .is_some_and(|matches| matches.is_empty())
 }
 
-/// Every path a program could search for the glob root `value`, or `None`
-/// when the expansion stopped or refused. The strict list folds case, so a
-/// case-sensitive shell can still match nothing; `nullglob` then drops the
-/// word and the program walks its working directory, which is added.
-pub(super) fn glob_root_matches(value: &str, context: ReadContext<'_>) -> Option<Vec<PathBuf>> {
-    let mut matches = glob_expand::expand_glob_matches_strict(value, context)?;
+/// Every path a program could search for the glob root `value`, and whether
+/// a case-sensitive shell can match nothing, so that `nullglob` drops the
+/// word; `None` when the expansion stopped or refused. The strict list folds
+/// case, and so does the shell list for some scopes.
+pub(super) fn glob_root_matches(
+    value: &str,
+    context: ReadContext<'_>,
+) -> Option<(Vec<PathBuf>, bool)> {
+    let matches = glob_expand::expand_glob_matches_strict(value, context)?;
     let shell = glob_expand::expand_glob_matches(value, context);
-    if shell.is_none_or(|found| found.is_empty()) {
-        matches.push(expanded_operand(".", context)?);
-    }
-    Some(matches)
+    let can_vanish = shell.is_none_or(|found| found.is_empty())
+        || glob_expand::shell_list_folds_case(value, context);
+    Some((matches, can_vanish))
 }
 
 /// Content-search glob operand: every match is walked, and matches inside an

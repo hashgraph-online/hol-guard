@@ -157,17 +157,18 @@ pub(super) fn roots_proven(roots: &[&str], globs: &[&str], context: ReadContext<
             .filter(|filter| !filter.is_path_shaped() || at_cwd);
         no_hidden_whitelist(path, narrowing, context)
     };
-    roots.iter().all(|root| {
+    let mut every_root_can_vanish = true;
+    let each_root = roots.iter().all(|root| {
         // The shell expands a glob root before rg starts, so rg walks only
         // what it matched: `__tests__/unit-*` hands rg those files, not the
         // rest of `__tests__`. A match that is a file has no walk.
         if root.contains(['*', '?', '[']) {
-            if let Some(matches) = tree::glob_root_matches(root, context) {
-                // The list includes the working directory when the shell
-                // can match nothing, since `nullglob` then leaves rg no root.
+            if let Some((matches, can_vanish)) = tree::glob_root_matches(root, context) {
+                every_root_can_vanish &= can_vanish;
                 return matches.iter().all(|path| proven(path));
             }
         }
+        every_root_can_vanish = false;
         let prefix: Vec<&str> = root
             .split('/')
             .take_while(|part| !part.contains(['*', '?', '[', '{']))
@@ -178,7 +179,12 @@ pub(super) fn roots_proven(roots: &[&str], globs: &[&str], context: ReadContext<
             prefix => prefix,
         };
         tree::expanded_operand(&prefix, context).is_some_and(|path| proven(&path))
-    })
+    });
+    // Under `nullglob` a glob the shell matches nothing for is dropped. When
+    // every root can go, rg is left with none and searches its cwd.
+    each_root
+        && (!every_root_can_vanish
+            || tree::expanded_operand(".", context).is_some_and(|cwd| proven(&cwd)))
 }
 
 #[path = "rg_whitelist_globs.rs"]
