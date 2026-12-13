@@ -297,6 +297,19 @@ fn report(counts: &query::Counts, window: &Window, exclude: &[String]) -> Value 
                 "other": counts.prevented_other,
             },
             "containedRunFailures": counts.contained_failures,
+            "containedRuns": {
+                "finished": counts.contained_runs.by_class.iter().map(|(_, n)| n).sum::<u64>(),
+                "byExitClass": counts
+                    .contained_runs
+                    .by_class
+                    .iter()
+                    .map(|(class, n)| ((*class).to_string(), json!(n)))
+                    .collect::<serde_json::Map<String, Value>>(),
+                "durationMs": {
+                    "p50": counts.contained_runs.duration_p50_ms,
+                    "p95": counts.contained_runs.duration_p95_ms,
+                },
+            },
             "askFamilies": families,
         },
     })
@@ -359,12 +372,25 @@ and rates are not complete history.\n\n",
     text.push_str(&format!(
         "\nSaved-approval reuse: {} accepted, {} not applicable\n\
 Prevented: {} by block, {} sandbox required\n\
-Recorded contained-run failures: {}\n\nAsk families:\n",
+Recorded contained-run failures: {}\n",
         reuse["accepted"],
         reuse["notApplicable"],
         prevented["block"],
         prevented["sandboxRequired"],
         win["containedRunFailures"],
+    ));
+    let runs = &win["containedRuns"];
+    let class = |name: &str| runs["byExitClass"][name].clone();
+    text.push_str(&format!(
+        "Finished contained runs: {} ({} success, {} failure, {} not runnable, {} signal), \
+duration p50 {} ms, p95 {} ms\n\nAsk families:\n",
+        runs["finished"],
+        class("success"),
+        class("failure"),
+        class("not_runnable"),
+        class("signal"),
+        number(&runs["durationMs"]["p50"]),
+        number(&runs["durationMs"]["p95"]),
     ));
     for row in win["askFamilies"].as_array().into_iter().flatten() {
         text.push_str(&format!(

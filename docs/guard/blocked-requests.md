@@ -65,6 +65,13 @@ When the Guard runtime is not running, nothing can be recorded and the agent's
 note says so. Failures that happen before Guard can tell which Guard home the
 run belongs to (a malformed launcher invocation) are not recorded either.
 
+Every contained run that the sandbox launched and that returned an exit status
+also leaves one `contained_run_finished` event: harness, kind, exit status, an
+exit class (`success`, `failure`, `not_runnable` for 126 and 127, `signal` for
+129 to 192) and the run's duration in milliseconds. It holds no command, path or
+output. `hol-guard metrics` reports these counts and the duration percentiles,
+so the share of runs that fail can be read against the runs that finished.
+
 For false-positive triage, group `contained_run_failed` events by reason code,
 kind and harness. A reason code that recurs for one harness on ordinary work is
 a defect in how Guard prepares that harness's contained runs, not a protection

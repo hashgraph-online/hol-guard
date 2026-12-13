@@ -19,7 +19,7 @@ use crate::codex_hook_bridge_direct::STATE_DIRECTORY;
 pub(super) use crate::hook_evidence_writer_op::contained_failure::Diagnosis;
 use crate::hook_evidence_writer_op::{
     contained_failure::{
-        new_failure_id, recording_note, saved_note, spool, RECORD_BUDGET_MS, UNAUTHORIZED_KIND,
+        new_failure_id, recording_note, run, saved_note, spool, RECORD_BUDGET_MS, UNAUTHORIZED_KIND,
     },
     HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA,
 };
@@ -69,8 +69,12 @@ pub(super) fn run_with(args: &[String], send: impl FnOnce(&Path, &[u8], Instant)
         return print(&Failure::unauthorized(), None);
     };
     let mut seen = Seen::default();
+    let started = Instant::now();
     let failure = match super::sink(&arguments, &signals, &mut seen) {
-        Ok(code) => return code,
+        Ok(code) => {
+            finished(&arguments, &seen, code, started);
+            return code;
+        }
         Err(failure) => failure,
     };
     let occurred_at = Timestamp::now_utc().isoformat();
@@ -84,6 +88,24 @@ pub(super) fn run_with(args: &[String], send: impl FnOnce(&Path, &[u8], Instant)
         saved_note(save(&arguments, &seen, &failure, occurred_at))
     };
     print(&failure, Some(note))
+}
+
+/// Save the record of a run whose command ran to an exit. It never waits on
+/// the resident and never prints: a run that finished says nothing more to
+/// the agent than its own output and exit code.
+fn finished(arguments: &Arguments, seen: &Seen, code: i32, started: Instant) {
+    let Some(run_id) = new_failure_id() else {
+        return;
+    };
+    let record = run::ContainedRun::finished(
+        run_id,
+        Timestamp::now_utc().isoformat(),
+        &arguments.harness,
+        seen.kind.as_deref().unwrap_or("unknown"),
+        code,
+        started.elapsed().as_millis(),
+    );
+    let _ = run::record(&arguments.guard_home, &record);
 }
 
 /// Save a failure the resident did not take for its writer.

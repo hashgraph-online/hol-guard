@@ -37,7 +37,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use guard_command::hook_evidence_writer::{
     RuntimeHookEvidenceSettlement, RuntimeHookEvidenceWriter, CONTAINED_RUN_FAILED_EVENT,
 };
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use super::Diagnosis;
 use crate::codex_hook_bridge_direct::STATE_DIRECTORY;
@@ -71,23 +73,47 @@ pub(crate) struct SpooledFailure {
     pub(crate) failure_id: Option<String>,
 }
 
+/// A record the sink saves for the resident's writer to turn into one guard
+/// event. Contained-run failures and finished contained runs are both saved
+/// this way, each in its own directory.
+pub(crate) trait Spooled: Serialize + DeserializeOwned {
+    /// The directory under the home's state directory.
+    const DIRECTORY: &'static str;
+    /// The guard event the writer records.
+    const EVENT: &'static str;
+    fn is_valid(&self) -> bool;
+    fn event(&self) -> Map<String, Value>;
+    fn occurred_at(&self) -> &str;
+    /// How a drain reading `now` handles this record.
+    fn handling(&self, now: RuntimeHookEvidenceSettlement) -> Handling;
+}
+
 fn spool_directory(guard_home: &Path) -> PathBuf {
-    guard_home.join(STATE_DIRECTORY).join(SPOOL_DIRECTORY)
+    directory_of::<SpooledFailure>(guard_home)
+}
+
+fn directory_of<T: Spooled>(guard_home: &Path) -> PathBuf {
+    guard_home.join(STATE_DIRECTORY).join(T::DIRECTORY)
 }
 
 /// Save `failure` for the resident's writer. False when it was not saved.
 pub(crate) fn spool(guard_home: &Path, failure: &SpooledFailure) -> bool {
-    if !guard_home.is_absolute() || !failure.is_valid() {
+    save(guard_home, failure)
+}
+
+/// Save `record` for the resident's writer. False when it was not saved.
+pub(crate) fn save<T: Spooled>(guard_home: &Path, record: &T) -> bool {
+    if !guard_home.is_absolute() || !record.is_valid() {
         return false;
     }
-    let Ok(bytes) = serde_json::to_vec(failure) else {
+    let Ok(bytes) = serde_json::to_vec(record) else {
         return false;
     };
     if bytes.len() as u64 > crate::managed_resident::private_file::PRIVATE_FILE_MAX_BYTES {
         return false;
     }
     let state_base = guard_home.join(STATE_DIRECTORY);
-    let directory = spool_directory(guard_home);
+    let directory = directory_of::<T>(guard_home);
     let ready =
         crate::resident_state::ensure_private_directory_under(&state_base, guard_home, true)
             .and_then(|_| {
@@ -225,19 +251,25 @@ fn last_drains() -> &'static Mutex<HashMap<PathBuf, Instant>> {
 /// Record what the sink saved for `guard_home`, when this home was not
 /// checked within the interval. The caller holds the home's writer slot.
 pub(crate) fn drain_due(guard_home: &Path, writer: &RuntimeHookEvidenceWriter) {
+    drain_due_of::<SpooledFailure>(guard_home, writer);
+    drain_due_of::<super::run::ContainedRun>(guard_home, writer);
+}
+
+fn drain_due_of<T: Spooled>(guard_home: &Path, writer: &RuntimeHookEvidenceWriter) {
     let now = Instant::now();
+    let key = directory_of::<T>(guard_home);
     {
         let mut last = last_drains().lock().unwrap_or_else(|e| e.into_inner());
         if last
-            .get(guard_home)
+            .get(&key)
             .is_some_and(|checked| now.duration_since(*checked) < DRAIN_INTERVAL)
         {
             return;
         }
-        last.insert(guard_home.to_path_buf(), now);
+        last.insert(key.clone(), now);
     }
     let mut held = claims().lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(claimed) = held.get(guard_home) {
+    if let Some(claimed) = held.get(&key) {
         // One reading, so a drop cannot land between the count and the check.
         let now = writer.settlement();
         let intact = claimed.writer == now.writer
@@ -248,26 +280,20 @@ pub(crate) fn drain_due(guard_home: &Path, writer: &RuntimeHookEvidenceWriter) {
             return;
         }
         // Stored with nothing dropped, or possibly lost: delete or save again.
-        settle(guard_home, &claimed.names, intact);
-        held.remove(guard_home);
+        settle_of::<T>(guard_home, &claimed.names, intact);
+        held.remove(&key);
     }
-    restore_claims(guard_home);
+    restore_claims_of::<T>(guard_home);
     let before = writer.settlement();
-    let names = claim_with(
+    let names = claim_with_of::<T>(
         guard_home,
-        |failure| handling(failure, before),
-        |failure| {
-            writer.submit_guard_event(
-                CONTAINED_RUN_FAILED_EVENT,
-                failure.event(),
-                &failure.occurred_at,
-            )
-        },
+        |record| record.handling(before),
+        |record| writer.submit_guard_event(T::EVENT, record.event(), record.occurred_at()),
     );
     if !names.is_empty() {
         let accepted = writer.settlement().accepted;
         held.insert(
-            guard_home.to_path_buf(),
+            key,
             Claims {
                 writer: before.writer,
                 accepted,
@@ -281,16 +307,20 @@ pub(crate) fn drain_due(guard_home: &Path, writer: &RuntimeHookEvidenceWriter) {
 /// The spool directory, when it and its parent under the home are real
 /// directories. A symlink at either is never listed, so a drain cannot reach
 /// or remove files elsewhere.
-fn checked_directory(guard_home: &Path) -> Option<PathBuf> {
+fn checked_directory<T: Spooled>(guard_home: &Path) -> Option<PathBuf> {
     let state = guard_home.join(STATE_DIRECTORY);
-    let directory = spool_directory(guard_home);
+    let directory = directory_of::<T>(guard_home);
     let real = |path: &Path| fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir());
     (real(&state) && real(&directory)).then_some(directory)
 }
 
 /// Delete claimed failures the writer stored, or save them again.
 pub(crate) fn settle(guard_home: &Path, names: &[String], stored: bool) {
-    let Some(directory) = checked_directory(guard_home) else {
+    settle_of::<SpooledFailure>(guard_home, names, stored);
+}
+
+fn settle_of<T: Spooled>(guard_home: &Path, names: &[String], stored: bool) {
+    let Some(directory) = checked_directory::<T>(guard_home) else {
         return;
     };
     for name in names {
@@ -304,8 +334,13 @@ pub(crate) fn settle(guard_home: &Path, names: &[String], stored: bool) {
 }
 
 /// Save again every claim no live drain holds: a stopped resident's.
+#[cfg(test)]
 fn restore_claims(guard_home: &Path) {
-    let Some(directory) = checked_directory(guard_home) else {
+    restore_claims_of::<SpooledFailure>(guard_home);
+}
+
+fn restore_claims_of<T: Spooled>(guard_home: &Path) {
+    let Some(directory) = checked_directory::<T>(guard_home) else {
         return;
     };
     for claimed in names_ending(&directory, CLAIM_SUFFIX) {
@@ -341,10 +376,18 @@ pub(crate) fn claim(guard_home: &Path, submit: impl FnMut(&SpooledFailure) -> bo
 /// never hides the failures behind it.
 pub(crate) fn claim_with(
     guard_home: &Path,
-    mut handling: impl FnMut(&SpooledFailure) -> Handling,
-    mut submit: impl FnMut(&SpooledFailure) -> bool,
+    handling: impl FnMut(&SpooledFailure) -> Handling,
+    submit: impl FnMut(&SpooledFailure) -> bool,
 ) -> Vec<String> {
-    let Some(directory) = checked_directory(guard_home) else {
+    claim_with_of(guard_home, handling, submit)
+}
+
+pub(crate) fn claim_with_of<T: Spooled>(
+    guard_home: &Path,
+    mut handling: impl FnMut(&T) -> Handling,
+    mut submit: impl FnMut(&T) -> bool,
+) -> Vec<String> {
+    let Some(directory) = checked_directory::<T>(guard_home) else {
         return Vec::new();
     };
     let mut taken = Vec::new();
@@ -359,9 +402,7 @@ pub(crate) fn claim_with(
             "contained_failure_spool",
         );
         let failure = match read {
-            Ok(Some(bytes)) => serde_json::from_slice::<SpooledFailure>(&bytes)
-                .ok()
-                .filter(SpooledFailure::is_valid),
+            Ok(Some(bytes)) => serde_json::from_slice::<T>(&bytes).ok().filter(T::is_valid),
             // Gone already: another drain took it.
             Ok(None) => continue,
             // Not a private regular file this module wrote. Leave it, so a
@@ -390,7 +431,10 @@ pub(crate) fn claim_with(
     taken
 }
 
-impl SpooledFailure {
+impl Spooled for SpooledFailure {
+    const DIRECTORY: &'static str = SPOOL_DIRECTORY;
+    const EVENT: &'static str = CONTAINED_RUN_FAILED_EVENT;
+
     fn is_valid(&self) -> bool {
         [&self.harness, &self.kind, &self.reason_code]
             .into_iter()
@@ -400,7 +444,7 @@ impl SpooledFailure {
             && self.failure_id.as_deref().is_none_or(super::is_failure_id)
     }
 
-    fn event(&self) -> serde_json::Map<String, serde_json::Value> {
+    fn event(&self) -> Map<String, Value> {
         let mut event = super::failure_event(
             &self.harness,
             &self.kind,
@@ -411,6 +455,14 @@ impl SpooledFailure {
         );
         event.insert("spooled".to_owned(), serde_json::Value::Bool(true));
         event
+    }
+
+    fn occurred_at(&self) -> &str {
+        &self.occurred_at
+    }
+
+    fn handling(&self, now: RuntimeHookEvidenceSettlement) -> Handling {
+        handling(self, now)
     }
 }
 

@@ -1,7 +1,7 @@
 use chrono::{TimeZone, Utc};
 use rusqlite::{params, Connection};
 
-use super::query::{collect, collect_from, family, FAMILIES};
+use super::query::{collect, collect_from, family, percentile, FAMILIES};
 use super::{parse, render, report, window, Options, Window};
 
 const SECRET_MARKER: &str = "synthetic-private-marker";
@@ -557,4 +557,60 @@ fn events_count_toward_retention_unless_a_workflow_record_keeps_them() {
         "2026-01-05T00:00:00.000000+00:00"
     );
     assert_eq!(value["retention"]["windowFullyRetained"], false);
+}
+
+fn finished(c: &Connection, run: &str, class: &str, duration_ms: u64, at: &str) {
+    let payload = serde_json::json!({
+        "run_id": run,
+        "harness": "harness-a",
+        "kind": "workspace-contained-v1",
+        "exit_code": 0,
+        "exit_class": class,
+        "duration_ms": duration_ms,
+    });
+    c.execute(
+        "insert into guard_events (event_name, payload_json, occurred_at) values ('contained_run_finished', ?1, ?2)",
+        params![payload.to_string(), at],
+    )
+    .expect("finished run");
+}
+
+#[test]
+fn finished_runs_are_counted_by_exit_class_with_duration_percentiles() {
+    let c = seeded();
+    let inside = "2026-01-03T00:00:00+00:00";
+    for (index, duration) in [10, 20, 30, 40, 1000].into_iter().enumerate() {
+        finished(&c, &format!("r{index}"), "success", duration, inside);
+    }
+    finished(&c, "r5", "failure", 50, inside);
+    finished(&c, "r6", "not_runnable", 60, inside);
+    finished(&c, "r7", "an-unknown-class", 70, inside);
+    finished(&c, "r8", "success", 5, "2025-12-01T00:00:00+00:00");
+
+    let counts = collect_from(&c, &test_window()).expect("counts");
+    let value = report(&counts, &test_window(), &[]);
+    let runs = &value["inWindow"]["containedRuns"];
+    assert_eq!(runs["finished"], 8);
+    assert_eq!(
+        runs["byExitClass"],
+        serde_json::json!({"success": 5, "failure": 2, "not_runnable": 1, "signal": 0})
+    );
+    assert_eq!(runs["durationMs"]["p50"], 40);
+    assert_eq!(runs["durationMs"]["p95"], 1000);
+    let text = render(&value);
+    assert!(text
+        .contains("Finished contained runs: 8 (5 success, 2 failure, 1 not runnable, 0 signal)"));
+    assert!(!text.contains("r5"), "a run id never reaches the report");
+}
+
+#[test]
+fn no_finished_runs_leave_percentiles_unknown() {
+    let counts = collect_from(&store(), &test_window()).expect("counts");
+    let value = report(&counts, &test_window(), &[]);
+    assert_eq!(value["inWindow"]["containedRuns"]["finished"], 0);
+    assert!(value["inWindow"]["containedRuns"]["durationMs"]["p50"].is_null());
+    assert_eq!(percentile(&[], 50), None);
+    assert_eq!(percentile(&[7], 95), Some(7));
+    assert_eq!(percentile(&[1, 2, 3, 4], 50), Some(2));
+    assert_eq!(percentile(&[1, 2, 3, 4], 95), Some(4));
 }

@@ -43,6 +43,7 @@ pub(in crate::friction_metrics_cli) struct Counts {
     pub(in crate::friction_metrics_cli) prevented_other: u64,
     pub(in crate::friction_metrics_cli) contained_failures: u64,
     pub(in crate::friction_metrics_cli) retained: Retained,
+    pub(in crate::friction_metrics_cli) contained_runs: ContainedRuns,
     pub(in crate::friction_metrics_cli) families: Vec<(&'static str, u64)>,
 }
 
@@ -63,6 +64,20 @@ pub(in crate::friction_metrics_cli) struct Retained {
     /// keeps because a workflow record points at them.
     pub(in crate::friction_metrics_cli) events_from: Option<String>,
 }
+
+/// Contained runs whose command ran to an exit, from `contained_run_finished`.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(in crate::friction_metrics_cli) struct ContainedRuns {
+    /// Finished runs per exit class, in [`EXIT_CLASSES`] order.
+    pub(in crate::friction_metrics_cli) by_class: Vec<(&'static str, u64)>,
+    /// Nearest-rank duration percentiles, in milliseconds.
+    pub(in crate::friction_metrics_cli) duration_p50_ms: Option<u64>,
+    pub(in crate::friction_metrics_cli) duration_p95_ms: Option<u64>,
+}
+
+/// The exit classes a finished run is recorded with.
+pub(in crate::friction_metrics_cli) const EXIT_CLASSES: [&str; 4] =
+    ["success", "failure", "not_runnable", "signal"];
 
 /// The families an ask is sorted into, in report order. `other` is last.
 pub(in crate::friction_metrics_cli) const FAMILIES: [&str; 9] = [
@@ -237,6 +252,7 @@ pub(in crate::friction_metrics_cli) fn collect_from(
         activity_from: oldest(connection, "command_activity", "occurred_at")?,
         events_from: events_from(connection)?,
     };
+    counts.contained_runs = contained_runs(connection, since, until)?;
     Ok(counts)
 }
 
@@ -292,6 +308,50 @@ fn oldest(connection: &Connection, table: &str, column: &str) -> rusqlite::Resul
     connection.query_row(&format!("select min({column}) from {table}"), [], |row| {
         row.get(0)
     })
+}
+
+fn contained_runs(
+    connection: &Connection,
+    since: &str,
+    until: &str,
+) -> rusqlite::Result<ContainedRuns> {
+    let mut statement = connection.prepare(
+        "select json_extract(payload_json, '$.exit_class'),
+                json_extract(payload_json, '$.duration_ms')
+         from guard_events
+         where event_name = 'contained_run_finished' and occurred_at >= ?1 and occurred_at < ?2",
+    )?;
+    let mut by_class: Vec<(&'static str, u64)> =
+        EXIT_CLASSES.iter().map(|class| (*class, 0)).collect();
+    let mut durations = Vec::new();
+    let mut rows = statement.query(params![since, until])?;
+    while let Some(row) = rows.next()? {
+        let class: Option<String> = row.get(0)?;
+        // An unknown class is counted as a failure, never dropped.
+        let index = class
+            .as_deref()
+            .and_then(|class| EXIT_CLASSES.iter().position(|known| *known == class))
+            .unwrap_or(1);
+        by_class[index].1 += 1;
+        if let Some(duration) = row.get::<_, Option<i64>>(1)? {
+            durations.push(u64::try_from(duration).unwrap_or(0));
+        }
+    }
+    durations.sort_unstable();
+    Ok(ContainedRuns {
+        by_class,
+        duration_p50_ms: percentile(&durations, 50),
+        duration_p95_ms: percentile(&durations, 95),
+    })
+}
+
+/// The nearest-rank `rank`th percentile of sorted `values`.
+pub(in crate::friction_metrics_cli) fn percentile(values: &[u64], rank: usize) -> Option<u64> {
+    if values.is_empty() {
+        return None;
+    }
+    let position = (rank * values.len()).div_ceil(100).max(1);
+    values.get(position - 1).copied()
 }
 
 /// SQLite counts are signed; a count is never negative, so clamp at zero.
