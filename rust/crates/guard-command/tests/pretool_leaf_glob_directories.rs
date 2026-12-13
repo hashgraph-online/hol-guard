@@ -8,15 +8,75 @@
 //! screened the same way. A matched link keeps the review, because the slash
 //! makes `ls -l` and `du` follow it.
 
-use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
+use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, PathContext};
 use serde_json::json;
+
+fn decision(home: &str, cwd: &str, harness: &str, command: &str) -> (bool, String) {
+    decision_with_shell_home(home, home, cwd, harness, command)
+}
+
+/// The decision when Guard's home is `home` and the stamped shell HOME is `shell_home`.
+fn decision_with_shell_home(
+    home: &str,
+    shell_home: &str,
+    cwd: &str,
+    harness: &str,
+    command: &str,
+) -> (bool, String) {
+    let environment = guard_contracts::GuardExecutionEnvironmentV1 {
+        path: std::env::var("PATH").unwrap(),
+        environment_names: vec!["GIT_CONFIG_NOSYSTEM".into()],
+        environment_digest: "0".repeat(64),
+        home: Some(shell_home.to_owned()),
+        git_config_no_system: true,
+        ..Default::default()
+    };
+    let context = PathContext {
+        literal_words: &[],
+        guard_home: None,
+        home_dir: Some(home),
+        cwd: Some(cwd),
+        cdpath_unset: false,
+        rustup_override_absent: false,
+        go_toolchain_inert: false,
+        cargo_config_inert: false,
+        cargo_compiler_inert: false,
+        npm_config_inert: false,
+        pip_config_inert: false,
+        python_environment_inert: false,
+        perl_environment_inert: false,
+        shell_home_matches: false,
+        ripgrep_config_absent: false,
+        gem_config_absent: false,
+        http_config_absent: false,
+        openssl_config_absent: false,
+        ffreport_absent: false,
+        psql_environment: Default::default(),
+        creates_nothing: false,
+    };
+    let result = evaluate_pre_tool_envelope_with_execution_context(
+        harness,
+        "PreToolUse",
+        &json!({"tool_name":"bash", "tool_input":{"command":command}}),
+        None,
+        None,
+        context,
+        Some(&environment),
+    );
+    (result.minimum_action == "allow", result.reason_code)
+}
+
+fn fixture_root(tag: &str) -> std::path::PathBuf {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/leaf-glob-directory-fixtures")
+        .join(format!("{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    root
+}
 
 #[test]
 fn a_leaf_glob_ending_in_a_slash_lists_like_the_bare_glob() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/leaf-glob-directory-fixtures")
-        .join(format!("fixture-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let root = fixture_root("fixture");
     for directory in [
         "home/work/one",
         "home/work/two",
@@ -51,23 +111,62 @@ fn a_leaf_glob_ending_in_a_slash_lists_like_the_bare_glob() {
             ("ls -R ~/work/*/".to_owned(), false),
             ("ls -d ~/*/".to_owned(), false),
         ] {
-            let result = evaluate_pre_tool_envelope_with_context(
-                harness,
-                "PreToolUse",
-                &json!({"tool_name":"bash", "tool_input":{"command":command}}),
-                None,
-                None,
-                Some(home_text),
-                Some(cwd),
-            );
-            assert_eq!(
-                result.minimum_action == "allow",
-                allowed,
-                "{harness}: {command} => {} / {}",
-                result.minimum_action,
-                result.reason_code
-            );
+            let (allow, reason) = decision(home_text, cwd, harness, &command);
+            assert_eq!(allow, allowed, "{harness}: {command} => {reason}");
         }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The slash makes `ls -l` and `du` follow a matched link, so the directory
+/// the shell expands in must be the one screened, with no word another user
+/// could swap for a link before the expansion.
+#[test]
+fn a_directories_only_glob_needs_a_directory_no_one_else_can_change() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = fixture_root("stable");
+    for directory in [
+        "home/work/one",
+        "home/shared/one",
+        "home/group/inner/one",
+        "home/app",
+        "home/tilde/~/work/one",
+    ] {
+        std::fs::create_dir_all(root.join(directory)).unwrap();
+    }
+    let root = std::fs::canonicalize(&root).unwrap();
+    let home = root.join("home");
+    let group_writable = std::fs::Permissions::from_mode(0o775);
+    std::fs::set_permissions(home.join("shared"), group_writable.clone()).unwrap();
+    std::fs::set_permissions(home.join("group"), group_writable).unwrap();
+    let home_text = home.to_str().unwrap();
+    let app = home.join("app");
+    let tilde = home.join("tilde");
+    for harness in ["codex", "omp", "claude-code"] {
+        for (cwd, command, allowed) in [
+            (&app, "ls -d ~/work/*/", true),
+            // Its group could plant a link among the matches.
+            (&app, "ls -d ~/shared/*/", false),
+            (&app, "du -sh ~/shared/*/", false),
+            // Or swap a directory above the one listed.
+            (&app, "ls -d ~/group/inner/*/", false),
+            // A quoted `~` names the working directory's own `~` entry.
+            (&tilde, "ls -d \"~\"/work/*/", false),
+            (&tilde, "ls -d ~/work/*/", false),
+        ] {
+            let (allow, reason) = decision(home_text, cwd.to_str().unwrap(), harness, command);
+            assert_eq!(allow, allowed, "{harness}: {command} => {reason}");
+        }
+        // `~` is the shell's HOME, so it must be the home screened here.
+        let other = root.join("other");
+        let (allow, reason) = decision_with_shell_home(
+            home_text,
+            other.to_str().unwrap(),
+            app.to_str().unwrap(),
+            harness,
+            "ls -d ~/work/*/",
+        );
+        assert!(!allow, "{harness}: another shell HOME => {reason}");
     }
     let _ = std::fs::remove_dir_all(&root);
 }

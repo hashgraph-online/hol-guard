@@ -209,13 +209,13 @@ fn below_home<'a>(value: &'a str, home: &str) -> Option<&'a str> {
 
 /// The user that owns the home directory, whose directories only it writes.
 #[cfg(unix)]
-fn home_owner(home: &str) -> Option<u32> {
+pub(super) fn home_owner(home: &str) -> Option<u32> {
     use std::os::unix::fs::MetadataExt;
     std::fs::metadata(home).ok().map(|metadata| metadata.uid())
 }
 
 #[cfg(not(unix))]
-fn home_owner(_home: &str) -> Option<u32> {
+pub(super) fn home_owner(_home: &str) -> Option<u32> {
     None
 }
 
@@ -224,7 +224,7 @@ fn home_owner(_home: &str) -> Option<u32> {
 /// its group may, or another user owns it. Root's directories are trusted, as
 /// they are everywhere else. Without a known home owner nothing is trusted.
 #[cfg(unix)]
-fn another_user_may_write(directory: &Path, home_owner: Option<u32>) -> bool {
+pub(super) fn another_user_may_write(directory: &Path, home_owner: Option<u32>) -> bool {
     use std::os::unix::fs::MetadataExt;
     let Some(owner) = home_owner else {
         return true;
@@ -235,7 +235,7 @@ fn another_user_may_write(directory: &Path, home_owner: Option<u32>) -> bool {
 }
 
 #[cfg(not(unix))]
-fn another_user_may_write(_directory: &Path, _home_owner: Option<u32>) -> bool {
+pub(super) fn another_user_may_write(_directory: &Path, _home_owner: Option<u32>) -> bool {
     false
 }
 

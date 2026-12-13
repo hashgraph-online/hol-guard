@@ -100,6 +100,11 @@ fn leaf_glob_matches(value: &str, context: super::super::PathContext<'_>) -> Opt
     {
         return None;
     }
+    if directories_only
+        && !directories_only_base_is_stable(directory, &base, &canonical_base, context)
+    {
+        return None;
+    }
     let Ok(entries) = std::fs::read_dir(&base) else {
         return None;
     };
@@ -158,4 +163,50 @@ fn leaf_glob_matches(value: &str, context: super::super::PathContext<'_>) -> Opt
         }
     }
     Some(matched)
+}
+
+/// Whether the directory a directories-only pattern expands in is the one
+/// screened here, and stays so until the shell expands it. The slash makes
+/// `ls -l` and `du` follow a matched link, so a word another user could swap
+/// for a link between this check and the expansion must not reach it:
+/// - `~` must be the shell's HOME, and no entry named `~` may sit in the
+///   working directory, where a quoted `"~"/work/*/` would read instead;
+/// - neither the directory nor any directory above it, as spelled or as
+///   resolved, may be writable by anyone but the home's owner or root.
+fn directories_only_base_is_stable(
+    directory: &str,
+    base: &std::path::Path,
+    canonical_base: &std::path::Path,
+    context: super::super::PathContext<'_>,
+) -> bool {
+    if directory.starts_with('~')
+        && (!context.shell_home_matches
+            || context.cwd.is_none_or(|cwd| {
+                std::fs::symlink_metadata(std::path::Path::new(cwd).join("~")).is_ok()
+            }))
+    {
+        return false;
+    }
+    let owner = context.home_dir.and_then(super::glob_matches::home_owner);
+    let home = context.home_dir.map(std::path::Path::new);
+    let canonical_home = context
+        .home_dir
+        .and_then(|home| std::fs::canonicalize(home).ok());
+    // The home is the user's own, as the middle-of-path proof also takes it,
+    // so the walk stops there; outside it every directory up to `/` counts.
+    let stable = |path: &std::path::Path, top: Option<&std::path::Path>| {
+        path.ancestors()
+            .filter(|ancestor| !ancestor.as_os_str().is_empty())
+            .take_while(|ancestor| top.is_none_or(|top| ancestor.starts_with(top)))
+            .all(|ancestor| !super::glob_matches::another_user_may_write(ancestor, owner))
+    };
+    let top = |path: &std::path::Path, home: Option<&std::path::Path>| {
+        home.filter(|home| path.starts_with(home))
+            .map(std::path::Path::to_path_buf)
+    };
+    stable(base, top(base, home).as_deref())
+        && stable(
+            canonical_base,
+            top(canonical_base, canonical_home.as_deref()).as_deref(),
+        )
 }
