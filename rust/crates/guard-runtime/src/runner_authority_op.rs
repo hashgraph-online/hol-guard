@@ -115,6 +115,22 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "continuation_authority" => crate::continuation_authority_op::evaluate(args),
         "continuation_store_coordinate" => crate::continuation_authority_op::coordinate_store(args),
         "continuation_replay_plan" => crate::continuation_authority_op::replay_plan(args),
+        "continuation_correlation" => {
+            let id = args["request_id"].as_str().ok_or(ERR_INVALID)?;
+            let correlation = crate::guard_store_outbox_identity::continuation_correlation(
+                &args["request"],
+                &args["operation_metadata"],
+                id,
+            )
+            .ok_or(ERR_INVALID)?;
+            Ok(serde_json::json!({"correlation_id":correlation}))
+        }
+        "continuation_validate_snapshot" => {
+            let snapshot = crate::guard_store_outbox_identity::validated_continuation_snapshot(
+                &args["snapshot"],
+            );
+            Ok(serde_json::json!({"snapshot":snapshot}))
+        }
         "continuation_request_offer" => crate::continuation_authority_op::request_offer(args),
         "projection_approval"
         | "projection_receipt"

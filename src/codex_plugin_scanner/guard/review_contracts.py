@@ -17,6 +17,7 @@ from .approval_scope_support import (
 from .continuation_snapshot import canonical_continuation_correlation_id
 from .models import DECISION_SCOPE_VALUES
 from .native_approval_scope import ApprovalScopeUnavailableError
+from .native_runner_authority import NativeRunnerAuthorityError
 from .project_identity import ProjectIdentityError, resolve_portable_project_identity
 from .review_claim_hashing import (
     compute_legacy_local_review_request_claim_hash,
@@ -254,13 +255,18 @@ def build_local_review_request_claim(
         raise GuardReviewContractError("invalid_request_row")
     assert local_request_id is not None
     native_bindings = _native_review_claim_bindings(request_row)
-    claim: dict[str, object] = {
-        "contractVersion": _LOCAL_REVIEW_REQUEST_CONTRACT_VERSION,
-        "correlationId": canonical_continuation_correlation_id(
+    try:
+        correlation = canonical_continuation_correlation_id(
             request_id=local_request_id,
             request_row=request_row,
             operation_metadata={},
-        ),
+            guard_home=getattr(store, "guard_home", None),
+        )
+    except NativeRunnerAuthorityError as error:
+        raise GuardReviewContractError("continuation_correlation_unavailable") from error
+    claim: dict[str, object] = {
+        "contractVersion": _LOCAL_REVIEW_REQUEST_CONTRACT_VERSION,
+        "correlationId": correlation,
         "actionEnvelopeHash": _action_envelope_hash(request_row),
         "actionIdentity": _non_empty_string(request_row.get("action_identity")) or local_request_id,
         "approvalId": approval_id,

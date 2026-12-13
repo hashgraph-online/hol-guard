@@ -32,6 +32,7 @@ from .continuation_payload import (
 from .continuation_payload import (
     text_value as _text,
 )
+from .continuation_snapshot import correlation_fields, correlation_request
 from .continuation_worker import (
     StoreContinuationPlan,
     run_store_continuation_plan,
@@ -174,15 +175,12 @@ def _offer_from_request(
     facts = continuation_offer_facts(
         store, harness=request_row.get("harness"), operation=operation, observed_at=observed_at
     )
-    request = _correlation_fields(request_row)
-    for field in ("continuation_snapshot", "continuation_snapshot_json", "decision_v2_json", "action_envelope_json"):
-        request[field] = _correlation_fields(_mapping(request_row.get(field)))
     answer = native_runner_authority(
         "continuation_request_offer",
         {
             "request_id": request_id,
-            "request": request,
-            "operation_metadata": _correlation_fields(facts.metadata),
+            "request": correlation_request(request_row),
+            "operation_metadata": correlation_fields(facts.metadata),
             "facts": {
                 "harness": facts.harness,
                 "original_hook_attached": facts.original_hook_attached,
@@ -195,15 +193,6 @@ def _offer_from_request(
         },
     )
     return offer_dto(answer["offer"])
-
-
-def _correlation_fields(value: Mapping[str, object]) -> dict[str, object]:
-    """Bound the carrier to fields that could hold a gcr_ UUID."""
-    return {
-        key: candidate
-        for key in ("correlationId", "correlation_id")
-        if (candidate := _text(value.get(key))) is not None and len(candidate) == 40 and candidate.isascii()
-    }
 
 
 class ContinuationOfferFacts(NamedTuple):

@@ -559,7 +559,8 @@ def apply_approval_resolution(
             temporary_mcp=temporary_mcp_selection is not None,
             local_tool=local_tool_selection is not None,
             resolve_scope_matches=resolve_scope_matches,
-            requires_local_once=action == "allow" and requires_local_once_approval(request),
+            requires_local_once=action == "allow"
+            and requires_local_once_approval(request, guard_home=store.guard_home),
             resolved_workspace=resolved_workspace,
             native_exact_token=exact_token if persist_policy is True and scope == "artifact" else None,
             resolved_at=resolved_at,
