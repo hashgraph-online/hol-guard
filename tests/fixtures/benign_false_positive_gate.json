@@ -66626,8 +66626,7 @@
         "codex",
         "zcode",
         "claude-code",
-        "omp",
-        "cursor"
+        "omp"
       ],
       "tool": "shell",
       "tool_input": {
