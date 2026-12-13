@@ -14,7 +14,7 @@ from typing import Any, TextIO
 from ..harness_context import HarnessContext
 from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY, unverified_environment
 from ..hook_failure_bridge import native_hook_failure, native_stderr_hook_failure, outage_stderr_failure
-from ..hook_review.hook_fail_closed import CLI_BRIDGE_OUTAGE, fail_closed_response
+from ..hook_review.hook_fail_closed import CLI_BRIDGE_OUTAGE, CLI_DOCUMENT_PAUSE_STATUS, fail_closed_response
 from ..hook_review.hook_worker import HookWorker
 from ..native_hook_availability import (
     availability_harness_response,
@@ -30,7 +30,6 @@ from ..resident_evidence_client import ResidentEvidenceClient
 from ..runtime_health.diagnostics import DaemonDiagnostics
 from ..store import GuardStore
 from .commands_support_runtime_resolution import _canonical_harness_name
-from .native_hook_exit_code import native_hook_verdict_exit_code
 
 _DIAGNOSTIC_DRAIN_TIMEOUT_SECONDS = 0.25
 
@@ -122,12 +121,10 @@ def _bridge_hook_output(
         if not response and not pauses:
             return "", "", 0
         fallback = fail_closed_response(canonical, event_name, guard_home=guard_home, deadline=deadline)
-        # Claude only reads a hook document on exit zero, including a block.
-        code = (
-            0
-            if canonical == "claude-code"
-            else native_hook_verdict_exit_code(canonical, "block" if pauses else "allow", event_name=event_name)
-        )
+        # The fixed envelope includes its delivery status. Never start a
+        # second verdict lookup after the render deadline has expired.
+        statuses = CLI_DOCUMENT_PAUSE_STATUS.get(canonical, CLI_DOCUMENT_PAUSE_STATUS["*"])
+        code = statuses.get(event_name, statuses["*"]) if pauses else 0
         return json.dumps(fallback, ensure_ascii=True, separators=(",", ":")), "", code
     if mode == "block_stderr":
         return native_stderr_hook_failure(canonical, event_name, _BRIDGE_BLOCK_REASON, deadline=deadline)

@@ -11,10 +11,10 @@ differ, the generated page is current.
 
 ## Hook verdict exit codes
 
-`guard/cli/native_hook_exit_code.py::native_hook_verdict_exit_code` is the
-authority for verdict exit codes, including `--json` responses. Emitters pass
-the canonical harness, resolved policy action, and normalized hook event;
-they do not maintain independent exit-code tables.
+The Rust runtime resolves verdict exit codes in `hook_decision_directive::exit_code`.
+Claude Code reads printed CLI documents only on exit zero, including denials.
+If the resident cannot render a document, the CLI uses the fixed delivery status
+in `hook-fail-closed-envelopes.v1.json` without requesting another verdict.
 
 | Harness | Blocking verdict | Nonblocking verdict |
 | --- | --- | --- |
