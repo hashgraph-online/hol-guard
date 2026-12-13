@@ -293,10 +293,8 @@ pub(crate) fn drain_due(guard_home: &Path, writer: &RuntimeHookEvidenceWriter) {
 fn checked_directory(guard_home: &Path) -> Option<PathBuf> {
     let state = guard_home.join(STATE_DIRECTORY);
     let directory = spool_directory(guard_home);
-    [&state, &directory]
-        .into_iter()
-        .all(|path| fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir()))
-        .then_some(directory)
+    let real = |path: &Path| fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir());
+    (real(&state) && real(&directory)).then_some(directory)
 }
 
 /// Delete claimed failures the writer stored, or save them again.
