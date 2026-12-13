@@ -241,6 +241,9 @@ impl Journal {
     }
 }
 
+#[path = "resident_lifecycle_doctor_note.rs"]
+mod doctor_note;
+
 /// What a reader is told about this install's recent lifecycle.
 #[derive(Debug, Serialize)]
 pub(crate) struct LifecycleHealth {

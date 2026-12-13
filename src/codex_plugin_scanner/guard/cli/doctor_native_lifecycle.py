@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
@@ -44,6 +45,50 @@ class NativeResidentLifecycle(TypedDict, total=False):
     cold_starts_within_1s: int
     cold_starts_within_5s: int
     cold_starts_slower: int
+
+
+@dataclass(frozen=True, slots=True)
+class LifecycleDoctorNote:
+    lines: tuple[str, ...]
+    title: str | None = None
+    tone: str | None = None
+
+
+class _LifecycleWithDoctorNote(dict[str, object]):
+    """Keep the terminal projection out of doctor JSON and support bundles."""
+
+    __slots__ = ("doctor_note",)
+
+    def __init__(self, lifecycle: NativeResidentLifecycle, doctor_note: LifecycleDoctorNote) -> None:
+        super().__init__(lifecycle)
+        self.doctor_note = doctor_note
+
+
+def native_lifecycle_doctor_note(lifecycle: object) -> LifecycleDoctorNote | None:
+    return lifecycle.doctor_note if isinstance(lifecycle, _LifecycleWithDoctorNote) else None
+
+
+def _note_text(value: object) -> bool:
+    return isinstance(value, str) and 0 < len(value) <= 300 and value.isprintable()
+
+
+def _validated_doctor_note(value: object, state: str) -> LifecycleDoctorNote | None:
+    if not isinstance(value, dict):
+        return None
+    if state == "healthy" and set(value) == {"kind", "text"} and value["kind"] == "line":
+        return LifecycleDoctorNote((value["text"],)) if _note_text(value["text"]) else None
+    if (
+        state in ("critical", "degraded")
+        and set(value) == {"kind", "title", "tone", "lines"}
+        and value["kind"] == "panel"
+        and value["tone"] == state
+        and _note_text(value["title"])
+        and isinstance(value["lines"], list)
+        and 3 <= len(value["lines"]) <= 5
+        and all(_note_text(line) for line in value["lines"])
+    ):
+        return LifecycleDoctorNote(tuple(value["lines"]), title=value["title"], tone=state)
+    return None
 
 
 _LIFECYCLE_STATES = ("healthy", "degraded", "critical")
@@ -154,4 +199,10 @@ def native_resident_lifecycle(guard_home: Path | None) -> NativeResidentLifecycl
         return None
     if not isinstance(payload, dict):
         return None
-    return _validated_lifecycle(payload.get("health"))
+    health = _validated_lifecycle(payload.get("health"))
+    if health is None:
+        return None
+    note = _validated_doctor_note(payload.get("doctor_note"), health["state"])
+    if note is None:
+        return health
+    return cast(NativeResidentLifecycle, cast(object, _LifecycleWithDoctorNote(health, note)))
