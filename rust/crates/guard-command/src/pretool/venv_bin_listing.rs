@@ -142,6 +142,7 @@ pub(in crate::pretool) fn venv_interpreter_operand(
     if !canonical.is_file()
         || guard_secure_fs::sensitive_path_family(&canonical).is_some()
         || guard_secure_fs::credential_named_path(&canonical)
+        || guard_secure_fs::credential_directory_path(&canonical)
     {
         return false;
     }
