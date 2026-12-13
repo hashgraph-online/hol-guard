@@ -195,8 +195,13 @@ impl Progress {
 
     /// An older resident only executes individual targets. Check its acknowledged
     /// prefix before issuing another write and keep the same shared-file exclusions.
-    pub(super) fn target_request(&self) -> Result<Value, String> {
+    pub(super) fn target_request(&self, answer: Option<&Value>) -> Result<Value, String> {
         self.validate()?;
+        if let Some(answer) = answer {
+            let mut reply = self.clone().advance(answer.clone())?;
+            let advanced = Self::decode(reply["workflow"].take())?;
+            return advanced.target_request(None);
+        }
         let acknowledged: BTreeSet<_> = self
             .targets
             .iter()
@@ -211,10 +216,9 @@ impl Progress {
         {
             return Err(invalid());
         }
-        let target = self.targets.get(self.results.len()).ok_or_else(invalid)?;
         Ok(json!({
-            "harness": target.harness,
-            "reasons": target.reasons,
+            "next_harness": self.next_harness(),
+            "workflow": self,
             "skip": self.skip(),
         }))
     }
@@ -346,10 +350,16 @@ mod tests {
             }
         });
         let run = |value: &Value| super::super::run_command(value.to_string().as_bytes());
-        assert_eq!(
-            serde_json::from_slice::<Value>(&run(&request).unwrap()).unwrap(),
-            json!({"harness":"cursor","reasons":["hooks"],"skip":["a","z"]})
-        );
+        let reply: Value = serde_json::from_slice(&run(&request).unwrap()).unwrap();
+        assert_eq!(reply["next_harness"], "cursor");
+        assert_eq!(reply["skip"], json!(["a", "z"]));
+        let mut completed = request.clone();
+        completed["target_answer"] = json!({"result":{"adapter_uninstall":"ok"},"backups":[]});
+        let reply: Value = serde_json::from_slice(&run(&completed).unwrap()).unwrap();
+        assert_eq!(reply["next_harness"], Value::Null);
+        assert_eq!(reply["workflow"]["results"][1]["harness"], "cursor");
+        completed["target_answer"]["result"]["adapter_uninstall"] = json!("invalid");
+        assert!(run(&completed).is_err());
         request["next_target"]["entries"][0]["harness"] = json!("cursor");
         assert!(run(&request).is_err());
         request["next_target"]["entries"][0]["harness"] = json!("codex");

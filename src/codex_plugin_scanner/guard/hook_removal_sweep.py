@@ -168,16 +168,26 @@ def removal_report(context: HarnessContext, outcomes: list[dict[str, object]]) -
     return answer
 
 
-def next_removal_target(workflow: Mapping[str, object], expected: str) -> list[str]:
-    """Check the acknowledged prefix before dispatching a single-target adapter."""
+def next_removal_target(
+    workflow: Mapping[str, object],
+    expected: str | None,
+    answer: Mapping[str, object] | None = None,
+) -> tuple[dict[str, object], list[str]]:
+    """Advance a single-target reply without dispatching another write."""
     reply = _runtime(
-        {"op": "next-target", "next_target": workflow},
+        {"op": "next-target", "next_target": workflow, "target_answer": answer},
         feature="native-hook-removal-next-target-v1",
     )
-    skip = reply.get("skip")
-    if reply.get("harness") != expected or not isinstance(skip, list) or not all(isinstance(p, str) for p in skip):
+    skip, candidate = reply.get("skip"), reply.get("workflow")
+    if (
+        "next_harness" not in reply
+        or reply["next_harness"] != expected
+        or not isinstance(candidate, dict)
+        or not isinstance(skip, list)
+        or not all(isinstance(p, str) for p in skip)
+    ):
         raise SweepUnavailableError("native hook removal target malformed")
-    return skip
+    return candidate, skip
 
 
 def finish_removal_workflow(

@@ -46,23 +46,46 @@ def run_native_workflow(
     workflow: dict[str, object] = {"targets": rows, "stamp": stamp, "now": now, "source": store.guard_source}
     transport = None if supports_native_workflow() else _target_transport(context, store, stamp=stamp, now=now)
     receipt_id = uuid4().hex if transport is None else None
-    acknowledged: list[dict[str, object]] = []
-    entries: list[dict[str, str]] = []
     harness: str | None = plans[0].harness
+    skip: list[str] = []
+    if transport is not None:
+        try:
+            initial, skip = next_removal_target(workflow, harness)
+            if skip or initial.get("targets") != rows or initial.get("results") or initial.get("entries"):
+                raise SweepUnavailableError("native hook removal initial progress malformed")
+        except (OSError, RuntimeError, ValueError):
+            from .hook_removal_preflight import unavailable_report
+
+            return unavailable_report(plans)
     error: str | None = None
-    for plan in plans:
+    for index, plan in enumerate(plans):
         if harness is None:
             break
         try:
             if transport is not None:
-                harness = plan.harness
-                skip = next_removal_target(workflow, harness)
-                if len(skip) != len(entries) or set(skip) != {entry["original_path"] for entry in entries}:
-                    raise SweepUnavailableError("native hook removal exclusions malformed")
                 outcome, copies = transport(harness, skip)
-                acknowledged.append({**outcome, "harness": harness, "reasons": plan.reasons})
-                entries.extend(copies)
-                workflow = {**workflow, "results": list(acknowledged), "entries": list(entries)}
+                following = plans[index + 1].harness if index + 1 < len(plans) else None
+                confirmed_rows = _display_results(workflow.get("results"))
+                confirmed_rows.append({**outcome, "harness": harness, "reasons": plan.reasons})
+                entries = backup_entries(workflow.get("entries", [])) + copies
+                try:
+                    candidate, exclusions = next_removal_target(
+                        workflow, following, {"result": outcome, "backups": copies}
+                    )
+                    if (
+                        candidate.get("entries") != entries
+                        or set(exclusions) != {e["original_path"] for e in entries}
+                        or candidate.get("targets") != rows
+                        or candidate.get("stamp") != stamp
+                        or candidate.get("results") != confirmed_rows
+                    ):
+                        raise SweepUnavailableError("native hook removal progress malformed")
+                except (OSError, RuntimeError, ValueError):
+                    # Only read-only recovery may consume a reply the launcher could not advance.
+                    workflow = {**workflow, "results": confirmed_rows, "entries": entries}
+                    harness = following
+                    raise
+                workflow, harness, skip = candidate, following, exclusions
                 continue
             reply = ask(
                 "hook_removal_workflow",
@@ -99,13 +122,20 @@ def run_native_workflow(
         if transport_error is not None and report.get("status") != "partial":
             raise SweepUnavailableError("unconfirmed removal reported success")
         if transport is not None:
-            _check_report(report, plans, acknowledged, entries, context, stamp)
+            _check_report(
+                report,
+                plans,
+                _display_results(workflow.get("results")),
+                backup_entries(workflow.get("entries", [])),
+                context,
+                stamp,
+            )
         return _display_report(report)
 
     try:
         finished = finish(error)
     except (OSError, RuntimeError, ValueError) as unavailable:
-        if error is None and receipt_id is not None:
+        if error is None:
             try:
                 return finish(_error_text(unavailable))
             except (OSError, RuntimeError, ValueError):

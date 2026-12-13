@@ -188,6 +188,31 @@ def test_removal_recovers_a_committed_reply_without_resuming(tmp_path: Path, mon
     assert len({receipt for _, receipt in calls}) == 1
 
 
+def test_no_launcher_progress_never_dispatches_or_claims_a_backup(tmp_path, monkeypatch):
+    from codex_plugin_scanner.guard import hook_removal, hook_removal_sweep, hook_removal_workflow
+
+    plans = [hook_removal.HarnessPlan("codex", hook_count=1)]
+    monkeypatch.setattr(hook_removal, "plan_hook_removal", lambda *_args: plans)
+    monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", lambda: False)
+    monkeypatch.setattr(hook_removal, "_supports_native_targets", lambda: True)
+    monkeypatch.setattr(hook_removal, "_native_target", lambda *_a, **_k: pytest.fail("unexpected write"))
+    monkeypatch.setattr(hook_removal_sweep, "runtime_answer", lambda *_a, **_k: None)
+    store = cast("GuardStore", SimpleNamespace(guard_source="caller"))
+    report = remove_all_guard_hooks(context=_context(tmp_path), store=store)
+    assert report["status"] == "partial"
+    assert report["backup_dir"] is None
+    assert report["backups"] == []
+
+
+@pytest.fixture
+def progress_launcher():
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+
+    if not runtime_offers("native-hook-removal-next-target-v1"):
+        pytest.skip("requires a launcher with hook removal progress support")
+
+
+@pytest.mark.usefixtures("progress_launcher")
 @pytest.mark.parametrize("failure", ["lost-target", "lost-plan", "wrong-target", "lost-exclusions", "malformed-report"])
 def test_older_resident_keeps_progress_without_replaying_a_target(tmp_path, monkeypatch, failure):
     from codex_plugin_scanner.guard import hook_removal, hook_removal_sweep, hook_removal_workflow
@@ -218,9 +243,11 @@ def test_older_resident_keeps_progress_without_replaying_a_target(tmp_path, monk
     def answer(feature, command, request, **kwargs):
         if request["op"] == "next-target" and calls:
             if failure == "wrong-target":
-                return {"harness": "claude-code", "skip": []}
+                return {"next_harness": "claude-code", "skip": [], "workflow": {}}
             if failure == "lost-exclusions":
-                return {"harness": "codex", "skip": []}
+                reply = real_answer(feature, command, request, **kwargs)
+                assert reply is not None
+                return {**reply, "skip": []}
             if failure == "lost-plan":
                 return None
         if feature == "native-hook-removal-workflow-v1":
@@ -250,6 +277,7 @@ def test_older_resident_keeps_progress_without_replaying_a_target(tmp_path, monk
     assert calls == expected
 
 
+@pytest.mark.usefixtures("progress_launcher")
 @pytest.mark.parametrize("reply_lost", [False, True])
 def test_native_finish_removal_does_not_run_a_second_backup_finalizer(tmp_path, monkeypatch, reply_lost):
     from codex_plugin_scanner.guard import hook_removal, hook_removal_workflow
@@ -274,9 +302,12 @@ def test_native_finish_removal_does_not_run_a_second_backup_finalizer(tmp_path, 
     ]
     kept = {key: value for key, value in entries[1].items() if key != "sha256"}
     finalized = []
+    native_finish = hook_removal_workflow.finish_removal_workflow
 
     def finish(_context, workflow, *, transport_error):
-        assert transport_error is None
+        if transport_error is not None:
+            assert reply_lost
+            return native_finish(_context, workflow, transport_error=transport_error)
         assert workflow["entries"] == entries
         finalized.append(workflow)
         unchanged.unlink()
@@ -303,6 +334,8 @@ def test_native_finish_removal_does_not_run_a_second_backup_finalizer(tmp_path, 
     report = remove_all_guard_hooks(context=context, store=store, now=now)
     assert len(finalized) == 1
     assert report["status"] == ("partial" if reply_lost else "removed")
+    assert report["removed_hook_count"] == 1
+    assert report["remaining"] == []
     assert report["harnesses"] == finalized[0]["results"]
     assert report["backups"] == [kept]
     assert not unchanged.exists()
