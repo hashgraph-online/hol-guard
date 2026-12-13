@@ -159,8 +159,9 @@ def test_worker_route_uses_local_rust_when_older_resident_only_supplies_event(
 
 
 @pytest.mark.parametrize("harness", ["Claude_Code", None])
+@pytest.mark.parametrize("decoded", [False, True])
 def test_legacy_runtime_harness_uses_installed_rust_for_an_older_resident(
-    harness: str | None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    harness: str | None, decoded: bool, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     from codex_plugin_scanner.guard import native_hook_availability as policy
 
@@ -172,14 +173,20 @@ def test_legacy_runtime_harness_uses_installed_rust_for_an_older_resident(
     def runtime_answer(feature, command, request, **kwargs):
         assert feature == "native-hook-availability-v1"
         assert command == "hook-availability"
-        assert request == {"runtime_harness_query": "runtime-harness=Claude_Code"}
+        assert request == (
+            {"runtime_harness_values": ["Claude_Code"]}
+            if decoded
+            else {"runtime_harness_query": "runtime-harness=Claude_Code"}
+        )
         assert kwargs["deadline"] == 123.0
         return {"runtime_harness": harness}
 
     monkeypatch.setattr("codex_plugin_scanner.guard.mdm.runtime_request.runtime_answer", runtime_answer)
-    assert policy.native_runtime_harness_query("runtime-harness=Claude_Code", guard_home=tmp_path, deadline=123.0) == {
-        "runtime_harness": harness
-    }
+    if decoded:
+        result = policy.native_runtime_harness_values(["Claude_Code"], guard_home=tmp_path, deadline=123.0)
+    else:
+        result = policy.native_runtime_harness_query("runtime-harness=Claude_Code", guard_home=tmp_path, deadline=123.0)
+    assert result == {"runtime_harness": harness}
 
 
 def test_availability_response_uses_the_native_renderer(monkeypatch, tmp_path: Path) -> None:
