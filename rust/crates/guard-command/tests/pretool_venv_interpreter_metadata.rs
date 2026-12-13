@@ -123,6 +123,10 @@ fn venv_home(label: &str) -> PathBuf {
     link(&protected_source, venv.join("bin/protected-source"));
     write(home.join(".ssh/python3"), "binary");
     link(&home.join(".ssh/python3"), venv.join("bin/sshpy"));
+    // A hop through the credential store to a real interpreter: the final
+    // target passes, but `ls -l` and `readlink` print the store's path.
+    link(&interpreter, home.join(".ssh/shim"));
+    link(&home.join(".ssh/shim"), venv.join("bin/python3.11"));
     // An interpreter installed below another account's home, as on a host
     // where the agent runs under its own user.
     let foreign = home
@@ -180,6 +184,9 @@ fn a_virtual_environment_interpreter_link_reads_as_metadata() {
             "readlink -f .venv/bin/odd",
             "ls -lL .venv/bin/sshpy",
             "test -x .venv/bin/sshpy",
+            "ls -l .venv/bin/python3.11",
+            "readlink .venv/bin/python3.11",
+            "test -x .venv/bin/python3.11",
             "ls -l .fake/bin/python",
             "ls -l .fake/bin/leak",
             "cat .venv/bin/python",

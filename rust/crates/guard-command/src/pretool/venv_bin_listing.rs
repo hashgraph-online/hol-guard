@@ -139,7 +139,8 @@ pub(in crate::pretool) fn venv_interpreter_operand(
     let Ok(canonical) = std::fs::canonicalize(&path) else {
         return false;
     };
-    if !canonical.is_file()
+    if !link_hops_screened(&path)
+        || !canonical.is_file()
         || guard_secure_fs::sensitive_path_family(&canonical).is_some()
         || guard_secure_fs::credential_named_path(&canonical)
         || guard_secure_fs::credential_directory_path(&canonical)
@@ -159,3 +160,49 @@ pub(in crate::pretool) fn venv_interpreter_operand(
             true,
         )
 }
+
+/// Whether every link the chain from `path` passes through sits outside a
+/// guarded location.
+///
+/// `ls -l` and `readlink` print the immediate destination, not the final
+/// one, so a link to `~/.ssh/shim` that itself leads to a system interpreter
+/// would print the credential store's path even though the canonical target
+/// passes. Each hop is placed in its canonical directory and screened by
+/// name; a chain longer than the kernel would follow keeps the review.
+fn link_hops_screened(path: &Path) -> bool {
+    let mut current = path.to_path_buf();
+    for _ in 0..MAX_LINK_HOPS {
+        let Ok(metadata) = std::fs::symlink_metadata(&current) else {
+            return false;
+        };
+        if !metadata.file_type().is_symlink() {
+            return true;
+        }
+        let Ok(destination) = std::fs::read_link(&current) else {
+            return false;
+        };
+        let Some(base) = current.parent() else {
+            return false;
+        };
+        let joined = base.join(&destination);
+        let (Some(name), Some(parent)) = (joined.file_name(), joined.parent()) else {
+            return false;
+        };
+        let Ok(parent) = std::fs::canonicalize(parent) else {
+            return false;
+        };
+        let hop = parent.join(name);
+        if guard_secure_fs::sensitive_path_family(&hop).is_some()
+            || guard_secure_fs::credential_named_path(&hop)
+            || guard_secure_fs::sensitive_path_family(&destination).is_some()
+            || guard_secure_fs::credential_named_path(&destination)
+        {
+            return false;
+        }
+        current = hop;
+    }
+    false
+}
+
+/// The hop budget for a link chain, under the kernel's own limit.
+const MAX_LINK_HOPS: usize = 16;
