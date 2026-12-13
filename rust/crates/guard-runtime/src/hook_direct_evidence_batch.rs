@@ -30,6 +30,7 @@ pub(super) struct CommittedBatch {
 }
 
 impl CommittedBatch {
+    #[cfg(test)]
     pub(super) fn into_wire(
         self,
         queue: &DirectEvidenceQueue,
