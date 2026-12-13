@@ -6,6 +6,7 @@ import argparse
 import io
 import json
 import os
+import re
 import sys
 import zipfile
 from collections.abc import Callable
@@ -261,11 +262,15 @@ def run_verify(args: argparse.Namespace) -> int:
         print(f'Error: "{resolved}" is not a directory.', file=sys.stderr)
         return 1
     skill = getattr(args, "mcp_skill", None)
+    expected = getattr(args, "expect_skill_sha256", None)
+    if expected is not None and (skill is None or not re.fullmatch(r"[0-9a-fA-F]{64}", expected)):
+        print("Error: --expect-skill-sha256 requires --mcp-skill and a 64-digit hex digest.", file=sys.stderr)
+        return 1
     if skill is not None:
         if args.online or getattr(args, "behavior", False):
             print("Error: Use --mcp-skill without --online or --behavior.", file=sys.stderr)
             return 1
-        verification = verify_mcp_skill(resolved, *skill)
+        verification = verify_mcp_skill(resolved, *skill, expected_manifest=expected)
     else:
         verification = verify_plugin(resolved, online=args.online, behavior=getattr(args, "behavior", False))
     payload = build_verification_payload(verification)

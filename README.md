@@ -335,6 +335,12 @@ The scanner recognizes Codex plugin manifests, interface metadata, declared asse
   On HTTP 429, verification reports the rate limit and any valid `Retry-After` delay. It stops probing that origin for the rest of the run.
   See [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
 - `verify` skips stdio server execution by default. Run `verify --behavior` to opt in to bounded stdio discovery.
+- To check one skill, run `plugin-scanner verify . --mcp-skill notes skill:///notes/SKILL.md --format json`.
+  Replace `notes` with the local server name in `.mcp.json` and use the skill URI it advertises.
+  This starts the selected server and requests the files in the skill manifest.
+  After reviewing a successful scan, save `traces[0].skillManifestSha256` in trusted CI configuration.
+  Add `--expect-skill-sha256 "$EXPECTED_SKILL_SHA256"` to later runs. The check fails if the server name,
+  skill URI, or verified files change, or if verification is incomplete. The digest does not authenticate the server.
 
 See the [Codex plugin documentation](https://developers.openai.com/codex/plugins) and [Model Context Protocol specification](https://modelcontextprotocol.io) for upstream formats.
 

@@ -46,6 +46,7 @@ class RuntimeTrace:
     evidence_type: str = "behavior"
     remote_rate_limit: RemoteRateLimit | None = None
     discovery_complete: bool | None = None
+    skill_manifest_sha256: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

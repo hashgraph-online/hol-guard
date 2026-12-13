@@ -72,6 +72,7 @@ def build_verification_payload(result: VerificationResult) -> dict[str, object]:
                 "transport": trace.transport,
                 "capabilities": list(trace.capabilities),
                 "evidenceHash": trace.evidence_hash,
+                **({"skillManifestSha256": trace.skill_manifest_sha256} if trace.skill_manifest_sha256 else {}),
                 "redacted": trace.redacted,
                 "evidenceType": trace.evidence_type,
                 **({"discoveryComplete": trace.discovery_complete} if trace.discovery_complete is not None else {}),
@@ -814,7 +815,9 @@ def _verify_repository(repo_root: Path, *, online: bool, behavior: bool) -> Veri
     )
 
 
-def verify_mcp_skill(plugin_dir: Path, server_name: str, skill_uri: str) -> VerificationResult:
+def verify_mcp_skill(
+    plugin_dir: Path, server_name: str, skill_uri: str, *, expected_manifest: str | None = None
+) -> VerificationResult:
     """Check one explicitly selected skill without contacting other configured servers."""
     payload = _read_json(plugin_dir, plugin_dir / ".mcp.json")
     servers = payload.get("mcpServers") if isinstance(payload, dict) else None
@@ -826,6 +829,15 @@ def verify_mcp_skill(plugin_dir: Path, server_name: str, skill_uri: str) -> Veri
         cases = [VerificationCase("mcp", "Skill server", False, "No named stdio server in .mcp.json", "unavailable")]
     else:
         cases, trace = probe_mcp_stdio_server(plugin_dir, server_name, server, skill_uri=skill_uri)
+    if expected_manifest is not None:
+        observed = trace.skill_manifest_sha256 if trace else None
+        if observed is None:
+            message, classification = "Could not verify the selected skill files", "skill-pin-unavailable"
+        elif observed != expected_manifest.lower():
+            message, classification = "Skill files or identity changed since the pinned scan", "skill-pin-changed"
+        else:
+            message, classification = "Skill files and identity match the pinned scan", "skill-pin-match"
+        cases.append(VerificationCase("mcp", "Skill pin", classification == "skill-pin-match", message, classification))
     return VerificationResult(
         verify_pass=all(case.passed for case in cases),
         cases=tuple(cases),

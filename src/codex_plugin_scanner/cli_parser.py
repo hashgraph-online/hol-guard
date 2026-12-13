@@ -134,6 +134,11 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
         metavar=("SERVER", "URI"),
         help="Verify one skill's files through the named local stdio server in .mcp.json.",
     )
+    verify_parser.add_argument(
+        "--expect-skill-sha256",
+        metavar="DIGEST",
+        help="Compare --mcp-skill with skillManifestSha256 from a trusted JSON verification report.",
+    )
     verify_parser.add_argument("--format", choices=("text", "json"), default="text")
 
     release_parser = subparsers.add_parser("verify-release", help="Verify a release artifact's GitHub build provenance")
