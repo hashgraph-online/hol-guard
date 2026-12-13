@@ -445,6 +445,8 @@ fn extension_evidence(observation_count: usize) -> guard_contracts::NativeComman
         observations: Vec::new(),
         permission_observations: Vec::new(),
         evaluation_error: None,
+        evaluation_error_kind: None,
+        evaluation_elapsed_ms: None,
     }
 }
 

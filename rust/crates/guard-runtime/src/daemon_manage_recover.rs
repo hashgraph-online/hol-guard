@@ -19,7 +19,7 @@ use fs2::FileExt;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::daemon_edge::lifecycle::record_for_pid;
+use crate::daemon_edge::lifecycle::{record_details, record_for_pid, Details};
 use crate::daemon_edge::standalone::write_private_atomic;
 use crate::daemon_policy_authority::{
     daemon_pid_matches_command, load_authenticated_daemon_identity,
@@ -120,12 +120,26 @@ pub(super) fn recover(
     if posture(home) == "off" {
         return disabled_url(caller, request);
     }
-    record_for_pid(
+    let published_daemon_alive = load_authenticated_daemon_identity(home)
+        .and_then(|(state, _)| int(&state, "pid"))
+        .is_some_and(crate::onefile_extraction_reclaim::pid_alive);
+    let trigger_class = if failure_kind == "authenticated-control-plane-failure" {
+        "control_plane"
+    } else if failure_kind == "overload" || published_daemon_alive {
+        "transient_load"
+    } else {
+        "daemon_down"
+    };
+    record_details(
         home,
         u32::try_from(caller.own_pid).unwrap_or(0),
         "recovery_requested",
-        Some(failure_kind),
-        None,
+        &Details {
+            reason: Some(failure_kind),
+            trigger_class: Some(trigger_class),
+            daemon_alive: Some(published_daemon_alive),
+            ..Details::default()
+        },
     );
     let _lock = match recovery_lock(home, deadline) {
         Ok(lock) => lock,
