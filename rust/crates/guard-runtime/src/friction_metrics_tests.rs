@@ -21,7 +21,9 @@ fn store() -> Connection {
              create table command_activity (
                 activity_id text primary key, occurred_at text not null,
                 execution_status text not null, policy_action text,
-                approval_reuse_status text not null);
+                approval_reuse_status text not null,
+                harness text not null default 'harness-a',
+                hook_phase text not null default 'pre');
              create table guard_events (
                 event_id integer primary key autoincrement, event_name text not null,
                 payload_json text not null, occurred_at text not null);",
@@ -81,7 +83,8 @@ fn activity(
     at: &str,
 ) {
     c.execute(
-        "insert into command_activity values (?1, ?2, ?3, ?4, ?5)",
+        "insert into command_activity (activity_id, occurred_at, execution_status,
+            policy_action, approval_reuse_status) values (?1, ?2, ?3, ?4, ?5)",
         params![id, at, execution, action, reuse],
     )
     .expect("activity");
@@ -705,4 +708,90 @@ fn the_health_details_report_null_without_a_store() {
         std::time::Duration::from_millis(10),
     );
     assert!(value.is_null());
+}
+
+#[test]
+fn containment_receipts_count_as_reissues_unless_the_extension_runs_them() {
+    let c = store();
+    let inside = "2026-01-05T10:00:00.000001+00:00";
+    let receipt =
+        |id: &str, harness: &str, phase: &str, execution: &str, action: &str, at: &str| {
+            c.execute(
+                "insert into command_activity (activity_id, occurred_at, execution_status,
+                policy_action, approval_reuse_status, harness, hook_phase)
+             values (?1, ?2, ?3, ?4, 'not-applicable', ?5, ?6)",
+                params![id, at, execution, action, harness, phase],
+            )
+            .expect("activity");
+        };
+    receipt(
+        "a1",
+        "harness-a",
+        "pre",
+        "prevented",
+        "sandbox-required",
+        inside,
+    );
+    receipt(
+        "a2",
+        "harness-a",
+        "pre",
+        "prevented",
+        "sandbox-required",
+        inside,
+    );
+    // A call the hook rewrote into the sink is recorded as the allow it was.
+    receipt(
+        "a3",
+        "harness-a",
+        "pre",
+        "allowed_unconfirmed",
+        "allow",
+        inside,
+    );
+    receipt("a4", "harness-a", "pre", "prevented", "block", inside);
+    receipt(
+        "a5",
+        "harness-a",
+        "post",
+        "prevented",
+        "sandbox-required",
+        inside,
+    );
+    receipt(
+        "a6",
+        "harness-a",
+        "pre",
+        "prevented",
+        "sandbox-required",
+        "2025-12-01T00:00:00+00:00",
+    );
+    // The extension runs the receipt in place, so the agent never sees it.
+    receipt("o1", "omp", "pre", "prevented", "sandbox-required", inside);
+    receipt(
+        "b1",
+        "harness-b",
+        "pre",
+        "prevented",
+        "sandbox-required",
+        inside,
+    );
+
+    let counts = collect_from(&c, &test_window()).expect("counts");
+    let value = report(&counts, &test_window(), &["harness-b".to_string()]);
+    let rows = value["inWindow"]["harnesses"].as_array().expect("rows");
+    let row = |name: &str| {
+        rows.iter()
+            .find(|row| row["harness"] == name)
+            .unwrap_or_else(|| panic!("{name} row"))
+            .clone()
+    };
+    assert_eq!(row("harness-a")["containmentReceipts"], 2);
+    assert_eq!(row("harness-a")["reissueRoundTrips"], 2);
+    assert_eq!(row("omp")["containmentReceipts"], 1);
+    assert_eq!(row("omp")["reissueRoundTrips"], 0);
+    assert_eq!(row("harness-b")["reissueRoundTrips"], 1);
+    assert_eq!(value["inWindow"]["summary"]["reissueRoundTrips"], 2);
+    let text = render(&value);
+    assert!(text.contains("2 re-issue round trips"), "{text}");
 }

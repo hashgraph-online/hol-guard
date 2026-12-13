@@ -227,17 +227,26 @@ fn share(part: u64, whole: u64) -> Value {
 fn report(counts: &query::Counts, window: &Window, exclude: &[String]) -> Value {
     let mut harnesses = Vec::new();
     let (mut summary_asks, mut summary_calls) = (0_u64, 0_u64);
+    let mut summary_reissues = 0_u64;
     for (harness, row) in &counts.harnesses {
         let excluded = exclude.iter().any(|name| name == harness);
+        let reissues = if query::RECEIPT_RUN_IN_PLACE.contains(&harness.as_str()) {
+            0
+        } else {
+            row.containment_receipts
+        };
         if !excluded {
             summary_asks += row.asks;
             summary_calls += row.tool_calls;
+            summary_reissues += reissues;
         }
         harnesses.push(json!({
             "harness": harness,
             "toolCalls": row.tool_calls,
             "asks": row.asks,
             "asksPerThousandToolCalls": per_thousand(row.asks, row.tool_calls),
+            "containmentReceipts": row.containment_receipts,
+            "reissueRoundTrips": reissues,
             "excludedFromSummary": excluded,
         }));
     }
@@ -287,6 +296,7 @@ fn report(counts: &query::Counts, window: &Window, exclude: &[String]) -> Value 
                 "asks": summary_asks,
                 "toolCalls": summary_calls,
                 "asksPerThousandToolCalls": per_thousand(summary_asks, summary_calls),
+                "reissueRoundTrips": summary_reissues,
                 "excludedHarnesses": exclude,
             },
             "harnesses": harnesses,
@@ -364,8 +374,9 @@ and rates are not complete history.\n\n",
         win["asks"], win["distinctArtifactHashes"], win["distinctArtifactIds"], win["toolCalls"],
     ));
     text.push_str(&format!(
-        "Summary rate: {} asks per 1,000 tool calls\n\nPer harness:\n",
+        "Summary rate: {} asks per 1,000 tool calls, {} re-issue round trips\n\nPer harness:\n",
         number(&win["summary"]["asksPerThousandToolCalls"]),
+        win["summary"]["reissueRoundTrips"],
     ));
     for row in win["harnesses"].as_array().into_iter().flatten() {
         let mark = if row["excludedFromSummary"].as_bool() == Some(true) {
@@ -374,11 +385,12 @@ and rates are not complete history.\n\n",
             ""
         };
         text.push_str(&format!(
-            "  {:<14} {:>8} calls {:>6} asks {:>8} per 1,000{mark}\n",
+            "  {:<14} {:>8} calls {:>6} asks {:>8} per 1,000 {:>6} re-issues{mark}\n",
             row["harness"].as_str().unwrap_or(""),
             row["toolCalls"],
             row["asks"],
             number(&row["asksPerThousandToolCalls"]),
+            row["reissueRoundTrips"],
         ));
     }
     let reuse = &win["approvalReuse"];

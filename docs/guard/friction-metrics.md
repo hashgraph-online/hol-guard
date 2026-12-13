@@ -27,6 +27,13 @@ hol-guard metrics --until 2026-12-13 --exclude-harness example-rig
   and per harness.
 - **Approval reuse:** saved approvals accepted against calls where none applied.
 - **Prevented:** hook outcomes stopped by a block or by a sandbox requirement.
+- **Re-issue round trips,** per harness and in the summary. A call Guard requires to run in the box
+  either has its hook rewritten into the sink, which runs it as issued, or is answered with a
+  containment receipt: a deny the agent has to work around by issuing the work again. The report
+  counts the receipts per harness (`containmentReceipts`) and, as `reissueRoundTrips`, the ones the
+  agent saw. The Oh My Pi and Pi extensions run a receipt in place of the call, so the agent never
+  sees it and their round trips are zero. A rewritten call is recorded as the allow it was and is
+  not counted.
 - **Contained-run failures** recorded in the window.
 - **Contained runs:** finished runs by exit class with duration p50 and p95, runs that never
   reported an exit, and box-induced failures. A box-induced failure is a run that exited non-zero

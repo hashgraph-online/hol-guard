@@ -15,7 +15,17 @@ use super::Window;
 pub(in crate::friction_metrics_cli) struct HarnessCounts {
     pub(in crate::friction_metrics_cli) tool_calls: u64,
     pub(in crate::friction_metrics_cli) asks: u64,
+    /// `PreToolUse` calls answered with a containment receipt (a
+    /// `sandbox-required` deny) instead of being routed into the sink.
+    pub(in crate::friction_metrics_cli) containment_receipts: u64,
 }
+
+/// Harnesses whose Guard extension runs a containment receipt in place of
+/// the call, so the agent never sees the deny. On every other harness a
+/// receipt reaches the agent as a deny it has to work around: a Guard-caused
+/// re-issue round trip. A call the hook rewrites into the sink is recorded
+/// as an allow and is not a receipt.
+pub(in crate::friction_metrics_cli) const RECEIPT_RUN_IN_PLACE: [&str; 2] = ["omp", "pi"];
 
 /// Ask outcomes over the whole store up to the end of the window.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -250,6 +260,24 @@ pub(in crate::friction_metrics_cli) fn collect_from(
                 _ => counts.prevented_other += count,
             }
         }
+    }
+
+    let mut statement = connection.prepare(
+        "select harness, count(*) from command_activity
+         where occurred_at >= ?1 and occurred_at < ?2 and hook_phase = 'pre'
+           and execution_status = 'prevented' and policy_action = 'sandbox-required'
+         group by harness",
+    )?;
+    let rows = statement.query_map(params![since, until], |row| {
+        Ok((row.get::<_, String>(0)?, count(row, 1)?))
+    })?;
+    for row in rows {
+        let (harness, receipts) = row?;
+        counts
+            .harnesses
+            .entry(harness)
+            .or_default()
+            .containment_receipts = receipts;
     }
 
     counts.contained_failures = connection.query_row(
