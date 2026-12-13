@@ -187,6 +187,14 @@ fn an_accepted_push_returns_the_snapshot_and_resident_generation() {
         answer["published"]["snapshot"],
         pushes[0]["request"]["snapshot"]
     );
+    let due = answer["published"]["renewal_due_at_ms"].as_u64().unwrap();
+    let expires = answer["published"]["snapshot"]["expires_at_ms"]
+        .as_u64()
+        .unwrap();
+    let issued = answer["published"]["snapshot"]["issued_at_ms"]
+        .as_u64()
+        .unwrap();
+    assert!((issued..=expires - 1_000).contains(&due));
 }
 
 #[test]
