@@ -9,13 +9,14 @@ the worker and its caches outlive one hook.
 
 from __future__ import annotations
 
-import threading
 import time
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ..hook_server_registry import SERVERS as _SERVERS
+from ..hook_server_registry import SERVERS_LOCK as _SERVERS_LOCK
 from ..library_call_deadline import LIBRARY_CALL_DEADLINE
 from ..native_hook_availability import native_runtime_harness_query
 from ..store import GuardStore
@@ -24,9 +25,6 @@ from .codex_live_prepared import decode_prepared
 
 if TYPE_CHECKING:
     from ..hook_review.hook_worker import HookWorker
-
-_SERVERS: dict[str, Any] = {}
-_SERVERS_LOCK = threading.Lock()
 
 
 def _server(store: GuardStore, args: Mapping[str, Any]) -> Any:

@@ -44,7 +44,7 @@ from ..native_policy_snapshot_constants import _PUBLISH_TIMEOUT_SECONDS, TRANSIE
 from ..native_post_tool_evidence import PostToolEvidenceAttempt
 from ..native_runtime import NativeRuntimeStatus, native_runtime_status
 from ..native_runtime_status_share import share_verified_runtime_status
-from ..resident_evidence_dispatch import ResidentEvidenceDispatch, run_resident_evidence
+from ..resident_evidence_dispatch import ResidentEvidenceDispatch, dispatch_hook_evidence
 from ..runtime.extension_control_runtime import current_extension_control_binding_digest
 from .hook_worker_native import HookWorkerNativeMixin
 from .hook_worker_readiness import prepare_workspace_policy, workspace_readiness_facts
@@ -482,10 +482,12 @@ class HookWorker(HookWorkerNativeMixin):
             return
 
         # Keep the writer round trip out of the hook's decision budget.
-        def record() -> None:
-            _ = writer.submit_post_tool_activity(harness=harness, event=event, payload=payload)
-
-        run_resident_evidence(self, record)
+        dispatch_hook_evidence(
+            self,
+            "submit_post_tool_activity",
+            {"harness": harness, "event": event, "payload": payload},
+            writer.submit_post_tool_activity,
+        )
 
 
 __all__ = [
