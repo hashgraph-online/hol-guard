@@ -99,8 +99,9 @@ def test_npm_native_build_reports_install_default_in_scan(tmp_path: Path, manife
     assert "fixture_build" not in json.dumps(build_json_payload(result))
 
 
-def test_invalid_install_command_preserves_native_build_finding(tmp_path: Path):
-    _write_file(tmp_path / "package.json", '{"scripts":{"install":5}}')
+@pytest.mark.parametrize("scripts", [5, None, {"install": 5}])
+def test_invalid_install_declaration_preserves_native_build_finding(tmp_path: Path, scripts: object):
+    _write_file(tmp_path / "package.json", json.dumps({"scripts": scripts}))
     _write_file(tmp_path / "binding.gyp", "{}")
 
     check = check_npm_install_scripts(tmp_path)

@@ -366,8 +366,7 @@ def check_npm_install_scripts(plugin_dir: Path) -> CheckResult:
         document: object = json.loads(read_text_file_within_root(plugin_dir, manifest, max_bytes=1024 * 1024))
     except (ValueError, OSError, RecursionError):
         document = None
-    scripts: object = document.get("scripts", {}) if isinstance(document, dict) else None
-    if not isinstance(document, dict) or not isinstance(scripts, dict):
+    if not isinstance(document, dict):
         return CheckResult(
             NPM_INSTALL_SCRIPT_CHECK,
             False,
@@ -377,8 +376,10 @@ def check_npm_install_scripts(plugin_dir: Path) -> CheckResult:
             completed=False,
         )
 
+    raw_scripts: object = document.get("scripts", {})
+    scripts = raw_scripts if isinstance(raw_scripts, dict) else {}
     declared = []
-    completed = True
+    completed = isinstance(raw_scripts, dict)
     has_native_build_override = False
     for hook in _NPM_INSTALL_EVENTS:
         command: object = scripts.get(hook, "")
