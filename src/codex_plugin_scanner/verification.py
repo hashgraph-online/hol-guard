@@ -25,7 +25,7 @@ from .marketplace_support import (
 from .mcp_oauth_metadata import probe_remote_authorization_metadata
 from .mcp_registry_verification import verify_registry_manifest
 from .mcp_remote_verification import check_mcp_http
-from .mcp_skill_integrity import is_mcp_skill_uri
+from .mcp_skill_verification import verify_selected_skill
 from .mcp_stdio_verification import probe_mcp_stdio_server
 from .path_support import is_safe_relative_path, path_entry_exists, read_text_file_within_root
 from .pinned_https import probe_pinned_https_response, resolve_host_addresses
@@ -820,30 +820,7 @@ def verify_mcp_skill(
 ) -> VerificationResult:
     """Check one explicitly selected skill without contacting other configured servers."""
     payload = _read_json(plugin_dir, plugin_dir / ".mcp.json")
-    servers = payload.get("mcpServers") if isinstance(payload, dict) else None
-    server = servers.get(server_name) if isinstance(servers, dict) else None
-    trace = None
-    if not is_mcp_skill_uri(skill_uri):
-        cases = [VerificationCase("mcp", "Skill address", False, "Provide a URI ending in SKILL.md", "schema")]
-    elif not isinstance(server, dict) or not server.get("command"):
-        cases = [VerificationCase("mcp", "Skill server", False, "No named stdio server in .mcp.json", "unavailable")]
-    else:
-        cases, trace = probe_mcp_stdio_server(plugin_dir, server_name, server, skill_uri=skill_uri)
-    if expected_manifest is not None:
-        observed = trace.skill_manifest_sha256 if trace else None
-        if observed is None:
-            message, classification = "Could not verify the selected skill files", "skill-pin-unavailable"
-        elif observed != expected_manifest.lower():
-            message, classification = "Skill files or identity changed since the pinned scan", "skill-pin-changed"
-        else:
-            message, classification = "Skill files and identity match the pinned scan", "skill-pin-match"
-        cases.append(VerificationCase("mcp", "Skill pin", classification == "skill-pin-match", message, classification))
-    return VerificationResult(
-        verify_pass=all(case.passed for case in cases),
-        cases=tuple(cases),
-        workspace=str(plugin_dir),
-        traces=(trace,) if trace is not None else (),
-    )
+    return verify_selected_skill(plugin_dir, payload, server_name, skill_uri, expected_manifest)
 
 
 def verify_plugin(plugin_dir: str | Path, *, online: bool = False, behavior: bool = False) -> VerificationResult:
