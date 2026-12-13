@@ -183,14 +183,92 @@ fn a_claim_still_holds_its_slot() {
     assert!(!spool(home.path(), &failure("fixture_denial")));
 }
 
+fn reading(settled: bool, accepted: u64, dropped: u64) -> RuntimeHookEvidenceSettlement {
+    RuntimeHookEvidenceSettlement {
+        settled,
+        accepted,
+        dropped,
+    }
+}
+
 #[test]
-fn a_failure_the_live_writer_took_is_not_handed_over_again() {
-    let home = tempfile::tempdir().unwrap();
+fn a_failure_the_live_writer_took_waits_for_it_and_follows_its_drops() {
     let mut taken = failure("taken_live");
     taken.failure_id = super::super::new_failure_id();
-    assert!(spool(home.path(), &taken));
-    remember_taken(taken.failure_id.as_deref().unwrap());
-    assert!(claim(home.path(), |_| panic!("already recorded")).is_empty());
+    let id = taken.failure_id.clone().unwrap();
+    remember(Taken {
+        id,
+        writer: 7,
+        accepted: 3,
+        dropped: 1,
+    });
+    // In flight at the writer that took it: kept, neither sent nor removed.
+    assert_eq!(handling(&taken, 7, reading(false, 3, 1)), Handling::Keep);
+    // Settled there with nothing dropped since: its copy is stored.
+    assert_eq!(handling(&taken, 7, reading(true, 4, 1)), Handling::Remove);
+    // A drop since, another writer, or a newer one at the same address: the
+    // live copy may be lost, so the saved one is handed over.
+    assert_eq!(handling(&taken, 7, reading(true, 4, 2)), Handling::Submit);
+    assert_eq!(handling(&taken, 8, reading(true, 4, 1)), Handling::Submit);
+    assert_eq!(handling(&taken, 7, reading(true, 2, 1)), Handling::Submit);
+    assert_eq!(
+        handling(&failure("never_live"), 7, reading(true, 4, 1)),
+        Handling::Submit
+    );
+}
+
+#[test]
+fn a_kept_or_removed_failure_follows_its_handling() {
+    let home = tempfile::tempdir().unwrap();
+    assert!(spool(home.path(), &failure("taken_live")));
+    let kept = claim_with(home.path(), |_| Handling::Keep, |_| panic!("kept"));
+    assert!(kept.is_empty());
+    assert_eq!(names(home.path()).len(), 1);
+    let removed = claim_with(home.path(), |_| Handling::Remove, |_| panic!("stored"));
+    assert!(removed.is_empty());
     assert!(names(home.path()).is_empty());
     assert!(claimed(home.path()).is_empty());
+}
+
+#[test]
+fn skipped_failures_do_not_use_up_the_page() {
+    let home = tempfile::tempdir().unwrap();
+    for _ in 0..DRAIN_PAGE {
+        assert!(spool(home.path(), &failure("kept_live")));
+    }
+    std::thread::sleep(Duration::from_millis(2));
+    assert!(spool(home.path(), &failure("behind")));
+    let mut seen = Vec::new();
+    claim_with(
+        home.path(),
+        |saved| {
+            if saved.reason_code == "kept_live" {
+                Handling::Keep
+            } else {
+                Handling::Submit
+            }
+        },
+        |saved| {
+            seen.push(saved.reason_code.clone());
+            true
+        },
+    );
+    assert_eq!(seen, ["behind"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_spool_directory_is_never_listed() {
+    let home = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    assert!(spool(elsewhere.path(), &failure("elsewhere")));
+    std::fs::create_dir(home.path().join(STATE_DIRECTORY)).unwrap();
+    std::os::unix::fs::symlink(
+        spool_directory(elsewhere.path()),
+        spool_directory(home.path()),
+    )
+    .unwrap();
+    assert!(claim(home.path(), |_| panic!("followed the link")).is_empty());
+    restore_claims(home.path());
+    assert_eq!(names(elsewhere.path()).len(), 1);
 }

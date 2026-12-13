@@ -183,6 +183,29 @@ def test_the_failure_says_why_the_resident_did_not_answer(tmp_path, monkeypatch,
     assert diagnosis == {"cause": "resident_ack_timeout", "direct_defer": "resident_not_ready"}
 
 
+def test_a_diagnostic_requests_failure_is_not_the_first_failure(tmp_path, monkeypatch):
+    # A readiness question that timed out while the direct lane deferred was
+    # kept as the cause, though the review's own request failed differently.
+    from codex_plugin_scanner.guard import native_resident_client
+
+    def failing(**_kwargs):
+        native_resident_client.record_native_resident_client_failure_code("native_client_timed_out")
+        return None
+
+    monkeypatch.setattr(native_resident_client, "_resident_client_request", failing)
+    with native_resident_client.native_resident_client_first_failure() as first:
+        native_resident_client.native_resident_client_request(
+            executable=tmp_path / "runtime",
+            guard_home=tmp_path,
+            environment={},
+            payload=b"{}",
+            timeout_seconds=1.0,
+            diagnostic=True,
+        )
+        native_resident_client.record_native_resident_client_failure_code("native_client_stream_failed")
+    assert first == ["native_client_stream_failed"]
+
+
 def test_a_diagnosis_keeps_only_codes_and_a_bounded_time():
     assert note._diagnosis(
         {"cause": "has space", "direct_defer": "/private/path", "authority_elapsed_ms": 10**9, "extra": "x"}

@@ -356,21 +356,23 @@ impl ContainedFailure {
             failed
         });
         let recorded = record_live_with_fatal(home, |writer| {
+            let dropped = writer.settlement().dropped;
             let activity = failed.as_ref().is_some_and(|failed| {
                 queue_post_tool_activity(writer, &self.harness, FAILURE_EVENT, failed)
             });
             let event = writer.submit_guard_event(CONTAINED_RUN_FAILED_EVENT, event, &occurred_at);
+            if event {
+                // A saved copy of this failure then waits for this writer to
+                // store it, instead of being handed over again.
+                if let Some(id) = &self.failure_id {
+                    spool::remember_taken(id, writer, dropped);
+                }
+            }
             (activity, event)
         });
         // The live writer's pending store failure rides on this reply as on
         // any submission, so the fallback client starts its recovery here.
         let ((activity, event), fatal) = recorded.unwrap_or(((false, false), Value::Null));
-        if event {
-            // A saved copy of this failure is then not handed over again.
-            if let Some(id) = &self.failure_id {
-                spool::remember_taken(id);
-            }
-        }
         let mut reply = queued_payload(event, (0, fatal));
         reply["activity_queued"] = Value::Bool(activity);
         Ok(reply)

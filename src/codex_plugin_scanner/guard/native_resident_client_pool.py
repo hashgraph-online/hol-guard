@@ -141,6 +141,16 @@ class FailureCodeVar:
         self._code.reset(token)
 
     @contextlib.contextmanager
+    def suspended(self) -> Iterator[None]:
+        """Leave the first failure alone while open, as a diagnostic must."""
+
+        token = self._first.set(None)
+        try:
+            yield
+        finally:
+            self._first.reset(token)
+
+    @contextlib.contextmanager
     def first_failure(self) -> Iterator[list[str]]:
         seen: list[str] = []
         token = self._first.set(seen)
@@ -151,6 +161,13 @@ class FailureCodeVar:
 
 
 _LAST_FAILURE_CODE = FailureCodeVar("native_resident_client_failure_code")
+
+
+def native_resident_client_first_failure() -> contextlib.AbstractContextManager[list[str]]:
+    """Keep the first failure code this context sets while the block runs."""
+    return _LAST_FAILURE_CODE.first_failure()
+
+
 # The pool whose restart hold produced the current context's refusal. A caller
 # deciding whether to wait out that hold needs the key it was armed under, not
 # whichever runtime happens to hold the longest one.

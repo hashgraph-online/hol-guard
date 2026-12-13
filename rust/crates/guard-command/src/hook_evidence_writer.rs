@@ -959,6 +959,15 @@ fn _command_activity_record_from_json(value: &Map<String, Value>) -> Option<Comm
 // Stats + the writer (`:56-517`).
 // ---------------------------------------------------------------------------
 
+/// One consistent reading of a writer's progress: see
+/// [`RuntimeHookEvidenceWriter::settlement`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RuntimeHookEvidenceSettlement {
+    pub settled: bool,
+    pub accepted: u64,
+    pub dropped: u64,
+}
+
 /// `RuntimeHookEvidenceWriterStats` TypedDict (:57-73).
 #[derive(Debug, Clone, Default)]
 pub struct RuntimeHookEvidenceWriterStats {
@@ -1340,13 +1349,18 @@ impl RuntimeHookEvidenceWriter {
         }
     }
 
-    /// True when every record this writer accepted is stored or dropped:
-    /// none is queued, popped for a batch, journaled awaiting the store, or
-    /// being written. A record submitted before a settled check has been
-    /// stored, or counted in `stats().dropped`.
-    pub fn is_settled(&self) -> bool {
+    /// Whether every record this writer accepted is stored or dropped (none
+    /// is queued, popped for a batch, journaled awaiting the store, or being
+    /// written), read under one lock with the accepted and dropped counts. A
+    /// record submitted before a settled reading has been stored, or counted
+    /// in its `dropped`.
+    pub fn settlement(&self) -> RuntimeHookEvidenceSettlement {
         let state = self.lock_state();
-        state.records.is_empty() && state.durable.is_empty() && !state.in_flight
+        RuntimeHookEvidenceSettlement {
+            settled: state.records.is_empty() && state.durable.is_empty() && !state.in_flight,
+            accepted: state.accepted,
+            dropped: state.dropped,
+        }
     }
 
     /// `stats()` (:288-311).
@@ -1844,7 +1858,7 @@ impl EvidenceWorker {
             state.records.push_front(record);
         }
         // A popped batch is in no queue and not yet journaled; mark it in
-        // flight under the same lock, so `is_settled` never misses it.
+        // flight under the same lock, so `settlement` never misses it.
         state.in_flight |= !batch.is_empty();
         batch
     }

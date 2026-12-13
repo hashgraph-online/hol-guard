@@ -24,8 +24,9 @@
 //! the claims once that same writer has settled everything it accepted with
 //! no record dropped. Otherwise (a drop, or another writer) the claims are
 //! saved again, as are claims a stopped resident left behind. Delivery is at
-//! least once; every copy carries the failure's `failure_id`, and a failure
-//! the live writer already took in this process is not saved again.
+//! least once; every copy carries the failure's `failure_id`. A saved copy of
+//! a failure the live writer took is held while that writer works, removed
+//! once it settles with nothing dropped, and handed over after a drop.
 
 use std::collections::{HashMap, VecDeque};
 use std::fs;
@@ -33,7 +34,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use guard_command::hook_evidence_writer::{RuntimeHookEvidenceWriter, CONTAINED_RUN_FAILED_EVENT};
+use guard_command::hook_evidence_writer::{
+    RuntimeHookEvidenceSettlement, RuntimeHookEvidenceWriter, CONTAINED_RUN_FAILED_EVENT,
+};
 use serde::{Deserialize, Serialize};
 
 use super::Diagnosis;
@@ -131,27 +134,78 @@ fn claim_name(name: &str) -> String {
     format!("{}{CLAIM_SUFFIX}", name.trim_end_matches(SPOOL_SUFFIX))
 }
 
-fn recent_ids() -> &'static Mutex<VecDeque<String>> {
-    static RECENT: OnceLock<Mutex<VecDeque<String>>> = OnceLock::new();
+/// A failure the live writer took, with that writer's progress around it.
+pub(crate) struct Taken {
+    pub(crate) id: String,
+    /// The writer, by address while its slot holds it.
+    pub(crate) writer: usize,
+    /// Its accepted count after it took the failure.
+    pub(crate) accepted: u64,
+    /// Its dropped count before.
+    pub(crate) dropped: u64,
+}
+
+fn recent_ids() -> &'static Mutex<VecDeque<Taken>> {
+    static RECENT: OnceLock<Mutex<VecDeque<Taken>>> = OnceLock::new();
     RECENT.get_or_init(|| Mutex::new(VecDeque::new()))
 }
 
-/// Remember that the live writer took the failure `id`.
-pub(crate) fn remember_taken(id: &str) {
+fn address(writer: &RuntimeHookEvidenceWriter) -> usize {
+    std::ptr::from_ref(writer) as usize
+}
+
+/// Remember that the live `writer` took the failure `id`. `dropped` is its
+/// dropped count from before it was handed the failure.
+pub(crate) fn remember_taken(id: &str, writer: &RuntimeHookEvidenceWriter, dropped: u64) {
+    remember(Taken {
+        id: id.to_owned(),
+        writer: address(writer),
+        accepted: writer.settlement().accepted,
+        dropped,
+    });
+}
+
+pub(crate) fn remember(taken: Taken) {
     let mut recent = recent_ids().lock().unwrap_or_else(|e| e.into_inner());
     if recent.len() >= RECENT_IDS {
         recent.pop_front();
     }
-    recent.push_back(id.to_owned());
+    recent.push_back(taken);
 }
 
-fn was_taken(failure: &SpooledFailure) -> bool {
-    failure.failure_id.as_ref().is_some_and(|id| {
-        recent_ids()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .contains(id)
-    })
+/// What a drain does with one saved failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Handling {
+    /// Hand it to the writer.
+    Submit,
+    /// Leave it saved: the live writer has its copy in flight.
+    Keep,
+    /// Remove it: the live writer stored its copy.
+    Remove,
+}
+
+/// How a drain for the writer at `writer`, reading `now`, handles `failure`.
+/// Only the writer that took the live copy, with nothing dropped since, can
+/// vouch for it; otherwise the saved copy is handed over.
+pub(crate) fn handling(
+    failure: &SpooledFailure,
+    writer: usize,
+    now: RuntimeHookEvidenceSettlement,
+) -> Handling {
+    let Some(id) = failure.failure_id.as_deref() else {
+        return Handling::Submit;
+    };
+    let recent = recent_ids().lock().unwrap_or_else(|e| e.into_inner());
+    let Some(taken) = recent.iter().rev().find(|taken| taken.id == id) else {
+        return Handling::Submit;
+    };
+    if taken.writer != writer || now.accepted < taken.accepted || now.dropped != taken.dropped {
+        Handling::Submit
+    } else if now.settled {
+        Handling::Remove
+    } else {
+        Handling::Keep
+    }
 }
 
 /// Failures handed to one writer and not yet known to be stored.
@@ -190,14 +244,15 @@ pub(crate) fn drain_due(guard_home: &Path, writer: &RuntimeHookEvidenceWriter) {
         }
         last.insert(guard_home.to_path_buf(), now);
     }
-    let address = std::ptr::from_ref(writer) as usize;
+    let address = address(writer);
     let mut held = claims().lock().unwrap_or_else(|e| e.into_inner());
     if let Some(claimed) = held.get(guard_home) {
-        let stats = writer.stats();
+        // One reading, so a drop cannot land between the count and the check.
+        let now = writer.settlement();
         let intact = claimed.writer == address
-            && stats.accepted >= claimed.accepted
-            && stats.dropped == claimed.dropped;
-        if intact && !writer.is_settled() {
+            && now.accepted >= claimed.accepted
+            && now.dropped == claimed.dropped;
+        if intact && !now.settled {
             // Still on its way; claim no more until it lands.
             return;
         }
@@ -206,31 +261,49 @@ pub(crate) fn drain_due(guard_home: &Path, writer: &RuntimeHookEvidenceWriter) {
         held.remove(guard_home);
     }
     restore_claims(guard_home);
-    let dropped = writer.stats().dropped;
-    let names = claim(guard_home, |failure| {
-        writer.submit_guard_event(
-            CONTAINED_RUN_FAILED_EVENT,
-            failure.event(),
-            &failure.occurred_at,
-        )
-    });
+    let before = writer.settlement();
+    let names = claim_with(
+        guard_home,
+        |failure| handling(failure, address, before),
+        |failure| {
+            writer.submit_guard_event(
+                CONTAINED_RUN_FAILED_EVENT,
+                failure.event(),
+                &failure.occurred_at,
+            )
+        },
+    );
     if !names.is_empty() {
-        let accepted = writer.stats().accepted;
+        let accepted = writer.settlement().accepted;
         held.insert(
             guard_home.to_path_buf(),
             Claims {
                 writer: address,
                 accepted,
-                dropped,
+                dropped: before.dropped,
                 names,
             },
         );
     }
 }
 
+/// The spool directory, when it and its parent under the home are real
+/// directories. A symlink at either is never listed, so a drain cannot reach
+/// or remove files elsewhere.
+fn checked_directory(guard_home: &Path) -> Option<PathBuf> {
+    let state = guard_home.join(STATE_DIRECTORY);
+    let directory = spool_directory(guard_home);
+    [&state, &directory]
+        .into_iter()
+        .all(|path| fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir()))
+        .then_some(directory)
+}
+
 /// Delete claimed failures the writer stored, or save them again.
 pub(crate) fn settle(guard_home: &Path, names: &[String], stored: bool) {
-    let directory = spool_directory(guard_home);
+    let Some(directory) = checked_directory(guard_home) else {
+        return;
+    };
     for name in names {
         let claimed = directory.join(claim_name(name));
         if stored {
@@ -243,7 +316,9 @@ pub(crate) fn settle(guard_home: &Path, names: &[String], stored: bool) {
 
 /// Save again every claim no live drain holds: a stopped resident's.
 fn restore_claims(guard_home: &Path) {
-    let directory = spool_directory(guard_home);
+    let Some(directory) = checked_directory(guard_home) else {
+        return;
+    };
     for claimed in names_ending(&directory, CLAIM_SUFFIX) {
         let name = format!("{}{SPOOL_SUFFIX}", claimed.trim_end_matches(CLAIM_SUFFIX));
         let path = directory.join(&claimed);
@@ -262,18 +337,32 @@ pub(crate) fn drain(guard_home: &Path, submit: impl FnMut(&SpooledFailure) -> bo
     names.len()
 }
 
-/// Hand each saved failure to `submit`, oldest first, and return the names it
+/// [`claim_with`], handing over every saved failure.
+#[cfg(test)]
+pub(crate) fn claim(guard_home: &Path, submit: impl FnMut(&SpooledFailure) -> bool) -> Vec<String> {
+    claim_with(guard_home, |_| Handling::Submit, submit)
+}
+
+/// Hand saved failures to `submit`, oldest first, and return the names it
 /// took. Each file is renamed to a claim first, so no other drain hands it
-/// over too; a failure `submit` refuses is renamed back and stays saved. A
-/// failure the live writer already took is removed without a second copy, as
-/// is a file that is not a valid saved failure: nothing can ever record it.
-pub(crate) fn claim(
+/// over too; a failure `submit` refuses is renamed back and stays saved.
+/// `handling` keeps or removes a failure the live writer took. A file that is
+/// not a valid saved failure is removed: nothing can ever record it. Files
+/// skipped or removed do not use up the page, so a run of them at the front
+/// never hides the failures behind it.
+pub(crate) fn claim_with(
     guard_home: &Path,
+    mut handling: impl FnMut(&SpooledFailure) -> Handling,
     mut submit: impl FnMut(&SpooledFailure) -> bool,
 ) -> Vec<String> {
-    let directory = spool_directory(guard_home);
+    let Some(directory) = checked_directory(guard_home) else {
+        return Vec::new();
+    };
     let mut taken = Vec::new();
-    for name in spooled_names(&directory).into_iter().take(DRAIN_PAGE) {
+    for name in spooled_names(&directory).into_iter().take(MAX_SPOOLED) {
+        if taken.len() >= DRAIN_PAGE {
+            break;
+        }
         let path = directory.join(&name);
         let read = crate::managed_resident::private_file::read_private_bytes(
             &path,
@@ -290,8 +379,11 @@ pub(crate) fn claim(
             // planted symlink or foreign file is never followed or removed.
             Err(_) => continue,
         };
-        let Some(failure) = failure.filter(|failure| !was_taken(failure)) else {
-            let _ = fs::remove_file(&path);
+        let handled = failure.as_ref().map_or(Handling::Remove, &mut handling);
+        let Some(failure) = failure.filter(|_| handled == Handling::Submit) else {
+            if handled == Handling::Remove {
+                let _ = fs::remove_file(&path);
+            }
             continue;
         };
         let claimed = directory.join(claim_name(&name));
