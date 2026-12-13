@@ -1363,16 +1363,20 @@ fn evaluate_envelope(
     {
         crate::native_command_controls::settle_with_explicit_allow(&mut result);
     }
-    let contained_test_reason = command_model.and_then(|model| {
-        super::restricted_test_commands::package_script::contained_test_reason(
-            model,
-            super::PathContext {
-                home_dir,
-                cwd,
-                ..context
-            },
-        )
-    });
+    let contained_test_reason = command_model
+        .filter(|model| {
+            super::readonly_sink_shape::runs_as_judged(model, signals.command.as_deref())
+        })
+        .and_then(|model| {
+            super::restricted_test_commands::package_script::contained_test_reason(
+                model,
+                super::PathContext {
+                    home_dir,
+                    cwd,
+                    ..context
+                },
+            )
+        });
     // macOS runs every credential-filtering profile, and Linux runs every
     // read-only one under bubblewrap where the mount is available. Windows
     // runs the Python and Node evaluation profiles, the read-only pytest
