@@ -120,6 +120,22 @@ fn a_wildcard_include_is_proven_by_what_it_selects_below_the_root() {
             "{command}"
         );
     }
+    // Bash expands a braced include into extra words, and every word after
+    // the first is a file operand the tree proof never saw: `--include
+    // {.env,.env}` opens `.env` from the working directory.
+    for command in [
+        "-rn x --include {.env,.env} ~/work/app",
+        "-rln x ~/work/app --include={*.test.*,.env}",
+        "-rn x --include *.{test,env}* ~/work/app",
+        "-rn x --include {*.test.*,*.t*} ~/work/app",
+        "-rln x ~/work/app --include={*.test.*,notes.md}",
+    ] {
+        let arguments: Vec<String> = command.split(' ').map(str::to_owned).collect();
+        assert!(
+            !super::safe_grep_arguments(&arguments, context),
+            "{command}"
+        );
+    }
     std::fs::remove_dir_all(root).unwrap();
 }
 
