@@ -229,17 +229,20 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
         self, offer: ContinuationOffer, *, action: ContinuationAction, cancelled: Callable[[], bool]
     ) -> ContinuationResult | None:
         call = "store_coordinate" if self._attached_hook_waits else "coordinate"
-        facts = {
-            "offer": offer_wire(offer),
-            "action": action,
-            "cancelled": action != "block" and cancelled(),
-            "now": self._now().isoformat(),
-            "evidence_id": f"evidence-{uuid4().hex}",
-        }
-        result = result_dto(continuation_authority(call, **facts)["result"])
+        wire_offer = offer_wire(offer)
+        was_cancelled = action != "block" and cancelled()
+        now = self._now().isoformat()
+        evidence_id = f"evidence-{uuid4().hex}"
+
+        def coordinate(is_cancelled: bool) -> ContinuationResult | None:
+            payload = continuation_authority(
+                call, offer=wire_offer, action=action, cancelled=is_cancelled, now=now, evidence_id=evidence_id
+            )
+            return result_dto(payload["result"])
+
+        result = coordinate(was_cancelled)
         if result is not None and result.status == "waiting" and cancelled():
-            facts["cancelled"] = True
-            result = result_dto(continuation_authority(call, **facts)["result"])
+            return coordinate(True)
         return result
 
     def _result(self, offer: ContinuationOffer, status: ContinuationStatus, reason: str) -> ContinuationResult:
