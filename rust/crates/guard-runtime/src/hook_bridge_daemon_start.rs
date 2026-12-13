@@ -65,15 +65,7 @@ fn published_daemon_is_alive(guard_home: Option<&Path>) -> bool {
     if !crate::onefile_extraction_reclaim::pid_alive(pid) {
         return false;
     }
-    let Some(port) = state
-        .get("port")
-        .and_then(serde_json::Value::as_u64)
-        .and_then(|port| u16::try_from(port).ok())
-        .filter(|port| *port > 0)
-    else {
-        return false;
-    };
-    daemon_pid_matches_command(pid, home, port)
+    daemon_pid_matches_command(pid, home)
 }
 
 /// Run `command` to start the daemon, inside `deadline`. `true` when a
