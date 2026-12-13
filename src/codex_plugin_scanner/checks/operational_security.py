@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ..models import CheckResult, Finding, Severity
 from ..path_support import path_entry_exists, read_text_file_within_root
+from .npm_dependency_scripts import NPM_LOCKFILES, check_npm_dependency_scripts
 
 USES_RE = re.compile(r"^\s*(?:-\s*)?(?P<key>uses):\s*(?P<reference>[^\s#]+)", re.MULTILINE)
 WRITE_ALL_RE = re.compile(r"^\s*(?P<permissions>permissions):\s*write-all\b", re.MULTILINE)
@@ -20,7 +21,7 @@ SHA_PIN_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 REQUIREMENTS_PIN_RE = re.compile(r"^[A-Za-z0-9_.-]+(?:\[[A-Za-z0-9_,.-]+\])?==[^=\s]+$")
 DEPENDABOT_ECOSYSTEM_RE = re.compile(r'package-ecosystem:\s*["\']?github-actions["\']?', re.IGNORECASE)
 
-NODE_LOCKFILES = ("package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb")
+NODE_LOCKFILES = (*NPM_LOCKFILES, "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb")
 PYTHON_LOCKFILES = ("uv.lock", "poetry.lock", "Pipfile.lock", "requirements.lock")
 DEPENDENCY_MANIFESTS = ("package.json", "pyproject.toml", "requirements.txt")
 DEPENDENCY_LOCKFILE_CHECK = "Dependency manifests have lockfiles"
@@ -421,4 +422,5 @@ def run_operational_security_checks(plugin_dir: Path) -> tuple[CheckResult, ...]
         check_dependabot_configured(plugin_dir),
         check_dependency_lockfiles(plugin_dir),
         check_npm_install_scripts(plugin_dir),
+        check_npm_dependency_scripts(plugin_dir),
     )

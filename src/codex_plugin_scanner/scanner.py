@@ -19,6 +19,7 @@ from .checks.kimi import run_kimi_checks
 from .checks.manifest import run_manifest_checks
 from .checks.marketplace import run_marketplace_checks
 from .checks.mcp_security import resolve_mcp_security_context, run_mcp_security_checks
+from .checks.npm_dependency_scripts import NPM_DEPENDENCY_SCRIPT_CHECK
 from .checks.opencode import run_opencode_checks
 from .checks.operational_security import NPM_INSTALL_SCRIPT_CHECK, run_operational_security_checks
 from .checks.security import run_mcp_static_checks, run_security_checks
@@ -291,7 +292,11 @@ def _build_repository_categories(
             if category.name == "Operational Security":
                 if plugin_dir == repo_root:
                     continue
-                checks = tuple(check for check in checks if check.name == NPM_INSTALL_SCRIPT_CHECK and check.applicable)
+                checks = tuple(
+                    check
+                    for check in checks
+                    if check.applicable and check.name in (NPM_INSTALL_SCRIPT_CHECK, NPM_DEPENDENCY_SCRIPT_CHECK)
+                )
                 if not checks:
                     continue
             categories.append(CategoryResult(name=f"{plugin_name} · {category.name}", checks=checks))
