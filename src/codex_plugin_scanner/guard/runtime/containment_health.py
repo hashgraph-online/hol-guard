@@ -6,6 +6,8 @@ import hashlib
 import json
 import re
 import sys
+import threading
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -27,6 +29,9 @@ CONTAINMENT_POLICY_CONTRACT_DIGEST: Final = hashlib.sha256(
 ).hexdigest()
 _SHA256: Final = re.compile(r"[0-9a-f]{64}")
 _UNSUPPORTED_BACKEND_DIGEST: Final = hashlib.sha256(b"unavailable:unsupported").hexdigest()
+_PROBE_CACHE_TTL_SECONDS: Final = 60.0
+_probe_cache_lock = threading.Lock()
+_probe_cache: dict[tuple[str, str], tuple[float, ContainmentHealthEvidence]] = {}
 _CONTAINMENT_CHECK_IDS: Final = frozenset(
     {"policy_engine", "decision_plane_compatibility", "containment_compatibility", "sandbox"}
 )
@@ -139,23 +144,32 @@ def probe_containment_health(
 
     if _SHA256.fullmatch(daemon_fingerprint) is None:
         raise ValueError("daemon fingerprint must be a lowercase SHA-256 digest")
-    if sys.platform != "darwin" and not sys.platform.startswith("linux"):
-        return ContainmentHealthEvidence(
-            backend=ContainmentBackend.UNSUPPORTED,
-            backend_digest=_UNSUPPORTED_BACKEND_DIGEST,
-            policy_contract_digest=CONTAINMENT_POLICY_CONTRACT_DIGEST,
+    cache_key = (daemon_fingerprint, str(guard_home))
+    with _probe_cache_lock:
+        now_mono = time.monotonic()
+        cached = _probe_cache.get(cache_key)
+        if cached is not None and (now_mono - cached[0]) < _PROBE_CACHE_TTL_SECONDS:
+            return cached[1]
+        if sys.platform != "darwin" and not sys.platform.startswith("linux"):
+            return ContainmentHealthEvidence(
+                backend=ContainmentBackend.UNSUPPORTED,
+                backend_digest=_UNSUPPORTED_BACKEND_DIGEST,
+                policy_contract_digest=CONTAINMENT_POLICY_CONTRACT_DIGEST,
+                daemon_fingerprint=daemon_fingerprint,
+                runtime_fingerprint=daemon_fingerprint,
+                probe_at=datetime.now(timezone.utc).isoformat(),
+                probe_enforced=False,
+            )
+        payload = containment_health_probe_native(
             daemon_fingerprint=daemon_fingerprint,
-            runtime_fingerprint=daemon_fingerprint,
-            probe_at=datetime.now(timezone.utc).isoformat(),
-            probe_enforced=False,
+            guard_home=guard_home,
         )
-    payload = containment_health_probe_native(
-        daemon_fingerprint=daemon_fingerprint,
-        guard_home=guard_home,
-    )
-    if payload is None:
-        raise RuntimeError("native_containment_health_probe_unavailable")
-    return ContainmentHealthEvidence.from_mapping(payload)
+        if payload is None:
+            raise RuntimeError("native_containment_health_probe_unavailable")
+        evidence = ContainmentHealthEvidence.from_mapping(payload)
+        if evidence.probe_enforced:
+            _probe_cache[cache_key] = (time.monotonic(), evidence)
+        return evidence
 
 
 def containment_health_signals(
