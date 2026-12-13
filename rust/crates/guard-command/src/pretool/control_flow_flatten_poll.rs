@@ -76,6 +76,15 @@ fn poll_body(
     loop_name: Option<&str>,
     enters: bool,
 ) -> Option<String> {
+    // The item reader trims Unicode whitespace, which the shell keeps as
+    // part of a word, so `exit` followed by one could be a different
+    // command. Such a body is not read as a poll.
+    if after_test
+        .chars()
+        .any(|c| c.is_whitespace() && !c.is_ascii())
+    {
+        return None;
+    }
     let (body_text, mut case_exit) = match case::lift(after_test) {
         Some((text, exit)) => (Cow::Owned(text), Some(exit)),
         None => (Cow::Borrowed(after_test), None),
@@ -175,14 +184,17 @@ fn poll_body(
 }
 
 /// Whether `word` leaves the poll: `break`, or `exit` with no status or a
-/// plain decimal one. Any other status is an expansion or text the shell
-/// would read for itself.
+/// plain decimal one after spaces or tabs. Any other status is an expansion
+/// or text the shell would read for itself.
 fn leaves_poll(word: &str) -> bool {
     match word.strip_prefix("exit") {
         Some("") => true,
-        Some(status) => status.strip_prefix(' ').is_some_and(|code| {
-            (1..=3).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_digit())
-        }),
+        Some(status) => {
+            let code = status.trim_start_matches([' ', '\t']);
+            code.len() < status.len()
+                && (1..=3).contains(&code.len())
+                && code.bytes().all(|b| b.is_ascii_digit())
+        }
         None => word == "break",
     }
 }
