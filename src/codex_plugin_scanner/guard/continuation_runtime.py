@@ -235,7 +235,9 @@ def continuation_offer_facts(
             "harness": harness if isinstance(harness, str) else None,
             "observed_at": observed_at.isoformat(),
             "live": live_hook_target_args(operation, metadata),
-            "session": {key: value for key in _SESSION_KEYS if isinstance(value := metadata.get(key), str)},
+            "session_json": json.dumps(
+                {key: value for key in _SESSION_KEYS if isinstance(value := metadata.get(key), str)}
+            ),
         },
         guard_home=store.guard_home,
     )

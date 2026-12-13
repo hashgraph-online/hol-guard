@@ -176,7 +176,7 @@ fn an_older_resident_can_use_the_local_offer_target_projection() {
             "harness": "codex",
             "observed_at": "2026-05-19T10:00:00+00:00",
             "live": {"operation": null, "metadata": {}},
-            "session": {"conversationId": "thread-first"},
+            "session_json": r#"{"conversationId":"thread-first"}"#,
         }),
     };
     let payload =

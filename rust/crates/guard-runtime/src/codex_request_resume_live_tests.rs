@@ -84,10 +84,7 @@ fn offer_target_probes_only_when_no_live_hook_can_receive_the_decision() {
                 "codex_browser_wait_deadline_at": "2026-05-19T15:40:00+05:30",
             })),
         },
-        "session": {
-            "codex_thread_id": "\u{1f}thread-first ",
-            "session_id": "thread-second",
-        },
+        "session_json": r#"{"codex_thread_id":"\u001fthread-first ","session_id":"\ud800"}"#,
     });
     let facts = |args: &Value| dispatch_offer_target(args, guard_home.to_str().unwrap()).unwrap();
     assert_eq!(

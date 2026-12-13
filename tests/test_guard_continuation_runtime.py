@@ -305,7 +305,7 @@ def test_codex_app_server_result_is_bounded_and_opaque(
         store,
         harness="codex",
         request_id="request-codex-session",
-        metadata={"codex_thread_id": "thread-safe-0001"},
+        metadata={"codex_thread_id": "thread-safe-0001", "session_id": "\ud800"},
     )
     monkeypatch.setattr(
         "codex_plugin_scanner.guard.continuation_runtime._run_store_continuation_plan",

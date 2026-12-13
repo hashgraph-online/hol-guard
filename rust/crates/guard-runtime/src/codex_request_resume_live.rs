@@ -80,7 +80,7 @@ struct OfferTargetArgs {
     harness: Option<String>,
     observed_at: String,
     live: TargetArgs,
-    session: Map<String, Value>,
+    session_json: String,
 }
 
 /// Classify which recorded target, if any, may be used for an offer. The
@@ -90,7 +90,7 @@ pub(crate) fn dispatch_offer_target(args: &Value, guard_home: &str) -> KindResul
         harness,
         observed_at,
         live,
-        session,
+        session_json,
     } = OfferTargetArgs::deserialize(args).map_err(|_| ERR_INVALID)?;
     let now = aware_epoch_micros(&observed_at).ok_or(ERR_INVALID)?;
     let name = harness
@@ -109,8 +109,22 @@ pub(crate) fn dispatch_offer_target(args: &Value, guard_home: &str) -> KindResul
             .as_deref()
             .and_then(aware_epoch_micros)
             .is_some_and(|deadline| deadline > now);
-    let target = trimmed_string(&session, &TARGET_THREAD_ID_KEYS);
-    let opaque_target_id = target.map(|target| {
+    let session =
+        crate::pyjson::parse_escaping_lone_surrogates(&session_json).map_err(|_| ERR_INVALID)?;
+    session.as_dict().ok_or(ERR_INVALID)?;
+    let target = TARGET_THREAD_ID_KEYS
+        .iter()
+        .filter_map(|key| session.get(key).and_then(crate::pyjson::PyVal::as_str))
+        .map(py_strip)
+        .find(|text| !text.is_empty())
+        .map(|text| {
+            crate::pyjson::escaped_code_points(text)
+                .map(char::from_u32)
+                .collect::<Option<String>>()
+                .ok_or(ERR_INVALID)
+        })
+        .transpose()?;
+    let opaque_target_id = target.as_deref().map(|target| {
         let hash = format!("{:x}", Sha256::digest(format!("{harness}:{target}")));
         format!("target-{}", &hash[..32])
     });
