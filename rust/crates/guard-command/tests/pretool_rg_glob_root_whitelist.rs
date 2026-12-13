@@ -95,8 +95,10 @@ fn a_glob_root_that_reaches_the_re_included_file_keeps_its_review() {
         // A `../` scope folds case in both lists, so the shell may still
         // match nothing.
         "rg -n stage ../app/tests/UNIT-*",
-        // A glob the expansion refuses can match nothing just the same.
-        "rg -n stage tests/[x]*",
+        // A glob the expansion refuses can match nothing just the same. Its
+        // `src` prefix holds no re-included file, so only the cwd proof
+        // catches the walk rg falls back to.
+        "rg -n stage src/[x]*",
     ] {
         assert_ne!(action(&fixture, command), "allow", "{command}");
     }
