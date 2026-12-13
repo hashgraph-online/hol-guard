@@ -203,6 +203,58 @@ mod tests {
     use super::*;
 
     #[test]
+    fn continuation_identity_is_client_local_and_home_bound() {
+        use crate::runner_authority_op::client_identity;
+        use serde_json::json;
+        let home = std::env::temp_dir();
+        let state = home.join("native-runtime");
+        let mut envelope = json!({"operation":"runner_authority", "request":{
+            "schema":guard_contracts::RUNNER_AUTHORITY_REQUEST_SCHEMA,
+            "guard_home":home, "request_id":"wire", "kind":"continuation_correlation",
+            "args":{"request_id":"local"}
+        }});
+        let wire = serde_json::to_vec(&envelope).unwrap();
+        let reply = client_identity(&state, &wire).unwrap().unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&reply).unwrap();
+        assert_eq!(
+            value["payload"]["correlation_id"],
+            correlation_id("local").unwrap()
+        );
+        assert!(client_identity(&state.join("other"), &wire)
+            .unwrap()
+            .is_err());
+        envelope["request"]["kind"] = json!("codex_config");
+        envelope["request"]["args"]["text"] = json!("continuation_correlation");
+        assert!(client_identity(&state, &serde_json::to_vec(&envelope).unwrap()).is_none());
+    }
+
+    #[test]
+    fn continuation_identity_keeps_upstream_binding_but_rejects_ambiguous_authority() {
+        use crate::runner_authority_op::dispatch;
+        use serde_json::json;
+        let first = correlation_id("one").unwrap();
+        let second = correlation_id("two").unwrap();
+        let mut snapshot = json!({
+            "correlationId": first, "capability":"suspended-response",
+            "hookAttached":true, "waitDeadline":"2026-10-01T00:00:00Z", "opaqueTargetId":null
+        });
+        let input = json!({"request_id":"three","request":{
+            "continuation_snapshot":snapshot,"correlation_id":second
+        }});
+        let answer = dispatch("continuation_correlation", &input).unwrap();
+        assert_eq!(answer["correlation_id"], first);
+        let validate = |row: &serde_json::Value| {
+            dispatch("continuation_validate_snapshot", &json!({"snapshot":row})).unwrap()
+        };
+        assert_eq!(validate(&snapshot)["snapshot"], snapshot);
+        snapshot["opaqueTargetId"] = json!("other");
+        assert!(validate(&snapshot)["snapshot"].is_null());
+        snapshot["opaqueTargetId"] = json!(null);
+        snapshot["extra"] = json!(true);
+        assert!(validate(&snapshot)["snapshot"].is_null());
+    }
+
+    #[test]
     fn correlation_id_is_uuid5_shaped() {
         let id = correlation_id("req-1").unwrap();
         assert!(correlation_shaped(&id));

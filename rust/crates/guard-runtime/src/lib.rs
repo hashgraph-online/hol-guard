@@ -299,6 +299,7 @@ mod codex_request_resume_capabilities;
 mod codex_request_resume_live;
 mod codex_request_resume_op;
 mod codex_request_resume_store;
+mod codex_request_resume_worker;
 mod codex_sandbox_check;
 mod codex_sources;
 mod codex_thread_continue_op;
@@ -397,6 +398,7 @@ mod continuation_claim_wait;
 mod continuation_grants;
 mod continuation_lineage;
 mod continuation_metadata;
+mod continuation_resolution_copy;
 mod continuation_store;
 #[cfg(test)]
 mod contributed_mcp_catalog_test_support;

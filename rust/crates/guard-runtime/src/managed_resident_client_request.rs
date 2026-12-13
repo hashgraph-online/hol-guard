@@ -252,6 +252,10 @@ pub(super) fn client_request_with_deadline(
             &mut last_failure,
         );
     }
+    let result = result.map(|reply| {
+        crate::codex_request_resume_worker::project(payload, &reply, overall_deadline)
+            .unwrap_or(reply)
+    });
     result.inspect_err(|_| {
         if let Some(cause) = last_failure.as_deref() {
             // Keep the finite wire error vocabulary unchanged. The native CLI
@@ -286,6 +290,9 @@ fn client_request_with_deadline_inner(
         let update_lock = crate::resident_update_lock::acquire_shared(state_base, &digest)?;
         Ok((digest, update_lock))
     })?;
+    if let Some(answer) = crate::runner_authority_op::client_identity(state_base, payload) {
+        return answer;
+    }
     if let Some(response) = observe(Phase::ClientDiscovery, || {
         try_live_or_restart(
             state_base,

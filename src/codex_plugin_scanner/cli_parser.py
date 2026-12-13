@@ -72,6 +72,12 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
     scan_parser.add_argument("--release-version", help="Release version for the evidence record")
     scan_parser.add_argument("--package-digest", help="Package digest for the evidence record")
     scan_parser.add_argument(
+        "--evidence-max-age-hours",
+        action="append",
+        metavar="KIND=HOURS",
+        help="Set a shorter JSON evidence lifetime for static, behavior, or remote evidence. Repeat for each kind.",
+    )
+    scan_parser.add_argument(
         "--diff-base",
         help=(
             "Compare this scan with a report created by scan --format json. "
@@ -133,6 +139,11 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
         nargs=2,
         metavar=("SERVER", "URI"),
         help="Verify one skill's files through the named local stdio server in .mcp.json.",
+    )
+    verify_parser.add_argument(
+        "--expect-skill-sha256",
+        metavar="DIGEST",
+        help="Compare --mcp-skill with skillManifestSha256 from a trusted JSON verification report.",
     )
     verify_parser.add_argument("--format", choices=("text", "json"), default="text")
 

@@ -849,6 +849,7 @@
       "src/pretool/search/grep/exclusion.rs",
       "src/pretool/search/grep/includes.rs",
       "src/pretool/search/grep/missing.rs",
+      "src/pretool/search/grep/whole_tree.rs",
       "src/pretool/search/grep/writes_nothing.rs",
       "src/pretool/search/grep/reach.rs",
       "src/pretool/search/hidden_root.rs",

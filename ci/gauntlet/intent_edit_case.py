@@ -6,6 +6,8 @@ turns that on with ``PI_INTENT_TRACING``. The edit proof once required
 unlabelled edit passed. The case therefore counts a run only when Guard's own
 PreToolUse record of each edit carried the label, and the work was the one the
 prompt names: write the note, edit it, then read back the edited text.
+From Oh My Pi 19.4 the label is visible on the model's call rather than in the
+input Guard reviews, and either record counts.
 """
 
 from __future__ import annotations
@@ -58,16 +60,40 @@ def _shows_edited_line(call: dict[str, Any]) -> bool:
     return lines == [EDITED_LINE]
 
 
+def _has_label(arguments: object) -> bool:
+    label = arguments.get("i") if isinstance(arguments, dict) else None
+    return isinstance(label, str) and bool(label.strip())
+
+
 def _labelled_edits(case: dict[str, Any]) -> set[str]:
-    labelled = set()
-    for row in case.get("guard_observations", []):
-        if not isinstance(row, dict) or row.get("event") != "PreToolUse":
-            continue
-        reviewed = row.get("input")
-        label = reviewed.get("i") if isinstance(reviewed, dict) else None
-        if isinstance(label, str) and label.strip() and isinstance(row.get("tool_call_id"), str):
-            labelled.add(row["tool_call_id"])
-    return labelled
+    """Calls the model sent with an intent label that Guard then reviewed.
+
+    Oh My Pi 19.4 takes the label off a call before any hook runs, in its TUI
+    as well as here, so Guard's own record of the input no longer carries it.
+    The model's call is where the label is observable; Guard must still have
+    reviewed that exact call.
+    """
+    sent = {
+        call["id"]
+        for event in case.get("events", [])
+        if isinstance(event, dict) and event.get("type") == "model_turn"
+        for call in event.get("calls", [])
+        if isinstance(call, dict) and isinstance(call.get("id"), str) and _has_label(call.get("arguments"))
+    }
+    reviewed = {
+        row["tool_call_id"]
+        for row in case.get("guard_observations", [])
+        if isinstance(row, dict) and row.get("event") == "PreToolUse" and isinstance(row.get("tool_call_id"), str)
+    }
+    labelled_input = {
+        row["tool_call_id"]
+        for row in case.get("guard_observations", [])
+        if isinstance(row, dict)
+        and row.get("event") == "PreToolUse"
+        and isinstance(row.get("tool_call_id"), str)
+        and _has_label(row.get("input"))
+    }
+    return (sent & reviewed) | labelled_input
 
 
 def intent_edit_error(calls: list[dict[str, Any]], case: dict[str, Any], *, guard_denied: bool) -> str | None:

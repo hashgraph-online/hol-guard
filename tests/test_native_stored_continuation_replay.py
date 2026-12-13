@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 
 import pytest
 
 from codex_plugin_scanner.guard.continuation_contract import ContinuationOffer
-from codex_plugin_scanner.guard.continuation_payload import offer_hash
 from codex_plugin_scanner.guard.continuation_runtime import _stored_continuation_replay
+from codex_plugin_scanner.guard.native_continuation_authority import offer_hash
 from codex_plugin_scanner.guard.store import GuardStore
 
 _FROZEN_CORRELATION = "gcr_00000000-0000-4000-8000-000000000001"
@@ -44,7 +45,7 @@ def _frozen_block(store: GuardStore, wait_deadline: str, binding: str) -> tuple[
     return {"continuation_snapshot": snapshot}, retry_only
 
 
-@pytest.mark.parametrize("legacy_reply", [False, True], ids=["store-projection", "older-resident"])
+@pytest.mark.parametrize("reply", ["store-projection", "deadline-only", "older-resident"])
 @pytest.mark.parametrize(
     ("stored_deadline", "canonical_deadline", "legacy_json"),
     [
@@ -58,7 +59,7 @@ def test_a_frozen_deadline_keeps_its_offset_when_the_block_is_replayed(
     tmp_path: Path,
     native_context_digest: Path,
     monkeypatch: pytest.MonkeyPatch,
-    legacy_reply: bool,
+    reply: str,
     stored_deadline: str,
     canonical_deadline: str,
     legacy_json: bool,
@@ -75,10 +76,22 @@ def test_a_frozen_deadline_keeps_its_offset_when_the_block_is_replayed(
     request_row, retry_only = _frozen_block(store, stored_deadline, binding)
     if legacy_json:
         request_row = {"continuation_snapshot_json": json.dumps(request_row["continuation_snapshot"])}
-    if legacy_reply:
+    if reply == "older-resident":
         monkeypatch.setattr(
             store, "get_request_continuation_replay", lambda request_id, _: store.get_request_resume(request_id)
         )
+    elif reply == "deadline-only":
+        read_plan = store.get_request_continuation_replay
+
+        def deadline_only(request_id: str, replay: Mapping[str, object]) -> dict[str, object]:
+            response = read_plan(request_id, replay)
+            assert response is not None
+            plan = response["replay_plan"]
+            assert isinstance(plan, dict)
+            plan.pop("frozen_offer", None)
+            return response
+
+        monkeypatch.setattr(store, "get_request_continuation_replay", deadline_only)
     else:
 
         def unexpected_fallback(*_args: object) -> None:

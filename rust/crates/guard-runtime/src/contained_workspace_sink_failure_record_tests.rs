@@ -12,6 +12,7 @@ use super::run_with;
 use crate::hook_direct::contained::request::{
     REQUEST_DIRECTORY_PREFIX, REQUEST_FILE_NAME, REQUEST_SCHEMA,
 };
+use crate::hook_evidence_writer_op::contained_failure::spool;
 
 fn arguments(
     guard_home: &Path,
@@ -92,6 +93,35 @@ fn a_failure_before_the_request_is_read_is_still_recorded() {
     assert_eq!(body["reason_code"], "contained_run_authorization_failed");
     assert_eq!(body["exit_code"], 126);
     assert!(body.get("payload").is_none());
+    // The resident did not take it, so it waits for the writer.
+    let mut saved = Vec::new();
+    spool::drain(guard_home.path(), |failure| {
+        saved.push(failure.clone());
+        true
+    });
+    let [failure] = saved.as_slice() else {
+        panic!("expected one saved failure, got {saved:?}");
+    };
+    assert_eq!(failure.reason_code, "contained_run_authorization_failed");
+    assert_eq!(failure.kind, "unauthorized");
+}
+
+#[test]
+fn a_taken_failure_is_not_saved_and_names_its_authority_time() {
+    let guard_home = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let workspace = std::fs::canonicalize(workspace.path()).unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let (file, digest) = snapshot(temp.path(), &workspace);
+    let args = arguments(guard_home.path(), &workspace, &file, &digest);
+    let (_, sent) = run(&args, true);
+    let [(_, request)] = sent.as_slice() else {
+        panic!("expected one record request, got {sent:?}");
+    };
+    let diagnosis = &request["request"]["diagnosis"];
+    assert_eq!(diagnosis["cause"], "authority_no_answer");
+    assert!(diagnosis["authority_elapsed_ms"].is_u64());
+    assert_eq!(spool::drain(guard_home.path(), |_| true), 0);
 }
 
 #[test]

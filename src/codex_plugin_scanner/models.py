@@ -185,6 +185,15 @@ def max_severity(findings: tuple[Finding, ...]) -> Severity | None:
     return max(findings, key=lambda finding: SEVERITY_ORDER[finding.severity]).severity
 
 
+def should_fail_for_severity(result: ScanResult, threshold: str | None) -> bool:
+    """Return True when the result contains a finding at or above the threshold."""
+
+    if not threshold or threshold.lower() == "none":
+        return False
+    threshold_severity = severity_from_value(threshold)
+    return any(SEVERITY_ORDER[finding.severity] >= SEVERITY_ORDER[threshold_severity] for finding in result.findings)
+
+
 GRADE_LABELS: dict[str, str] = {
     "A": "Excellent",
     "B": "Good",

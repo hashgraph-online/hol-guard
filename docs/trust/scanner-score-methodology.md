@@ -25,12 +25,15 @@ The verified scan tier requires fresh, complete checks, a passing local behavior
 
 - Match the source revision or package digest to the artifact you are reviewing. Keep the scanner version and score version with any saved report.
 - Freshness measures the age of the evidence when the report is generated. Static evidence expires after 30 days, local behavior evidence after seven days, and remote evidence after one day. Check the relevant expiry dates against the current time when you read a saved report. A missing or unreadable expiry leaves that entry's age unverified. The report can still show fresh static evidence after a runtime check times out.
+- For stricter freshness requirements, use `plugin-scanner scan ./plugin --format json --evidence-max-age-hours static=24`. Set each of `static`, `behavior`, and `remote` once, using whole hours between 1 and the default for that kind. The result records the shorter expiry for any evidence collected in the scan.
 - Confidence describes how much the scanner could substantiate. Read the incomplete integration and analyzer gap counts before comparing a partial result with a complete scan.
 - Use the score to prioritize review and compare like-for-like runs. Treat installation approval as a separate decision. Read [the scanner's test corpus and known gaps](scanner-evasion-corpus.md) for examples of behavior outside its static coverage.
 
 ## Ask for a score or finding review
 
 Check that the report matches the public revision or package digest you meant to scan. If the finding or score still looks wrong, use the [False positive form](https://github.com/hashgraph-online/hol-guard/issues/new?template=false-positive.yml). Include the rule ID or score dimension, the scanner and score versions, and what you expected. Include the result hash if you have it so the reviewer can identify the report.
+
+Share a public example or a redacted reproduction. Follow the [private reporting instructions](../../SECURITY.md#reporting-a-vulnerability) if the details would expose a vulnerability. After a correction, scan the same revision or package again and compare the affected finding or score dimension.
 
 ## Verify a published release
 
@@ -48,10 +51,15 @@ The command requires GitHub CLI 2.102.0 or newer for
 [exact workflow identity verification](https://github.com/cli/cli/security/advisories/GHSA-wjmr-j3rp-mh2g).
 It may need network access to obtain trusted signing roots. A successful
 check binds the artifact SHA-256 to the expected repository, commit, tag, and workflow. The JSON result
-omits the bundle and local paths. An unverified or unavailable result exits with status 1. The scan's
-current score and safety decisions remain independent of this release verification.
+omits the bundle and local paths and follows the [release provenance schema](../guard/schemas/github-release-provenance.v1.schema.json).
+Both `unverified` and `unavailable` exit with status 1. Read `status` and `reason` before deciding what to fix.
+For `unverified`, check the expected release identity and attestation. For `unavailable`, check the input
+files and verifier installation before retrying. Neither result establishes where the artifact came from.
 
-Share a public example or a redacted reproduction. Follow the [private reporting instructions](../../SECURITY.md#reporting-a-vulnerability) if the details would expose a vulnerability. After a correction, scan the same revision or package again and compare the affected finding or score dimension.
+A service that consumes this result must control the verifier and match the artifact digest and source
+identity to the release it expected. A submitted JSON result can be fabricated, and the archive digest
+is distinct from a scan's file-tree digest. Release verification is separate from the scan's score and
+safety decisions.
 
 ### Track scanner appeal outcomes
 

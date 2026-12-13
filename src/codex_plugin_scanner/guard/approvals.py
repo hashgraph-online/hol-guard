@@ -38,7 +38,6 @@ from .cli.connect_flow import (
 )
 from .config import load_guard_config, maybe_auto_revert_watch
 from .consumer.projection import wire_artifact
-from .continuation_payload import parse_aware_timestamp
 from .continuation_runtime import continuation_offer_facts
 from .desktop_notifications import (
     DesktopApprovalNotification,
@@ -66,6 +65,7 @@ from .native_approval_resolution import (
 )
 from .native_approval_scope import UNAVAILABLE as APPROVAL_SCOPE_UNAVAILABLE
 from .native_approval_scope import ApprovalScopeUnavailableError
+from .native_continuation_authority import parse_aware_timestamp
 from .native_daemon_manage import load_guard_daemon_auth_token
 from .native_harness_ops import approval_flow
 from .native_package_workspace_scope import NativePackageWorkspaceScopeError
@@ -543,11 +543,16 @@ def apply_approval_resolution(
 
     # The resident refuses every request until this home's verifier key exists.
     # A store that cannot derive one may still have a key from an earlier run, so
-    # try the plan anyway and name the missing integrity backend if it fails.
+    # allow an existing key, but never let snapshot validation open a second
+    # store to provision one from a different integrity backend.
     integrity_unavailable = False
     try:
         provision_native_verifier_key_for_store(store)
-    except NativePolicySnapshotError:
+    except NativePolicySnapshotError as error:
+        from .native_policy_snapshot_constants import NATIVE_POLICY_VERIFIER_KEY_NAME, NATIVE_RUNTIME_STATE_DIRECTORY
+
+        if not (store.guard_home / NATIVE_RUNTIME_STATE_DIRECTORY / NATIVE_POLICY_VERIFIER_KEY_NAME).is_file():
+            raise ApprovalResolutionPlanUnavailableError(INTEGRITY_UNAVAILABLE) from error
         integrity_unavailable = True
     try:
         plan = native_approval_resolution_plan(
@@ -559,7 +564,8 @@ def apply_approval_resolution(
             temporary_mcp=temporary_mcp_selection is not None,
             local_tool=local_tool_selection is not None,
             resolve_scope_matches=resolve_scope_matches,
-            requires_local_once=action == "allow" and requires_local_once_approval(request),
+            requires_local_once=action == "allow"
+            and requires_local_once_approval(request, guard_home=store.guard_home),
             resolved_workspace=resolved_workspace,
             native_exact_token=exact_token if persist_policy is True and scope == "artifact" else None,
             resolved_at=resolved_at,

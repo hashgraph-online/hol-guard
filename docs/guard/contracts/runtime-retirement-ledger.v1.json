@@ -3,6 +3,7 @@
  "baseline_sha": "b22841ac004b9d8a6deccdeee1a1be3600fddfb9",
  "scope": "RMN-009 resident retirement complete; offline archive inspection retired to guard-archive via hol-guard-runtime archive-inspect; RMN-008 and RMN-010 through RMN-014 hook-oracle cutover incomplete pending live prompt, permission, and package caller closure",
  "retired_source_paths": [
+  "src/codex_plugin_scanner/guard/continuation_payload.py",
   "src/codex_plugin_scanner/guard/codex_live_hook_target.py",
   "src/codex_plugin_scanner/guard/cli/commands_support_hook_state.py",
   "src/codex_plugin_scanner/guard/cli/commands_support_permission_store.py",
@@ -9123,13 +9124,6 @@
    "source_sha256": "2f692c209f962b918c70a38b30235a8284d2889daa4df07e885dc584754a114b",
    "replacement_nodes": [
     "rust/crates/guard-command/src/content_sensitivity_tests.rs::original_python_sensitivity_and_mediation_vectors_replay"
-   ]
-  },
-  {
-   "path": "src/codex_plugin_scanner/guard/continuation_payload.py",
-   "source_sha256": "59edb10a1c1aa0fdc1f5a8e646a928a573e817ca457344a525ea3b0bfb755d5a",
-   "replacement_nodes": [
-    "rust/crates/guard-runtime/src/continuation_authority_op.rs::pinned_python_projection_vectors"
    ]
   },
   {

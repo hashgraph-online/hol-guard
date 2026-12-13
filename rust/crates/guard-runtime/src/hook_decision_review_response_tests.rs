@@ -90,6 +90,47 @@ fn a_bound_queued_review_waits_links_and_can_be_resumed() {
 }
 
 #[test]
+fn silent_lookup_keeps_the_signed_link_without_interrupting_the_path_check() {
+    use crate::native_review_link::RELAY_SIGNED_LINK;
+    let mut inputs = queued("omp");
+    inputs.result.insert(
+        "reason_code".into(),
+        json!("native_command_review_required"),
+    );
+    inputs.result.insert(
+        "reason".into(),
+        json!("Check availability now with `type -p NAME` alone."),
+    );
+    let signed = |inputs: &SilentReviewBlockInputsV1| {
+        respond(inputs, |_, reason, _| {
+            Some(format!("{reason} [signed] {RELAY_SIGNED_LINK}"))
+        })
+        .expect("block")
+        .response
+    };
+    let response = signed(&inputs);
+    let text = response["reason"].as_str().unwrap();
+    assert!(text.contains("path-only check above as your next tool call"));
+    assert!(text.contains("[signed] Continue now."));
+    assert!(!text.contains(RELAY_SIGNED_LINK));
+    assert_eq!(response["decision"], "deny");
+    assert_eq!(response["approval_resume"]["request_id"], "abc");
+    inputs.ask = true;
+    assert!(signed(&inputs)["reason"]
+        .as_str()
+        .unwrap()
+        .ends_with(RELAY_SIGNED_LINK));
+    inputs.ask = false;
+    inputs.harness = "claude-code".into();
+    assert!(
+        signed(&inputs)["hookSpecificOutput"]["permissionDecisionReason"]
+            .as_str()
+            .unwrap()
+            .ends_with(RELAY_SIGNED_LINK)
+    );
+}
+
+#[test]
 fn silent_omp_reviews_keep_the_binding_and_offer_independent_work() {
     for (code, step) in [
         ("native_command_review_required", "narrower permitted read"),

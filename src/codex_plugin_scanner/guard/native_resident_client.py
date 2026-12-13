@@ -23,6 +23,7 @@ from .native_resident_client_pool import (
     _LAST_FAILURE_CODE,
     _LAST_HOLD_KEY,
     _PersistentNativeClientPool,
+    native_resident_client_first_failure,
 )
 from .native_resident_revival import HoldKey
 from .native_resident_stream import _PersistentNativeClient, _StreamFailure
@@ -393,7 +394,7 @@ def native_resident_client_request(
     ``diagnostic`` marks a question about the resident rather than work for it.
     A diagnostic leaves the hook path exactly as it found it: the restart hold
     is neither armed nor cleared, and the failure code and hold key a hook
-    request left behind are restored before returning.
+    request left behind are restored, and its failure is never the caller's first.
 
     ``idle_only`` borrows only an existing live idle client, without waiting
     for pool capacity or spawning a Python-owned client process. Rust still
@@ -401,28 +402,26 @@ def native_resident_client_request(
     lets an idle-only caller wait that long for a stream the pool has in use to
     be parked; it never waits when the pool has no stream in use.
     """
-    previous_failure = _LAST_FAILURE_CODE.get() if diagnostic else None
-    previous_hold_key = _LAST_HOLD_KEY.get() if diagnostic else None
-    try:
-        return _resident_client_request(
-            executable=executable,
-            guard_home=guard_home,
-            environment=environment,
-            payload=payload,
-            timeout_seconds=timeout_seconds,
-            raw_hook_envelope=raw_hook_envelope,
-            deadline_monotonic=deadline_monotonic,
-            diagnostic=diagnostic,
-            idle_only=idle_only,
-            idle_wait_seconds=idle_wait_seconds,
-            native_restart_wait=native_restart_wait,
-        )
-    finally:
-        if diagnostic:
-            # Every path above, the rejections included, writes these. Restore
-            # them whichever one ran, so a question answers only its caller.
-            _LAST_FAILURE_CODE.set(previous_failure)
-            _LAST_HOLD_KEY.set(previous_hold_key)
+    previous = (_LAST_FAILURE_CODE.get(), _LAST_HOLD_KEY.get()) if diagnostic else None
+    with _LAST_FAILURE_CODE.suspended() if diagnostic else contextlib.nullcontext():
+        try:
+            return _resident_client_request(
+                executable=executable,
+                guard_home=guard_home,
+                environment=environment,
+                payload=payload,
+                timeout_seconds=timeout_seconds,
+                raw_hook_envelope=raw_hook_envelope,
+                deadline_monotonic=deadline_monotonic,
+                diagnostic=diagnostic,
+                idle_only=idle_only,
+                idle_wait_seconds=idle_wait_seconds,
+                native_restart_wait=native_restart_wait,
+            )
+        finally:
+            if previous is not None:
+                _LAST_FAILURE_CODE.set(previous[0])
+                _LAST_HOLD_KEY.set(previous[1])
 
 
 def _resident_client_request(
@@ -485,6 +484,7 @@ __all__ = [
     "close_native_residents",
     "native_resident_client_failure_code",
     "native_resident_client_failure_hold_key",
+    "native_resident_client_first_failure",
     "native_resident_client_ready",
     "native_resident_client_request",
     "native_resident_client_request_if_idle",

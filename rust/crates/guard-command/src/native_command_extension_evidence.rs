@@ -365,12 +365,53 @@ const OBSERVATIONS_FIELDS: &[&str] = &[
     "evaluation_error",
 ];
 
+const OBSERVATIONS_OPTIONAL_FIELDS: &[&str] = &["evaluation_error_kind", "evaluation_elapsed_ms"];
+
+const EVALUATION_ERROR_KINDS: &[&str] = &[
+    "deadline_expired_admin_disabled",
+    "deadline_expired_reviewable",
+    "unmodeled_construct",
+    "delegated_evaluation_failed",
+    "global_block",
+    "digest_error",
+];
+
+fn observations_fields_valid(value: &Value) -> bool {
+    let Some(map) = value.as_object() else {
+        return false;
+    };
+    if !OBSERVATIONS_FIELDS.iter().all(|key| map.contains_key(*key)) {
+        return false;
+    }
+    if !map.keys().all(|key| {
+        OBSERVATIONS_FIELDS.contains(&key.as_str())
+            || OBSERVATIONS_OPTIONAL_FIELDS.contains(&key.as_str())
+    }) {
+        return false;
+    }
+    if let Some(kind) = map.get("evaluation_error_kind") {
+        if !kind.is_null()
+            && !kind
+                .as_str()
+                .is_some_and(|s| EVALUATION_ERROR_KINDS.contains(&s))
+        {
+            return false;
+        }
+    }
+    if let Some(elapsed) = map.get("evaluation_elapsed_ms") {
+        if !elapsed.is_null() && !integer(elapsed, 600_000) {
+            return false;
+        }
+    }
+    true
+}
+
 /// `validate_native_command_observations` — returns `Some(())` when the wire
 /// payload passes every Python check (receipt binding shape, per-observation
 /// semantics, shared evidence budget, dedup, count cross-checks, and the
 /// `observations_digest` receipt recompute).
 pub fn validate_native_command_observations(value: &Value) -> Option<()> {
-    if !exact_fields(value, OBSERVATIONS_FIELDS) {
+    if !observations_fields_valid(value) {
         return None;
     }
     if value["schema"] != Value::String(NATIVE_COMMAND_OBSERVATIONS_SCHEMA.to_owned())

@@ -80,4 +80,8 @@ pub struct NativeCommandObservationsV1 {
     pub observations: Vec<NativeCommandObservationV1>,
     pub permission_observations: Vec<NativeCommandPermissionObservationV1>,
     pub evaluation_error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evaluation_error_kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evaluation_elapsed_ms: Option<u64>,
 }
