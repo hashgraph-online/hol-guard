@@ -23,7 +23,7 @@ pub(super) fn build(ctx: &Ctx, strict_link_loops: bool) -> Step<Vec<(String, Str
         let normalized = if Path::new(&expanded).is_absolute() {
             pure_path(ctx, &expanded)
         } else if let Some(cwd) = &ctx.cwd {
-            let candidate = cwd.join(&expanded);
+            let candidate = launcher_paths::relative_candidate(cwd, Path::new(&expanded));
             let resolved = match launcher_paths::resolve(&candidate, &mut budget, strict_link_loops)
             {
                 Ok(resolved) => resolved,

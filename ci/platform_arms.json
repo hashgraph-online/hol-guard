@@ -1227,6 +1227,14 @@
    "body": "f85a55888618"
   },
   {
+   "verdict": "posix-primitive",
+   "note": "The older CPython early-return lexical suffix belongs to POSIX realpath. Windows uses its own final-path implementation and retains its existing traversal and Win32 loop classification; the Windows-only path test checks that POSIX suffix mode is not selected alongside same-drive and UNC handling.",
+   "file": "rust/crates/guard-runtime/src/adapters/harness_adapter/shim_launcher_paths.rs",
+   "item": "fn use_lexical_cycle_suffix(_saw_loop: bool, _strict_link_loops: bool) -> bool",
+   "cfg": "not(unix)",
+   "body": "76e68a6dafcd"
+  },
+  {
    "verdict": "other-platform",
    "note": "This arm is only for targets that are neither Unix nor Windows, where there is no supported native launcher. It is checked only after an actual link cycle was observed and the final metadata probe failed; the strict caller rejects rather than ignoring the unknown platform error. The off-platform unit test checks that conservative error classification.",
    "file": "rust/crates/guard-runtime/src/adapters/harness_adapter/shim_launcher_paths.rs",
