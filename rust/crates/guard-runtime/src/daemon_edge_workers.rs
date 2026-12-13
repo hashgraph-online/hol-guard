@@ -37,35 +37,36 @@ const fn seconds(value: u64) -> Duration {
     Duration::from_secs(value)
 }
 
-/// The jobs the Python daemon ran on its own threads, with its intervals.
+/// The jobs the Python daemon ran on its own threads, staggered off startup so
+/// cold start publishes readiness before heavy maintenance and scans begin.
 pub(super) const JOBS: [Job; 7] = [
     Job {
         call: "worker.cloud_sync",
-        first: seconds(0),
+        first: seconds(5),
         interval: seconds(30),
         backoff: seconds(10),
     },
     Job {
         call: "worker.bundle_refresh",
-        first: seconds(0),
+        first: seconds(15),
         interval: seconds(15 * 60),
         backoff: seconds(60),
     },
     Job {
         call: "worker.maintain_activity",
-        first: seconds(0),
+        first: seconds(25),
         interval: seconds(3_600),
         backoff: seconds(5),
     },
     Job {
         call: "worker.aibom_inventory",
-        first: seconds(0),
+        first: seconds(45),
         interval: seconds(15 * 60),
         backoff: seconds(60),
     },
     Job {
         call: "worker.onefile_reclaim",
-        first: seconds(0),
+        first: seconds(60),
         interval: seconds(3_600),
         backoff: seconds(3_600),
     },
