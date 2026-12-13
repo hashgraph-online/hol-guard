@@ -5,11 +5,15 @@ use std::path::{Path, PathBuf};
 
 use super::{caller, path_text, Ctx, Failure, Step};
 
+#[path = "shim_launcher_paths.rs"]
+mod launcher_paths;
+
 pub(super) fn build(ctx: &Ctx, strict_link_loops: bool) -> Step<Vec<(String, String)>> {
     let separator = if ctx.windows { ';' } else { ':' };
     let inherited = ctx.env("PYTHONPATH").unwrap_or("");
     let mut dirs = Vec::new();
     let mut seen = HashSet::new();
+    let mut budget = launcher_paths::Budget::default();
     for path in inherited
         .split(separator)
         .map(str::trim)
@@ -20,11 +24,18 @@ pub(super) fn build(ctx: &Ctx, strict_link_loops: bool) -> Step<Vec<(String, Str
             pure_path(ctx, &expanded)
         } else if let Some(cwd) = &ctx.cwd {
             let candidate = cwd.join(&expanded);
-            let resolved = crate::compound_git_paths::resolve(&candidate)
-                .or_else(|| (!strict_link_loops).then(|| super::resolve_lenient(&candidate)))
-                .ok_or_else(|| {
-                    Failure::Runtime("Could not resolve a launcher import path".to_owned())
-                })?;
+            let resolved = match launcher_paths::resolve(&candidate, &mut budget, strict_link_loops)
+            {
+                Ok(resolved) => resolved,
+                Err(
+                    launcher_paths::ResolveError::Loop | launcher_paths::ResolveError::Unresolved,
+                ) if !strict_link_loops => super::resolve_lenient(&candidate),
+                Err(_) => {
+                    return Err(Failure::Runtime(
+                        "Could not resolve a launcher import path".to_owned(),
+                    ))
+                }
+            };
             path_text(&resolved)
         } else {
             continue;

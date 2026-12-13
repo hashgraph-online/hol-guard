@@ -60,8 +60,16 @@ def test_guard_shim_keeps_pythonpath_for_source_checkout_launches(
     )
     fake_bin.mkdir(parents=True, exist_ok=True)
     fake_codex.chmod(fake_codex.stat().st_mode | 0o755)
-    monkeypatch.chdir(Path(__file__).resolve().parents[1])
-    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(("src", "./src", "src/../src")))
+    # A relative import directory can point through a long ordinary chain.
+    # Python resolves it even when the chain exceeds the OS per-lookup limit.
+    for index in reversed(range(80)):
+        target = source_root if index == 79 else Path(f"source-link-{index + 1}")
+        (tmp_path / f"source-link-{index}").symlink_to(target, target_is_directory=True)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(
+        "PYTHONPATH",
+        os.pathsep.join(("source-link-0", "./source-link-0", "source-link-0/../src")),
+    )
     from codex_plugin_scanner.guard import launcher, shims
 
     if native_environment:
