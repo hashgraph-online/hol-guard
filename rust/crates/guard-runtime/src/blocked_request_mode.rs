@@ -146,6 +146,16 @@ pub(crate) fn suggest_next_step(harness: &str, ask: bool, code: &str, reason: &m
         "native_file_write_review" | "native_policy_reapproval_required" => {
             "Continue with independent checks or draft the change in memory."
         }
+        "native_unsupported_omp_read_selector" => {
+            "Continue with information already in context. For MCP discovery, use `hol-guard mcp list` \
+             for local inventory only. It does not confirm live resource access. For local files, \
+             choose a permitted file and a simple line range."
+        }
+        "native_git_execution_context_review" | "native_git_helper_context_review" => {
+            "Keep the entire Git command pending, including any writes. Continue with independent \
+             checks using the file reader or draft the PR from verified results. Do not ask the \
+             user to run the command manually."
+        }
         _ => return false,
     };
     reason.truncate(reason.len() - APPROVAL_WAIT.len());
