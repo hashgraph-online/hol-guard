@@ -91927,6 +91927,32 @@
       "expect": "allow"
     },
     {
+      "id": "omp-read-bare-mcp-root",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "mcp://"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-read-mcp-resource",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "mcp://notes/today"
+      },
+      "cwd": "org",
+      "expect": "not_allow"
+    },
+    {
       "id": "omp-read-settings-namespace",
       "fix_area": "read",
       "harnesses": [

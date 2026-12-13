@@ -37,6 +37,13 @@ fn cfg_reference(value: &str) -> bool {
         && selector_chunks_ok(chunks)
 }
 
+/// A bare `mcp://` names no resource: Oh My Pi answers it with its usage
+/// error before it picks a server, so the read contacts none. Any resource
+/// URI after the scheme is a request to an MCP server and keeps its review.
+fn mcp_root_reference(value: &str) -> bool {
+    matches!(value, "mcp://" | "mcp:///")
+}
+
 /// `agent://<id>` reads a subagent's published output: the host lists its
 /// session artifact directories and serves `<id>.md` only when that exact name
 /// is listed, or the running agent's progress when none is yet. A `/`-joined
@@ -82,6 +89,8 @@ pub(in crate::pretool) fn host_reference_reason(value: &str) -> Option<&'static 
         Some("native_omp_agent_read")
     } else if cfg_reference(value) {
         Some("native_omp_settings_read")
+    } else if mcp_root_reference(value) {
+        Some("native_omp_mcp_root_read")
     } else if local_reference(value) {
         Some("native_omp_local_read")
     } else if device_docs_reference(value) || help_docs_reference(value) {

@@ -171,6 +171,35 @@ fn settings_reads_render_the_hosts_redacted_settings() {
     }
 }
 
+#[test]
+fn a_bare_mcp_root_read_names_no_resource() {
+    let f = Fixture::new();
+    for path in ["mcp://", "mcp:///"] {
+        let result = read(&f, path);
+        assert_eq!(result.minimum_action, "allow", "{path}");
+        assert_eq!(result.reason_code, "native_omp_mcp_root_read", "{path}");
+    }
+    // A resource URI is a request to an MCP server.
+    for path in [
+        "mcp://notes",
+        "mcp://test://notes",
+        "mcp:///etc/passwd",
+        "mcp://notes/today",
+        "MCP://",
+        "mcp://?x=1",
+    ] {
+        let result = read(&f, path);
+        assert_ne!(result.reason_code, "native_omp_mcp_root_read", "{path}");
+        assert_ne!(result.minimum_action, "allow", "{path}");
+    }
+    for tool in ["write", "edit"] {
+        let result = f.run("omp", tool, json!({"path": "mcp://", "content": "x"}));
+        assert_ne!(result.reason_code, "native_omp_mcp_root_read", "{tool}");
+    }
+    let other = f.run("codex", "read", json!({"path": "mcp://"}));
+    assert_ne!(other.reason_code, "native_omp_mcp_root_read");
+}
+
 /// Every host scheme takes the same line windows as a file read: the last
 /// lines (`-N`), one line, `N+K` and comma lists. Each picks lines of the one
 /// reference the host already resolves, so none reaches another target.
