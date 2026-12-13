@@ -12955,6 +12955,32 @@
       "expect": "allow"
     },
     {
+      "id": "omp-find-absolute-pattern",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "find",
+      "tool_input": {
+        "pattern": "${WORKTREE}/src/**/*.ts"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-find-absolute-pattern-home-root",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "find",
+      "tool_input": {
+        "pattern": "${HOME}/**/*"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-grep-worktree-pattern-in-secret-manifest",
       "fix_area": "negative",
       "harnesses": [
