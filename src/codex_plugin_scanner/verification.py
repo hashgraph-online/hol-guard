@@ -25,7 +25,7 @@ from .marketplace_support import (
 from .mcp_oauth_metadata import probe_remote_authorization_metadata
 from .mcp_registry_verification import verify_registry_manifest
 from .mcp_remote_verification import check_mcp_http
-from .mcp_stdio_protocol import is_mcp_skill_uri
+from .mcp_skill_integrity import is_mcp_skill_uri
 from .mcp_stdio_verification import probe_mcp_stdio_server
 from .path_support import is_safe_relative_path, path_entry_exists, read_text_file_within_root
 from .pinned_https import probe_pinned_https_response, resolve_host_addresses
