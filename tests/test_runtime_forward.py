@@ -323,6 +323,7 @@ def _no_migration(monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
 def test_metrics_reads_a_legacy_home_in_place(monkeypatch, prerequisite, tmp_path: Path) -> None:
     legacy = tmp_path / ".holguard"
     legacy.mkdir()
+    (legacy / "guard.db").write_bytes(b"")
     _no_migration(monkeypatch, tmp_path)
     calls, code, _ = _metrics(["--days", "7"], monkeypatch)
     assert code == 0
@@ -331,12 +332,23 @@ def test_metrics_reads_a_legacy_home_in_place(monkeypatch, prerequisite, tmp_pat
     assert legacy.is_dir()
 
 
-def test_metrics_prefers_the_canonical_home_when_it_exists(monkeypatch, prerequisite, tmp_path: Path) -> None:
-    (tmp_path / ".holguard").mkdir()
-    (tmp_path / ".hol-guard").mkdir()
+def test_metrics_prefers_the_canonical_home_when_it_holds_state(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    for name in (".holguard", ".hol-guard"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "guard.db").write_bytes(b"")
     _no_migration(monkeypatch, tmp_path)
     calls, _, _ = _metrics([], monkeypatch)
     assert calls[0][2:] == ["--guard-home", str(tmp_path / ".hol-guard")]
+
+
+def test_metrics_skips_an_empty_canonical_home_for_a_legacy_store(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    legacy = tmp_path / ".holguard"
+    legacy.mkdir()
+    (legacy / "guard.db").write_bytes(b"")
+    (tmp_path / ".hol-guard").mkdir()
+    _no_migration(monkeypatch, tmp_path)
+    calls, _, _ = _metrics([], monkeypatch)
+    assert calls[0][2:] == ["--guard-home", str(legacy)]
 
 
 def test_metrics_with_a_named_store_needs_no_home(monkeypatch, prerequisite, tmp_path: Path) -> None:

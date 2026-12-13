@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -89,7 +90,8 @@ def _read_only_home(raw_home: str | None) -> Path:
 
     `resolve_guard_home` may move a legacy home into the canonical one. A
     read-only command must not change Guard state, so it reads the canonical
-    home when it exists and otherwise the legacy home in place.
+    home when it holds anything and otherwise a legacy home in place. An empty
+    directory is not a home, the same as for the resolver.
     """
     from ..config import DEFAULT_GUARD_DIRNAME, LEGACY_GUARD_DIRNAMES
 
@@ -97,12 +99,18 @@ def _read_only_home(raw_home: str | None) -> Path:
         return Path(raw_home).expanduser().resolve()
     user_home = Path.home()
     canonical = user_home / DEFAULT_GUARD_DIRNAME
-    if canonical.is_dir():
-        return canonical
-    for relative in LEGACY_GUARD_DIRNAMES:
-        if (user_home / relative).is_dir():
-            return user_home / relative
+    for candidate in (canonical, *(user_home / relative for relative in LEGACY_GUARD_DIRNAMES)):
+        if _holds_anything(candidate):
+            return candidate
     return canonical
+
+
+def _holds_anything(directory: Path) -> bool:
+    try:
+        with os.scandir(directory) as entries:
+            return any(True for _ in entries)
+    except OSError:
+        return False
 
 
 def _names_store(forwarded: list[str]) -> bool:

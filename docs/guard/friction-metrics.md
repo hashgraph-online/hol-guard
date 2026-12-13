@@ -36,12 +36,19 @@ A rate is `null` in JSON, and `n/a` in the table, when the window has no tool ca
 
 ## Retention
 
-Guard prunes old rows: hook receipts by age and count, and approval requests and activity on their
-own schedules. The report reads the rows that are left, so a long window, or a busy recent one, can
-start before the oldest kept row. `retention` in the JSON gives the oldest kept receipt, ask and
-activity time, and `windowFullyRetained` is `false` when any of them is later than the window's
-start. The table then prints a note that its counts and rates are not complete history. "All time"
-always means "all retained rows".
+Guard prunes old rows: hook receipts by age and count, events by age and count, and approval
+requests and activity on their own schedules. The report reads the rows that are left, so a long
+window, or a busy recent one, can start before the oldest kept row. `retention` in the JSON gives
+the oldest kept receipt, ask, activity and event time. `windowFullyRetained` is `true` only when
+each table still holds a row from before the window's start, judged in the order that table is
+pruned:
+
+- Answered and expired asks are pruned by when they were resolved, and pending asks are never
+  pruned, so an old ask counts only if it was resolved before the window.
+- Events that a workflow record points at are never pruned, so they do not count.
+
+An empty table says nothing either way. When the window is not fully kept the table prints a note
+that its counts and rates are not complete history. "All time" always means "all retained rows".
 
 All counts come from one read transaction, so a write during the report cannot mix two states of
 the store.

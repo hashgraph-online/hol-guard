@@ -42,6 +42,63 @@ fn dotted(byte: u8) -> bool {
 }
 
 /// No item appears twice and there are at most `max` of them.
+/// RFC 3339 `date-time`, as a format-checking schema reader reads it:
+/// `YYYY-MM-DDTHH:MM:SS`, an optional fraction, then `Z` or `±HH:MM`, with
+/// real calendar values.
+fn date_time(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    let digits = |range: std::ops::Range<usize>| -> Option<u32> {
+        let part = bytes.get(range)?;
+        part.iter()
+            .all(u8::is_ascii_digit)
+            .then(|| part.iter().fold(0, |n, b| n * 10 + u32::from(b - b'0')))
+    };
+    let at = |index: usize, wanted: &[u8]| bytes.get(index).is_some_and(|b| wanted.contains(b));
+    let (Some(year), Some(month), Some(day), Some(hour), Some(minute), Some(second)) = (
+        digits(0..4),
+        digits(5..7),
+        digits(8..10),
+        digits(11..13),
+        digits(14..16),
+        digits(17..19),
+    ) else {
+        return false;
+    };
+    if !(at(4, b"-") && at(7, b"-") && at(10, b"Tt") && at(13, b":") && at(16, b":")) {
+        return false;
+    }
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let month_days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    if day == 0 || day > month_days || hour > 23 || minute > 59 || second > 60 {
+        return false;
+    }
+    let mut rest = &bytes[19..];
+    if let Some(fraction) = rest.strip_prefix(b".") {
+        let width = fraction.iter().take_while(|b| b.is_ascii_digit()).count();
+        if width == 0 {
+            return false;
+        }
+        rest = &fraction[width..];
+    }
+    match rest {
+        [b'Z' | b'z'] => true,
+        [b'+' | b'-', h1, h2, b':', m1, m2] => {
+            let pair = |a: u8, b: u8| {
+                (a.is_ascii_digit() && b.is_ascii_digit())
+                    .then(|| u32::from(a - b'0') * 10 + u32::from(b - b'0'))
+            };
+            matches!((pair(*h1, *h2), pair(*m1, *m2)), (Some(h), Some(m)) if h <= 23 && m <= 59)
+        }
+        _ => false,
+    }
+}
+
 fn unique<T: Eq + Hash>(items: &[T], max: usize) -> bool {
     items.len() <= max && items.iter().collect::<HashSet<_>>().len() == items.len()
 }
@@ -137,7 +194,7 @@ impl EffectRecordV1 {
             Err("effect_record_harness_out_of_bounds")
         } else if !conditions {
             Err("effect_record_conditions_out_of_bounds")
-        } else if !classes || self.recorded_at.chars().count() > 40 {
+        } else if !classes || self.recorded_at.len() > 40 || !date_time(&self.recorded_at) {
             Err("effect_record_field_out_of_bounds")
         } else {
             Ok(())

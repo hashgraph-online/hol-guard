@@ -53,7 +53,15 @@ pub(in crate::friction_metrics_cli) struct Counts {
 pub(in crate::friction_metrics_cli) struct Retained {
     pub(in crate::friction_metrics_cli) receipts_from: Option<String>,
     pub(in crate::friction_metrics_cli) asks_from: Option<String>,
+    /// The earliest point maintenance may have pruned asks up to. It deletes
+    /// answered or expired asks in order of when they were resolved, never
+    /// pending ones, so the earliest resolution still held is the bound: a
+    /// pending ask that is old but was never resolved proves nothing.
+    pub(in crate::friction_metrics_cli) asks_pruned_to: Option<String>,
     pub(in crate::friction_metrics_cli) activity_from: Option<String>,
+    /// The oldest event maintenance could have deleted, leaving out events it
+    /// keeps because a workflow record points at them.
+    pub(in crate::friction_metrics_cli) events_from: Option<String>,
 }
 
 /// The families an ask is sorted into, in report order. `other` is last.
@@ -225,9 +233,58 @@ pub(in crate::friction_metrics_cli) fn collect_from(
     counts.retained = Retained {
         receipts_from: oldest(connection, "native_hook_decision_receipts", "recorded_at")?,
         asks_from: oldest(connection, "approval_requests", "created_at")?,
+        asks_pruned_to: asks_pruned_to(connection)?,
         activity_from: oldest(connection, "command_activity", "occurred_at")?,
+        events_from: events_from(connection)?,
     };
     Ok(counts)
+}
+
+/// See [`Retained::asks_pruned_to`]. The order is maintenance's own.
+fn asks_pruned_to(connection: &Connection) -> rusqlite::Result<Option<String>> {
+    let resolved = connection.query_row(
+        "select count(*) from pragma_table_info('approval_requests') where name = 'resolved_at'",
+        [],
+        |row| row.get::<_, i64>(0),
+    )? > 0;
+    let key = if resolved {
+        "coalesce(resolved_at, created_at)"
+    } else {
+        "created_at"
+    };
+    connection.query_row(
+        &format!("select min({key}) from approval_requests where status != 'pending'"),
+        [],
+        |row| row.get(0),
+    )
+}
+
+/// See [`Retained::events_from`].
+fn events_from(connection: &Connection) -> rusqlite::Result<Option<String>> {
+    let mut kept = Vec::new();
+    for table in [
+        "guard_workflow_capability_receipts",
+        "guard_workflow_capability_authority_transitions",
+    ] {
+        let exists = connection.query_row(
+            "select count(*) from sqlite_master where type = 'table' and name = ?1",
+            params![table],
+            |row| row.get::<_, i64>(0),
+        )? > 0;
+        if exists {
+            kept.push(format!(
+                " and not exists (select 1 from {table} as kept where kept.event_id = event.event_id)"
+            ));
+        }
+    }
+    connection.query_row(
+        &format!(
+            "select min(event.occurred_at) from guard_events as event where 1 = 1{}",
+            kept.concat()
+        ),
+        [],
+        |row| row.get(0),
+    )
 }
 
 /// The oldest timestamp `table` still holds, or `None` when it is empty.

@@ -44,7 +44,9 @@ fn ask(
     at: &str,
 ) {
     c.execute(
-        "insert into approval_requests values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        "insert into approval_requests (request_id, harness, artifact_id, artifact_type,
+            artifact_hash, status, resolution_action, watch_only_observation, risk_summary,
+            raw_command_text, created_at) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             id,
             harness,
@@ -197,6 +199,11 @@ fn seeded() -> Connection {
     c.execute(
         "insert into guard_events (event_name, payload_json, occurred_at) values ('contained_run_failed', '{}', ?1), ('approval.created', '{}', ?1)",
         params![inside],
+    )
+    .expect("event");
+    c.execute(
+        "insert into guard_events (event_name, payload_json, occurred_at) values ('approval.created', '{}', ?1)",
+        params![before],
     )
     .expect("event");
     c
@@ -447,4 +454,107 @@ fn an_empty_store_is_fully_retained() {
     let value = report(&counts, &test_window(), &[]);
     assert_eq!(value["retention"]["windowFullyRetained"], true);
     assert!(value["retention"]["asksFrom"].is_null());
+}
+
+#[test]
+fn an_old_ask_resolved_late_does_not_prove_the_window_was_kept() {
+    // Maintenance prunes answered asks by when they were resolved. An ask
+    // created before the window but expired inside it leaves no proof that
+    // the window's own answered asks were all kept.
+    let c = store();
+    c.execute_batch("alter table approval_requests add column resolved_at text")
+        .expect("column");
+    let before = "2025-12-20T10:00:00.000001+00:00";
+    let inside = "2026-01-05T10:00:00.000001+00:00";
+    ask(
+        &c,
+        "old",
+        "harness-a",
+        "tool",
+        "h1",
+        "expired",
+        None,
+        0,
+        "",
+        before,
+    );
+    ask(
+        &c,
+        "new",
+        "harness-a",
+        "tool",
+        "h2",
+        "resolved",
+        Some("allow"),
+        0,
+        "",
+        inside,
+    );
+    c.execute(
+        "update approval_requests set resolved_at = ?1 where request_id = 'old'",
+        params!["2026-01-06T00:00:00.000000+00:00"],
+    )
+    .expect("resolve");
+    let value = report(
+        &collect_from(&c, &test_window()).unwrap(),
+        &test_window(),
+        &[],
+    );
+    assert_eq!(value["retention"]["asksFrom"], before);
+    assert_eq!(value["retention"]["windowFullyRetained"], false);
+
+    // Resolved before the window: the window's asks were never in reach.
+    c.execute(
+        "update approval_requests set resolved_at = ?1 where request_id = 'old'",
+        params!["2025-12-21T00:00:00.000000+00:00"],
+    )
+    .expect("resolve");
+    let value = report(
+        &collect_from(&c, &test_window()).unwrap(),
+        &test_window(),
+        &[],
+    );
+    assert_eq!(value["retention"]["windowFullyRetained"], true);
+}
+
+#[test]
+fn events_count_toward_retention_unless_a_workflow_record_keeps_them() {
+    let c = store();
+    let event = |at: &str| {
+        c.execute(
+            "insert into guard_events (event_name, payload_json, occurred_at) values ('e', '{}', ?1)",
+            params![at],
+        )
+        .expect("event");
+    };
+    event("2025-12-20T00:00:00.000000+00:00");
+    event("2026-01-05T00:00:00.000000+00:00");
+    let value = report(
+        &collect_from(&c, &test_window()).unwrap(),
+        &test_window(),
+        &[],
+    );
+    assert_eq!(
+        value["retention"]["eventsFrom"],
+        "2025-12-20T00:00:00.000000+00:00"
+    );
+    assert_eq!(value["retention"]["windowFullyRetained"], true);
+
+    // Maintenance never deletes an event a workflow record points at, so an
+    // old one of those proves nothing about the window.
+    c.execute_batch(
+        "create table guard_workflow_capability_receipts (event_id integer);
+         insert into guard_workflow_capability_receipts values (1);",
+    )
+    .expect("kept");
+    let value = report(
+        &collect_from(&c, &test_window()).unwrap(),
+        &test_window(),
+        &[],
+    );
+    assert_eq!(
+        value["retention"]["eventsFrom"],
+        "2026-01-05T00:00:00.000000+00:00"
+    );
+    assert_eq!(value["retention"]["windowFullyRetained"], false);
 }

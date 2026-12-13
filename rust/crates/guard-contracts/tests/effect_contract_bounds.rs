@@ -95,6 +95,35 @@ fn a_record_harness_and_conditions_follow_the_schema() {
 }
 
 #[test]
+fn a_record_time_is_an_rfc_3339_date_time() {
+    for good in [
+        "2026-01-02T03:04:05Z",
+        "2026-01-02T03:04:05.123456+00:00",
+        "2024-02-29T23:59:60-05:30",
+    ] {
+        let mut record: EffectRecordV1 = serde_json::from_str(RECORD).expect("record");
+        record.recorded_at = good.to_string();
+        assert_eq!(record.check(), Ok(()), "{good}");
+    }
+    for bad in [
+        "not-a-date",
+        "2026-01-02",
+        "2026-02-30T00:00:00Z",
+        "2025-02-29T00:00:00Z",
+        "2026-13-01T00:00:00Z",
+        "2026-01-02T24:00:00Z",
+        "2026-01-02T03:04:05",
+        "2026-01-02T03:04:05.Z",
+        "2026-01-02T03:04:05+24:00",
+        "2026-01-02 03:04:05Z",
+    ] {
+        let mut record: EffectRecordV1 = serde_json::from_str(RECORD).expect("record");
+        record.recorded_at = bad.to_string();
+        assert!(record.check().is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn policy_selectors_name_a_class_or_a_short_prefix() {
     for selector in [
         "unknown",

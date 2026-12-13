@@ -245,11 +245,13 @@ fn report(counts: &query::Counts, window: &Window, exclude: &[String]) -> Value 
         .collect();
     let retained = &counts.retained;
     // Covered only when every table still holds a row from before the window
-    // starts. An empty table says nothing either way, so it does not count.
+    // starts, in the order its maintenance prunes it. An empty table says
+    // nothing either way, so it does not count.
     let covered = [
         &retained.receipts_from,
-        &retained.asks_from,
+        &retained.asks_pruned_to,
         &retained.activity_from,
+        &retained.events_from,
     ]
     .into_iter()
     .flatten()
@@ -262,6 +264,7 @@ fn report(counts: &query::Counts, window: &Window, exclude: &[String]) -> Value 
             "receiptsFrom": retained.receipts_from,
             "asksFrom": retained.asks_from,
             "activityFrom": retained.activity_from,
+            "eventsFrom": retained.events_from,
             "windowFullyRetained": covered,
         },
         "allTime": {
