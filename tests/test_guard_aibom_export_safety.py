@@ -179,8 +179,13 @@ def test_existing_store_can_export_a_cell_larger_than_one_native_response(
     assert hashlib.sha256(got.encode()).digest() == hashlib.sha256((oracle + "\n").encode()).digest()
 
 
-def test_later_page_unavailable_does_not_emit_any_report(
-    native_hook_force: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("page_fault", ["unavailable", "header", "footer"])
+def test_later_page_error_does_not_emit_any_report(
+    native_hook_force: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    page_fault: str,
 ) -> None:
     from dataclasses import replace
 
@@ -202,8 +207,14 @@ def test_later_page_unavailable_does_not_emit_any_report(
             return original(**kwargs)
         wire = kwargs["request"]
         calls.append(wire)
-        if len(calls) > 2:
+        if len(calls) == 3 and page_fault == "unavailable":
             return None
+        if len(calls) == 1:
+            frame = {"header": "synthetic-heading", "body": "", "footer": "synthetic-footer"}
+        else:
+            frame = {"header": "", "body": "synthetic-page", "footer": ""}
+            if len(calls) == 3:
+                frame[page_fault] = "unexpected-page-frame"
         return {
             "schema": kwargs["response_schema"],
             "request_id": wire["request_id"],
@@ -221,14 +232,21 @@ def test_later_page_unavailable_does_not_emit_any_report(
                         "symlinkItems": 0,
                         "snapshots": 0,
                     },
-                    "markdown": {"header": "private-header", "body": "", "footer": "private-footer"}
-                    if len(calls) == 1
-                    else {"header": "", "body": "private-page", "footer": ""},
+                    "markdown": frame,
                 },
             },
         }
 
     calls: list[dict[str, object]] = []
+    health: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        native_aibom_summaries, "native_record_resident_success", lambda *_args: health.append(("ok", ""))
+    )
+    monkeypatch.setattr(
+        native_aibom_summaries,
+        "native_record_resident_failure",
+        lambda *_args, reason: health.append(("failure", reason)),
+    )
     monkeypatch.setattr(native_aibom_summaries, "_MARKDOWN_PAGE_BYTES", 80)
     monkeypatch.setattr(native_aibom_summaries, "native_runtime_status", reporting_runtime)
     monkeypatch.setattr(native_execution, "_resident_request", respond)
@@ -257,4 +275,12 @@ def test_later_page_unavailable_does_not_emit_any_report(
         == 1
     )
     assert len(calls) == 3
-    assert json.loads(capsys.readouterr().out) == {"error": "native_aibom_report_summaries_unavailable"}
+    modes = [call["presentation"] for call in calls]
+    assert all(isinstance(mode, dict) for mode in modes)
+    assert [mode.get("rows_only") for mode in modes if isinstance(mode, dict)] == [False, True, True]
+    detail = "unavailable" if page_fault == "unavailable" else "invalid_result"
+    assert json.loads(capsys.readouterr().out) == {"error": f"native_aibom_report_summaries_{detail}"}
+    expected = [("ok", ""), ("ok", "")]
+    if page_fault != "unavailable":
+        expected.append(("failure", "native_aibom_report_summaries_result"))
+    assert health == expected

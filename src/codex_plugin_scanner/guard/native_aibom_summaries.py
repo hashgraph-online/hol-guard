@@ -174,10 +174,7 @@ def _render_markdown_pages(
         )
         if answer.presentation is None:
             raise NativeAibomSummariesError("native_aibom_report_summaries_invalid_result")
-        frame = answer.presentation["markdown"]
-        if frame["header"] or frame["footer"]:
-            raise NativeAibomSummariesError("native_aibom_report_summaries_invalid_result")
-        yield frame["body"]
+        yield answer.presentation["markdown"]["body"]
 
 
 def _redaction_row(snapshot: GuardAgentInventorySnapshot) -> dict[str, object]:
@@ -258,6 +255,7 @@ def _report(
             presentation=native_presentation,
             markdown=presentation is not None
             and (presentation["markdown_rows"] is not None or "cell_fragment" in presentation),
+            rows_only=presentation is not None and presentation.get("rows_only") is True,
             runtime=status,
         )
     except NativeAibomSummariesError:
@@ -323,6 +321,7 @@ def _validated_summaries(
     *,
     presentation: bool,
     markdown: bool,
+    rows_only: bool,
     runtime: NativeRuntimeStatus,
 ) -> _ReportReply:
     if set(decoded) != _RESULT_KEYS or decoded.get("status") != "ok" or decoded.get("code") != "ok":
@@ -356,6 +355,7 @@ def _validated_summaries(
                 isinstance(text, dict)
                 and set(text) == {"header", "body", "footer"}
                 and all(isinstance(part, str) for part in text.values())
+                and (not rows_only or not (text["header"] or text["footer"]))
             )
             if markdown
             else text is not None
