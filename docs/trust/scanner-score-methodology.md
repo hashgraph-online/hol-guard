@@ -34,6 +34,26 @@ Check that the report matches the public revision or package digest you meant to
 
 Share a public example or a redacted reproduction. Follow the [private reporting instructions](../../SECURITY.md#reporting-a-vulnerability) if the details would expose a vulnerability. After a correction, scan the same revision or package again and compare the affected finding or score dimension.
 
+### Track scanner appeal outcomes
+
+During triage, apply `scanner-appeal` to reports about the scanner CLI, GitHub Action, or a marketplace scanner result. Record the public revision or package digest and the disputed rule or score dimension where available. Apply one outcome label after review.
+
+- `scanner-appeal: corrected` means a review changed the disputed finding or score. Verify the correction against the same revision or package.
+- `scanner-appeal: upheld` means a review reproduced the result and found the disputed finding or score correct.
+- `scanner-appeal: closed without decision` covers cases such as duplicates, withdrawn reports, or cases with insufficient evidence where review has ended.
+
+Remove an outcome label if the appeal returns to review. An appeal with no outcome label is pending even when the issue is closed.
+
+From the repository checkout, export labeled issue metadata and run the report.
+
+```sh
+gh api --paginate --slurp 'repos/hashgraph-online/hol-guard/issues?state=all&per_page=100&labels=scanner-appeal' \
+  | jq -e '[.[][] | select(has("pull_request") | not) | {number, labels: [.labels[].name]}]' \
+  | python3 -m scripts.scanner_appeal_metrics
+```
+
+The report counts appeals, pending cases, and cases closed without a decision. Its overturn rate is the share of reviewed appeals that were corrected. With zero reviewed cases the rate is unknown. Publish the counts alongside the rate. The report covers labeled scanner appeals, so its rate describes reviewed submissions from that queue.
+
 ## Measure changes against the offline fixture set
 
 From a repository checkout with test dependencies installed, run `uv run --no-sync python -m scripts.scanner_calibration`. Save its JSON and pass `--baseline path/to/report.json` on the next run to see which fields changed for each fixture. When the fixture set changes, the comparison uses only cases with matching digests of their inputs and expected results. It lists new, removed, and redefined cases separately. Older reports without those digests can still be compared against the identical fixture set. Check `scoreVersion` before interpreting a score change.
