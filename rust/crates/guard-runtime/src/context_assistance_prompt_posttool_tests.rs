@@ -177,6 +177,31 @@ fn a_failing_test_run_from_codex_points_at_the_test() {
         });
         assert_eq!(project.note(payload, None).as_deref(), Some(expected));
     }
+    for tool in ["exec_command", "functions.exec_command"] {
+        let payload = json!({
+            "tool_name": tool,
+            "tool_input": {"cmd": "python -m pytest -q tests"},
+            "tool_response": {"output": output},
+        });
+        assert_eq!(
+            project.note(payload, None).as_deref(),
+            Some(expected),
+            "{tool}"
+        );
+    }
+}
+
+/// A Codex `exec_command` search is answered like a `Bash` one.
+#[test]
+fn a_codex_exec_command_search_points_at_the_definition() {
+    let project = Project::new();
+    let payload = json!({
+        "tool_name": "exec_command",
+        "tool_input": {"cmd": "rg -n urlize src"},
+        "tool_response": {"output": ""},
+    });
+    let note = project.note(payload, None).expect("a pointer");
+    assert!(note.contains("src/pkg/utils.py:8-11"), "{note}");
 }
 
 /// Pointers go only to apps that show a tool hook's context to the model.

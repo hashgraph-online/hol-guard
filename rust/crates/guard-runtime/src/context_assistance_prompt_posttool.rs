@@ -117,7 +117,7 @@ pub(super) fn note(
     session: Option<&Session>,
     until: Instant,
 ) -> Option<String> {
-    let tool = payload.get("tool_name").and_then(Value::as_str)?;
+    let tool = shell_as_bash(payload.get("tool_name").and_then(Value::as_str)?);
     let input = payload.get("tool_input")?;
     let earlier = session.map(seen::earlier).unwrap_or_default();
     // Each line with the pointer it gives; a heading gives none.
@@ -504,8 +504,20 @@ fn test_path(place: &Place<'_>, reported: &str) -> Option<String> {
     None
 }
 
+/// Codex names its shell tool `exec_command` (or `functions.exec_command`);
+/// it is read the same way as Claude Code's `Bash`.
+fn shell_as_bash(tool: &str) -> &str {
+    match tool {
+        "bash" | "exec_command" | "functions.exec_command" => "Bash",
+        other => other,
+    }
+}
+
+/// A shell call's command: `command` (Claude Code) or `cmd` (Codex).
 fn command(input: &Value) -> &str {
-    input.get("command").and_then(Value::as_str).unwrap_or("")
+    (input.get("command").and_then(Value::as_str))
+        .or_else(|| input.get("cmd").and_then(Value::as_str))
+        .unwrap_or("")
 }
 
 /// A shell call's output: Claude Code sends `stdout`, Codex `output` or the
