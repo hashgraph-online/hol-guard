@@ -196,9 +196,10 @@ def _file_cloud_policy_exception_requests(
         _LOGGER.debug("cloud exception request not filed: %s", error)
         return
     response_payload["cloud_exception_requests"] = filed
+    filed_requests = filed.get("requests")
     packages = ", ".join(
         " ".join(str(part) for part in (item.get("package"), item.get("version")) if part)
-        for item in filed["requests"]
+        for item in (filed_requests if isinstance(filed_requests, list) else [])
         if isinstance(item, dict)
     )
     review_url = filed.get("review_url")
