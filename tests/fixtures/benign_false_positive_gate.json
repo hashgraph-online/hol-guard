@@ -36512,6 +36512,23 @@
       "requires_sandbox": true
     },
     {
+      "id": "python-inline-behind-short-timeout",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "timeout 2 python3 -c \"from itertools import islice; print(list(islice(range(10), 6)))\""
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "python-heredoc-probe-then-lists-a-file",
       "fix_area": "shell",
       "harnesses": [
