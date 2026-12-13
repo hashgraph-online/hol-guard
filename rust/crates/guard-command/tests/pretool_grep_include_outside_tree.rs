@@ -74,7 +74,7 @@ fn an_include_over_a_clean_sibling_tree_reads_like_the_search_without_it() {
             format!("grep -rn TOKEN {} --include=*.test.*", keys.display()),
             format!("grep -rn TOKEN {}", keys.display()),
             // `-R` follows links the walk does not.
-            format!("grep -Rn serverName {} --include=*.test.*", keys.display()),
+            format!("grep -Rn serverName {} --include=*.test.*", other.display()),
         ] {
             assert!(
                 !allowed(harness, &command, &home, &cwd),
