@@ -24,6 +24,7 @@ pub(crate) enum Request {
     AdmitNetworkContext {
         scope_id: String,
         package_id: String,
+        ciphertext_digest: String,
     },
     #[cfg(feature = "agent_network_mls")]
     ApproveNetworkContextSend {

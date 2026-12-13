@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import time
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
+from threading import Event
 
 import pytest
 
-from codex_plugin_scanner.guard.continuation_contract import ContinuationOffer, ContinuationResult
+from codex_plugin_scanner.guard.continuation_contract import ContinuationAction, ContinuationOffer, ContinuationResult
 from codex_plugin_scanner.guard.continuation_runtime import (
+    _persist_attempt,
     continuation_offer_payload,
     continue_request_after_application,
 )
@@ -54,35 +55,6 @@ def _successful_isolated_plan(
         reason="app_server_turn_started",
         completed_at=datetime.fromisoformat(NOW),
         evidence_id="evidence-app-server-0001",
-    )
-
-
-def _blocking_waiting_settler(guard_home: Path):
-    def settle(
-        offer: ContinuationOffer,
-        *,
-        cancelled: object,
-        observed_at: str,
-    ) -> ContinuationResult:
-        _ = cancelled, observed_at
-        return _block_until_released(guard_home, offer)
-
-    return settle
-
-
-def _block_until_released(guard_home: Path, offer: ContinuationOffer) -> ContinuationResult:
-    (guard_home / "continuation-child-started").write_text("started", encoding="utf-8")
-    release = guard_home / "continuation-child-release"
-    deadline = time.monotonic() + 5.0
-    while not release.exists() and time.monotonic() < deadline:
-        time.sleep(0.01)
-    return ContinuationResult(
-        correlation_id=offer.correlation_id,
-        capability=offer.capability,
-        status="waiting",
-        reason="original_hook_waiting",
-        completed_at=datetime.fromisoformat(NOW),
-        evidence_id="evidence-stale-waiting-owner",
     )
 
 
@@ -258,9 +230,28 @@ def test_live_hook_completion_wins_over_inflight_waiting_owner(tmp_path: Path, m
         request_id="request-live-completion-race",
         metadata=_live_codex_wait_metadata(),
     )
+    started, release = Event(), Event()
+
+    def persist_waiting_after_live_completion(
+        store: GuardStore,
+        *,
+        request_id: str,
+        action: ContinuationAction,
+        offer: ContinuationOffer,
+        result: ContinuationResult,
+        now: str,
+        claim_id: str | None = None,
+    ) -> None:
+        assert result.status == "waiting"
+        assert result.reason == "original_hook_waiting"
+        started.set()
+        assert release.wait(timeout=5.0)
+        _persist_attempt(
+            store, request_id=request_id, action=action, offer=offer, result=result, now=now, claim_id=claim_id
+        )
+
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.continuation_runtime._settle_without_harness",
-        _blocking_waiting_settler(guard_home),
+        "codex_plugin_scanner.guard.continuation_runtime._persist_attempt", persist_waiting_after_live_completion
     )
 
     with ThreadPoolExecutor(max_workers=1) as executor:
@@ -272,16 +263,14 @@ def test_live_hook_completion_wins_over_inflight_waiting_owner(tmp_path: Path, m
             now=NOW,
             timeout_seconds=4.0,
         )
-        started = guard_home / "continuation-child-started"
-        deadline = time.monotonic() + 3.0
-        while not started.exists() and time.monotonic() < deadline:
-            time.sleep(0.01)
-        assert started.exists(), "continuation did not reach the deterministic interleaving"
-        completed = store._native_store_call(
-            "record_codex_live_completion",
-            {"request_id": "request-live-completion-race", "action": "allow", "now": "2026-08-24T12:00:01+00:00"},
-        )
-        (guard_home / "continuation-child-release").write_text("release", encoding="utf-8")
+        try:
+            assert started.wait(timeout=3.0), "continuation did not reach the deterministic interleaving"
+            completed = store._native_store_call(
+                "record_codex_live_completion",
+                {"request_id": "request-live-completion-race", "action": "allow", "now": "2026-08-24T12:00:01+00:00"},
+            )
+        finally:
+            release.set()
         returned = future.result(timeout=5.0)
 
     assert completed is not None
@@ -305,7 +294,7 @@ def test_codex_app_server_result_is_bounded_and_opaque(
         store,
         harness="codex",
         request_id="request-codex-session",
-        metadata={"codex_thread_id": "thread-safe-0001"},
+        metadata={"codex_thread_id": "thread-safe-0001", "session_id": "\ud800"},
     )
     monkeypatch.setattr(
         "codex_plugin_scanner.guard.continuation_runtime._run_store_continuation_plan",
@@ -333,16 +322,23 @@ def test_codex_app_server_result_is_bounded_and_opaque(
     assert "thread-safe-0001" not in str(payload)
 
 
-def test_cancelled_continuation_persists_failure_before_returning(tmp_path: Path) -> None:
+@pytest.mark.parametrize("attached", [False, True])
+def test_cancelled_continuation_persists_failure_before_returning(tmp_path: Path, attached: bool) -> None:
     store = GuardStore(tmp_path / "cancelled")
-    request = _seed_request(store, harness="pi", request_id="request-cancelled", metadata={})
+    request = _seed_request(
+        store,
+        harness="codex" if attached else "pi",
+        request_id="request-cancelled",
+        metadata=_live_codex_wait_metadata() if attached else {},
+    )
+    cancellation = iter((False, True) if attached else (True,))
 
     payload = continue_request_after_application(
         store,
         request_row=request,
         action="allow_once",
         now=NOW,
-        cancelled=lambda: True,
+        cancelled=lambda: next(cancellation),
     )
 
     assert payload["continuationStatus"] == "failed"

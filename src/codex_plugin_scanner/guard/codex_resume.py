@@ -89,6 +89,26 @@ def retry_request_resume(
     return resume
 
 
+def retry_worker_result(store: GuardStore, *, request_id: str, now: str, timeout_seconds: float) -> tuple[str, str]:
+    """Read the bounded result of a single retry without exposing the resume record."""
+    failure = ("failed", "codex_app_server_failed")
+    try:
+        payload = _resume_call(store, call="retry", request_id=request_id, now=now, timeout_seconds=timeout_seconds)
+    except ValueError:
+        return failure
+    if payload is None or "error" in payload or not isinstance(payload.get("resume"), dict):
+        return failure
+    result = payload.get("worker_result")
+    if not isinstance(result, dict):
+        return failure
+    status, reason = result.get("status"), result.get("reason")
+    if not isinstance(status, str) or status not in {"resumed", "already_resumed", "manual_retry_required", "failed"}:
+        return failure
+    if not isinstance(reason, str) or not 1 <= len(reason) <= 128:
+        return failure
+    return status, reason
+
+
 def defer_request_resume_to_live_hook(
     store: GuardStore,
     *,

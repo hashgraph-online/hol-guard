@@ -74,3 +74,16 @@ fn literal_word_end(head: &[char], mut index: usize) -> Option<usize> {
     }
     Some(index)
 }
+
+/// Whether the name at `at` is the subcommand word of a plain `git` command,
+/// as `rev` is in `git rev-parse` once an earlier round wrote a capture out
+/// in place. Git reads that word as the command it runs, never as a shell
+/// variable, so it reads no value. `git` must be the whole command word
+/// before it, with only blanks between.
+pub(super) fn git_subcommand(chars: &[char], begin: usize, at: usize) -> bool {
+    let before: String = chars[begin..at].iter().collect();
+    before
+        .trim_start_matches([' ', '\t'])
+        .strip_prefix("git")
+        .is_some_and(|gap| !gap.is_empty() && gap.chars().all(|c| matches!(c, ' ' | '\t')))
+}

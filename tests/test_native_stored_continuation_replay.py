@@ -45,20 +45,36 @@ def _frozen_block(store: GuardStore, wait_deadline: str, binding: str) -> tuple[
 
 
 @pytest.mark.parametrize("legacy_reply", [False, True], ids=["store-projection", "older-resident"])
+@pytest.mark.parametrize(
+    ("stored_deadline", "canonical_deadline", "legacy_json"),
+    [
+        ("2026-10-29T03:15:00+02:00", "2026-10-29T03:15:00+02:00", False),
+        ("20261029T031500+0200", "2026-10-29T03:15:00+02:00", True),
+        ("2026-W44-03:15:00+02:00", "2026-10-26T03:15:00+02:00", True),
+        ("2026-W44-4T03:15:00+02:00:24.123", "2026-10-29T03:15:00+02:00:24.123000", True),
+    ],
+)
 def test_a_frozen_deadline_keeps_its_offset_when_the_block_is_replayed(
-    tmp_path: Path, native_context_digest: Path, monkeypatch: pytest.MonkeyPatch, legacy_reply: bool
+    tmp_path: Path,
+    native_context_digest: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    legacy_reply: bool,
+    stored_deadline: str,
+    canonical_deadline: str,
+    legacy_json: bool,
 ) -> None:
-    deadline = "2026-10-29T03:15:00+02:00"
     store = GuardStore(tmp_path / "guard-home")
     recorded = ContinuationOffer(
         correlation_id=_FROZEN_CORRELATION,
         harness="codex",
         capability="suspended-response",
         original_hook_attached=True,
-        wait_deadline=datetime.fromisoformat(deadline),
+        wait_deadline=datetime.fromisoformat(canonical_deadline),
     )
     binding = offer_hash(recorded)
-    request_row, retry_only = _frozen_block(store, deadline, binding)
+    request_row, retry_only = _frozen_block(store, stored_deadline, binding)
+    if legacy_json:
+        request_row = {"continuation_snapshot_json": json.dumps(request_row["continuation_snapshot"])}
     if legacy_reply:
         monkeypatch.setattr(
             store, "get_request_continuation_replay", lambda request_id, _: store.get_request_resume(request_id)

@@ -1,9 +1,9 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-GPgKdEWf.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-CKYheKNE.js","assets/chunks/composer-B20kxRVi.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-5AYnMARn.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-CKYheKNE.js","assets/chunks/composer-B20kxRVi.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, n as fetchAgentNetworkWork, j as jsxRuntimeExports, A as ActionButton, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, B as Badge, S as SettingsSaveProofModal, p as prepareAgentNetworkContext, o as ask, s as submitAgentNetworkHookEffect, q as AgentNetworkContextApprovalStaleError, l as listContextWorkspaces, t as fetchSettings, v as previewAgentNetworkContext, w as updateAgentNetworkContextProposal, x as fetchWithGuardAuth, y as createAgentNetworkJoinRequest, z as joinAgentNetwork, C as prepareAgentNetworkInvite, D as refreshAgentNetworkKeys, E as listAgentNetworkMembershipUpdates, F as applyAgentNetworkMembershipUpdate, G as connectAgentNetworkRelay, I as fetchAgentNetworkStatus, J as fetchAgentNetworkContextProposals, K as fetchAgentNetworkAgents, L as fetchAgentNetworkAudit, M as fetchAgentNetworkRecovery, N as EmptyState, W as WorkspacePageHeader, O as HiMiniBeaker, P as HiMiniLockClosed, Q as HiMiniShieldCheck, R as SectionLabel, U as registerAgentNetworkAgent, V as acknowledgeAgentNetworkRecovery, X as createAgentNetwork, Y as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { Q as QRCode } from "./index-BP7Ohe_Y.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-C62WPkro.js";
 import { r as readSwarm, e as enrollmentRef } from "./api-CKYheKNE.js";
-const NetworkRun = reactExports.lazy(() => __vitePreload(() => import("./network-run-GPgKdEWf.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8]) : void 0));
+const NetworkRun = reactExports.lazy(() => __vitePreload(() => import("./network-run-5AYnMARn.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8]) : void 0));
 const controls = {
   awaiting_approval: ["cancel"],
   approved: ["cancel"],
@@ -603,13 +603,13 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
   const confirmProject = scopes.find((scope) => scope.scope_id === confirm?.scopeId);
   const confirmingWork = confirmProposal?.package.disclosure_class === "work-request-v1";
   const confirmationCurrent = reactExports.useCallback(() => {
-    return isReviewable(confirmProposal) && !!confirmProject && (!confirmingWork || !!confirmProposal && confirm?.packageId === preview?.packageId && currentWork(confirmProposal, preview?.work)) && (!confirmProposal?.cigar_scope_id || confirmProposal.cigar_scope_id === confirmProject.network_context_workspace_id);
+    return isReviewable(confirmProposal) && !!confirmProject && confirm?.digest === confirmProposal?.verified_source?.ciphertext_digest && (!confirmingWork || !!confirmProposal && confirm?.packageId === preview?.packageId && currentWork(confirmProposal, preview?.work)) && (!confirmProposal?.cigar_scope_id || confirmProposal.cigar_scope_id === confirmProject.network_context_workspace_id);
   }, [confirmProposal, confirmProject, confirmingWork, confirm, preview]);
   reactExports.useEffect(() => () => previewRequest.current?.abort(), [networkId]);
   reactExports.useEffect(() => {
     if (!preview && !confirm) return;
     function checkReview() {
-      if (preview && (!isReviewable(previewProposal) || previewProposal?.package.disclosure_class === "work-request-v1" && !currentWork(previewProposal, preview.work))) {
+      if (preview && (!isReviewable(previewProposal) || preview.digest !== previewProposal?.verified_source?.ciphertext_digest || previewProposal?.package.disclosure_class === "work-request-v1" && !currentWork(previewProposal, preview.work))) {
         previewRequest.current?.abort();
         setPreview(null);
       }
@@ -671,19 +671,20 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
       projectsRequest.current?.abort();
     };
   }, [hasQuarantine, hasRecipients, refreshProjects]);
-  async function admit(packageId, destination, proof) {
+  async function admit(packageId, destination, digest, proof) {
     setBusy(packageId);
     setError(null);
     try {
       const result = await ask("workspace-grant", {
         action: "admit_network_context",
         scope_id: destination,
-        package_id: packageId
+        package_id: packageId,
+        ciphertext_digest: digest
       }, proof);
       if (result.package_id !== packageId || result.state !== "admitted") {
         throw new Error("CIGAR did not confirm admission. Try again in the same project.");
       }
-      onUpdate(packageId, "admitted");
+      onUpdate(packageId, "admitted", digest);
       setPreview(null);
       setConfirm(null);
     } catch (failure) {
@@ -695,12 +696,12 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
       setBusy(null);
     }
   }
-  async function dismiss(packageId, action) {
+  async function dismiss(packageId, digest, action) {
     setBusy(packageId);
     setError(null);
     try {
-      await updateAgentNetworkContextProposal(packageId, action);
-      onUpdate(packageId, action === "reject" ? "rejected" : "reported");
+      await updateAgentNetworkContextProposal(packageId, action, digest);
+      onUpdate(packageId, action === "reject" ? "rejected" : "reported", digest);
       setPreview(null);
     } catch {
       setError("Guard could not save the review. Refresh the Network and try again.");
@@ -719,11 +720,15 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
       const result = await previewAgentNetworkContext(packageId, controller.signal);
       if (!controller.signal.aborted && result.package_id === packageId) {
         const proposal = visible.find((item) => item.package.package_id === packageId);
+        if (!result.ciphertext_digest || result.ciphertext_digest !== proposal?.verified_source?.ciphertext_digest) {
+          setError("This package changed. Refresh the Network and review it again.");
+          return;
+        }
         if (proposal?.package.disclosure_class === "work-request-v1" && !currentWork(proposal, result.work)) {
           setError("This work request changed or expired. Refresh the Network to check it again.");
           return;
         }
-        setPreview({ networkId, epoch, packageId, documents: result.documents, work: result.work });
+        setPreview({ networkId, epoch, packageId, digest: result.ciphertext_digest, documents: result.documents, work: result.work });
       }
     } catch {
       if (!controller.signal.aborted) setError("This package is no longer available to preview.");
@@ -784,7 +789,8 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
       const destination = proposal.cigar_scope_id ? restoredScope?.scope_id ?? "" : scopeId;
       const canAdmit = projectStatus === "ready" && destination !== "" && scopes.some((scope) => scope.scope_id === destination);
       const expired = Date.parse(proposal.package.expires_at) <= Date.now();
-      const shown = preview?.networkId === networkId && preview.packageId === id && !expired && proposal.state === "quarantined";
+      const digest = proposal.verified_source?.ciphertext_digest;
+      const shown = preview?.networkId === networkId && preview.packageId === id && preview.digest === digest && !expired && proposal.state === "quarantined";
       const isWork = proposal.package.disclosure_class === "work-request-v1";
       const work = isWork && shown && currentWork(proposal, preview.work) ? preview.work : null;
       let sender = proposal.package.disclosure_class + " · revision " + proposal.package.revision;
@@ -828,19 +834,19 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
               children: previewLabel
             }
           ),
-          proposal.verified_source && /* @__PURE__ */ jsxRuntimeExports.jsx(
+          digest && /* @__PURE__ */ jsxRuntimeExports.jsx(
             ActionButton,
             {
               disabled: busy !== null || !canAdmit || expired || isWork && !work,
               onClick: () => {
-                if (gate?.enabled) setConfirm({ packageId: id, scopeId: destination });
-                else void admit(id, destination);
+                if (gate?.enabled) setConfirm({ packageId: id, scopeId: destination, digest });
+                else void admit(id, destination, digest);
               },
               children: admissionLabel
             }
           ),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null, onClick: () => void dismiss(id, "reject"), children: proposal.cigar_scope_id ? "Discard local review" : "Reject" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null, onClick: () => void dismiss(id, "report"), children: "Report" })
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null, onClick: () => void dismiss(id, digest, "reject"), children: proposal.cigar_scope_id ? "Discard local review" : "Reject" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null, onClick: () => void dismiss(id, digest, "report"), children: "Report" })
         ] }) : null,
         proposal.state === "quarantined" && proposal.cigar_scope_id && !restoredScope && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-slate-600", children: "Reopen the original CIGAR project to retry admission." }),
         work && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 space-y-2 rounded-lg bg-slate-50 p-3 text-sm", children: [
@@ -864,7 +870,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mb-2 text-sm font-medium", children: "Evidence provided by this agent" }),
           preview.documents.map((document2) => /* @__PURE__ */ jsxRuntimeExports.jsx("pre", { className: "max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm", children: document2.text }, document2.id))
         ] })
-      ] }, id);
+      ] }, digest ?? id);
     }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       SettingsSaveProofModal,
@@ -881,7 +887,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
           if (!busy) setConfirm(null);
         },
         onConfirm: (proof) => {
-          if (confirm && confirmationCurrent()) void admit(confirm.packageId, confirm.scopeId, proof);
+          if (confirm && confirmationCurrent()) void admit(confirm.packageId, confirm.scopeId, confirm.digest, proof);
         }
       }
     )
@@ -2099,8 +2105,8 @@ function NetworkWorkspace(props) {
     collectionRequests.current.proposals += 1;
     refreshNetworkContext();
   }
-  function confirmContextReview(id, state) {
-    setProposals((items) => items.map((item) => item.package.package_id === id ? { ...item, state } : item));
+  function confirmContextReview(id, state, digest) {
+    setProposals((items) => items.map((item) => item.package.package_id === id && item.verified_source?.ciphertext_digest === digest ? { ...item, state } : item));
     refreshAfterContextReview();
   }
   reactExports.useEffect(() => {

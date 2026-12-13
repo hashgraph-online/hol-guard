@@ -9,7 +9,7 @@ pub(crate) const CURSOR_BRIDGE_FEATURES: [&str; 3] = [
     crate::cursor_hook_descriptor::FEATURE,
 ];
 
-pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 11] = [
+pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 13] = [
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_WRITER_FEATURE,
     crate::hook_evidence_writer_op::HOOK_EVIDENCE_POST_TOOL_FEATURE,
     crate::hook_evidence_writer_op::HOOK_POST_TOOL_EDGE_EVIDENCE_FEATURE,
@@ -21,6 +21,8 @@ pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 11] = [
     crate::hook_evidence_writer_op::HOOK_EDGE_EVIDENCE_FEATURE,
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_HEALTH_FEATURE,
     crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_HEALTH_ACK_FEATURE,
+    crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_OBSERVATION_FEATURE,
+    crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_HEALTH_TRANSITION_FEATURE,
 ];
 
 pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
@@ -76,6 +78,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     guard_contracts::APPROVAL_REUSE_DIAGNOSTIC_REUSE_FEATURE,
     guard_contracts::APPROVAL_BULK_ELIGIBILITY_FEATURE,
     guard_contracts::CODEX_REQUEST_RESUME_FEATURE,
+    crate::continuation_claim_wait::FEATURE,
     guard_contracts::APPROVAL_QUEUE_IDENTITY_FEATURE,
     guard_contracts::EXTENSION_CONTROL_TERMINAL_FEATURE,
     guard_contracts::APPROVAL_RESOLUTION_PLAN_FEATURE,
@@ -369,6 +372,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::hook_removal_sweep::PLAN_FEATURE,
     crate::hook_removal_sweep::PREFLIGHT_FEATURE,
     crate::hook_removal_sweep::REPORT_FEATURE,
+    crate::hook_removal_sweep::summary::FEATURE,
     crate::hook_removal_sweep::FULL_REPORT_FEATURE,
     crate::hook_removal_sweep::FINISH_REPORT_FEATURE,
     crate::hook_removal_sweep::progress::FEATURE,
@@ -404,6 +408,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-storage-retention-v1",
     "native-resident-state-prune-v1",
     "native-sqlite-store-probe-v1",
+    "native-store-quarantine-file-stats-v1",
     "native-sqlite-store-salvage-v1",
     "native-desktop-notification-v1",
     "native-grok-executable-v1",

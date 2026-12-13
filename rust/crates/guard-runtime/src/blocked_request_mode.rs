@@ -135,7 +135,14 @@ const APPROVAL_WAIT: &str = "It is waiting for the user's approval in the HOL Gu
 /// In silent mode OMP can act on a narrower read while a review is open.
 /// Keep the request, signed link and resume handle. Only replace our own
 /// trailing wait instructions, never connector or unbound approval text.
-pub(crate) fn suggest_next_step(harness: &str, ask: bool, code: &str, reason: &mut String) -> bool {
+pub(crate) fn suggest_next_step(
+    harness: &str,
+    ask: bool,
+    code: &str,
+    guard_home: &str,
+    home_dir: &str,
+    reason: &mut String,
+) -> bool {
     if ask || harness != "omp" || !reason.ends_with(APPROVAL_WAIT) {
         return false;
     }
@@ -145,6 +152,26 @@ pub(crate) fn suggest_next_step(harness: &str, ask: bool, code: &str, reason: &m
         }
         "native_file_write_review" | "native_policy_reapproval_required" => {
             "Continue with independent checks or draft the change in memory."
+        }
+        // Inventory overrides require review themselves. Never point at a
+        // different store or interpolate a custom path into the suggestion.
+        "native_unsupported_omp_read_selector"
+            if !home_dir.is_empty()
+                && std::path::Path::new(home_dir).join(".hol-guard")
+                    == std::path::Path::new(guard_home) =>
+        {
+            "Continue with information already in context. For MCP discovery, use `hol-guard mcp list` \
+             for local inventory only. It does not confirm live resource access. For local files, \
+             choose a permitted file and a simple line range."
+        }
+        "native_unsupported_omp_read_selector" => {
+            "Continue with tools already listed in this session or read a permitted local file \
+             with a simple line range."
+        }
+        "native_git_execution_context_review" | "native_git_helper_context_review" => {
+            "Keep the entire Git command pending, including any writes. Continue with independent \
+             checks using the file reader or draft the PR from verified results. Do not ask the \
+             user to run the command manually."
         }
         _ => return false,
     };

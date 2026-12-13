@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import tempfile
@@ -66,6 +67,8 @@ def probe_mcp_stdio_server(
     plugin_dir: Path,
     name: str,
     server: object,
+    *,
+    skill_uri: str | None = None,
 ) -> tuple[list[VerificationCase], RuntimeTrace | None]:
     command, command_error = _resolve_mcp_stdio_command(plugin_dir, server)
     if command is None:
@@ -87,7 +90,7 @@ def probe_mcp_stdio_server(
         )
 
         def run_probe(protocol_version: str):
-            pages = _McpDiscoveryPages(protocol_version)
+            pages = _McpDiscoveryPages(protocol_version, skill_uri=skill_uri)
             result = run_bounded_scanner_process(
                 command,
                 env=env,
@@ -148,6 +151,8 @@ def probe_mcp_stdio_server(
     )
     advertised_fields = set(capability_names) & set(_DISCOVERY_FIELDS)
     required_fields = advertised_fields or {"tools"}
+    if "skills" in pages.requests:
+        required_fields.add("skills")
     successful_fields = pages.completed_fields(replies) if protocol_version else set()
     discovery_complete = required_fields.issubset(successful_fields)
     incomplete_pages = any(
@@ -158,14 +163,28 @@ def probe_mcp_stdio_server(
     )
     if discovery_complete:
         discovery_message = f"MCP discovery responses were observed for {', '.join(sorted(successful_fields))}"
+        if "skills" in successful_fields:
+            discovery_message += ". Skill discovery inspected metadata only"
     elif incomplete_pages:
-        discovery_message = "MCP discovery reported additional pages that this probe did not inspect"
+        discovery_message = "MCP discovery reported additional pages without a complete result"
     else:
         discovery_message = "MCP discovery did not return successful responses for the advertised surfaces"
-    summary = _mcp_trace_summary(messages)
+    skill_requests = set(pages.requests.get("skills", ())) if "skills" in successful_fields else set()
+    summary = _mcp_trace_summary(messages, skill_requests)
     stderr_digest = hashlib.sha256(result.stderr.encode()).hexdigest()
     redacted_stderr = f"[stderr redacted; {len(result.stderr.encode())} bytes; sha256={stderr_digest}]"
-    evidence_hash = hashlib.sha256(f"{summary}\n{stderr_digest}\n{discovery_complete}".encode()).hexdigest()
+    digest = hashlib.sha256(f"{summary}\n{stderr_digest}\n{discovery_complete}".encode())
+    skill_status = None
+    if skill_uri is not None:
+        skill_status = "unavailable"
+        if result.returncode == 0 and not result.timed_out:
+            skill_status = pages.skill_integrity(replies)
+        verified_files = (
+            sorted((file.uri, file.digest.lower(), file.size) for file in pages.skill_reads.values())
+            if skill_status == "verified"
+            else []
+        )
+        digest.update(json.dumps([name, skill_uri, skill_status, verified_files], ensure_ascii=True).encode("ascii"))
     trace = RuntimeTrace(
         component="mcp",
         name="stdio",
@@ -177,9 +196,10 @@ def probe_mcp_stdio_server(
         timed_out=result.timed_out,
         protocol_version=protocol_version if protocol_version in MCP_PROTOCOL_VERSIONS else None,
         transport="stdio",
-        capabilities=tuple(sorted(successful_fields)) if discovery_complete else (),
+        # Skill listing is an extension result, not a base MCP capability.
+        capabilities=tuple(sorted(successful_fields & allowed_capabilities)) if discovery_complete else (),
         discovery_complete=discovery_complete,
-        evidence_hash=evidence_hash,
+        evidence_hash=digest.hexdigest(),
     )
     cases = [
         VerificationCase(
@@ -230,4 +250,21 @@ def probe_mcp_stdio_server(
             "read-only-probe",
         ),
     ]
+    if skill_status is not None:
+        messages_by_status = {
+            "verified": "Skill files matched the declared manifest and frontmatter",
+            "mismatch": "Skill content did not verify against the declared manifest",
+            "dynamic": "Dynamic skill content has no immutable manifest to verify",
+            "over-budget": "Declared skill files exceed the bounded verification budget",
+            "unavailable": "The requested skill did not return a usable manifest within the probe limits",
+        }
+        cases.append(
+            VerificationCase(
+                "mcp",
+                f"stdio skill integrity:{name}",
+                skill_status == "verified",
+                messages_by_status[skill_status],
+                f"skill-{skill_status}",
+            )
+        )
     return cases, trace

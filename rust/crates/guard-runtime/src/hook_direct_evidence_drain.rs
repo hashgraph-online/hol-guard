@@ -16,6 +16,9 @@ mod batch_outcome;
 use batch_outcome::commit_batch;
 use batch_outcome::{commit_while, CommittedPage};
 
+#[path = "hook_direct_evidence_observation.rs"]
+mod observation;
+
 #[path = "hook_direct_evidence_consumer.rs"]
 mod consumer;
 #[cfg(any(unix, windows))]
@@ -28,6 +31,10 @@ const UNHANDLED: &str = "direct_hook_evidence_unhandled";
 pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_FEATURE: &str = "hook-direct-evidence-health-v1";
 pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_ACK_FEATURE: &str =
     "hook-direct-evidence-health-ack-v1";
+pub(crate) const HOOK_DIRECT_EVIDENCE_OBSERVATION_FEATURE: &str =
+    "hook-direct-evidence-observation-v1";
+pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_TRANSITION_FEATURE: &str =
+    "hook-direct-evidence-health-transition-v1";
 #[cfg(any(unix, windows))]
 pub(crate) const HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE: &str = "hook-direct-evidence-consumer-v1";
 #[cfg(windows)]
@@ -56,6 +63,8 @@ struct Batch {
     consumer: Option<ConsumerPublication>,
     #[serde(default)]
     consumer_candidates: Option<ConsumerCandidates>,
+    #[serde(default)]
+    observation: Option<observation::Observation>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -158,7 +167,12 @@ pub(crate) fn commit_page(
         {
             return Err("direct_hook_evidence_observation_invalid".to_owned());
         }
-        return batch_outcome::CommittedBatch::default().into_wire(queue, None);
+        return batch_outcome::CommittedBatch::default().into_wire_with_consumer(
+            queue,
+            None,
+            None,
+            Some(batch),
+        );
     }
     let deadline = Instant::now() + Duration::from_millis(batch.budget_ms);
     if let Some(candidates) = &batch.consumer_candidates {
@@ -246,7 +260,7 @@ pub(crate) fn commit_page(
                 && store.legacy_evidence_seal_holds(seal.as_ref())
         });
         outcome.native_totals = queue.consumer.legacy_totals();
-        outcome.into_wire(queue, acknowledged)
+        outcome.into_wire_with_consumer(queue, acknowledged, None, Some(batch))
     });
     if result.is_ok() {
         note_counters(Path::new(&request.guard_home), queue);

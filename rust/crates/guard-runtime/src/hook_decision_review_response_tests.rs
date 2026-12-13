@@ -96,6 +96,12 @@ fn silent_omp_reviews_keep_the_binding_and_offer_independent_work() {
         ("native_file_read_review", "narrower permitted read"),
         ("native_file_write_review", "draft the change"),
         ("native_policy_reapproval_required", "draft the change"),
+        ("native_unsupported_omp_read_selector", "hol-guard mcp list"),
+        (
+            "native_git_execution_context_review",
+            "including any writes",
+        ),
+        ("native_git_helper_context_review", "including any writes"),
     ] {
         let mut inputs = queued("omp");
         inputs.result.insert("reason_code".into(), json!(code));
@@ -116,6 +122,23 @@ fn silent_omp_reviews_keep_the_binding_and_offer_independent_work() {
         assert!(!absent["reason"].as_str().unwrap().contains(step));
         assert!(!absent.contains_key("approval_resume"));
     }
+}
+
+#[test]
+fn custom_store_selector_review_uses_session_tools_without_a_second_review() {
+    let mut inputs = queued("omp");
+    inputs.guard_home = "custom-store".into();
+    inputs.result.insert(
+        "reason_code".into(),
+        json!("native_unsupported_omp_read_selector"),
+    );
+    let response = answer(&inputs, None);
+    let text = response["reason"].as_str().unwrap();
+    assert!(text.contains("tools already listed"));
+    assert!(!text.contains("mcp list"));
+    assert!(!text.contains("approvals wait"));
+    assert_eq!(response["approval_resume"]["request_id"], "abc");
+    assert_eq!(response["decision"], "deny");
 }
 
 #[test]

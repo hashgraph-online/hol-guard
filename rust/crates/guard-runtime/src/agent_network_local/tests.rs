@@ -106,9 +106,9 @@ fn context_proposal_transitions_are_restart_safe_and_terminal() {
     assert_eq!(status, 202);
     assert!(changed);
     save(dir.path(), &state).unwrap();
-    transition_context(&mut state, "pkg-1", "admitted").unwrap();
+    transition_context(&mut state, "pkg-1", "admitted", None).unwrap();
     assert_eq!(
-        transition_context(&mut state, "pkg-1", "rejected")
+        transition_context(&mut state, "pkg-1", "rejected", None)
             .unwrap_err()
             .0,
         409
@@ -130,12 +130,12 @@ fn context_proposal_transitions_are_restart_safe_and_terminal() {
     restored.context_proposals[0].package.expires_at = "2000-01-01T00:00:00Z".into();
     restored.context_proposals[0].state = "quarantined".into();
     assert_eq!(
-        transition_context(&mut restored, "pkg-1", "admitted")
+        transition_context(&mut restored, "pkg-1", "admitted", None)
             .unwrap_err()
             .0,
         409
     );
-    transition_context(&mut restored, "pkg-1", "rejected").unwrap();
+    transition_context(&mut restored, "pkg-1", "rejected", None).unwrap();
     let expired = restored.context_proposals[0].package.clone();
     let (_, response, changed) = super::context::record_context(&mut restored, expired, None);
     assert_eq!(response["error"], "context_expired");

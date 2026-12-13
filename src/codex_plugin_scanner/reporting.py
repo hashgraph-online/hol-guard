@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from datetime import datetime
 
 from .contributor_review import build_contributor_review, contributor_review_lines
 from .guard_coverage_bridge import build_guard_coverage_bridge, guard_coverage_markdown_lines
 from .markdown_support import escape_markdown_text
-from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, ScanResult, Severity, severity_from_value
+from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, ScanResult, Severity
+from .models import should_fail_for_severity as should_fail_for_severity
 from .release_diff import build_release_diff
 from .rules import get_rule_docs_url, get_rule_safe_example, get_rule_spec
 from .universal_result import build_universal_result
@@ -144,6 +146,7 @@ def build_json_payload(
     previous_capability_snapshot: dict[str, object] | None = None,
     release_baseline: dict[str, object] | None = None,
     now: datetime | None = None,
+    evidence_max_age_hours: Mapping[str, int] | None = None,
 ) -> dict[str, object]:
     """Convert a scan result into a JSON-serializable payload."""
 
@@ -231,6 +234,7 @@ def build_json_payload(
             verification=build_verification_payload(verification) if verification is not None else None,
             previous_capability_snapshot=previous_capability_snapshot,
             now=now,
+            evidence_max_age_hours=evidence_max_age_hours,
         ),
     }
     if verification is not None:
@@ -294,6 +298,7 @@ def format_json(
     verification: VerificationResult | None = None,
     previous_capability_snapshot: dict[str, object] | None = None,
     release_baseline: dict[str, object] | None = None,
+    evidence_max_age_hours: Mapping[str, int] | None = None,
 ) -> str:
     """Render a scan result as indented JSON."""
 
@@ -312,6 +317,7 @@ def format_json(
             verification=verification,
             previous_capability_snapshot=previous_capability_snapshot,
             release_baseline=release_baseline,
+            evidence_max_age_hours=evidence_max_age_hours,
         ),
         indent=2,
     )
@@ -488,12 +494,3 @@ def format_sarif(result: ScanResult) -> str:
         ],
     }
     return json.dumps(payload, indent=2)
-
-
-def should_fail_for_severity(result: ScanResult, threshold: str | None) -> bool:
-    """Return True when the result contains a finding at or above the threshold."""
-
-    if not threshold or threshold.lower() == "none":
-        return False
-    threshold_severity = severity_from_value(threshold)
-    return any(SEVERITY_ORDER[finding.severity] >= SEVERITY_ORDER[threshold_severity] for finding in result.findings)

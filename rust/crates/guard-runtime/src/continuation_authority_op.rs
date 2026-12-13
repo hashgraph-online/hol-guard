@@ -44,7 +44,7 @@ pub(crate) fn evaluate(args: &Value) -> KindResult {
     match args["call"].as_str().ok_or(ERR_INVALID)? {
         "project" => project(args),
         "snapshot" => Ok(json!({"snapshot": snapshot(&args["value"])})),
-        "coordinate" => coordinate(args),
+        "coordinate" => coordinate(args, false),
         "finalize" => finalize(args),
         "offer" => offer(args),
         "replay" => replay(args),
@@ -93,7 +93,11 @@ pub(crate) fn replay_plan(args: &Value) -> KindResult {
             .as_str()
             .is_some_and(|status| status != "waiting")
     {
-        let snapshot = snapshot(&args["snapshot"]);
+        let snapshot = if let Some(source) = args.get("snapshot_source") {
+            frozen_snapshot(source).unwrap_or(Value::Null)
+        } else {
+            snapshot(&args["snapshot"])
+        };
         if snapshot["capability"] == "suspended-response"
             && snapshot["correlationId"] == offer["correlation_id"]
         {
@@ -119,6 +123,19 @@ pub(crate) fn replay_plan(args: &Value) -> KindResult {
         "frozen_deadline": frozen_deadline,
         "result": replay_result(existing, &selected, action, &hash),
     }))
+}
+
+fn frozen_snapshot(source: &Value) -> Option<Value> {
+    let raw: Value = serde_json::from_str(source.as_str()?).ok()?;
+    let value = match raw {
+        Value::String(text) => serde_json::from_str(&text).ok()?,
+        value => value,
+    };
+    let mut validated = snapshot(&value);
+    let deadline = validated["waitDeadline"].as_str()?;
+    validated["waitDeadline"] =
+        crate::codex_hook_manifest_iso_time::canonical_aware_iso_datetime(deadline)?.into();
+    Some(validated)
 }
 
 fn replay_result(value: &Value, offer: &Value, action: &Value, hash: &str) -> Value {
@@ -268,7 +285,11 @@ fn make_result(offer: &Value, state: &str, reason: &str, args: &Value) -> Value 
     json!({"correlation_id":offer["correlation_id"],"capability":offer["capability"],"status":state,
         "reason":reason.chars().take(128).collect::<String>(),"completed_at":args["now"],"evidence_id":args["evidence_id"]})
 }
-fn coordinate(args: &Value) -> KindResult {
+pub(crate) fn coordinate_store(args: &Value) -> KindResult {
+    coordinate(args, true)
+}
+
+fn coordinate(args: &Value, attached_hook_waits: bool) -> KindResult {
     let offer = &args["offer"];
     let capability = text(&offer["capability"]).ok_or(ERR_INVALID)?;
     let terminal = if args["action"] == "block" {
@@ -288,6 +309,11 @@ fn coordinate(args: &Value) -> KindResult {
                 .ok_or(ERR_INVALID)?
     {
         Some(("manual_retry_required", "wait_window_expired"))
+    } else if attached_hook_waits && capability == "suspended-response" {
+        if offer["original_hook_attached"] != true || offer["wait_deadline"].is_null() {
+            return Err(ERR_INVALID);
+        }
+        Some(("waiting", "original_hook_waiting"))
     } else {
         None
     };
@@ -463,19 +489,5 @@ pub(crate) fn project(args: &Value) -> KindResult {
 }
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn pinned_python_projection_vectors() {
-        let document: serde_json::Value = serde_json::from_str(include_str!(
-            "../tests/fixtures/continuation_authority_vectors.json"
-        ))
-        .unwrap();
-        for (index, case) in document["cases"].as_array().unwrap().iter().enumerate() {
-            assert_eq!(
-                super::evaluate(&case["args"]).unwrap(),
-                case["expected"],
-                "vector {index}"
-            );
-        }
-    }
-}
+#[path = "continuation_authority_op_tests.rs"]
+mod tests;

@@ -41,6 +41,9 @@ pub(super) fn reply(payload: &[u8], response: Vec<u8>, deadline: Instant) -> Vec
     if let Some(answer) = answer_unknown_continuation_projection(payload, &decoded, deadline) {
         return answer;
     }
+    if let Some(answer) = answer_legacy_review_event(payload, &decoded, deadline) {
+        return answer;
+    }
     match answer_unknown_read(payload, &decoded, deadline) {
         Some(answer) => {
             crate::resident_diagnostics::note("client_state_foreign_store_read_local", 1);
@@ -118,9 +121,48 @@ fn answer_unknown_continuation_projection(
     // that predates it can still own the home and all of its write operations.
     if !matches!(
         request.kind.as_str(),
-        "continuation_replay_plan" | "continuation_request_offer"
+        "continuation_replay_plan"
+            | "continuation_replay_source_plan"
+            | "continuation_request_offer"
+            | "continuation_resolution_copy"
+            | "continuation_offer_target"
+            | "continuation_store_coordinate"
     ) || response["request_id"] != request.request_id
         || response["request_sha256"] != request_digest(&request).ok()?
+    {
+        return None;
+    }
+    evaluate_runner_authority(&request).ok()
+}
+
+// Re-decode the authenticated row when an older resident returned the event
+// before it supplied all continuation and terminal evidence fields.
+fn answer_legacy_review_event(
+    payload: &[u8],
+    response: &Value,
+    deadline: Instant,
+) -> Option<Vec<u8>> {
+    use crate::runner_authority_op::{evaluate_runner_authority, request_digest};
+
+    let event = response["payload"]["event"].as_object()?;
+    if response["schema"] != RUNNER_AUTHORITY_RESULT_SCHEMA
+        || response["status"] != "ok"
+        || response["code"] != "ok"
+        || (event.contains_key("continuation_snapshot") && event.contains_key("terminal_fields"))
+        || Instant::now() >= deadline
+    {
+        return None;
+    }
+    let envelope = crate::strict_json_value(payload).ok()?;
+    if envelope["operation"] != "runner_authority" {
+        return None;
+    }
+    let request: RunnerAuthorityRequestV1 =
+        serde_json::from_value(envelope.get("request")?.clone()).ok()?;
+    if request.kind != "review_event_decode"
+        || response["request_id"] != request.request_id
+        || response["request_sha256"] != request_digest(&request).ok()?
+        || Instant::now() >= deadline
     {
         return None;
     }

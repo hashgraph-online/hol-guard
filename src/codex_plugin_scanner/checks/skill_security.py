@@ -14,7 +14,13 @@ from ..integrations.cisco_skill_scanner import (
     run_cisco_skill_scan,
 )
 from ..models import SEVERITY_ORDER, CheckResult, Finding, ScanOptions, Severity, max_severity
-from ..path_support import is_safe_relative_path, iter_safe_matching_files, path_entry_exists, resolves_within_root
+from ..path_support import (
+    is_safe_relative_path,
+    iter_safe_matching_files,
+    path_entry_exists,
+    read_text_file_within_root,
+    resolves_within_root,
+)
 from ..skill_frontmatter import resolve_skill_files
 from .manifest import load_manifest
 from .skill_command_urls import CommandUrlPattern
@@ -241,12 +247,14 @@ def _normalize_skill_instruction_content(content: str) -> str:
     return "".join(normalized)
 
 
-def _local_skill_instruction_findings(plugin_dir: Path, skills_dir: Path) -> tuple[Finding, ...]:
+def _local_skill_instruction_findings(plugin_dir: Path, skills_dir: Path) -> tuple[tuple[Finding, ...], bool]:
     findings: list[Finding] = []
+    completed = True
     for skill_path in iter_safe_matching_files(plugin_dir, skills_dir, "**/SKILL.md"):
         try:
-            content = skill_path.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
+            content = read_text_file_within_root(plugin_dir, skill_path)
+        except (OSError, UnicodeError):
+            completed = False
             continue
         # A shell comment does not continue after its trailing backslash.
         # Preserve physical comment lines so they cannot absorb executable text.
@@ -279,7 +287,7 @@ def _local_skill_instruction_findings(plugin_dir: Path, skills_dir: Path) -> tup
                     file_path=relative_path,
                 )
             )
-    return tuple(findings)
+    return tuple(findings), completed
 
 
 def _local_skill_instruction_check(plugin_dir: Path, skills_dir: Path | None) -> CheckResult:
@@ -293,7 +301,17 @@ def _local_skill_instruction_check(plugin_dir: Path, skills_dir: Path | None) ->
             applicable=False,
         )
 
-    findings = _local_skill_instruction_findings(plugin_dir, skills_dir)
+    findings, completed = _local_skill_instruction_findings(plugin_dir, skills_dir)
+    if not completed:
+        return CheckResult(
+            name="No risky local skill instructions",
+            passed=False,
+            points=0,
+            max_points=5 if findings else 0,
+            message="Local skill instruction review is incomplete because a skill file could not be read safely.",
+            findings=findings,
+            completed=False,
+        )
     if not findings:
         return CheckResult(
             name="No risky local skill instructions",

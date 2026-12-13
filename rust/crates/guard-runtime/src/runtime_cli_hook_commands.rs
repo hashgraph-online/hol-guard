@@ -52,6 +52,12 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
                 .and_then(|bytes| write_json(&hook_policy_admission_op::cli(&bytes)?)),
         );
     }
+    if command == crate::continuation_claim_wait::COMMAND {
+        return Some(
+            read_stdin_bounded()
+                .and_then(|bytes| write_json(&crate::continuation_claim_wait::run(&bytes)?)),
+        );
+    }
     if command == unavailable_event::CLI_COMMAND {
         return Some(
             read_stdin_bounded().and_then(|bytes| write_json(&unavailable_event::cli(&bytes)?)),
