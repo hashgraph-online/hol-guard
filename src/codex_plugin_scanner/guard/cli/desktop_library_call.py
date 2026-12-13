@@ -95,6 +95,10 @@ def answer_line(guard_home: Path, request: bytes) -> bytes:
 
         submit_dispatched_evidence(guard_home, args)
         result = {"ok": None}
+    elif call == "hook.recover_evidence_store" and isinstance(args, dict):
+        from ..resident_evidence_dispatch import recover_dispatched_store
+
+        result = {"ok": recover_dispatched_store(guard_home, args)}
     elif envelope.get("accept_hook_evidence") is True and call in _EVIDENCE_CALLS:
         from ..resident_evidence_dispatch import HOOK_EVIDENCE_EFFECTS
 

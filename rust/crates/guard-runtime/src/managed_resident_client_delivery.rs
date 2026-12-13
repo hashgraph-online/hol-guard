@@ -115,10 +115,10 @@ fn try_state(
     let mut foreign_request = (!same_runtime)
         .then(|| crate::strict_json_value(payload).ok())
         .flatten();
-    if foreign_request
-        .as_ref()
-        .is_some_and(needs_same_live_runtime)
-    {
+    if foreign_request.as_ref().is_some_and(|request| {
+        needs_same_live_runtime(request)
+            || (existing_only && request["operation"] == "hook_evidence_writer")
+    }) {
         // These operations require this runtime and must leave other peers running.
         return Ok(StateOutcome::Next);
     }

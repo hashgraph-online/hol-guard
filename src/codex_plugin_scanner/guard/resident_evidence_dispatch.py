@@ -44,6 +44,8 @@ from .native_resident_client_pool import background_resident_lane, background_re
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from .resident_evidence_client import ResidentEvidenceClient
+
 # The label the resident request log counts this traffic under. The hook
 # budget test reads it to tell a hook's own round trips from the ones a
 # daemon thread spends on its own schedule.
@@ -178,9 +180,7 @@ def submit_dispatched_evidence(guard_home: Path, args: Mapping[str, object]) -> 
     method, fields = args.get("method"), args.get("fields")
     if not isinstance(method, str) or not isinstance(fields, dict):
         return
-    with SERVERS_LOCK:
-        server = SERVERS.get(str(guard_home))
-    writer = server.hook_worker.activity_writer if server is not None else None
+    writer = _dispatched_writer(guard_home)
     if writer is None:
         return
     submissions = {
@@ -192,6 +192,21 @@ def submit_dispatched_evidence(guard_home: Path, args: Mapping[str, object]) -> 
     if submit is not None:
         with background_resident_requests(BACKGROUND_LABEL), background_resident_lane():
             _run_quietly(lambda: submit(**fields))
+
+
+def recover_dispatched_store(guard_home: Path, fatal: Mapping[str, object]) -> str | None:
+    """Use the library's storage recovery for a native evidence failure."""
+    writer = _dispatched_writer(guard_home)
+    if writer is None:
+        return None
+    with background_resident_requests(BACKGROUND_LABEL), background_resident_lane():
+        return writer.recover_drain_store_fatal(fatal)
+
+
+def _dispatched_writer(guard_home: Path) -> ResidentEvidenceClient | None:
+    with SERVERS_LOCK:
+        server = SERVERS.get(str(guard_home))
+    return server.hook_worker.activity_writer if server is not None else None
 
 
 __all__ = ["BACKGROUND_LABEL", "ResidentEvidenceDispatch", "run_resident_evidence"]

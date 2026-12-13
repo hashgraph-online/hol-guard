@@ -1,0 +1,340 @@
+//! Submit settled daemon evidence to the existing native resident.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+
+use crate::hook_evidence_writer_op::{
+    HookEvidenceWriterActionV1, HookEvidenceWriterRequestV1, HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA,
+    HOOK_EVIDENCE_WRITER_RESULT_SCHEMA, MAX_REQUEST_BYTES,
+};
+use crate::package_authority_op::request_digest_with_limit;
+
+const WRITER_TIMEOUT: Duration = Duration::from_secs(5);
+static NEXT_REQUEST_ID: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Deserialize, Serialize)]
+pub(super) struct Fatal {
+    pub(super) id: String,
+    code: String,
+}
+
+pub(super) enum Outcome {
+    /// No request was delivered. The compatibility path may submit it.
+    Forward,
+    /// The native writer handled it, or may have handled it before losing its reply.
+    Complete,
+    Recover(Fatal),
+}
+
+pub(super) struct Writer {
+    guard_home: String,
+    source: String,
+    state_dir: PathBuf,
+    fatal_ack: Option<String>,
+}
+
+impl Writer {
+    pub(super) fn new(guard_home: &str, source: &str) -> Self {
+        Self {
+            guard_home: guard_home.to_owned(),
+            source: source.to_owned(),
+            state_dir: Path::new(guard_home).join("native-runtime"),
+            fatal_ack: None,
+        }
+    }
+
+    pub(super) fn acknowledge(&mut self, id: String) {
+        self.fatal_ack = Some(id);
+    }
+
+    pub(super) fn submit(&mut self, call: &[u8]) -> Outcome {
+        let Ok(state) = std::fs::canonicalize(&self.state_dir) else {
+            return Outcome::Forward;
+        };
+        let Some(action) = action(call) else {
+            return Outcome::Forward;
+        };
+        let request = HookEvidenceWriterRequestV1 {
+            schema: HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA.to_owned(),
+            request_id: format!(
+                "daemon-evidence-{}-{}",
+                std::process::id(),
+                NEXT_REQUEST_ID.fetch_add(1, Ordering::Relaxed),
+            ),
+            guard_home: self.guard_home.clone(),
+            source: self.source.clone(),
+            store_fatal_ack: self.fatal_ack.clone(),
+            action,
+        };
+        let Ok(digest) = request_digest_with_limit(&request, MAX_REQUEST_BYTES) else {
+            return Outcome::Forward;
+        };
+        let Ok(payload) = serde_json::to_vec(&json!({
+            "operation": "hook_evidence_writer",
+            "request": request,
+            "deadline_budget_ms": WRITER_TIMEOUT.as_millis(),
+        })) else {
+            return Outcome::Forward;
+        };
+        if payload.len() > MAX_REQUEST_BYTES {
+            return Outcome::Forward;
+        }
+        match crate::managed_resident::request_existing_owner(
+            &state,
+            &payload,
+            Instant::now() + WRITER_TIMEOUT,
+        ) {
+            Ok(None) => Outcome::Forward,
+            Ok(Some(reply)) => {
+                let Some(outcome) = reply_outcome(&reply, &request.request_id, &digest) else {
+                    return Outcome::Complete;
+                };
+                self.fatal_ack = None;
+                outcome
+            }
+            Err(_) => Outcome::Complete,
+        }
+    }
+}
+
+fn action(call: &[u8]) -> Option<HookEvidenceWriterActionV1> {
+    let body = call
+        .strip_prefix(super::CALL_PREFIX)?
+        .strip_suffix(b"}\n")?;
+    let mut effect = crate::strict_json_value(body).ok()?;
+    let method = effect.get_mut("method")?.take();
+    let fields = effect.get_mut("fields")?.as_object_mut()?;
+    let name = match method.as_str()? {
+        "submit_hook_edge_evidence" => {
+            if let Some(response) = fields
+                .get_mut("activity")
+                .and_then(|activity| activity.get_mut("response"))
+                .and_then(Value::as_object_mut)
+            {
+                response.retain(|key, _| {
+                    matches!(
+                        key.as_str(),
+                        "policy_action" | "prompted" | "approval_reuse_status"
+                    )
+                });
+            }
+            "submit_hook_edge_evidence"
+        }
+        "submit_post_tool_edge_evidence" => post_tool_action(fields)?,
+        "submit_post_tool_activity" => "submit_post_tool_activity",
+        _ => return None,
+    };
+    fields.insert("action".to_owned(), json!(name));
+    serde_json::from_value(effect.get_mut("fields")?.take()).ok()
+}
+
+fn post_tool_action(fields: &mut Map<String, Value>) -> Option<&'static str> {
+    let discovery_recorded = fields
+        .remove("discovery_recorded")
+        .unwrap_or(Value::Bool(false));
+    if fields.get("payload").and_then(Value::as_object).is_some() {
+        fields.insert("event".to_owned(), json!("PostToolUse"));
+        if discovery_recorded.as_bool()? {
+            return Some("submit_remaining_post_tool_activity");
+        }
+    } else if fields.get("payload").is_none_or(Value::is_null) {
+        fields.remove("harness");
+        fields.remove("payload");
+        return Some("submit_native_decision_receipt");
+    }
+    Some("submit_post_tool_activity")
+}
+
+fn reply_outcome(reply: &[u8], request_id: &str, digest: &str) -> Option<Outcome> {
+    let reply = crate::strict_json_value(reply).ok()?;
+    if reply["schema"] != HOOK_EVIDENCE_WRITER_RESULT_SCHEMA
+        || reply["request_id"] != request_id
+        || reply["request_sha256"] != digest
+        || reply["status"] != "ok"
+        || reply["code"] != "ok"
+        || !reply["payload"]["queued"].is_boolean()
+    {
+        return None;
+    }
+    Some(
+        serde_json::from_value(reply["payload"]["store_fatal"].clone())
+            .map(Outcome::Recover)
+            .unwrap_or(Outcome::Complete),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn writer_action(method: &str, fields: Value) -> Value {
+        let request = json!({"method": method, "fields": fields});
+        let call =
+            crate::daemon_edge::library::call_body("hook.dispatch_evidence", &request).unwrap();
+        serde_json::to_value(action(&call).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_pre_tool_effect_keeps_its_receipt_link_and_projects_activity_fields() {
+        let request = writer_action(
+            "submit_hook_edge_evidence",
+            json!({
+                "receipt": {"decision_id": "decision"}, "receipt_recorded": true,
+                "activity": {"harness": "codex", "payload": {}, "settled": true,
+                    "response": {"policy_action": "allow", "unrelated": true}},
+                "activity_recorded": false,
+            }),
+        );
+        assert_eq!(request["action"], "submit_hook_edge_evidence");
+        assert_eq!(request["receipt"]["decision_id"], "decision");
+        assert_eq!(request["receipt_recorded"], true);
+        assert_eq!(
+            request["activity"]["response"],
+            json!({"policy_action": "allow"})
+        );
+    }
+
+    #[test]
+    fn post_tool_evidence_preserves_discovery_ownership() {
+        let mut fields = json!({"harness": "codex", "receipt": {}, "payload": {}});
+        for (recorded, expected) in [
+            (false, "submit_post_tool_activity"),
+            (true, "submit_remaining_post_tool_activity"),
+        ] {
+            fields["discovery_recorded"] = json!(recorded);
+            let request = writer_action("submit_post_tool_edge_evidence", fields.clone());
+            assert_eq!(request["action"], expected);
+            assert_eq!(request["event"], "PostToolUse");
+            assert_eq!(request["receipt"], json!({}));
+        }
+        fields["payload"] = Value::Null;
+        assert_eq!(
+            writer_action("submit_post_tool_edge_evidence", fields),
+            json!({"action": "submit_native_decision_receipt", "receipt": {}})
+        );
+    }
+
+    #[test]
+    fn only_a_bound_writer_reply_can_request_store_recovery() {
+        let reply = serde_json::to_vec(&json!({
+            "schema": HOOK_EVIDENCE_WRITER_RESULT_SCHEMA,
+            "request_id": "sent", "request_sha256": "digest", "status": "ok", "code": "ok",
+            "payload": {"queued": true, "store_fatal": {"id": "fatal", "code": "error"}},
+        }))
+        .unwrap();
+        assert!(reply_outcome(&reply, "sent", "other").is_none());
+        assert!(reply_outcome(&reply, "other", "digest").is_none());
+        assert!(
+            matches!(reply_outcome(&reply, "sent", "digest"), Some(Outcome::Recover(fatal)) if fatal.id == "fatal")
+        );
+    }
+
+    #[test]
+    fn the_existing_native_writer_persists_one_post_tool_activity() {
+        use std::net::TcpListener;
+        use std::sync::Arc;
+        use std::thread;
+
+        use crate::guard_store_cmd_vectors_tests::{build_database, dump};
+        use crate::hook_evidence_writer_op::evaluate_hook_evidence_writer_request;
+        use crate::resident_state::{
+            ensure_private_directory, publish_state, runtime_digest, state_scope,
+        };
+        use crate::resident_transport::{
+            admit_connection, drain_resident_workers, start_resident_workers,
+        };
+
+        let temporary = tempfile::tempdir().unwrap();
+        let home = temporary.path().canonicalize().unwrap();
+        let state = ensure_private_directory(&home.join("native-runtime"), true).unwrap();
+        let vectors: Value = serde_json::from_str(include_str!(
+            "../testdata/guard_store/command_activity_vectors.json"
+        ))
+        .unwrap();
+        let scenario = vectors["scenarios"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["name"] == "record_basic")
+            .unwrap();
+        let database = home.join("guard.db");
+        build_database(&database, &vectors, scenario);
+
+        let digest = runtime_digest().unwrap();
+        let scope = state_scope(&state, &digest).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let token = Arc::new([21; crate::AUTH_TOKEN_BYTES]);
+        publish_state(
+            &scope,
+            1,
+            std::process::id(),
+            &digest,
+            "loopback",
+            listener.local_addr().unwrap().to_string(),
+            token.as_slice(),
+        )
+        .unwrap();
+        let deadline = Instant::now() + WRITER_TIMEOUT;
+        let resident = thread::spawn(move || {
+            let stream = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(error)
+                        if error.kind() == std::io::ErrorKind::WouldBlock
+                            && Instant::now() < deadline =>
+                    {
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(error) => panic!("test resident accept failed: {error}"),
+                }
+            };
+            stream.set_nonblocking(false).unwrap();
+            let admission = start_resident_workers(token, None);
+            admit_connection(&admission, Box::new(stream)).unwrap();
+            drain_resident_workers(admission);
+        });
+
+        let effect = json!({"method": "submit_post_tool_activity", "fields": {
+            "harness": "claude-code",
+            "event": "PostToolUseFailure",
+            "payload": {"tool_name": "Bash", "tool_input": {"command": "pwd"}},
+        }});
+        let call =
+            crate::daemon_edge::library::call_body("hook.dispatch_evidence", &effect).unwrap();
+        let mut writer = Writer::new(home.to_str().unwrap(), "guard");
+        let outcome = writer.submit(&call);
+        resident.join().unwrap();
+
+        let mut request = HookEvidenceWriterRequestV1 {
+            schema: HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA.to_owned(),
+            request_id: "check-transport".to_owned(),
+            guard_home: home.to_str().unwrap().to_owned(),
+            source: "guard".to_owned(),
+            store_fatal_ack: None,
+            action: HookEvidenceWriterActionV1::Stats,
+        };
+        let stats = evaluate_hook_evidence_writer_request(&request).unwrap();
+        request.action = HookEvidenceWriterActionV1::Stop {
+            timeout_seconds: 5.0,
+        };
+        let stopped = evaluate_hook_evidence_writer_request(&request).unwrap();
+        assert!(matches!(outcome, Outcome::Complete));
+        assert_eq!(
+            crate::strict_json_value(&stats).unwrap()["payload"]["accepted"],
+            1
+        );
+        assert_eq!(
+            crate::strict_json_value(&stopped).unwrap()["payload"]["drained"],
+            true
+        );
+        let connection = rusqlite::Connection::open(database).unwrap();
+        let rows = dump(&connection, "command_activity", "activity_id");
+        assert_eq!(rows.as_array().unwrap().len(), 1);
+        assert_eq!(rows[0]["hook_phase"], "post_failure");
+    }
+}
