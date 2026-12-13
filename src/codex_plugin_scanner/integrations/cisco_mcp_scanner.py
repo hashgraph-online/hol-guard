@@ -111,6 +111,7 @@ class CiscoMcpScanSummary:
     findings_by_severity: dict[str, int]
     scan_mode: str = "static"
     analyzer_gaps: tuple[str, ...] = ()
+    skipped_inputs: bool = False
 
 
 def cisco_runtime_unavailable_message() -> str | None:
@@ -122,6 +123,15 @@ class _StaticScanTarget:
     read_path: Path
     tool_name: str
     content_type: str
+
+
+@dataclass(slots=True)
+class _InputCoverage:
+    skipped: bool = False
+    truncated: bool = False
+
+    def walk_error(self, _error: OSError) -> None:
+        self.skipped = True
 
 
 def _empty_counts() -> dict[str, int]:
@@ -136,6 +146,7 @@ def _build_summary(
     targets_scanned: int = 0,
     analyzers_used: tuple[str, ...] = (),
     analyzer_gaps: tuple[str, ...] = (),
+    skipped_inputs: bool = False,
 ) -> CiscoMcpScanSummary:
     counts = _empty_counts()
     for finding in findings:
@@ -149,6 +160,7 @@ def _build_summary(
         total_findings=len(findings),
         findings_by_severity=counts,
         analyzer_gaps=analyzer_gaps,
+        skipped_inputs=skipped_inputs,
     )
 
 
@@ -157,6 +169,7 @@ def _summary_payload(summary: CiscoMcpScanSummary) -> dict[str, object]:
         "status": summary.status.value,
         "message": summary.message,
         "targets_scanned": summary.targets_scanned,
+        "skipped_inputs": summary.skipped_inputs,
         "analyzers_used": list(summary.analyzers_used),
         "analyzer_gaps": list(summary.analyzer_gaps),
         "findings": [
@@ -208,6 +221,7 @@ def _summary_from_payload(payload: object) -> CiscoMcpScanSummary:
         message=str(payload.get("message") or "Cisco MCP scanner completed without a message."),
         findings=tuple(findings),
         targets_scanned=int(payload.get("targets_scanned") or 0),
+        skipped_inputs=payload.get("skipped_inputs") is True,
         analyzers_used=tuple(str(item) for item in analyzers) if isinstance(analyzers, list) else (),
         analyzer_gaps=tuple(str(item) for item in analyzer_gaps) if isinstance(analyzer_gaps, list) else (),
     )
@@ -454,7 +468,9 @@ def _normalize_finding(plugin_dir: Path, file_path: Path, finding: object, *, an
     )
 
 
-def _collect_static_targets(plugin_dir: Path, config_path: Path | None = None) -> tuple[_StaticScanTarget, ...]:
+def _collect_static_targets(
+    plugin_dir: Path, config_path: Path | None, coverage: _InputCoverage
+) -> tuple[_StaticScanTarget, ...]:
     effective_config_path = config_path or plugin_dir / ".mcp.json"
     resolved_config_path = _safe_resolved_static_target(plugin_dir, effective_config_path)
     if resolved_config_path is None:
@@ -472,8 +488,10 @@ def _collect_static_targets(plugin_dir: Path, config_path: Path | None = None) -
                 )
             )
             seen_targets.add(resolved_config_path)
+        else:
+            coverage.skipped = True
     except OSError:
-        pass
+        coverage.skipped = True
 
     default_config_path = plugin_dir / ".mcp.json"
     is_default_config = _same_resolved_path(effective_config_path, default_config_path)
@@ -482,14 +500,16 @@ def _collect_static_targets(plugin_dir: Path, config_path: Path | None = None) -
         _append_static_source_targets_from_tree(
             plugin_dir=plugin_dir,
             scan_root=scan_root,
+            coverage=coverage,
             config_path=resolved_config_path,
             targets=targets,
             seen_targets=seen_targets,
         )
 
-    if not is_default_config:
+    if not is_default_config and not coverage.truncated:
         _append_static_source_targets(
             plugin_dir=plugin_dir,
+            coverage=coverage,
             candidates=_mcp_config_referenced_source_paths(
                 plugin_dir=plugin_dir,
                 config_path=resolved_config_path,
@@ -504,6 +524,7 @@ def _append_static_source_targets_from_tree(
     *,
     plugin_dir: Path,
     scan_root: Path,
+    coverage: _InputCoverage,
     config_path: Path,
     targets: list[_StaticScanTarget],
     seen_targets: set[Path],
@@ -511,8 +532,9 @@ def _append_static_source_targets_from_tree(
     try:
         scan_root.resolve(strict=True).relative_to(plugin_dir.resolve(strict=True))
     except (OSError, RuntimeError, ValueError):
+        coverage.skipped = True
         return
-    for root, dirs, files in os.walk(scan_root, topdown=True):
+    for root, dirs, files in os.walk(scan_root, topdown=True, onerror=coverage.walk_error):
         dirs[:] = sorted(dir_name for dir_name in dirs if dir_name not in _EXCLUDED_DIRS)
         current_dir = Path(root)
         candidates = (
@@ -523,10 +545,11 @@ def _append_static_source_targets_from_tree(
         _append_static_source_targets(
             plugin_dir=plugin_dir,
             candidates=candidates,
+            coverage=coverage,
             targets=targets,
             seen_targets=seen_targets,
         )
-        if len(targets) >= _MAX_STATIC_TARGETS:
+        if coverage.truncated:
             return
 
 
@@ -534,12 +557,11 @@ def _append_static_source_targets(
     *,
     plugin_dir: Path,
     candidates: Iterable[Path],
+    coverage: _InputCoverage,
     targets: list[_StaticScanTarget],
     seen_targets: set[Path],
 ) -> None:
     for candidate in candidates:
-        if len(targets) >= _MAX_STATIC_TARGETS:
-            return
         if not isinstance(candidate, Path):
             continue
         if candidate.suffix.lower() not in _SOURCE_SUFFIXES:
@@ -547,10 +569,16 @@ def _append_static_source_targets(
         resolved_file_path = _safe_resolved_static_target(plugin_dir, candidate)
         if resolved_file_path is None or resolved_file_path in seen_targets:
             continue
+        if len(targets) >= _MAX_STATIC_TARGETS:
+            coverage.truncated = True
+            coverage.skipped = True
+            return
         try:
             if resolved_file_path.stat().st_size > _MAX_TARGET_SIZE_BYTES:
+                coverage.skipped = True
                 continue
         except OSError:
+            coverage.skipped = True
             continue
         targets.append(
             _StaticScanTarget(
@@ -660,6 +688,7 @@ async def _scan_targets_multi(
     plugin_dir: Path,
     targets: tuple[_StaticScanTarget, ...],
     analyzers: tuple[tuple[str, _CiscoAnalyzer], ...],
+    coverage: _InputCoverage,
 ) -> tuple[tuple[Finding, ...], int, tuple[str, ...], tuple[str, ...]]:
     findings: list[Finding] = []
     targets_scanned = 0
@@ -667,8 +696,13 @@ async def _scan_targets_multi(
     analyzer_failures: set[str] = set()
     for target in targets:
         try:
-            content = target.read_path.read_text(encoding="utf-8", errors="ignore")
+            content = target.read_path.read_text(encoding="utf-8")
+        except UnicodeDecodeError as error:
+            # Keep scanning the decodable content without claiming full coverage.
+            content = error.object.decode("utf-8", errors="ignore")
+            coverage.skipped = True
         except OSError:
+            coverage.skipped = True
             continue
         targets_scanned += 1
         for analyzer_name, analyzer in analyzers:
@@ -772,8 +806,9 @@ def _run_cisco_mcp_scan_in_process(
         for name, factory in components.items():
             analyzer_name = name.replace("Analyzer", "").lower()
             analyzers.append((analyzer_name, factory()))
-        targets = _collect_static_targets(plugin_dir, effective_config_path)
-        scan_awaitable = _scan_targets_multi(plugin_dir, targets, tuple(analyzers))
+        coverage = _InputCoverage()
+        targets = _collect_static_targets(plugin_dir, effective_config_path, coverage)
+        scan_awaitable = _scan_targets_multi(plugin_dir, targets, tuple(analyzers), coverage)
         if timeout_seconds is not None:
             scan_awaitable = asyncio.wait_for(scan_awaitable, timeout=timeout_seconds)
         findings, targets_scanned, successful_analyzers, analyzer_failures = _run_awaitable(
@@ -818,8 +853,11 @@ def _run_cisco_mcp_scan_in_process(
             f"Cisco MCP scanner completed static analysis for {targets_scanned} target(s) "
             f"using {', '.join(analyzer_names)} analyzer(s) with no findings.{error_suffix}"
         )
+    if coverage.skipped:
+        message += " Some MCP inputs were skipped."
     return _build_summary(
         status=CiscoIntegrationStatus.ENABLED,
+        skipped_inputs=coverage.skipped,
         message=message,
         findings=findings,
         targets_scanned=targets_scanned,

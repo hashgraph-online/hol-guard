@@ -18,6 +18,7 @@ from codex_plugin_scanner.integrations import cisco_mcp_scanner as cisco_mcp_mod
 from codex_plugin_scanner.integrations.cisco_mcp_scanner import CiscoMcpScanSummary
 from codex_plugin_scanner.integrations.cisco_skill_scanner import CiscoIntegrationStatus
 from codex_plugin_scanner.models import ScanOptions
+from codex_plugin_scanner.reporting import build_json_payload
 from codex_plugin_scanner.scanner import scan_plugin
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -679,6 +680,7 @@ def test_targets_scanned_counts_only_processed_targets(monkeypatch, tmp_path: Pa
 
     assert summary.status == CiscoIntegrationStatus.ENABLED
     assert summary.targets_scanned == 1
+    assert summary.skipped_inputs
 
 
 def test_scan_skips_oversized_mcp_config(monkeypatch, tmp_path: Path) -> None:
@@ -706,6 +708,7 @@ def test_scan_skips_oversized_mcp_config(monkeypatch, tmp_path: Path) -> None:
     assert summary.status == CiscoIntegrationStatus.ENABLED
     assert summary.targets_scanned == 1
     assert all(not path.endswith(".mcp.json") for path in analyzed_paths)
+    assert summary.skipped_inputs
 
 
 def test_scan_reports_analyzer_failure_on_any_target(monkeypatch, tmp_path: Path) -> None:
@@ -734,4 +737,38 @@ def test_scan_reports_analyzer_failure_on_any_target(monkeypatch, tmp_path: Path
 
     assert summary.status == CiscoIntegrationStatus.ENABLED
     assert summary.analyzer_gaps == ("partial",)
+    monkeypatch.setattr("codex_plugin_scanner.checks.mcp_security.run_cisco_mcp_scan", run_cisco_mcp_scan)
+    check = run_mcp_security_checks(plugin_dir)[1]
+    assert not check.completed and not check.passed
     assert "diagnostic must stay private" not in summary.message
+
+
+@pytest.mark.parametrize("case", ["limit", "oversize", "encoding", "complete"])
+@pytest.mark.parametrize("severity", ["high", "low", None])
+def test_mcp_input_coverage_survives_worker_and_report(tmp_path, monkeypatch, case, severity):
+    _write_plugin(tmp_path)
+    if case in {"limit", "complete"}:
+        monkeypatch.setattr(cisco_mcp_module, "_MAX_STATIC_TARGETS", 2)
+    if case != "complete":
+        data = {"oversize": b"x" * 1_000_001, "encoding": b"marker\xff", "limit": b"pass"}
+        (tmp_path / "extra.py").write_bytes(data[case])
+
+    class Analyzer:
+        async def analyze(self, content, context):
+            selected = content == "marker" if case == "encoding" else context["content_type"] == "mcp-config"
+            if not severity or not selected:
+                return []
+            return [FakeCiscoFinding(severity=severity, summary="fixture", analyzer="yara", threat_category="test")]
+
+    monkeypatch.setattr(cisco_mcp_module, "_load_mcp_scanner_components", lambda **kwargs: {"YaraAnalyzer": Analyzer})
+    summary = run_cisco_mcp_scan(tmp_path)
+    restored = cisco_mcp_module._summary_from_payload(cisco_mcp_module._summary_payload(summary))
+    monkeypatch.setattr("codex_plugin_scanner.checks.mcp_security.run_cisco_mcp_scan", lambda *args: restored)
+    check = run_mcp_security_checks(tmp_path)[1]
+    assert check.completed == (case == "complete")
+    assert check.passed == (case == "complete" and severity != "high")
+    assert len(check.findings) == int(bool(severity))
+    report = build_json_payload(scan_plugin(tmp_path))["universal"]
+    gaps = [gap for gap in report["coverage"]["analyzerGaps"] if gap["name"].startswith("cisco-mcp")]
+    assert [gap["kind"] for gap in gaps] == ([] if case == "complete" else ["analyzer_skipped"])
+    assert "extra.py" not in str(gaps)

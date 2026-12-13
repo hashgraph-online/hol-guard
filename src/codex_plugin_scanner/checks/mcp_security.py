@@ -121,6 +121,17 @@ def _findings_check(summary: CiscoMcpScanSummary) -> CheckResult:
         )
 
     elevated = _elevated_findings(summary.findings)
+    completed = summary.targets_scanned > 0 and not summary.skipped_inputs and not summary.analyzer_gaps
+    if not completed and not elevated:
+        return CheckResult(
+            name="No elevated Cisco MCP findings",
+            passed=False,
+            points=0,
+            max_points=6,
+            message="Cisco did not complete analysis of all MCP inputs.",
+            findings=summary.findings,
+            completed=False,
+        )
     if not elevated:
         if summary.total_findings:
             return CheckResult(
@@ -148,6 +159,7 @@ def _findings_check(summary: CiscoMcpScanSummary) -> CheckResult:
         max_points=6,
         message=f"Elevated Cisco MCP findings detected ({severity.value if severity else 'unknown'}): {titles}",
         findings=summary.findings,
+        completed=completed,
     )
 
 
