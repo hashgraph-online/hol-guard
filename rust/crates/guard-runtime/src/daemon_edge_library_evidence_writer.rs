@@ -11,6 +11,7 @@ use crate::hook_evidence_writer_op::{
     HookEvidenceWriterActionV1, HookEvidenceWriterRequestV1, HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA,
     HOOK_EVIDENCE_WRITER_RESULT_SCHEMA, MAX_REQUEST_BYTES,
 };
+use crate::managed_resident::{request_existing_owner, EVIDENCE_SUBMISSION_UNCERTAIN};
 use crate::package_authority_op::request_digest_with_limit;
 
 const WRITER_TIMEOUT: Duration = Duration::from_secs(5);
@@ -83,11 +84,7 @@ impl Writer {
         if payload.len() > MAX_REQUEST_BYTES {
             return Outcome::Forward;
         }
-        match crate::managed_resident::request_existing_owner(
-            &state,
-            &payload,
-            Instant::now() + WRITER_TIMEOUT,
-        ) {
+        match request_existing_owner(&state, &payload, Instant::now() + WRITER_TIMEOUT) {
             Ok(None) => Outcome::Forward,
             Ok(Some(reply)) => {
                 let Some(outcome) = reply_outcome(&reply, &request.request_id, &digest) else {
@@ -96,7 +93,8 @@ impl Writer {
                 self.fatal_ack = None;
                 outcome
             }
-            Err(_) => Outcome::Complete,
+            Err(error) if error == EVIDENCE_SUBMISSION_UNCERTAIN => Outcome::Complete,
+            Err(_) => Outcome::Forward,
         }
     }
 }
@@ -231,6 +229,21 @@ mod tests {
         assert!(
             matches!(reply_outcome(&reply, "sent", "digest"), Some(Outcome::Recover(fatal)) if fatal.id == "fatal")
         );
+    }
+
+    #[test]
+    fn a_state_error_before_delivery_leaves_the_compatibility_path_available() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(home.path().join("native-runtime"), b"not a directory").unwrap();
+        let effect = json!({"method": "submit_post_tool_activity", "fields": {
+            "harness": "claude-code",
+            "event": "PostToolUse",
+            "payload": {},
+        }});
+        let call =
+            crate::daemon_edge::library::call_body("hook.dispatch_evidence", &effect).unwrap();
+        let mut writer = Writer::new(home.path().to_str().unwrap(), "guard");
+        assert!(matches!(writer.submit(&call), Outcome::Forward));
     }
 
     #[test]
