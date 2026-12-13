@@ -83,10 +83,15 @@ def native_runner_authority(
         "projection_artifact_surfaces",
     }:
         guard_home = _projection_carrier_home(guard_home)
-    # Passive readiness needs no host fields before dispatch. Let the bound
+    # These passive reads need no host fields before dispatch. Let the bound
     # call cap even a cold capability probe by the caller's remaining time.
     # First-time verifier-key provisioning still has a separate allowance.
-    status = None if kind == "harness_diagnostics" and deadline_monotonic is not None else _native_runtime_status_memo()
+    use_bounded_probe = deadline_monotonic is not None and kind in {
+        "harness_diagnostics",
+        "fleet_extension_rows",
+        "fleet_inventory_rows",
+    }
+    status = None if use_bounded_probe else _native_runtime_status_memo()
     fields = dict(args)
     if (
         "windows" not in fields

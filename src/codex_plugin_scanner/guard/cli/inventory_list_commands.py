@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 from pathlib import Path
+from time import monotonic
 from typing import TYPE_CHECKING, TextIO, cast
 
 from ..runtime.connector_setup_items import connector_setup_href, connector_setup_summary
@@ -22,6 +23,8 @@ from ..runtime.fleet_posture_inventory import projected_rows, reportable_invento
 if TYPE_CHECKING:
     from ..harness_context import HarnessContext
     from ..store import GuardStore
+
+_EXTENSION_READ_BUDGET_SECONDS = 8.0
 
 # Guard command name -> (parser attribute naming the subcommand, inventory kind, kinds listed).
 _LIST_COMMANDS: dict[str, tuple[str, str, frozenset[str]]] = {
@@ -60,7 +63,7 @@ def inventory_list_payload(
     """
 
     from ..native_context import _native_runtime_status_memo
-    from ..native_runner_authority import native_runner_authority
+    from ..native_runner_authority import NativeRunnerAuthorityRefusalError, native_runner_authority
 
     source = fleet_inventory_rows(store)
     status = _native_runtime_status_memo()
@@ -72,7 +75,17 @@ def inventory_list_payload(
         and "fleet-extension-rows-v1" not in status.capabilities.features
     ):
         return _legacy_inventory_list(source, store_home(store), command, generated_at)
-    reply = native_runner_authority("fleet_extension_rows", {"rows": projected_rows(source)}, store_home(store))
+    guard_home = store_home(store)
+    request = {"rows": projected_rows(source)}
+    # A compatible active resident may be older than the installed runtime
+    # probed above. Give both attempts one normal authority + cold-start window.
+    deadline = monotonic() + _EXTENSION_READ_BUDGET_SECONDS
+    try:
+        reply = native_runner_authority("fleet_extension_rows", request, guard_home, deadline_monotonic=deadline)
+    except NativeRunnerAuthorityRefusalError as error:
+        if str(error) != "native_runner_authority_unknown_kind" or monotonic() >= deadline:
+            raise
+        return _legacy_inventory_list(source, guard_home, command, generated_at, deadline_monotonic=deadline)
     return _bind_extensions_list(reply, source, generated_at)
 
 
@@ -125,12 +138,17 @@ def _bind_extensions_list(
 
 
 def _legacy_inventory_list(
-    source: list[dict[str, object]], guard_home: Path | None, command: str, generated_at: str
+    source: list[dict[str, object]],
+    guard_home: Path | None,
+    command: str,
+    generated_at: str,
+    *,
+    deadline_monotonic: float | None = None,
 ) -> dict[str, object]:
     """Apply the old CLI projection only when the compatible runtime lacks the feature."""
     _, kind, reported_kinds = _LIST_COMMANDS[command]
     items: list[dict[str, object]] = []
-    for selected in reportable_inventory_rows(source, guard_home=guard_home):
+    for selected in reportable_inventory_rows(source, guard_home=guard_home, deadline_monotonic=deadline_monotonic):
         if selected.kind not in reported_kinds:
             continue
         row = selected.row

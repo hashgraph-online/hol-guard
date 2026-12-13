@@ -6,6 +6,7 @@ import io
 import json
 from collections.abc import Mapping
 from pathlib import Path
+from time import monotonic
 
 import pytest
 
@@ -303,3 +304,96 @@ def test_failed_followup_inventory_page_is_not_published_as_a_partial_list(
     assert calls[1]["after"] == {"artifact_id": "synthetic-first-row"}
     assert "error: synthetic_unavailable_inventory_page" in captured.err
     assert captured.out == ""
+
+
+@pytest.mark.parametrize(
+    "answer", ["capable", "unknown", "wrong-id", "wrong-digest", "wrong-code", "expired", "unavailable"]
+)
+def test_extensions_list_retries_only_bound_unknown_kind_with_shared_deadline(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, answer: str
+) -> None:
+    from codex_plugin_scanner.guard import native_context, native_resident_decision
+    from codex_plugin_scanner.guard.cli import inventory_list_commands
+    from codex_plugin_scanner.guard.native_resident_client import native_resident_client_request
+
+    home = tmp_path / "home"
+    _seed(home)
+    rc, expected, _ = _run(capsys, "extensions", "list", "--home", str(home), "--json")
+    assert rc == 0
+
+    requests: list[tuple[str, int, float, object]] = []
+    started = monotonic()
+    clock_value = started
+
+    def clock() -> float:
+        return clock_value
+
+    def respond(
+        *, executable: Path, guard_home: Path, environment: Mapping[str, str], payload: bytes, deadline_monotonic: float
+    ) -> bytes | None:
+        nonlocal clock_value
+        envelope = json.loads(payload)
+        request = envelope["request"]
+        kind = request["kind"]
+        if kind in {"fleet_extension_rows", "fleet_inventory_rows"}:
+            requests.append((kind, envelope["deadline_budget_ms"], deadline_monotonic, request["args"]))
+        if kind != "fleet_extension_rows" or answer == "capable":
+            return native_resident_client_request(
+                executable=executable,
+                guard_home=guard_home,
+                environment=environment,
+                payload=payload,
+                deadline_monotonic=deadline_monotonic,
+            )
+        if answer == "unavailable":
+            return None
+        if answer == "expired":
+            clock_value = started + 8.0
+        return json.dumps(
+            {
+                "schema": "guard-runner-authority-result.v1",
+                "request_id": "not-the-request" if answer == "wrong-id" else request["request_id"],
+                "request_sha256": "not-the-digest"
+                if answer == "wrong-digest"
+                else native_context._canonical_request_sha256(request),
+                "status": "error",
+                "code": "native_runner_authority_invalid"
+                if answer == "wrong-code"
+                else "native_runner_authority_unknown_kind",
+            }
+        ).encode()
+
+    monkeypatch.setattr(inventory_list_commands, "monotonic", clock)
+    monkeypatch.setattr(native_resident_decision, "native_resident_client_request", respond)
+
+    if answer in {"capable", "unknown"}:
+        rc, out, err = _run(capsys, "extensions", "list", "--home", str(home), "--json")
+        assert rc == 0
+        assert err == ""
+        assert json.loads(out)["items"] == json.loads(expected)["items"]
+        expected_kinds = ["fleet_extension_rows"]
+        if answer == "unknown":
+            expected_kinds.append("fleet_inventory_rows")
+            assert requests[0][3] == requests[1][3]
+        assert [entry[0] for entry in requests] == expected_kinds
+        assert all(0 < request[1] <= 8_000 and request[2] <= started + 8.0 for request in requests)
+    elif answer == "unavailable":
+        rc, out, err = _run(capsys, "extensions", "list", "--home", str(home), "--json")
+        assert rc == 1
+        assert out == ""
+        assert "error: native_runner_authority_resident_unavailable" in err
+        assert [entry[0] for entry in requests] == ["fleet_extension_rows"]
+    else:
+        with pytest.raises(SystemExit) as exit_info:
+            _run(capsys, "extensions", "list", "--home", str(home), "--json")
+        assert exit_info.value.code == 2
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        error = {
+            "wrong-id": "result_invalid",
+            "wrong-digest": "result_invalid",
+            "wrong-code": "invalid",
+            "expired": "unknown_kind",
+        }[answer]
+        assert f"error: native_runner_authority_{error}" in captured.err
+        assert [entry[0] for entry in requests] == ["fleet_extension_rows"]
