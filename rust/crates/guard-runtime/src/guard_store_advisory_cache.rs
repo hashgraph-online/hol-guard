@@ -1,13 +1,16 @@
 //! Cloud advisory cache: the `publisher_cache` writes from a sync and the
 //! newest-first reads behind the advisory CLI, product view and projection.
 
+use guard_runtime_pyjson::{escaped_code_points, parse_escaping_lone_surrogates, PyVal};
 use rusqlite::Connection;
-use serde_json::Value;
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::guard_store_args::Args;
 use crate::guard_store_db::{exec, query_all, StoreError, StoreResult};
 use crate::guard_store_json::{dumps_sorted, py_strip};
+
+pub(crate) const CLI_READ_FEATURE: &str = "guard-store-advisory-cli-read-v1";
 
 const INVALID_PAYLOAD: StoreError = StoreError::Invalid("native_advisory_payload_invalid");
 const INVALID_ARGS: StoreError = StoreError::Invalid("native_guard_store_args_invalid");
@@ -111,4 +114,190 @@ pub(crate) fn list(connection: &Connection, args: &Args) -> StoreResult<Value> {
         next = cursor;
     }
     Ok(serde_json::json!({"rows": page, "more": false, "next": Value::Null}))
+}
+
+fn severity_rank(value: &str) -> Option<usize> {
+    ["info", "low", "medium", "high", "critical"]
+        .iter()
+        .position(|item| value.eq_ignore_ascii_case(item))
+}
+
+/// Produce one public list/lookup page from exactly the rows the raw cache would return.
+/// Keep the original object spelling in each wire cell, including the order of its
+/// keys and legacy JSON values. Payload fields override the default metadata.
+pub(crate) fn cli_page(connection: &Connection, args: &Args) -> StoreResult<Value> {
+    let advisory_id = args
+        .opt_str("advisory_id_json")?
+        .map(|text| match parse_escaping_lone_surrogates(text) {
+            Ok(PyVal::Str(id)) => Ok(id),
+            _ => Err(INVALID_ARGS),
+        })
+        .transpose()?;
+    let min_rank = args.opt_str("min_severity")?.and_then(severity_rank);
+    let raw = list(connection, args)?;
+    let rows = raw["rows"].as_array().ok_or(INVALID_PAYLOAD)?;
+    let mut items = Vec::new();
+    for row in rows {
+        let payload = row["payload_json"].as_str().ok_or(INVALID_PAYLOAD)?;
+        let parsed = match parse_escaping_lone_surrogates(payload) {
+            Ok(parsed) => parsed,
+            // Preserve the original public decoding error on corrupt cache data.
+            // This cell is never printed or treated as a usable partial result.
+            Err(_) => return Ok(json!({"invalid_payload": payload})),
+        };
+        let Some(object) = parsed.as_dict() else {
+            continue;
+        };
+        let selected = if let Some(id) = advisory_id.as_deref() {
+            items.is_empty()
+                && ["advisory_id", "id"].iter().any(|key| {
+                    parsed
+                        .get(key)
+                        .and_then(PyVal::as_str)
+                        .is_some_and(|value| escaped_code_points(value).eq(escaped_code_points(id)))
+                })
+        } else {
+            min_rank.is_none_or(|rank| {
+                parsed
+                    .get("severity")
+                    .and_then(PyVal::as_str)
+                    .and_then(severity_rank)
+                    .is_some_and(|actual| actual >= rank)
+            })
+        };
+        if !selected {
+            continue;
+        }
+        let key = row["publisher_key"].as_str().ok_or(INVALID_PAYLOAD)?;
+        let timestamp = row["updated_at"].as_str().ok_or(INVALID_PAYLOAD)?;
+        let fields = payload
+            .trim_start()
+            .strip_prefix('{')
+            .ok_or(INVALID_PAYLOAD)?;
+        let comma = if object.is_empty() { "" } else { "," };
+        items.push(format!(
+            "{{\"cache_key\":{},\"updated_at\":{}{comma}{fields}",
+            json!(key),
+            json!(timestamp)
+        ));
+    }
+    Ok(json!({
+        "items": items,
+        "scanned": rows.len(),
+        "more": raw["more"],
+        "next": raw["next"],
+    }))
+}
+
+#[cfg(test)]
+mod cli_tests {
+    use super::*;
+
+    fn database() -> Connection {
+        let connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch(
+            "create table publisher_cache (publisher_key text primary key, payload_json text, updated_at text);",
+        ).unwrap();
+        connection
+    }
+
+    fn seed(db: &Connection, key: &str, payload: &str, time: &str) {
+        db.execute(
+            "insert into publisher_cache values (?, ?, ?)",
+            [key, payload, time],
+        )
+        .unwrap();
+    }
+
+    fn page(db: &Connection, args: Value) -> Value {
+        cli_page(db, &Args(args.as_object().unwrap())).unwrap()
+    }
+
+    #[test]
+    fn public_pages_preserve_filter_after_limit_aliases_and_original_spelling() {
+        let db = database();
+        seed(
+            &db,
+            "first",
+            r#"{"severity":"HIGH","id":"primary","advisory_id":"shared","cache_key":"from payload","title":"first"}"#,
+            "z",
+        );
+        seed(
+            &db,
+            "second",
+            r#"{"severity":"low","id":"shared","title":"second"}"#,
+            "z",
+        );
+        seed(&db, "scalar", "[]", "z");
+        seed(
+            &db,
+            "old",
+            r#"{"severity":"critical","title":"older"}"#,
+            "a",
+        );
+        let newest = page(&db, json!({"limit": 3, "min_severity": "high"}));
+        assert_eq!(newest["scanned"], 3);
+        let rows = newest["items"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        let actual = rows[0].as_str().unwrap();
+        assert!(actual.starts_with(r#"{"cache_key":"first","updated_at":"z","severity":"HIGH""#));
+        let item: Value = serde_json::from_str(actual).unwrap();
+        assert_eq!(item["cache_key"], "from payload");
+        assert_eq!(item["title"], "first");
+
+        for id in ["primary", "shared"] {
+            let result = page(
+                &db,
+                json!({"limit": null, "advisory_id_json": json!(id).to_string()}),
+            );
+            assert_eq!(result["scanned"], 4);
+            assert_eq!(result["items"], json!([actual]));
+        }
+        assert_eq!(
+            page(&db, json!({"advisory_id_json":r#""absent""#}))["items"],
+            json!([])
+        );
+        seed(&db, "empty", "{  }", "b");
+        let empty = page(
+            &db,
+            json!({"limit": 1, "after":{"updated_at":"z","rowid":3}}),
+        );
+        let actual = empty["items"][0].as_str().unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(actual).unwrap(),
+            json!({"cache_key":"empty","updated_at":"b"})
+        );
+    }
+
+    #[test]
+    fn older_cache_json_keeps_nonfinite_numbers_and_distinct_surrogate_ids() {
+        let db = database();
+        let legacy = r#"{"id":"legacy-\uD800","counter":NaN}"#;
+        seed(&db, "legacy", legacy, "z");
+        let different = page(&db, json!({"advisory_id_json": r#""legacy-\uD801""#}));
+        assert_eq!(different["items"], json!([]));
+        let same = page(&db, json!({"advisory_id_json": r#""legacy-\uD800""#}));
+        assert!(same["items"][0]
+            .as_str()
+            .unwrap()
+            .ends_with(r#""counter":NaN}"#));
+    }
+
+    #[test]
+    fn later_corruption_is_not_hidden_by_a_prior_match_or_filter() {
+        let db = database();
+        let large = json!({"id":"target","body":"x".repeat(700_000)}).to_string();
+        seed(&db, "target", &large, "z");
+        seed(&db, "other", &large.replace("target", "other"), "a");
+        seed(&db, "invalid", "{not valid json", "0");
+        let first = page(&db, json!({"advisory_id_json":r#""target""#}));
+        assert_eq!(first["more"], true);
+        assert_eq!(first["scanned"], 1);
+        assert_eq!(first["items"].as_array().unwrap().len(), 1);
+        let later = page(
+            &db,
+            json!({"advisory_id_json":r#""target""#,"after": first["next"]}),
+        );
+        assert_eq!(later, json!({"invalid_payload":"{not valid json"}));
+    }
 }

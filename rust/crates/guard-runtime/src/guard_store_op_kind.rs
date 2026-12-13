@@ -125,6 +125,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "has_local_cli_block_rules"
         | "read_local_cli_capabilities"
         | "list_cached_advisories"
+        | "read_cached_advisory_cli_page"
         | "policy_source_contexts"
         | "matching_native_review_block"
         | "native_admitted_call" => Kind::Read,
