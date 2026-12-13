@@ -432,12 +432,14 @@ fn relay_settles_its_queued_receipt_after_the_publication_is_withdrawn() {
 
     let relay_request = serde_json::from_value(json!({
         "guard_home": home,
-        "batch": {"budget_ms": 250, "shutdown": false},
+        "batch": {"budget_ms": 250, "shutdown": false, "observation": {"cursor": null}},
     }))
     .unwrap();
     let bytes = commit_page(&relay_request, &fixture.store).unwrap();
     let response: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(response["record_count"], 1);
+    assert_eq!(response["observation"]["delta"]["records"], 1);
+    assert!(response["observation"]["quiesced"].is_null());
     assert_eq!(queue.pending_len(), 0);
     assert_eq!(count(home, "runtime_receipts"), before + 1);
 

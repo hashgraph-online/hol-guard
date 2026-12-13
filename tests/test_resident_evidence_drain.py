@@ -105,23 +105,35 @@ def test_resident_drain_shutdown_commits_the_final_page_in_one_request(tmp_path:
     assert json.loads(requests[0]["payload"])["request"]["batch"]["shutdown"] is True
 
 
+@pytest.mark.parametrize("projected", [False, True])
 def test_native_observer_counts_without_replaying_a_lost_reply_and_requires_shutdown_proof(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, projected: bool
 ) -> None:
     host = _host(tmp_path)
     executable = tmp_path / "runtime"
     publication = "a" * 32
+    features = [resident_evidence_drain.EVIDENCE_CONSUMER_FEATURE]
+    if projected:
+        features.append("hook-direct-evidence-observation-v1")
     host.policy_snapshot_publisher = SimpleNamespace(
         _last_runtime_status=SimpleNamespace(
             identity=SimpleNamespace(path=executable),
-            capabilities=SimpleNamespace(features=[resident_evidence_drain.EVIDENCE_CONSUMER_FEATURE]),
+            capabilities=SimpleNamespace(features=features),
         ),
         direct_evidence_consumer=lambda: (17, publication),
     )
     totals = {"pages": 2, "records": 5, "failures": 1}
     observed = _batch(record_count=0, pages=0, consumer={"quiesced": False, "totals": totals})
     complete = _batch(record_count=0, pages=0, consumer={"quiesced": True, "totals": totals})
-    replies = iter([observed, None, observed, None, observed, complete])
+    if projected:
+        cursor = {"epoch": "e1", "totals": totals}
+        zero = {"pages": 0, "records": 0, "failures": 0}
+        first = _batch(record_count=0, pages=0, observation={"delta": totals, "cursor": cursor, "quiesced": None})
+        idle = _batch(record_count=0, pages=0, observation={"delta": zero, "cursor": cursor, "quiesced": None})
+        complete = _batch(record_count=0, pages=0, observation={"delta": zero, "cursor": cursor, "quiesced": True})
+        replies = iter([first, None, idle, None, observed, complete])
+    else:
+        replies = iter([observed, None, observed, None, observed, complete])
     batches: list[dict[str, object]] = []
     slept: list[float] = []
     monkeypatch.setattr(resident_evidence_drain.time, "sleep", slept.append)
@@ -138,6 +150,10 @@ def test_native_observer_counts_without_replaying_a_lost_reply_and_requires_shut
     assert (drain.pages, drain.records) == (2, 5)
     assert [batch["shutdown"] for batch in batches] == [False, False, False, True, True, True]
     assert all(batch["consumer"] == {"resident_generation": 17, "publication": publication} for batch in batches)
+    if projected:
+        assert batches[0]["observation"] == {"cursor": None}
+        assert all(batch["observation"] == {"cursor": cursor} for batch in batches[1:])
+        assert drain.failures == 4
     assert len(slept) == 2
 
 
