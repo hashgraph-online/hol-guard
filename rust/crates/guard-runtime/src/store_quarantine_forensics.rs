@@ -59,7 +59,7 @@ struct Facts {
     sqlite_errorcode: Option<i64>,
     sqlite_errorname: Option<String>,
     probe: Option<Map<String, Value>>,
-    files: Map<String, Value>,
+    files: Option<Map<String, Value>>,
     pid: i64,
     guard_version: String,
     sqlite_version: String,
@@ -143,7 +143,13 @@ fn record(guard_home: &str, quarantine_id: &str, facts: Facts) -> Map<String, Va
     payload.insert("error_class".into(), json!(facts.error_class));
     payload.insert("error_message".into(), json!(message));
     payload.insert("probe".into(), json!(facts.probe));
-    payload.insert("files".into(), Value::Object(facts.files));
+    let files = facts.files.unwrap_or_else(|| {
+        facts
+            .store_path
+            .as_deref()
+            .map_or_else(Map::new, |path| quarantine_file_stats(Path::new(path)))
+    });
+    payload.insert("files".into(), Value::Object(files));
     payload.insert("pid".into(), json!(facts.pid));
     payload.insert("guard_version".into(), json!(facts.guard_version));
     payload.insert(
@@ -167,6 +173,47 @@ fn record(guard_home: &str, quarantine_id: &str, facts: Facts) -> Map<String, Va
         payload.insert("process".into(), json!(process));
     }
     payload
+}
+
+/// Record identity and size for the store and any regular SQLite sidecars.
+fn quarantine_file_stats(path: &Path) -> Map<String, Value> {
+    [("db", ""), ("wal", "-wal"), ("shm", "-shm")]
+        .into_iter()
+        .filter_map(|(label, suffix)| {
+            let mut candidate = path.as_os_str().to_os_string();
+            candidate.push(suffix);
+            let candidate = Path::new(&candidate);
+            let metadata = fs::symlink_metadata(candidate).ok()?;
+            if !metadata.is_file() {
+                return None;
+            }
+            file_stats(candidate, &metadata).map(|stats| (label.to_owned(), stats))
+        })
+        .collect()
+}
+
+#[cfg(unix)]
+fn file_stats(_path: &Path, metadata: &fs::Metadata) -> Option<Value> {
+    use std::os::unix::fs::MetadataExt;
+
+    Some(json!({
+        "size": metadata.len(),
+        "dev": metadata.dev(),
+        "ino": metadata.ino(),
+        "mtime_ns": i128::from(metadata.mtime()) * 1_000_000_000 + i128::from(metadata.mtime_nsec()),
+    }))
+}
+
+#[cfg(windows)]
+fn file_stats(path: &Path, _metadata: &fs::Metadata) -> Option<Value> {
+    let stats = guard_runtime_windows_process::link_stat(path).ok()?;
+    let unix_epoch_filetime = 116_444_736_000_000_000_i128;
+    Some(json!({
+        "size": stats.size,
+        "dev": stats.volume_serial,
+        "ino": stats.file_index,
+        "mtime_ns": (i128::from(stats.last_write_time) - unix_epoch_filetime) * 100,
+    }))
 }
 
 /// True when `version` predates the WAL-reset fix on its release branch. A

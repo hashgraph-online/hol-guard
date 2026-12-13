@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -28,10 +29,19 @@ def _forensics_records(guard_home: Path) -> list[Path]:
     return sorted(guard_home.glob("guard.db.corrupt-*.forensics.json"))
 
 
-def test_quarantine_writes_an_owner_only_forensics_record(tmp_path: Path) -> None:
+def test_quarantine_writes_an_owner_only_forensics_record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard import sqlite_quarantine_forensics
+
     guard_home = tmp_path / "guard"
     guard_home.mkdir()
-    corrupt_bytes = _corrupt_store(guard_home / "guard.db")
+    database = guard_home / "guard.db"
+    corrupt_bytes = _corrupt_store(database)
+    metadata = database.stat()
+
+    def unexpected_python_stat(_path: Path) -> dict[str, dict[str, int]]:
+        pytest.fail("The current runtime must collect quarantine file metadata.")
+
+    monkeypatch.setattr(sqlite_quarantine_forensics, "quarantine_file_stats", unexpected_python_stat)
 
     GuardStore(guard_home, prime_policy_integrity=False)
 
@@ -54,6 +64,10 @@ def test_quarantine_writes_an_owner_only_forensics_record(tmp_path: Path) -> Non
     files = payload["files"]
     assert files["db"]["size"] == len(corrupt_bytes)
     assert set(files["db"]) == {"size", "dev", "ino", "mtime_ns"}
+    assert files["db"]["mtime_ns"] == metadata.st_mtime_ns
+    if sys.platform != "win32":
+        assert files["db"]["dev"] == metadata.st_dev
+        assert files["db"]["ino"] == metadata.st_ino
     assert isinstance(payload["pid"], int)
     assert payload["guard_version"]
     # Forensics must never leak absolute paths.
