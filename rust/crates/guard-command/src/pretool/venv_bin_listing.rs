@@ -194,6 +194,7 @@ fn link_hops_screened(path: &Path) -> bool {
         let hop = parent.join(name);
         if guard_secure_fs::sensitive_path_family(&hop).is_some()
             || guard_secure_fs::credential_named_path(&hop)
+            || guard_secure_fs::credential_directory_path(&hop)
             || guard_secure_fs::sensitive_path_family(&destination).is_some()
             || guard_secure_fs::credential_named_path(&destination)
         {
