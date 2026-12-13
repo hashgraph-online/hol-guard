@@ -10,6 +10,9 @@ use crate::native_command_program::source::{
 use serde_json::{json, Value};
 use std::io::{BufRead, Read, Write};
 
+#[path = "install_connect_guide.rs"]
+mod install_connect_guide;
+
 #[cfg(guard_source_bootstrap)]
 #[path = "source_compiler_receipt.rs"]
 mod receipt;
@@ -125,6 +128,7 @@ pub fn is_command(arguments: &[String]) -> bool {
         "compiler-info"
         | "compile-bootstrap-stream"
         | "export-trust"
+        | "export-install-connect-guide"
         | "export-built"
         | "authoring-context"
         | "authoring-index"
@@ -282,6 +286,9 @@ fn run(arguments: &[String], pointer: &mut String) -> Result<Value, &'static str
 /// Run one accepted argument vector to completion, returning the process exit
 /// code. Stdout bytes and error JSON match the standalone compiler exactly.
 pub fn main(arguments: Vec<String>) -> i32 {
+    if arguments == ["export-install-connect-guide"] {
+        return install_connect_guide::export(std::io::stdout().lock());
+    }
     if arguments == ["github-classify-serve"] {
         return github_classify_serve();
     }
@@ -357,6 +364,7 @@ mod tests {
     fn is_command_matches_only_the_accepted_argument_shapes() {
         for accepted in [
             vec!["export-trust"],
+            vec!["export-install-connect-guide"],
             vec!["export-built"],
             vec!["schema"],
             vec!["descriptor-schema"],
@@ -380,6 +388,7 @@ mod tests {
             vec!["check", "f".repeat(64).as_str(), "extra"],
             vec!["compile", "extra"],
             vec!["export-trust", "extra"],
+            vec!["export-install-connect-guide", "extra"],
             vec!["unknown-op"],
             vec!["self-test"],
         ] {
