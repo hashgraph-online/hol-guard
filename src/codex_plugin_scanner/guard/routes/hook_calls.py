@@ -15,9 +15,9 @@ from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import parse_qs
 
 from ..library_call_deadline import LIBRARY_CALL_DEADLINE
+from ..native_hook_availability import native_runtime_harness_query
 from ..store import GuardStore
 from .codex_live_prepared import apply_store_effects as _codex_live_store_effects
 from .codex_live_prepared import decode_prepared
@@ -68,12 +68,6 @@ def _deadline(args: Mapping[str, Any]) -> float:
 def _payload(args: Mapping[str, Any]) -> dict[str, object]:
     payload = args.get("payload")
     return dict(payload) if isinstance(payload, dict) else {}
-
-
-def _legacy_runtime_harness(args: Mapping[str, Any]) -> str | None:
-    query = args.get("query")
-    values = parse_qs(query).get("runtime-harness") if isinstance(query, str) else None
-    return (values[-1].strip() or None) if values else None
 
 
 def _review_fail_safe(reason_code: str) -> dict[str, object]:
@@ -214,9 +208,14 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
     # A current daemon supplies null when it found no override. Only older
     # daemons omit the field and need the library to interpret the raw query.
     runtime_harness = args.get("runtime_harness")
-    if "runtime_harness" not in args:
-        runtime_harness = _legacy_runtime_harness(args)
-    elif runtime_harness is not None and (
+    if "runtime_harness" not in args and (query := _text(args.get("query"))):
+        projected_harness = native_runtime_harness_query(
+            query, guard_home=Path(guard_home) if guard_home else store.guard_home, deadline=deadline
+        )
+        if projected_harness is None or "runtime_harness" not in projected_harness:
+            return _review_fail_safe("daemon_worker_exception")
+        runtime_harness = projected_harness["runtime_harness"]
+    if runtime_harness is not None and (
         not isinstance(runtime_harness, str) or not runtime_harness or runtime_harness != runtime_harness.strip()
     ):
         return _review_fail_safe("daemon_worker_exception")
