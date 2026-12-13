@@ -491,9 +491,10 @@
    "class": "python_semantic",
    "paths": [
     "src/codex_plugin_scanner/guard/cli/commands_hook*.py",
-    "src/codex_plugin_scanner/guard/cli/commands_support_*.py"
+    "src/codex_plugin_scanner/guard/cli/commands_support_*.py",
+    "src/codex_plugin_scanner/guard/cli/daemon_status_legacy.py"
    ],
-   "current": "hook CLI presentation, approval continuation, and final harness projection",
+   "current": "hook CLI presentation, approval continuation, final harness projection, and passive daemon status compatibility for a missing or pre-report runtime",
    "target": "presentation and orchestration only"
   },
   {
@@ -534,6 +535,7 @@
     "src/codex_plugin_scanner/guard/native_mode.py",
     "src/codex_plugin_scanner/guard/native_daemon_launch_environment.py",
     "src/codex_plugin_scanner/guard/native_daemon_manage.py",
+    "src/codex_plugin_scanner/guard/cli/daemon_status.py",
     "src/codex_plugin_scanner/guard/native_claude_session_start_transport.py",
     "src/codex_plugin_scanner/guard/native_daemon_failure.py",
     "src/codex_plugin_scanner/guard/native_daemon_client.py",
