@@ -193,7 +193,7 @@ def test_resident_review_retry_decision_adapts_the_protocol(
     }
 
 
-def test_refresh_falls_back_to_standalone_rust_with_the_original_deadline(monkeypatch, tmp_path: Path) -> None:
+def test_refresh_falls_back_to_a_bounded_standalone_rust_call(monkeypatch, tmp_path: Path) -> None:
     clock = Clock()
     monkeypatch.setattr(fence, "time", clock)
 
@@ -202,7 +202,7 @@ def test_refresh_falls_back_to_standalone_rust_with_the_original_deadline(monkey
 
     def standalone(feature, command, request, *, deadline, output_limit):
         assert (feature, command) == ("hook-review-refresh-v1", "hook-review-refresh")
-        assert deadline == 12.0
+        assert deadline == 10.35
         assert output_limit == 4096
         envelope = request()
         assert envelope["remaining_ms"] == 1750

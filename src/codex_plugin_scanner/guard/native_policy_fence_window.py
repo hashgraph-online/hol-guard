@@ -90,14 +90,16 @@ def _fence_request(
         and action in {"review_decide", "review_post_tool_decide"}
         and fields.get("failure_code") != POLICY_SOURCE_FENCE_ERROR
     ):
-        # The standalone planner is read-only. Fence waits must still use the
-        # resident, which owns registration for the resulting attempt.
+        # Limit this read-only planner to one short call. The hook still
+        # needs time to acquire a binding and render under its own deadline.
+        # Fence waits use the resident, which registers the resulting attempt.
+        planner_deadline = min(deadline, time.monotonic() + _TIMEOUT_SECONDS)
         try:
             fallback = runtime_answer(
                 "hook-review-refresh-v1",
                 "hook-review-refresh",
                 lambda: {**request, "remaining_ms": _remaining_ms(deadline, time.monotonic())},
-                deadline=deadline,
+                deadline=planner_deadline,
                 output_limit=4096,
             )
         except (OSError, RuntimeError, TypeError, ValueError):
