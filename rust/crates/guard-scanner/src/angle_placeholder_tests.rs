@@ -29,6 +29,7 @@ fn an_angle_bracket_description_is_not_a_credential() {
         "API_TOKEN=\"<YOUR_API_TOKEN>\"\n",
         "    export API_TOKEN=\"<token from the dashboard>\"\n",
         "admin_password: '<a locally generated value>'\n",
+        "Set it with API_TOKEN=\"<token from the dashboard>\".\n",
         "Run it with TOKEN=<Personal Access Token>.\n",
     ] {
         assert!(found(line, false).is_empty(), "{line}");
@@ -60,10 +61,24 @@ fn a_bracket_holding_or_joined_to_a_key_still_counts() {
         format!("PASSWORD=<your password>){value}\n"),
         format!("PASSWORD=<your password>]{value}\n"),
         format!("PASSWORD=<your password>;{value}\n"),
+        format!("PASSWORD=<your password>\u{a0}{value}\n"),
+        format!("PASSWORD=\"<your password>\".{value}\n"),
         format!("PASSWORD=\"<your password>\",{value}\n"),
         // A bracket that never closes.
         format!("PASSWORD=<your password {value}\n"),
     ] {
         assert!(!found(&line, false).is_empty(), "{line}");
     }
+}
+
+/// The bracket search stops at its byte cap even when that cap falls inside
+/// a character, rather than reading the rest of the line.
+#[test]
+fn a_cap_inside_a_character_stays_bounded() {
+    let spaced = crate::angle_placeholder::spaced;
+    for width in 60..70 {
+        let rest = format!(" {}\u{e9}> tail", "a".repeat(width));
+        assert!(spaced("<your", &rest).is_none(), "{width}");
+    }
+    assert!(spaced("<your", " password>").is_some());
 }

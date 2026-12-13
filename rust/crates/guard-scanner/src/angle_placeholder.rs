@@ -36,15 +36,17 @@ pub(crate) fn spaced<'r>(value: &str, rest_of_line: &'r str) -> Option<(String, 
             .and_then(|inner| inner.strip_suffix('>'))
         {
             return (descriptive(body) && ends_the_value(rest_of_line))
-                .then(|| (value.to_owned(), rest_of_line));
+                .then(|| (value.to_owned(), past_full_stop(rest_of_line)));
         }
     }
     if opened.contains('>') || !rest_of_line.starts_with(' ') {
         return None;
     }
-    let window = rest_of_line
-        .get(..rest_of_line.len().min(MAX_BODY + 1))
-        .unwrap_or(rest_of_line);
+    let mut end = rest_of_line.len().min(MAX_BODY + 1);
+    while !rest_of_line.is_char_boundary(end) {
+        end -= 1;
+    }
+    let window = &rest_of_line[..end];
     let close = window.find('>')?;
     let body = format!("{opened}{}", &rest_of_line[..close]);
     if !descriptive(&body) {
@@ -58,19 +60,26 @@ pub(crate) fn spaced<'r>(value: &str, rest_of_line: &'r str) -> Option<(String, 
         ),
         None => (format!("<{body}>"), after),
     };
-    ends_the_value(after).then_some((whole, after))
+    ends_the_value(after).then(|| (whole, past_full_stop(after)))
+}
+
+/// The text after a sentence's full stop that `ends_the_value` accepted, so
+/// the caller does not read the stop as a literal joined to the value.
+fn past_full_stop(after: &str) -> &str {
+    after.strip_prefix('.').unwrap_or(after)
 }
 
 /// Whether the text after the placeholder ends the value rather than joining
 /// more characters to it. Closing punctuation such as `,` or `)` may follow,
 /// but only whitespace, the end of the line or a sentence's full stop may
-/// come after it, so `<your password>,Kq7v...` still joins a key.
+/// come after it, so `<your password>,Kq7v...` still joins a key. Only ASCII
+/// whitespace ends a shell word, so a no-break space does not.
 fn ends_the_value(after: &str) -> bool {
     let rest = after.trim_start_matches([',', ';', ')', ']', '}', '`', '"', '\'']);
     let mut chars = rest.chars();
     chars.next().is_none_or(|next| match next {
-        '.' => chars.next().is_none_or(char::is_whitespace),
-        _ => next.is_whitespace(),
+        '.' => chars.next().is_none_or(|after| after.is_ascii_whitespace()),
+        _ => next.is_ascii_whitespace(),
     })
 }
 
