@@ -79,7 +79,6 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
         crate::hook_payload_facts_op::HOOK_PAYLOAD_FACTS_FEATURE.into(),
         crate::hook_review_binding_op::HOOK_REVIEW_BINDING_FEATURE.into(),
         crate::hook_policy_admission_op::HOOK_POLICY_ADMISSION_FEATURE.into(),
-        crate::continuation_claim_wait::FEATURE.into(),
         crate::hook_connector_facts_op::HOOK_CONNECTOR_FACTS_FEATURE.into(),
         crate::hook_policy_fence_window_op::HOOK_POLICY_FENCE_WINDOW_FEATURE.into(),
         crate::hook_policy_fence_window_op::HOOK_REVIEW_FENCE_FEATURE.into(),
