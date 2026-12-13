@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use crate::hook_evidence_writer_op::{
     HookEvidenceWriterActionV1, HookEvidenceWriterRequestV1, HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA,
@@ -106,6 +106,7 @@ fn action(call: &[u8]) -> Option<HookEvidenceWriterActionV1> {
     let mut effect = crate::strict_json_value(body).ok()?;
     let method = effect.get_mut("method")?.take();
     let fields = effect.get_mut("fields")?.as_object_mut()?;
+    let mut discovery_recorded = None;
     let name = match method.as_str()? {
         "submit_hook_edge_evidence" => {
             if let Some(response) = fields
@@ -122,29 +123,31 @@ fn action(call: &[u8]) -> Option<HookEvidenceWriterActionV1> {
             }
             "submit_hook_edge_evidence"
         }
-        "submit_post_tool_edge_evidence" => post_tool_action(fields)?,
+        "submit_post_tool_edge_evidence" => {
+            discovery_recorded = Some(
+                fields
+                    .remove("discovery_recorded")
+                    .unwrap_or(Value::Bool(false))
+                    .as_bool()?,
+            );
+            if fields.get("payload").is_none_or(Value::is_null) {
+                fields.remove("harness");
+            } else {
+                fields.insert("event".to_owned(), json!("PostToolUse"));
+            }
+            "submit_post_tool_activity"
+        }
         "submit_post_tool_activity" => "submit_post_tool_activity",
         _ => return None,
     };
     fields.insert("action".to_owned(), json!(name));
-    serde_json::from_value(effect.get_mut("fields")?.take()).ok()
-}
-
-fn post_tool_action(fields: &mut Map<String, Value>) -> Option<&'static str> {
-    let discovery_recorded = fields
-        .remove("discovery_recorded")
-        .unwrap_or(Value::Bool(false));
-    if fields.get("payload").and_then(Value::as_object).is_some() {
-        fields.insert("event".to_owned(), json!("PostToolUse"));
-        if discovery_recorded.as_bool()? {
-            return Some("submit_remaining_post_tool_activity");
+    let action = serde_json::from_value(effect.get_mut("fields")?.take()).ok()?;
+    match (action, discovery_recorded) {
+        (HookEvidenceWriterActionV1::SubmitPostToolActivity(activity), Some(recorded)) => {
+            activity.into_submission(true, recorded)
         }
-    } else if fields.get("payload").is_none_or(Value::is_null) {
-        fields.remove("harness");
-        fields.remove("payload");
-        return Some("submit_native_decision_receipt");
+        (action, _) => Some(action),
     }
-    Some("submit_post_tool_activity")
 }
 
 fn reply_outcome(reply: &[u8], request_id: &str, digest: &str) -> Option<Outcome> {
