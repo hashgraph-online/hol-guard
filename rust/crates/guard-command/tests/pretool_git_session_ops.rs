@@ -510,27 +510,47 @@ fn dependency_symlink_is_quiet_only_between_checkouts_of_one_repository() {
         format!("ln -sn {primary}/node_modules {worktree}/node_modules"),
         format!("ln -s -f {primary}/node_modules {worktree}/node_modules"),
         format!("ln {primary}/node_modules {worktree}/node_modules"),
-        format!("ln -s {primary}/node_modules {worktree}/.envrc"),
-        format!("ln -s {primary}/node_modules {worktree}/src/node_modules"),
         format!("ln -s {primary}/missing {worktree}/node_modules"),
-        format!("ln -s {primary}/tracked.txt {worktree}/tracked-link"),
-        format!("ln -s {primary}/.git {worktree}/git-dir"),
-        format!("ln -s {primary}/.cache {worktree}/cache"),
-        format!("ln -s {primary} {worktree}/primary"),
-        format!(
-            "ln -s {}/node_modules {worktree}/node_modules",
-            unrelated.display()
-        ),
         format!("ln -s {primary}/node_modules {worktree}/tracked.txt"),
         format!(
             "ln -s {primary}/node_modules {}/node_modules",
             unrelated.display()
         ),
         format!("ln -s {}/.ssh {worktree}/keys", session.home.display()),
-        format!("ln -s {primary}/node_modules {worktree}/node_modules && id"),
     ] {
         session.assert_not_allow(&command);
     }
+    // The session folder holds the primary checkout, so its linked worktree is
+    // written like the folder itself: any other link gets the decision it
+    // would get inside the primary checkout.
+    let mut mismatches = Vec::new();
+    for (source, destination) in [
+        (format!("{primary}/node_modules"), ".envrc"),
+        (format!("{primary}/node_modules"), "src/node_modules"),
+        (format!("{primary}/tracked.txt"), "tracked-link"),
+        (format!("{primary}/.git"), "git-dir"),
+        (format!("{primary}/.cache"), "cache"),
+        (primary.to_string(), "primary"),
+        (
+            format!("{}/node_modules", unrelated.display()),
+            "dependency-link",
+        ),
+    ] {
+        for suffix in ["", " && id"] {
+            let decide = |checkout: &dyn std::fmt::Display| {
+                let command = format!("ln -s {source} {checkout}/{destination}{suffix}");
+                let result = session.evaluate(&command);
+                (result.minimum_action, result.reason_code)
+            };
+            let (in_worktree, in_primary) = (decide(&worktree), decide(&primary));
+            if in_worktree.0 != in_primary.0 {
+                mismatches.push(format!(
+                    "{source} -> {destination}{suffix}: {in_worktree:?} vs {in_primary:?}"
+                ));
+            }
+        }
+    }
+    assert!(mismatches.is_empty(), "{mismatches:#?}");
 }
 
 #[test]
