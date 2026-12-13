@@ -2748,11 +2748,11 @@
   },
   {
    "verdict": "windows-equivalent",
-   "note": "The MCP stdio session feature is advertised on both: a process group on Unix, a kill-on-close job object on Windows. The predicate names both platforms because only a third platform lacks it.",
+   "note": "The MCP stdio session feature is advertised on both: a process group on Unix, a kill-on-close job object on Windows. The predicate names both platforms because only a third platform lacks it. Restricted-backend-v1 is also advertised on Unix and Windows, which each select a real supervisor; unsupported third platforms advertise neither and the restricted backend returns Unsupported. This records the platform dispatch, not a claim of native runtime qualification.",
    "file": "rust/crates/guard-runtime/src/resident_protocol.rs",
    "item": "fn capabilities -- cfg! expression",
    "cfg": "any(unix, windows)",
-   "body": "5c9d940d209c"
+   "body": "53e9abbdf75f"
   },
   {
    "verdict": "windows-unsupported",
@@ -2857,6 +2857,14 @@
    "note": "There is no AF_UNIX listener off Unix; `serve_loopback` below is the Windows transport.",
    "cfg": "not(unix)",
    "body": "4515fd3b278a"
+  },
+  {
+   "verdict": "other-platform",
+   "note": "Unix uses the contained workspace supervisor and Windows selects restricted_backend_windows::supervise. This fallback is only for other platforms and returns io::ErrorKind::Unsupported without launching a target.",
+   "file": "rust/crates/guard-runtime/src/restricted_backend.rs",
+   "item": "fn supervise(_: &Request, _: &File, _: &File, _: BufReader<io::Stdin>) -> io::Result<(i32, bool)>",
+   "cfg": "not(any(unix, windows))",
+   "body": "37054b61ccf7"
   },
   {
    "verdict": "windows-equivalent",
