@@ -66,14 +66,17 @@ pub(crate) fn spaced<'r>(value: &str, rest_of_line: &'r str) -> Option<(String, 
     ends_the_value(after).then(|| (whole, past_full_stop(after)))
 }
 
-/// The text after a sentence's full stop that `ends_the_value` accepted, so
-/// the caller does not read the stop, or the closing punctuation before it,
-/// as a literal joined to the value.
+/// The text the caller still reads after the placeholder. When a sentence's
+/// full stop ends the value, the punctuation before the stop is kept, so a
+/// closing `)` or quote still bounds the expression, and the next sentence is
+/// left out.
 fn past_full_stop(after: &str) -> &str {
-    after
-        .trim_start_matches(CLOSERS)
-        .strip_prefix('.')
-        .unwrap_or(after)
+    let rest = after.trim_start_matches(CLOSERS);
+    if rest.starts_with('.') {
+        &after[..after.len() - rest.len()]
+    } else {
+        after
+    }
 }
 
 /// Whether the text after the placeholder ends the value rather than joining
