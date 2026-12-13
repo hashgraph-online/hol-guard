@@ -200,6 +200,10 @@ fn prepare(input: &Value) -> Result<Value, RestrictedPytestError> {
     if tool.build {
         plan.insert("output_roots".to_owned(), json!(output_roots));
     }
+    let home = request.get("home").and_then(Value::as_str).map(Path::new);
+    if let Some(borrowed) = borrowed_modules(&modules, &workspace, home) {
+        plan.insert("read_only_roots".to_owned(), json!([borrowed]));
+    }
     Ok(Value::Object(plan))
 }
 
@@ -374,6 +378,32 @@ fn tool_entry(tool: &Tool, workspace: &Path, cwd: &Path) -> Option<(PathBuf, Pat
         }
     }
     Some((modules, entry))
+}
+
+/// The main checkout's `node_modules` a linked worktree borrows through a
+/// link, which the run reads the tool from.
+///
+/// A worktree beside its main checkout often links its `node_modules` there
+/// rather than installing a second copy. The workspace sandbox already reads
+/// that checkout, so a run that starts below the workspace by an absolute
+/// `cd` reads the same files a relative `cd` does there. Only the resolved
+/// `node_modules` directory is granted, read-only, and only when it lies in
+/// the admissible main checkout of the workspace's own linked worktree, never
+/// in its `.git`.
+fn borrowed_modules(modules: &Path, workspace: &Path, home: Option<&Path>) -> Option<PathBuf> {
+    let resolved = modules.canonicalize().ok()?;
+    if resolved.starts_with(workspace)
+        || resolved.file_name().and_then(OsStr::to_str) != Some("node_modules")
+        || !resolved.is_dir()
+    {
+        return None;
+    }
+    let (common, _) = crate::pretool::workspace_git_config::linked_git_dirs(workspace, home)?;
+    if !super::workspace_linked::admissible_checkout(&common, home) {
+        return None;
+    }
+    let checkout = common.parent()?;
+    (resolved.starts_with(checkout) && !resolved.starts_with(&common)).then_some(resolved)
 }
 
 #[cfg(test)]
