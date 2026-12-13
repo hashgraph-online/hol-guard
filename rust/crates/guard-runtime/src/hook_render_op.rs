@@ -162,6 +162,27 @@ fn render(
         }
         return Ok(cli_payload(CliOutcome::Document(document)));
     }
+    if request.kind == "review_queue_failed" {
+        let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
+        let mut verdict = object_of(params.get("verdict"))
+            .ok_or("native_hook_render_invalid")?
+            .clone();
+        for (key, value) in [
+            ("decision", "deny"),
+            ("minimum_action", "block"),
+            ("policy_action", "block"),
+            ("reason_code", "native_review_queue_failed"),
+            (
+                "reason",
+                "HOL Guard could not record this review for approval.",
+            ),
+        ] {
+            verdict.insert(key.to_owned(), Value::String(value.to_owned()));
+        }
+        return Ok(cli_payload(CliOutcome::Document(pre_tool(
+            harness, &verdict,
+        ))));
+    }
     if request.kind == "fail_closed_verdict" {
         let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
         let verdict = object_of(params.get("verdict")).ok_or("native_hook_render_invalid")?;
@@ -407,3 +428,7 @@ fn render_edge(request: &HookRenderRequestV1) -> Result<Object, &'static str> {
 #[cfg(test)]
 #[path = "hook_render_op_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "hook_render_review_queue_failure_tests.rs"]
+mod review_queue_failure_tests;
