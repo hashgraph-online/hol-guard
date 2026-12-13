@@ -402,3 +402,31 @@ fn an_unpaired_double_quote_in_a_loop_substitution_keeps_its_review() {
         assert_ne!(decision(&controls, command).0, "allow", "{command}");
     }
 }
+
+/// A poll that leaves through `exit` opens the way the same poll leaving
+/// through `break` does.
+#[test]
+fn a_poll_that_leaves_through_exit_allows() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        r#"for i in 1 2 3; do n=$(gh pr checks 12 --repo example-org/widgets | wc -l); case "$n" in 0) exit 0;; esac; sleep 5; done"#,
+        r#"for i in $(seq 1 5); do n=$(gh pr checks 12 --repo example-org/widgets | wc -l); [ "$n" -eq 0 ] && exit; sleep 5; done; echo "left: $n""#,
+    ] {
+        assert_eq!(decision(&controls, command).0, "allow", "{command}");
+    }
+}
+
+/// An exit status the shell reads for itself, a step after the loop, or a
+/// step in the poll keeps its own answer.
+#[test]
+fn a_poll_that_leaves_through_exit_keeps_its_steps_answers() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        r#"for i in 1 2; do n=$(gh pr checks 12 --repo example-org/widgets | wc -l); [ "$n" -eq 0 ] && exit "$(cat ~/.ssh/id_rsa)"; sleep 5; done"#,
+        r#"for i in 1 2; do n=$(gh pr checks 12 --repo example-org/widgets | wc -l); [ "$n" -eq 0 ] && exit 0; sleep 5; done; rm -rf build"#,
+        r#"for i in 1 2; do n=$(cat ~/.ssh/id_rsa | wc -l); [ "$n" -eq 0 ] && exit 0; sleep 5; done"#,
+        r#"for i in 1 2; do n=$(gh pr checks 12 --repo example-org/widgets | wc -l); [ "$n" -eq 0 ] && exit 0; rm -rf build; done"#,
+    ] {
+        assert_ne!(decision(&controls, command).0, "allow", "{command}");
+    }
+}

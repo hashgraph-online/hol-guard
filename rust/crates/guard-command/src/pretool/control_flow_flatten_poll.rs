@@ -14,9 +14,11 @@
 //! (`true` or `:` for `while`, `false` for `until`), the body holds plain
 //! bindings, at most one exit and nothing but `sleep`, `echo` and `printf`
 //! besides, and no item opens a file. The exit is an `if`, a `TEST && break`,
-//! or a `case` on a bound name whose leaving arm ends in `break`. An expansion may only read a name an
-//! earlier binding of the same pass filled, so the flat list reads the value
-//! the loop read. Every other shape keeps its review.
+//! or a `case` on a bound name whose leaving arm ends in `break`. `exit` or
+//! `exit N` leaves the same way: it also skips the commands after the loop,
+//! which the flat list still holds, so the list is never less than what
+//! runs. An expansion may only read a name an earlier binding of the same
+//! pass filled, so the flat list reads the value the loop read. Every other shape keeps its review.
 
 use super::super::for_loop_unroll::body::{body_items, body_items_keeping_substitutions};
 use super::super::for_loop_unroll::{ordinary_loop_name, valid_identifier};
@@ -97,7 +99,7 @@ fn poll_body(
                 if separator != "; " {
                     return None;
                 }
-                if step == "break" {
+                if leaves_poll(&step) {
                     break;
                 }
                 // A counted loop may run out of passes before this step
@@ -123,7 +125,7 @@ fn poll_body(
         } else if separator == " && " {
             // `TEST && break`
             let (exit, after) = items.next()?;
-            if exit != "break" || after != "; " || !asks(&text, &bound) {
+            if !leaves_poll(&exit) || after != "; " || !asks(&text, &bound) {
                 return None;
             }
             parts.push((text, "; "));
@@ -172,6 +174,19 @@ fn poll_body(
     assemble(&parts, "")
 }
 
+/// Whether `word` leaves the poll: `break`, or `exit` with no status or a
+/// plain decimal one. Any other status is an expansion or text the shell
+/// would read for itself.
+fn leaves_poll(word: &str) -> bool {
+    match word.strip_prefix("exit") {
+        Some("") => true,
+        Some(status) => status.strip_prefix(' ').is_some_and(|code| {
+            (1..=3).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_digit())
+        }),
+        None => word == "break",
+    }
+}
+
 /// Add the arms of a `case` exit to the flat list, and say whether every pass
 /// that stays sleeps in its arm. `None` when the `case` is not one a pass
 /// stands for.
@@ -187,7 +202,7 @@ fn case_exit_parts(
     let mut staying_arms_wait = exit.arms.iter().any(|arm| arm.catch_all);
     for arm in exit.arms {
         let (steps, leaving) = match arm.items.split_last() {
-            Some(((last, _), steps)) if last == "break" => (steps, true),
+            Some(((last, _), steps)) if leaves_poll(last) => (steps, true),
             _ => (arm.items.as_slice(), false),
         };
         let mut waited = false;
