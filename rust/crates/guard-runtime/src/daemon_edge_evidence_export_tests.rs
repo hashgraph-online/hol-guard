@@ -16,15 +16,25 @@ fn exports_match_the_recorded_daemon_bodies() {
 }
 
 #[test]
-fn a_float_python_writes_in_exponent_form_goes_to_the_daemon() {
+fn exports_keep_python_number_spelling() {
     let mut item = serde_json::Map::new();
     for field in FIELDS {
         item.insert(field.to_owned(), json!("x"));
     }
-    item.insert("confidence".to_owned(), json!(1e-7));
-    let items = [Value::Object(item)];
-    assert_eq!(json_text("t", &items), None);
-    assert_eq!(csv_text("t", &items), None);
+    for (number, expected) in [
+        (json!(1e-7), "1e-07"),
+        (json!(1e20), "1e+20"),
+        (json!(1.0), "1.0"),
+    ] {
+        item.insert("confidence".to_owned(), number);
+        let items = [Value::Object(item.clone())];
+        assert!(json_text("t", &items)
+            .unwrap()
+            .contains(&format!("\"confidence\": {expected},")));
+        assert!(csv_text("t", &items)
+            .unwrap()
+            .contains(&format!(",{expected},")));
+    }
 }
 
 #[test]
