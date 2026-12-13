@@ -300,9 +300,11 @@ class ExtensionControlHost:
                 # view and retry on the next backoff window.
                 return self.runtime.current()
             try:
-                self._migrate_installed_authority()
+                if self._migrate_installed_authority():
+                    return self.runtime.current()
             except _InstalledAuthorityMigrationError:
-                return self.runtime.current()
+                tampered = self.store._tampered_view(self.api.catalog_digest)
+                return self.runtime.refresh(tampered)
             self._installed_authority_retry_at = 0.0
             self._enroll_authority_by_default()
         try:
