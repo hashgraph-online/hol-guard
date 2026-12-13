@@ -158,6 +158,30 @@ def test_worker_route_uses_local_rust_when_older_resident_only_supplies_event(
     ) == (("copilotPermissionRequest", standalone_route) if standalone_route is not None else (None, None))
 
 
+@pytest.mark.parametrize("harness", ["Claude_Code", None])
+def test_legacy_runtime_harness_uses_installed_rust_for_an_older_resident(
+    harness: str | None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from codex_plugin_scanner.guard import native_hook_availability as policy
+
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.native_hook_render.native_hook_availability",
+        lambda *_args, **_kwargs: {"event_name": "PreToolUse"},
+    )
+
+    def runtime_answer(feature, command, request, **kwargs):
+        assert feature == "native-hook-availability-v1"
+        assert command == "hook-availability"
+        assert request == {"runtime_harness_query": "runtime-harness=Claude_Code"}
+        assert kwargs["deadline"] == 123.0
+        return {"runtime_harness": harness}
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.mdm.runtime_request.runtime_answer", runtime_answer)
+    assert policy.native_runtime_harness_query("runtime-harness=Claude_Code", guard_home=tmp_path, deadline=123.0) == {
+        "runtime_harness": harness
+    }
+
+
 def test_availability_response_uses_the_native_renderer(monkeypatch, tmp_path: Path) -> None:
     calls: list[dict[str, object]] = []
 
