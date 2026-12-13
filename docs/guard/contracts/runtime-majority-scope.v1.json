@@ -145,7 +145,7 @@
       {
         "id": "scanner-product",
         "category": "offline_scanner_product",
-        "reason": "Plugin-scanner product (offline scan, scoring, reporting); reached from the package __init__/CLI hub or AIBOM inventory but never invoked on a request-admission-to-enforcement route.",
+        "reason": "Plugin-scanner product (offline scan, scoring, reporting, release verification); reached from the package __init__/CLI hub or AIBOM inventory but never invoked on a request-admission-to-enforcement route.",
         "path": [
           "src/codex_plugin_scanner/scanner.py",
           "src/codex_plugin_scanner/scanner_support.py",
@@ -155,6 +155,7 @@
           "src/codex_plugin_scanner/_scanner_commands.py",
           "src/codex_plugin_scanner/ci_scaffold.py",
           "src/codex_plugin_scanner/verification.py",
+          "src/codex_plugin_scanner/release_provenance.py",
           "src/codex_plugin_scanner/reporting.py",
           "src/codex_plugin_scanner/trust_*.py",
           "src/codex_plugin_scanner/lint_fixes.py",
