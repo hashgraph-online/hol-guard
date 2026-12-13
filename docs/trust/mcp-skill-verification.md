@@ -1,5 +1,9 @@
 # Check an MCP skill for changes
 
+**Before you run either command**, review the server configuration and executable. The scanner
+runs the command in `.mcp.json` before it compares the skill digest. A pull request can change
+that command. Run untrusted changes in an isolated environment without CI secrets.
+
 Run this command from the directory containing `.mcp.json`. Replace `notes` with the configured
 stdio server name and use the skill URI it advertises. The scanner starts that server and reads
 the files listed in the selected skill manifest.
