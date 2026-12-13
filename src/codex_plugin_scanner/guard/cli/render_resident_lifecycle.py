@@ -89,7 +89,7 @@ def print_resident_lifecycle_note(console: Console, payload: dict[str, object]) 
 def _print_legacy_note(console: Console, lifecycle: dict[object, object]) -> None:
     cold_starts = _cold_start_line(lifecycle)
     state = lifecycle.get("state")
-    if state not in _LIFECYCLE_LEAD:
+    if not isinstance(state, str) or state not in _LIFECYCLE_LEAD:
         if state == "healthy" and cold_starts is not None:
             console.print(Text(f"Native runtime, last 24 hours. {cold_starts}"))
         return

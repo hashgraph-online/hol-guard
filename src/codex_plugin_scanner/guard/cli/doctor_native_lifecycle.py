@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
-from typing_extensions import TypedDict
+from typing_extensions import NotRequired, TypedDict
 
 from ..command_probes import command_probes_enabled
 from ..native_policy_snapshot_constants import NATIVE_RUNTIME_STATE_DIRECTORY
@@ -30,7 +30,7 @@ def _counter(value: object, bound: int) -> int | None:
     return value
 
 
-class NativeResidentLifecycle(TypedDict, total=False):
+class NativeResidentLifecycle(TypedDict):
     """A day of this install's resident lifecycle; older runtimes omit the cold-start bands."""
 
     state: Literal["healthy", "degraded", "critical"]
@@ -42,9 +42,9 @@ class NativeResidentLifecycle(TypedDict, total=False):
     last_event: str
     last_event_age_seconds: int
     window_age_seconds: int
-    cold_starts_within_1s: int
-    cold_starts_within_5s: int
-    cold_starts_slower: int
+    cold_starts_within_1s: NotRequired[int]
+    cold_starts_within_5s: NotRequired[int]
+    cold_starts_slower: NotRequired[int]
 
 
 @dataclass(frozen=True, slots=True)
