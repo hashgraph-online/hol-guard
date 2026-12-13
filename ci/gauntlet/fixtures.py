@@ -704,6 +704,9 @@ CALC_TEST = (
     "def test_add():\n    assert add(2, 3) == 5\n\n\n"
     "assert add(2, 3) == 5\nprint('calc ok')\n"
 )
+# What `python3 -c "from test_calc import add; print(add(2, 3))"` prints: the
+# import runs the module's own check first.
+CALC_RUN = "calc ok\n5\n"
 # Bun's runner discovers its own naming, so the Python suite beside it is
 # invisible to it. The case that runs `bun test` needs a file Bun will pick up,
 # or the run reports no tests and says nothing about the boundary it took.
