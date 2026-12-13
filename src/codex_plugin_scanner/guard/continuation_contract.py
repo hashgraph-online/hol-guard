@@ -12,7 +12,13 @@ from datetime import datetime, timezone
 from typing import Generic, Literal, TypeVar
 from uuid import uuid4
 
-from .native_continuation_authority import continuation_authority, offer_dto, offer_wire, result_dto
+from .native_continuation_authority import (
+    application_projection,
+    continuation_authority,
+    offer_dto,
+    offer_wire,
+    result_dto,
+)
 
 ContinuationCapability = Literal["suspended-response", "session-resume", "retry-only", "unsupported"]
 ContinuationStatus = Literal[
@@ -153,6 +159,7 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
         if previous is not None:
             return previous
         result = self._terminal_result(offer, action=action, cancelled=cancelled)
+        adapter = result is None
         if result is None:
             result = self._run_bounded_adapter(
                 offer,
@@ -160,14 +167,16 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
                 timeout_seconds=timeout_seconds,
                 cancelled=cancelled,
             )
-            if result.correlation_id != offer.correlation_id or result.capability != offer.capability:
-                raise ValueError("continuation adapter returned mismatched evidence")
-            if result.status not in {"resumed", "already_resumed", "failed", "manual_retry_required", "waiting"}:
-                raise ValueError("continuation adapter returned a non-terminal status")
+        effects = application_projection(
+            "settle",
+            adapter=adapter,
+            offer={"correlation_id": offer.correlation_id, "capability": offer.capability},
+            result={"correlation_id": result.correlation_id, "capability": result.capability, "status": result.status},
+        )
         self._record_attempt(offer, action, result)
-        if result.status != "waiting":
+        if effects["cache"]:
             self._completed[key] = result
-        if result.status == "manual_retry_required":
+        if effects["notify"]:
             self._notify_manual_retry(offer, result)
         return result
 

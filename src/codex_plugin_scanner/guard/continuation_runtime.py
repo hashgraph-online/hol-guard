@@ -23,9 +23,7 @@ from .continuation_worker import (
 )
 from .desktop_notifications import DesktopApprovalNotification, notify_pending_approval_once
 from .native_continuation_authority import (
-    continuation_payload as _payload,
-)
-from .native_continuation_authority import (
+    application_projection,
     live_hook_target_args,
     offer_dto,
     offer_wire,
@@ -34,7 +32,14 @@ from .native_continuation_authority import (
     result_wire,
     wait_for_claim_result,
 )
-from .native_runner_authority import NativeRunnerAuthorityRefusalError, native_runner_authority
+from .native_continuation_authority import (
+    continuation_payload as _payload,
+)
+from .native_runner_authority import (
+    NativeRunnerAuthorityError,
+    NativeRunnerAuthorityRefusalError,
+    native_runner_authority,
+)
 from .store import GuardStore
 from .store_continuation import continuation_store_call
 
@@ -63,8 +68,11 @@ def continue_request_after_application(
 ) -> dict[str, object]:
     """Continue one locally applied request without taking over Cloud delivery."""
 
-    request_id = _required_text(request_row.get("request_id"), "continuation_request_id_missing")
-    normalized_action = _continuation_action(action)
+    identity = application_projection(
+        "apply", guard_home=store.guard_home, request_id=_wire_id(request_row), action=action
+    )
+    request_id = identity["request_id"]
+    normalized_action = identity["action"]
     observed_at = parse_aware_timestamp(now)
     offer_args = _request_offer_args(
         store,
@@ -126,13 +134,7 @@ def continue_request_after_application(
             now=now,
             claim_id=claim_id,
         ),
-        notify_manual_retry=lambda offer, result: _notify_manual_retry(
-            store,
-            request_id=request_id,
-            offer=offer,
-            result=result,
-            now=now,
-        ),
+        notify_manual_retry=lambda offer, _result: _notify_manual_retry(store, request_id, offer),
         now=lambda: observed_at,
         isolated_plan=StoreContinuationPlan(
             guard_home=str(store.guard_home),
@@ -235,7 +237,9 @@ def continuation_offer_payload(
 ) -> dict[str, object]:
     """Serialize only capability facts that a Cloud reviewer may safely consume."""
 
-    request_id = _required_text(request_row.get("request_id"), "continuation_request_id_missing")
+    request_id = application_projection("offer", guard_home=store.guard_home, request_id=_wire_id(request_row))[
+        "request_id"
+    ]
     offer_args = _request_offer_args(
         store,
         request_row=request_row,
@@ -354,35 +358,28 @@ def _persist_attempt(
     )
 
 
-def _notify_manual_retry(
-    store: GuardStore,
-    *,
-    request_id: str,
-    offer: ContinuationOffer,
-    result: ContinuationResult,
-    now: str,
-) -> None:
-    _ = result, now
+def _notify_manual_retry(store: GuardStore, request_id: str, offer: ContinuationOffer) -> None:
     request = store.get_approval_request(request_id)
     if not isinstance(request, Mapping):
         return
-    approval_url = _text(request.get("approval_url")) or ""
-    _ = notify_pending_approval_once(
-        DesktopApprovalNotification(
-            request_id=f"continuation-{request_id}",
-            title="HOL Guard requires a manual retry",
-            message=f"{offer.harness.title()} cannot continue this approved action automatically. Retry it locally.",
-            approval_url=approval_url,
+    url = request.get("approval_url")
+    try:
+        fields = application_projection(
+            "notification",
+            guard_home=store.guard_home,
+            request_id=request_id,
+            harness=offer.harness,
+            approval_url=url if isinstance(url, str) else None,
         )
-    )
+    except NativeRunnerAuthorityError:
+        # Desktop delivery is best effort after the attempt has been recorded.
+        return
+    _ = notify_pending_approval_once(DesktopApprovalNotification(**fields))
 
 
-def _continuation_action(value: str) -> ContinuationAction:
-    if value in {"allow", "allow_once"}:
-        return "allow_once"
-    if value == "block":
-        return "block"
-    raise ValueError("continuation_action_invalid")
+def _wire_id(row: Mapping[str, object]) -> str | None:
+    request_id = row.get("request_id")
+    return request_id if isinstance(request_id, str) else None
 
 
 def _mapping(value: object) -> Mapping[str, object]:
@@ -390,14 +387,3 @@ def _mapping(value: object) -> Mapping[str, object]:
         return {}
     mapping = cast(Mapping[object, object], value)
     return {key: item for key, item in mapping.items() if isinstance(key, str)}
-
-
-def _text(value: object) -> str | None:
-    return value.strip() if isinstance(value, str) and value.strip() else None
-
-
-def _required_text(value: object, error: str) -> str:
-    result = _text(value)
-    if result is None:
-        raise ValueError(error)
-    return result

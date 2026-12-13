@@ -257,11 +257,8 @@ fn record_with(
     review_admission: Option<&Value>,
 ) -> StoreResult<(Value, bool)> {
     let request_id = args.str("request_id")?;
-    let action = match action {
-        "allow" | "allow_once" => "allow_once",
-        "block" => "block",
-        _ => return Err(StoreError::Value("continuation_action_invalid".to_owned())),
-    };
+    let action = crate::continuation_authority_op::application::normalize_action(action)
+        .map_err(|code| StoreError::Value(code.to_owned()))?;
     let now = args.str("now")?;
     let invalid = || StoreError::Value("continuation_time_invalid".to_owned());
     // The result keeps the caller's offset, as `datetime.fromisoformat(now)`
