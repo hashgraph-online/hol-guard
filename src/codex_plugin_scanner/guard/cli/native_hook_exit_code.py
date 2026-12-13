@@ -3,9 +3,8 @@
 The verdict-to-exit-code table is Guard's native runtime (`hook-exit-code`,
 `hook_decision_directive::exit_code`): which harness exits 2, which exits 1,
 which carries a block in its envelope and exits 0, and how an action this
-build does not recognise is treated as the review tier. This module sends it
-the verdict and the one fact it cannot know: for grok, whether the Guard home
-records protection as off.
+build does not recognise is treated as the review tier. For Grok the runtime
+also reads the effective posture from the selected Guard home.
 
 With no native runtime there is nothing to ask: the outage path applies the
 same table in this process, so an unavailable runtime exits exactly as the
@@ -20,6 +19,7 @@ import sys
 from pathlib import Path
 
 _FEATURE = "native-hook-exit-code-v1"
+_GUARD_HOME_FEATURE = "native-hook-exit-code-guard-home-v1"
 _COMMAND = "hook-exit-code"
 _OUTPUT_LIMIT = 4096
 _TIMEOUT_SECONDS = 5.0
@@ -43,10 +43,21 @@ def native_hook_verdict_exit_code(
     outage table below answers.
     """
 
-    from ..mdm.runtime_request import runtime_answer
+    from ..mdm.runtime_request import RequestWithFeatures, runtime_answer
 
-    encoded = _encode(harness, policy_action, event_name)
-    answer = runtime_answer(_FEATURE, _COMMAND, encoded, output_limit=_OUTPUT_LIMIT, timeout_seconds=_TIMEOUT_SECONDS)
+    guard_home = _grok_guard_home() if harness == "grok" else None
+    request: RequestWithFeatures | str
+    if guard_home:
+
+        def encode_for_runtime(features: tuple[str, ...]) -> str:
+            if _GUARD_HOME_FEATURE in features:
+                return _encode(harness, policy_action, event_name, guard_home=guard_home)
+            return _encode(harness, policy_action, event_name, recording_only=_grok_recording_only())
+
+        request = RequestWithFeatures(encode_for_runtime)
+    else:
+        request = _encode(harness, policy_action, event_name)
+    answer = runtime_answer(_FEATURE, _COMMAND, request, output_limit=_OUTPUT_LIMIT, timeout_seconds=_TIMEOUT_SECONDS)
     code = None if answer is None else answer.get("exit_code")
     if isinstance(code, int) and not isinstance(code, bool) and 0 <= code <= 255:
         return code
@@ -77,13 +88,23 @@ def _outage_exit_code(harness: str, policy_action: object, event_name: str | Non
     return 1 if blocking else 0
 
 
-def _encode(harness: str, policy_action: object, event_name: str | None) -> str:
+def _encode(
+    harness: str,
+    policy_action: object,
+    event_name: str | None,
+    *,
+    guard_home: str | None = None,
+    recording_only: bool = False,
+) -> str:
     request = {
         "harness": harness,
         "policy_action": policy_action,
         "event_name": event_name,
-        "recording_only": _grok_recording_only() if harness == "grok" else False,
     }
+    if guard_home is None:
+        request["recording_only"] = recording_only
+    else:
+        request["guard_home"] = guard_home
     try:
         return json.dumps(request, allow_nan=False)
     except (TypeError, ValueError):
@@ -93,15 +114,18 @@ def _encode(harness: str, policy_action: object, event_name: str | None) -> str:
         return json.dumps(request, allow_nan=False)
 
 
-def _grok_recording_only() -> bool:
-    """Whether the Guard home this hook names has protection turned off."""
-
-    home_value = None
+def _grok_guard_home() -> str | None:
     if "--guard-home" in sys.argv:
         index = sys.argv.index("--guard-home")
-        if index + 1 < len(sys.argv):
-            home_value = sys.argv[index + 1]
-    home_value = home_value or os.environ.get("HOL_GUARD_HOME")
+        if index + 1 < len(sys.argv) and sys.argv[index + 1]:
+            return sys.argv[index + 1]
+    return os.environ.get("HOL_GUARD_HOME")
+
+
+def _grok_recording_only() -> bool:
+    """Read posture for an older runtime or an unavailable exit-code command."""
+
+    home_value = _grok_guard_home()
     if not home_value:
         return False
     from ..config import load_guard_config
