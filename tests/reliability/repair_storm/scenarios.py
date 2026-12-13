@@ -62,8 +62,8 @@ def scenario_s1_bloated_store_contention(*, profile: str = "ci") -> ScenarioResu
         store = GuardStore(guard_home)
         now = datetime.now(timezone.utc)
 
-        store.maintain_storage(now=now, detail_retain_days=90, batch_size=500)
-        store.maintain_command_activity(now=now, detail_retain_days=90, batch_size=500)
+        store.maintain_storage(now=now, detail_retain_days=30, batch_size=500)
+        store.maintain_command_activity(now=now, detail_retain_days=30, batch_size=500)
 
         snap_started = time.monotonic()
         snapshot = run_approval_command(

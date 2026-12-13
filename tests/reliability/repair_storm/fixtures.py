@@ -39,7 +39,7 @@ _PROFILES: dict[str, ProfileConfig] = {
         acked_outbox_rows=300,
         outbox_payload_bytes=2_048,
         aged_pending_approvals=250,
-        age_days=65,
+        age_days=105,
     ),
     "soak": ProfileConfig(
         name="soak",
@@ -48,7 +48,7 @@ _PROFILES: dict[str, ProfileConfig] = {
         acked_outbox_rows=6_000,
         outbox_payload_bytes=8_192,
         aged_pending_approvals=4_000,
-        age_days=65,
+        age_days=105,
     ),
 }
 
@@ -133,47 +133,50 @@ def _seed_native_receipts(
     count: int,
     now: datetime,
     age_days: int,
-) -> None:
-    cols = {row[1] for row in conn.execute("pragma table_info(native_hook_decision_receipts)").fetchall()}
-    if not cols:
-        return
-    base_cols = [
-        "receipt_id",
-        "recorded_at",
-        "harness",
-        "event",
-        "decision",
-        "policy_action",
-        "reason_code",
-        "route",
-        "policy_generation",
-        "policy_digest",
-    ]
-    use_cols = [col for col in base_cols if col in cols]
-    if "receipt_id" not in use_cols:
-        return
-    placeholders = ", ".join("?" for _ in use_cols)
+) -> int:
     digest = "a" * 64
     rows = []
     for index in range(count):
         ts = _iso_days_ago(now, age_days - (index % max(age_days, 1)), index)
-        values_by_col = {
-            "receipt_id": f"rcpt-synth-{index:08d}",
-            "recorded_at": ts,
-            "harness": "devin" if index % 3 == 0 else "claude-code",
-            "event": "PreToolUse",
-            "decision": "allow",
-            "policy_action": "allow",
-            "reason_code": "native_policy_allow",
-            "route": "native_resident",
-            "policy_generation": 1000 + index,
-            "policy_digest": digest,
-        }
-        rows.append(tuple(values_by_col[col] for col in use_cols))
+        decision_id = f"dec-synth-{index:08d}"
+        req_digest = hashlib.sha256(decision_id.encode("utf-8")).hexdigest()
+        rows.append(
+            (
+                decision_id,
+                "guard-native-hook-decision-receipt.v1",
+                1,
+                "rust",
+                f"req-rcpt-{index:08d}",
+                req_digest,
+                "devin" if index % 3 == 0 else "claude-code",
+                "PreToolUse",
+                "shell",
+                1000 + index,
+                digest,
+                "allow",
+                "allow",
+                "allow",
+                "native_policy_allow",
+                1,
+                0,
+                0,
+                1000,
+                ts,
+            )
+        )
     conn.executemany(
-        f"insert or ignore into native_hook_decision_receipts ({', '.join(use_cols)}) values ({placeholders})",
+        """
+        insert into native_hook_decision_receipts (
+            decision_id, schema, version, authority, request_id, request_digest,
+            harness, event_name, payload_kind, policy_generation, policy_digest,
+            decision, model_output_action, policy_action, reason_code,
+            workspace_bound, source_ref_external_allowed, observe_mode,
+            deadline_budget_ms, recorded_at
+        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
         rows,
     )
+    return int(conn.execute("select count(*) from native_hook_decision_receipts").fetchone()[0])
 
 
 def _seed_acked_outbox(
@@ -330,7 +333,7 @@ def build_bloated_store(guard_home: Path, *, profile: str = "ci") -> FixtureStat
     with sqlite3.connect(str(db_path)) as conn:
         conn.execute("pragma journal_mode = wal")
         _seed_command_activity(conn, count=cfg.command_activity_rows, now=now, age_days=cfg.age_days)
-        _seed_native_receipts(conn, count=cfg.native_receipt_rows, now=now, age_days=cfg.age_days)
+        inserted_receipts = _seed_native_receipts(conn, count=cfg.native_receipt_rows, now=now, age_days=cfg.age_days)
         _seed_acked_outbox(
             conn,
             count=cfg.acked_outbox_rows,
@@ -353,7 +356,7 @@ def build_bloated_store(guard_home: Path, *, profile: str = "ci") -> FixtureStat
         db_bytes=db_path.stat().st_size if db_path.exists() else 0,
         wal_bytes=wal_path.stat().st_size if wal_path.exists() else 0,
         command_activity_rows=cfg.command_activity_rows,
-        native_receipt_rows=cfg.native_receipt_rows,
+        native_receipt_rows=inserted_receipts,
         acked_outbox_rows=cfg.acked_outbox_rows,
         aged_pending_approvals=cfg.aged_pending_approvals,
     )
