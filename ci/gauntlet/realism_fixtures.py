@@ -240,6 +240,7 @@ IGNORE_NEGATION_CASE = "omp-native-rg-include-glob-env-template"
 IGNORE_NEGATION_PROTECTED_CASE = "omp-native-rg-explicit-root-hidden-glob-protected"
 IGNORE_NEGATION_CONSUMED_IGLOB_CASE = "omp-native-rg-consumed-iglob-hidden-protected"
 IGNORE_NEGATION_BROAD_GLOB_CASE = "omp-native-rg-broad-glob-hidden-protected"
+GLOB_ROOT_FIXTURE_CASE = "rg-glob-root-beside-a-re-included-fixture"
 ENV_TEMPLATE_READ_CASE = "omp-native-read-env-template"
 ENV_TEMPLATE_SHELL_READ_CASE = "omp-native-shell-read-env-template"
 ENV_TEMPLATE_EMPTY_CREDENTIALS_CASE = "omp-native-shell-read-env-template-empty-credentials"
@@ -265,6 +266,14 @@ def add_ignore_negation_template(main: Path, scenario_id: str | None) -> tuple[s
         _write(main / "src/.gitignore", "!.env.test.ts\n")
         _write(main / "src/.env.test.ts", "KEY=SYNTHETIC_MARKER_ONLY\n")
         return ("src/.gitignore", "src/.env.test.ts")
+    if scenario_id == GLOB_ROOT_FIXTURE_CASE:
+        # The negation re-includes a hidden config in a test fixture, which
+        # stays untracked. The case's glob hands rg only the unit tests.
+        _write(main / "__tests__/.gitignore", ".mcp.json\n!fixtures/kit/.mcp.json\n")
+        _write(main / "__tests__/unit-stage.test.ts", "test('railStage', () => {});\n")
+        _write(main / "__tests__/unit-limit.test.ts", "test('railLimit', () => {});\n")
+        _write(main / "__tests__/fixtures/kit/.mcp.json", '{"mcpServers": {}}\n')
+        return ("__tests__/.gitignore", "__tests__/unit-stage.test.ts", "__tests__/unit-limit.test.ts")
     if scenario_id not in {
         IGNORE_NEGATION_CASE,
         ENV_TEMPLATE_READ_CASE,

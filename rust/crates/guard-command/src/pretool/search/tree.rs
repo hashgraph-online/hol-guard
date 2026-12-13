@@ -369,6 +369,12 @@ pub(in crate::pretool) fn glob_matches_nothing(value: &str, context: ReadContext
         .is_some_and(|matches| matches.is_empty())
 }
 
+/// Every path a shell could hand a program for the glob `value`, under the
+/// strict superset model, or `None` when the expansion stopped or refused.
+pub(super) fn glob_root_matches(value: &str, context: ReadContext<'_>) -> Option<Vec<PathBuf>> {
+    glob_expand::expand_glob_matches_strict(value, context)
+}
+
 /// Content-search glob operand: every match is walked, and matches inside an
 /// Oh My Pi agent-state tree are refused as for a literal search root.
 ///
