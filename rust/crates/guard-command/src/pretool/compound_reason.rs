@@ -17,24 +17,33 @@ fn discovery_reason(model: &CanonicalCommandV1) -> Option<String> {
     if model.dialect != "posix" || model.transport != "shell_string" {
         return None;
     }
-    let mut words = model.normalized_text.split_ascii_whitespace();
+    let text = model.normalized_text.as_str();
+    let (lookup, invocation) = match model.segments.len() {
+        1 => (text, None),
+        2 => {
+            let (first, second) = text.split_once("&&").or_else(|| text.split_once(';'))?;
+            (first, Some(second))
+        }
+        _ => return None,
+    };
+    let mut words = lookup.split_ascii_whitespace();
     match words.next()? {
         "which" | "type" | "whence" => {}
         "command" if matches!(words.next(), Some("-v" | "-V")) => {}
         _ => return None,
     }
     let name = words.next()?;
-    if !safe_token(name, 48, |c| matches!(c, '.' | '_' | '+')) {
+    if words.next().is_some() || !safe_token(name, 48, |c| matches!(c, '.' | '_' | '+')) {
         return None;
     }
-    match words.next() {
-        None if model.segments.len() == 1 => {}
-        Some("&&" | ";")
-            if model.segments.len() == 2
-                && words.next()? == name
-                && matches!(words.next()?, "--version" | "--help" | "-V" | "-h")
-                && words.next().is_none() => {}
-        _ => return None,
+    if let Some(command) = invocation {
+        let mut args = command.split_ascii_whitespace();
+        if args.next()? != name
+            || !matches!(args.next()?, "--version" | "--help" | "-V" | "-h")
+            || args.next().is_some()
+        {
+            return None;
+        }
     }
     Some("Check availability now with `type -p NAME` alone, replacing NAME with the tool name. This checks the path without printing shell definitions or running the program. Use package metadata if you need its version. The original command still requires review.".to_owned())
 }

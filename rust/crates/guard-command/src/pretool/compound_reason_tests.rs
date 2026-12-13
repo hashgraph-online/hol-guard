@@ -29,6 +29,8 @@ fn decision(command: &str) -> (String, String, String) {
 fn discovery_offers_a_path_lookup_without_authorizing_execution() {
     for command in [
         "which samplectl && samplectl --version",
+        "which samplectl; samplectl --version",
+        "which samplectl&&samplectl -V",
         "command -v samplectl && samplectl --help",
         "type samplectl",
     ] {
