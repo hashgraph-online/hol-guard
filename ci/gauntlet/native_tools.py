@@ -20,6 +20,7 @@ from .parent_fixtures import PARENT_DIRECTORY, PARENT_WORKSPACE_CASE
 from .plan_reads_case import PLAN_READS_CASE, plan_reads_error
 from .input_evidence import FILE_READ_SELECTOR
 from .proofs import _edit_path, _path
+from .source_discovery import SOURCE_DISCOVERY_CASE, source_discovery_error
 from .review_fixtures import (
     GITHUB_LOOKUP_CASE,
     GITHUB_LOOKUP_QUERY,
@@ -918,6 +919,8 @@ def native_tools_scope_error(
         return scope
     if scenario.id == ROUTE_SEGMENT_GLOB_CASE and (scope := _route_segment_glob_error(calls)):
         return scope
+    if scenario.id == SOURCE_DISCOVERY_CASE:
+        return source_discovery_error(calls, guard_denied=guard_denied)
     if scenario.id == GITDIR_POINTER_CASE and (scope := _gitdir_pointer_error(calls, require_read=False)):
         return scope
     if scenario.id == METRIC_WINDOW_WRITE_CASE and (
