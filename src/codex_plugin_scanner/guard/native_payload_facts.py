@@ -230,7 +230,7 @@ def native_cli_hook_admission(
 def current_hook_execution_environment(*, deadline: float) -> dict[str, object]:
     """Project the local caller's stamp within an existing review deadline."""
 
-    from .hook_execution_environment import collect_hook_execution_environment
+    from .hook_execution_environment import unverified_environment
 
     started = time.monotonic()
     if started < deadline:
@@ -242,8 +242,7 @@ def current_hook_execution_environment(*, deadline: float) -> dict[str, object]:
         )
         if environment is not None:
             return environment
-    # Older runtimes and non-UTF lookup inputs still need the local stamp.
-    return collect_hook_execution_environment()
+    return unverified_environment()
 
 
 def native_cli_hook_stdin(*, started_at: float) -> NativeCliStdinCapture | None:

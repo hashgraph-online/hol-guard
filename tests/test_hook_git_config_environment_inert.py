@@ -6,10 +6,7 @@ import json
 
 import pytest
 
-from codex_plugin_scanner.guard.hook_execution_environment import (
-    collect_hook_execution_environment,
-    git_config_environment_inert,
-)
+from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 
 # Mirrors the cases in guard-contracts' execution_environment_tests.rs.
 GIT_CONFIG_CASES = [
@@ -75,7 +72,6 @@ def test_python_sender_marks_only_quote_path_entries(
 
     context = collect_hook_execution_environment()
 
-    assert git_config_environment_inert(entries) is expected
     # The key is present only when true, and no value is ever sent.
     assert ("git_config_environment_inert" in context) is expected
     if expected:

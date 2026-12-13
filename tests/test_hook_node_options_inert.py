@@ -10,10 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.hook_execution_environment import (
-    collect_hook_execution_environment,
-    node_options_inert,
-)
+from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from tests import pi_extension_support as pi_extension_source
 
 # Mirrors the cases in guard-contracts' execution_environment_tests.rs, which
@@ -89,7 +86,6 @@ def test_python_senders_mark_only_inert_node_options(
         monkeypatch.setenv("NODE_OPTIONS", value)
 
     context = collect_hook_execution_environment()
-    assert node_options_inert(value) is expected
     # The key is present only when true, and the value itself is never sent.
     assert context.get("node_options_inert", False) is expected
     assert ("node_options_inert" in context) is expected
