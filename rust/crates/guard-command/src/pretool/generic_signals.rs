@@ -304,8 +304,7 @@ fn prompt_urls(prompt_values: &[String]) -> Vec<String> {
                 .rev()
                 .find(|&(_, c)| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
                 .map_or(0, |(at, c)| at + c.len_utf8());
-            let trimmed = word[begin..]
-                .trim_end_matches(['"', '\'', ')', ']', '>', ',', '.']);
+            let trimmed = word[begin..].trim_end_matches(['"', '\'', ')', ']', '>', ',', '.']);
             Some(trimmed.to_owned())
         })
         .collect()
