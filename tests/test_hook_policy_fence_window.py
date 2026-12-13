@@ -193,6 +193,47 @@ def test_resident_review_retry_decision_adapts_the_protocol(
     }
 
 
+def test_refresh_falls_back_to_standalone_rust_with_the_original_deadline(monkeypatch, tmp_path: Path) -> None:
+    clock = Clock()
+    monkeypatch.setattr(fence, "time", clock)
+
+    def unavailable(**_kwargs: object) -> None:
+        clock.now = 10.25
+
+    def standalone(feature, command, request, *, deadline, output_limit):
+        assert (feature, command) == ("hook-review-refresh-v1", "hook-review-refresh")
+        assert deadline == 12.0
+        assert output_limit == 4096
+        envelope = request()
+        assert envelope["remaining_ms"] == 1750
+        assert envelope["action"] == "review_post_tool_decide"
+        assert envelope["failure_code"] == "native_policy_snapshot_not_current"
+        return {
+            "schema": "guard-hook-policy-fence-window-result.v1",
+            "result": {
+                "request_id": envelope["request_id"],
+                "decision": {"decision": "refresh"},
+            },
+        }
+
+    monkeypatch.setattr(fence, "_resident_request", unavailable)
+    monkeypatch.setattr(fence, "runtime_answer", standalone)
+    assert fence.native_review_retry_decision(
+        guard_home=tmp_path,
+        request_id="review-retry",
+        failure_code="native_policy_snapshot_not_current",
+        event_name="PostToolUse",
+        elapsed_ms=0,
+        remaining_ms=2_000,
+        refreshed_once=False,
+        publisher_enabled=True,
+        snapshot_present=True,
+        snapshot_enforcing=False,
+        generation=7,
+        deadline=12.0,
+    ) == {"decision": "refresh"}
+
+
 def test_native_review_refusal_does_not_enter_the_compatibility_lock(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(fence, "_fence_request", lambda *_args, **_kwargs: {"fenced": None})
     monkeypatch.setattr(

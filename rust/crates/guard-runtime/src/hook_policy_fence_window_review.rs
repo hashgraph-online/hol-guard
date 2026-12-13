@@ -11,7 +11,7 @@ use super::{
 };
 
 pub(super) fn evaluate(request: &HookPolicyFenceWindowRequestV1) -> Result<Vec<u8>, String> {
-    let decision = review_retry_decision(request)
+    let decision = review_retry_decision(request, false)
         .ok_or_else(|| "hook_policy_fence_window_review_payload_invalid".to_owned())?;
     if let Some(attempt_budget_ms) = decision["poll"]["attempt_budget_ms"].as_u64() {
         register_attempt(request, attempt_budget_ms);
@@ -45,7 +45,24 @@ pub(super) fn evaluate_binding(
     }))
 }
 
-fn review_retry_decision(request: &HookPolicyFenceWindowRequestV1) -> Option<Value> {
+pub(super) fn evaluate_legacy_refresh(
+    request: &HookPolicyFenceWindowRequestV1,
+) -> Result<Vec<u8>, String> {
+    let decision =
+        review_retry_decision(request, true).unwrap_or_else(|| json!({"decision": "unavailable"}));
+    encode_response(&json!({
+        "schema": RESULT_SCHEMA,
+        "result": {
+            "request_id": request.request_id,
+            "decision": decision,
+        },
+    }))
+}
+
+fn review_retry_decision(
+    request: &HookPolicyFenceWindowRequestV1,
+    legacy_refresh_only: bool,
+) -> Option<Value> {
     let failure = request.failure_code.as_deref()?;
     let event = request.event_name.as_deref();
     let pre_admission = request.action == "review_decide"
@@ -53,7 +70,7 @@ fn review_retry_decision(request: &HookPolicyFenceWindowRequestV1) -> Option<Val
     let post_tool_snapshot = request.action == "review_post_tool_decide"
         && event == Some("PostToolUse")
         && failure == SNAPSHOT_NOT_CURRENT_ERROR;
-    if failure == POLICY_SOURCE_FENCE_ERROR && pre_admission {
+    if !legacy_refresh_only && failure == POLICY_SOURCE_FENCE_ERROR && pre_admission {
         let poll = plan_wait(
             request.elapsed_ms.unwrap_or(8_000),
             request.remaining_ms.unwrap_or(0),
@@ -67,13 +84,18 @@ fn review_retry_decision(request: &HookPolicyFenceWindowRequestV1) -> Option<Val
         failure,
         SNAPSHOT_NOT_CURRENT_ERROR | CONTROL_BINDING_REFRESH_ERROR | CONTROL_MUTATION_REFRESH_ERROR
     );
+    // A republish after an older resident rejected pre-tool admission can
+    // acquire a binding even if the worker did not have an ACK to start with.
+    let legacy_pre_admission = legacy_refresh_only && pre_admission;
     let can_refresh = refreshable
         && !request.refreshed_once
         && request.publisher_enabled
-        && request.snapshot_present
+        && (request.snapshot_present || legacy_pre_admission)
         && request.remaining_ms.unwrap_or(0) > 0
         && (pre_admission || post_tool_snapshot)
-        && (failure == SNAPSHOT_NOT_CURRENT_ERROR || request.snapshot_enforcing);
+        && (failure == SNAPSHOT_NOT_CURRENT_ERROR
+            || request.snapshot_enforcing
+            || legacy_pre_admission);
     if can_refresh {
         return Some(json!({
             "decision": "refresh",
@@ -86,6 +108,7 @@ fn review_retry_decision(request: &HookPolicyFenceWindowRequestV1) -> Option<Val
 #[cfg(test)]
 mod tests {
     use super::{evaluate_binding, HookPolicyFenceWindowRequestV1};
+    use crate::hook_policy_fence_window_op::run_refresh_command;
     use serde_json::{json, Value};
 
     fn request(before: Value, after: Value) -> HookPolicyFenceWindowRequestV1 {
@@ -115,5 +138,41 @@ mod tests {
         let second: Value = serde_json::from_slice(&evaluate_binding(&changed).unwrap()).unwrap();
         assert_eq!(first["result"]["binding"], json!({"bound": true}));
         assert_eq!(second["result"]["binding"], json!({"bound": false}));
+    }
+
+    #[test]
+    fn standalone_refresh_only_retries_pre_admission_or_superseded_post_tool() {
+        let mut request = json!({
+            "schema": "guard-hook-policy-fence-window-request.v1",
+            "request_id": "review-retry",
+            "guard_home": "/synthetic/review-refresh",
+            "action": "review_decide",
+            "event_name": "PreToolUse",
+            "failure_code": "native_command_control_authority_not_current",
+            "remaining_ms": 100,
+            "publisher_enabled": true,
+        });
+        let decision = |request: &Value| {
+            let bytes = serde_json::to_vec(request).unwrap();
+            let reply = run_refresh_command(bytes.as_slice()).unwrap();
+            let reply: Value = serde_json::from_slice(&reply).unwrap();
+            assert_eq!(reply["result"]["request_id"], request["request_id"]);
+            reply["result"]["decision"]["decision"].clone()
+        };
+        assert_eq!(decision(&request), "refresh");
+        request["failure_code"] = json!("native_business_source_mutation_in_progress");
+        assert_eq!(decision(&request), "unavailable");
+        request["failure_code"] = json!("native_command_control_authority_not_current");
+        request["action"] = json!("review_post_tool_decide");
+        request["event_name"] = json!("PostToolUse");
+        request["snapshot_present"] = json!(true);
+        assert_eq!(decision(&request), "unavailable");
+        request["failure_code"] = json!("native_policy_snapshot_not_current");
+        assert_eq!(decision(&request), "refresh");
+        request["refreshed_once"] = json!(true);
+        assert_eq!(decision(&request), "unavailable");
+        request["refreshed_once"] = json!(false);
+        request["remaining_ms"] = json!(0);
+        assert_eq!(decision(&request), "unavailable");
     }
 }

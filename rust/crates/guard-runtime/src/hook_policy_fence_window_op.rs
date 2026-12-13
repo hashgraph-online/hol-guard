@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::fs::File;
+use std::io::Read;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 use std::thread;
@@ -18,6 +19,8 @@ pub(crate) const HOOK_REVIEW_FENCE_FEATURE: &str = "hook-review-fence-v1";
 pub(crate) const POST_TOOL_REVIEW_REFRESH_FEATURE: &str = "hook-post-tool-review-refresh-v1";
 pub(crate) const HOOK_POLICY_FENCE_WINDOW_WRITE_FEATURE: &str = "hook-policy-fence-window-write-v1";
 pub(crate) const HOOK_POLICY_FENCE_WINDOW_WAIT_FEATURE: &str = "hook-policy-fence-window-wait-v1";
+pub(crate) const REVIEW_REFRESH_COMMAND: &str = "hook-review-refresh";
+pub(crate) const REVIEW_REFRESH_FEATURE: &str = "hook-review-refresh-v1";
 const REQUEST_SCHEMA: &str = "guard-hook-policy-fence-window-request.v1";
 const RESULT_SCHEMA: &str = "guard-hook-policy-fence-window-result.v1";
 const EVENT_NAME: &str = "policy_source_fence_window";
@@ -35,6 +38,26 @@ const POLICY_SOURCE_FENCE_ERROR: &str = "native_business_source_mutation_in_prog
 const SNAPSHOT_NOT_CURRENT_ERROR: &str = "native_policy_snapshot_not_current";
 const CONTROL_BINDING_REFRESH_ERROR: &str = "native_command_control_authority_not_current";
 const CONTROL_MUTATION_REFRESH_ERROR: &str = "native_command_control_mutation_in_progress";
+
+/// Decide whether to republish a rejected binding when the resident does not
+/// support the review planner. This command never registers a fence attempt.
+pub(crate) fn run_refresh_command(reader: impl Read) -> Result<Vec<u8>, String> {
+    const MAX_REQUEST_BYTES: u64 = 8 * 1024;
+    let mut bytes = Vec::new();
+    reader
+        .take(MAX_REQUEST_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "hook_review_refresh_request_unreadable".to_owned())?;
+    if bytes.len() as u64 > MAX_REQUEST_BYTES {
+        return Err("hook_review_refresh_request_too_large".to_owned());
+    }
+    let request: HookPolicyFenceWindowRequestV1 = serde_json::from_slice(&bytes)
+        .map_err(|_| "hook_review_refresh_request_invalid".to_owned())?;
+    if request.schema != REQUEST_SCHEMA {
+        return Err("hook_review_refresh_request_invalid".to_owned());
+    }
+    review::evaluate_legacy_refresh(&request)
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

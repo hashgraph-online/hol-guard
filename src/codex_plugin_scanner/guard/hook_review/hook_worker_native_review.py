@@ -107,7 +107,7 @@ def superseded_post_tool_snapshot(
             generation=generation,
             deadline=deadline,
         )
-        if decision is not None and decision.get("decision") != "refresh":
+        if decision is None or decision.get("decision") != "refresh":
             return None
         if time.monotonic() >= deadline:
             return None
@@ -240,17 +240,7 @@ def review_native_edge(
                     generation=error.generation,
                     deadline=deadline,
                 )
-                legacy_can_refresh = (
-                    not refreshed_once
-                    and deadline is not None
-                    and time.monotonic() < deadline
-                    and event_name in {"UserPromptSubmit", "PreToolUse"}
-                    and getattr(worker, "_publish_native_policy", False) is True
-                )
-                can_refresh = (decision is None and legacy_can_refresh) or (
-                    decision is not None and decision.get("decision") == "refresh"
-                )
-                if can_refresh and deadline is not None:
+                if decision is not None and decision.get("decision") == "refresh" and deadline is not None:
                     publisher = getattr(worker, "policy_snapshot_publisher", None)
                     request_refresh = getattr(publisher, "request_control_binding_refresh", None)
                     if callable(request_refresh) and time.monotonic() < deadline:

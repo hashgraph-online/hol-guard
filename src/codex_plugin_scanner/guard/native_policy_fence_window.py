@@ -10,6 +10,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import cast, final
 
+from .mdm.runtime_request import runtime_answer
 from .native_command_control_authority_io import (
     NativeCommandControlAuthorityUnavailableError,
     hold_command_control_authority_lock,
@@ -80,7 +81,30 @@ def _fence_request(
             diagnostic=action == "review_post_tool_decide",
         )
     except (OSError, RuntimeError, TypeError, ValueError):
-        return None
+        reply = None
+    result = _bound_fence_result(reply, request_id)
+    if result is not None:
+        return result
+    if (
+        deadline is not None
+        and action in {"review_decide", "review_post_tool_decide"}
+        and fields.get("failure_code") != POLICY_SOURCE_FENCE_ERROR
+    ):
+        # The standalone planner is read-only. Fence waits must still use the
+        # resident, which owns registration for the resulting attempt.
+        fallback = runtime_answer(
+            "hook-review-refresh-v1",
+            "hook-review-refresh",
+            lambda: {**request, "remaining_ms": _remaining_ms(deadline, time.monotonic())},
+            deadline=deadline,
+            output_limit=4096,
+        )
+        if fallback is not None and fallback.get("schema") == _RESULT_SCHEMA:
+            return _bound_fence_result(fallback, request_id)
+    return None
+
+
+def _bound_fence_result(reply: Mapping[str, object] | None, request_id: str) -> dict[str, object] | None:
     result = reply.get("result") if reply is not None else None
     if isinstance(result, dict):
         body = cast(dict[str, object], result)
