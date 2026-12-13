@@ -34,6 +34,9 @@ fn an_angle_bracket_description_is_not_a_credential() {
         "Set (API_TOKEN=<token from the dashboard>). Then say \"Done\".\n",
         "Set (API_TOKEN=\"<token from the dashboard>\"). Then say \"Done\".\n",
         "Call configure(admin_password=<a locally generated value>).\n",
+        "Set 'API_TOKEN=<token from the dashboard>'.\n",
+        "Set 'API_TOKEN=<token from the dashboard>'. Then say 'Done'.\n",
+        "Run configure('admin_password=<a locally generated value>').\n",
         "Run it with TOKEN=<Personal Access Token>.\n",
     ] {
         assert!(found(line, false).is_empty(), "{line}");
@@ -70,6 +73,9 @@ fn a_bracket_holding_or_joined_to_a_key_still_counts() {
         format!("[PASSWORD=\"<your password>\"].{value}\n"),
         format!("PASSWORD=<your password>\"{value}\"\n"),
         format!("(PASSWORD=<your password>).{value}\n"),
+        format!("PASSWORD=<your password>.$'{value}'\n"),
+        format!("PASSWORD='<your password>'.$'{value}'\n"),
+        format!("PASSWORD=<your password>'.'{value}\n"),
         format!("PASSWORD=\"<your password>\",{value}\n"),
         // A bracket that never closes.
         format!("PASSWORD=<your password {value}\n"),

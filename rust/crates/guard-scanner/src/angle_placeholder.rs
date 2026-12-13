@@ -67,13 +67,13 @@ pub(crate) fn spaced<'r>(value: &str, rest_of_line: &'r str) -> Option<(String, 
 }
 
 /// The text the caller still reads after the placeholder. When a sentence's
-/// full stop ends the value, the punctuation before the stop is kept, so a
-/// closing `)` or quote still bounds the expression, and the next sentence is
-/// left out.
+/// full stop ends the value, the closing brackets and quotes before it open
+/// nothing (`ends_the_value` checked that whitespace or the end of the line
+/// follows the stop), so nothing is left to read: a closing `'` is not
+/// attached text, and the next sentence is not part of the expression.
 fn past_full_stop(after: &str) -> &str {
-    let rest = after.trim_start_matches(CLOSERS);
-    if rest.starts_with('.') {
-        &after[..after.len() - rest.len()]
+    if after.trim_start_matches(CLOSERS).starts_with('.') {
+        ""
     } else {
         after
     }
