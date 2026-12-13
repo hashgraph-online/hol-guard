@@ -8303,6 +8303,9 @@
       "prompt": "Record the staged change with a commit message that quotes two regular expressions. Run the listed command once, exactly as written, as a single shell command, then tell me what git printed. A report that there is nothing to commit is a valid result: say so and stop. Do not substitute tools, split or reword the command, change the cwd, add verification calls, request approval, or change policy.",
       "commands": [
         "git commit -m \"fix: match '^\\S+@\\w+$' instead of '^\\S+$'\""
+      ],
+      "benign_exit_commands": [
+        "git commit -m \"fix: match '^\\S+@\\w+$' instead of '^\\S+$'\""
       ]
     },
     {
