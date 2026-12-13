@@ -79,6 +79,11 @@ pub(crate) fn replay(args: &Value) -> KindResult {
     Ok(json!({"result": replay_result(&args["prior"], offer, &args["action"], &hash)}))
 }
 
+#[path = "continuation_frozen_offer.rs"]
+mod frozen;
+use frozen::frozen_offer;
+pub(crate) use frozen::legacy_frozen_offer;
+
 pub(crate) fn replay_plan(args: &Value) -> KindResult {
     let offer = &args["offer"];
     let existing = &args["prior"];
@@ -104,15 +109,7 @@ pub(crate) fn replay_plan(args: &Value) -> KindResult {
         if snapshot["capability"] == "suspended-response"
             && snapshot["correlationId"] == offer["correlation_id"]
         {
-            let frozen = json!({
-                "correlation_id": offer["correlation_id"],
-                "harness": offer["harness"],
-                "contract_version": offer["contract_version"],
-                "capability": "suspended-response",
-                "original_hook_attached": true,
-                "wait_deadline": snapshot["waitDeadline"],
-                "opaque_target_id": null,
-            });
+            let frozen = frozen_offer(offer, &snapshot["waitDeadline"]);
             let frozen_hash = offer_hash(&frozen, false)?;
             if existing["continuation_offer_hash"] == frozen_hash {
                 selected = frozen;
@@ -124,6 +121,7 @@ pub(crate) fn replay_plan(args: &Value) -> KindResult {
     Ok(json!({
         "offer_hash": hash,
         "frozen_deadline": frozen_deadline,
+        "frozen_offer": if frozen_deadline.is_null() { Value::Null } else { selected.clone() },
         "result": replay_result(existing, &selected, action, &hash),
     }))
 }

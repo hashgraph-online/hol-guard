@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Final, NamedTuple, cast
@@ -318,15 +317,19 @@ def _stored_continuation_replay(
     if not isinstance(plan, dict):
         # Older residents return the unprojected row from the same read.
         plan = native_runner_authority("continuation_replay_source_plan", {**replay, "prior": response})
-    deadline = plan["frozen_deadline"]
-    if deadline is not None:
-        offer = replace(
-            offer,
-            capability="suspended-response",
-            original_hook_attached=True,
-            wait_deadline=datetime.fromisoformat(deadline),
-            opaque_target_id=None,
-        )
+    if plan["frozen_deadline"] is not None:
+        selected = plan.get("frozen_offer")
+        if selected is None:
+            selected = native_runner_authority(
+                "continuation_legacy_frozen_offer",
+                {
+                    "offer": replay["offer"],
+                    "frozen_deadline": plan["frozen_deadline"],
+                    "offer_hash": plan["offer_hash"],
+                },
+                guard_home=store.guard_home,
+            )
+        offer = offer_dto(selected)
     return offer, plan["offer_hash"], result_dto(plan["result"])
 
 
