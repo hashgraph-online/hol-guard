@@ -6,6 +6,8 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.text import Text
 
+from .doctor_native_lifecycle import native_lifecycle_doctor_note
+
 _LIFECYCLE_TITLE = {
     "critical": "Native runtime not restarting",
     "degraded": "Native runtime unhealthy today",
@@ -72,9 +74,22 @@ def print_resident_lifecycle_note(console: Console, payload: dict[str, object]) 
     lifecycle = native_runtime.get("lifecycle") if isinstance(native_runtime, dict) else None
     if not isinstance(lifecycle, dict):
         return
+    note = native_lifecycle_doctor_note(lifecycle)
+    if note is not None:
+        body = Text("\n".join(note.lines))
+        if note.title is None or note.tone is None:
+            console.print(body)
+        else:
+            console.print(Panel(body, title=Text(note.title), border_style=_LIFECYCLE_BORDER[note.tone]))
+        return
+    # A runtime predating doctor_note still supplies the validated counters.
+    _print_legacy_note(console, lifecycle)
+
+
+def _print_legacy_note(console: Console, lifecycle: dict[object, object]) -> None:
     cold_starts = _cold_start_line(lifecycle)
     state = lifecycle.get("state")
-    if state not in _LIFECYCLE_LEAD:
+    if not isinstance(state, str) or state not in _LIFECYCLE_LEAD:
         if state == "healthy" and cold_starts is not None:
             console.print(Text(f"Native runtime, last 24 hours. {cold_starts}"))
         return

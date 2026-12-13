@@ -6,6 +6,7 @@ pub mod repository_scanner;
 pub mod secret_detection;
 pub mod staged_scanner;
 
+mod angle_placeholder;
 mod case_label;
 mod code_cursor;
 mod code_expression;
@@ -48,6 +49,9 @@ mod shell_reference_tests;
 #[path = "empty_assignment_tests.rs"]
 mod empty_assignment_tests;
 
+#[cfg(test)]
+#[path = "angle_placeholder_tests.rs"]
+mod angle_placeholder_tests;
 #[cfg(test)]
 #[path = "placeholder_value_tests.rs"]
 mod placeholder_value_tests;

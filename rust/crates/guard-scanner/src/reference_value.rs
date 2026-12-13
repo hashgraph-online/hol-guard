@@ -92,17 +92,26 @@ pub(crate) fn is_reference(matched: &str, line: &LineView<'_>) -> bool {
     if is_actions_expression(value, rest_of_line) {
         return true;
     }
+    // A description with spaces, such as `<your password>`, is read whole;
+    // the text after its bracket is then judged as it is after `<NAME>`.
+    let spaced = crate::angle_placeholder::spaced(value, rest_of_line);
+    let angled = spaced.is_some();
+    let (value, rest_of_line) = match &spaced {
+        Some((whole, after)) => (whole.as_str(), *after),
+        None => (value, rest_of_line),
+    };
     let double = value.len() >= 2 && value.starts_with('"') && value.ends_with('"');
     let single = value.len() >= 2 && value.starts_with('\'') && value.ends_with('\'');
     if double || single {
         let literal = &value[1..value.len() - 1];
-        return (PLACEHOLDER.is_match(literal)
+        return (angled
+            || PLACEHOLDER.is_match(literal)
             || QUOTED_PARAMETER.is_match(literal)
             || (double && EXPANDED_VARIABLE.is_match(literal)))
             && !has_attached_literal(rest_of_line)
             && !hides_literal("", rest_of_line);
     }
-    let placeholder = PLACEHOLDER.is_match(value);
+    let placeholder = angled || PLACEHOLDER.is_match(value);
     if !placeholder && value.starts_with('$') && !value.starts_with("$(") {
         return UNQUOTED_REFERENCE.is_match(value)
             && !joins_literal(value, line, &matched[..index], rest_of_line);
