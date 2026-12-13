@@ -125,6 +125,23 @@ fn silent_omp_reviews_keep_the_binding_and_offer_independent_work() {
 }
 
 #[test]
+fn custom_store_selector_review_uses_session_tools_without_a_second_review() {
+    let mut inputs = queued("omp");
+    inputs.guard_home = "custom-store".into();
+    inputs.result.insert(
+        "reason_code".into(),
+        json!("native_unsupported_omp_read_selector"),
+    );
+    let response = answer(&inputs, None);
+    let text = response["reason"].as_str().unwrap();
+    assert!(text.contains("tools already listed"));
+    assert!(!text.contains("mcp list"));
+    assert!(!text.contains("approvals wait"));
+    assert_eq!(response["approval_resume"]["request_id"], "abc");
+    assert_eq!(response["decision"], "deny");
+}
+
+#[test]
 fn an_unbound_review_gets_no_wait_hint_and_no_resume_handle() {
     let mut inputs = queued("claude-code");
     inputs.retry_reuses_approval = false;

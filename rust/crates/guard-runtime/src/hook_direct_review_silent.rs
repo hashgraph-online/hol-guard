@@ -70,6 +70,8 @@ pub(super) fn silent(
             context.harness,
             ask,
             reason_code,
+            context.guard_home,
+            context.home_dir,
             &mut reason,
         );
     // Approving a row that is neither bound to the retry nor eligible for an
