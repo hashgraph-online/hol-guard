@@ -53,6 +53,7 @@ fn a_loop_over_a_pattern_reads_each_match_through_a_redirect() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_loop_over_a_pattern_keeps_its_review_when_a_match_or_the_body_is_not_a_read() {
     let root = fixture("refused");
