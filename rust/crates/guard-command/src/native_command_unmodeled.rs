@@ -952,7 +952,7 @@ fn reviewable_structure(
             let literal = unquoted_literal(&expansion::as_bare_parameters(normalized));
             expansion::expansions_are_inert(normalized)
                 && !expansion_builds_a_word(normalized)
-                && (!moves_data(&literal) || literal_redirects_only(normalized))
+                && (!moves_data(&literal) || bare_literal_redirects_only(normalized))
         }
         // A lookup in a substitution is the only one that does not run a
         // program, so a command whose substitutions are all lookups reads
@@ -1042,9 +1042,28 @@ fn plain_after_heredocs(shell: &str) -> bool {
 /// such as `~/pr.json` names the literal path the shell expands it to (see
 /// `home`).
 fn literal_redirects_only(text: &str) -> bool {
+    redirects_only_reading(text, false)
+}
+
+/// [`literal_redirects_only`] with each inert `${NAME...}` left after the
+/// redirects are removed read as `$NAME`, the way the expansion arm reads the
+/// text without them. `id=${t%%:*}` copies a parameter exactly as `id=$t`
+/// does, yet beside a `>/dev/null` it counted as data moving, so an ordinary
+/// loop blocked outright with no approval left to give it. A redirect target
+/// is never rewritten: the projection has already refused a computed one.
+fn bare_literal_redirects_only(text: &str) -> bool {
+    redirects_only_reading(text, true)
+}
+
+fn redirects_only_reading(text: &str, bare: bool) -> bool {
     let homed = home::with_plain_home_targets(text);
     let text = homed.as_deref().unwrap_or(text);
     workspace_redirects::project_naming_files(text).is_some_and(|(projected, names_files)| {
+        let projected = if bare {
+            expansion::as_bare_parameters(&projected)
+        } else {
+            projected
+        };
         // `2>&1>log` keeps the descriptor copy in the projected text. That
         // copy is not a file write, so it does not by itself move data.
         let projected = projected.replace("2>&1", " ").replace("2>/dev/null", " ");
