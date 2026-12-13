@@ -99,7 +99,7 @@ fn rejected_projection(request: &RunnerAuthorityRequestV1) -> (Vec<u8>, Value) {
         "status": "error",
         "code": crate::runner_authority_op::ERR_KIND,
         "request_id": request.request_id,
-        "request_sha256": crate::runner_authority_op::request_digest(&request).unwrap(),
+        "request_sha256": crate::runner_authority_op::request_digest(request).unwrap(),
     });
     (payload, rejected)
 }
