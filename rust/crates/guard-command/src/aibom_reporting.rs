@@ -13,9 +13,7 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::LazyLock;
 
-use regex::Regex;
 use serde_json::{json, Map, Value};
 
 #[path = "aibom_reporting/types.rs"]
@@ -41,4 +39,6 @@ use redaction::value_display;
 #[path = "aibom_reporting/rendering.rs"]
 mod rendering;
 use rendering::py_round_f64;
-pub use rendering::{_aibom_connection_status, _render_aibom_markdown};
+pub use rendering::{
+    _aibom_connection_status, _render_aibom_markdown, markdown_cell_fragment, markdown_parts,
+};
