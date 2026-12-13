@@ -33,6 +33,8 @@ pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_ACK_FEATURE: &str =
     "hook-direct-evidence-health-ack-v1";
 pub(crate) const HOOK_DIRECT_EVIDENCE_OBSERVATION_FEATURE: &str =
     "hook-direct-evidence-observation-v1";
+pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_TRANSITION_FEATURE: &str =
+    "hook-direct-evidence-health-transition-v1";
 #[cfg(any(unix, windows))]
 pub(crate) const HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE: &str = "hook-direct-evidence-consumer-v1";
 #[cfg(windows)]
