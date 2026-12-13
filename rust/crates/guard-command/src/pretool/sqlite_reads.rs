@@ -5,6 +5,8 @@
 //! proven. Every statement must be a `SELECT` (or a `WITH` whose body is
 //! one), because SQLite accepts a data-modifying statement wherever a query
 //! fits, so each statement after a `;` is read the same way as the first.
+//! The schema-describing pragmas (`table_info`, `index_list` and the like) are
+//! the one other statement admitted, and only without a `= value`.
 //!
 //! Dot-commands stay reviewed in full. `.output`, `.once`, `.import`, `.save`,
 //! `.backup`, `.read`, `.load`, `.shell` and `.system` write files, load code
@@ -334,6 +336,9 @@ fn read_only_select(text: &str) -> bool {
     }
     let lowered = text.to_ascii_lowercase();
     let words = words(&lowered);
+    if words.first().map(|word| word.name) == Some("pragma") {
+        return reporting_pragma(&lowered);
+    }
     if !matches!(words.first().map(|word| word.name), Some("select" | "with")) {
         return false;
     }
@@ -346,6 +351,61 @@ fn read_only_select(text: &str) -> bool {
         !(WRITE_WORDS.contains(&word.name)
             || (word.called && UNSAFE_FUNCTIONS.contains(&word.name)))
     })
+}
+
+/// Pragmas that only describe the schema. None of them has a setting form, so
+/// with or without an argument they report and never change the database.
+const REPORTING_PRAGMAS: &[&str] = &[
+    "foreign_key_list",
+    "index_info",
+    "index_list",
+    "index_xinfo",
+    "table_info",
+    "table_list",
+    "table_xinfo",
+];
+
+/// `PRAGMA [schema.]name` or `PRAGMA [schema.]name(argument)` for a reporting
+/// pragma, where the argument is one plain name or one blanked literal. The
+/// `= value` form and every other pragma stay reviewed, since most pragmas
+/// change a setting or the file when given a value.
+fn reporting_pragma(lowered: &str) -> bool {
+    let Some(rest) = lowered
+        .strip_prefix("pragma")
+        .filter(|rest| rest.starts_with(|letter: char| letter.is_ascii_whitespace()))
+    else {
+        return false;
+    };
+    let rest = rest.trim();
+    let (name, argument) = match rest.split_once('(') {
+        Some((name, tail)) => match tail.strip_suffix(')') {
+            Some(argument) => (name.trim_end(), Some(argument.trim())),
+            None => return false,
+        },
+        None => (rest, None),
+    };
+    let name = match name.split_once('.') {
+        Some((schema, name)) if plain_name(schema) => name,
+        Some(_) => return false,
+        None => name,
+    };
+    REPORTING_PRAGMAS.contains(&name)
+        && argument.is_none_or(|argument| plain_name(argument) || blank_literal(argument))
+}
+
+fn plain_name(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+/// A single-quoted literal whose inside the statement mask already blanked.
+fn blank_literal(text: &str) -> bool {
+    text.len() >= 2
+        && text.starts_with('\'')
+        && text.ends_with('\'')
+        && text[1..text.len() - 1].bytes().all(|byte| byte == b' ')
 }
 
 struct Word<'a> {
