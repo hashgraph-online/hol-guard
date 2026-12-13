@@ -31,6 +31,22 @@ fn case_args(name: &str) -> Value {
 }
 
 #[test]
+fn only_omp_reserves_separate_setup_time_before_tool_review() {
+    let omp = source(&case_args("active_omp_posix"));
+    let pi = source(&case_args("active_pi_posix"));
+    let setup = omp
+        .find("toolWorkspaceReadiness(snapshot.cwd, setupDeadlineAt)")
+        .unwrap();
+    let ready = omp[setup..].find("await workspaceSetup").unwrap();
+    let review = omp[setup..]
+        .find("const hookDeadlineAt = Math.min(Date.now(), setupDeadlineAt)")
+        .unwrap();
+    assert!(ready < review);
+    assert!(!pi.contains("setupDeadlineAt"));
+    assert!(pi.contains("toolWorkspaceReadiness(snapshot.cwd, hookDeadlineAt)"));
+}
+
+#[test]
 fn every_recorded_source_replays() {
     let cases = cases();
     assert_eq!(cases.len(), 11);

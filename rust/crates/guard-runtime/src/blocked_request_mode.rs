@@ -134,10 +134,11 @@ const APPROVAL_WAIT: &str = "It is waiting for the user's approval in the HOL Gu
      Do not retry it until it is approved; continue with other work meanwhile.";
 /// In silent mode OMP can act on a narrower read while a review is open.
 /// Keep the request, signed link and resume handle. Only replace our own
-/// trailing wait instructions, never connector or unbound approval text.
+/// trailing wait instructions on retry-bound actions. Preserve setup wording.
 pub(crate) fn suggest_next_step(
     harness: &str,
     ask: bool,
+    local_setup: bool,
     code: &str,
     guard_home: &str,
     home_dir: &str,
@@ -147,6 +148,10 @@ pub(crate) fn suggest_next_step(
         return false;
     }
     let step = match code {
+        _ if local_setup => {
+            "Continue with independent checks or draft the remaining work in memory. \
+             Do not poll, switch tools to perform the action, or ask the user to run it manually."
+        }
         "native_command_review_required" if reason.starts_with(DISCOVERY_PREFIX) => {
             "Use the path-only check above as your next tool call. It does not run the program."
         }
@@ -178,6 +183,11 @@ pub(crate) fn suggest_next_step(
         }
         _ => return false,
     };
+    if local_setup {
+        reason.push(' ');
+        reason.push_str(step);
+        return true;
+    }
     reason.truncate(reason.len() - APPROVAL_WAIT.len());
     reason.push_str(step);
     reason.push_str(" Leave this action pending in HOL Guard. Do not repeat it or try an equivalent action without approval.");

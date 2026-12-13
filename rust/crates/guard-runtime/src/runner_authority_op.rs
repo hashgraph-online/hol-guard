@@ -109,6 +109,7 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "protect_guidance" => crate::protect_guidance::dispatch(args),
         "runtime_cloud_status" => crate::runtime_cloud_status::dispatch(args),
         "runtime_headline" => crate::runtime_headline::dispatch(args),
+        "policy_delivery_status" => crate::policy_delivery_status::dispatch(args),
         "developer_inspection_authority" => {
             crate::developer_inspection_authority_op::dispatch(args)
         }
@@ -137,6 +138,7 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "continuation_legacy_frozen_offer" => {
             crate::continuation_authority_op::legacy_frozen_offer(args)
         }
+        "continuation_application" => crate::continuation_authority_op::application::project(args),
         "continuation_request_offer" => crate::continuation_authority_op::request_offer(args),
         "continuation_public_offer" => crate::continuation_authority_op::public::public_offer(args),
         "continuation_pending_claim" => {
@@ -343,6 +345,7 @@ pub(crate) fn client_identity(
         && !wire.contains("continuation_validate_snapshot")
         && !wire.contains("continuation_public_offer")
         && !wire.contains("continuation_pending_claim")
+        && !wire.contains("continuation_application")
         && !wire.contains("continuation_legacy_frozen_offer")
     {
         return None;
@@ -359,6 +362,7 @@ pub(crate) fn client_identity(
             | "continuation_validate_snapshot"
             | "continuation_public_offer"
             | "continuation_pending_claim"
+            | "continuation_application"
             | "continuation_legacy_frozen_offer"
     ) {
         return None;

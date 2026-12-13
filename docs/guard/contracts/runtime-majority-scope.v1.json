@@ -334,7 +334,7 @@
         "path": [
           "src/codex_plugin_scanner/guard/cli/commands_parser*.py",
           "src/codex_plugin_scanner/guard/cli/product.py",
-          "src/codex_plugin_scanner/guard/cli/docs.py",
+          "src/codex_plugin_scanner/guard/cli/install_connect_guide.py",
           "src/codex_plugin_scanner/guard/cli/progress.py",
           "src/codex_plugin_scanner/guard/cli/commands_dispatch_admin.py",
           "src/codex_plugin_scanner/guard/cli/commands_dispatch_cloud.py",

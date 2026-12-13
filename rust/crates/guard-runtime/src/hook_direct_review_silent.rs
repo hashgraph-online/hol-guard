@@ -64,11 +64,18 @@ pub(super) fn silent(
         None => unlinked,
     };
     let mut reason = setup_reason.unwrap_or(safe_reason);
+    let links = connector::links(
+        setup.as_ref(),
+        ask,
+        retry_reuses_approval,
+        exact_action_allowable,
+    );
     let redirected = retry_reuses_approval
-        && setup.is_none()
+        && links
         && crate::blocked_request_mode::suggest_next_step(
             context.harness,
             ask,
+            setup.is_some(),
             reason_code,
             context.guard_home,
             context.home_dir,
@@ -81,14 +88,7 @@ pub(super) fn silent(
     let approval_url = request
         .get("approval_url")
         .and_then(Value::as_str)
-        .filter(|_| {
-            connector::links(
-                setup.as_ref(),
-                ask,
-                retry_reuses_approval,
-                exact_action_allowable,
-            )
-        })
+        .filter(|_| links)
         .map(str::to_owned);
     let request = queued_request(context, result, request, setup.as_ref());
     // A block that links its approval holds the Codex bridge's wait, so the
