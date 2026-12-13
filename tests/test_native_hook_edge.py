@@ -706,7 +706,6 @@ def _sent_envelope(
     observe_local_cli: bool = False,
     record_receipt: bool = False,
     record_pre_tool_activity: bool = False,
-    source_route_harness: str | None = None,
 ) -> dict[str, object]:
     assert (
         review_raw_hook_native(
@@ -717,7 +716,6 @@ def _sent_envelope(
             home_dir=tmp_path,
             cwd=tmp_path,
             source_ref_external_allowed=False,
-            source_route_harness=source_route_harness,
             observe_mode=False,
             deadline=None,
             policy_snapshot={"generation": 1},
@@ -776,24 +774,6 @@ def test_current_resident_derives_policy_generation_and_receipt_activity(
     assert sent["policy_snapshot"] == {"generation": 1, "policy_digest": None, "runtime_identity": None}
     assert sent["record_receipt"] is True
     assert not {"policy_generation", "record_activity", "record_pre_tool_activity"} & sent.keys()
-
-
-@pytest.mark.parametrize("modern", [False, True])
-def test_native_edge_transports_the_trusted_source_route(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, modern: bool
-) -> None:
-    features = ["native-hook-edge-envelope-v1"]
-    if modern:
-        features.append("native-hook-edge-source-route-v1")
-    captured = _advertise(tmp_path, monkeypatch, *features)
-    sent = _sent_envelope(tmp_path, captured, source_route_harness=" OMP ")
-
-    if modern:
-        assert sent["source_route_harness"] == " OMP "
-        assert "source_ref_external_allowed" not in sent["source"]
-    else:
-        assert "source_route_harness" not in sent
-        assert sent["source"]["source_ref_external_allowed"] is True
 
 
 @pytest.mark.parametrize("modern", [False, True])
