@@ -343,6 +343,9 @@ fn evaluate(request: &RunnerAuthorityRequestV1) -> KindResult {
             &request.args,
             &request.guard_home,
         ),
+        "continuation_store_finalize" => {
+            crate::continuation_store::finalize_current(&request.args, &request.guard_home)
+        }
         _ => dispatch(&request.kind, &request.args),
     }
 }

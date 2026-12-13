@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import datetime
+from pathlib import Path
 from typing import Final, NamedTuple, cast
 
 from .codex_app_server_target import codex_app_server_target_reachable
@@ -44,7 +45,7 @@ from .native_continuation_authority import (
     result_dto,
     result_wire,
 )
-from .native_runner_authority import native_runner_authority
+from .native_runner_authority import NativeRunnerAuthorityRefusalError, native_runner_authority
 from .store import GuardStore
 from .store_continuation import continuation_store_call
 
@@ -286,19 +287,33 @@ def _finalize_persist_attempt(
     claim_id: str | None = None,
     approval_decision: Mapping[str, object] | None = None,
 ) -> bool:
-    finalized = continuation_store_call(
-        store,
-        "store_finalize_projected",
+    fields = dict(
         request_id=request_id,
         action=action,
         offer=offer_wire(offer),
         result=result_wire(result),
-        operation=store.get_guard_operation_for_approval_request(request_id),
-        prior=store.get_request_resume(request_id),
         now=now,
         claim_id=claim_id,
         approval_decision=approval_decision,
     )
+    try:
+        cwd = str(Path.cwd())
+    except OSError:
+        cwd = None
+    try:
+        finalized = continuation_store_call(store, "store_finalize_current", cwd=cwd, **fields)
+    except NativeRunnerAuthorityRefusalError as error:
+        # The older resident proved it did not recognize this write. Any
+        # transport or finalization failure leaves delivery uncertain.
+        if str(error) != "native_runner_authority_unknown_kind":
+            raise
+        finalized = continuation_store_call(
+            store,
+            "store_finalize_projected",
+            operation=store.get_guard_operation_for_approval_request(request_id),
+            prior=store.get_request_resume(request_id),
+            **fields,
+        )
     return cast(bool, finalized["finalized"])
 
 
