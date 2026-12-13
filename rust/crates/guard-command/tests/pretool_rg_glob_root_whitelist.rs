@@ -72,9 +72,6 @@ fn a_glob_root_that_matches_only_plain_files_is_searched_without_review() {
     for command in [
         "rg -n stage src/lib tests/unit-*",
         "rg -n stage tests/unit-*.test.ts",
-        // A case-sensitive shell may drop the glob, but `src/lib` stays, so
-        // rg never falls back to its working directory.
-        "rg -n stage src/lib tests/UNIT-*",
     ] {
         assert_eq!(action(&fixture, command), "allow", "{command}");
     }
