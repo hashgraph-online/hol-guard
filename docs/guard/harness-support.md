@@ -18,7 +18,8 @@ in `hook-fail-closed-envelopes.v1.json` without requesting another verdict.
 
 | Harness | Blocking verdict | Nonblocking verdict |
 | --- | --- | --- |
-| Codex, Claude Code, Copilot, Pi, OMP, Muse, Qoder | `0` for `PreToolUse`, `UserPromptSubmit`, and `PermissionRequest`; the JSON envelope carries the denial. `1` for other events, including `PostToolUse`. | `0` |
+| Claude Code | Printed CLI documents always exit `0`. The underlying verdict status is `0` for `PreToolUse`, `UserPromptSubmit`, and `PermissionRequest`, and `1` for other events. | `0` |
+| Codex, Copilot, Pi, OMP, Muse, Qoder | `0` for `PreToolUse`, `UserPromptSubmit`, and `PermissionRequest`; the JSON envelope carries the denial. `1` for other events, including `PostToolUse`. | `0` |
 | Cursor, Devin, Kimi, Hermes | `2` | `0` |
 | OpenCode, Superagent | `1` | `0` |
 | Grok, ZCode | Adapter-defined event/recording-mode behavior, through the shared authority. | Adapter-defined |
