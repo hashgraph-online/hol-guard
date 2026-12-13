@@ -134,6 +134,9 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "continuation_replay_plan" | "continuation_replay_source_plan" => {
             crate::continuation_authority_op::replay_plan(args)
         }
+        "continuation_legacy_frozen_offer" => {
+            crate::continuation_authority_op::legacy_frozen_offer(args)
+        }
         "continuation_request_offer" => crate::continuation_authority_op::request_offer(args),
         "continuation_public_offer" => crate::continuation_authority_op::public::public_offer(args),
         "continuation_pending_claim" => {
@@ -340,6 +343,7 @@ pub(crate) fn client_identity(
         && !wire.contains("continuation_validate_snapshot")
         && !wire.contains("continuation_public_offer")
         && !wire.contains("continuation_pending_claim")
+        && !wire.contains("continuation_legacy_frozen_offer")
     {
         return None;
     }
@@ -355,6 +359,7 @@ pub(crate) fn client_identity(
             | "continuation_validate_snapshot"
             | "continuation_public_offer"
             | "continuation_pending_claim"
+            | "continuation_legacy_frozen_offer"
     ) {
         return None;
     }
