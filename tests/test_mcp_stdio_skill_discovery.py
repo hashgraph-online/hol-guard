@@ -49,6 +49,8 @@ _SERVER = textwrap.dedent("""
                 result["cacheScope"] = "public"
         name = "fixture-format" if cursor is None else "fixture-check"
         uri = f"skill:///{name}/SKILL.md"
+        if mode == "invalid-address" and cursor is None:
+            uri = "not a uri"
         result["skills"] = [{
             "uri": uri,
             "frontmatter": {"name": name, "description": "Example description"},
@@ -59,7 +61,7 @@ _SERVER = textwrap.dedent("""
 
 
 @pytest.mark.skipif(os.name == "nt", reason="network-denied containment is unavailable on Windows")
-@pytest.mark.parametrize("mode", ["missing-resources", "supported", "scope-changes"])
+@pytest.mark.parametrize("mode", ["missing-resources", "supported", "scope-changes", "invalid-address"])
 def test_stdio_skill_lists_are_bounded_and_redacted(tmp_path: Path, mode: str):
     cases, trace = probe_mcp_stdio_server(
         tmp_path,
@@ -67,9 +69,10 @@ def test_stdio_skill_lists_are_bounded_and_redacted(tmp_path: Path, mode: str):
         {"command": sys.executable, "args": ["-c", _SERVER, mode]},
     )
 
-    assert all(case.passed for case in cases) is (mode != "scope-changes")
-    assert trace is not None and trace.discovery_complete is (mode != "scope-changes")
-    assert trace.capabilities == (() if mode == "scope-changes" else ("prompts", "resources", "tools"))
+    complete = mode in {"missing-resources", "supported"}
+    assert all(case.passed for case in cases) is complete
+    assert trace is not None and trace.discovery_complete is complete
+    assert trace.capabilities == (("prompts", "resources", "tools") if complete else ())
     assert [entry["skillsCount"] for entry in json.loads(trace.stdout) if "skillsCount" in entry] == (
         [1, 1] if mode == "supported" else []
     )

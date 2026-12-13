@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from urllib.parse import SplitResult, urlsplit
 
 from .integrations.scanner_subprocess import ScannerProcessResult
 from .version import __version__
@@ -209,12 +210,23 @@ def _advertises_skills(result: dict[str, object] | None) -> bool:
     return isinstance(skills, dict) and isinstance(skills.get("directoryRead", False), bool)
 
 
+def _skill_resource_address(value: object) -> SplitResult | None:
+    if not isinstance(value, str) or re.search(r"[\s\x00-\x1f\x7f\\]|%(?![0-9a-fA-F]{2})", value):
+        return None
+    try:
+        address = urlsplit(value)
+    except ValueError:
+        return None
+    return address if address.scheme and (address.netloc or address.path) else None
+
+
 def _has_skill_manifest(skill: object) -> bool:
     if not isinstance(skill, dict):
         return False
     uri = skill.get("uri")
+    address = _skill_resource_address(uri)
     frontmatter = skill.get("frontmatter")
-    if not isinstance(uri, str) or not uri.strip() or not isinstance(frontmatter, dict):
+    if address is None or address.path.rsplit("/", 1)[-1] != "SKILL.md" or not isinstance(frontmatter, dict):
         return False
     if not all(
         isinstance(frontmatter.get(field), str) and frontmatter[field].strip() for field in ("name", "description")
@@ -230,7 +242,11 @@ def _has_skill_manifest(skill: object) -> bool:
         if not isinstance(resource, dict):
             return False
         resource_uri, digest, size = resource.get("uri"), resource.get("digest"), resource.get("size")
-        if not isinstance(resource_uri, str) or not resource_uri.strip() or resource_uri in seen_uris:
+        if (
+            not isinstance(resource_uri, str)
+            or _skill_resource_address(resource_uri) is None
+            or resource_uri in seen_uris
+        ):
             return False
         if not isinstance(digest, str) or not _SKILL_DIGEST.fullmatch(digest) or type(size) is not int or size < 0:
             return False
