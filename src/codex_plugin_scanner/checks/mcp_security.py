@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..integrations.cisco_mcp_scanner import CISCO_MCP_SETUP_GUIDANCE, CiscoMcpScanSummary, run_cisco_mcp_scan
+from ..integrations.cisco_mcp_scanner import (
+    CISCO_MCP_SETUP_GUIDANCE,
+    CiscoMcpScanSummary,
+    run_cisco_mcp_scan,
+    unreadable_config_summary,
+)
 from ..integrations.cisco_skill_scanner import CiscoIntegrationStatus
 from ..models import SEVERITY_ORDER, CheckResult, Finding, ScanOptions, Severity, max_severity
 
@@ -200,7 +206,13 @@ def resolve_mcp_security_context(
     """Resolve Cisco MCP security scan context for a plugin directory."""
 
     selected_config = config_path or plugin_dir / ".mcp.json"
-    if not selected_config.is_file():
+    try:
+        present = stat.S_ISREG(selected_config.stat().st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        present = False
+    except OSError:
+        return McpSecurityContext(summary=unreadable_config_summary(), target_present=True)
+    if not present:
         return McpSecurityContext(summary=None, skip_message="No .mcp.json found.", target_present=False)
 
     scan_options = options or ScanOptions()

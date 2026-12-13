@@ -541,6 +541,15 @@ def _cisco_mcp_scanner_runnable() -> bool:
     return True
 
 
+def unreadable_config_summary() -> CiscoMcpScanSummary:
+    """Report a configuration access error without exposing filesystem details."""
+    return _build_summary(
+        status=CiscoIntegrationStatus.SKIPPED,
+        message="MCP configuration could not be inspected.",
+        skipped_inputs=True,
+    )
+
+
 def _config_preflight(plugin_dir: Path, config_path: Path | None) -> Path | CiscoMcpScanSummary:
     coverage = InputCoverage()
     resolved = safe_resolved_static_target(
@@ -548,14 +557,11 @@ def _config_preflight(plugin_dir: Path, config_path: Path | None) -> Path | Cisc
     )
     if resolved is not None:
         return resolved
+    if coverage.skipped:
+        return unreadable_config_summary()
     return _build_summary(
         status=CiscoIntegrationStatus.SKIPPED,
-        message=(
-            "MCP configuration could not be inspected."
-            if coverage.skipped
-            else "No MCP configuration found; Cisco MCP scan skipped."
-        ),
-        skipped_inputs=coverage.skipped,
+        message="No MCP configuration found; Cisco MCP scan skipped.",
     )
 
 

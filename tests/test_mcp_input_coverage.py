@@ -5,13 +5,31 @@ from typing import Any
 
 import pytest
 
-from codex_plugin_scanner.checks.mcp_security import run_mcp_security_checks
+from codex_plugin_scanner.checks.mcp_security import resolve_mcp_security_context, run_mcp_security_checks
 from codex_plugin_scanner.integrations import cisco_mcp_inputs
 from codex_plugin_scanner.integrations import cisco_mcp_scanner as cisco_mcp_module
 from codex_plugin_scanner.integrations.cisco_skill_scanner import CiscoIntegrationStatus
 from codex_plugin_scanner.reporting import build_json_payload
 from codex_plugin_scanner.scanner import scan_plugin
 from tests.test_mcp_security import FakeCiscoFinding, _write_plugin, run_cisco_mcp_scan
+
+
+@pytest.mark.parametrize("portable", [False, True])
+def test_context_reports_unreadable_config(monkeypatch, tmp_path: Path, portable: bool) -> None:
+    config = tmp_path / ("mcp.json" if portable else ".mcp.json")
+    explicit = config if portable else None
+    assert not resolve_mcp_security_context(tmp_path, config_path=explicit).target_present
+    stat = Path.stat
+
+    def denied(path: Path, **kwargs: Any):
+        if path == config:
+            raise PermissionError("private diagnostic")
+        return stat(path, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", denied)
+    context = resolve_mcp_security_context(tmp_path, config_path=explicit)
+    assert context.target_present and context.summary and context.summary.skipped_inputs
+    assert "private diagnostic" not in context.summary.message
 
 
 @pytest.mark.parametrize("isolated", [True, False])
