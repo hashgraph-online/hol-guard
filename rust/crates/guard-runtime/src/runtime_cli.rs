@@ -680,7 +680,8 @@ pub(super) fn run() -> Result<(), String> {
         }
         [command, flag, state_dir] if command == "resident-health" && flag == "--state-dir" => {
             let health = managed_resident::lifecycle_health(std::path::Path::new(state_dir))?;
-            write_json(&serde_json::json!({"health": health}))
+            let doctor_note = health.as_ref().and_then(|health| health.doctor_note());
+            write_json(&serde_json::json!({"health": health, "doctor_note": doctor_note}))
         }
         [command, flag, guard_home]
             if command == "forget-provider-integrations" && flag == "--guard-home" =>
