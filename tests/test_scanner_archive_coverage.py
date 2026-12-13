@@ -48,3 +48,14 @@ def test_declared_files_only(tmp_path: Path, suffix: str):
     assert len(findings) == int(suffix != ".png")
     if findings:
         assert findings[0].description.startswith("1 ")
+
+
+def test_declared_archive_aliases_count_each_file_once(tmp_path: Path):
+    server = {"command": "node", "args": ["./tool.zip", "./sub/../tool.zip", "./sub/tool.zip"]}
+    (tmp_path / "kimi.plugin.json").write_text(json.dumps({"name": "demo", "mcpServers": {"local": server}}))
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "tool.zip").write_bytes(b"unknown")
+    (tmp_path / "sub/tool.zip").write_bytes(b"unknown")
+    result = scan_plugin(tmp_path, ScanOptions(ecosystem="kimi", cisco_skill_scan="off", cisco_mcp_scan="off"))
+    (finding,) = (finding for finding in result.findings if finding.rule_id == RULE)
+    assert finding.description.startswith("2 ")

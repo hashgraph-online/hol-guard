@@ -59,8 +59,15 @@ class ArchiveCoverage:
         )
 
 
-def exclude_binary(root: Path, path: Path, archives: ArchiveCoverage | None) -> bool:
+def exclude_binary(
+    root: Path, path: Path, archives: ArchiveCoverage | None, seen_archives: set[Path] | None = None
+) -> bool:
     suffix = path.suffix.lower()
     if archives is not None and suffix in ARCHIVE_EXTS and resolves_within_root(root, path, require_exists=True):
+        if seen_archives is not None:
+            resolved = path.resolve(strict=True)
+            if resolved in seen_archives:
+                return True
+            seen_archives.add(resolved)
         archives.count += 1
     return suffix in BINARY_EXTS

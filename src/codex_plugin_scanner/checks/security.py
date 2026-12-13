@@ -195,12 +195,13 @@ def _scan_all_files(
     """
     if files is not None:
         discovered = []
+        seen_archives: set[Path] = set()
         try:
             for path in files:
                 metadata = path.lstat()
                 if not stat.S_ISREG(metadata.st_mode):
                     continue
-                if not exclude_binary(plugin_dir, path, archives) and resolves_within_root(
+                if not exclude_binary(plugin_dir, path, archives, seen_archives) and resolves_within_root(
                     plugin_dir, path, require_exists=True
                 ):
                     discovered.append(path.resolve(strict=True))
