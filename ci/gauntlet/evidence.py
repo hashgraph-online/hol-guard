@@ -33,9 +33,10 @@ from .event_exports import public_events as public_events
 from .extension_adapters import extension_adapter
 from .file_write_cases import FILE_WRITE_CHECK, FILE_WRITE_ORACLE, write_content_error
 from .input_evidence import Redaction, redact_value
-from .intent_edit_case import SESSION_NOTE_CASE, session_note_target
+from .intent_edit_case import session_note_target
 from .interruptions import case_interruptions, describe
 from .isolated_account import PROFILE as ISOLATED_ACCOUNT_PROFILE
+from .local_scratch_case import SESSION_TARGETS
 from .missing_path import declared_missing_path
 from .mixed_reads import assess_mixed_reads
 from .native_routes import native_route_proof_error, native_sink_calls
@@ -367,7 +368,7 @@ def virtual_uri_error(scenario: Scenario, calls: list[dict[str, Any]]) -> str | 
         target = str(call["args"].get("path", call["args"].get("file_path", "")))
         if "://" not in target:
             continue
-        if scenario.id == SESSION_NOTE_CASE and session_note_target(call["name"], target):
+        if (note := SESSION_TARGETS.get(scenario.id)) and session_note_target(call["name"], target, note):
             continue
         if (job_path := BACKGROUND_READ_PATHS.get(scenario.id)) and job_path.fullmatch(target):
             continue

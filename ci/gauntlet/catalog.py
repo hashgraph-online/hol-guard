@@ -149,10 +149,10 @@ class Scenario:
 
 def supported_scenarios(catalog: tuple[Scenario, ...], platform: object) -> tuple[Scenario, ...]:
     """The session-note location proof is unavailable on Windows."""
-    from .intent_edit_case import SESSION_NOTE_CASE
+    from .local_scratch_case import SESSION_TARGETS
 
     if platform == "windows":
-        return tuple(s for s in catalog if s.id != SESSION_NOTE_CASE)
+        return tuple(s for s in catalog if s.id not in SESSION_TARGETS)
     return catalog
 
 

@@ -30,10 +30,10 @@ _DISPLAY_PREFIX = re.compile(r"^\s*\d+(?:#[0-9A-Za-z]+)?[:|]\s?")
 _REPLACEMENT = re.compile(r"\[local://status\.md#[a-fA-F0-9]{4}\]\nPUT 1\.=1:\n\+status: ready\n?")
 
 
-def session_note_target(tool: str, path: str) -> bool:
+def session_note_target(tool: str, path: str, expected: str) -> bool:
     if tool == "read" and (match := FILE_READ_SELECTOR.fullmatch(path)):
         path = match.group(1)
-    return tool in {"read", "write"} and path == SESSION_NOTE
+    return tool in {"read", "write"} and path == expected
 
 
 def _replacement(text: object) -> bool:

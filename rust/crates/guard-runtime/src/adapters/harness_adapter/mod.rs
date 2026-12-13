@@ -149,6 +149,7 @@ mod proxy_launch;
 mod qoder;
 mod settings_hooks;
 mod setup_detection;
+mod shim_launcher_env;
 mod shim_profile;
 mod shim_remove;
 mod shims_apply;

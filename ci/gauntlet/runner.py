@@ -63,7 +63,6 @@ from .input_evidence import (
     public_native_extension_evidence,
     public_native_receipt,
 )
-from .intent_edit_case import SESSION_NOTE_CASE
 from .interruptions import KNOWN_GAPS, load_known_gaps, report_sections, stale_gaps
 from .isolated_account import CASES as ISOLATED_ACCOUNT_CASES
 from .isolated_account import CATALOG as ISOLATED_ACCOUNT_CATALOG
@@ -71,6 +70,7 @@ from .isolated_account import PROFILE as ISOLATED_ACCOUNT_PROFILE
 from .isolated_account import Lane, LaneError, case_lane, check_lane, use_runner_home
 from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
 from .latency import summarize_hook_latency
+from .local_scratch_case import SESSION_TARGETS
 from .loopback_page import LoopbackPage
 from .native_routes import SinkReceiptTally, await_native_routes
 from .native_tools import CREDENTIAL_REPORT_CASE, TASK_SCHEMA_CASE, cleanup_private_temp
@@ -423,7 +423,7 @@ def run_case(
                 "--no-lsp",
                 *(
                     ["--session-dir", str(fixture.home / ".omp/agent/sessions/-project")]
-                    if scenario.id == SESSION_NOTE_CASE
+                    if scenario.id in SESSION_TARGETS
                     else ["--no-session"]
                 ),
                 "--no-title",
