@@ -55,6 +55,28 @@ fn receipt_time_is_normalized_to_utc_with_whole_seconds() {
 }
 
 #[test]
+fn iso_week_dates_disambiguate_weekday_and_time_separator() {
+    for (stamp, expected) in [
+        ("2026-W42-12:34:00", Some("2026-10-12T12:34:00Z")),
+        ("2026-W42-2-12:34:00", Some("2026-10-13T12:34:00Z")),
+        ("2026-W42-2📘12:34:00", Some("2026-10-13T12:34:00Z")),
+        ("2026W42-1234", Some("2026-10-12T12:34:00Z")),
+        ("2026W422T12:34", Some("2026-10-13T12:34:00Z")),
+        ("2026W42223:00", Some("2026-10-12T23:00:00Z")),
+        ("2026W422023:00", Some("2026-10-13T23:00:00Z")),
+        ("2026W4223:00", None),
+        ("2026-W42-8T12:34", None),
+        ("2026-W42-112:34:00", None),
+    ] {
+        assert_eq!(
+            canonical_receipt_time(&json!(stamp)).as_deref(),
+            expected,
+            "{stamp}"
+        );
+    }
+}
+
+#[test]
 fn an_unavailable_policy_is_not_replayed() {
     let disclaimer = evaluate(json!({
         "summary": false, "receipt_id": "receipt-fixture",

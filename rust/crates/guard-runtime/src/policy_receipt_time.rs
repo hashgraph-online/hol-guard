@@ -5,9 +5,10 @@ use serde_json::Value;
 
 const MICROS_PER_SEC: u32 = 1_000_000;
 
-/// Match the legacy receipt reader's ISO forms before truncating the UTC
-/// value to whole seconds. An unparseable or missing value remains absent,
-/// keeping the replay's existing fallback behavior.
+/// Preserve the modern legacy reader's ISO forms independently of which
+/// Python version launches the native runtime. Python 3.10 accepted fewer
+/// forms, but stored receipts may have been written on another version.
+/// Missing or malformed input keeps the existing replay clock fallback.
 pub(super) fn canonical_receipt_time(value: &Value) -> Option<String> {
     let raw = value.as_str()?;
     let (date, end) = date_prefix(raw)?;
@@ -48,7 +49,21 @@ fn date_prefix(stamp: &str) -> Option<(NaiveDate, usize)> {
         let week = decimal(bytes.get(first + 1..first + 3)?)?;
         let end = first + 3;
         let day_index = end + usize::from(extended);
-        let explicit_day = !extended || bytes.get(end) == Some(&b'-');
+        let explicit_day = if extended {
+            // A hyphen with two following digits starts the clock
+            // (W42-12:34); a single digit names a weekday (W42-1T12:34).
+            bytes.get(end) == Some(&b'-')
+                && !bytes.get(day_index + 1).is_some_and(u8::is_ascii_digit)
+        } else {
+            // With a digit as the separator, count the leading digits:
+            // clock fields come in pairs, so an odd run (other than a
+            // lone weekday) leaves no digit for the weekday itself.
+            let digits = bytes[end..]
+                .iter()
+                .take_while(|byte| byte.is_ascii_digit())
+                .count();
+            digits == 1 || (digits >= 2 && digits % 2 == 0)
+        };
         let (day, end) = match bytes.get(day_index).copied() {
             Some(day) if explicit_day && day.is_ascii_digit() => {
                 (weekday(day.checked_sub(b'0')?)?, day_index + 1)

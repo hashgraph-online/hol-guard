@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import replace
 from pathlib import Path
 from typing import cast
@@ -166,23 +167,28 @@ def test_incomplete_native_history_summary_is_unavailable(
 
 @pytest.mark.usefixtures("native_approval_reuse_runtime")
 @pytest.mark.parametrize(
-    ("stamp", "normalized", "rule_id"),
+    ("stamp", "normalized", "rule_id", "legacy_on_310"),
     [
-        ("2026-06-29T23:45", "2026-06-29T23:45:00Z", "allow-legacy-tool"),
-        ("2026-06-30 00:45+01", "2026-06-29T23:45:00Z", "allow-legacy-tool"),
-        ("20260630T0231+0230", "2026-06-30T00:01:00Z", None),
-        ("2026-06-30T00:00:00.1+00:00:01.5", "2026-06-29T23:59:58Z", "allow-legacy-tool"),
-        ("2026-06-29", "2026-06-29T00:00:00Z", "allow-legacy-tool"),
-        ("2026-06-31T23:45", None, None),
+        ("2026-06-29T23:45", "2026-06-29T23:45:00Z", "allow-legacy-tool", True),
+        ("2026-06-30 00:45+01", "2026-06-29T23:45:00Z", "allow-legacy-tool", False),
+        ("20260630T0231+0230", "2026-06-30T00:01:00Z", None, False),
+        ("2026-06-30T00:00:00.1+00:00:01.5", "2026-06-29T23:59:58Z", "allow-legacy-tool", False),
+        ("2026-W27-12:34:00", "2026-06-29T12:34:00Z", "allow-legacy-tool", False),
+        ("2026-W27-2T12:34:00", "2026-06-30T12:34:00Z", None, False),
+        ("2026W27-12:34:00", "2026-06-29T12:34:00Z", "allow-legacy-tool", False),
+        ("2026W272📘12:34:00", "2026-06-30T12:34:00Z", None, False),
+        ("2026-06-29", "2026-06-29T00:00:00Z", "allow-legacy-tool", True),
+        ("2026-06-31T23:45", None, None, True),
     ],
 )
-def test_historical_receipt_times_match_legacy_lookup_and_history(
+def test_historical_receipt_time_replay_and_interpreter_specific_legacy_parity(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     stamp: str,
     normalized: str | None,
     rule_id: str | None,
+    legacy_on_310: bool,
 ) -> None:
     home = tmp_path / "guard-home"
     store = _install_scopes(home)
@@ -223,6 +229,16 @@ def test_historical_receipt_times_match_legacy_lookup_and_history(
     )
     monkeypatch.setattr(bridge, "_native_runtime_status_memo", lambda: replace(status, capabilities=capabilities))
     previous_policy, previous_history = run(policy), run(history)
+    # The native owner always replays the modern historical grammar; the
+    # legacy reader delegates to the interpreter running this test.
+    legacy_time = normalized if sys.version_info >= (3, 11) or legacy_on_310 else None
+    assert legacy._canonical_time(stamp) == legacy_time
+    if normalized is not None and legacy_time is None:
+        previous = cast(dict[str, object], previous_policy["decision"])
+        previous_matched = cast(dict[str, object], previous_history["matched_rule"])
+        assert previous["ruleId"] == previous_matched["rule_id"] is None
+        assert previous["effect"] == previous_matched["effect"] == "default"
+        return
     if normalized is None:
         # Both paths retain the historical clock fallback on malformed values.
         # Wall clocks may differ by a second between the two invocations.
