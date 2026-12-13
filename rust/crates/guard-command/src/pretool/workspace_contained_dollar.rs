@@ -40,6 +40,10 @@ pub(in crate::pretool) fn expands_variable(text: &str, name: &str) -> bool {
             '"' if !single => double = !double,
             '$' if single && pattern_tool => {}
             '$' if literal_tool && never_expands(&characters, index) => {}
+            // Inside double quotes `$'` opens no ANSI-C string: the shell
+            // passes both characters through, so a commit message quoting a
+            // regex (`"match '^\S+$' only"`) reaches Git as written.
+            '$' if literal_tool && double && characters.get(index + 1) == Some(&'\'') => {}
             '$' => {
                 let closing = if single {
                     Some('\'')

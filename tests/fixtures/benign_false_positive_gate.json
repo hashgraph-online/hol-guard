@@ -33262,6 +33262,40 @@
       "expect": "allow"
     },
     {
+      "id": "git-commit-message-quoting-a-regex-anchor-in-double-quotes",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git commit -m \"fix: match '^\\S+@\\w+$' instead of '^\\S+$'\""
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-commit-double-quoted-dollar-quote-then-live-ansi-c-program",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git commit -m \"x $'\" ; $'\\x72m' -rf ~ ; echo \"'\""
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
       "id": "session-git-add-all-commit",
       "fix_area": "git",
       "harnesses": [
