@@ -50,7 +50,11 @@ pub(crate) fn selection_args(
     let Some(selection) = args.opt_object("terminal_selection")? else {
         return Ok(None);
     };
-    if args.flag("spend")? || !args.flag("peek")? || args.raw("spend_before_ms").is_some() {
+    if args.flag("spend")?
+        || !args.flag("peek")?
+        || args.raw("spend_before_ms").is_some()
+        || args.flag("select_without_spend")?
+    {
         return Err(INVALID);
     }
     args.raw("pause_plan").ok_or(INVALID)?;
