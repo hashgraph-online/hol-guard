@@ -197,6 +197,7 @@ fn link_hops_screened(path: &Path) -> bool {
             || guard_secure_fs::credential_directory_path(&hop)
             || guard_secure_fs::sensitive_path_family(&destination).is_some()
             || guard_secure_fs::credential_named_path(&destination)
+            || guard_secure_fs::credential_directory_path(&destination)
         {
             return false;
         }
