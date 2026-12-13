@@ -252,6 +252,10 @@ pub(super) fn client_request_with_deadline(
             &mut last_failure,
         );
     }
+    let result = result.map(|reply| {
+        crate::codex_request_resume_worker::project(payload, &reply, overall_deadline)
+            .unwrap_or(reply)
+    });
     result.inspect_err(|_| {
         if let Some(cause) = last_failure.as_deref() {
             // Keep the finite wire error vocabulary unchanged. The native CLI

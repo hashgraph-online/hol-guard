@@ -1,0 +1,37 @@
+"""A worker retry reuses the durable send outcome without notifying the chat twice."""
+
+from pathlib import Path
+
+from codex_plugin_scanner.guard.continuation_contract import ContinuationOffer
+from codex_plugin_scanner.guard.continuation_worker import StoreContinuationPlan, run_store_continuation_plan
+from codex_plugin_scanner.guard.store import GuardStore
+from tests.codex_app_server_fake import codex_app_server
+from tests.test_guard_codex_resume_endpoints import _request, _seed_codex_operation
+
+
+def test_worker_projects_one_send_and_one_replay(tmp_path: Path) -> None:
+    store = GuardStore(tmp_path / "guard-home")
+    now = "2026-05-19T10:00:00+00:00"
+    store.add_approval_request(_request("worker"), now)
+    offer = ContinuationOffer(
+        correlation_id="gcr_00000000-0000-4000-8000-000000000001",
+        harness="codex",
+        capability="session-resume",
+        opaque_target_id="target-worker",
+        original_hook_attached=False,
+    )
+    plan = StoreContinuationPlan(str(store.guard_home), "worker", now)
+    with codex_app_server() as server:
+        _seed_codex_operation(
+            store, request_id="worker", socket_path=server.socket_path, status="approval_wait_timeout"
+        )
+        store.resolve_approval_request(
+            "worker", resolution_action="allow", resolution_scope="artifact", reason="reviewed", resolved_at=now
+        )
+        first = run_store_continuation_plan(plan, offer, "allow_once", 5.0)
+        second = run_store_continuation_plan(plan, offer, "allow_once", 5.0)
+        assert len(server.continuations()) == 1
+    assert first.status == "resumed"
+    assert second.status == "already_resumed"
+    assert first.correlation_id == second.correlation_id == offer.correlation_id
+    assert first.evidence_id != second.evidence_id
