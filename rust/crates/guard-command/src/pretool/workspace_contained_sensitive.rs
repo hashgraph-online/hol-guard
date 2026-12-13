@@ -46,6 +46,7 @@ pub(super) fn keyword_only(
         && !super::super::sensitive_location_text(text)
         && !reads_environment(text)
         && !names_withheld_path(text)
+        && !names_credential_glob(text)
         && !super::super::secret_aliases::names_secret_alias(model, context)
         && !super::super::glob_words::names_hidden_glob(model, context)
 }
@@ -85,6 +86,20 @@ fn names_withheld_path(text: &str) -> bool {
     .map(|word| word.trim_start_matches("./"))
     .filter(|word| !word.is_empty())
     .any(|word| withheld.iter().any(|rule| rule.is_match(word)))
+}
+
+/// A pattern that selects files by a credential name, such as
+/// `find examples -name "*password*" | xargs cat`, keeps its review: the
+/// protected word there chooses what gets read rather than appearing as data.
+fn names_credential_glob(text: &str) -> bool {
+    text.split(|character: char| {
+        character.is_whitespace() || "'\"`()[]{},;|&<>=".contains(character)
+    })
+    .filter(|word| word.contains(['*', '?']))
+    .map(|word| word.replace(['*', '?'], ""))
+    .any(|bare| {
+        !bare.is_empty() && guard_secure_fs::credential_named_path(Path::new(&bare))
+    })
 }
 
 /// [`keyword_only`] for the review of a program fed on standard input, read
