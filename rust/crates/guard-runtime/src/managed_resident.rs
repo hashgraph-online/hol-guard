@@ -63,6 +63,7 @@ pub(crate) use lifecycle_journal::lifecycle_health;
 mod resident_state_retirement;
 #[path = "resident_restart_budget.rs"]
 mod restart_budget;
+pub(crate) use restart_budget::CIRCUIT_OPEN as RESTART_CIRCUIT_OPEN;
 
 #[cfg(all(test, unix))]
 const MANAGED_OWNER_LOCK_FILE_NAME: &str = owner_lock::MANAGED_OWNER_LOCK_FILE_NAME;

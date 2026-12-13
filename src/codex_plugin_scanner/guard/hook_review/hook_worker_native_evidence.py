@@ -7,13 +7,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..native_hook_availability import standalone_unavailable_event
+from ..native_hook_availability import standalone_unavailable_event, unavailable_reason_fields
 from ..native_hook_render import (
     native_render_recording_only_pre_tool,
     native_unavailable_event_response,
 )
 from ..native_resident_client import native_resident_client_failure_code
-from ..native_resident_revival import native_unavailable_reason
 from ..resident_evidence_dispatch import run_resident_evidence
 
 if TYPE_CHECKING:
@@ -147,9 +146,8 @@ def _record_unavailable_native(
 ) -> dict[str, object]:
     failure_code = native_resident_client_failure_code()
     submit = getattr(host.activity_writer, "submit_pre_tool_activity", None)
-    default_reason = "HOL Guard could not check this action right now. Retry the same action once."
-    resolved_reason = reason or native_unavailable_reason(failure_code, default_reason)
-    prompt_reason = resolved_reason if resolved_reason != default_reason else None
+    reason_deadline = structured_outage.deadline if deadline is None and structured_outage is not None else deadline
+    reason_fields = unavailable_reason_fields(reason, failure_code, reason_deadline)
     try:
         native = native_unavailable_event_response(
             payload,
@@ -160,9 +158,8 @@ def _record_unavailable_native(
             record_pre_tool_activity=event_name == "PreToolUse" and callable(submit) and not watch_continue,
             include_structured_outage=structured_outage is not None,
             reason_code=reason_code,
-            reason=resolved_reason,
-            prompt_reason=prompt_reason,
             watch_continue=watch_continue and event_name == "PreToolUse",
+            **reason_fields,
         )
     except (OSError, RuntimeError, TypeError, ValueError):
         native = None
@@ -174,8 +171,7 @@ def _record_unavailable_native(
                 harness,
                 deadline=deadline,
                 reason_code=reason_code,
-                reason=resolved_reason,
-                prompt_reason=prompt_reason,
+                **reason_fields,
             )
         except (OSError, RuntimeError, TypeError, ValueError):
             native = None
