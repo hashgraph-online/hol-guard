@@ -13,7 +13,11 @@ import type { McpCallExplanation } from "../mcp-call/mcp-call-types";
 import { BrowserBurstSteps } from "./browser-burst-steps";
 import { BrowserCookieRows } from "./browser-cookie-rows";
 import { BrowserGatePrompt, browserGateNeedsSetup } from "./browser-gate-prompt";
-import { browserSecretUploadConsequence, browserSiteLabel } from "../mcp-call/browser-card";
+import {
+  browserPasswordEntryConsequence,
+  browserSecretUploadConsequence,
+  browserSiteLabel,
+} from "../mcp-call/browser-card";
 import { type BrowserFiles, browserFiles } from "./browser-files";
 import { BrowserInputPreview } from "./browser-input-preview";
 import { BrowserProfileLine } from "./browser-profile-line";
@@ -52,6 +56,11 @@ function sendsSecret(files: BrowserFiles | null): boolean {
   return files?.direction === "sends" && (files.moreSensitive > 0 || files.files.some((file) => file.looksSensitive));
 }
 
+/** The agent types into a field Core marked as a password field. */
+function typesPassword(card: GuardBrowserCardV1): boolean {
+  return card.verb === "type" && card.risk_chips.includes("password_field");
+}
+
 export function BrowserCallCard(props: {
   item: GuardApprovalRequest;
   card: GuardBrowserCardV1;
@@ -65,7 +74,15 @@ export function BrowserCallCard(props: {
   const chips = card.risk_chips.filter((chip) => chip !== listed);
   const note = sendsSecret(files)
     ? { ...explanation, consequence: browserSecretUploadConsequence(browserSiteLabel(card.site.origin)) }
-    : explanation;
+    : typesPassword(card)
+      ? {
+          ...explanation,
+          consequence: browserPasswordEntryConsequence(card.site.registrable_domain ?? browserSiteLabel(card.site.origin), {
+            leftGrantedSite: card.site.left_granted_site,
+            firstVisit: card.site.first_visit_in_task,
+          }),
+        }
+      : explanation;
   return (
     <section
       aria-label="What the agent is asking to do"

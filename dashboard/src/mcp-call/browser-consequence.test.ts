@@ -1,5 +1,5 @@
 import type { GuardBrowserVerbV1 } from "../guard-types";
-import { browserConsequence } from "./browser-card";
+import { browserConsequence, browserPasswordEntryConsequence } from "./browser-card";
 import { codeOf } from "./mcp-input";
 
 function assert(condition: boolean, message: string): void {
@@ -49,3 +49,11 @@ assert(
   "T-BCQ-18: a navigation that runs page code says so instead of describing a visit",
 );
 assert(/buy, post or change settings/.test(scripted.text), "T-BCQ-19: running page code keeps the act-as-you warning");
+const away = browserPasswordEntryConsequence("other.test", { leftGrantedSite: true, firstVisit: true });
+assert(away.tone === "danger" && /other\.test, outside the site you allowed/.test(away.text), "T-BCQ-20: a password typed outside the allowed site is danger and names the receiving site");
+assert(/sign in as you/.test(away.text), "T-BCQ-21: a password away from the allowed site says what a look-alike gets");
+const fresh = browserPasswordEntryConsequence("other.test", { leftGrantedSite: false, firstVisit: true });
+assert(fresh.tone === "danger" && /first opened in this task/.test(fresh.text), "T-BCQ-22: a password on a site first opened in this task is danger");
+const known = browserPasswordEntryConsequence("shop.example", { leftGrantedSite: false, firstVisit: false });
+assert(known.tone === "care" && /shop\.example/.test(known.text), "T-BCQ-23: a password on the allowed, known site stays care and names it");
+assert(/this page/.test(browserPasswordEntryConsequence(null, { leftGrantedSite: false, firstVisit: false }).text), "T-BCQ-24: an unnamed site still reads as a sentence");
