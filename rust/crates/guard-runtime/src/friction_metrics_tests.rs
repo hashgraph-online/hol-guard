@@ -711,6 +711,28 @@ fn the_health_details_report_null_without_a_store() {
 }
 
 #[test]
+fn the_dashboard_reads_the_same_report_from_the_store_file() {
+    let c = store();
+    captured(&c, "a", "failure", "macos_sandbox_log", Some(1));
+    let home = tempfile::tempdir().expect("home");
+    let path = home.path().join(super::STORE_FILE);
+    c.execute("vacuum into ?1", params![path.to_string_lossy()])
+        .expect("copy");
+    let now = Utc.with_ymd_and_hms(2026, 1, 5, 0, 0, 0).unwrap();
+    let busy = std::time::Duration::from_millis(10);
+    let report = super::friction_report(home.path(), now, 7, busy).expect("report");
+    assert_eq!(report["status"], "ok");
+    assert_eq!(report["window"]["days"], 7);
+    assert_eq!(report["inWindow"]["containedRuns"]["finished"], 1);
+    assert_eq!(
+        report["inWindow"]["summary"]["excludedHarnesses"],
+        serde_json::json!([])
+    );
+    let empty = tempfile::tempdir().expect("empty home");
+    assert!(super::friction_report(empty.path(), now, 7, busy).is_none());
+}
+
+#[test]
 fn containment_receipts_count_as_reissues_unless_the_extension_runs_them() {
     let c = store();
     let inside = "2026-01-05T10:00:00.000001+00:00";

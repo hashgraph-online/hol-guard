@@ -1,6 +1,7 @@
-//! The contained-run line of the daemon's health details: how many contained
-//! runs finished in the last seven days, and how many of them the box may
-//! have broken.
+//! The daemon's reads of the friction store: the contained-run line of its
+//! health details (how many contained runs finished in the last seven days,
+//! and how many of them the box may have broken), and the full friction
+//! report the dashboard shows.
 //!
 //! A box-induced failure is a run that exited non-zero with at least one
 //! denial recorded for the same run. The rate is over the runs whose denials
@@ -14,25 +15,48 @@ use chrono::{DateTime, Duration, Utc};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
 
-use super::{query, share, store_time, DEFAULT_DAYS, STORE_FILE};
+use super::{query, report, share, store_time, Window, DEFAULT_DAYS, STORE_FILE};
 
 /// The details body for the store under `guard_home`, or null when the store
 /// is missing, held past `busy`, or cannot be read.
 pub(crate) fn contained_runs(guard_home: &Path, now: DateTime<Utc>, busy: StdDuration) -> Value {
+    open(guard_home, busy)
+        .and_then(|connection| from_connection(&connection, now))
+        .unwrap_or(Value::Null)
+}
+
+/// The friction report over the `days` before `now`, as the metrics command
+/// prints it with `--json`, for the dashboard. None when the store is
+/// missing, held past `busy`, or cannot be read.
+pub(crate) fn friction_report(
+    guard_home: &Path,
+    now: DateTime<Utc>,
+    days: i64,
+    busy: StdDuration,
+) -> Option<Value> {
+    let connection = open(guard_home, busy)?;
+    let window = Window {
+        since: store_time(now - Duration::days(days)),
+        until: store_time(now),
+        days,
+    };
+    let counts = query::collect_from(&connection, &window).ok()?;
+    Some(report(&counts, &window, &[]))
+}
+
+fn open(guard_home: &Path, busy: StdDuration) -> Option<Connection> {
     let path = guard_home.join(STORE_FILE);
     if !path.is_file() {
-        return Value::Null;
+        return None;
     }
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let Ok(connection) = Connection::open_with_flags(&path, flags) else {
-        return Value::Null;
-    };
+    let connection = Connection::open_with_flags(&path, flags).ok()?;
     if connection.busy_timeout(busy).is_err()
         || connection.pragma_update(None, "query_only", true).is_err()
     {
-        return Value::Null;
+        return None;
     }
-    from_connection(&connection, now).unwrap_or(Value::Null)
+    Some(connection)
 }
 
 pub(super) fn from_connection(connection: &Connection, now: DateTime<Utc>) -> Option<Value> {

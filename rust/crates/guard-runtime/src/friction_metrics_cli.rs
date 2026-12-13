@@ -20,6 +20,11 @@ mod health;
 mod query;
 
 pub(crate) use health::contained_runs as contained_run_health;
+pub(crate) use health::friction_report;
+
+/// The longest window the dashboard's friction read accepts, in days.
+pub(crate) const DASHBOARD_MAX_DAYS: i64 = 90;
+pub(crate) const DASHBOARD_DEFAULT_DAYS: i64 = DEFAULT_DAYS;
 #[cfg(test)]
 #[path = "friction_metrics_tests.rs"]
 mod tests;

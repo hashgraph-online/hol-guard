@@ -65,6 +65,18 @@ that its counts and rates are not complete history. "All time" always means "all
 All counts come from one read transaction, so a write during the report cannot mix two states of
 the store.
 
+## In the dashboard
+
+The Evidence page's **Commands** view shows the same report as an **Interruptions** panel, over 7, 30 or 90
+days: asks per 1,000 tool calls, re-issued calls, contained runs with their median and p95 time,
+the share of runs the sandbox broke, and a row per harness. Harnesses the report excludes from the
+summary are left out of the panel too. On a harness's own page the totals still cover every
+harness, and the table shows only that harness.
+
+The panel reads `GET /v1/metrics/friction?days=N` from the daemon, which runs the same query
+read-only and answers the `--json` document. `N` runs from 1 to 90 and defaults to 7. A store
+that is missing or held by a writer answers `503`.
+
 ## Privacy and safety
 
 - The store is opened read-only (`query_only`), and nothing is written: the report does not start
