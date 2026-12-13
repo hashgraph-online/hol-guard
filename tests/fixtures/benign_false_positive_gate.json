@@ -17049,6 +17049,23 @@
       "expect": "allow"
     },
     {
+      "id": "routine-git-source-change-summary",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff --name-only -- src"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "routine-git-status-count",
       "fix_area": "git",
       "harnesses": [
