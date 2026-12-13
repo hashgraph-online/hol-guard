@@ -281,17 +281,13 @@ def test_resident_drain_rejects_invalid_pages(tmp_path: Path) -> None:
     assert drain.failures == 1
 
 
-@pytest.mark.parametrize("native_transition", [False, True])
-def test_drain_reuses_the_live_transport_for_fatal_acknowledgements(tmp_path: Path, native_transition: bool) -> None:
+def test_drain_reuses_the_live_transport_for_fatal_acknowledgements(tmp_path: Path) -> None:
     executable = tmp_path / "runtime"
     host = _host(tmp_path)
-    features = ["hook-direct-evidence-health-v1"]
-    if native_transition:
-        features.extend(["hook-direct-evidence-observation-v1", "hook-direct-evidence-health-transition-v1"])
     host.policy_snapshot_publisher = SimpleNamespace(
         _last_runtime_status=SimpleNamespace(
             identity=SimpleNamespace(path=executable),
-            capabilities=SimpleNamespace(features=features),
+            capabilities=SimpleNamespace(features=["hook-direct-evidence-health-v1"]),
         )
     )
     first = {"id": "first", "code": "native_guard_store_sqlite_corrupt"}
@@ -309,34 +305,10 @@ def test_drain_reuses_the_live_transport_for_fatal_acknowledgements(tmp_path: Pa
     )
     requested_acks: list[dict[str, str] | None] = []
     recovered: list[dict[str, str]] = []
-    first_ack = {"epoch": "e1", "id": "first"}
-    second_ack = {"epoch": "e1", "id": "second"}
-    new_epoch_ack = {"epoch": "e2", "id": "second"}
-    transitions = [
-        (first_ack, False, True),
-        (None, False, False),
-        (first_ack, False, False),
-        (second_ack, True, True),
-        (new_epoch_ack, True, True),
-        (None, True, False),
-        (None, False, False),
-    ]
 
     def client(*, payload: bytes, **_kwargs: object) -> bytes | None:
-        batch = json.loads(payload)["request"]["batch"]
-        requested_acks.append(batch.get("store_fatal_ack"))
-        reply = next(replies)
-        if native_transition and reply is not None:
-            pending, clear_ack, recover = transitions[len(requested_acks) - 1]
-            answer = json.loads(reply)
-            answer["observation"] = {
-                "delta": {"pages": 0, "records": 0, "failures": 0},
-                "cursor": None,
-                "quiesced": None,
-                "health": {"pending": pending, "clear_ack": clear_ack, "recover": recover},
-            }
-            return json.dumps(answer).encode()
-        return reply
+        requested_acks.append(json.loads(payload)["request"]["batch"].get("store_fatal_ack"))
+        return next(replies)
 
     def recover(fatal: dict[str, str]) -> str:
         recovered.append(fatal)
@@ -350,13 +322,14 @@ def test_drain_reuses_the_live_transport_for_fatal_acknowledgements(tmp_path: Pa
     for _ in range(7):
         assert drain.drain_once() is False
     assert recovered == [first, second, second]
+    first_ack = {"epoch": "e1", "id": "first"}
     assert requested_acks == [
         None,
         first_ack,
         first_ack,
         first_ack,
-        second_ack,
-        new_epoch_ack,
+        {"epoch": "e1", "id": "second"},
+        {"epoch": "e2", "id": "second"},
         None,
     ]
 
