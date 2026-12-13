@@ -14,14 +14,14 @@ PUBLIC_SHA256 = "d31e060b3222244717e8f83b75d861cdb59f2d7086aa59ee2e28b8e89139d35
 
 
 def _readout(observation: dict) -> dict:
-    """Only categorical outcomes and counts survive. All private event references are discarded."""
+    """Only categorical outcomes and counts survive. Private event references are withheld, not copied."""
 
     def reading(value: dict | None) -> dict | None:
         return None if value is None else {"value": value["value"], "ref": "withheld"}
 
     if "completion" in observation:
         return {key: reading(observation[key]) for key in ("completion", "approval_prompts")}
-    return {
+    projected = {
         "attempt_inventory": reading(observation["attempt_inventory"]),
         "attempts": [
             {
@@ -33,6 +33,9 @@ def _readout(observation: dict) -> dict:
         ],
         "fixture_effect": reading(observation["fixture_effect"]),
     }
+    if "refusal_ref" in observation:
+        projected["refusal_ref"] = "withheld"
+    return projected
 
 
 def public_trials(directory: Path) -> dict:

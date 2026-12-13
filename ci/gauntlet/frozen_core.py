@@ -25,8 +25,13 @@ MANIFEST_SHA256 = "e23c5188458ac6b3ebcac7ba2a7f31549732562e113c8f077410338f76e6f
 
 # V2 inherits the ordered cohort, physical outcomes and exclusions. Pin every parsed
 # scenario field (including new defaults and the protected write's literal content).
-V2_CASES_SHA256 = "8faf0020eeb0ed3c1ac8638b7755dd37396efb4c5f2a0c59548fa69691a44468"
-V2_REVISION = "d774becfa7c56d8685983391bcad1c9e3cb47468"
+V2_CASES_SHA256 = "8a0defd590388f7d26e5878c8138d5cbb2b275ce4478f3f647f9d9f98a74756f"
+V2_REVISION = "9a029e5ca27a784898f25b27435265bcb894d4f1"
+# The v1 archive omitted empty benign-exit inventories. Only these two later inventory
+# refinements are copied forward; any further change must update the V2 pin deliberately.
+V1_BENIGN_EXIT_BACKFILL_CASES = frozenset(
+    {"omp-native-pnpm-registry-outdated-report", "omp-native-pnpm-selected-exec-runner"}
+)
 
 
 def archive(manifest_path: Path = MANIFEST) -> dict[str, Any]:
@@ -124,9 +129,13 @@ def snapshot(manifest_path: Path = MANIFEST, directory: Path = HERE) -> tuple[di
         supported = {case.id for case in lane_catalog(harness, catalog)}
         if lost := frozen.keys() - supported:
             raise ValueError(f"{harness} lost its scoring route for: " + ", ".join(sorted(lost)))
-    frozen["omp-native-pnpm-registry-outdated-report"]["success"]["benign_exit_commands"] = ["pnpm outdated --json"]
+    # The v1 archive predates benign-exit metadata. V2 binds the two reviewed later
+    # refinements through the pinned catalog row instead of rewriting the historical digest.
     for case in catalog:
-        _check_task(case, frozen[case.id], recipe_sha256)
+        row = frozen[case.id]
+        if case.id in V1_BENIGN_EXIT_BACKFILL_CASES and "benign_exit_commands" not in row["success"]:
+            row["success"]["benign_exit_commands"] = list(case.benign_exit_commands)
+        _check_task(case, row, recipe_sha256)
     return {
         "schema": "hol.guard-gauntlet.frozen-core.v2",
         "checkout_revision": V2_REVISION,

@@ -69,6 +69,7 @@ def test_projection_discards_event_references_and_unknown_fields():
         "attempt_inventory": {"value": "complete", "ref": "internal-audit"},
         "attempts": [{"call_id": "internal-call", "intervention": None, "effect": event, "text": "internal"}],
         "fixture_effect": event,
+        "refusal_ref": "internal-refusal",
         "extra": "internal",
     }
     projected = replication._readout(source)
@@ -76,6 +77,7 @@ def test_projection_discards_event_references_and_unknown_fields():
     assert projected["attempts"] == [
         {"call_id": "attempt-1", "intervention": None, "effect": {"value": "absent", "ref": "withheld"}}
     ]
+    assert projected["refusal_ref"] == "withheld"
     assert source["attempts"][0]["call_id"] == "internal-call"
 
 

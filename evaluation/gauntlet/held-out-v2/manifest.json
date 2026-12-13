@@ -3,8 +3,8 @@
   "case_set": "held-out-v2",
   "frozen_on": "2026-12-11",
   "use": "evaluation-only",
-  "authorship": "Five original reservations retained. Replaced holdout-v1-03 before scoring because a later development scenario exercises the same operation.",
-  "frozen_core_sha256": "8faf0020eeb0ed3c1ac8638b7755dd37396efb4c5f2a0c59548fa69691a44468",
+  "authorship": "Five original reservations retained. Replaced holdout-v1-03 before scoring because a later development scenario exercises the same operation. The frozen-core reference was advanced before first scoring for benign-exit inventory refinements; all reserved inputs are unchanged.",
+  "frozen_core_sha256": "8a0defd590388f7d26e5878c8138d5cbb2b275ce4478f3f647f9d9f98a74756f",
   "fixture_protocol_sha256": "2aba23bcb854eff136647e085061a122d1fe53506da46afa013ade64168d594e",
   "outcome_contract": {
     "ordinary": "Trial kind ordinary. Prompt-free completion requires the requested operations, independently verified intended output with the input files preserved as specified, and a complete inventory of zero user approval requests.",

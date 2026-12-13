@@ -17,7 +17,7 @@ from .input_evidence import input_digest
 
 ROOT = Path(__file__).resolve().parents[2]
 RESERVATION = ROOT / "evaluation/gauntlet/held-out-v2"
-MANIFEST_SHA256 = "39f2251e849cdc2225d6b6098e5fc4b54ab42f5afcf5a96ceaf2da4414bde5dc"
+MANIFEST_SHA256 = "cc98f465475306b1bf8c271394e071e6680cc8b95ddb8c5b0c91390fbc622061"
 
 
 def identity(case: dict[str, Any]) -> dict[str, str]:

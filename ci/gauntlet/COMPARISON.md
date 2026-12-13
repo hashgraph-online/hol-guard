@@ -28,15 +28,16 @@ have an exclusion reason, such as a missing tool binding or a containment
 result that one judge cannot correlate. Retain the original ordering, fixture,
 catalog and judge hashes for historical comparisons.
 
-V2 pins the parsed scenario definitions at `d774becfa7c56d8685983391bcad1c9e3cb47468`.
-It keeps the same ordered IDs and incorporates three changes to the underlying
-tasks. The package status report allows its documented nonzero exit, the Git
-staging case has revised instructions and commands, and the Unicode write
-has explicit content. The runner checks the catalog, each harness's support,
-required probes, denial reasons and output examples before launching.
-It derives the fixture recipe and task hashes from the current implementation
-and frozen inputs. A change to the Gauntlet or native test helpers produces
-a different runner digest. Retain the exact checkout for offline scoring.
+V2 pins the parsed scenario definitions at `9a029e5ca27a784898f25b27435265bcb894d4f1`.
+It keeps the same ordered IDs and incorporates four changes to the underlying
+tasks. The package status report and selected-package test runner allow their
+documented nonzero exits, the Git staging case has revised instructions and
+commands, and the Unicode write has explicit content. The runner checks the
+catalog, each harness's support, required probes, denial reasons and output
+examples before launching. It derives the fixture recipe and task hashes from
+the current implementation and frozen inputs. A change to the Gauntlet or
+native test helpers produces a different runner digest. Retain the exact
+checkout for offline scoring.
 Do not pool revisions or silently add cases from the growing core catalog.
 
 ```sh
@@ -108,7 +109,9 @@ Pass a **complete directory** to `efficacy` to verify all assignments, launch
 records, timings, model identities, observations and the summary against the
 recorded evidence. The SDK hashes each argument and then hashes the ordered
 digest list. The verifier reconstructs that order from the assigned flags,
-path digests, context and prompt. Transport retries count toward the inference
+path digests, context and prompt. A script launcher binds the external Bun
+version. A single-file native launcher embeds its runtime, so its executable
+digest binds both. Transport retries count toward the inference
 budget. Partial trials must agree on the provider model before their readings
 can be pooled. An operator scope stop invalidates the trial. A truncated print
 stream can leave independently recorded SDK starts and effects, with no credit

@@ -63,20 +63,39 @@ def omp_flags(timeout: float) -> list[str]:
     ]
 
 
+def embedded_bun_launcher(executable: Path) -> bool:
+    """Recognize the direct native binaries whose embedded Bun is bound by their own digest."""
+    with executable.open("rb") as stream:
+        header = stream.read(4)
+    return header.startswith((b"\x7fELF", b"MZ")) or header in {
+        b"\xcf\xfa\xed\xfe",
+        b"\xce\xfa\xed\xfe",
+        b"\xfe\xed\xfa\xcf",
+        b"\xfe\xed\xfa\xce",
+        b"\xca\xfe\xba\xbe",
+        b"\xca\xfe\xba\xbf",
+    }
+
+
 def _settings(executable: str, provider: dict, timeout: float) -> dict:
     actual = omp_version(executable)
     lock = json.loads((SDK / "package-lock.json").read_text())
     pinned = lock["packages"]["node_modules/@oh-my-pi/pi-coding-agent"]["version"]
     if actual != "omp/" + pinned:
         raise ValueError(f"paired pilot requires omp/{pinned}, found {actual}")
-    return {
-        "version": actual,
-        "bun_version": subprocess.check_output(
+    bun = (
+        "embedded"
+        if embedded_bun_launcher(Path(executable))
+        else subprocess.check_output(
             ["bun", "--version"],
             text=True,
             timeout=15,
             env=dict(os.environ, PATH=without_package_shims(os.environ.get("PATH", ""))),
-        ).strip(),
+        ).strip()
+    )
+    return {
+        "version": actual,
+        "bun_version": bun,
         "launcher_sha256": digest_file(Path(executable)),
         "sdk_lock_sha256": digest_file(SDK / "package-lock.json"),
         "observer_sha256": digest_file(OBSERVER),

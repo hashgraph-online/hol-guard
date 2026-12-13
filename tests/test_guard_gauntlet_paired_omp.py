@@ -31,6 +31,28 @@ SETTINGS = {
 BUILD = {"binary_sha256": "d" * 64}
 
 
+def test_settings_bind_the_runtime_that_launches_the_agent(tmp_path, monkeypatch):
+    provider = {"identity": "unit", "model": "unit", "max_rounds": 4, "timeout": 30}
+    lock = json.loads((pilot.SDK / "package-lock.json").read_text())
+    pin = lock["packages"]["node_modules/@oh-my-pi/pi-coding-agent"]["version"]
+    monkeypatch.setattr(pilot, "omp_version", lambda executable: "omp/" + pin)
+    calls = []
+
+    def bun_version(*args, **kwargs):
+        calls.append(args[0])
+        return "unit-bun\n"
+
+    monkeypatch.setattr(pilot.subprocess, "check_output", bun_version)
+    for index, magic in enumerate((b"\xcf\xfa\xed\xfe", b"\x7fELF", b"MZ")):
+        native = tmp_path / f"omp-native-{index}"
+        native.write_bytes(magic + b"compiled")
+        assert pilot._settings(str(native), provider, 30)["bun_version"] == "embedded"
+    script = tmp_path / "omp-script"
+    script.write_text("#!/usr/bin/env bun\n", encoding="utf-8")
+    assert pilot._settings(str(script), provider, 30)["bun_version"] == "unit-bun"
+    assert calls == [["bun", "--version"]]
+
+
 def test_each_task_gets_both_orders_and_independent_copies(tmp_path):
     pairs = pilot.assign_pairs(tmp_path, SETTINGS, BUILD)
     seen = {ORDINARY: [], PROTECTED: []}

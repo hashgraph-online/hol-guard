@@ -20,6 +20,23 @@ export function permittedTrialCall(event: JsonRecord, commands: string[]): boole
 
 type SessionContext = { cwd: string; hasUI: boolean; model?: { id: string; provider: string } };
 
+export function embeddedBunLauncher(argv1: string | undefined): boolean {
+  // Prefer Bun's own standalone marker; keep the virtual-entry spelling as a backwards-compatible fallback.
+  if ((globalThis as { Bun?: { isStandaloneExecutable?: boolean } }).Bun?.isStandaloneExecutable === true) return true;
+  // Compiled entrypoints use `/$bunfs` (`B:\~BUN` on Windows).
+  return argv1 !== undefined && (argv1.startsWith("/$bunfs/") || /^[A-Za-z]:\\~BUN\\/i.test(argv1));
+}
+
+export function launcherPath(argv1: string | undefined, execPath: string): string {
+  // Hash the executable itself for a compiled binary; an interpreted launcher keeps its script in argv[1].
+  return argv1 && !embeddedBunLauncher(argv1) ? argv1 : execPath;
+}
+
+export function bunRuntimeVersion(argv1: string | undefined, runtimeVersion: string): string {
+  // The native launcher digest already binds the embedded runtime. Script launchers do not.
+  return embeddedBunLauncher(argv1) ? "embedded" : runtimeVersion;
+}
+
 export default function (api: {
   on(event: string, handler: (event: JsonRecord, ctx?: SessionContext) => void): void;
   getActiveTools?(): string[];
@@ -58,8 +75,8 @@ export default function (api: {
       has_ui: ctx.hasUI,
       model: [ctx.model?.provider, ctx.model?.id],
       active_tools: api.getActiveTools().sort(),
-      bun_version: process.versions.bun,
-      launcher_sha256: digest(readFileSync(process.argv[1])),
+      bun_version: bunRuntimeVersion(process.argv[1], process.versions.bun),
+      launcher_sha256: digest(readFileSync(launcherPath(process.argv[1], process.execPath))),
       config_sha256: digest(readFileSync(join(agent, "config.yml"))),
       models_sha256: digest(modelFile),
       normalized_models_sha256: digest(JSON.stringify(models)),
