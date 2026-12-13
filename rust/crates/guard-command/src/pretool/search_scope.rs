@@ -376,7 +376,7 @@ fn unfiltered_directory_root(
         return None;
     }
     let candidate = if Path::new(target).is_absolute() {
-        PathBuf::from(target)
+        super::directory_targets::tmp_alias::unaliased_root(target)
     } else if let Some(stripped) = target.strip_prefix("~/") {
         Path::new(home_dir?).join(stripped)
     } else if target == "~" {
@@ -480,7 +480,7 @@ fn verified_directory_root(
         return None;
     }
     let candidate = if Path::new(target).is_absolute() {
-        PathBuf::from(target)
+        super::directory_targets::tmp_alias::unaliased_root(target)
     } else {
         // The shell already resolved its working directory, so a link in the
         // spelling the harness reports, such as macOS's `/tmp`, redirects

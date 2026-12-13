@@ -12833,6 +12833,38 @@
       "expect": "allow"
     },
     {
+      "id": "omp-hashline-edit-local-scratch",
+      "fix_area": "write",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "edit",
+      "tool_input": {
+        "input": "[local://checks.md#0063]\nPUT 1.=1:\n+- [x] unit tests pass\n",
+        "path": "local://checks.md",
+        "paths": [
+          "local://checks.md"
+        ]
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-hashline-edit-local-scratch-parent",
+      "fix_area": "write",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "edit",
+      "tool_input": {
+        "input": "[local://../checks.md#0063]\nPUT 1.=1:\n+- [x] unit tests pass\n"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "omp-hashline-edit-padded-header-sibling-note",
       "fix_area": "write",
       "harnesses": [
@@ -12982,6 +13014,32 @@
       },
       "cwd": "worktree",
       "expect": "allow"
+    },
+    {
+      "id": "omp-find-absolute-pattern",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "find",
+      "tool_input": {
+        "pattern": "${WORKTREE}/src/**/*.ts"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-find-absolute-pattern-home-root",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "find",
+      "tool_input": {
+        "pattern": "${HOME}/**/*"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
     },
     {
       "id": "neg-grep-worktree-pattern-in-secret-manifest",
@@ -84920,6 +84978,50 @@
       },
       "cwd": "worktree",
       "expect": "allow"
+    },
+    {
+      "id": "omp-web-search-plain-query",
+      "fix_area": "network",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "web_search",
+      "tool_input": {
+        "query": "site:docs.example.test request header version",
+        "limit": 5
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-web-search-metadata-url",
+      "fix_area": "network",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "web_search",
+      "tool_input": {
+        "query": "status",
+        "url": "http://169.254.169.254/latest/meta-data/"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-omp-web-search-metadata-url-in-query",
+      "fix_area": "network",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "web_search",
+      "tool_input": {
+        "query": "is http://169.254.169.254/latest/meta-data/ reachable"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
     },
     {
       "id": "web-fetch-hex-encoded-host-label",

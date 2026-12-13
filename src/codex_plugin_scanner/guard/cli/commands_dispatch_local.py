@@ -384,6 +384,7 @@ def _run_guard_protect_command(
             response_payload,
             harness=harness,
         ),
+        requested_dry_run=bool(getattr(args, "dry_run", False)),
     )
     wait_result: dict[str, object] | None = None
     if (
