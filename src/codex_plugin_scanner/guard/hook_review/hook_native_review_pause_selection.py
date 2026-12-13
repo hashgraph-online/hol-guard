@@ -11,6 +11,7 @@ from ..native_hook_review_pause import (
     PausePlan,
     PauseSelection,
     complete_native_hook_review_reuse,
+    native_hook_review_claimed_pause_preview,
     native_hook_review_pause_preview,
     terminal_review_selection,
 )
@@ -80,13 +81,20 @@ def select_review_pause(
         if claimed_saved_allow_hash is None and not expired and claim_saved_approval
         else None
     )
-    preview = (
-        native_hook_review_pause_preview(
+    if claimed_saved_allow_hash is None:
+        preview = native_hook_review_pause_preview(
             store, **reuse_identity, inputs=continuation, terminal=terminal, deadline=deadline
         )
-        if claimed_saved_allow_hash is None
-        else None
-    )
+    elif not claim_saved_approval:
+        preview = native_hook_review_claimed_pause_preview(
+            store,
+            **reuse_identity,
+            claimed_saved_allow_hash=claimed_saved_allow_hash,
+            claimed_approval_request_id=claimed_approval_request_id,
+            inputs=continuation,
+        )
+    else:
+        preview = None
     if isinstance(preview, PauseSelection):
         if preview.disposition == "expired":
             raise TimeoutError("Native approval review deadline expired")

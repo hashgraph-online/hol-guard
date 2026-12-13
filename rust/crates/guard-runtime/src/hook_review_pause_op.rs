@@ -48,6 +48,20 @@ pub(crate) struct PauseContinuation {
 }
 
 impl PauseContinuation {
+    pub(crate) fn from_wire(raw: &Value) -> StoreResult<Self> {
+        Self::deserialize(raw)
+            .map_err(|_| StoreError::Invalid("native_hook_review_pause_plan_invalid"))
+    }
+
+    pub(crate) fn preview(&self, reuse: Value) -> Value {
+        let action = self.action(!reuse.is_null());
+        json!({
+            "reuse": reuse,
+            "action": action,
+            "without_reuse": (action == "reuse").then(|| self.action(false)),
+        })
+    }
+
     pub(crate) fn action(&self, has_reuse: bool) -> &'static str {
         if self.saved_decision {
             "saved_decision"
@@ -74,14 +88,9 @@ pub(crate) fn settle_reuse(connection: &Connection, args: &Args<'_>) -> StoreRes
     if args.flag("spend")? || !args.flag("peek")? || args.raw("spend_before_ms").is_some() {
         return Err(invalid());
     }
-    let plan = PauseContinuation::deserialize(raw_plan).map_err(|_| invalid())?;
+    let plan = PauseContinuation::from_wire(raw_plan)?;
     let reuse = guard_store_native_review_consume::settle(connection, args)?;
-    let action = plan.action(!reuse.is_null());
-    let mut reply = json!({
-        "reuse": reuse,
-        "action": action,
-        "without_reuse": (action == "reuse").then(|| plan.action(false)),
-    });
+    let mut reply = plan.preview(reuse);
     if args.flag("include_terminal_reuse")? {
         reply["terminal_reuse"] = json!(true);
     }

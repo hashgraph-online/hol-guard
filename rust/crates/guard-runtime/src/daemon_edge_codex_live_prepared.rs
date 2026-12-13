@@ -3,10 +3,13 @@
 use std::path::Path;
 use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use guard_contracts::{
+    GuardStoreResultV1, GUARD_STORE_MAX_REQUEST_BYTES, GUARD_STORE_RESULT_SCHEMA,
+};
 use hmac::{Hmac, Mac};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use sha2::Sha256;
 
 use super::super::super::super::{CodexOutboxWake, CodexOutboxWakeSlot};
@@ -17,6 +20,110 @@ use super::{
 pub(super) const CODEX_LIVE_PREPARED: &str = "hook.codex_live_prepared";
 const CODEX_LIVE_PREPARED_DOMAIN: &[u8] = b"hol-guard:codex-live-prepared:v1\0";
 const OUTBOX_WAKE_WAIT: Duration = Duration::from_secs(5);
+
+pub(super) fn call_codex_live_store(
+    config: &ReadConfig,
+    reads: &NativeReads,
+    method: &str,
+    args: Map<String, Value>,
+    deadline: Instant,
+) -> Result<Option<GuardStoreResultV1>, ()> {
+    let Ok(state) = std::fs::canonicalize(Path::new(&config.guard_home).join("native-runtime"))
+    else {
+        return Ok(None);
+    };
+    let deadline = deadline.min(Instant::now() + Duration::from_millis(config.busy_timeout_ms));
+    let budget = deadline.saturating_duration_since(Instant::now());
+    if budget.is_zero() {
+        return Ok(None);
+    }
+    let Ok(_gate) =
+        crate::hook_evidence_store_gate::hold_storage_gate(Path::new(&config.guard_home), budget)
+    else {
+        return Ok(None);
+    };
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return Ok(None);
+    }
+    let timeout_ms = u64::try_from(remaining.as_micros().div_ceil(1_000)).map_err(|_| ())?;
+    let request = reads.store_request(config, method, args, timeout_ms);
+    let digest = crate::guard_store_op::request_digest(&request).map_err(|_| ())?;
+    let encoded = serde_json::to_vec(&json!({
+        "operation": "guard_store",
+        "deadline_budget_ms": timeout_ms,
+        "request": request,
+    }))
+    .map_err(|_| ())?;
+    let Some(raw) = crate::managed_resident::request_existing_owner(&state, &encoded, deadline)
+        .map_err(|_| ())?
+    else {
+        return Ok(None);
+    };
+    let wire = crate::strict_json_value(&raw).map_err(|_| ())?;
+    let reply: GuardStoreResultV1 = serde_json::from_value(wire).map_err(|_| ())?;
+    if reply.schema != GUARD_STORE_RESULT_SCHEMA
+        || reply.request_id != request.request_id
+        || reply.request_sha256 != digest
+        || reply.outbox_generation.is_some_and(|value| value < 0)
+    {
+        return Err(());
+    }
+    Ok(Some(reply))
+}
+
+pub(super) fn admission_retry_args(continuation: &Value, now: &str) -> Option<Map<String, Value>> {
+    let raw = continuation["payload"]["hook_input"].as_str()?;
+    let home = continuation["original"]["home_dir"].as_str()?;
+    let payload = crate::strict_json_value(raw.as_bytes()).ok()?;
+    let args = crate::native_admitted_call::codex_review_admission_args(
+        now,
+        json!({
+            "payload": payload,
+            "workspace": continuation["projected_review"]["workspace"],
+            "home_dir": home,
+        }),
+    )?;
+    // The store needs room for its request metadata in addition to the relay
+    // payload. Leave oversized input to the existing compatibility path.
+    let encoded = serde_json::to_vec(&args).ok()?;
+    (encoded.len() < GUARD_STORE_MAX_REQUEST_BYTES - 64 * 1024).then_some(args)
+}
+
+pub(super) fn native_admission_retry(
+    config: &ReadConfig,
+    reads: &NativeReads,
+    continuation: &Value,
+    now: &str,
+    deadline: Instant,
+) -> bool {
+    let Some(args) = admission_retry_args(continuation, now) else {
+        return false;
+    };
+    match call_codex_live_store(
+        config,
+        reads,
+        crate::native_admitted_call::REVIEW_METHOD,
+        args,
+        deadline,
+    ) {
+        Ok(Some(reply)) => {
+            if let Some(generation) = reply.outbox_generation {
+                queue_outbox_wake(reads, config, generation);
+            }
+            reply.status != "error"
+                || reply.code != "native_guard_store_invalid"
+                || reply
+                    .payload
+                    .as_ref()
+                    .is_none_or(|reason| reason["message"] != "native_guard_store_method_unknown")
+        }
+        Ok(None) => false,
+        // A lost reply may follow a committed witness. The compatibility
+        // worker must never retry that submission.
+        Err(()) => true,
+    }
+}
 
 /// Select the review inputs already bound to the waiting approval by the store.
 /// An absent projection leaves older residents' preparation usable.
@@ -69,11 +176,18 @@ pub(super) fn call_codex_live_prepared(
     config: &ReadConfig,
     message: Value,
 ) -> Result<Value, CallError> {
-    library::call_resident(
-        config,
-        CODEX_LIVE_PREPARED,
-        signed_prepared_args(config, message)?,
-    )
+    let projected_review =
+        message["review_only"] == true && message["payload"]["projected_hook_payload"].is_array();
+    let args = signed_prepared_args(config, message)?;
+    if projected_review {
+        return library::call_resident_within(
+            config,
+            CODEX_LIVE_PREPARED,
+            args,
+            Duration::from_millis(FRESH_REVIEW_BUDGET_MS),
+        );
+    }
+    library::call_resident(config, CODEX_LIVE_PREPARED, args)
 }
 
 pub(super) fn queue_outbox_wake(reads: &NativeReads, config: &ReadConfig, generation: i64) -> bool {
@@ -131,6 +245,11 @@ pub(super) fn queue_outbox_wake(reads: &NativeReads, config: &ReadConfig, genera
 pub(super) fn review_only_request(continuation: &Value, projected_payload: Option<Value>) -> Value {
     let mut request = continuation.clone();
     request["review_only"] = Value::Bool(true);
+    // The signed projection carries the claim and workspace needed for review.
+    // Keep the prepared marker for older workers without forwarding store rows.
+    if let Some(authority_resolved) = request["prepared"]["authority_resolved"].as_bool() {
+        request["prepared"] = json!({"authority_resolved": authority_resolved});
+    }
     if let Some(payload) = projected_payload.filter(Value::is_array) {
         let raw = std::mem::replace(
             &mut request["payload"],

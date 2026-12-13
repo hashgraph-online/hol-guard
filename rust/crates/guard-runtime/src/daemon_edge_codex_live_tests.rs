@@ -1,11 +1,41 @@
 use std::sync::{mpsc, Arc, Mutex};
 
 use super::super::super::super::CodexOutboxWake;
+use super::prepared::admission_retry_args;
 use super::*;
 
 #[test]
+fn admission_retry_preserves_the_reviewed_call_and_its_relay_context() {
+    let payload = json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_use_id": "call-1",
+        "tool_input": { "command": "pwd" },
+    });
+    let mut continuation = json!({
+        "payload": { "hook_input": payload.to_string() },
+        "original": { "home_dir": "/home" },
+        "projected_review": { "workspace": "/project" },
+    });
+    let args = admission_retry_args(&continuation, "2026-01-01T00:00:00Z").unwrap();
+    assert_eq!(
+        args["payload"],
+        json!({"tool_name": "Bash", "tool_use_id": "call-1"})
+    );
+    assert_eq!(
+        args["relay_call"],
+        json!({"payload": payload, "workspace": "/project", "home_dir": "/home"})
+    );
+    continuation["payload"]["hook_input"] = json!(r#"{"tool_name":"Read","tool_name":"Bash"}"#);
+    assert!(admission_retry_args(&continuation, "2026-01-01T00:00:00Z").is_none());
+}
+
+#[test]
 fn review_only_replaces_raw_input_with_a_bounded_projection_before_dispatch() {
-    let continuation = json!({"payload": {"hook_input": "{}"}});
+    let continuation = json!({
+        "payload": {"hook_input": "{}"},
+        "prepared": {"authority_resolved": true, "request": {"id": "waiting"}, "previous": null},
+    });
     let projected = json!(["m", []]);
     assert_eq!(
         review_only_request(&continuation, Some(projected.clone())),
@@ -16,14 +46,14 @@ fn review_only_replaces_raw_input_with_a_bounded_projection_before_dispatch() {
             "review_budget_ms": 1450,
             "workspace_policy_observed": false,
             "store_permissions_repaired": false,
-        }, "review_only": true})
+        }, "prepared": {"authority_resolved": true}, "review_only": true})
     );
     assert_eq!(
         review_only_request(
             &continuation,
             Some(json!(["m", ["x".repeat(CODEX_LIVE_FORWARD_LIMIT)]]))
         ),
-        json!({"payload": {"hook_input": "{}"}, "review_only": true})
+        json!({"payload": {"hook_input": "{}"}, "prepared": {"authority_resolved": true}, "review_only": true})
     );
 }
 
