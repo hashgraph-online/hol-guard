@@ -82,6 +82,7 @@ def run_approval_command(
             store=store,
             approval_center_url=load_guard_daemon_url(store.guard_home),
             now=_now(),
+            request_limit=50,
             containment_health=containment,
         )
         payload["auto_open"] = _auto_open_first_pending_request(store=store, workspace=workspace)
@@ -93,6 +94,7 @@ def run_approval_command(
             store=store,
             approval_center_url=load_guard_daemon_url(store.guard_home),
             now=_now(),
+            request_limit=50,
             containment_health=containment,
         )
     if command == "clear-history":
