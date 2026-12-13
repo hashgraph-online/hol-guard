@@ -41,6 +41,22 @@ fn malformed_state_fields_are_omitted_independently() {
 }
 
 #[test]
+fn observed_pid_range_matches_the_host_process_id_type() {
+    let pid = |value| observed(json!({"pid":value})).pid;
+    let signed_max = i64::from(i32::MAX);
+    let unsigned_max = i64::from(u32::MAX);
+    assert_eq!(pid(-1), None);
+    assert_eq!(pid(1), Some(1));
+    assert_eq!(pid(signed_max), Some(signed_max));
+    let upper_values = [signed_max + 1, unsigned_max];
+    for value in upper_values {
+        let expected = (std::env::consts::FAMILY == "windows").then_some(value);
+        assert_eq!(pid(value), expected);
+    }
+    assert_eq!(pid(unsigned_max + 1), None);
+}
+
+#[test]
 fn running_endpoint_and_version_are_distinct_evidence_fields() {
     let fields = observed(json!({"pid":123,"port":6174}));
     let unverified = projection(fields, true, "1.0.0", None, None, None);
