@@ -162,11 +162,11 @@ def native_hook_review_claimed_pause_preview(
     claimed_saved_allow_hash: str,
     claimed_approval_request_id: str | None,
     inputs: Mapping[str, object],
-) -> PausePreview | None:
+) -> PausePreview:
     """Ask the resident for the disposition without spending the live claim."""
     settle = getattr(store, "settle_claimed_native_review", None)
     if not callable(settle) or identity is None:
-        return None
+        raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
     facts = _review_settle_identity(harness, artifact_id, tool_name, launch_target, workspace)
     try:
         reply = settle(
@@ -178,13 +178,10 @@ def native_hook_review_claimed_pause_preview(
             pause_plan=inputs,
         )
     except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
-        # A missing reply can follow an integrity audit. Leave lookup retry to
-        # the established final check only if the resident returns a reuse.
-        return PausePreview(None, None)
-    if isinstance(reply, Mapping):
-        return _pause_preview(reply)
-    # A prior resident ignores the optional plan and returns its lookup alone.
-    return PausePreview(reply if isinstance(reply, str) and reply in ("blocked", "allowed") else None, None)
+        raise NativeHookReviewPauseError("native_hook_review_pause_unavailable") from None
+    if not isinstance(reply, Mapping):
+        raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
+    return _pause_preview(reply)
 
 
 def _pause_preview(result: Mapping[str, object]) -> PausePreview:
