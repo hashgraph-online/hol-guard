@@ -25,8 +25,7 @@ const THREAD_ID_KEYS: [&str; 5] = [
 ];
 /// What a recorded target may call its thread when only its reachability is
 /// asked: the continuation's keys, and the two conversation spellings.
-#[cfg(unix)]
-const TARGET_THREAD_ID_KEYS: [&str; 7] = [
+pub(crate) const TARGET_THREAD_ID_KEYS: [&str; 7] = [
     "codex_thread_id",
     "thread_id",
     "threadId",

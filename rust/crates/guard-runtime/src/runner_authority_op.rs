@@ -339,6 +339,13 @@ fn evaluate(request: &RunnerAuthorityRequestV1) -> KindResult {
         "codex_live_hook_target" => {
             crate::codex_request_resume_live::dispatch_target(&request.args, &request.guard_home)
         }
+        "continuation_offer_target" => crate::codex_request_resume_live::dispatch_offer_target(
+            &request.args,
+            &request.guard_home,
+        ),
+        "continuation_store_finalize" => {
+            crate::continuation_store::finalize_current(&request.args, &request.guard_home)
+        }
         _ => dispatch(&request.kind, &request.args),
     }
 }

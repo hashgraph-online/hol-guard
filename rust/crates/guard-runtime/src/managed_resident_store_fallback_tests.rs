@@ -166,6 +166,42 @@ fn an_older_resident_can_use_the_local_request_offer_projection() {
 }
 
 #[test]
+fn an_older_resident_can_use_the_local_offer_target_projection() {
+    let request = RunnerAuthorityRequestV1 {
+        schema: guard_contracts::RUNNER_AUTHORITY_REQUEST_SCHEMA.to_owned(),
+        request_id: "offer-target".to_owned(),
+        guard_home: "/unused".to_owned(),
+        kind: "continuation_offer_target".to_owned(),
+        args: json!({
+            "harness": "codex",
+            "observed_at": "2026-05-19T10:00:00+00:00",
+            "live": {"operation": null, "metadata": {}},
+            "session_json": r#"{"conversationId":"thread-first"}"#,
+        }),
+    };
+    let payload =
+        serde_json::to_vec(&json!({"operation": "runner_authority", "request": request})).unwrap();
+    let mut rejected = json!({
+        "schema": RUNNER_AUTHORITY_RESULT_SCHEMA,
+        "status": "error",
+        "code": crate::runner_authority_op::ERR_KIND,
+        "request_id": request.request_id,
+        "request_sha256": crate::runner_authority_op::request_digest(&request).unwrap(),
+    });
+    let response = serde_json::to_vec(&rejected).unwrap();
+    let answer = answered(&payload, &response, soon()).unwrap();
+    assert_eq!(answer["request_sha256"], rejected["request_sha256"]);
+    assert_eq!(answer["payload"]["probe_session"], true);
+    assert_eq!(
+        answer["payload"]["opaque_target_id"],
+        "target-449f70c3caa467d526123a4b0a6cd076"
+    );
+    assert!(answered(&payload, &response, Instant::now()).is_none());
+    rejected["request_id"] = json!("different");
+    assert!(answered(&payload, &serde_json::to_vec(&rejected).unwrap(), soon()).is_none());
+}
+
+#[test]
 fn a_snapshot_read_the_resident_predates_is_answered_here() {
     let home = Home::new("snapshot");
     let payload = home.envelope("guard_store", "policy_bundle_trust_rows");

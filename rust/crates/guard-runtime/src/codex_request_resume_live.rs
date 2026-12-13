@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 
 use crate::cloud_request_text::py_truthy;
 use crate::codex_hook_bridge::MAX_APPROVAL_WAIT_SECONDS;
@@ -18,11 +19,13 @@ use crate::codex_hook_identity::process_identity_matches;
 use crate::codex_live_wait_build::managed_policy_source;
 use crate::codex_request_resume_op::{defer, Call};
 use crate::codex_request_resume_store as store;
+use crate::codex_thread_continue_op::TARGET_THREAD_ID_KEYS;
 use crate::guard_config_load::approval_wait_timeout_seconds_under;
 use crate::guard_store_db::StoreResult;
 use crate::guard_store_json::{
     add_micros_aware_isoformat, aware_epoch_micros, epoch_micros, py_str, py_strip,
 };
+use crate::harness_contract_registry;
 use crate::runner_authority_op::{KindResult, ERR_INVALID};
 
 const WAITS_KEY: &str = "codex_hook_waits_for_browser_approval";
@@ -47,10 +50,19 @@ struct TargetArgs {
 /// Project the live-hook facts used by continuation offers without changing
 /// operation or approval state.
 pub(crate) fn dispatch_target(args: &Value, guard_home: &str) -> KindResult {
+    let target = TargetArgs::deserialize(args).map_err(|_| ERR_INVALID)?;
+    let (deadline, unavailable) = live_target(target, guard_home);
+    Ok(json!({
+        "process_unavailable": unavailable,
+        "wait_deadline": deadline,
+    }))
+}
+
+fn live_target(target: TargetArgs, guard_home: &str) -> (Option<String>, bool) {
     let TargetArgs {
         operation,
         metadata,
-    } = TargetArgs::deserialize(args).map_err(|_| ERR_INVALID)?;
+    } = target;
     let declared = browser_wait_declared(&metadata);
     let waiting = operation.filter(|op| op.get("status").and_then(Value::as_str) == Some(WAITING));
     let live = (declared || waiting.is_some()) && process_is_live(&metadata);
@@ -59,9 +71,69 @@ pub(crate) fn dispatch_target(args: &Value, guard_home: &str) -> KindResult {
         .as_ref()
         .and_then(|op| deadline_source(op, &metadata, Path::new(guard_home)))
         .and_then(|(text, micros)| add_micros_aware_isoformat(text, micros));
+    (wait_deadline, declared && !live)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OfferTargetArgs {
+    harness: Option<String>,
+    observed_at: String,
+    live: TargetArgs,
+    session_json: String,
+}
+
+/// Classify which recorded target, if any, may be used for an offer. The
+/// caller only transports the socket probe when it is needed.
+pub(crate) fn dispatch_offer_target(args: &Value, guard_home: &str) -> KindResult {
+    let OfferTargetArgs {
+        harness,
+        observed_at,
+        live,
+        session_json,
+    } = OfferTargetArgs::deserialize(args).map_err(|_| ERR_INVALID)?;
+    let now = aware_epoch_micros(&observed_at).ok_or(ERR_INVALID)?;
+    let name = harness
+        .as_deref()
+        .map(py_strip)
+        .filter(|name| !name.is_empty());
+    let harness = match name {
+        Some(name) => harness_contract_registry::canonical_name(name)?
+            .map(str::to_owned)
+            .unwrap_or_else(|| name.to_lowercase()),
+        None => "unknown".to_owned(),
+    };
+    let (deadline, unavailable) = live_target(live, guard_home);
+    let attached = harness == "codex"
+        && deadline
+            .as_deref()
+            .and_then(aware_epoch_micros)
+            .is_some_and(|deadline| deadline > now);
+    let session =
+        crate::pyjson::parse_escaping_lone_surrogates(&session_json).map_err(|_| ERR_INVALID)?;
+    session.as_dict().ok_or(ERR_INVALID)?;
+    let target = TARGET_THREAD_ID_KEYS
+        .iter()
+        .filter_map(|key| session.get(key).and_then(crate::pyjson::PyVal::as_str))
+        .map(py_strip)
+        .find(|text| !text.is_empty())
+        .map(|text| {
+            crate::pyjson::escaped_code_points(text)
+                .map(char::from_u32)
+                .collect::<Option<String>>()
+                .ok_or(ERR_INVALID)
+        })
+        .transpose()?;
+    let opaque_target_id = target.as_deref().map(|target| {
+        let hash = format!("{:x}", Sha256::digest(format!("{harness}:{target}")));
+        format!("target-{}", &hash[..32])
+    });
     Ok(json!({
-        "process_unavailable": declared && !live,
-        "wait_deadline": wait_deadline,
+        "harness": harness,
+        "original_hook_attached": attached,
+        "wait_deadline": deadline,
+        "opaque_target_id": opaque_target_id,
+        "probe_session": harness == "codex" && !attached && !unavailable && target.is_some(),
     }))
 }
 

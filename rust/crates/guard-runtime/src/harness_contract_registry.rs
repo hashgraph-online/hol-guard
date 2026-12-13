@@ -109,6 +109,13 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
     }
 }
 
+pub(crate) fn canonical_name(name: &str) -> Result<Option<&'static str>, &'static str> {
+    let registry = bundled().ok_or(ERR_INVALID)?;
+    Ok(registry
+        .contract(name)
+        .and_then(|contract| contract["harness"].as_str()))
+}
+
 /// The config paths a harness's contract names, by harness or install alias.
 pub(crate) fn config_paths(name: &str) -> Option<Vec<String>> {
     let row = bundled()?.contract(name)?;
