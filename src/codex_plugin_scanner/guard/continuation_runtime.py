@@ -325,16 +325,27 @@ def _stored_continuation_replay(
     action: ContinuationAction,
     request_row: Mapping[str, object] | None = None,
 ) -> tuple[ContinuationOffer, str, ContinuationResult | None]:
+    snapshot = None
+    if request_row is not None:
+        snapshot = request_row.get("continuation_snapshot")
+        if snapshot is None:
+            snapshot = request_row.get("continuation_snapshot_json")
+        if isinstance(snapshot, Mapping):
+            snapshot = dict(snapshot)
+        try:
+            snapshot = json.dumps(snapshot, ensure_ascii=True, separators=(",", ":"))
+        except (TypeError, ValueError, RecursionError):
+            snapshot = None
     replay = {
         "offer": offer_wire(offer),
         "action": action,
-        "snapshot": _snapshot_for_replay(request_row) if request_row is not None else None,
+        "snapshot_source": snapshot,
     }
     response = store.get_request_continuation_replay(request_id, replay)
     plan = response.get("replay_plan") if response is not None else None
     if not isinstance(plan, dict):
         # Older residents return the unprojected row from the same read.
-        plan = native_runner_authority("continuation_replay_plan", {**replay, "prior": response})
+        plan = native_runner_authority("continuation_replay_source_plan", {**replay, "prior": response})
     deadline = plan["frozen_deadline"]
     if deadline is not None:
         offer = replace(
@@ -345,33 +356,6 @@ def _stored_continuation_replay(
             opaque_target_id=None,
         )
     return offer, plan["offer_hash"], result_dto(plan["result"])
-
-
-def _snapshot_for_replay(request_row: Mapping[str, object]) -> dict[str, object] | None:
-    """Decode stored snapshot JSON and keep the deadline's original offset."""
-    raw_snapshot = request_row.get("continuation_snapshot")
-    if raw_snapshot is None:
-        raw_snapshot = request_row.get("continuation_snapshot_json")
-    if isinstance(raw_snapshot, str):
-        try:
-            raw_snapshot = json.loads(raw_snapshot)
-        except ValueError:
-            return None
-    if not isinstance(raw_snapshot, Mapping) or any(
-        not isinstance(key, str) or (value is not None and not isinstance(value, (str, bool)))
-        for key, value in raw_snapshot.items()
-    ):
-        return None
-    deadline = raw_snapshot.get("waitDeadline")
-    if not isinstance(deadline, str):
-        return None
-    try:
-        wait_deadline = datetime.fromisoformat(deadline)
-    except ValueError:
-        return None
-    if wait_deadline.utcoffset() is None:
-        return None
-    return {**raw_snapshot, "waitDeadline": wait_deadline.isoformat()}
 
 
 def _persist_attempt(

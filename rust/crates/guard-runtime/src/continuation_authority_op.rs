@@ -93,7 +93,11 @@ pub(crate) fn replay_plan(args: &Value) -> KindResult {
             .as_str()
             .is_some_and(|status| status != "waiting")
     {
-        let snapshot = snapshot(&args["snapshot"]);
+        let snapshot = if let Some(source) = args.get("snapshot_source") {
+            frozen_snapshot(source).unwrap_or(Value::Null)
+        } else {
+            snapshot(&args["snapshot"])
+        };
         if snapshot["capability"] == "suspended-response"
             && snapshot["correlationId"] == offer["correlation_id"]
         {
@@ -119,6 +123,19 @@ pub(crate) fn replay_plan(args: &Value) -> KindResult {
         "frozen_deadline": frozen_deadline,
         "result": replay_result(existing, &selected, action, &hash),
     }))
+}
+
+fn frozen_snapshot(source: &Value) -> Option<Value> {
+    let raw: Value = serde_json::from_str(source.as_str()?).ok()?;
+    let value = match raw {
+        Value::String(text) => serde_json::from_str(&text).ok()?,
+        value => value,
+    };
+    let mut validated = snapshot(&value);
+    let deadline = validated["waitDeadline"].as_str()?;
+    validated["waitDeadline"] =
+        crate::codex_hook_manifest_iso_time::canonical_aware_iso_datetime(deadline)?.into();
+    Some(validated)
 }
 
 fn replay_result(value: &Value, offer: &Value, action: &Value, hash: &str) -> Value {

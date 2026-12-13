@@ -93,11 +93,20 @@ fn answered(payload: &[u8], response: &[u8], deadline: Instant) -> Option<Value>
 
 #[test]
 fn an_older_residents_bound_rejection_uses_the_local_replay_projection() {
+    for kind in [
+        "continuation_replay_plan",
+        "continuation_replay_source_plan",
+    ] {
+        assert_bound_replay_fallback(kind);
+    }
+}
+
+fn assert_bound_replay_fallback(kind: &str) {
     let request = RunnerAuthorityRequestV1 {
         schema: guard_contracts::RUNNER_AUTHORITY_REQUEST_SCHEMA.to_owned(),
         request_id: "resume-plan".to_owned(),
         guard_home: "/unused".to_owned(),
-        kind: "continuation_replay_plan".to_owned(),
+        kind: kind.to_owned(),
         args: json!({
             "offer": {
                 "capability": "retry-only",
