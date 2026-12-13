@@ -191,7 +191,11 @@ def next_removal_target(
 
 
 def finish_removal_workflow(
-    context: HarnessContext, workflow: Mapping[str, object], *, transport_error: str | None
+    context: HarnessContext,
+    workflow: Mapping[str, object],
+    *,
+    transport_error: str | None,
+    advancement_error: str | None = None,
 ) -> dict[str, object]:
     return _runtime(
         {
@@ -201,6 +205,7 @@ def finish_removal_workflow(
                 "guard_home": str(context.guard_home),
                 "workflow": workflow,
                 "transport_error": transport_error,
+                **({"advancement_error": advancement_error} if advancement_error else {}),
             },
         },
         feature=_WORKFLOW_FEATURE,

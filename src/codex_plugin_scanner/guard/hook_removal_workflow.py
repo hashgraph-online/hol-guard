@@ -83,7 +83,7 @@ def run_native_workflow(
                 except (OSError, RuntimeError, ValueError):
                     # Only read-only recovery may consume a reply the launcher could not advance.
                     workflow = {**workflow, "results": confirmed_rows, "entries": entries}
-                    harness = following
+                    harness = None
                     raise
                 workflow, harness, skip = candidate, following, exclusions
                 continue
@@ -117,8 +117,13 @@ def run_native_workflow(
         except (OSError, RuntimeError, ValueError):
             pass
 
+    advancement_failed = transport is not None and harness is None and error is not None
+
     def finish(transport_error: str | None) -> dict[str, object]:
-        report = finish_removal_workflow(context, workflow, transport_error=transport_error)
+        if advancement_failed:
+            report = finish_removal_workflow(context, workflow, transport_error=None, advancement_error=error)
+        else:
+            report = finish_removal_workflow(context, workflow, transport_error=transport_error)
         if transport_error is not None and report.get("status") != "partial":
             raise SweepUnavailableError("unconfirmed removal reported success")
         if transport is not None:
@@ -149,6 +154,8 @@ def run_native_workflow(
     try:
         recovered = abandoned_removal_workflow(context, workflow, harness=harness, error=error)
         if recovered is not None and recovered.get("status") == "partial":
+            if advancement_failed:
+                recovered["workflow_error"] = error
             return _display_report(recovered)
     except (OSError, RuntimeError, ValueError):
         pass
@@ -169,6 +176,7 @@ def run_native_workflow(
         "dry_run": False,
         "status": "partial",
         "harnesses": results,
+        **({"workflow_error": error} if advancement_failed else {}),
         "reinstall_command": REINSTALL_COMMAND,
         "removed_hook_count": 0,
         "affected_harness_count": sum(row.get("adapter_uninstall") == "ok" for row in results),

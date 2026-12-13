@@ -251,7 +251,8 @@ def test_older_resident_keeps_progress_without_replaying_a_target(tmp_path, monk
             if failure == "lost-plan":
                 return None
         if feature == "native-hook-removal-workflow-v1":
-            assert request["finish_report"]["transport_error"]
+            key = "transport_error" if failure in {"lost-target", "malformed-report"} else "advancement_error"
+            assert request["finish_report"][key]
             if failure == "malformed-report":
                 return {"status": "partial", "harnesses": [], "backups": [{}]}
         return real_answer(feature, command, request, **kwargs)
@@ -268,7 +269,12 @@ def test_older_resident_keeps_progress_without_replaying_a_target(tmp_path, monk
     assert result["status"] == "partial"
     rows = result["harnesses"]
     assert isinstance(rows, list)
-    assert [row["adapter_uninstall"] for row in rows] == ["ok", "error", "skipped"]
+    dispatched = failure in {"lost-target", "malformed-report"}
+    assert [row["adapter_uninstall"] for row in rows] == ["ok", "error" if dispatched else "skipped", "skipped"]
+    if not dispatched:
+        assert result["workflow_error"]
+        assert rows[1]["backup_error"]
+        assert "adapter_error" not in rows[1]
     assert result["backups"] == [{key: value for key, value in copied.items() if key != "sha256"}]
     assert copy.read_text() == "original"
     expected = [("claude-code", [])]

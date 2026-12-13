@@ -45,6 +45,7 @@ pub(super) struct FinishWorkflow {
     workspace: Option<String>,
     guard_home: String,
     transport_error: Option<String>,
+    advancement_error: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -67,12 +68,26 @@ pub(super) fn finish(work: &FinishWorkflow) -> Result<Value, String> {
     let home = absolute(&work.home)?;
     let workspace = work.workspace.as_deref().map(absolute).transpose()?;
     let backup_dir = backup_directory(&work.guard_home, &work.workflow.stamp)?;
-    work.workflow.clone().finish(
+    let mut progress = work.workflow.clone();
+    if let Some(error) = &work.advancement_error {
+        if error.is_empty() || work.transport_error.is_some() {
+            return Err(invalid());
+        }
+        // No target write was in flight when the launcher lost progress.
+        progress.record_pending(None, false);
+    }
+    let mut report = progress.finish(
         &home,
         workspace.as_deref(),
         &backup_dir,
-        work.transport_error.as_deref(),
-    )
+        work.transport_error
+            .as_deref()
+            .or(work.advancement_error.as_deref()),
+    )?;
+    if let Some(error) = &work.advancement_error {
+        report["workflow_error"] = json!(error);
+    }
+    Ok(report)
 }
 
 /// Report the acknowledged prefix when finishing gave no answer. This only
@@ -425,6 +440,18 @@ mod tests {
             let bytes = super::super::run_command(request.to_string().as_bytes())?;
             Ok::<Value, String>(serde_json::from_slice(&bytes).unwrap())
         };
+        let interrupted = run(&json!({
+            "schema": super::super::SCHEMA, "op": "finish-report",
+            "finish_report": {
+                "workflow": state, "guard_home": guard_home, "home": root.path(),
+                "advancement_error": "plan lost"
+            }
+        }))
+        .unwrap();
+        assert_eq!(interrupted["status"], "partial");
+        assert_eq!(interrupted["workflow_error"], "plan lost");
+        assert_eq!(interrupted["harnesses"][1]["adapter_uninstall"], "skipped");
+        assert_eq!(interrupted["backups"][0]["backup_path"], saved_copy);
         let abandoned = run(&request).unwrap();
         assert_eq!(abandoned["status"], "partial");
         assert_eq!(abandoned["harnesses"][0]["adapter_uninstall"], "ok");
