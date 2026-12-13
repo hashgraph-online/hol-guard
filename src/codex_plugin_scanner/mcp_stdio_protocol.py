@@ -7,6 +7,7 @@ import re
 from urllib.parse import SplitResult, unquote, urlsplit
 
 from .integrations.scanner_subprocess import ScannerProcessResult
+from .mcp_skill_integrity import SkillFile
 from .version import __version__
 
 MCP_PROTOCOL_VERSIONS = ("2026-07-28", "2025-11-25")
@@ -19,6 +20,8 @@ _MAX_CURSOR_LENGTH = 1024
 _MAX_DISCOVERY_OUTPUT_BYTES = 256 * 1024
 _MAX_LEGACY_PING_REPLIES = 8
 _MAX_PING_ID_LENGTH = 128
+_MAX_SKILL_FILES = 8
+_MAX_SKILL_BYTES = 64 * 1024
 
 
 def _mcp_request(request_id: int, method: str, params: dict[str, object] | None = None) -> dict[str, object]:
@@ -283,6 +286,12 @@ def _has_skill_manifest(skill: object) -> bool:
     return uri in seen_uris
 
 
+def is_mcp_skill_uri(value: object) -> bool:
+    address = _skill_resource_address(value)
+    path = _skill_path(address) if address is not None else None
+    return path is not None and path[-1] == "SKILL.md"
+
+
 def _mcp_responses_by_id(messages: list[dict[str, object]]) -> dict[int, dict[str, object]]:
     responses: dict[int, dict[str, object]] = {}
     for message in messages:
@@ -342,7 +351,7 @@ def _mcp_probe_messages(process_result: ScannerProcessResult) -> list[dict[str, 
 class _McpDiscoveryPages:
     """Follow advertised list results within the same contained MCP process."""
 
-    def __init__(self, protocol: str) -> None:
+    def __init__(self, protocol: str, *, skill_uri: str | None = None) -> None:
         self.protocol = protocol
         self.requests = {field: [index] for index, field in enumerate(_DISCOVERY_FIELDS, start=2)}
         self.cursors: dict[str, set[str]] = {field: set() for field in self.requests}
@@ -350,6 +359,61 @@ class _McpDiscoveryPages:
         self.sent_ids = {1}
         self.early_replies: set[int] = set()
         self.legacy_ping_ids: set[int | str] = set()
+        self.skill_uri = skill_uri
+        self.skill_request_id: int | None = None
+        self.skill_reads: dict[int, SkillFile] = {}
+        self.skill_frontmatter: dict[str, object] | None = None
+        self.skill_status = "unavailable"
+
+    def _issue(self, method: str, params: dict[str, object]) -> str:
+        self.sent_ids.add(self.next_id)
+        request = _mcp_request(self.next_id, method, {**_mcp_request_metadata(self.protocol), **params})
+        self.next_id += 1
+        return _mcp_frame(request)
+
+    def _read_skill_manifest(self, replies: dict[int, dict[str, object]]) -> list[str]:
+        request_id = self.skill_request_id
+        if request_id is None or request_id in self.early_replies:
+            return []
+        response = replies[request_id]
+        result = response.get("result")
+        if "error" in response or not isinstance(result, dict) or result.get("resultType") != "complete":
+            return []
+        ttl = result.get("ttlMs")
+        if type(ttl) is not int or ttl < 0 or result.get("cacheScope") not in ("public", "private"):
+            return []
+        skill = result.get("skill")
+        if not isinstance(skill, dict) or skill.get("uri") != self.skill_uri or not _has_skill_manifest(skill):
+            return []
+        resources = skill["resources"]
+        if resources == "dynamic":
+            self.skill_status = "dynamic"
+            return []
+        if len(resources) > _MAX_SKILL_FILES or sum(item["size"] for item in resources) > _MAX_SKILL_BYTES:
+            self.skill_status = "over-budget"
+            return []
+        self.skill_frontmatter = skill["frontmatter"]
+        requests: list[str] = []
+        for resource in resources:
+            file = SkillFile(resource["uri"], resource["digest"], resource["size"])
+            self.skill_reads[self.next_id] = file
+            requests.append(self._issue("resources/read", {"uri": file.uri}))
+        return requests
+
+    def skill_integrity(self, replies: dict[int, dict[str, object]]) -> str:
+        if not self.skill_reads:
+            return self.skill_status
+        if self.skill_request_id is None or not replies.get(self.skill_request_id):
+            return "mismatch"
+        if not all(
+            request_id not in self.early_replies
+            and file.matches(
+                replies.get(request_id, {}), frontmatter=self.skill_frontmatter if file.uri == self.skill_uri else None
+            )
+            for request_id, file in self.skill_reads.items()
+        ):
+            return "mismatch"
+        return "verified"
 
     def _legacy_ping_replies(self, messages: list[dict[str, object]]) -> list[str]:
         replies: list[str] = []
@@ -397,6 +461,9 @@ class _McpDiscoveryPages:
             for field, (request_id,) in self.requests.items():
                 outgoing.append(_mcp_frame(_mcp_request(request_id, f"{field}/list", params)))
                 self.sent_ids.add(request_id)
+            if "skills" in self.requests and self.skill_uri is not None:
+                self.skill_request_id = self.next_id
+                outgoing.append(self._issue("skills/get", {"uri": self.skill_uri}))
             return "".join(outgoing).encode("utf-8"), False
         waiting = False
         for field, chain in self.requests.items():
@@ -424,6 +491,10 @@ class _McpDiscoveryPages:
                 self.sent_ids.add(self.next_id)
                 self.next_id += 1
                 waiting = True
+        if self.skill_request_id is not None:
+            if self.skill_request_id in replies and not self.skill_reads:
+                outgoing.extend(self._read_skill_manifest(replies))
+            waiting = waiting or self.skill_request_id not in replies or not self.skill_reads.keys() <= replies.keys()
         return "".join(outgoing).encode("utf-8"), not waiting
 
     def completed_fields(self, replies: dict[int, dict[str, object]]) -> set[str]:

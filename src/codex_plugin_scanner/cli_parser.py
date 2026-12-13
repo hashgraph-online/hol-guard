@@ -128,6 +128,12 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
         action="store_true",
         help="Run bounded MCP stdio discovery probes with credentials removed and network access denied.",
     )
+    verify_parser.add_argument(
+        "--mcp-skill",
+        nargs=2,
+        metavar=("SERVER", "URI"),
+        help="Verify one skill's files through the named local stdio server in .mcp.json.",
+    )
     verify_parser.add_argument("--format", choices=("text", "json"), default="text")
 
     submit_parser = subparsers.add_parser("submit", help="Emit artifact after scan+verify+policy pass")
