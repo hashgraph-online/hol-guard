@@ -2,6 +2,7 @@
 
 import json
 import os
+import stat
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,7 +43,7 @@ def collect_static_targets(
     plugin_dir: Path, config_path: Path | None, coverage: InputCoverage
 ) -> tuple[StaticScanTarget, ...]:
     effective_config_path = config_path or plugin_dir / ".mcp.json"
-    resolved_config_path = safe_resolved_static_target(plugin_dir, effective_config_path)
+    resolved_config_path = safe_resolved_static_target(plugin_dir, effective_config_path, coverage)
     if resolved_config_path is None:
         return ()
 
@@ -115,6 +116,7 @@ def _append_static_source_targets_from_tree(
         _append_static_source_targets(
             plugin_dir=plugin_dir,
             candidates=candidates,
+            discovered=True,
             coverage=coverage,
             targets=targets,
             seen_targets=seen_targets,
@@ -127,6 +129,7 @@ def _append_static_source_targets(
     *,
     plugin_dir: Path,
     candidates: Iterable[Path],
+    discovered: bool = False,
     coverage: InputCoverage,
     targets: list[StaticScanTarget],
     seen_targets: set[Path],
@@ -136,7 +139,7 @@ def _append_static_source_targets(
             continue
         if candidate.suffix.lower() not in _SOURCE_SUFFIXES:
             continue
-        resolved_file_path = safe_resolved_static_target(plugin_dir, candidate)
+        resolved_file_path = safe_resolved_static_target(plugin_dir, candidate, coverage, optional=not discovered)
         if resolved_file_path is None or resolved_file_path in seen_targets:
             continue
         if len(targets) >= _MAX_STATIC_TARGETS:
@@ -212,16 +215,20 @@ def _same_resolved_path(left: Path, right: Path) -> bool:
         return left == right
 
 
-def safe_resolved_static_target(plugin_dir: Path, target: Path) -> Path | None:
+def safe_resolved_static_target(
+    plugin_dir: Path, target: Path, coverage: InputCoverage | None = None, *, optional: bool = False
+) -> Path | None:
     try:
         resolved_root = plugin_dir.resolve(strict=True)
         resolved_target = target.resolve(strict=True)
-        if not resolved_target.is_file():
-            return None
-    except (OSError, RuntimeError):
-        return None
-    try:
         resolved_target.relative_to(resolved_root)
+        if not stat.S_ISREG(resolved_target.stat().st_mode):
+            return None
     except ValueError:
+        return None
+    except (OSError, RuntimeError) as error:
+        # A relative command is tried under both the config directory and the project root.
+        if coverage is not None and not (optional and isinstance(error, FileNotFoundError)):
+            coverage.skipped = True
         return None
     return resolved_target

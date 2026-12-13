@@ -145,3 +145,29 @@ def test_only_oversized_input_is_incomplete(monkeypatch, tmp_path: Path) -> None
     monkeypatch.setattr("codex_plugin_scanner.checks.mcp_security.run_cisco_mcp_scan", lambda *args: restored)
     check = run_mcp_security_checks(tmp_path)[1]
     assert check.applicable and not check.completed and not check.passed
+
+
+@pytest.mark.parametrize("failure", ["resolution", "analyzer"])
+def test_input_or_analyzer_failure_keeps_findings_incomplete(monkeypatch, tmp_path, failure):
+    _write_plugin(tmp_path)
+    original_resolve = Path.resolve
+
+    def resolve(path, *args, **kwargs):
+        if failure == "resolution" and path.name == "server.py":
+            raise PermissionError("fixture")
+        return original_resolve(path, *args, **kwargs)
+
+    class Analyzer:
+        async def analyze(self, content, context):
+            if failure == "analyzer":
+                raise ValueError("fixture")
+            return []
+
+    monkeypatch.setattr(Path, "resolve", resolve)
+    monkeypatch.setattr(cisco_mcp_module, "_load_mcp_scanner_components", lambda **kwargs: {"DemoAnalyzer": Analyzer})
+    summary = run_cisco_mcp_scan(tmp_path)
+    assert summary.skipped_inputs == (failure == "resolution")
+    assert bool(summary.analyzer_gaps) == (failure == "analyzer")
+    monkeypatch.setattr("codex_plugin_scanner.checks.mcp_security.run_cisco_mcp_scan", lambda *args: summary)
+    check = run_mcp_security_checks(tmp_path)[1]
+    assert check.applicable and not check.completed and not check.passed
