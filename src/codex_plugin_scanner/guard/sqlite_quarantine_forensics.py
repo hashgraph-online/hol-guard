@@ -13,6 +13,7 @@ import os
 import re
 import sqlite3
 import sys
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -25,6 +26,7 @@ QUARANTINE_FORENSICS_SUFFIX = ".forensics.json"
 _QUARANTINE_FILE_LABELS = (("db", ""), ("wal", "-wal"), ("shm", "-shm"))
 _FORENSICS_PROCESS_PATTERN = re.compile(r"^[a-z][a-z-]{0,31}$")
 _FEATURE = "native-store-quarantine-forensics-v1"
+_FILE_STATS_FEATURE = "native-store-quarantine-file-stats-v1"
 _SCHEMA = "store-quarantine-forensics.v1"
 _TIMEOUT_SECONDS = 10.0
 
@@ -76,7 +78,7 @@ def write_quarantine_forensics(
     quarantined_at: datetime,
     error: BaseException,
     probe: SQLiteStoreProbeDetail | None,
-    files: dict[str, dict[str, int]],
+    files: dict[str, dict[str, int]] | None = None,
     store_path: Path | None = None,
 ) -> Path:
     """Persist why a store was quarantined before the store files move.
@@ -100,7 +102,6 @@ def write_quarantine_forensics(
                 "identity_stable": probe.identity_stable,
             }
         ),
-        "files": files,
         "pid": os.getpid(),
         "guard_version": _guard_version(),
         "sqlite_version": sqlite3.sqlite_version,
@@ -108,7 +109,16 @@ def write_quarantine_forensics(
         "sqlite_errorname": _text_or_none(getattr(error, "sqlite_errorname", None)),
         "process": _forensics_process_name(),
     }
-    _record(guard_home, quarantine_id, {"op": "record", "record": record})
+
+    def build(features: tuple[str, ...]) -> dict[str, object]:
+        facts = dict(record)
+        if files is not None:
+            facts["files"] = files
+        elif _FILE_STATS_FEATURE not in features:
+            facts["files"] = quarantine_file_stats(store_path) if store_path is not None else {}
+        return {"op": "record", "record": facts}
+
+    _record(guard_home, quarantine_id, build)
     return quarantine_forensics_path(guard_home, quarantine_id)
 
 
@@ -136,13 +146,19 @@ def _text_or_none(value: object) -> str | None:
     return value if isinstance(value, str) else None
 
 
-def _record(guard_home: Path, quarantine_id: str, request: dict[str, object]) -> None:
-    from .mdm.runtime_request import runtime_answer
+def _record(
+    guard_home: Path, quarantine_id: str, request: dict[str, object] | Callable[[tuple[str, ...]], dict[str, object]]
+) -> None:
+    from .mdm.runtime_request import RequestWithFeatures, runtime_answer
+
+    def build(features: tuple[str, ...]) -> dict[str, object]:
+        body = request(features) if callable(request) else request
+        return {"schema": _SCHEMA, "guard_home": str(guard_home), "quarantine_id": quarantine_id, **body}
 
     answer = runtime_answer(
         _FEATURE,
         "store-quarantine-forensics",
-        {"schema": _SCHEMA, "guard_home": str(guard_home), "quarantine_id": quarantine_id, **request},
+        RequestWithFeatures(build),
         output_limit=256,
         timeout_seconds=_TIMEOUT_SECONDS,
     )

@@ -32,6 +32,7 @@ def runtime_answer(
     stop_event: threading.Event | None = None,
     allow_windows_breakaway: bool = False,
     environment_keys: tuple[str, ...] = (),
+    on_dispatch: Callable[[], None] | None = None,
 ) -> dict[str, object] | None:
     """The runtime's JSON object answer to one request.
 
@@ -46,7 +47,8 @@ def runtime_answer(
     built after the status check, so it can size itself to what is left of
     the deadline; it returns `None` to send nothing. Setting `stop_event`
     kills the command and answers `None`. `environment_keys` names variables
-    the command inherits beyond the isolated environment.
+    the command inherits beyond the isolated environment. `on_dispatch` runs
+    after preflight, when the request is handed to the process transport.
     """
 
     from ..native_process_stop_scope import native_process_stop_requested
@@ -89,6 +91,8 @@ def runtime_answer(
         # the job may let it break away, and closing it does not kill it.
         options["allow_windows_breakaway"] = True
         options["windows_kill_on_job_close"] = False
+    if on_dispatch is not None:
+        on_dispatch()
     output = _run_native_process(
         status.identity.path,
         (command, "--stdin"),
@@ -104,7 +108,12 @@ def runtime_answer(
     return cast(dict[str, object], answer) if isinstance(answer, dict) else None
 
 
-def runtime_offers(feature: str, *, status_timeout_seconds: float = _STATUS_TIMEOUT_SECONDS) -> bool:
+def runtime_offers(
+    feature: str,
+    *,
+    status_timeout_seconds: float = _STATUS_TIMEOUT_SECONDS,
+    runtime_version: str | None = None,
+) -> bool:
     """Whether a compatible runtime offers `feature`, without asking it anything."""
 
     from ..native_runtime import native_runtime_status
@@ -115,5 +124,6 @@ def runtime_offers(feature: str, *, status_timeout_seconds: float = _STATUS_TIME
         and status.compatible
         and status.identity is not None
         and status.capabilities is not None
+        and (runtime_version is None or status.capabilities.runtime_version == runtime_version)
         and feature in status.capabilities.features
     )

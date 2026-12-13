@@ -23,12 +23,11 @@ pub(crate) fn capability(home: &Path) -> (u16, Value) {
     if capability.validate().is_err()
         || option_env!("HOL_GUARD_PACKAGE_VERSION") != Some(capability.package_version.as_str())
         || capability.build_identity != crate::BUILD_SHA
-        || chrono::DateTime::parse_from_rfc3339(&capability.issued_at)
-            .map(|issued| issued.with_timezone(&chrono::Utc) > chrono::Utc::now())
-            .unwrap_or(true)
-        || chrono::DateTime::parse_from_rfc3339(&capability.expires_at)
-            .map(|expires| expires.with_timezone(&chrono::Utc) <= chrono::Utc::now())
-            .unwrap_or(true)
+        || !valid_window(
+            &capability.issued_at,
+            &capability.expires_at,
+            chrono::Utc::now(),
+        )
     {
         return (503, json!({"error":"alpha_capability_invalid"}));
     }
@@ -37,6 +36,16 @@ pub(crate) fn capability(home: &Path) -> (u16, Value) {
         serde_json::to_value(capability)
             .unwrap_or_else(|_| json!({"error":"alpha_capability_invalid"})),
     )
+}
+
+fn valid_window(issued: &str, expires: &str, now: chrono::DateTime<chrono::Utc>) -> bool {
+    let (Ok(start), Ok(end)) = (
+        chrono::DateTime::parse_from_rfc3339(issued),
+        chrono::DateTime::parse_from_rfc3339(expires),
+    ) else {
+        return false;
+    };
+    start <= now && now < end && end - start <= chrono::Duration::hours(24)
 }
 
 fn read_provisioned_capability(
@@ -81,6 +90,21 @@ fn parse_provisioned_capability(
 #[cfg(test)]
 mod capability_file_tests {
     use super::*;
+
+    #[test]
+    fn accepts_only_current_assertions_lasting_at_most_one_day() {
+        let now = "2026-12-01T00:00:00Z"
+            .parse::<chrono::DateTime<chrono::Utc>>()
+            .unwrap();
+        let start = "2026-12-01T01:00:00+01:00";
+        let end = "2026-12-02T00:00:00Z";
+        assert!(valid_window(start, end, now));
+        assert!(!valid_window(start, "2026-12-02T00:00:00.001Z", now));
+        assert!(!valid_window("2026-12-01T00:00:01Z", end, now));
+        assert!(!valid_window("2026-11-30T23:00:00Z", start, now));
+        assert!(!valid_window("invalid", end, now));
+        assert!(!valid_window(start, "invalid", now));
+    }
 
     #[test]
     fn reads_a_bounded_release_assertion_from_guard_home() {

@@ -342,7 +342,9 @@ pub(in crate::pretool) fn claude_grep_directory_scope_proven(
         Some(Value::String(path)) if !path.is_empty() => path.as_str(),
         Some(_) => return false,
     };
-    let Some(root) = verified_directory_root(target, home_dir, cwd) else {
+    let Some(root) = verified_directory_root(target, home_dir, cwd)
+        .or_else(|| crate::pretool::search::committed_hidden_search_root(target, home_dir, cwd))
+    else {
         return SearchFilter::from_input(input).is_some()
             && super::absent_search_root(target, home_dir, cwd);
     };
@@ -421,3 +423,7 @@ mod grep_path_shaped_glob_tests;
 #[cfg(test)]
 #[path = "glob_brace_alternatives_tests.rs"]
 mod glob_brace_alternatives_tests;
+
+#[cfg(test)]
+#[path = "committed_hidden_root_grep_tests.rs"]
+mod committed_hidden_root_grep_tests;

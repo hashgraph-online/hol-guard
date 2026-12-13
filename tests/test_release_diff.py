@@ -108,6 +108,60 @@ def test_release_diff_keeps_missing_capabilities_unknown() -> None:
     assert diff["capabilities"] == {"status": "unknown", "added": [], "removed": []}
 
 
+@pytest.mark.parametrize("static_baseline", [False, True])
+def test_release_diff_keeps_capability_changes_unknown_across_observation_modes(static_baseline):
+    static = _payload(revision="static", score=80, findings=[], capabilities=[])
+    static["universal"]["capabilitySnapshot"]["declared"] = ["tools:fixture-reader"]
+    verified = _payload(revision="verified", score=80, findings=[], capabilities=["transport:stdio"])
+    verified["universal"]["capabilitySnapshot"]["declared"] = ["tools:fixture-reader"]
+    verified["universal"]["capabilitySnapshot"]["stdioDiscoveryVerified"] = True
+    current, baseline = (verified, static) if static_baseline else (static, verified)
+
+    diff = build_release_diff(current, baseline)
+
+    assert diff["capabilities"] == {"status": "unknown", "added": [], "removed": []}
+
+
+def test_release_diff_compares_two_declared_only_snapshots():
+    baseline = _payload(revision="old", score=80, findings=[], capabilities=[])
+    current = _payload(revision="new", score=80, findings=[], capabilities=[])
+    baseline["universal"]["capabilitySnapshot"]["declared"] = ["tools:fixture-reader"]
+    current["universal"]["capabilitySnapshot"]["declared"] = ["tools:fixture-search"]
+
+    diff = build_release_diff(current, baseline)
+
+    assert diff["capabilities"] == {
+        "status": "compared",
+        "added": ["tools:fixture-search"],
+        "removed": ["tools:fixture-reader"],
+    }
+
+
+@pytest.mark.parametrize("partial_baseline", [False, True])
+@pytest.mark.parametrize(
+    "evidence",
+    [
+        {"type": "behavior", "verificationPass": False},
+        {
+            "type": "behavior",
+            "verificationPass": True,
+            "receipts": [{"transport": "stdio", "discoveryComplete": False}],
+        },
+        {"type": "behavior", "verificationPass": True, "receipts": [{"transport": "stdio"}]},
+    ],
+)
+def test_release_diff_does_not_report_capability_changes_from_incomplete_discovery(partial_baseline, evidence):
+    complete = _payload(revision="complete", score=80, findings=[], capabilities=["capability:read"])
+    partial = _payload(revision="partial", score=80, findings=[], capabilities=[])
+    partial["universal"]["capabilitySnapshot"]["declared"] = ["declared:configuration"]
+    partial["universal"]["evidence"] = [evidence]
+    current, baseline = (complete, partial) if partial_baseline else (partial, complete)
+
+    diff = build_release_diff(current, baseline)
+
+    assert diff["capabilities"] == {"status": "unknown", "added": [], "removed": []}
+
+
 @pytest.mark.parametrize(
     ("current_fingerprint", "baseline_fingerprint", "current_percent", "expected"),
     [

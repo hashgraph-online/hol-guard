@@ -197,6 +197,11 @@ fn header_path(line: &str) -> Option<(&str, bool)> {
     // `Update File:` noise Oh My Pi deletes.
     let path = path.trim();
     let path = strip_noise(path);
+    // `local://<name>` is the one scheme kept: a file in the session's own
+    // scratch root (see `evaluate_hashline_edit`).
+    if super::generic::local_scratch_file(path) {
+        return Some((path, tagged));
+    }
     // Oh My Pi unquotes paths before opening them, and a scheme names another
     // location, so only a path it would open as written is reported. It
     // opens a leading `~/` under the home folder, and shows paths that way,
@@ -230,6 +235,13 @@ pub(super) fn evaluate_hashline_edit(
     let targets = hashline_targets(input)?;
     let mut missing: Option<&str> = None;
     for (written, tagged) in &targets {
+        // Oh My Pi resolves `local://<name>` under the session's scratch
+        // root, outside the workspace, and refuses a name that leaves it.
+        // The file holds the session's own notes and plans, never a path
+        // another tool loads, so it needs no filesystem proof here.
+        if super::generic::local_scratch_file(written) {
+            continue;
+        }
         let target = &match written.strip_prefix("~/") {
             Some(rest) => Path::new(home_dir?).join(rest).to_str()?.to_owned(),
             None => written.clone(),
@@ -319,8 +331,25 @@ fn unreadable_header(input: &str) -> Option<String> {
 /// mean another tool, such as a path they meant to read or a command they
 /// meant to run, so the call cannot change a file. Only `input` and a numeric
 /// `timeout` may be present.
+/// Oh My Pi labels every tool call it makes with a short intent string `i`
+/// ("Adding tests for the parser"). The label is shown to the user and never
+/// reaches the tool, so an edit carrying it changes the same files as the
+/// edit without it.
+pub(super) fn intent_label(key: &str, value: &serde_json::Value) -> bool {
+    key == "i" && value.is_string()
+}
+
+/// The edit's own keys, with any intent label set aside.
+pub(super) fn edit_keys(
+    input: &serde_json::Map<String, serde_json::Value>,
+) -> impl Iterator<Item = (&String, &serde_json::Value)> {
+    input
+        .iter()
+        .filter(|(key, value)| !intent_label(key, value))
+}
+
 pub(super) fn headerless_edit(input: &serde_json::Map<String, serde_json::Value>) -> bool {
-    let keys = input.iter().all(|(key, value)| match key.as_str() {
+    let keys = edit_keys(input).all(|(key, value)| match key.as_str() {
         "input" => value.is_string(),
         "timeout" => value.is_number(),
         _ => false,

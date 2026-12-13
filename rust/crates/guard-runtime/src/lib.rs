@@ -112,6 +112,7 @@ mod bounded_hook_bridge_render;
 mod browser_cli;
 mod browser_connect_cli;
 mod browser_connect_guidance;
+mod browser_connect_link;
 mod browser_debug_ports;
 mod browser_driver_builder_command;
 mod browser_driver_connect;
@@ -266,6 +267,7 @@ mod codex_hook_manifest_build;
 mod codex_hook_manifest_iso_time;
 mod codex_hook_manifest_refusal;
 mod codex_hook_manifest_verify_op;
+mod codex_hook_observation_identity;
 mod codex_hook_paths_op;
 #[cfg(unix)]
 mod codex_hook_private_group;
@@ -297,6 +299,7 @@ mod codex_request_resume_capabilities;
 mod codex_request_resume_live;
 mod codex_request_resume_op;
 mod codex_request_resume_store;
+mod codex_request_resume_worker;
 mod codex_sandbox_check;
 mod codex_sources;
 mod codex_thread_continue_op;
@@ -391,9 +394,11 @@ mod context_digest_result_check;
 mod context_mcp;
 mod context_usage_meter;
 mod continuation_authority_op;
+mod continuation_claim_wait;
 mod continuation_grants;
 mod continuation_lineage;
 mod continuation_metadata;
+mod continuation_resolution_copy;
 mod continuation_store;
 #[cfg(test)]
 mod contributed_mcp_catalog_test_support;
@@ -436,6 +441,7 @@ mod cursor_hook_config;
 #[cfg(test)]
 #[path = "adapters/cursor_hook_config_tests.rs"]
 mod cursor_hook_config_tests;
+mod cursor_hook_descriptor;
 #[path = "adapters/cursor_hook_rebind.rs"]
 mod cursor_hook_rebind;
 #[cfg(test)]
@@ -885,7 +891,7 @@ mod hook_decision_settle;
 mod hook_direct;
 mod hook_direct_counters;
 mod hook_direct_evidence;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 mod hook_direct_readiness;
 mod hook_env_stamp;
 mod hook_exit_code_op;
@@ -894,6 +900,7 @@ mod hook_failure_op;
 mod hook_launch_scan;
 #[path = "adapters/hook_python_identity.rs"]
 mod hook_python_identity;
+mod hook_removal_presence;
 mod hook_removal_prune;
 mod hook_removal_sweep;
 mod hook_watch_posture;
@@ -1246,6 +1253,7 @@ mod policy_bundle_store_identities;
 #[cfg(test)]
 mod policy_bundle_transport_tests;
 mod policy_decision_lookup_op;
+mod policy_delivery_status;
 mod policy_document_decide_op;
 mod policy_document_op;
 mod policy_effective;

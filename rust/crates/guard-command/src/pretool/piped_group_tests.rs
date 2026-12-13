@@ -57,7 +57,23 @@ fn a_loop_tail_is_read_only_as_a_pipe_into_filters() {
         filter_tail(" | sort | uniq -c"),
         Some("sort | uniq -c".to_owned())
     );
-    for tail in ["", " > out", " || echo x", " | xargs rm", " | head > out"] {
+    assert_eq!(
+        filter_tail(" | awk '{print $1}'"),
+        Some("awk '{print $1}'".to_owned())
+    );
+    assert_eq!(
+        filter_tail(" | sed -n 's/a/b/p' | sort"),
+        Some("sed -n 's/a/b/p' | sort".to_owned())
+    );
+    for tail in [
+        "",
+        " > out",
+        " || echo x",
+        " | xargs rm",
+        " | head > out",
+        " | awk \"{print $1}\"",
+        " | gawk '{print}'",
+    ] {
         assert_eq!(filter_tail(tail), None, "{tail:?}");
     }
 }

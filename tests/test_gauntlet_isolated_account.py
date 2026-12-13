@@ -18,6 +18,7 @@ import pytest
 from ci.gauntlet import isolated_account as lane_module
 from ci.gauntlet.catalog import CATALOG, load_catalog
 from ci.gauntlet.isolated_account import (
+    CARGO_GIT_DEPENDENCY_CASE,
     CASES,
     PROFILE,
     PUSH_CASE,
@@ -232,9 +233,9 @@ def test_push_checks_fail_closed_when_nothing_was_pushed(tmp_path: Path) -> None
 
 def test_the_lane_case_lives_only_in_its_own_catalog() -> None:
     lane = load_catalog(lane_module.CATALOG)
-    assert {scenario.id for scenario in lane} == CASES == {PUSH_CASE}
+    assert {scenario.id for scenario in lane} == CASES == {PUSH_CASE, CARGO_GIT_DEPENDENCY_CASE}
     assert all(scenario.profiles == (PROFILE,) for scenario in lane)
-    assert PUSH_CASE not in {scenario.id for scenario in load_catalog(CATALOG)}
+    assert not CASES & {scenario.id for scenario in load_catalog(CATALOG)}
     assert PUSH_CASE in GITHUB_STUB_CASES
 
 

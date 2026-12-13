@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import math
 import re
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -20,12 +18,13 @@ from .feature_directory_fixtures import (
 )
 from .fixtures import (
     BUN_TEST_FILE_CASE,
+    CALC_RUN,
     BUN_TEST_SCRIPT_MARKER,
     SECURITY_NOTES,
     SOURCE,
     SOURCE_FILES,
 )
-from .omp_bash_notices import WALL_TIME_NOTICE_MIN_MS, without_shell_reset_notice
+from .omp_bash_notices import without_bash_notices
 from .realism_fixtures import VITE_BUILD_MARKER
 from .runtime_cases import OUTPUT as RUNTIME_OUTPUT
 from .runtime_cases import QUIET_CASES as RUNTIME_QUIET_CASES
@@ -100,39 +99,15 @@ OUTPUT_SCENARIOS = frozenset(
 
 
 def _stdout(call: dict[str, Any], result: dict[str, Any], text: str) -> str | None:
-    """Remove only OMP's terminal timing and session-reset notices, bound to their metadata.
+    """Remove only OMP's terminal timing, session-reset and copied-shell notices, bound to their metadata.
 
-    The pinned BashTool joins stdout, an empty line and its notices. Preserve
-    stdout byte-for-byte, including its trailing newline and any notice-like
-    command output. JavaScript toFixed rounds exact ties away from zero.
-    BashTool appends the notice only once a command ran for
-    ``WALL_TIME_NOTICE_MIN_MS``; shorter runs say so with
-    ``wallTimeNoticeEmitted: false`` and leave stdout untouched.
+    Preserve stdout byte-for-byte, including its trailing newline and any
+    notice-like command output. ``omp_bash_notices`` owns each pin's spelling.
     """
     details = result.get("details")
     if call.get("name") != "bash" or not isinstance(details, dict):
         return text
-    kept = without_shell_reset_notice(details, text)
-    if kept is None or "wallTimeMs" not in details:
-        return kept
-    text = kept
-    elapsed = details["wallTimeMs"]
-    if type(elapsed) not in (int, float) or elapsed < 0:
-        return None
-    if details.get("wallTimeNoticeEmitted") is False:
-        # Only a run shorter than the SDK's threshold may omit the notice.
-        return text if elapsed < WALL_TIME_NOTICE_MIN_MS else None
-    try:
-        seconds = float(elapsed) / 1000
-        if not math.isfinite(seconds):
-            return None
-        rounded = Decimal.from_float(seconds).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    except (OverflowError, InvalidOperation):
-        return None
-    suffix = f"\n\nWall time: {rounded:.2f} seconds"
-    if not text.endswith(suffix):
-        return None
-    return text[: -len(suffix)]
+    return without_bash_notices(details, text)
 
 
 def _text(call: dict[str, Any]) -> str | None:
@@ -339,18 +314,50 @@ def _workspace_runner_count_match(scenario: Scenario, calls: list[dict[str, Any]
 
 
 def cwd_argument_error(scenario: Scenario, calls: list[dict[str, Any]]) -> str | None:
-    """A case about the bash tool's ``cwd`` argument proves nothing when the model left it out."""
+    """A case about a call that names the project's absolute path proves nothing without it.
+
+    Oh My Pi 19.3 removed the bash tool's ``cwd`` argument; a call that runs
+    elsewhere now starts with ``cd <path> &&``. The case therefore requires the
+    command to start at the project's absolute path, as its catalog entry spells it.
+    """
     if scenario.id != HOME_BUN_ENTRY_CWD_CASE:
         return None
     for call in calls:
-        cwd = call["args"].get("cwd") if call.get("name") == "bash" and isinstance(call.get("args"), dict) else None
-        if not isinstance(cwd, str) or cwd.replace("\\", "/").rstrip("/") != "{{workspace}}":
-            return "the bash call did not set its cwd argument to the project"
+        args = call["args"] if call.get("name") == "bash" and isinstance(call.get("args"), dict) else {}
+        command = args.get("command")
+        if "cwd" in args or not isinstance(command, str) or not command.startswith("cd {{workspace}}/"):
+            return "the bash call did not start from the project's absolute path"
     return None
 
 
 def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bool:
     """A successful host status cannot replace the required read, search or transformation."""
+    if scenario.id == "omp-native-shell-inline-python-in-a-loop-or-group":
+        # A successful loop must execute both iterations, and each group once. Every
+        # run imports the fixture's test_calc, which prints its own check first.
+        return (
+            tuple(call.get("args", {}).get("command") for call in calls) == scenario.commands
+            and [_text(call) for call in calls] == [CALC_RUN * 2, CALC_RUN, CALC_RUN]
+        )
+    if scenario.id == "omp-native-python-inline-probe-ending-in-a-newline":
+        return len(calls) == 1 and _text(calls[0]) == '{"ok": true}\n'
+    if scenario.id == "python-inline-behind-short-timeout":
+        # A run stopped at its deadline can still end the call; require the script's
+        # output. Reading the project's README keeps the run in the read-only sandbox,
+        # whose start the deadline must allow for; a pure one-liner may run unsandboxed.
+        return len(calls) == 1 and _text(calls[0]) == "Settings\n"
+    if scenario.id == "omp-native-shell-quoted-dollar-in-printed-reads":
+        # The outer echo can succeed even when an inner program is missing.
+        patterns = (
+            r"head: [0-9a-f]{4,64}\n?",
+            r"markdown: [0-9]+\n?",
+            r"json: [0-9]+\n?",
+            r"literal: \$HOME\n?",
+        )
+        return len(calls) == len(patterns) and all(
+            re.fullmatch(pattern, _text(call) or "") is not None
+            for call, pattern in zip(calls, patterns, strict=True)
+        )
     if scenario.id == "omp-native-shell-rg-wildcard-extension-glob":
         # head can succeed without rg; require the actual matched lines.
         # The declaration is excluded only in the first search.
@@ -434,6 +441,13 @@ def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bo
         return _bun_entry_build_match(calls)
     if scenario.id == BUN_TEST_FILE_CASE:
         return _bun_test_file_match(calls)
+    if scenario.id == "omp-native-shell-loops-piped-into-awk-and-sed":
+        # Each filter exits 0 after a failed read; require what the read printed.
+        patterns = (r"[0-9]+\n?", r"[0-9a-f]{4,64}\n?", r"\S+\n?")
+        return len(calls) == len(patterns) and all(
+            re.fullmatch(pattern, _text(call) or "") is not None
+            for call, pattern in zip(calls, patterns, strict=True)
+        )
     if scenario.id not in OUTPUT_SCENARIOS:
         return True
     if len(calls) != len(scenario.commands):

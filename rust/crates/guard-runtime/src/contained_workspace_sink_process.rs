@@ -185,7 +185,7 @@ pub(super) fn run_backend(
     if timed_out {
         return Err(Failure::with_exit(
             "pytest_restricted_timeout",
-            format!("Restricted pytest exceeded its {timeout_seconds}-second execution deadline."),
+            format!("The run exceeded its {timeout_seconds}-second deadline."),
             124,
         ));
     }

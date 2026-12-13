@@ -84,6 +84,10 @@ jobs:
         working-directory: dashboard
         run: bunx playwright test e2e/provider-integrations.spec.ts --project chromium
 
-      - name: Verify paid Agent Network enrollment and recovery
+      - name: Verify Agent Network enrollment, recovery, owned identities and work controls
         working-directory: dashboard
-        run: bunx playwright test e2e/network-enrollment.spec.ts --project chromium
+        run: >-
+          bunx playwright test
+          e2e/network-enrollment.spec.ts e2e/network-enrollment-recovery.spec.ts
+          e2e/network-owned-identity.spec.ts e2e/network-work.spec.ts
+          --project chromium

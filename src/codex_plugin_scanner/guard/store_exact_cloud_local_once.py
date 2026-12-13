@@ -93,6 +93,7 @@ class StoreExactCloudLocalOnceMixin:
         fresh_allow_authorized: bool,
         fresh_review: Mapping[str, object] | None = None,
         review_admission: Mapping[str, object] | None = None,
+        original_review_input: Mapping[str, object] | None = None,
     ) -> dict[str, object]:
         # The resident checks the decision, replays a recorded resume, reads
         # an allow's exact authority on the evidence the daemon published,
@@ -111,6 +112,10 @@ class StoreExactCloudLocalOnceMixin:
             with suppress(TypeError, ValueError, RecursionError):
                 review_json = json.dumps(dict(review_admission), sort_keys=True, separators=(",", ":"), allow_nan=False)
 
+        # Only explicit legacy boolean callers supply a witness that does not
+        # need to be checked against a fresh reply. Older peers can ignore the
+        # fresh-only argument and leave admission to the route's fallback.
+        legacy_admission = fresh_review is None
         fresh_review_json: str | None = None
         if fresh_review is not None:
             with suppress(TypeError, ValueError, RecursionError):
@@ -120,8 +125,18 @@ class StoreExactCloudLocalOnceMixin:
 
         def call(method: str, verdict: dict[str, object]) -> object:
             call_args = {**args, **verdict}
-            if review_json is not None:
-                candidate = {**call_args, "review_admission_json": review_json}
+            if method == "complete_codex_live_review" and original_review_input is not None:
+                candidate = {**call_args, "original_review_input": dict(original_review_input)}
+                with suppress(TypeError, ValueError, RecursionError):
+                    if len(json.dumps(candidate, allow_nan=False)) < GUARD_STORE_MAX_REQUEST_BYTES - 64 * 1024:
+                        call_args = candidate
+            admission_field = None
+            if legacy_admission:
+                admission_field = "review_admission_json"
+            elif method == "complete_codex_live_review":
+                admission_field = "fresh_review_admission_json"
+            if review_json is not None and admission_field is not None and "original_review_input" not in call_args:
+                candidate = {**call_args, admission_field: review_json}
                 # Leave room for the store envelope. Older residents and large
                 # witnesses can still take the independent admission call.
                 if len(json.dumps(candidate)) < GUARD_STORE_MAX_REQUEST_BYTES - 64 * 1024:
@@ -177,6 +192,7 @@ class StoreExactCloudLocalOnceMixin:
         claim_saved_approval: bool,
         now: str,
         spend_before_ms: int | None = None,
+        pause_plan: Mapping[str, object] | None = None,
     ) -> object:
         # The resident runs the retry's Keep blocked check, checks the claimed
         # identity, peeks the exact local-once allow and spends it or falls
@@ -202,6 +218,8 @@ class StoreExactCloudLocalOnceMixin:
         if spend_before_ms is not None:
             # The resident claims nothing once this answer-by time has passed.
             claim["spend_before_ms"] = spend_before_ms
+        if pause_plan is not None:
+            claim["pause_plan"] = dict(pause_plan)
         if key is not None and key_id is not None:
             try:
                 # The resident serves only once its verifier exists; a restart

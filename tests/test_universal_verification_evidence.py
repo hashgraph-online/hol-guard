@@ -7,9 +7,99 @@ import pytest
 
 from codex_plugin_scanner.models import CategoryResult, CheckResult, ScanResult
 from codex_plugin_scanner.reporting import build_json_payload
-from codex_plugin_scanner.verification import RuntimeTrace, VerificationResult
+from codex_plugin_scanner.verification import RuntimeTrace, VerificationCase, VerificationResult
 
 TEST_NOW = datetime(2026, 11, 30, tzinfo=timezone.utc)
+
+
+def test_universal_result_includes_declared_capabilities_without_behavior() -> None:
+    result = ScanResult(
+        score=90,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        declared_capabilities=("tools:search", "network_destinations:example.test/mcp"),
+    )
+
+    universal = build_json_payload(result, now=TEST_NOW)["universal"]
+
+    snapshot = universal["capabilitySnapshot"]
+    assert snapshot["declared"] == ["network_destinations:example.test/mcp", "tools:search"]
+    assert snapshot["observed"] == []
+    assert len(snapshot["digest"]) == 64
+    assert universal["drift"] == {"status": "unknown", "changedCapabilities": []}
+
+
+@pytest.mark.parametrize("static_is_baseline", [False, True])
+def test_declared_only_scan_cannot_establish_observed_drift(static_is_baseline):
+    result = ScanResult(
+        score=100,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        declared_capabilities=("tools:fixture-reader",),
+    )
+    verification = VerificationResult(
+        verify_pass=True,
+        cases=(),
+        workspace="plugin",
+        traces=(
+            RuntimeTrace(
+                "mcp",
+                "stdio",
+                (),
+                0,
+                "{}",
+                "",
+                transport="stdio",
+                evidence_hash="a" * 64,
+                capabilities=("tools",),
+                discovery_complete=True,
+            ),
+        ),
+    )
+    baseline_verification = None if static_is_baseline else verification
+    current_verification = verification if static_is_baseline else None
+    baseline = build_json_payload(result, verification=baseline_verification, now=TEST_NOW)["universal"]
+    current = build_json_payload(
+        result,
+        verification=current_verification,
+        now=TEST_NOW,
+        previous_capability_snapshot=baseline["capabilitySnapshot"],
+    )["universal"]
+
+    static = baseline if static_is_baseline else current
+    assert static["capabilitySnapshot"]["declared"] == ["tools:fixture-reader"]
+    assert static["capabilitySnapshot"]["observed"] == []
+    assert current["drift"]["status"] == "unknown"
+    assert current["drift"]["changedCapabilities"] == []
+
+
+def test_stdio_failure_without_trace_does_not_publish_a_capability_snapshot():
+    result = ScanResult(
+        score=100,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        declared_capabilities=("manifest:fixture",),
+    )
+    failed = VerificationResult(
+        verify_pass=False,
+        cases=(VerificationCase("mcp", "fixture · stdio protocol:server", False, "Probe returned no receipt"),),
+        workspace="plugin",
+    )
+    universal = build_json_payload(
+        result,
+        verification=failed,
+        now=TEST_NOW,
+        previous_capability_snapshot={"observed": ["transport:stdio"], "stdioDiscoveryVerified": True},
+    )["universal"]
+
+    assert "capabilitySnapshot" not in universal
+    assert universal["drift"] == {"status": "unknown", "changedCapabilities": []}
 
 
 @pytest.mark.parametrize(
@@ -21,6 +111,8 @@ TEST_NOW = datetime(2026, 11, 30, tzinfo=timezone.utc)
         ({"evidence_type": "remote", "transport": "streamable-http", "returncode": 0}, False),
         ({"returncode": 1}, True),
         ({"timed_out": True}, True),
+        ({"discovery_complete": False}, True),
+        ({"discovery_complete": None}, True),
     ],
 )
 def test_universal_confidence_requires_successful_redacted_stdio_evidence(changes, keep_receipt):
@@ -32,7 +124,16 @@ def test_universal_confidence_requires_successful_redacted_stdio_evidence(change
         plugin_dir="plugin",
     )
     valid_trace = RuntimeTrace(
-        "mcp", "stdio", (), 0, "{}", "", transport="stdio", evidence_hash="a" * 64, capabilities=("tools",)
+        "mcp",
+        "stdio",
+        (),
+        0,
+        "{}",
+        "",
+        transport="stdio",
+        evidence_hash="a" * 64,
+        capabilities=("tools",),
+        discovery_complete=True,
     )
     verification = VerificationResult(
         verify_pass=True, cases=(), workspace="plugin", traces=(replace(valid_trace, **changes),)
@@ -51,3 +152,6 @@ def test_universal_confidence_requires_successful_redacted_stdio_evidence(change
     assert [entry["type"] for entry in universal["evidence"]] == expected_types
     if keep_receipt:
         assert universal["evidence"][1]["verificationPass"] is False
+        receipt = universal["evidence"][1]["receipts"][0]
+        assert receipt["capabilities"] == []
+        assert receipt.get("discoveryComplete") is changes.get("discovery_complete", True)

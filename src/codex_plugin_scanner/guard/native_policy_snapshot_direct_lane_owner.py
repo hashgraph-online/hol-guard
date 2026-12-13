@@ -25,7 +25,7 @@ import json
 import os
 import secrets
 import stat
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 _MAX_ACK_BYTES = 4096
@@ -122,27 +122,18 @@ def names_target(ack_path: Path, target: AckTarget) -> bool:
 _LIVENESS_SUFFIX = ".live"
 _READINESS_PREFIX = ".workspace-readiness-"
 WORKSPACE_READINESS_LEASE_FEATURE = "hook-workspace-publication-lease-v1"
+WINDOWS_WORKSPACE_READINESS_LEASE_FEATURE = "hook-workspace-publication-lease-windows-v1"
 
 
 class WorkspaceReadinessLease:
     """The private open file owned by one exact publication attempt."""
 
-    def __init__(self, directory: int, descriptor: int, publication: str, metadata: os.stat_result) -> None:
-        self._directory = directory
-        self._descriptor = descriptor
-        self._owner_process = os.getpid()
+    def __init__(self, publication: str, binding: dict[str, object], close: Callable[[], None]) -> None:
         self.publication = publication
-        self.binding: dict[str, object] = {
-            "publication": publication,
-            "device": metadata.st_dev,
-            "inode": metadata.st_ino,
-        }
+        self.binding = binding
+        self._close: Callable[[], None] | None = close
         self.confirmed = False
         self.consumer_confirmed = False
-
-    @property
-    def _name(self) -> str:
-        return _READINESS_PREFIX + self.publication + _LIVENESS_SUFFIX
 
     def confirm(self, receipt: object) -> None:
         self.confirmed = receipt == self.publication
@@ -151,30 +142,25 @@ class WorkspaceReadinessLease:
         self.consumer_confirmed = receipt == self.publication
 
     def close(self) -> None:
-        import fcntl
-
-        if self._descriptor < 0:
-            return
-        try:
-            if os.getpid() == self._owner_process:
-                # Revoke even if deletion fails or a fork inherited the fd.
-                with contextlib.suppress(OSError):
-                    fcntl.flock(self._descriptor, fcntl.LOCK_UN)
-                with contextlib.suppress(OSError):
-                    metadata = os.stat(self._name, dir_fd=self._directory, follow_symlinks=False)
-                    if (metadata.st_dev, metadata.st_ino) == (self.binding["device"], self.binding["inode"]):
-                        os.unlink(self._name, dir_fd=self._directory)
-        finally:
-            with contextlib.suppress(OSError):
-                os.close(self._descriptor)
-            with contextlib.suppress(OSError):
-                os.close(self._directory)
-            self._descriptor = -1
+        close, self._close = self._close, None
+        if close is not None:
+            close()
 
 
 def stage_workspace_readiness(ack_path: Path) -> WorkspaceReadinessLease | None:
     """Hold a private lease while the resident considers the publication."""
 
+    if os.name == "nt":
+        from .native_policy_snapshot_windows_io import open_windows_workspace_readiness
+
+        publication = secrets.token_hex(16)
+        try:
+            file_id, close = open_windows_workspace_readiness(
+                ack_path.parent, _READINESS_PREFIX + publication + _LIVENESS_SUFFIX
+            )
+        except (OSError, RuntimeError):
+            return None
+        return WorkspaceReadinessLease(publication, {"publication": publication, "file_id": file_id}, close)
     if os.name != "posix":
         return None
     try:
@@ -215,7 +201,12 @@ def _hold_workspace_readiness(ack_path: Path) -> WorkspaceReadinessLease:
         if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1 or metadata.st_uid != os.geteuid():
             raise OSError("workspace readiness lease is not private")
         fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return WorkspaceReadinessLease(directory, descriptor, publication, metadata)
+        owner = os.getpid()
+        return WorkspaceReadinessLease(
+            publication,
+            {"publication": publication, "device": metadata.st_dev, "inode": metadata.st_ino},
+            lambda: _close_posix_workspace_readiness(directory, descriptor, name, metadata, owner),
+        )
     except BaseException:
         if descriptor is not None:
             with contextlib.suppress(OSError):
@@ -223,6 +214,27 @@ def _hold_workspace_readiness(ack_path: Path) -> WorkspaceReadinessLease:
             os.close(descriptor)
         os.close(directory)
         raise
+
+
+def _close_posix_workspace_readiness(
+    directory: int, descriptor: int, name: str, identity: os.stat_result, owner: int
+) -> None:
+    import fcntl
+
+    try:
+        if os.getpid() == owner:
+            # Revoke even if deletion fails or a fork inherited the fd.
+            with contextlib.suppress(OSError):
+                fcntl.flock(descriptor, fcntl.LOCK_UN)
+            with contextlib.suppress(OSError):
+                current = os.stat(name, dir_fd=directory, follow_symlinks=False)
+                if (current.st_dev, current.st_ino) == (identity.st_dev, identity.st_ino):
+                    os.unlink(name, dir_fd=directory)
+    finally:
+        with contextlib.suppress(OSError):
+            os.close(descriptor)
+        with contextlib.suppress(OSError):
+            os.close(directory)
 
 
 def _liveness_path(ack_path: Path, generation: int) -> Path:

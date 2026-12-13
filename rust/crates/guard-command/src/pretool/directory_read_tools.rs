@@ -37,7 +37,9 @@ pub(in crate::pretool) fn bounded_directory_read_tool_target(
 /// dot-files and files `.gitignore` ignores, so every entry it can reach must
 /// clear the walk screen of a recursive listing that skips hidden names: a
 /// tree holding a key file or a link out of bounds keeps its review, and so
-/// does a folder outside the roots that screen admits. Home itself and the folders
+/// does a folder outside the roots that screen admits. A repository's own
+/// hidden folder such as `.next` is a root the same way `ls -R .next` is: the
+/// walk below it is screened as for any other root. Home itself and the folders
 /// above it keep their review before any walk starts. A `~`, a parent climb or
 /// a pattern is not modeled because the tool's own reading of each is not
 /// known.
@@ -46,7 +48,8 @@ fn grok_list_dir_target(value: &str, home_dir: Option<&str>, cwd: Option<&str>) 
         && !value.starts_with('~')
         && !value.split(['/', '\\']).any(|part| part == "..")
         && literal_path(value)
-        && super::super::bounded_read_target(value, home_dir, cwd, true)
+        && (super::super::bounded_read_target(value, home_dir, cwd, true)
+            || crate::pretool::read_paths::repository_hidden_directory(value, home_dir, cwd))
         && walk_root(value, home_dir, cwd)
         && crate::pretool::search::safe_recursive_listing_target(
             value,

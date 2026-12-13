@@ -15,7 +15,7 @@
 #![forbid(unsafe_code)]
 
 use crate::policy_store::policy_snapshot_materialize::{
-    materialize, parse_request, runtime_directory,
+    materialize, now_ms, parse_request, runtime_directory,
 };
 use guard_policy_snapshot::{
     canonical_json_bytes, WorkspaceReadinessLease, POLICY_SNAPSHOT_ACK_REQUIRES_NEW_GENERATION,
@@ -23,6 +23,7 @@ use guard_policy_snapshot::{
 };
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 use std::io::{BufRead, Write};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
@@ -91,10 +92,20 @@ pub(crate) fn run(mut input: impl BufRead, mut output: impl Write) -> Result<(),
     let request = read_line(&mut input)?;
     let answer = match publish(&settings, &request, started, &mut input, &mut output) {
         Ok((snapshot, ack)) => {
+            let renewal_due = snapshot
+                .get("expires_at_ms")
+                .and_then(Value::as_u64)
+                .zip(now_ms().ok())
+                .map(|(expires, now)| {
+                    renewal_due_ms(expires, now, ack.generation, &ack.policy_digest)
+                });
             let mut published = json!({
                 "snapshot": snapshot,
                 "resident_generation": ack.resident_generation,
             });
+            if let Some(renewal_due) = renewal_due {
+                published["renewal_due_at_ms"] = renewal_due.into();
+            }
             if let Some(publication) = ack.workspace_readiness_publication {
                 published["workspace_readiness_publication"] = publication.into();
             }
@@ -106,6 +117,17 @@ pub(crate) fn run(mut input: impl BufRead, mut output: impl Write) -> Result<(),
         Err(code) => json!({"error": code}),
     };
     write_line(&mut output, &answer)
+}
+
+fn renewal_due_ms(expires: u64, now: u64, generation: u64, digest: &str) -> u64 {
+    let remaining = expires.saturating_sub(now) as f64;
+    let lead = (remaining * 0.1).clamp(1_000.0, 300_000.0);
+    let seed = Sha256::digest(format!("{generation}:{digest}").as_bytes());
+    let fraction = f64::from(u32::from_be_bytes([seed[0], seed[1], seed[2], seed[3]]))
+        / (f64::from(u32::MAX) + 1.0);
+    let jitter = (remaining * 0.05).min(30_000.0) * fraction;
+    now.min(expires)
+        .saturating_add((remaining - lead - jitter).max(0.0) as u64)
 }
 
 fn publish(
@@ -188,7 +210,11 @@ fn publish(
             .as_deref()
             .is_some_and(|actual| {
                 settings.direct_lane.as_ref().and_then(|binding| {
-                    binding["workspace_readiness_lease"]["publication"].as_str()
+                    binding["workspace_readiness_lease"]["publication"]
+                        .as_str()
+                        .or_else(|| {
+                            binding["windows_workspace_readiness_lease"]["publication"].as_str()
+                        })
                 }) != Some(actual)
             })
         {
@@ -286,9 +312,6 @@ fn decode_ack(value: &Value) -> Option<Ack> {
     ];
     let publication = object.get("workspace_readiness_publication");
     let windows_evidence = object.get("windows_evidence_publication");
-    if publication.is_some() && windows_evidence.is_some() {
-        return None;
-    }
     if object.len()
         != KEYS.len() + usize::from(publication.is_some()) + usize::from(windows_evidence.is_some())
         || !KEYS.iter().all(|key| object.contains_key(*key))

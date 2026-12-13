@@ -63,7 +63,6 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "native_workspace_review_replay_marker"
         | "native_workspace_review_replay_scan"
         | "workspace_review_enrollment_due"
-        | "fleet_posture_state"
         | "fleet_posture_cached_diagnostics"
         | "fleet_posture_cached_runtimes"
         | "stored_fleet_posture_hash_key"
@@ -194,6 +193,8 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "policy_bundle_trust_rows"
         // The Guard Cloud status rows, read as one view.
         | "cloud_status_rows"
+        // Fleet opt-out, inventory request and accepted status, read as one view.
+        | "fleet_posture_state"
         // Several named rows a caller combines, read as one view.
         | "sync_payload_snapshot"
         // Every named command queue lane, read as one view.
@@ -210,7 +211,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         // outbox, so it cannot wait on the write lock.
         "read_legacy_codex_probe_receipt" => Kind::Snapshot,
         // The hook table and then the prompt table, read from one view.
-        "get_native_decision_receipt" => Kind::Snapshot,
+        "get_native_decision_receipt" | "read_validated_native_decision_receipt" => Kind::Snapshot,
         // One consistent view of the request and the allow issued for it.
         "peek_waited_exact_cloud_package_allow" => Kind::Snapshot,
         "consume_waited_exact_cloud_package_allow" => Kind::Write,

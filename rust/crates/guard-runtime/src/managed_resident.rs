@@ -37,6 +37,8 @@ use lease::client_request_with_lease;
 pub(crate) use lease::{client_request, HeldLease};
 #[path = "managed_resident_client_request.rs"]
 mod client_request_flow;
+pub(crate) use client_request_flow::request_existing_owner;
+pub(crate) const EVIDENCE_SUBMISSION_UNCERTAIN: &str = "native_evidence_submission_uncertain";
 #[path = "managed_resident_transport.rs"]
 mod managed_resident_transport;
 #[cfg(windows)]
@@ -62,6 +64,7 @@ pub(crate) use lifecycle_journal::lifecycle_health;
 mod resident_state_retirement;
 #[path = "resident_restart_budget.rs"]
 mod restart_budget;
+pub(crate) use restart_budget::CIRCUIT_OPEN as RESTART_CIRCUIT_OPEN;
 
 #[cfg(all(test, unix))]
 const MANAGED_OWNER_LOCK_FILE_NAME: &str = owner_lock::MANAGED_OWNER_LOCK_FILE_NAME;

@@ -9,6 +9,7 @@ mod git_admin;
 mod git_metadata;
 mod glob_class;
 pub(super) mod grep;
+mod hidden_root;
 mod hint;
 mod names_only;
 mod options;
@@ -61,11 +62,13 @@ pub(super) fn command_creates_nothing(model: &crate::CanonicalCommandV1) -> bool
 
 /// A names-only walk (`find`) rooted at a project-metadata directory such as
 /// `.github` inside a repository work tree, the session's own or a sibling
-/// checkout, per [`metadata_directory_root`]. Every descendant must clear the
-/// recursive-listing screen.
+/// checkout, per [`metadata_directory_root`], or at any hidden directory a
+/// repository listing may name, such as `.next`. Every descendant must clear
+/// the recursive-listing screen.
 pub(super) fn metadata_directory_walk(value: &str, context: ReadContext<'_>) -> bool {
     metadata_directory_root(value, context)
         .is_some_and(|root| tree::walk(root, &[], &[], false, false))
+        || hidden_root::repository_hidden_listing_walk(value, context, true)
 }
 
 /// The canonical directory `value` names when it is a project-metadata
@@ -444,6 +447,24 @@ mod tests;
 /// refuses it as a search root, though a recursive shell search of it is
 /// admitted. A structured search rooted there still walks and screens every
 /// entry below it the same way it does under the repository root.
+/// A structured content search root below a repository's own hidden
+/// directory whose whole tree is committed documents; see
+/// `hidden_root::committed_hidden_search_root`.
+pub(super) fn committed_hidden_search_root(
+    target: &str,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+) -> Option<std::path::PathBuf> {
+    hidden_root::committed_hidden_search_root(
+        target,
+        super::PathContext {
+            home_dir,
+            cwd,
+            ..Default::default()
+        },
+    )
+}
+
 pub(super) fn metadata_directory_target(
     target: &str,
     home_dir: Option<&str>,

@@ -277,3 +277,31 @@ fn the_drain_marks_no_notice_a_record_does_not_name() {
     assert!(records[0].get("connector_notice_raised").is_none());
     writer(&home, json!({"action": "stop", "timeout_seconds": 10.0}));
 }
+
+#[test]
+fn the_resident_settles_an_activity_the_writer_refuses_instead_of_retrying_it() {
+    let home = store_home("native-commit-refused-activity");
+    let (_, edge) = answered(&home, true);
+    let queue = DirectEvidenceQueue::default();
+    // The writer's journal refuses this policy action, so no retry can ever
+    // record the activity; the receipt beside it is still recorded.
+    let mut record = allowed(&edge);
+    record["harness_response"] = json!({"policy_action": "not-a-guard-action"});
+    assert!(queue.offer_answer(record, true));
+
+    let committed: Value = serde_json::from_slice(
+        &crate::hook_direct_evidence::commit_test_batch(
+            home.to_str().unwrap(),
+            &queue,
+            Some("guard"),
+        )
+        .expect("a refused activity must not leave the page unhandled"),
+    )
+    .unwrap();
+    assert_eq!(committed["record_count"], json!(1), "{committed}");
+    assert_eq!(committed["more"], json!(false), "{committed}");
+    assert_eq!(queue.pending_len(), 0);
+    assert_eq!(receipts_accepted(&home), json!(1));
+    assert_eq!(activities_accepted(&home), json!(0));
+    writer(&home, json!({"action": "stop", "timeout_seconds": 10.0}));
+}

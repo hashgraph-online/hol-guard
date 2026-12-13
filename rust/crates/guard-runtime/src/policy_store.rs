@@ -47,6 +47,8 @@ mod policy_store_command_authority;
 pub(crate) use policy_store_command_authority::open_mutation_lock;
 #[path = "policy_store_command_floor.rs"]
 mod policy_store_command_floor;
+#[cfg(any(target_os = "linux", all(test, unix)))]
+pub(crate) use policy_store_command_floor::authenticate_retained_floors;
 #[path = "policy_store_command_packs.rs"]
 mod policy_store_command_packs;
 #[path = "policy_store_direct_lane.rs"]
@@ -89,8 +91,7 @@ pub(crate) use policy_store_approval::ApprovalPolicyFence;
 use policy_store_authority::*;
 use policy_store_persistence::*;
 pub(crate) use policy_store_persistence::{persist_private_bytes, read_private_file};
-pub(crate) use policy_store_validation::read_verifier_key;
-use policy_store_validation::validate_private_directory;
+pub(crate) use policy_store_validation::{read_verifier_key, validate_private_directory};
 
 #[cfg(test)]
 #[path = "policy_store_cigar_replay_tests.rs"]
@@ -115,6 +116,10 @@ const AUTHORITY_RECORD_MAX_BYTES: u64 = POLICY_SNAPSHOT_MAX_BYTES as u64 + 16 * 
 #[cfg(test)]
 pub(crate) fn scope_digest_for_test(state_base: &Path) -> String {
     scope_binding_for_state_base(state_base).1
+}
+
+pub(crate) fn snapshot_scope_digest(resolved_guard_home: &str) -> String {
+    scope_digest_string(&normalize_scope_text(resolved_guard_home))
 }
 
 #[derive(Clone, Copy)]
@@ -224,6 +229,13 @@ pub(crate) struct PolicySnapshotStore {
     authority_changed: Arc<AtomicBool>,
     state: Mutex<PolicyState>,
     direct_lane: Mutex<Option<Arc<policy_store_direct_lane::DirectLaneBinding>>>,
+    /// The binding a same-policy rebind replaced while it named another
+    /// evidence consumer (`policy_store_direct_lane_attested.rs`).
+    direct_lane_replaced: Mutex<Option<policy_store_direct_lane::ReplacedDirectLane>>,
+    /// Bindings that left the lane under the current policy, newest last,
+    /// kept only for their publishers' shutdown drains once each releases
+    /// its lease.
+    direct_lane_withdrawn: Mutex<Vec<Arc<policy_store_direct_lane::DirectLaneBinding>>>,
     /// Serialize Windows ACK writes with binding changes without holding the
     /// binding read lock during file I/O.
     #[cfg(windows)]
@@ -387,6 +399,8 @@ impl PolicySnapshotStore {
                 verified: None,
             }),
             direct_lane: Mutex::new(None),
+            direct_lane_replaced: Mutex::new(None),
+            direct_lane_withdrawn: Mutex::new(Vec::new()),
             #[cfg(windows)]
             windows_ack_publication: Mutex::new(()),
             direct_lane_admitted: Mutex::new(None),

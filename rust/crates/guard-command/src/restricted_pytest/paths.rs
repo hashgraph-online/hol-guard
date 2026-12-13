@@ -46,12 +46,19 @@ pub(super) fn restricted_pythonpath(
 /// drops each entry outside the workspace rather than refusing to start. A
 /// `PYTHONPATH` the command sets itself still goes through
 /// [`restricted_pythonpath`] and fails closed.
+///
+/// An entry inside the workspace that holds a module Python could import
+/// while it starts is dropped too (see [`super::startup_modules`]): Guard
+/// never read the inherited value, so no content scan saw that module.
 pub(super) fn inherited_pythonpath(value: &str, workspace: &Path, cwd: &Path) -> Option<String> {
     let mut entries: Vec<String> = Vec::new();
     for raw_entry in value.split(':') {
         let Ok(text) = restricted_pythonpath(raw_entry, workspace, cwd) else {
             continue;
         };
+        if super::startup_modules::holds_startup_module(Path::new(&text)) {
+            continue;
+        }
         // A canonical path holding the separator would read as several
         // entries once joined, and one of them could leave the workspace.
         if text.contains(':') {

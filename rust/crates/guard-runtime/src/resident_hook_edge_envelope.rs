@@ -4,6 +4,7 @@ use guard_contracts::{GUARD_HOOK_ENVELOPE_V2_SCHEMA, MAX_NATIVE_REQUEST_BYTES};
 use serde_json::{json, Value};
 
 pub(crate) const FEATURE: &str = "native-hook-edge-envelope-v1";
+pub(crate) const SOURCE_ROUTE_FEATURE: &str = "native-hook-edge-source-route-v1";
 pub(crate) const CLIENT_SCHEMA: &str = "guard-hook-edge-client.v1";
 
 pub(crate) fn is_hook_envelope(schema: Option<&str>) -> bool {
@@ -30,6 +31,21 @@ pub(crate) fn materialize(value: &mut Value) -> Result<bool, String> {
         .ok_or_else(invalid)?;
     wire.insert("schema".to_owned(), json!(GUARD_HOOK_ENVELOPE_V2_SCHEMA));
     wire.insert("policy_generation".to_owned(), json!(generation));
+
+    if let Some(route) = wire.remove("source_route_harness") {
+        let harness = route.as_str().ok_or_else(invalid)?;
+        let source = wire
+            .get_mut("source")
+            .and_then(Value::as_object_mut)
+            .ok_or_else(invalid)?;
+        if source.contains_key("source_ref_external_allowed") {
+            return Err(invalid());
+        }
+        source.insert(
+            "source_ref_external_allowed".to_owned(),
+            json!(crate::hook_direct::pi::source_ref_external_allowed(harness)),
+        );
+    }
 
     if wire.get("record_receipt") == Some(&Value::Bool(true)) {
         for field in ["record_activity", "record_pre_tool_activity"] {
@@ -72,6 +88,19 @@ pub(crate) fn materialize(value: &mut Value) -> Result<bool, String> {
 pub(crate) fn for_foreign_peer(value: &mut Value) -> Result<Option<Vec<u8>>, String> {
     if !materialize(value)? {
         return Ok(None);
+    }
+    if let Some(wire) = value.as_object_mut() {
+        if wire.remove("post_tool_evidence_ack") == Some(Value::Bool(true)) {
+            // An older resident cannot acknowledge discovery independently.
+            // Keep this review read-only so its caller can hand off all evidence once.
+            for field in [
+                "record_receipt",
+                "record_activity",
+                "record_pre_tool_activity",
+            ] {
+                wire.remove(field);
+            }
+        }
     }
     let bytes = serde_json::to_vec(value).map_err(|_| "native_request_schema_unsupported")?;
     if bytes.len() > MAX_NATIVE_REQUEST_BYTES {

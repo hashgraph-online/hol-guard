@@ -5,14 +5,15 @@
 //! answers `{"status", "body", "no_store"}` and the daemon writes exactly
 //! that; see `control_route_calls.py`.
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value};
 
 use super::super::super::library::{self, CallError};
-use super::super::records::now_isoformat;
 use super::super::{NativeReads, ReadConfig};
 use super::DROPPED;
 
-const CODEX_LIVE_DECISION: &str = "hook.codex_live_decision";
+#[path = "daemon_edge_codex_live.rs"]
+mod codex_live;
+use codex_live::CODEX_LIVE_DECISION;
 
 /// The library call that answers `POST path`, with its path arguments.
 pub(in crate::daemon_edge) fn route(path: &str) -> Option<(&'static str, Map<String, Value>)> {
@@ -104,46 +105,6 @@ fn local_cli_op(path: &str) -> &'static str {
 
 /// Complete a waiting Codex hook's terminal block at the edge. An allow
 /// needs the hook worker to review the original action before spending it.
-fn codex_live_without_review(
-    args: &Map<String, Value>,
-    config: &ReadConfig,
-    reads: &NativeReads,
-) -> Option<(u16, Value, bool)> {
-    let Some((id, now)) = args
-        .get("request_id")
-        .and_then(Value::as_str)
-        .filter(|id| !id.is_empty())
-        .zip(now_isoformat())
-    else {
-        return Some((DROPPED, Value::Null, false));
-    };
-    let answer = reads.store_write(
-        config,
-        "complete_codex_live_decision",
-        json!({
-            "request_id": id,
-            "now": now,
-            "cwd": config.daemon_cwd.as_deref(),
-            "fresh_allow_authorized": false,
-        }),
-    );
-    match answer {
-        Err(false) => None,
-        Ok(body)
-            if body["completed"] == false
-                && body["error"] == "fresh_policy_revalidation_failed" =>
-        {
-            None
-        }
-        Ok(body) if body["completed"] == true && body["action"] == "block" => {
-            Some((200, body, false))
-        }
-        Ok(body) if body["completed"] == false => Some((409, body, false)),
-        // Completion may already have committed. Do not send a second write.
-        _ => Some((DROPPED, Value::Null, false)),
-    }
-}
-
 /// Answer a resident route, invoking its library worker for any remaining work.
 pub(super) fn respond_resident(
     config: &ReadConfig,
@@ -153,9 +114,7 @@ pub(super) fn respond_resident(
     payload: &Map<String, Value>,
 ) -> Option<(u16, Value, bool)> {
     if name == CODEX_LIVE_DECISION {
-        if let Some(answer) = codex_live_without_review(&args, config, reads) {
-            return Some(answer);
-        }
+        return codex_live::respond(config, reads, args, payload);
     }
     respond(args, payload, |args| {
         library::call_resident(config, name, args)

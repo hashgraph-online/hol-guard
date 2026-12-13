@@ -32,6 +32,7 @@ use crate::native_command_controls::CompiledNativeCommandControls;
 use goal::{goal_input, goal_state};
 use guard_contracts::{PreToolActionTypeV1, PreToolOperationV1, PreToolResultV1};
 pub(super) use host_refs::host_reference_reason;
+pub(in crate::pretool) use host_refs::local_scratch_file;
 use listing_proof::{listing, search_targets, walk_inside_session};
 use serde_json::{Map, Value};
 use std::time::Instant;
@@ -55,11 +56,8 @@ pub(super) fn edit_signal_payload(payload: &Value) -> Option<Value> {
         return None;
     }
     let input = strict_tool_input(payload)?;
-    if input.len() < 2
-        || !input
-            .keys()
-            .all(|key| matches!(key.as_str(), "input" | "path" | "paths"))
-    {
+    let keys = || super::super::omp_hashline_writes::edit_keys(input).map(|(key, _)| key);
+    if keys().count() < 2 || !keys().all(|key| matches!(key.as_str(), "input" | "path" | "paths")) {
         return None;
     }
     let headers = super::super::omp_hashline_writes::header_paths(input.get("input")?.as_str()?)?;

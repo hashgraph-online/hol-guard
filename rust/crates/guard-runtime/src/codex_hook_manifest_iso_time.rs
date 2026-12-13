@@ -10,6 +10,109 @@
 //! spelled `Z` or `+HH[:MM[:SS[.f]]]` in either form. A date alone, or a time
 //! with no offset, is naive and therefore refused, as it is in Python.
 
+use chrono::{Datelike, NaiveDate, Weekday};
+
+/// Canonicalize an aware ISO date for a frozen continuation offer hash.
+/// Preserve the local date and offset rather than converting to UTC.
+pub(crate) fn canonical_aware_iso_datetime(text: &str) -> Option<String> {
+    // In YYYY-Www-HH the dash separates the clock from a week with
+    // no weekday. An explicit weekday has a separator after one digit.
+    let bytes = text.as_bytes();
+    let date_prefix = if bytes.get(4..6) == Some(b"-W")
+        && bytes.get(8) == Some(&b'-')
+        && bytes
+            .get(9..11)
+            .is_some_and(|hour| hour.iter().all(u8::is_ascii_digit))
+    {
+        &bytes[..8]
+    } else {
+        bytes
+    };
+    let (date_len, true) = date_part(date_prefix)? else {
+        return None;
+    };
+    let date = canonical_date(&text[..date_len])?;
+    if !(1..=9999).contains(&date.year()) {
+        return None;
+    }
+    let mut rest = text[date_len..].chars();
+    rest.next()?;
+    let rest = rest.as_str();
+    let offset_at = rest.find(['+', '-', 'Z'])?;
+    let (hour, minute, second, micros) = clock_micros(&rest[..offset_at])?;
+    if hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+    let zone = &rest[offset_at..];
+    let (sign, offset_seconds, offset_fraction) = if zone == "Z" {
+        ('+', 0, 0)
+    } else {
+        let sign = zone.chars().next()?;
+        if !matches!(sign, '+' | '-') {
+            return None;
+        }
+        let (hours, minutes, seconds, micros) = clock_micros(&zone[1..])?;
+        let seconds = hours * 3600 + minutes * 60 + seconds;
+        if seconds >= 24 * 3600 {
+            return None;
+        }
+        // CPython treats a zero offset as UTC regardless of its sign.
+        if seconds == 0 {
+            ('+', 0, 0)
+        } else {
+            (sign, seconds, micros)
+        }
+    };
+    let mut date_time = format!("{date}T{hour:02}:{minute:02}:{second:02}");
+    if micros != 0 {
+        date_time.push_str(&format!(".{micros:06}"));
+    }
+    date_time.push_str(&format!(
+        "{sign}{:02}:{:02}",
+        offset_seconds / 3600,
+        offset_seconds % 3600 / 60
+    ));
+    if offset_seconds % 60 != 0 || offset_fraction != 0 {
+        date_time.push_str(&format!(":{:02}", offset_seconds % 60));
+    }
+    if offset_fraction != 0 {
+        date_time.push_str(&format!(".{offset_fraction:06}"));
+    }
+    Some(date_time)
+}
+
+fn canonical_date(date: &str) -> Option<NaiveDate> {
+    let basic = date.replace('-', "");
+    if let Some((year, week_and_day)) = basic.split_once('W') {
+        let week = week_and_day.get(..2)?.parse().ok()?;
+        let weekday = week_and_day.get(2..)?;
+        let weekday = if weekday.is_empty() {
+            Weekday::Mon
+        } else {
+            Weekday::try_from(weekday.parse::<u8>().ok()?.checked_sub(1)?).ok()?
+        };
+        return NaiveDate::from_isoywd_opt(year.parse().ok()?, week, weekday);
+    }
+    NaiveDate::parse_from_str(&basic, "%Y%m%d").ok()
+}
+
+fn clock_micros(text: &str) -> Option<(u32, u32, u32, u32)> {
+    let (whole, micros) = if let Some((whole, fraction)) = text.split_once(['.', ',']) {
+        if fraction.is_empty() || !fraction.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        let kept = &fraction[..fraction.len().min(6)];
+        (
+            whole,
+            kept.parse::<u32>().ok()? * 10_u32.pow(6 - kept.len() as u32),
+        )
+    } else {
+        (text, 0)
+    };
+    let (hour, minute, second) = clock(whole.as_bytes())?;
+    Some((hour, minute, second, micros))
+}
+
 /// Whether `text` parses as a timezone-aware ISO 8601 date and time.
 pub(crate) fn is_aware_iso_datetime(text: &str) -> bool {
     let Some((date_len, date_ok)) = date_part(text.as_bytes()) else {
@@ -157,6 +260,20 @@ fn iso_weeks(year: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::is_aware_iso_datetime;
+
+    #[test]
+    fn week_only_deadlines_use_monday_even_with_a_dash_separator() {
+        for (input, expected) in [
+            ("2026-W44-03:15:00+02:00", "2026-10-26T03:15:00+02:00"),
+            ("2026-W44-131500Z", "2026-10-26T13:15:00+00:00"),
+            ("2026-W44-4-03:15:00+02:00", "2026-10-29T03:15:00+02:00"),
+        ] {
+            assert_eq!(
+                super::canonical_aware_iso_datetime(input).as_deref(),
+                Some(expected)
+            );
+        }
+    }
 
     #[test]
     fn the_spellings_python_reads_as_aware_are_accepted() {

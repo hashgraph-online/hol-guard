@@ -12,11 +12,10 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from ..harness_context import HarnessContext
-from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY, collect_hook_execution_environment
+from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY, unverified_environment
 from ..hook_failure_bridge import native_hook_failure, native_stderr_hook_failure, outage_stderr_failure
 from ..hook_review.hook_fail_closed import CLI_BRIDGE_OUTAGE, fail_closed_response
 from ..hook_review.hook_worker import HookWorker
-from ..hook_review.hook_worker_unavailable import withhold_structured_destination, withholds_structured_destination
 from ..native_hook_availability import (
     availability_harness_response,
     canonical_hook_event_name,
@@ -89,7 +88,13 @@ def _bridge_hook_output(
     """
 
     rendered = native_cli_hook_emit(
-        canonical, response, event_name=event_name, guard_home=guard_home, deadline=deadline, document=True
+        canonical,
+        response,
+        event_name=event_name,
+        guard_home=guard_home,
+        deadline=deadline,
+        document=True,
+        deliver_failure=True,
     )
     if rendered is not None:
         stdout, stderr, exit_code = rendered.get("stdout"), rendered.get("stderr"), rendered.get("exit_code")
@@ -109,11 +114,8 @@ def _bridge_hook_output(
             and not isinstance(exit_code, bool)
         ):
             return stdout, stderr, exit_code
-    # The review is over; what is left is writing the refusal the harness
-    # reads, on the same delivery floor a decided answer gets. ``deadline``
-    # already carries that floor - ``emit_hook_review`` applies it before this
-    # runs - so flooring it again here would hand the fail-closed render a
-    # second full budget and let it land past the hook's own deadline.
+    # An unavailable or earlier resident still needs the fixed outage
+    # adapter. Keep the one delivery deadline set by emit_hook_review.
     mode = CLI_BRIDGE_OUTAGE.get(canonical)
     if mode is None:
         pauses = hook_event_pauses_when_unavailable(event_name, guard_home=guard_home, deadline=deadline)
@@ -169,18 +171,15 @@ def _unavailable_cli_response(
     guard_home: Path | None = None,
     deadline: float | None = None,
 ) -> dict[str, object]:
-    response = availability_harness_response(
+    return availability_harness_response(
         harness=harness,
         event_name=event_name,
         reason_code=reason_code,
         reason="HOL Guard could not complete the native hook decision safely.",
+        missing_worker=not worker_available,
         guard_home=guard_home,
         deadline=deadline,
     )
-    # Without a worker the managed destination cannot be resolved.
-    if not worker_available and withholds_structured_destination(harness=harness, event_name=event_name):
-        return withhold_structured_destination(response)
-    return response
 
 
 def try_native_hook_authority(
@@ -193,8 +192,12 @@ def try_native_hook_authority(
     store: GuardStore,
     deadline: float | None = None,
     event_name: str | None = None,
+    trace: dict[str, object] | None = None,
 ) -> dict[str, Any]:
     """Review one hook with the same fail-closed worker the daemon uses.
+
+    ``trace`` receives the direct lane's defer code, for a caller that reports
+    why an answer took the worker route.
 
     Rust's direct lane answers settled requests without starting a short-lived
     Python worker. Deferred reviews keep the worker route because it owns the
@@ -219,6 +222,8 @@ def try_native_hook_authority(
                 if isinstance(transition, dict) and isinstance(transition.get("observation"), dict):
                     response["guard_transition_observation"] = dict(transition["observation"])
                 return response
+        if trace is not None and isinstance(direct, dict) and isinstance(direct.get("reason"), str):
+            trace["direct_defer"] = direct["reason"]
         # Short-lived CLI hooks publish and await the resident-ACKed policy
         # snapshot themselves. Deferred direct answers use the established
         # worker path, which preserves approval and readiness invariants.
@@ -367,7 +372,7 @@ def route_native_hook(
             # Capture the caller's context from the shell the command would run in.
             if capture_environment:
                 payload[HOOK_EXECUTION_ENVIRONMENT_KEY] = (
-                    environment if environment is not None else collect_hook_execution_environment()
+                    environment if environment is not None else unverified_environment()
                 )
             response = try_native_hook_authority(
                 payload=payload,

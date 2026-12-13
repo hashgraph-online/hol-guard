@@ -2,6 +2,7 @@
 //! binds Codex hook ingress to a native-edge receipt. The per-run key never
 //! leaves the runtime; callers send JSON text and receive typed outcomes.
 
+use std::io::{self, Read};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -9,14 +10,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::binding_capture_capture::{record_bridge_ingress, record_native_worker};
+use crate::binding_capture_crypto::MAX_RECORDS;
 use crate::binding_capture_fs::{initialize_marker, load_capture_config};
 use crate::binding_capture_join::join_binding_records;
 use crate::binding_capture_json::{self as bjson, Json};
 
 pub(crate) const BINDING_CAPTURE_FEATURE: &str = "codex-binding-capture-v1";
+pub(crate) const CLI_COMMAND: &str = "codex-binding-capture";
 const REQUEST_SCHEMA: &str = "guard-codex-binding-capture-request.v1";
 const RESULT_SCHEMA: &str = "guard-codex-binding-capture-result.v1";
 const MAX_RECORDS_IN: usize = 4_096;
+const MAX_JOIN_INPUT_BYTES: usize = 256 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -171,4 +175,56 @@ fn parse_records(records: &[String]) -> Vec<Json> {
         .take(MAX_RECORDS_IN)
         .map(|text| bjson::parse(text).unwrap_or(Json::Null))
         .collect()
+}
+
+pub(crate) fn run_cli(args: &[String]) -> Result<(), String> {
+    const USAGE: &str = "usage: hol-guard-runtime codex-binding-capture init <guard-home> <run-id> <expires-at> [max-records [max-bytes]] | join <guard-home> --stdin";
+    let [action, home, rest @ ..] = args else {
+        return Err(USAGE.into());
+    };
+    let home = Path::new(home);
+    if !home.is_absolute() {
+        return Err("native_codex_binding_capture_path_invalid".into());
+    }
+    let parse_limit = |value: &String| {
+        value
+            .parse::<i64>()
+            .map_err(|_| "native_codex_binding_capture_argument_invalid".to_owned())
+    };
+    let command = match (action.as_str(), rest) {
+        ("init", [run_id, expires_at, limits @ ..]) if limits.len() <= 2 => {
+            CaptureCommandV1::InitMarker {
+                run_id: run_id.clone(),
+                expires_at: parse_limit(expires_at)?,
+                max_records: limits.first().map(parse_limit).transpose()?,
+                max_bytes: limits.get(1).map(parse_limit).transpose()?,
+            }
+        }
+        ("join", [flag]) if flag == "--stdin" => {
+            let mut bytes = Vec::new();
+            io::stdin()
+                .take(MAX_JOIN_INPUT_BYTES as u64 + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|error| {
+                    crate::hardening::read_error(&error, "native_request_read_failed")
+                })?;
+            if bytes.len() > MAX_JOIN_INPUT_BYTES {
+                return Err("native_request_too_large".into());
+            }
+            let input = std::str::from_utf8(&bytes)
+                .map_err(|_| "native_codex_binding_capture_input_invalid".to_owned())?;
+            let records = input
+                .lines()
+                .take(MAX_RECORDS as usize + 1)
+                .map(str::to_owned)
+                .collect();
+            CaptureCommandV1::Join { records }
+        }
+        _ => return Err(USAGE.into()),
+    };
+    let result = run(home, &command, now_seconds());
+    if action == "init" && result["session"].is_null() {
+        return Err("native_codex_binding_capture_init_refused".into());
+    }
+    crate::write_json(&result)
 }

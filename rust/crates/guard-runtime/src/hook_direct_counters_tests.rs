@@ -122,3 +122,22 @@ fn an_evidence_batch_identifies_the_bounded_counter_projection() {
         })
     );
 }
+
+#[test]
+fn the_daemons_own_requests_are_counted_apart_from_the_harness() {
+    let counters = DirectHookCounters::default();
+    counters.record(HarnessSlot::of("omp"), None);
+    counters.record_via_daemon(HarnessSlot::of("omp"), None);
+    counters.record_via_daemon(HarnessSlot::of("omp"), None);
+    counters.record_via_daemon(
+        HarnessSlot::of("omp"),
+        Some(HookDirectDefer::Lane(DirectLaneDefer::Unbound)),
+    );
+    assert_eq!(
+        counters.snapshot(),
+        json!({
+            "by_harness": { "omp": { "answer": 1 } },
+            "via_daemon": { "omp": { "answer": 2, "direct_lane_unbound": 1 } },
+        })
+    );
+}

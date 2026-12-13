@@ -7,10 +7,14 @@ silently carry a score breakdown from another score revision.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Final, cast
 
-SECURITY_SCORE_VERSION: Final = "security-score.v3"
+from .checks.operational_security import DEPENDENCY_LOCKFILE_CHECK
+from .models import ScanResult
+
+SECURITY_SCORE_VERSION: Final = "security-score.v4"
 SCORE_DIMENSION_WEIGHTS: Final[dict[str, int]] = {
     "securityBehavior": 30,
     "packageProtocolConformance": 20,
@@ -21,6 +25,41 @@ SCORE_DIMENSION_WEIGHTS: Final[dict[str, int]] = {
 }
 SCORE_DIMENSION_KEYS: Final[tuple[str, ...]] = tuple(SCORE_DIMENSION_WEIGHTS)
 _SCORE_DIMENSION_FIELDS: Final[frozenset[str]] = frozenset({"score", "weight", "evidence"})
+SOURCE_REVISION_ASSERTED: Final = "source-revision-asserted"
+PACKAGE_DIGEST_ASSERTED: Final = "package-digest-asserted"
+_SOURCE_REVISION = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", re.IGNORECASE)
+_PACKAGE_DIGEST = re.compile(r"(?:sha256:)?[a-f0-9]{64}", re.IGNORECASE)
+
+
+def _has_lockfile_evidence(result: ScanResult) -> bool:
+    pending = [result]
+    observed = False
+    while pending:
+        scan = pending.pop()
+        pending.extend(scan.plugin_results)
+        for category in scan.categories:
+            for check in category.checks:
+                if check.name == DEPENDENCY_LOCKFILE_CHECK and check.applicable:
+                    if not (check.passed and check.completed):
+                        return False
+                    observed = True
+    return observed
+
+
+def collect_provenance_signals(
+    result: ScanResult, source_revision: str | None, package_digest: str | None
+) -> tuple[str, ...]:
+    """Record supplied identifiers and observed dependency controls for scoring."""
+
+    return tuple(
+        label
+        for label, observed in (
+            (SOURCE_REVISION_ASSERTED, source_revision and _SOURCE_REVISION.fullmatch(source_revision)),
+            (PACKAGE_DIGEST_ASSERTED, package_digest and _PACKAGE_DIGEST.fullmatch(package_digest)),
+            ("lockfiles", _has_lockfile_evidence(result)),
+        )
+        if observed
+    )
 
 
 def validate_score_dimensions(

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 from pathlib import Path
+from threading import Event
+from time import monotonic
 from unittest.mock import Mock
 
 import pytest
@@ -135,7 +137,16 @@ def test_review_fence_routes_enter_and_leave_through_the_resident_owner(monkeypa
     assert all(call["required_feature"] == "hook-review-fence-v1" for call in calls)
 
 
-def test_resident_review_retry_decision_adapts_the_protocol(monkeypatch, tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("event", "action", "feature", "diagnostic"),
+    [
+        ("UserPromptSubmit", "review_decide", "hook-review-fence-v1", False),
+        ("PostToolUse", "review_post_tool_decide", "hook-post-tool-review-refresh-v1", True),
+    ],
+)
+def test_resident_review_retry_decision_adapts_the_protocol(
+    monkeypatch, tmp_path: Path, event: str, action: str, feature: str, diagnostic: bool
+) -> None:
     calls = []
 
     def request(**kwargs):
@@ -153,7 +164,7 @@ def test_resident_review_retry_decision_adapts_the_protocol(monkeypatch, tmp_pat
         guard_home=tmp_path,
         request_id="review-retry",
         failure_code="native_policy_snapshot_not_current",
-        event_name="UserPromptSubmit",
+        event_name=event,
         elapsed_ms=0,
         remaining_ms=900,
         refreshed_once=False,
@@ -164,15 +175,16 @@ def test_resident_review_retry_decision_adapts_the_protocol(monkeypatch, tmp_pat
         deadline=None,
     )
     assert decision == {"decision": "refresh", "generation": 7}
-    assert calls[0]["required_feature"] == "hook-review-fence-v1"
+    assert calls[0]["required_feature"] == feature
+    assert calls[0]["diagnostic"] is diagnostic
     assert calls[0]["request"] == {
         "schema": "guard-hook-policy-fence-window-request.v1",
         "request_id": "review-retry",
         "guard_home": str(tmp_path.resolve()),
-        "action": "review_decide",
+        "action": action,
         "persist_events": True,
         "failure_code": "native_policy_snapshot_not_current",
-        "event_name": "UserPromptSubmit",
+        "event_name": event,
         "elapsed_ms": 0,
         "remaining_ms": 900,
         "refreshed_once": False,
@@ -181,6 +193,70 @@ def test_resident_review_retry_decision_adapts_the_protocol(monkeypatch, tmp_pat
         "snapshot_enforcing": False,
         "generation": 7,
     }
+
+
+def test_refresh_falls_back_to_a_bounded_standalone_rust_call(monkeypatch, tmp_path: Path) -> None:
+    clock = Clock()
+    monkeypatch.setattr(fence, "time", clock)
+
+    def unavailable(**_kwargs: object) -> None:
+        clock.now = 10.25
+
+    def standalone(feature, command, request, *, deadline, output_limit):
+        assert (feature, command) == ("hook-review-refresh-v1", "hook-review-refresh")
+        assert deadline == 10.35
+        assert output_limit == 4096
+        envelope = request()
+        assert envelope["remaining_ms"] == 1750
+        assert envelope["action"] == "review_post_tool_decide"
+        assert envelope["failure_code"] == "native_policy_snapshot_not_current"
+        return {
+            "schema": "guard-hook-policy-fence-window-result.v1",
+            "result": {
+                "request_id": envelope["request_id"],
+                "decision": {"decision": "refresh"},
+            },
+        }
+
+    monkeypatch.setattr(fence, "_resident_request", unavailable)
+    monkeypatch.setattr(fence, "runtime_answer", standalone)
+    assert fence.native_review_retry_decision(
+        guard_home=tmp_path,
+        request_id="review-retry",
+        failure_code="native_policy_snapshot_not_current",
+        event_name="PostToolUse",
+        elapsed_ms=0,
+        remaining_ms=2_000,
+        refreshed_once=False,
+        publisher_enabled=True,
+        snapshot_present=True,
+        snapshot_enforcing=False,
+        generation=7,
+        deadline=12.0,
+    ) == {"decision": "refresh"}
+
+
+def test_standalone_refresh_stops_waiting_while_the_launcher_is_still_busy(monkeypatch) -> None:
+    started = Event()
+    release = Event()
+    calls = []
+
+    def blocked(*_args, **_kwargs):
+        calls.append(True)
+        started.set()
+        release.wait(timeout=5.0)
+        return {"late": True}
+
+    monkeypatch.setattr(fence, "runtime_answer", blocked)
+    try:
+        assert fence._standalone_refresh({}, monotonic() + 1.0) is None
+        assert started.wait(timeout=1.0)
+        assert fence._standalone_refresh({}, monotonic() + 1.0) is None
+        assert calls == [True]
+    finally:
+        release.set()
+        if fence._REFRESH_PLAN_SLOT.acquire(timeout=1.0):
+            fence._REFRESH_PLAN_SLOT.release()
 
 
 def test_native_review_refusal_does_not_enter_the_compatibility_lock(monkeypatch, tmp_path: Path) -> None:

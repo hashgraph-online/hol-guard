@@ -17,10 +17,8 @@ use super::paseo_paths::abspath;
 use super::{caller, kimi, path_text, Ctx, Failure, Step};
 
 /// Each authenticated role's file under the caller's `codex_plugin_scanner`
-/// directory, after `bridge` (the native runtime the hook runs).
-const ROLES: [(&str, &str); 8] = [
-    ("hook_probe", "guard/runtime_transition_hook_probe.py"),
-    ("native_receipt", "guard/native_decision_receipt.py"),
+/// directory, apart from the native roles.
+const ROLES: [(&str, &str); 6] = [
     ("fallback_entrypoint", "cli.py"),
     ("daemon_entrypoint", "guard/cli/daemon_serve.py"),
     ("daemon_manager", "guard/native_daemon_manage.py"),
@@ -34,16 +32,21 @@ pub(super) fn spelled(ctx: &Ctx, path: &Path) -> String {
     path_text(&kimi::expand_user(ctx, &path_text(path)))
 }
 
-/// Each role's file, `bridge` first. A frozen caller is its own runtime, so
-/// every role is its resolved executable's bytes.
+/// The bridge supplies native receipts. A frozen caller also supplies all
+/// other roles from that same executable.
 fn packaged_file_paths(ctx: &Ctx, bridge: &str) -> Step<Vec<Value>> {
-    let mut roles: Vec<(&str, String)> = Vec::with_capacity(ROLES.len() + 1);
-    if caller::frozen(ctx)? {
-        let python = caller::hook_python(ctx)?;
-        roles.push(("bridge", python.to_owned()));
-        roles.extend(ROLES.iter().map(|(role, _)| (*role, python.to_owned())));
+    let frozen = caller::frozen(ctx)?;
+    let executable = if frozen {
+        caller::hook_python(ctx)?.to_owned()
     } else {
-        roles.push(("bridge", path_text(&ctx.resolved(Path::new(bridge)))));
+        path_text(&ctx.resolved(Path::new(bridge)))
+    };
+    let mut roles = Vec::with_capacity(ROLES.len() + 2);
+    roles.push(("bridge", executable.clone()));
+    roles.push(("native_receipt", executable.clone()));
+    if frozen {
+        roles.extend(ROLES.iter().map(|(role, _)| (*role, executable.clone())));
+    } else {
         let mut root = PathBuf::from(caller::package_root(ctx)?);
         root.push("codex_plugin_scanner");
         for (role, relative) in ROLES {

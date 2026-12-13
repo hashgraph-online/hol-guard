@@ -1,5 +1,5 @@
-//! `native_decision_receipt.py` — the strict privacy and idempotency check the
-//! journal and the writer run over a receipt the decision edge emitted.
+//! The strict privacy and idempotency check the journal and the writer run
+//! over a receipt the decision edge emitted.
 //!
 //! The edge builds the receipt and derives `decision_id` from the identity
 //! subset; this module is the consumer half that refuses anything it did not

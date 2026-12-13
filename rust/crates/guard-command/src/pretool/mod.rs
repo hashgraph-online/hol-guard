@@ -88,8 +88,10 @@ pub struct PathContext<'a> {
 mod brace_group;
 mod contained_wrapper;
 mod contained_wrapper_plan;
+mod dotted_env_member;
 mod git_format_value;
 mod glob_brace_alternatives;
+mod readonly_sink_shape;
 pub mod windows_workspace;
 pub use contained_wrapper_plan::{
     contained_wrapper_plan, ContainedOutput, ContainedWorktreeAdd, ContainedWrapperCore,
@@ -166,6 +168,7 @@ mod fanout_reads;
 mod filter_pattern_text;
 mod find_reads;
 mod for_loop_find_words;
+mod for_loop_glob_words;
 mod for_loop_unroll;
 mod gem_reads;
 pub(crate) mod git_apply_check;
@@ -435,6 +438,7 @@ pub(crate) use git_step_preserves::{
     git_step_overwrites_what_runs_next, step_preserves_later_programs,
 };
 pub(crate) use mid_chain_cd::entered_mid_chain;
+pub use read_paths::allowances::agent_notes::proven_agent_notes_document;
 pub use read_paths::{proven_repository_hidden_document, repository_git_config_text_free};
 pub use safe_scalar::PsqlEnvironment;
 #[cfg_attr(not(unix), allow(unused_imports))]
@@ -1015,7 +1019,8 @@ fn holds_credential_keyword(lowered: &str) -> bool {
 
 /// Credential locations and environment reads: `.env`, `~/.ssh`,
 /// `process.env` and the like. A dotted read of a port variable such as
-/// `process.env.PORT` reads no secret.
+/// `process.env.PORT` reads no secret, and a called member such as
+/// `jinja2.Environment()` names no `.env` file.
 fn sensitive_location_text(value: &str) -> bool {
     let lowered = normalized_haystack(value);
     let lowered = crate::environment_secret_dump::without_node_port_reads(&lowered);
@@ -1044,9 +1049,9 @@ fn sensitive_location_text(value: &str) -> bool {
         "~/.env",
         "id_rsa",
         "id_ed25519",
-        ".env",
     ];
     needles.iter().any(|needle| lowered.contains(needle))
+        || dotted_env_member::env_file_mention(&lowered)
         || crate::environment_secret_dump::printenv_may_print_secret(&lowered)
         || lowered.contains("os.environ")
         || lowered.contains("process.env")

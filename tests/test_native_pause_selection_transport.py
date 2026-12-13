@@ -2,18 +2,70 @@
 
 import time
 from collections.abc import Mapping
+from pathlib import Path
 
 import pytest
 
+from codex_plugin_scanner.guard.hook_review.hook_native_review_pause_selection import select_review_pause
 from codex_plugin_scanner.guard.native_hook_review_pause import (
+    NativeHookReviewPauseError,
     NativeHookReviewReuseCompletionError,
     PausePlan,
     PausePreview,
     PauseSelection,
+    native_hook_review_claimed_pause_preview,
     native_hook_review_pause_preview,
     terminal_review_selection,
 )
 from codex_plugin_scanner.guard.sqlite_tuning import sqlite_operation_deadline_monotonic
+
+
+@pytest.mark.parametrize("older", [False, True])
+def test_non_spending_selection_keeps_approval_for_the_caller(older: bool) -> None:
+    class Store:
+        def native_review_pause_effect(self, *, action: str, method: str, args: Mapping[str, object]) -> object:
+            assert action == "reuse" and method == "settle_native_review_reuse"
+            assert args["select_without_spend"] is True
+            assert args["peek"] is True and args["spend"] is False
+            if older:
+                return {"reuse": "pending", "action": "reuse", "without_reuse": "queue"}
+            return {"reuse": None, "action": "queue", "without_reuse": None, "selected_without_spend": True}
+
+    fallback_calls: list[object] = []
+
+    def legacy_settle(_store: object, **args: object) -> None:
+        assert args["spend"] is False and args["peek"] is False
+        fallback_calls.append(args)
+
+    result = select_review_pause(
+        Store(),
+        harness="codex",
+        facts={
+            "is_command": True,
+            "tool_name": "Bash",
+            "launch_target": "git status",
+            "artifact_id": "codex:bash",
+            "connector_candidate": False,
+            "receipt_only": False,
+            "package_review_reason": None,
+        },
+        workspace=None,
+        identity="bound-identity",
+        guard_home=Path("."),
+        deadline=time.monotonic() + 5,
+        claim_saved_approval=False,
+        claimed_saved_allow_hash=None,
+        claimed_approval_request_id=None,
+        saved=False,
+        custom=False,
+        verdict={},
+        payload={},
+        relay_launch=None,
+        settle=legacy_settle,
+        standalone_plan=lambda *_a, **_k: pytest.fail("resident already sent a plan"),
+    )
+    assert result == PauseSelection("queue")
+    assert len(fallback_calls) == int(older)
 
 
 @pytest.mark.parametrize("peer", ["current", "older", "lost_reply"])
@@ -68,3 +120,36 @@ def test_terminal_selection_keeps_the_legacy_request_read_only(peer: str) -> Non
     else:
         assert preview() == PauseSelection("reuse", "allowed", response)
     assert observed == ["settle_native_review_reuse"]
+
+
+@pytest.mark.parametrize("reply", [{"action": "reuse", "reuse": "blocked", "without_reuse": "queue"}, "allowed"])
+def test_claimed_pause_preview_requires_a_native_plan(reply: object) -> None:
+    inputs = dict.fromkeys(("saved_decision", "custom_response", "containment_receipt_only", "package_response"), False)
+
+    class Store:
+        def settle_claimed_native_review(self, **args: object) -> object:
+            assert args["claim_saved_approval"] is False
+            assert "spend_before_ms" not in args
+            assert args["pause_plan"] == inputs
+            assert args["claimed_approval_request_id"] == "approval-1"
+            return reply
+
+    def preview():
+        return native_hook_review_claimed_pause_preview(
+            Store(),
+            harness="codex",
+            artifact_id="codex:bash",
+            tool_name="Bash",
+            launch_target="git status",
+            workspace=None,
+            identity="bound-identity",
+            claimed_saved_allow_hash="bound-identity",
+            claimed_approval_request_id="approval-1",
+            inputs=inputs,
+        )
+
+    if reply == "allowed":
+        with pytest.raises(NativeHookReviewPauseError, match="native_hook_review_pause_unavailable"):
+            preview()
+    else:
+        assert preview() == PausePreview("blocked", PausePlan("reuse", "queue"))

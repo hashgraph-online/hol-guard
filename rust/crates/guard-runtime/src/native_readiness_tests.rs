@@ -193,6 +193,8 @@ fn key_reasons_reach_their_state() {
         ("native_manifest_build_mismatch", "incompatible"),
         ("native_resident_spawn_auth_failed", "unauthenticated"),
         ("native_resident_state_mac_invalid", "unauthenticated"),
+        ("native_evidence_submission_uncertain", "failed"),
+        ("native_hook_evidence_writer_invalid", "failed"),
         ("native_integrity_failed", "failed"),
         ("native_client_stream_frame_truncated", "failed"),
     ];

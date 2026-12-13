@@ -90,6 +90,129 @@ fn a_bound_queued_review_waits_links_and_can_be_resumed() {
 }
 
 #[test]
+fn silent_lookup_keeps_the_signed_link_without_interrupting_the_path_check() {
+    use crate::native_review_link::RELAY_SIGNED_LINK;
+    let mut inputs = queued("omp");
+    inputs.result.insert(
+        "reason_code".into(),
+        json!("native_command_review_required"),
+    );
+    inputs.result.insert(
+        "reason".into(),
+        json!("Check availability now with `type -p NAME` alone."),
+    );
+    let signed = |inputs: &SilentReviewBlockInputsV1| {
+        respond(inputs, |_, reason, _| {
+            Some(format!("{reason} [signed] {RELAY_SIGNED_LINK}"))
+        })
+        .expect("block")
+        .response
+    };
+    let response = signed(&inputs);
+    let text = response["reason"].as_str().unwrap();
+    assert!(text.contains("path-only check above as your next tool call"));
+    assert!(text.contains("[signed] Continue now."));
+    assert!(!text.contains(RELAY_SIGNED_LINK));
+    assert_eq!(response["decision"], "deny");
+    assert_eq!(response["approval_resume"]["request_id"], "abc");
+    inputs.ask = true;
+    assert!(signed(&inputs)["reason"]
+        .as_str()
+        .unwrap()
+        .ends_with(RELAY_SIGNED_LINK));
+    inputs.ask = false;
+    inputs.harness = "claude-code".into();
+    assert!(
+        signed(&inputs)["hookSpecificOutput"]["permissionDecisionReason"]
+            .as_str()
+            .unwrap()
+            .ends_with(RELAY_SIGNED_LINK)
+    );
+}
+
+#[test]
+fn silent_omp_local_setup_keeps_the_review_without_waiting() {
+    use crate::blocked_request_mode::connector_setup_reason_for as setup;
+    for surface in ["cli", "package-scripts"] {
+        for changed in [false, true] {
+            let mut inputs = queued("omp");
+            inputs.connector_is_local = true;
+            inputs.setup_reason = Some(setup("example", surface, false, &[], true, changed));
+            let response = answer(&inputs, None);
+            let text = response["reason"].as_str().unwrap();
+            assert!(text.contains(inputs.setup_reason.as_deref().unwrap()));
+            assert!(text.contains("Do not poll"));
+            assert!(!text.contains("approvals wait"));
+            assert_eq!(response["decision"], "deny");
+            assert_eq!(response["approval_resume"]["request_id"], "abc");
+            inputs.ask = true;
+            assert!(answer(&inputs, None)["reason"]
+                .as_str()
+                .unwrap()
+                .contains("approvals wait"));
+            inputs.ask = false;
+            inputs.connector_is_local = false;
+            assert!(!answer(&inputs, None)["reason"]
+                .as_str()
+                .unwrap()
+                .contains("Do not poll"));
+        }
+    }
+}
+
+#[test]
+fn silent_omp_reviews_keep_the_binding_and_offer_independent_work() {
+    for (code, step) in [
+        ("native_command_review_required", "narrower permitted read"),
+        ("native_file_read_review", "narrower permitted read"),
+        ("native_file_write_review", "draft the change"),
+        ("native_policy_reapproval_required", "draft the change"),
+        ("native_unsupported_omp_read_selector", "hol-guard mcp list"),
+        (
+            "native_git_execution_context_review",
+            "including any writes",
+        ),
+        ("native_git_helper_context_review", "including any writes"),
+    ] {
+        let mut inputs = queued("omp");
+        inputs.result.insert("reason_code".into(), json!(code));
+        let response = answer(&inputs, None);
+        let text = response["reason"].as_str().unwrap();
+        assert!(text.contains(step), "{text}");
+        assert!(!text.contains("approvals wait"), "{text}");
+        assert_eq!(response["approval_resume"]["request_id"], "abc");
+        assert_eq!(response["decision"], "deny");
+        inputs.ask = true;
+        assert!(answer(&inputs, None)["reason"]
+            .as_str()
+            .unwrap()
+            .contains("approvals wait"));
+        inputs.ask = false;
+        inputs.queued = false;
+        let absent = answer(&inputs, None);
+        assert!(!absent["reason"].as_str().unwrap().contains(step));
+        assert!(!absent.contains_key("approval_resume"));
+    }
+}
+
+#[test]
+fn custom_store_selector_review_uses_session_tools_without_a_second_review() {
+    let mut inputs = queued("omp");
+    inputs.guard_home = "custom-store".into();
+    inputs.result.insert(
+        "reason_code".into(),
+        json!("native_unsupported_omp_read_selector"),
+    );
+    let response = answer(&inputs, None);
+    let text = response["reason"].as_str().unwrap();
+    assert!(text.contains("tools already listed"));
+    assert!(!text.contains("mcp list"));
+    assert!(!text.contains("approvals wait"));
+    assert_eq!(response["approval_resume"]["request_id"], "abc");
+    assert_eq!(response["decision"], "deny");
+}
+
+#[test]
 fn an_unbound_review_gets_no_wait_hint_and_no_resume_handle() {
     let mut inputs = queued("claude-code");
     inputs.retry_reuses_approval = false;

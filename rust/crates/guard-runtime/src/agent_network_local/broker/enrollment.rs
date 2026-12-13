@@ -39,11 +39,17 @@ fn registration_view(raw: &[u8], expected_runtime: Option<&str>) -> Reply {
 
 pub(super) fn enroll_runtime(home: &Path, body: &Value) -> Reply {
     gate(home)?;
-    let key = owner_key(body)?;
+    exact(
+        body,
+        &[
+            "intent_id",
+            "display_name",
+            "declared_provider",
+            "quote_id",
+            "accepted_fee_credits",
+        ],
+    )?;
     let invalid = || (400, json!({"error":"enrollment_confirmation_invalid"}));
-    if !body.as_object().is_some_and(|fields| fields.len() == 5) {
-        return Err(invalid());
-    }
     let quote = body
         .get("quote_id")
         .and_then(Value::as_str)
@@ -55,17 +61,49 @@ pub(super) fn enroll_runtime(home: &Path, body: &Value) -> Reply {
         .filter(|fee| *fee <= i32::MAX as u64)
         .ok_or_else(invalid)?;
     let (display_name, provider) = registration_identity(body)?;
-    let raw = exchange(
-        home,
-        BrokerOperation::Register { owner_key: &key },
-        &json!({"quoteId":quote,"acceptedFeeCredits":fee,"displayName":display_name,"declaredProvider":provider}),
-    )?;
-    registration_view(&raw, None)
+    let access = Owner::resolve(home)?;
+    let intent = Intent::load(home, body, &access)?;
+    let confirmation = json!({"quoteId":quote,"acceptedFeeCredits":fee,"displayName":display_name,"declaredProvider":provider});
+    let raw = if intent.reconcile_only(quote, fee, display_name, &provider)? {
+        // Never put charge fields at the top level of a read-only request.
+        let answer = access.request(home, Action::Register, &json!({"reconcile":confirmation}))?;
+        if serde_json::from_slice::<Value>(&answer)
+            .is_ok_and(|value| value == json!({"registration":"unspent","quoteId":quote}))
+        {
+            intent.retire_unspent(home)?;
+            return Err((409, json!({"error":"network_quote_unspent"})));
+        }
+        answer
+    } else {
+        access.request_checked(home, Action::Register, &confirmation, || {
+            intent.confirm(home, quote, fee, display_name, &provider)?;
+            Ok(None)
+        })?
+    };
+    let response = registration_view(&raw, None)?;
+    let id = response["runtime_id"].as_str().ok_or_else(invalid)?;
+    intent.attach(home, id)?;
+    if response["registration"] == "failed" {
+        intent.finish(home, id)?;
+    }
+    Ok(response)
 }
 
 pub(super) fn enrollment_status(home: &Path, body: &Value) -> Reply {
     gate(home)?;
-    let key = owner_key(body)?;
+    // Old receipts have no local intent. Only allow a read using the current
+    // owner's proof. The Broker checks runtime ownership before returning status.
+    if body.get("legacy_runtime_id").is_some() {
+        exact(body, &["legacy_runtime_id"])?;
+        let id = body["legacy_runtime_id"]
+            .as_str()
+            .filter(|id| is_uuid(id))
+            .ok_or_else(|| (400, json!({"error":"invalid_runtime_id"})))?;
+        let access = Owner::resolve(home)?;
+        let raw = access.request(home, Action::Status(id), &json!({}))?;
+        return registration_view(&raw, Some(id));
+    }
+    exact(body, &["intent_id", "runtime_id"])?;
     let Some(id) = body
         .get("runtime_id")
         .and_then(Value::as_str)
@@ -73,15 +111,15 @@ pub(super) fn enrollment_status(home: &Path, body: &Value) -> Reply {
     else {
         return Err((400, json!({"error":"invalid_runtime_id"})));
     };
-    let raw = exchange(
-        home,
-        BrokerOperation::RegistrationStatus {
-            owner_key: &key,
-            runtime_id: id,
-        },
-        &json!({}),
-    )?;
-    registration_view(&raw, Some(id))
+    let access = Owner::resolve(home)?;
+    let intent = Intent::load(home, body, &access)?;
+    intent.check_runtime(id)?;
+    let raw = access.request(home, Action::Status(id), &json!({}))?;
+    let response = registration_view(&raw, Some(id))?;
+    if response["registration"] == "failed" {
+        intent.finish(home, id)?;
+    }
+    Ok(response)
 }
 
 #[derive(Deserialize)]
@@ -100,7 +138,11 @@ impl Drop for PendingPair {
 
 pub(super) fn pair_enrollment(home: &Path, body: &Value) -> Reply {
     gate(home)?;
-    let key = owner_key(body)?;
+    if body.get("agent_ref").is_some() {
+        exact(body, &["intent_id", "runtime_id", "agent_ref"])?;
+    } else {
+        exact(body, &["intent_id", "runtime_id"])?;
+    }
     let Some(runtime_id) = body
         .get("runtime_id")
         .and_then(Value::as_str)
@@ -108,20 +150,30 @@ pub(super) fn pair_enrollment(home: &Path, body: &Value) -> Reply {
     else {
         return Err((400, json!({"error":"invalid_runtime_id"})));
     };
-    let raw = exchange(
-        home,
-        BrokerOperation::StartPairing { owner_key: &key },
-        &json!({"runtimeId":runtime_id}),
-    )?;
+    let access = Owner::resolve(home)?;
+    let mut intent = Intent::load(home, body, &access)?;
+    intent.check_runtime(runtime_id)?;
+    if intent.repair_connection(home)? {
+        let grant = load_grant(home, &json!({"runtime_id":runtime_id}))?;
+        access.verify(home)?;
+        return Ok(json!({"state":"paired","runtime_id":runtime_id,"relay_uaid":grant.relay_uaid}));
+    }
+    intent.prepare_pair(home, runtime_id, body)?;
+    let raw = access.request(home, Action::Pair, &json!({"runtimeId":runtime_id}))?;
     let pending: PendingPair = serde_json::from_slice(&raw)
         .ok()
         .filter(|pair: &PendingPair| is_uuid(&pair.grant_id) && not_expired(&pair.expires_at))
         .ok_or_else(|| (502, json!({"error":"broker_pairing_invalid"})))?;
-    complete_pairing(
+    let mut paired = complete_pairing(
         home,
         &pending.pairing_code,
-        Some((runtime_id, &pending.grant_id)),
-    )
+        Some((runtime_id, &pending.grant_id, &access, &intent)),
+    )?;
+    // A housekeeping write failure cannot undo an already stored credential.
+    if intent.finish(home, runtime_id).is_err() {
+        paired["journal_pending"] = json!(true);
+    }
+    Ok(paired)
 }
 
 #[cfg(test)]

@@ -165,14 +165,14 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
     features.push("native-desktop-core-onedir-v1".into());
     features.push(crate::mcp_relay::RELAY_FEATURE.into());
     features.extend(crate::resident_op_features::HOOK_EVIDENCE_FEATURES.map(str::to_owned));
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     features.push(crate::hook_direct_readiness::FEATURE.into());
     features.push(crate::claude_session_start::SESSION_START_FEATURE.into());
     features.push(crate::claude_hook_bridge::BRIDGE_FEATURE.into());
     features.push(crate::codex_hook_bridge::BRIDGE_FEATURE.into());
     features.push(crate::bounded_hook_bridge::BRIDGE_FEATURE.into());
     features.push(crate::bounded_hook_bridge::MUSE_BRIDGE_FEATURE.into());
-    features.push(crate::cursor_hook_bridge::BRIDGE_FEATURE.into());
+    features.extend(crate::resident_op_features::CURSOR_BRIDGE_FEATURES.map(str::to_owned));
     features.push(crate::pi_hook_bridge::BRIDGE_FEATURE.into());
     features.push(crate::cline_hook_worker::WORKER_FEATURE.into());
     features.push(crate::daemon_edge::standalone::SERVE_FEATURE.into());
@@ -204,7 +204,7 @@ pub(crate) enum ResidentOperationV1 {
     PreToolUse(crate::oneshot::PreToolRequestV1),
     PolicySnapshotPush(Value),
     HookDirect(crate::hook_direct::HookDirectRequestV1),
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     HookDirectReadiness(crate::hook_direct_readiness::Request),
     HookDirectEvidenceDrain(crate::hook_direct_evidence::HookDirectEvidenceDrainRequestV1),
     HookDirectEvidenceCommit(crate::hook_direct_evidence::HookDirectEvidenceCommitRequestV1),

@@ -259,14 +259,8 @@ pub(crate) fn context_action(
         .filter(|value| !value.is_empty())
         .map(|value| value.chars().take(256).collect::<String>());
     let mut state = load(home);
-    if state.context_proposals.iter().any(|proposal| {
-        proposal.package.package_id == package_id
-            && next_state == "admitted"
-            && (proposal.cigar_scope_id.is_some() || proposal.verified_source.is_some())
-    }) {
-        return (409, json!({"error":"context_workspace_review_required"}));
-    }
-    if let Err(error) = transition_context(&mut state, package_id, next_state) {
+    let reviewed = body.get("ciphertext_digest").and_then(Value::as_str);
+    if let Err(error) = transition_context(&mut state, package_id, next_state, reviewed) {
         return error;
     }
     if let Err(error) = save(home, &state) {
@@ -282,6 +276,7 @@ pub(crate) fn transition_context(
     state: &mut State,
     package_id: &str,
     next_state: &str,
+    reviewed: Option<&str>,
 ) -> Result<(), (u16, Value)> {
     let Some(proposal) = state
         .context_proposals
@@ -290,6 +285,16 @@ pub(crate) fn transition_context(
     else {
         return Err((404, json!({"error":"not_found"})));
     };
+    let current = proposal
+        .verified_source
+        .as_ref()
+        .map(|source| source.ciphertext_digest.as_str());
+    if next_state == "admitted" && (proposal.cigar_scope_id.is_some() || current.is_some()) {
+        return Err((409, json!({"error":"context_workspace_review_required"})));
+    }
+    if reviewed != current {
+        return Err((409, json!({"error":"context_not_current"})));
+    }
     if proposal.state != "quarantined" {
         return Err((409, json!({"error":"context_state_conflict"})));
     }

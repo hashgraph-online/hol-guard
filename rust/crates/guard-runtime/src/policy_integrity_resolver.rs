@@ -19,6 +19,9 @@ use crate::encrypted_secret_store::EncryptedFileSecretStore;
 
 #[path = "policy_integrity_key_mint.rs"]
 pub(crate) mod key_mint;
+#[cfg(any(target_os = "linux", all(test, unix)))]
+#[path = "policy_integrity_mirrored_read.rs"]
+pub(crate) mod mirrored_read;
 
 /// The marker that selects the vault over a mirrored system keyring.
 #[cfg(any(target_os = "linux", all(test, unix)))]

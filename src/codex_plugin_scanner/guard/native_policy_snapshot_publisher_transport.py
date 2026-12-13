@@ -21,8 +21,12 @@ from .native_policy_snapshot_constants import (
     POLICY_SNAPSHOT_MAX_BYTES,
     NativePolicySnapshotError,
 )
-from .native_policy_snapshot_direct_lane_owner import WORKSPACE_READINESS_LEASE_FEATURE
+from .native_policy_snapshot_direct_lane_owner import (
+    WINDOWS_WORKSPACE_READINESS_LEASE_FEATURE,
+    WORKSPACE_READINESS_LEASE_FEATURE,
+)
 from .native_policy_snapshot_generation import _clear_request_key, native_policy_snapshot_publish_request_v3
+from .native_policy_snapshot_policy import materialize_scope_request
 from .resident_evidence_drain import EVIDENCE_CONSUMER_FEATURE, WINDOWS_EVIDENCE_CONSUMER_FEATURE
 
 _PUBLISH_FEATURE = "native-policy-snapshot-publish-v1"
@@ -75,6 +79,7 @@ def _publish_snapshot_v3(
     readiness_receipt: Callable[[object], None] | None = None,
     consumer_receipt: Callable[[object], None] | None = None,
     consumer_attempt: Callable[[str | None], None] | None = None,
+    renewal_receipt: Callable[[int], None] | None = None,
 ) -> tuple[dict[str, object], int]:
     """Have the native publisher materialize, push and authenticate a snapshot."""
 
@@ -120,6 +125,7 @@ def _publish_snapshot_v3(
 
     def make_head(features: frozenset[str]) -> tuple[bytearray, float]:
         nonlocal sent_consumer, windows_consumer_sent
+        scoped_request = materialize_scope_request(request, features)
         # Count runtime selection and process startup against the shared
         # deadline: Rust starts the budget it is given only after launch.
         build_budget_ms = int((build_deadline - time.monotonic()) * 1_000)
@@ -136,6 +142,8 @@ def _publish_snapshot_v3(
             binding = dict(direct_lane)
             if WORKSPACE_READINESS_LEASE_FEATURE not in features:
                 binding.pop("workspace_readiness_lease", None)
+            if WINDOWS_WORKSPACE_READINESS_LEASE_FEATURE not in features:
+                binding.pop("windows_workspace_readiness_lease", None)
             windows_consumer_sent = (
                 WINDOWS_EVIDENCE_CONSUMER_FEATURE in features
                 and "workspace_readiness_lease" not in direct_lane
@@ -150,7 +158,7 @@ def _publish_snapshot_v3(
             windows_consumer_sent = windows_consumer_sent and sent_consumer is not None
             settings["direct_lane"] = binding
         lifetime = build_budget_ms / 1_000 + publish_timeout + 2 * _PUBLISH_STARTUP_TIMEOUT_SECONDS
-        return _publish_head(settings, request), lifetime
+        return _publish_head(settings, scoped_request), lifetime
 
     def relay(payload: bytes, timeout_ms: int) -> bytes | None:
         if consumer_attempt is not None:
@@ -180,6 +188,7 @@ def _publish_snapshot_v3(
             business=business_policy is not None,
             readiness_receipt=receipt,
             windows_evidence_receipt=windows_receipt,
+            renewal_receipt=renewal_receipt,
         )
     finally:
         _clear_request_key(request)
@@ -203,6 +212,7 @@ def _run_publish(
     business: bool,
     readiness_receipt: Callable[[object], None] | None = None,
     windows_evidence_receipt: Callable[[object], None] | None = None,
+    renewal_receipt: Callable[[int], None] | None = None,
 ) -> tuple[dict[str, object], int]:
     from .native_policy_snapshot_business_bridge import _selected_runtime
     from .native_policy_snapshot_windows_key import _reported_code
@@ -299,6 +309,11 @@ def _run_publish(
                 readiness_receipt(published.get("workspace_readiness_publication"))
             if windows_evidence_receipt is not None and isinstance(published, dict):
                 windows_evidence_receipt(published.get("windows_evidence_publication"))
+            if renewal_receipt is not None and isinstance(published, dict):
+                renewal_due = published.get("renewal_due_at_ms")
+                expires = result[0].get("expires_at_ms")
+                if type(renewal_due) is int and type(expires) is int and 0 <= renewal_due <= expires:
+                    renewal_receipt(renewal_due)
             return result
         if stopped.is_set():
             raise NativePolicySnapshotError("native_policy_snapshot_runtime_unavailable")

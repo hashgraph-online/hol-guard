@@ -12,13 +12,40 @@ from tests.test_codex_live_decision_revalidation import _raw_input_runtime
 pytestmark = pytest.mark.usefixtures("approval_questionnaire_mode")
 
 
-def test_live_store_input_keeps_the_raw_payload_and_omits_invalid_transport_text(tmp_path: Path) -> None:
+def test_live_store_input_forwards_raw_input_and_caller_context(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     raw = '{"hook_event_name":"PreToolUse","tool_input":{"command":"git status"}}'
+    monkeypatch.setenv("PATH", "/example/bin")
+    host = {"tilde_home": None, "default_home": None, "cwd": str(tmp_path)}
+    monkeypatch.setattr(revalidation_module, "_host_facts", lambda: host)
     projected = revalidation_module.codex_live_store_input({"hook_input": raw}, home_dir=tmp_path)
-    assert projected is not None
-    assert projected["hook_input"] == raw
-    assert projected["adapter"]["workspace"] is None
+    assert projected == {"hook_input": raw, "home_dir": str(tmp_path), "path_env": "/example/bin", "host": host}
     assert revalidation_module.codex_live_store_input({"hook_input": "\ud800"}, home_dir=tmp_path) is None
+
+
+def test_live_store_input_prefers_matching_native_context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    raw = '{"tool_input": {"command": "git status"}}'
+    payload = {"hook_input": raw, "live_input_context": {"path_env": "/public/bin"}}
+    host = {"tilde_home": str(tmp_path), "default_home": str(tmp_path), "cwd": str(tmp_path)}
+    context = {"home_dir": str(tmp_path), "path_env": "/native/bin", "host": host}
+
+    def no_host_facts() -> None:
+        pytest.fail("The worker rebuilt the native host context")
+
+    with monkeypatch.context() as native:
+        native.setattr(revalidation_module, "_host_facts", no_host_facts)
+        assert revalidation_module.codex_live_store_input(payload, home_dir=tmp_path, native_context=context) == {
+            "hook_input": raw,
+            **context,
+        }
+
+    monkeypatch.setenv("PATH", "/worker/bin")
+    worker_home = tmp_path / "worker"
+    projected = revalidation_module.codex_live_store_input(payload, home_dir=worker_home, native_context=context)
+    assert projected is not None
+    assert projected["home_dir"] == str(worker_home)
+    assert projected["path_env"] == "/worker/bin"
 
 
 @pytest.mark.parametrize("prepared_by_store", [False, True])

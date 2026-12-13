@@ -163,7 +163,7 @@ pub(in crate::pretool) use tools::bounded_directory_read_tool_target;
 
 #[path = "omp_line_selectors.rs"]
 mod line_selectors;
-use line_selectors::line_selector;
+pub(in crate::pretool) use line_selectors::line_selector;
 
 fn bounded_omp_directory_read_target_without_selector(
     value: &str,

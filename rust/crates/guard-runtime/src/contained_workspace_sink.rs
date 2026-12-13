@@ -15,7 +15,6 @@
 //! Rust owns every verdict: the resident's receipt, the operations' plan.
 
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -27,6 +26,9 @@ mod daemon;
 mod directory;
 #[path = "contained_esbuild_image.rs"]
 mod esbuild_image;
+#[path = "contained_workspace_sink_failure_record.rs"]
+mod failure_record;
+pub(crate) use failure_record::run;
 #[path = "contained_workspace_sink_filters.rs"]
 mod filters;
 #[path = "contained_workspace_sink_grant.rs"]
@@ -230,27 +232,11 @@ impl Arguments {
     }
 }
 
-/// `contained-workspace-sink --harness H --guard-home G --workspace W
-/// --request-file R --request-sha256 D --home HOME`: the exit code.
-pub(crate) fn run(args: &[String]) -> i32 {
-    let signals = process::Signals::install();
-    let Some(arguments) = Arguments::parse(args) else {
-        return report(&Failure::unauthorized());
-    };
-    match sink(&arguments, &signals) {
-        Ok(code) => code,
-        Err(failure) => report(&failure),
-    }
-}
-
-fn report(failure: &Failure) -> i32 {
-    let mut stderr = std::io::stderr().lock();
-    let _ = writeln!(stderr, "{}: {}", failure.reason, failure.message);
-    let _ = stderr.flush();
-    failure.exit_code
-}
-
-fn sink(arguments: &Arguments, signals: &process::Signals) -> Outcome<i32> {
+fn sink(
+    arguments: &Arguments,
+    signals: &process::Signals,
+    seen: &mut failure_record::Seen,
+) -> Outcome<i32> {
     let workspace = std::fs::canonicalize(&arguments.workspace)
         .ok()
         .filter(|path| path.is_dir())
@@ -263,11 +249,19 @@ fn sink(arguments: &Arguments, signals: &process::Signals) -> Outcome<i32> {
     let authority = Authority {
         arguments,
         workspace: path_text(&workspace)?,
+        diagnosis: Default::default(),
     };
-    let receipt = authority
+    seen.payload = Some(payload.clone());
+    let ran = authority
         .authorize(&payload)
-        .ok_or_else(Failure::unauthorized)?;
-    wrapper::contained(&payload, &workspace, &authority, &receipt, signals)
+        .ok_or_else(Failure::unauthorized)
+        .and_then(|receipt| {
+            seen.kind = failure_record::kind(&receipt);
+            wrapper::contained(&payload, &workspace, &authority, &receipt, signals)
+        });
+    // The ask that stopped the run is the last one made.
+    seen.diagnosis = authority.diagnosis.take();
+    ran
 }
 
 fn path_text(path: &Path) -> Outcome<String> {
@@ -280,6 +274,8 @@ fn path_text(path: &Path) -> Outcome<String> {
 struct Authority<'a> {
     arguments: &'a Arguments,
     workspace: String,
+    /// How the latest ask went, for a failure record.
+    diagnosis: std::cell::RefCell<failure_record::Diagnosis>,
 }
 
 impl Authority<'_> {
@@ -287,6 +283,19 @@ impl Authority<'_> {
     /// with the environment this process launches the command from, or the
     /// daemon's when the resident does not answer.
     fn authorize(&self, payload: &Map<String, Value>) -> Option<Map<String, Value>> {
+        let asked = Instant::now();
+        let answer = self.ask(payload);
+        *self.diagnosis.borrow_mut() = failure_record::Diagnosis {
+            cause: answer
+                .is_none()
+                .then(|| failure_record::NO_ANSWER.to_owned()),
+            direct_defer: None,
+            authority_elapsed_ms: u64::try_from(asked.elapsed().as_millis()).ok(),
+        };
+        answer
+    }
+
+    fn ask(&self, payload: &Map<String, Value>) -> Option<Map<String, Value>> {
         let mut asked = payload.clone();
         asked.insert(RECEIPT_ONLY_FIELD.to_owned(), Value::Bool(true));
         let text = serde_json::to_string(&asked).ok()?;

@@ -14,7 +14,7 @@ import os
 import sys
 import threading
 import time
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import BinaryIO, Literal, cast
@@ -89,8 +89,8 @@ def _daemon_manage(
     keep_port: int | None = None,
     deadline: float | None = None,
     allow_windows_breakaway: bool = False,
-    extra: Mapping[str, object] | None = None,
-    args: Mapping[str, object] | None = None,
+    extra: Mapping[str, object] | Callable[[], Mapping[str, object]] | None = None,
+    args: Mapping[str, object] | Callable[[], Mapping[str, object]] | None = None,
     frozen_check: bool = True,
     extra_features: tuple[str, ...] = (),
 ) -> dict[str, object] | None:
@@ -102,15 +102,22 @@ def _daemon_manage(
     frozen = bool(getattr(sys, "frozen", False))
     parent_trusted = frozen and frozen_check and _trusted_frozen_bootloader_parent_pid(guard_home) == os.getppid()
 
-    launch = (
-        extra is not None and "launch" in extra and op in {"ensure", "recover", "schedule_ensure", "schedule_recovery"}
+    launch = (callable(extra) or (extra is not None and "launch" in extra)) and op in (
+        "ensure",
+        "recover",
+        "schedule_ensure",
+        "schedule_recovery",
+        "claude_session_start",
     )
 
     def request(features: tuple[str, ...] = ()) -> dict[str, object] | None:
         if launch and time.monotonic() >= manage_deadline:
             return None
+        launch_extra = extra() if callable(extra) else extra
         launch_environment = (
-            launch_environment_fields(op, guard_home, extra or {}, features, legacy_environment=_daemon_launcher_env)
+            launch_environment_fields(
+                op, guard_home, launch_extra or {}, features, legacy_environment=_daemon_launcher_env
+            )
             if launch
             else {}
         )
@@ -127,15 +134,19 @@ def _daemon_manage(
             "frozen_runtime": frozen,
             "frozen_parent_trusted": parent_trusted,
             "executable_name": ntpath.basename(sys.executable).strip().lower() or None,
-            "budget_ms": min(int(budget * 1000), 600_000),
         }
         if keep_port is not None:
             payload["keep_port"] = keep_port
-        if extra:
-            payload.update({key: value for key, value in extra.items() if value is not None})
+        if launch_extra:
+            payload.update({key: value for key, value in launch_extra.items() if value is not None})
         payload.update(launch_environment)
-        if args:
-            payload["args"] = {key: value for key, value in args.items() if value is not None}
+        request_args = args() if callable(args) else args
+        if request_args:
+            payload["args"] = {key: value for key, value in request_args.items() if value is not None}
+        budget = manage_deadline - time.monotonic()
+        if budget <= 0:
+            return None
+        payload["budget_ms"] = min(int(budget * 1000), 600_000)
         return payload
 
     return runtime_answer(
@@ -490,9 +501,13 @@ def ensure_guard_daemon(
     )
     if wake_key:
         extra["wake"] = wake_key
-    answer = _daemon_manage("ensure", guard_home, deadline=start_deadline, allow_windows_breakaway=True, extra=extra)
-    url = _daemon_url_from_answer(answer, start_deadline)
-    if background_maintenance:
+    return _ensure_daemon_launch(guard_home, start_deadline, extra)
+
+
+def _ensure_daemon_launch(guard_home: Path, deadline: float, extra: Mapping[str, object]) -> str:
+    answer = _daemon_manage("ensure", guard_home, deadline=deadline, allow_windows_breakaway=True, extra=extra)
+    url = _daemon_url_from_answer(answer, deadline)
+    if extra.get("background_maintenance") is True:
         _schedule_maintenance(guard_home)
     return url
 

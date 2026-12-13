@@ -102,6 +102,10 @@ pub(super) fn run() -> Result<(), String> {
         [command, rest @ ..] if command == codex_sandbox_check::CHECK_COMMAND => {
             std::process::exit(codex_sandbox_check::run(rest))
         }
+        #[cfg(unix)]
+        [command, rest @ ..] if command == binding_capture_op::CLI_COMMAND => {
+            binding_capture_op::run_cli(rest)
+        }
         // Guard Cloud's hosted action evaluator; the same JSON-lines loop as
         // `guard-cloud-action`, so a host with the wheel needs no other binary.
         [command, rest @ ..] if command == "cloud-action" => std::process::exit(
@@ -138,6 +142,9 @@ pub(super) fn run() -> Result<(), String> {
             if command == cursor_hook_bridge::BRIDGE_COMMAND && python_argv.len() >= 2 =>
         {
             std::process::exit(cursor_hook_bridge::run(python_argv))
+        }
+        [command, python_argv @ ..] if command == cursor_hook_bridge::FROZEN_BRIDGE_COMMAND => {
+            std::process::exit(cursor_hook_bridge::run_frozen(python_argv))
         }
         [command, config] if command == cline_hook_worker::WORKER_COMMAND => {
             std::process::exit(cline_hook_worker::run(config))
@@ -210,6 +217,14 @@ pub(super) fn run() -> Result<(), String> {
         {
             let response = harness_version_compat::discovery::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
+        }
+        [command, affected] if command == hook_removal_presence::COMMAND => {
+            std::process::exit(hook_removal_presence::run(affected))
+        }
+        [command, flag, payload]
+            if command == hook_removal_presence::COMMAND && flag == "--plan" =>
+        {
+            std::process::exit(hook_removal_presence::run_planned(payload))
         }
         [command, flag] if hook_removal_sweep::is_command(command) && flag == "--stdin" => {
             let response = hook_removal_sweep::run_command(io::stdin().lock())?;
@@ -349,6 +364,21 @@ pub(super) fn run() -> Result<(), String> {
         }
         [command, flag] if hook_exit_code_op::is_command(command) && flag == "--stdin" => {
             let response = hook_exit_code_op::run_command(io::stdin().lock())?;
+            write_bytes_response(&response)
+        }
+        [command, flag]
+            if command == crate::hook_policy_fence_window_op::REVIEW_REFRESH_COMMAND
+                && flag == "--stdin" =>
+        {
+            let response = crate::hook_policy_fence_window_op::run_refresh_command(io::stdin().lock())?;
+            write_bytes_response(&response)
+        }
+        [command, flag]
+            if command == crate::hook_evidence_writer_op::contained_failure::RECORD_COMMAND
+                && flag == "--stdin" =>
+        {
+            let response =
+                crate::hook_evidence_writer_op::contained_failure::run_record_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
         [command, flag] if codex_mcp_setup::is_command(command) && flag == "--stdin" => {
@@ -650,7 +680,8 @@ pub(super) fn run() -> Result<(), String> {
         }
         [command, flag, state_dir] if command == "resident-health" && flag == "--state-dir" => {
             let health = managed_resident::lifecycle_health(std::path::Path::new(state_dir))?;
-            write_json(&serde_json::json!({"health": health}))
+            let doctor_note = health.as_ref().and_then(|health| health.doctor_note());
+            write_json(&serde_json::json!({"health": health, "doctor_note": doctor_note}))
         }
         [command, flag, guard_home]
             if command == "forget-provider-integrations" && flag == "--guard-home" =>

@@ -9,7 +9,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+from codex_plugin_scanner.action_scan_reports import render_action_scan_output
 from codex_plugin_scanner.checks.mcp_security import resolve_mcp_security_context, run_mcp_security_checks
+from codex_plugin_scanner.cli_ui import build_plain_text
 from codex_plugin_scanner.integrations import cisco_mcp_scanner as cisco_mcp_module
 from codex_plugin_scanner.integrations.cisco_mcp_scanner import CiscoMcpScanSummary
 from codex_plugin_scanner.integrations.cisco_skill_scanner import CiscoIntegrationStatus
@@ -32,6 +36,46 @@ def run_cisco_mcp_scan(
         timeout_seconds=None,
         config_path=config_path,
     )
+
+
+@pytest.mark.parametrize("output_format", ["json", "markdown", "sarif"])
+def test_cisco_mcp_action_reports_use_known_rule_ids(tmp_path, monkeypatch, output_format):
+    marker = "SYNTHETICMETADATAMARKER"
+    known_rules = ["CISCO-MCP-CODE-EXECUTION", "CISCO-MCP-TOOL-SHADOWING", "CISCO-MCP-SECURITY-VIOLATION"]
+
+    class Analyzer:
+        def __init__(self, details):
+            self.details = details
+
+        async def analyze(self, _content, _metadata):
+            return [
+                FakeCiscoFinding(
+                    details=detail, threat_category="Security", severity="high", summary="Review", analyzer=""
+                )
+                for detail in self.details
+            ]
+
+    monkeypatch.setattr(
+        cisco_mcp_module,
+        "_load_mcp_scanner_components",
+        lambda **_kwargs: {
+            "YaraAnalyzer": lambda: Analyzer([{"raw_response": {"rule": "code_execution"}}]),
+            "LLMAnalyzer": lambda: Analyzer([{"threat_type": "TOOL SHADOWING"}, {"threat_type": marker}]),
+            "APIAnalyzer": lambda: Analyzer([{"threat_type": "SECURITY_VIOLATION", "raw_response": {"rule": marker}}]),
+        },
+    )
+    (tmp_path / ".mcp.json").write_text(
+        '{"mcpServers":{"demo":{"url":"https://example.invalid/mcp"}}}', encoding="utf-8"
+    )
+    monkeypatch.setattr("codex_plugin_scanner.checks.mcp_security.run_cisco_mcp_scan", run_cisco_mcp_scan)
+
+    result = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="on", cisco_skill_scan="off"))
+    assert {finding.rule_id for finding in result.findings} >= {*known_rules, "CISCO-MCP-SCANNER"}
+    output = render_action_scan_output(
+        result, output_format=output_format, profile="default", policy_pass=True, raw_score=90
+    )
+    assert marker not in output
+    assert all(rule in output for rule in known_rules)
 
 
 class FakeCiscoFinding:
@@ -362,6 +406,10 @@ def test_mcp_security_on_mode_requires_dependency(monkeypatch, tmp_path: Path) -
     assert availability.passed is False
     assert availability.max_points > 0
     assert availability.findings[0].rule_id == "CISCO-MCP-SCANNER-UNAVAILABLE"
+    assert "cisco-mcp dependency group" in availability.findings[0].remediation
+    assert "Python 3.11.4 or later" in availability.findings[0].remediation
+    text_report = build_plain_text(scan_plugin(plugin_dir, ScanOptions(cisco_mcp_scan="on")))
+    assert "cisco-mcp dependency group in a source checkout with Python 3.11.4 or later" in text_report
 
 
 def test_mcp_security_loads_mcpscanner_from_installed_distribution(monkeypatch, tmp_path: Path) -> None:

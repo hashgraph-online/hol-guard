@@ -26,7 +26,11 @@ from .native_policy_snapshot_direct_lane import (
     local_cli_block_rules_present,
     with_direct_hook_state,
 )
-from .native_policy_snapshot_direct_lane_owner import WORKSPACE_READINESS_LEASE_FEATURE, WorkspaceReadinessLease
+from .native_policy_snapshot_direct_lane_owner import (
+    WINDOWS_WORKSPACE_READINESS_LEASE_FEATURE,
+    WORKSPACE_READINESS_LEASE_FEATURE,
+    WorkspaceReadinessLease,
+)
 from .native_policy_snapshot_direct_lane_review import recheckable_review_facts, with_review_facts
 from .native_policy_snapshot_direct_lane_saved import refresh_integrity_state, with_saved_decision_state
 from .native_policy_snapshot_direct_lane_structured import bound_structured_output_view, with_structured_output_view
@@ -342,13 +346,19 @@ class NativePolicySnapshotPublicationMixin:
                 if publication == windows_publication:
                     accepted_windows_publication = windows_publication
 
-            if direct_lane is not None and WORKSPACE_READINESS_LEASE_FEATURE in features:
+            readiness_feature = (
+                WINDOWS_WORKSPACE_READINESS_LEASE_FEATURE if os.name == "nt" else WORKSPACE_READINESS_LEASE_FEATURE
+            )
+            if direct_lane is not None and readiness_feature in features:
                 readiness_lease = publisher._new_workspace_readiness_lease()
                 if readiness_lease is not None:
-                    direct_lane = {**direct_lane, "workspace_readiness_lease": readiness_lease.binding}
-                    if native_consumer:
+                    readiness_key = (
+                        "windows_workspace_readiness_lease" if os.name == "nt" else "workspace_readiness_lease"
+                    )
+                    direct_lane = {**direct_lane, readiness_key: readiness_lease.binding}
+                    if os.name != "nt" and native_consumer:
                         direct_lane["evidence_consumer"] = readiness_lease.publication
-            elif (
+            if (
                 direct_lane is not None
                 and os.name == "nt"
                 and native_consumer
@@ -357,11 +367,17 @@ class NativePolicySnapshotPublicationMixin:
                 windows_publication = secrets.token_hex(16)
                 direct_lane = {**direct_lane, "evidence_consumer": windows_publication}
             consumer_receipt: Callable[[object], None] | None = None
-            if readiness_lease is not None:
-                consumer_receipt = readiness_lease.confirm_consumer
-            elif windows_publication is not None:
+            if windows_publication is not None:
                 consumer_receipt = confirm_windows_consumer
+            elif readiness_lease is not None and os.name != "nt":
+                consumer_receipt = readiness_lease.confirm_consumer
             resident_fingerprint_before = publisher._current_input_fingerprint()[1]
+            renewal_due_at_ms: int | None = None
+
+            def record_renewal_due(due_at_ms: int) -> None:
+                nonlocal renewal_due_at_ms
+                renewal_due_at_ms = due_at_ms
+
             try:
                 business_source = publisher._compiled_business_source()
                 # Shutdown can withdraw the lane while this publication is being prepared.
@@ -389,6 +405,7 @@ class NativePolicySnapshotPublicationMixin:
                         resident_generation=publisher._live_resident_generation() if publication is not None else None,
                     ),
                     consumer_receipt=consumer_receipt,
+                    renewal_receipt=record_renewal_due,
                     business_policy=(
                         cast(Mapping[str, object], _strict_json_loads_v3(business_source.binding_bytes))
                         if business_source is not None
@@ -519,7 +536,7 @@ class NativePolicySnapshotPublicationMixin:
                     publisher._failure_count = 0
                     publisher._note_resident_acknowledged_locked()
                     publisher._retry_not_before_monotonic = None
-                    publisher._schedule_renewal_locked(snapshot)
+                    publisher._schedule_renewal_locked(snapshot, renewal_due_at_ms=renewal_due_at_ms)
                     publisher._commit_workspace_readiness_locked(compiled_workspaces)
                     publisher._condition.notify_all()
         except NativePolicySnapshotError as error:

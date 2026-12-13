@@ -23,11 +23,15 @@ from typing import Any
 import pytest
 
 from codex_plugin_scanner.guard import codex_hook_recovery as recovery
-from codex_plugin_scanner.guard.codex_hook_manifest import PreparedCodexHookPublication
 from codex_plugin_scanner.guard.harness_context import HarnessContext, PreparedHarnessInstall
 from codex_plugin_scanner.guard.native_transition_files import publication
 from codex_plugin_scanner.guard.runtime_transition import TransitionFile
 from tests import codex_install_flow_support as flow
+from tests.codex_hook_publication_helpers import (
+    PreparedCodexHookPublication,
+    load_hook_manifest_baseline,
+    manifest_bindings,
+)
 
 
 def build_hook_authority_receipt(home: Path, config: Path, *, config_bytes: bytes, manifest_bytes: bytes) -> bytes:
@@ -182,11 +186,6 @@ def plan_install(context: HarnessContext, *, enroll: bool) -> _Plan:
     """The runtime's ``install_plan`` over freshly captured sources, as the install op asks it."""
     from codex_plugin_scanner.guard import codex_harness_client as codex
     from codex_plugin_scanner.guard import codex_hook_self_binding
-    from codex_plugin_scanner.guard.codex_hook_manifest import (
-        PreparedCodexHookPublication,
-        load_hook_manifest_baseline,
-        manifest_bindings,
-    )
     from codex_plugin_scanner.guard.codex_hook_recovery import _snapshot
     from codex_plugin_scanner.guard.shims import shim_interpreter
 

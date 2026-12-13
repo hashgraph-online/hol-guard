@@ -11,9 +11,9 @@ const AgentMap = lazy(() => load("swarm-agent-map", () => import("./agent-map"))
 const AgentComposer = lazy(() => load("swarm-composer", () => import("./composer")).then((module) => ({ default: module.AgentComposer })));
 const AgentInspector = lazy(() => load("swarm-inspector", () => import("./inspector")).then((module) => ({ default: module.AgentInspector })));
 
-type Props = { onNavigate: (path: string) => void; reviews?: GuardApprovalRequest[] | null; onOpenRequest: (id: string) => void };
+type Props = { onEnroll?: (ref: string) => void; onNavigate: (path: string) => void; reviews?: GuardApprovalRequest[] | null; onOpenRequest: (id: string) => void };
 
-export function SwarmWorkspace({ onNavigate, reviews = null, onOpenRequest }: Props) {
+export function SwarmWorkspace({ onEnroll, onNavigate, reviews = null, onOpenRequest }: Props) {
   const { snapshot, loading, error, stale, context, refresh, acceptAgent } = useSwarm();
   const [selected, setSelected] = useState<string | null>(() => new URLSearchParams(window.location.search).get("agent"));
   const [project, setProject] = useState<string | null>(null);
@@ -86,7 +86,7 @@ export function SwarmWorkspace({ onNavigate, reviews = null, onOpenRequest }: Pr
       </div>
       {snapshot ? <footer className="swarm-coverage"><span><i aria-hidden="true" />{snapshot.discovery.detail}{snapshot.discovery.limited ? " Discovery is limited to the first 256 processes." : ""}</span><span>{visible.length} shown</span></footer> : null}
       </section>
-      {chosen && snapshot ? <Suspense fallback={<aside className="swarm-inspector" aria-label="Agent details"><p>Loading agent details…</p></aside>}><AgentInspector key={`${snapshot.epoch}:${chosen.id}`} agent={chosen} epoch={snapshot.epoch} stale={stale} onClose={closeDetails} onRefresh={refresh} onAccepted={acceptAgent} onNavigate={onNavigate} context={context} reviews={chosenReviews} onOpenRequest={onOpenRequest} /></Suspense> : null}
+      {chosen && snapshot ? <Suspense fallback={<aside className="swarm-inspector" aria-label="Agent details"><p>Loading agent details…</p></aside>}><AgentInspector onEnroll={onEnroll} key={`${snapshot.epoch}:${chosen.id}`} agent={chosen} epoch={snapshot.epoch} stale={stale} onClose={closeDetails} onRefresh={refresh} onAccepted={acceptAgent} onNavigate={onNavigate} context={context} reviews={chosenReviews} onOpenRequest={onOpenRequest} /></Suspense> : null}
     </div>
     <div className="swarm-bottom-note"><span>Managed agents accept instructions here. Observed agents stay in their own apps.</span><button className="swarm-text-button" type="button" onClick={() => onNavigate("/inbox")}>{reviews === null ? "Open Guard reviews" : `${reviews.length} Guard reviews`} ↗</button></div>
     {composing && snapshot ? <Suspense fallback={null}><AgentComposer snapshot={snapshot} stale={stale} initialProject={project && project !== UNKNOWN_PROJECT ? project : ""} onClose={() => setComposing(false)} onNavigate={onNavigate} onLaunched={(agent) => { acceptAgent(agent); setSelected(agent.id); setComposing(false); setProject(null); setSearch(""); setAttention(false); refresh(); }} /></Suspense> : null}

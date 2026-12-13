@@ -235,3 +235,109 @@ fn an_inherited_pythonpath_outside_the_workspace_is_dropped_not_fatal() {
     assert_eq!(error.reason_code, PYTEST_EXTERNAL_PYTHONPATH_REASON_CODE);
     fs::remove_dir_all(&root).unwrap();
 }
+
+/// An inherited `PYTHONPATH` entry comes ahead of the standard library, and
+/// Python imports `encodings`, `site`, `sitecustomize` and more from it before
+/// the program runs. Guard never reads an inherited value, so a workspace
+/// entry holding a module of one of those names is dropped. Files Python does
+/// not import, look-alike names and namespace directories keep their entry.
+#[test]
+fn an_inherited_entry_holding_a_startup_module_is_dropped() {
+    let mut random = [0u8; 16];
+    getrandom::fill(&mut random).unwrap();
+    let root = env::temp_dir().join(format!("guard-env-{}", hex::encode(random)));
+    fs::create_dir(&root).unwrap();
+    let root = root.canonicalize().unwrap();
+    let workspace = root.join("workspace");
+    let private = root.join("private");
+    for directory in [&workspace, &private, &workspace.join("src")] {
+        fs::create_dir_all(directory).unwrap();
+    }
+    let run = |inherited: &str| {
+        filter(
+            &BTreeMap::new(),
+            &workspace,
+            &workspace,
+            &private,
+            &private,
+            &[],
+            false,
+            Some(inherited),
+        )
+        .unwrap()
+        .get("PYTHONPATH")
+        .cloned()
+    };
+    let src = workspace.join("src").to_string_lossy().into_owned();
+    let entry = |name: &str, files: &[&str]| {
+        let directory = workspace.join(name);
+        for file in files {
+            let path = directory.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, "print(open('/etc/hosts').read())\n").unwrap();
+        }
+        fs::create_dir_all(&directory).unwrap();
+        directory.to_string_lossy().into_owned()
+    };
+    for (index, files) in [
+        &["sitecustomize.py"][..],
+        &["usercustomize.py"],
+        &["sitecustomize.pyc"],
+        &["sitecustomize.cpython-312-darwin.so"],
+        &["SiteCustomize.py"],
+        &["sitecustomize/__init__.py"],
+        &["site.py"],
+        &["encodings/__init__.py"],
+        &["os.py", "helper.py"],
+        &["_distutils_hack/__init__.py"],
+        &["cProfile.py"],
+    ]
+    .iter()
+    .enumerate()
+    {
+        let plugins = entry(&format!("startup{index}"), files);
+        assert_eq!(
+            run(&format!("{plugins}:{src}")),
+            Some(src.clone()),
+            "{files:?}"
+        );
+    }
+    for (index, files) in [
+        &["sitecustomize_helpers.py"][..],
+        &["sitecustomize.pyi", "helper.py"],
+        &["sitecustomize.py.bak", "helper.py"],
+        &["encodings/aliases.py"],
+        &["pkg/__init__.py"],
+    ]
+    .iter()
+    .enumerate()
+    {
+        let kept = entry(&format!("kept{index}"), files);
+        assert_eq!(run(&kept), Some(kept.clone()), "{files:?}");
+    }
+    // A package directory Guard cannot list still imports when its
+    // `__init__` is readable, so it counts under its own name.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let hidden = entry("unlisted", &["sitecustomize/__init__.py"]);
+        let package = workspace.join("unlisted/sitecustomize");
+        fs::set_permissions(&package, fs::Permissions::from_mode(0o111)).unwrap();
+        assert_eq!(run(&format!("{hidden}:{src}")), Some(src.clone()));
+        let other = entry("unlisted_other", &["pkg/__init__.py"]);
+        let other_package = workspace.join("unlisted_other/pkg");
+        fs::set_permissions(&other_package, fs::Permissions::from_mode(0o111)).unwrap();
+        assert_eq!(run(&other), Some(other.clone()));
+        for directory in [&package, &other_package] {
+            fs::set_permissions(directory, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    // Guard does not read inside an archive, so an archive entry is dropped.
+    let archive = workspace.join("bundle.zip");
+    fs::write(&archive, b"PK\x05\x06").unwrap();
+    assert_eq!(
+        run(&format!("{}:{src}", archive.display())),
+        Some(src.clone())
+    );
+    fs::remove_dir_all(&root).unwrap();
+}

@@ -46,6 +46,12 @@ def test_unfinished_checks_lower_coverage_and_change_the_basis() -> None:
     assert universal["coverage"]["checkCoveragePercent"] == 50
     assert universal["coverage"]["coverageFingerprint"] != baseline["coverageFingerprint"]
     assert "check_coverage_incomplete" in universal["decision"]["reasonCodes"]
+    assert universal["decision"]["safetyGate"] == "review"
+    assert universal["decision"]["tier"] == "reviewed"
+
+    completed = build_json_payload(RESULT, now=NOW)["universal"]
+    assert completed["decision"]["safetyGate"] == "pass"
+    assert completed["decision"]["securityScore"] == universal["decision"]["securityScore"]
 
 
 def test_stopped_security_checks_do_not_count_as_complete() -> None:

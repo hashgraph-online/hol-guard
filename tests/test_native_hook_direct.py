@@ -6,6 +6,11 @@ import pytest
 
 from codex_plugin_scanner.guard import native_execution
 from codex_plugin_scanner.guard import native_hook_direct as direct
+from codex_plugin_scanner.guard import native_hook_direct_route as route
+from codex_plugin_scanner.guard.native_post_tool_evidence import (
+    POST_TOOL_EVIDENCE_ACK_FEATURE,
+    PostToolEvidenceAttempt,
+)
 
 _EDGE = {
     "schema": "guard-hook-edge-result.v2",
@@ -22,6 +27,67 @@ _EDGE = {
 }
 
 _LIFECYCLE_EDGE = {"harness_response": {"hookSpecificOutput": {"hookEventName": "PermissionRequest"}}}
+
+
+@pytest.mark.parametrize(
+    ("attempted", "failure_code", "uncertain"),
+    [
+        (False, None, False),
+        (True, "native_client_start_failed", False),
+        (True, "native_client_stream_failed", True),
+        (True, None, True),
+    ],
+)
+def test_lost_direct_post_tool_reply_keeps_fallback_review_but_avoids_evidence_replay(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, attempted: bool, failure_code: str | None, uncertain: bool
+) -> None:
+    monkeypatch.setattr(
+        direct,
+        "native_runtime_status",
+        lambda **_kwargs: SimpleNamespace(
+            identity=SimpleNamespace(sha256="a" * 64),
+            capabilities=SimpleNamespace(features=[POST_TOOL_EVIDENCE_ACK_FEATURE]),
+        ),
+    )
+
+    def request(*, on_send, **_kwargs):
+        if attempted:
+            on_send()
+        return None
+
+    monkeypatch.setattr(direct, "_resident_request", request)
+    monkeypatch.setattr(direct, "native_resident_client_failure_code", lambda: failure_code)
+    seen: list[dict[str, object]] = []
+
+    def review(**kwargs: object) -> dict[str, object]:
+        seen.append(kwargs)
+        return _EDGE
+
+    worker = SimpleNamespace(
+        activity_writer=SimpleNamespace(submit_native_decision_receipt=lambda **_kwargs: True),
+        _review_raw_hook_native=review,
+    )
+    evidence = PostToolEvidenceAttempt()
+    assert route.native_or_daemon_edge(
+        worker,
+        payload={"hook_event_name": "PostToolUse"},
+        harness="codex",
+        event_name="PostToolUse",
+        default_harness="codex",
+        home_dir=tmp_path,
+        guard_home=tmp_path,
+        workspace=tmp_path,
+        deadline=None,
+        policy_snapshot={"generation": 1},
+        recording_only=False,
+        defer_accepted_recording=False,
+        claim_saved_approval=True,
+        post_tool_evidence=evidence,
+    ) == (_EDGE, False)
+    (fallback,) = seen
+    assert fallback["record_receipt"] is not uncertain
+    assert fallback["record_activity"] is not uncertain
+    assert evidence.uncertain is uncertain
 
 
 def test_native_hook_direct_decodes_an_answer(monkeypatch, tmp_path: Path) -> None:
@@ -75,6 +141,46 @@ def test_native_hook_direct_gates_deadline_field_on_resident_capability(monkeypa
     request = calls[0]["request"]
     assert isinstance(request, dict)
     assert "deadline_at_unix_micros" not in request
+
+
+@pytest.mark.parametrize(
+    ("features", "via_daemon", "sent"),
+    [
+        ({"hook-direct-v1", "hook-direct-via-daemon-v1"}, True, True),
+        ({"hook-direct-v1"}, True, False),
+        ({"hook-direct-v1", "hook-direct-via-daemon-v1"}, False, False),
+    ],
+)
+def test_native_hook_direct_marks_daemon_requests_only_when_resident_accepts(
+    monkeypatch, tmp_path: Path, features: set[str], via_daemon: bool, sent: bool
+) -> None:
+    calls: list[dict[str, object]] = []
+
+    def resident(**kwargs: object) -> dict[str, object]:
+        calls.append(kwargs)
+        return {"schema": "guard-hook-direct-result.v1", "outcome": "defer", "reason": "review_queue"}
+
+    monkeypatch.setattr(
+        direct,
+        "native_runtime_status",
+        lambda **_kwargs: SimpleNamespace(
+            identity=SimpleNamespace(sha256="a" * 64),
+            capabilities=SimpleNamespace(features=features),
+        ),
+    )
+    monkeypatch.setattr(direct, "_resident_request", resident)
+    direct.native_hook_direct(
+        harness="codex",
+        guard_home=tmp_path,
+        payload={"hook_event_name": "PreToolUse"},
+        workspace=None,
+        home_dir=None,
+        deadline=None,
+        via_daemon=via_daemon,
+    )
+    request = calls[0]["request"]
+    assert isinstance(request, dict)
+    assert ("via_daemon" in request) is sent
 
 
 def test_native_hook_direct_preserves_defer(monkeypatch, tmp_path: Path) -> None:
@@ -252,3 +358,35 @@ def test_resident_request_validates_the_direct_union(
     )
 
     assert result == (document if accepted else None)
+
+
+@pytest.mark.parametrize("daemon_origin", [True, False])
+def test_direct_route_marks_only_daemon_owned_workers(monkeypatch, tmp_path: Path, daemon_origin: bool) -> None:
+    from codex_plugin_scanner.guard import native_hook_direct_route as route
+
+    seen: list[object] = []
+
+    def fake_direct(**kwargs: object) -> dict[str, object]:
+        seen.append(kwargs["via_daemon"])
+        return {"outcome": "allow"}
+
+    monkeypatch.setattr(route, "native_hook_direct", fake_direct)
+    worker = SimpleNamespace(daemon_origin=daemon_origin)
+    edge, direct_answer = route.native_or_daemon_edge(
+        worker,  # type: ignore[arg-type]
+        payload={"hook_event_name": "PreToolUse"},
+        harness="codex",
+        event_name="PreToolUse",
+        default_harness="codex",
+        home_dir=tmp_path,
+        guard_home=tmp_path,
+        workspace=None,
+        deadline=None,
+        policy_snapshot=None,
+        recording_only=False,
+        defer_accepted_recording=False,
+        claim_saved_approval=True,
+    )
+    assert direct_answer is True
+    assert edge == {"outcome": "allow"}
+    assert seen == [daemon_origin]

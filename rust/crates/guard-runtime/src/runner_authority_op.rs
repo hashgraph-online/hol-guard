@@ -77,13 +77,13 @@ pub(crate) const ERR_INVALID: &str = "native_runner_authority_invalid";
 const ERR_SCHEMA: &str = "native_runner_authority_schema_mismatch";
 pub(crate) const ERR_TOO_LARGE: &str = "native_runner_authority_request_too_large";
 const ERR_RESPONSE_TOO_LARGE: &str = "native_runner_authority_response_too_large";
-const ERR_KIND: &str = "native_runner_authority_unknown_kind";
+pub(crate) const ERR_KIND: &str = "native_runner_authority_unknown_kind";
 
 /// Result of one kind: its payload, or a stable failure code.
 pub(crate) type KindResult = Result<Value, &'static str>;
 
 /// Digest of the canonical request, matching Python `_canonical_request_sha256`.
-fn request_digest(request: &RunnerAuthorityRequestV1) -> Result<String, &'static str> {
+pub(crate) fn request_digest(request: &RunnerAuthorityRequestV1) -> Result<String, &'static str> {
     let material = serde_json::to_value(request).map_err(|_| ERR_INVALID)?;
     let mut canonical = Vec::with_capacity(4096);
     if write_canonical_json_with_limit(&material, &mut canonical, RUNNER_AUTHORITY_MAX_BYTES)
@@ -109,10 +109,41 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "protect_guidance" => crate::protect_guidance::dispatch(args),
         "runtime_cloud_status" => crate::runtime_cloud_status::dispatch(args),
         "runtime_headline" => crate::runtime_headline::dispatch(args),
+        "policy_delivery_status" => crate::policy_delivery_status::dispatch(args),
         "developer_inspection_authority" => {
             crate::developer_inspection_authority_op::dispatch(args)
         }
+        "continuation_correlation" => {
+            let id = args["request_id"].as_str().ok_or(ERR_INVALID)?;
+            let correlation = crate::guard_store_outbox_identity::continuation_correlation(
+                &args["request"],
+                &args["operation_metadata"],
+                id,
+            )
+            .ok_or(ERR_INVALID)?;
+            Ok(serde_json::json!({"correlation_id":correlation}))
+        }
+        "continuation_validate_snapshot" => {
+            let snapshot = crate::guard_store_outbox_identity::validated_continuation_snapshot(
+                &args["snapshot"],
+            );
+            Ok(serde_json::json!({"snapshot":snapshot}))
+        }
         "continuation_authority" => crate::continuation_authority_op::evaluate(args),
+        "continuation_resolution_copy" => crate::continuation_resolution_copy::dispatch(args),
+        "continuation_store_coordinate" => crate::continuation_authority_op::coordinate_store(args),
+        "continuation_replay_plan" | "continuation_replay_source_plan" => {
+            crate::continuation_authority_op::replay_plan(args)
+        }
+        "continuation_legacy_frozen_offer" => {
+            crate::continuation_authority_op::legacy_frozen_offer(args)
+        }
+        "continuation_application" => crate::continuation_authority_op::application::project(args),
+        "continuation_request_offer" => crate::continuation_authority_op::request_offer(args),
+        "continuation_public_offer" => crate::continuation_authority_op::public::public_offer(args),
+        "continuation_pending_claim" => {
+            crate::continuation_authority_op::public::pending_claim(args)
+        }
         "projection_approval"
         | "projection_receipt"
         | "projection_surfaces"
@@ -303,6 +334,50 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
     }
 }
 
+/// Project continuation fields in the pinned client before discovery, including
+/// transient evidence for a pending claim. Store and delivery calls stay resident.
+pub(crate) fn client_identity(
+    state_base: &std::path::Path,
+    payload: &[u8],
+) -> Option<Result<Vec<u8>, String>> {
+    let wire = std::str::from_utf8(payload).ok()?;
+    if !wire.contains("continuation_correlation")
+        && !wire.contains("continuation_validate_snapshot")
+        && !wire.contains("continuation_public_offer")
+        && !wire.contains("continuation_pending_claim")
+        && !wire.contains("continuation_application")
+        && !wire.contains("continuation_legacy_frozen_offer")
+    {
+        return None;
+    }
+    let mut envelope = crate::strict_json_value(payload).ok()?;
+    if envelope["operation"] != "runner_authority" {
+        return None;
+    }
+    let request: RunnerAuthorityRequestV1 =
+        serde_json::from_value(envelope.get_mut("request")?.take()).ok()?;
+    if !matches!(
+        request.kind.as_str(),
+        "continuation_correlation"
+            | "continuation_validate_snapshot"
+            | "continuation_public_offer"
+            | "continuation_pending_claim"
+            | "continuation_application"
+            | "continuation_legacy_frozen_offer"
+    ) {
+        return None;
+    }
+    let home = std::path::Path::new(&request.guard_home);
+    let same_home = state_base.parent().is_some_and(|expected| {
+        home == expected
+            || matches!((home.canonicalize(), expected.canonicalize()), (Ok(a), Ok(b)) if a == b)
+    });
+    if !home.is_absolute() || !same_home {
+        return Some(Err(ERR_INVALID.to_owned()));
+    }
+    Some(evaluate_runner_authority(&request))
+}
+
 fn evaluate(request: &RunnerAuthorityRequestV1) -> KindResult {
     if request.schema != RUNNER_AUTHORITY_REQUEST_SCHEMA {
         return Err(ERR_SCHEMA);
@@ -336,6 +411,13 @@ fn evaluate(request: &RunnerAuthorityRequestV1) -> KindResult {
         }
         "codex_live_hook_target" => {
             crate::codex_request_resume_live::dispatch_target(&request.args, &request.guard_home)
+        }
+        "continuation_offer_target" => crate::codex_request_resume_live::dispatch_offer_target(
+            &request.args,
+            &request.guard_home,
+        ),
+        "continuation_store_finalize" => {
+            crate::continuation_store::finalize_current(&request.args, &request.guard_home)
         }
         _ => dispatch(&request.kind, &request.args),
     }

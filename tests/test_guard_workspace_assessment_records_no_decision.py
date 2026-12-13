@@ -13,13 +13,12 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests.test_guard_workspace_assessment_runner import AUDIT, SCANNED, T0, queued_run, snapshots
 from tests.test_native_supply_chain_eval import _Artifact, _bind, _store
 
-# Every GuardStore write that records an enforcement outcome: receipts, decision
-# receipts, evidence, approvals and the events the Cloud sync sends on.
+# GuardStore writes that record enforcement receipts, evidence, approvals and
+# the events the Cloud sync sends on.
 RECORDING_METHODS = (
     "add_receipt",
     "add_evidence",
     "record_tool_call_evidence",
-    "record_native_decision_receipt",
     "record_local_once_approval",
     "add_approval_request",
     "queue_native_review",

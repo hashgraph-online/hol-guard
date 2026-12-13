@@ -86,6 +86,7 @@ fn run_as(lane: &Lane, harness: &str, home_dir: Option<&str>, payload: Value) ->
         emergency_safe_only: false,
         lifecycle_only: false,
         include_worker_route: false,
+        via_daemon: false,
         payload,
     };
     serde_json::from_slice(&evaluate(request, &lane.fixture.store).unwrap()).unwrap()

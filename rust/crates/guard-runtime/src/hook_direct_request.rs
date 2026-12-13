@@ -36,6 +36,11 @@ pub(crate) struct HookDirectRequestV1 {
     pub(crate) lifecycle_only: bool,
     #[serde(default)]
     pub(crate) include_worker_route: bool,
+    /// Set by the daemon when it asks while reviewing the hook itself. The
+    /// daemon records such a hook as its own route, so the resident counts
+    /// it apart from the harness's direct answers. Diagnostics only.
+    #[serde(default)]
+    pub(crate) via_daemon: bool,
     pub(crate) payload: Value,
 }
 

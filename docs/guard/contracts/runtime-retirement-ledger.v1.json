@@ -3,6 +3,7 @@
  "baseline_sha": "b22841ac004b9d8a6deccdeee1a1be3600fddfb9",
  "scope": "RMN-009 resident retirement complete; offline archive inspection retired to guard-archive via hol-guard-runtime archive-inspect; RMN-008 and RMN-010 through RMN-014 hook-oracle cutover incomplete pending live prompt, permission, and package caller closure",
  "retired_source_paths": [
+  "src/codex_plugin_scanner/guard/continuation_payload.py",
   "src/codex_plugin_scanner/guard/codex_live_hook_target.py",
   "src/codex_plugin_scanner/guard/cli/commands_support_hook_state.py",
   "src/codex_plugin_scanner/guard/cli/commands_support_permission_store.py",
@@ -923,14 +924,14 @@
   {
    "old_node": "ci/native_runtime/test_guard_native_runtime_windows_resident.py::test_invalid_loopback_server_proof_receives_no_authenticated_payload",
    "replacement_nodes": [
-    "rust/crates/guard-runtime/src/resident_client_tests.rs::rejected_server_proof_never_receives_client_proof_or_request_payload"
+    "rust/crates/guard-runtime/src/resident_client_auth_tests.rs::rejected_server_proof_never_receives_client_proof_or_request_payload"
    ],
    "status": "native_behavior_ported_requires_ci"
   },
   {
    "old_node": "ci/native_runtime/test_guard_native_runtime_windows_resident.py::test_loopback_proof_is_role_bound_and_matches_known_vector",
    "replacement_nodes": [
-    "rust/crates/guard-runtime/src/resident_client_tests.rs::resident_proofs_are_role_bound_and_match_fixed_hmac_vectors"
+    "rust/crates/guard-runtime/src/resident_client_auth_tests.rs::resident_proofs_are_role_bound_and_match_fixed_hmac_vectors"
    ],
    "status": "native_behavior_ported_requires_ci"
   },
@@ -959,7 +960,7 @@
   {
    "old_node": "tests/test_native_runtime_admission.py::test_native_resident_path_does_not_retry_refused_start",
    "replacement_nodes": [
-    "rust/crates/guard-runtime/src/resident_client_tests.rs::truncated_server_proof_is_never_retryable",
+    "rust/crates/guard-runtime/src/resident_client_auth_tests.rs::truncated_server_proof_is_never_retryable",
     "ci/native_runtime/test_native_hook_client.py::test_native_hook_client_rejects_self_authenticated_forged_state"
    ],
    "status": "native_behavior_ported_requires_ci"
@@ -9123,13 +9124,6 @@
    "source_sha256": "2f692c209f962b918c70a38b30235a8284d2889daa4df07e885dc584754a114b",
    "replacement_nodes": [
     "rust/crates/guard-command/src/content_sensitivity_tests.rs::original_python_sensitivity_and_mediation_vectors_replay"
-   ]
-  },
-  {
-   "path": "src/codex_plugin_scanner/guard/continuation_payload.py",
-   "source_sha256": "59edb10a1c1aa0fdc1f5a8e646a928a573e817ca457344a525ea3b0bfb755d5a",
-   "replacement_nodes": [
-    "rust/crates/guard-runtime/src/continuation_authority_op.rs::pinned_python_projection_vectors"
    ]
   },
   {

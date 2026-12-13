@@ -55,14 +55,12 @@ def _valid_native_receipt() -> dict[str, object]:
 def test_native_receipt_link_records_the_edge_receipt() -> None:
     from codex_plugin_scanner.guard.hook_review.hook_worker_native import HookWorkerNativeMixin
 
-    host = SimpleNamespace(_last_native_decision_receipt=None)
+    host = SimpleNamespace()
     # The edge checked the receipt before it answered; only a non-mapping is refused here.
     assert HookWorkerNativeMixin._record_native_decision_receipt(host, ["not", "a", "receipt"]) is None
-    assert host._last_native_decision_receipt is None
     receipt = _valid_native_receipt()
     result = HookWorkerNativeMixin._record_native_decision_receipt(host, receipt)
-    assert result == receipt
-    assert host._last_native_decision_receipt == receipt
+    assert result is receipt
     assert HookWorkerNativeMixin._record_native_decision_receipt(host, None) is None
 
 
@@ -216,6 +214,39 @@ def test_the_daemon_records_a_post_tool_activity_only_when_the_edge_did_not_queu
     assert writer.receipts == []
 
 
+def test_the_worker_does_not_submit_post_tool_evidence_after_an_uncertain_edge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner.guard.hook_review import hook_worker_native as native_worker
+
+    def lost_reply(_host, *, post_tool_evidence, **_kwargs):
+        post_tool_evidence.mark_uncertain()
+        return None, False
+
+    def unexpected_evidence(**_kwargs):
+        pytest.fail("an uncertain edge must not resubmit post-tool evidence")
+
+    monkeypatch.setattr(native_worker, "native_or_daemon_edge", lost_reply)
+    monkeypatch.setattr(native_worker, "superseded_post_tool_snapshot", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(native_worker, "_record_unavailable_native", lambda *_args, **_kwargs: {"continue": True})
+    host = SimpleNamespace(_record_post_tool_activity=unexpected_evidence)
+    assert native_worker.HookWorkerNativeMixin._review_native_edge_with_snapshot(
+        host,
+        payload={"hook_event_name": "PostToolUse"},
+        harness="claude-code",
+        event_name="PostToolUse",
+        default_harness="claude-code",
+        home_dir=tmp_path,
+        guard_home=tmp_path,
+        workspace=None,
+        deadline=None,
+        policy_snapshot=None,
+        recording_only=False,
+    ) == ({"continue": True}, False)
+
+
 @pytest.mark.parametrize("recorded", [True, False, None])
 def test_the_daemon_records_a_pre_tool_activity_only_when_the_edge_did_not_queue_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recorded: bool | None
@@ -249,11 +280,6 @@ def test_the_daemon_records_a_pre_tool_activity_only_when_the_edge_did_not_queue
         return answer
 
     monkeypatch.setattr("codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native", edge)
-    # Evidence is submitted behind the answer; run it in line to observe it.
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker_native_evidence.run_resident_evidence",
-        lambda _host, act: act(),
-    )
     activities: list[object] = []
     writer = _ReceiptWriter()
     writer.submit_pre_tool_activity = lambda **kwargs: activities.append(kwargs["response"]["policy_action"]) or True  # pyright: ignore[reportAttributeAccessIssue]
@@ -276,7 +302,7 @@ def test_the_daemon_records_a_pre_tool_activity_only_when_the_edge_did_not_queue
     assert activities == ([] if recorded else ["warn"])
 
 
-def test_pre_tool_activity_uses_the_rust_edge_handoff(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_pre_tool_activity_uses_the_rust_edge_handoff() -> None:
     from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
 
     calls: list[dict[str, object]] = []
@@ -290,7 +316,6 @@ def test_pre_tool_activity_uses_the_rust_edge_handoff(monkeypatch: pytest.Monkey
 
     writer = _FinalWriter()
     host = SimpleNamespace(activity_writer=writer, evidence_dispatch=None)
-    monkeypatch.setattr(evidence, "run_resident_evidence", lambda _host, action: action())
 
     response = evidence._record_native_pre_activity(
         host,

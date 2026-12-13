@@ -18,6 +18,10 @@
 //! the table the bounded bridge writes itself. Grok answers in the decision
 //! envelope OpenClaw uses, and keeps its observe events silent.
 
+use std::sync::OnceLock;
+
+use guard_command::hook_responses::fail_closed::cli_bridge_outage;
+use guard_contracts::GuardAction;
 use serde_json::{json, Map, Value};
 
 use crate::bounded_hook_bridge_render::failure_output_for;
@@ -32,6 +36,9 @@ const GROK_OBSERVE_EVENTS: [&str; 6] = [
     "posttooluse",
     "permissiondenied",
 ];
+const BRIDGE_BLOCK_REASON: &str = "HOL Guard blocked this action.";
+const RENDER_FAILURE_REASON: &str =
+    "HOL Guard could not complete a trusted hook decision. Retry or repair Guard from a terminal.";
 
 pub(crate) fn dispatch(args: &Value) -> KindResult {
     let fields = args.as_object().ok_or(ERR_INVALID)?;
@@ -53,15 +60,106 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
         .map(|value| value.as_str().ok_or(ERR_INVALID))
         .transpose()?;
     if on_stderr {
-        let (stderr, exit_code) = if is_deciding_event(event_name) {
-            (reason, 2)
-        } else {
-            ("", 0)
-        };
+        let (stderr, exit_code) = stderr_failure(event_name, reason);
         return Ok(json!({ "document": "", "stderr": stderr, "exit_code": exit_code }));
     }
     let (document, exit_code) = failure(harness, event_name, reason, reason_code);
     Ok(json!({ "document": document, "exit_code": exit_code }))
+}
+
+/// Deliver the fixed refusal when the resident received a reviewed CLI
+/// answer but could not render it. This needs no new review or render call.
+pub(crate) fn cli_delivery_failure(
+    harness: &str,
+    event_name: &str,
+    response_empty: bool,
+    named_home: bool,
+) -> Map<String, Value> {
+    let (stdout, stderr, exit_code) = match cli_bridge_outage(harness) {
+        Some("block_stderr") => {
+            let (stderr, exit_code) = stderr_failure(event_name, BRIDGE_BLOCK_REASON);
+            (String::new(), stderr, exit_code)
+        }
+        Some(mode) => {
+            let reason = if mode == "block_document" {
+                BRIDGE_BLOCK_REASON
+            } else {
+                RENDER_FAILURE_REASON
+            };
+            let (stdout, exit_code) = failure(
+                harness,
+                event_name,
+                reason,
+                Some("native_hook_render_unavailable"),
+            );
+            (stdout, "", exit_code)
+        }
+        None => cli_document_failure(harness, event_name, response_empty, named_home),
+    };
+    Map::from_iter([
+        ("stdout".to_owned(), json!(stdout)),
+        ("stderr".to_owned(), json!(stderr)),
+        ("exit_code".to_owned(), json!(exit_code)),
+    ])
+}
+
+fn cli_document_failure(
+    harness: &str,
+    event_name: &str,
+    response_empty: bool,
+    named_home: bool,
+) -> (String, &'static str, i32) {
+    let facts = Map::from_iter([("event".to_owned(), json!(event_name))]);
+    let pauses = crate::hook_payload_facts_op::availability_response(&facts)["pauses"] == true;
+    if response_empty && !pauses {
+        return (String::new(), "", 0);
+    }
+    let contract = contract();
+    let kind = event_kind(contract, event_name);
+    let defaults = &contract["defaults"];
+    let reason = defaults[if kind == "prompt" {
+        "prompt_reason"
+    } else {
+        "reason"
+    }]
+    .as_str()
+    .expect("default hook failure reason");
+    let reason_code = defaults["reason_code"].as_str().expect("hook failure code");
+    let stdout = if named_home {
+        failure(harness, event_name, reason, Some(reason_code)).0
+    } else {
+        ascii_json(&envelope(
+            contract,
+            &kind,
+            harness,
+            &[
+                ("$reason", reason),
+                ("$reason_code", reason_code),
+                ("$event_name", event_name),
+            ],
+        ))
+    };
+    // Claude reads the denial envelope only on exit zero.
+    let exit_code = if harness == "claude-code" {
+        0
+    } else {
+        let action = if pauses {
+            GuardAction::Block
+        } else {
+            GuardAction::Allow
+        };
+        crate::hook_decision_directive::exit_code(harness, action, event_name)
+            .unwrap_or(i32::from(pauses))
+    };
+    (stdout, "", exit_code)
+}
+
+fn stderr_failure<'a>(event_name: &str, reason: &'a str) -> (&'a str, i32) {
+    if is_deciding_event(event_name) {
+        (reason, 2)
+    } else {
+        ("", 0)
+    }
 }
 
 pub(crate) fn is_deciding_event(event_name: &str) -> bool {
@@ -79,6 +177,11 @@ fn text<'a>(fields: &'a Map<String, Value>, key: &str) -> Result<&'a str, &'stat
 const ENVELOPES: &str = include_str!(
     "../../../../src/codex_plugin_scanner/guard/contracts/hook-fail-closed-envelopes.v1.json"
 );
+
+fn contract() -> &'static Value {
+    static PARSED: OnceLock<Value> = OnceLock::new();
+    PARSED.get_or_init(|| serde_json::from_str(ENVELOPES).expect("hook fail-closed contract"))
+}
 
 fn failure(
     harness: &str,
@@ -109,8 +212,8 @@ fn failure(
         }
         return (document, exit_code);
     }
-    let contract: Value = serde_json::from_str(ENVELOPES).unwrap_or(Value::Null);
-    let kind = event_kind(&contract, event_name);
+    let contract = contract();
+    let kind = event_kind(contract, event_name);
     let prompt = kind == "prompt";
     let effective_reason = if prompt {
         if reason.is_empty() {
@@ -129,7 +232,7 @@ fn failure(
         reason_code.unwrap_or("native_hook_render_unavailable")
     };
     let document = envelope(
-        &contract,
+        contract,
         &kind,
         harness,
         &[

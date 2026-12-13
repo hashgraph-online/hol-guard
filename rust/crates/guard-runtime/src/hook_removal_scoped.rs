@@ -95,7 +95,8 @@ fn files_in_scope(scope: &HarnessScope) -> Result<(Candidates, Candidates), Stri
     if candidates.len() > MAX_CANDIDATES {
         return Err(invalid());
     }
-    Ok(split_candidates(candidates, &roots))
+    let (files, links, _) = split_candidates(candidates, &roots);
+    Ok((files, links))
 }
 
 #[cfg(test)]

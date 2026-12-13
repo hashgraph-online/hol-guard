@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from ci.native_runtime.receipt_store_fixtures import write_native_receipt_fixture
 from codex_plugin_scanner.guard import store_connection_schema
 from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.guard.store_storage_maintenance import (
@@ -274,7 +275,7 @@ def test_storage_maintenance_prunes_native_decision_receipts(tmp_path: Path) -> 
             policy_action="block",
             reason_code="native_guard_bypass_prompt",
         )
-        assert store.record_native_decision_receipt(prompt)
+        write_native_receipt_fixture(store, prompt)
         with store._connect() as connection:  # pyright: ignore[reportPrivateUsage]
             connection.execute(
                 "update native_prompt_decision_receipts set recorded_at = ? where decision_id = ?",

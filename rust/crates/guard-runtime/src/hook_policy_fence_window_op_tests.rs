@@ -98,6 +98,30 @@ fn resident_review_decision_refreshes_one_current_binding_once() {
 }
 
 #[test]
+fn post_tool_review_refreshes_only_a_superseded_snapshot() {
+    let mut call = request("/synthetic/post-tool-refresh", "review_post_tool_decide");
+    call.event_name = Some("PostToolUse".to_owned());
+    call.failure_code = Some(SNAPSHOT_NOT_CURRENT_ERROR.to_owned());
+    call.remaining_ms = Some(500);
+    call.publisher_enabled = true;
+    call.snapshot_present = true;
+    call.generation = Some(7);
+    let response: Value = serde_json::from_slice(&evaluate(&call).unwrap()).unwrap();
+    assert_eq!(
+        response["result"]["decision"],
+        json!({"decision": "refresh", "generation": 7})
+    );
+
+    call.failure_code = Some(CONTROL_BINDING_REFRESH_ERROR.to_owned());
+    call.snapshot_enforcing = true;
+    let response: Value = serde_json::from_slice(&evaluate(&call).unwrap()).unwrap();
+    assert_eq!(
+        response["result"]["decision"],
+        json!({"decision": "unavailable"})
+    );
+}
+
+#[test]
 fn resident_review_decision_keeps_control_failures_blocking_without_enforce_mode() {
     let mut call = request("/synthetic/review-refresh-observe", "review_decide");
     call.failure_code = Some(CONTROL_BINDING_REFRESH_ERROR.to_owned());

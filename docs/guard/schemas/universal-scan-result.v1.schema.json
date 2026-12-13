@@ -39,7 +39,8 @@
             "required": ["id", "kind"],
             "properties": {
               "id": {"type": "string", "minLength": 1},
-              "kind": {"enum": ["artifact", "package", "surface", "capability"]},
+              "kind": {"enum": ["artifact", "package", "surface", "capability", "dependency"]},
+              "dependencyEcosystem": {"enum": ["npm", "pypi"]},
               "artifactKind": {"enum": ["plugin", "repository"]},
               "ecosystem": {"type": "string", "minLength": 1},
               "packageKind": {"type": "string", "minLength": 1},
@@ -47,9 +48,17 @@
               "surfaceType": {"type": "string", "minLength": 1},
               "value": {"type": "string", "minLength": 1},
               "name": {"type": "string", "minLength": 1},
+              "marketplaceEntryName": {"type": "string", "minLength": 1},
               "version": {"type": "string", "minLength": 1},
               "declaredCapabilities": {"type": "array", "items": {"type": "string", "minLength": 1}}
-            }
+            },
+            "if": {"properties": {"kind": {"const": "dependency"}}},
+            "then": {
+              "required": ["dependencyEcosystem"],
+              "maxProperties": 3,
+              "properties": {"id": {"pattern": "^dependency-[a-f0-9]{64}$"}}
+            },
+            "else": {"properties": {"dependencyEcosystem": false}}
           }
         },
         "edges": {
@@ -62,8 +71,18 @@
             "properties": {
               "from": {"type": "string", "minLength": 1},
               "to": {"type": "string", "minLength": 1},
-              "type": {"enum": ["contains", "exposes", "declares"]}
-            }
+              "type": {"enum": ["contains", "exposes", "declares", "declaresDependency"]},
+              "scope": {"enum": ["runtime", "development", "optional", "peer"]}
+            },
+            "if": {"properties": {"type": {"const": "declaresDependency"}}},
+            "then": {
+              "required": ["scope"],
+              "properties": {
+                "from": {"pattern": "^package-[a-f0-9]{64}$"},
+                "to": {"pattern": "^dependency-[a-f0-9]{64}$"}
+              }
+            },
+            "else": {"properties": {"scope": false}}
           }
         }
       }
@@ -147,6 +166,7 @@
         "evidenceHash": {"$ref": "#/$defs/sha256"},
         "redacted": {"const": true},
         "timedOut": {"type": "boolean"},
+        "discoveryComplete": {"type": "boolean", "description": "Whether required stdio discovery lists were fully inspected."},
         "statusCode": {"type": "integer", "minimum": 100, "maximum": 599},
         "rateLimit": {
           "description": "An HTTP rate limit at the remote endpoint or during OAuth metadata discovery.",
@@ -211,6 +231,7 @@
       "properties": {
         "declared": {"$ref": "#/$defs/stringList"},
         "observed": {"$ref": "#/$defs/stringList"},
+        "stdioDiscoveryVerified": {"const": true},
         "digest": {"$ref": "#/$defs/sha256"}
       }
     },

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use super::{
     absolute, backup, event_names, invalid, load, prune_guard_hooks, split_candidates,
-    sweep_config_file, sweep_results, Candidates, HarnessScope, SweepResult, MAX_CANDIDATES,
+    sweep_config_file, Candidates, HarnessScope, SweepResult, MAX_CANDIDATES,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -16,17 +16,52 @@ const MAX_HARNESSES: usize = 64;
 #[path = "hook_removal_finish_report.rs"]
 mod finish_report;
 pub(super) use finish_report::{finish, FinishReport};
+#[path = "hook_removal_preflight.rs"]
+pub(crate) mod preflight;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct PlanRequest {
+pub(crate) struct PlanRequest {
     home: String,
     workspace: Option<String>,
-    harnesses: Vec<String>,
+    pub(crate) harnesses: Vec<String>,
     active: Vec<String>,
 }
 
-pub(super) fn answer(request: &PlanRequest) -> Result<Value, String> {
+#[derive(Serialize)]
+struct PlanRow<'a> {
+    harness: &'a str,
+    reasons: Vec<&'static str>,
+    files_with_hooks: Vec<String>,
+    hook_count: usize,
+}
+
+pub(super) fn answer(request: &PlanRequest, preflight: Option<bool>) -> Result<Value, String> {
+    Ok(match preflight {
+        Some(dry_run) => preflight::answer(request, dry_run)?,
+        None => json!({ "plans": plans(request)? }),
+    })
+}
+
+impl PlanRequest {
+    pub(crate) fn affected_harnesses(&self) -> Result<String, String> {
+        let rows = plans(self)?;
+        Ok(rows
+            .iter()
+            .map(|row| row.harness)
+            .collect::<Vec<_>>()
+            .join(", "))
+    }
+}
+
+fn plans(request: &PlanRequest) -> Result<Vec<PlanRow<'_>>, String> {
+    scan_plans(request, false).map(|(rows, _)| rows)
+}
+
+fn scan_plans(
+    request: &PlanRequest,
+    include_scan_errors: bool,
+) -> Result<(Vec<PlanRow<'_>>, bool), String> {
     validate_roots(
         &request.home,
         request.workspace.as_deref(),
@@ -35,34 +70,51 @@ pub(super) fn answer(request: &PlanRequest) -> Result<Value, String> {
     let active: HashSet<&str> = request.active.iter().map(String::as_str).collect();
     let mut seen = HashSet::new();
     let mut plans = Vec::new();
+    let mut incomplete = false;
     for harness in &request.harnesses {
         if harness.is_empty() || !seen.insert(harness.as_str()) {
             return Err(invalid());
         }
-        let (files, links) = discover(harness, &request.home, request.workspace.as_deref())?;
+        let (files, links, mut failed) =
+            discover(harness, &request.home, request.workspace.as_deref())?;
         let mut reasons = Vec::new();
         if active.contains(harness.as_str()) {
             reasons.push("managed_install");
         }
         let mut files_with_hooks = Vec::new();
         let mut hook_count = 0;
-        for result in sweep_results(&files, &links, true).filter(|result| result.removed > 0) {
-            files_with_hooks.push(result.path);
-            hook_count += result.removed;
+        for scan in scan_results(&files, &links) {
+            match scan {
+                Ok(Some(result)) => {
+                    failed |= result
+                        .error
+                        .is_some_and(|error| error != "symlink_not_followed");
+                    if result.removed > 0 {
+                        files_with_hooks.push(result.path.to_owned());
+                        hook_count += result.removed;
+                    }
+                }
+                Err(_) => failed = true,
+                Ok(None) => {}
+            }
         }
         if hook_count > 0 {
             reasons.push("hooks_in_config");
         }
+        if failed && include_scan_errors {
+            reasons.push("hook_scan_unavailable");
+        }
+        incomplete |= failed;
         if !reasons.is_empty() {
-            plans.push(json!({
-                "harness": harness,
-                "reasons": reasons,
-                "files_with_hooks": files_with_hooks,
-                "hook_count": hook_count,
-            }));
+            plans.push(PlanRow {
+                harness,
+                reasons,
+                files_with_hooks,
+                hook_count,
+            });
         }
     }
-    Ok(json!({ "plans": plans }))
+    Ok((plans, incomplete))
 }
 
 fn validate_roots(home: &str, workspace: Option<&str>, count: usize) -> Result<(), String> {
@@ -78,7 +130,7 @@ fn discover(
     harness: &str,
     home: &str,
     workspace: Option<&str>,
-) -> Result<(Candidates, Candidates), String> {
+) -> Result<(Candidates, Candidates, bool), String> {
     let scope = HarnessScope {
         harness: harness.to_owned(),
         home: home.to_owned(),
@@ -127,7 +179,7 @@ struct FullReport {
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct ReportedBackup {
+pub(super) struct ReportedBackup {
     harness: String,
     original_path: PathBuf,
     backup_path: PathBuf,
@@ -192,7 +244,7 @@ fn render_full_report(request: &ReportRequest, full: &FullReport, initial_count:
         .filter(|backup| !full.retain_existing || backup.backup_path.symlink_metadata().is_ok())
         .collect();
     report["dry_run"] = json!(false);
-    report["reinstall_command"] = json!("hol-guard install --all");
+    report["reinstall_command"] = json!(super::REINSTALL_COMMAND);
     report["harnesses"] = json!(full.harnesses);
     report["backup_dir"] = json!(full.backup_dir);
     report["backups"] = json!(copies);
@@ -225,16 +277,12 @@ fn verify(request: &ReportRequest, initial_count: u64) -> Result<Value, String> 
     for outcome in &request.outcomes {
         let harness = &outcome.harness;
         affected_count += usize::from(matches!(outcome.adapter_uninstall, UninstallStatus::Ok));
-        let (files, links) = discover(harness, &request.home, request.workspace.as_deref())?;
-        let scans = files
-            .iter()
-            .map(|(text, path)| Ok(Some(sweep_config_file(text, path, true))))
-            .chain(
-                links
-                    .iter()
-                    .map(|(text, path)| inspect_symlinked(text, path, true)),
-            );
-        for scan in scans {
+        let (files, links, incomplete) =
+            discover(harness, &request.home, request.workspace.as_deref())?;
+        if incomplete {
+            return Err(unverified_scan());
+        }
+        for scan in scan_results(&files, &links) {
             let Some(item) = scan.map_err(|_| unverified_scan())? else {
                 continue;
             };
@@ -269,6 +317,20 @@ fn verify(request: &ReportRequest, initial_count: u64) -> Result<Value, String> 
 
 fn unverified_scan() -> String {
     "hook_removal_report_scan_unavailable".to_owned()
+}
+
+fn scan_results<'a>(
+    files: &'a Candidates,
+    links: &'a Candidates,
+) -> impl Iterator<Item = Result<Option<SweepResult<'a>>, &'static str>> {
+    files
+        .iter()
+        .map(|(text, path)| Ok(Some(sweep_config_file(text, path, true))))
+        .chain(
+            links
+                .iter()
+                .map(|(text, path)| inspect_symlinked(text, path, true)),
+        )
 }
 
 pub(super) fn inspect_symlinked<'a>(

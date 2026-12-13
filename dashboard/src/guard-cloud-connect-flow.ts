@@ -11,7 +11,12 @@ export function safeCloudConnectUrl(value: string | null | undefined): string | 
   if (!value) return null;
   try {
     const url = new URL(value);
-    if (!url.hostname || url.username || url.password) return null;
+    if (!url.hostname || url.username || url.password || url.hash) return null;
+    // Only sign-in requests may be offered as links. Never open a callback
+    // carrying a grant or credential, even on an allowed issuer.
+    for (const key of url.searchParams.keys()) {
+      if (/^(?:code|token|access_token|refresh_token|id_token|api_key|relay_bearer|client_secret|code_verifier)$/i.test(key)) return null;
+    }
     const host = url.hostname.toLowerCase();
     const approvedHttps = url.protocol === "https:" && (host === "hol.org" || host.endsWith(".hol.org"));
     const localHttp = url.protocol === "http:" && LOOPBACK_HOSTS.has(host);
@@ -84,6 +89,7 @@ export function parseGuardCloudConnectHttp(
 async function readCloudConnect(
   method: "GET" | "POST",
   signal: AbortSignal,
+  enrollment = false,
 ): Promise<GuardCloudOpenStatus> {
   const response = await fetchGuardApi("/v1/cloud/connect", {
     method,
@@ -91,7 +97,7 @@ async function readCloudConnect(
     ...(method === "POST"
       ? {
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({}),
+          body: JSON.stringify(enrollment ? { network_enrollment: true } : {}),
         }
       : {}),
   });
@@ -101,7 +107,12 @@ async function readCloudConnect(
   } catch {
     payload = null;
   }
-  return parseGuardCloudConnectHttp(response.status, payload);
+  const status = parseGuardCloudConnectHttp(response.status, payload);
+  if (enrollment && (!status.connect_required || !isRecord(payload)
+    || !isRecord(payload.connect_flow) || payload.connect_flow.purpose !== "network_enrollment")) {
+    throw new Error("Guard could not verify the Networks sign-in. Try again.");
+  }
+  return status;
 }
 
 export async function withCloudRequestTimeout<T>(
@@ -136,6 +147,10 @@ type ReadCloudConnect = (
   method: "GET" | "POST",
   signal: AbortSignal,
 ) => Promise<GuardCloudOpenStatus>;
+
+export function startNetworkConsent(signal: AbortSignal) {
+  return startOrRecoverCloudConnect(signal, (method, next) => readCloudConnect(method, next, true));
+}
 
 export async function startOrRecoverCloudConnect(
   signal: AbortSignal,

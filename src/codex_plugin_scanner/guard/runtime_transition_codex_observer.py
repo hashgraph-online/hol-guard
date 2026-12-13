@@ -16,7 +16,6 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from . import codex_hook_command_line as _command_line
 from . import codex_hook_runtime_trust
 from .codex_hook_file_integrity import CodexHookIntegrityError, hook_validation_deadline
 from .codex_hook_integrity import manifest_refusal
@@ -128,7 +127,6 @@ def _observe(
         "deadline_ms": int(remaining * 1000),
         "legacy_store": _legacy_store(receipt_store),
         "config": str(config_path),
-        "windows": _command_line.hook_commands_use_windows_syntax(),
         "long_paths": {},
         "runtime_path": str(Path(codex_hook_runtime_trust.__file__)),
         "frozen": _frozen(artifact_binding),

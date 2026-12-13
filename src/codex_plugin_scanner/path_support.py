@@ -9,6 +9,9 @@ from urllib.parse import urlparse
 
 REMOTE_PREFIXES = ("https://", "git+", "github://")
 DEFAULT_SAFE_READ_LIMIT_BYTES = 1_048_576
+SECURITY_SCAN_EXCLUDED_DIRS = frozenset(
+    {"node_modules", ".git", "dist", ".next", "coverage", ".turbo", "__pycache__", ".venv", "venv"}
+)
 
 # Shared filename allowlist for license checks and safe autofix; no arbitrary suffixes.
 LICENSE_FILENAMES = tuple(

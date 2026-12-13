@@ -20,7 +20,7 @@ import json
 import os
 import shutil
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
@@ -87,6 +87,8 @@ _FIXED_TOOLS = {
     "todo": "todo",
     "todo_write": "todo_write",
     "ls": "ls",
+    # Oh My Pi's names-only `find`: an absolute `pattern` replaces `path` in the host's lookup.
+    "find": "find",
     # Claude Code's built-in question prompt reaches Guard only after the user answers.
     "ask_user_question": "AskUserQuestion",
     # Claude Code's session notification inbox: no arguments, host-queued results only.
@@ -107,6 +109,8 @@ _FIXED_TOOLS = {
     "claude_run_in_terminal": "mcp__terminal__run_in_terminal",
     # A web fetch reaches Guard as its own tool; only the URL decides it.
     "web_fetch": "WebFetch",
+    # Oh My Pi's search tool: a `query` sent to the user's search provider.
+    "web_search": "web_search",
     # Claude Code starts a subagent with a written brief; the brief is prompt text.
     "agent": "Agent",
     # Claude Code's and Qoder's task board: display text, task ids and a status.
@@ -375,26 +379,35 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
     # The baseline stays from before the first attempt, so an added row is never hidden. A
     # retried case then drops the rows the interrupted attempt queued, which say nothing about
     # the answer being judged.
-    # Hooks answer from local state: a review that reaches for a remote host fails the case.
-    with outbound_network_attempts() as attempts:
-        result = review_with_unavailable_retry(
-            case.case_id,
-            lambda deadline: worker.review_http_payload(
-                payload=payload,
-                params={},
-                default_harness=case.harness,
-                home_dir=fixture.home,
-                guard_home=fixture.guard_home,
-                workspace=fixture.cwd(case.cwd),
-                deadline=deadline,
-            ),
-            on_retry=approvals.mark_retry,
+    # Claude's PostToolUse output carries no reason code for a silent warning.
+    # Capture the native receipt from the final attempt to check that warning.
+    receipt: Mapping[str, object] | None = None
+    handle_receipt = worker._record_native_decision_receipt
+
+    def capture_receipt(value: object) -> Mapping[str, object] | None:
+        nonlocal receipt
+        receipt = handle_receipt(value)
+        return receipt
+
+    def review_attempt(deadline: float | None) -> dict[str, object]:
+        nonlocal receipt
+        receipt = None
+        return worker.review_http_payload(
+            payload=payload,
+            params={},
+            default_harness=case.harness,
+            home_dir=fixture.home,
+            guard_home=fixture.guard_home,
+            workspace=fixture.cwd(case.cwd),
+            deadline=deadline,
         )
+
+    # Hooks answer from local state: a review that reaches for a remote host fails the case.
+    with outbound_network_attempts() as attempts, pytest.MonkeyPatch.context() as patch:
+        patch.setattr(worker, "_record_native_decision_receipt", capture_receipt)
+        result = review_with_unavailable_retry(case.case_id, review_attempt, on_retry=approvals.mark_retry)
     assert not attempts, f"{case.case_id}: hook review used the network: {attempts}"
-    # Claude's PostToolUse output carries no reason code, so a silent policy
-    # warning is visible only in the native receipt the review just wrote.
-    receipt = worker._last_native_decision_receipt
-    if "reason_code" not in result and isinstance(receipt, dict) and isinstance(receipt.get("reason_code"), str):
+    if "reason_code" not in result and receipt is not None and isinstance(receipt.get("reason_code"), str):
         result = {**result, "reason_code": receipt["reason_code"]}
     _ROWS[case.case_id] = approvals.rows()
     routed = _harness_route(case, result, payload, fixture)

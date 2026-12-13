@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use serde_json::{json, Value};
 
-use super::{encode, DirectEvidenceQueue};
+use super::{encode, Batch, DirectEvidenceQueue};
 
 const PAGES_PER_WAKE: usize = 8;
 const BATCH_EXPIRED: &str = "direct_hook_evidence_batch_deadline";
@@ -24,17 +24,19 @@ pub(super) struct CommittedBatch {
     pub(super) remaining: usize,
     pub(super) failure: Option<String>,
     pub(super) store_fatal: Option<Value>,
+    pub(super) store_fatal_repair: Option<String>,
     pub(super) legacy_quiesced: Option<bool>,
     pub(super) native_totals: Option<Value>,
 }
 
 impl CommittedBatch {
+    #[cfg(test)]
     pub(super) fn into_wire(
         self,
         queue: &DirectEvidenceQueue,
         acknowledged: Option<&str>,
     ) -> Result<Vec<u8>, String> {
-        self.into_wire_with_consumer(queue, acknowledged, None)
+        self.into_wire_with_consumer(queue, acknowledged, None, None)
     }
 
     pub(super) fn into_wire_with_consumer(
@@ -42,6 +44,7 @@ impl CommittedBatch {
         queue: &DirectEvidenceQueue,
         acknowledged: Option<&str>,
         consumer: Option<Value>,
+        batch: Option<&Batch>,
     ) -> Result<Vec<u8>, String> {
         let failed = self.failure.is_some();
         let mut page = json!({
@@ -57,6 +60,9 @@ impl CommittedBatch {
         if let Some(id) = acknowledged {
             page["store_fatal_ack"] = json!(id);
         }
+        if let Some(id) = self.store_fatal_repair {
+            page["store_fatal_repair"] = json!(id);
+        }
         if let Some(consumer) = consumer {
             page["consumer"] = consumer;
         }
@@ -65,6 +71,10 @@ impl CommittedBatch {
         }
         if let Some(totals) = self.native_totals {
             page["native_totals"] = totals;
+        }
+        if let Some(batch) = batch.filter(|batch| batch.observation.is_some()) {
+            page["observation"] =
+                super::observation::project(batch, &page, self.store_fatal.as_ref());
         }
         encode(page, self.store_fatal)
     }

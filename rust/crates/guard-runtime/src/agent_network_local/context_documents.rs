@@ -27,6 +27,18 @@ impl Drop for ContextDocumentDraft {
     }
 }
 
+impl ContextDocumentDraft {
+    pub(super) fn relay_expiry(&self, epoch: u64) -> Option<&str> {
+        if self.disclosure_class == "work-request-v1" {
+            let deadline = super::work::offer_deadline(&self.documents, &self.package_id, epoch)?;
+            if deadline != self.expires_at {
+                return None;
+            }
+        }
+        Some(&self.expires_at)
+    }
+}
+
 fn source_digest(documents: &[ContextDocument]) -> Result<String, &'static str> {
     let bytes = documents
         .iter()

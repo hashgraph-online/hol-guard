@@ -143,7 +143,7 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::HookDirect(request) => {
                 crate::hook_direct::evaluate(request, require_policy_store()?)
             }
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             ResidentOperationV1::HookDirectReadiness(request) => {
                 crate::hook_direct_readiness::evaluate(&request, require_policy_store()?)
             }

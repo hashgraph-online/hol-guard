@@ -75,6 +75,14 @@ class IntegrationResult:
     metadata: dict[str, str] = field(default_factory=dict)
 
 
+@dataclass(frozen=True, slots=True, order=True)
+class DependencyDeclaration:
+    """Public shape of one declared dependency, without an identity or requirement."""
+
+    ecosystem: str
+    scopes: tuple[str, ...]
+
+
 @dataclass(frozen=True, slots=True)
 class PackageSummary:
     """Detected package summary for reporting."""
@@ -87,6 +95,10 @@ class PackageSummary:
     version: str | None = None
     components: tuple[str, ...] = ()
     declared_capabilities: tuple[str, ...] = ()
+    marketplace_manifest_path: str | None = None
+    marketplace_entry_name: str | None = None
+    dependencies: tuple[DependencyDeclaration, ...] = ()
+    dependencies_incomplete: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,6 +183,15 @@ def max_severity(findings: tuple[Finding, ...]) -> Severity | None:
     if not findings:
         return None
     return max(findings, key=lambda finding: SEVERITY_ORDER[finding.severity]).severity
+
+
+def should_fail_for_severity(result: ScanResult, threshold: str | None) -> bool:
+    """Return True when the result contains a finding at or above the threshold."""
+
+    if not threshold or threshold.lower() == "none":
+        return False
+    threshold_severity = severity_from_value(threshold)
+    return any(SEVERITY_ORDER[finding.severity] >= SEVERITY_ORDER[threshold_severity] for finding in result.findings)
 
 
 GRADE_LABELS: dict[str, str] = {

@@ -42,7 +42,22 @@ def successful_stdio_trace(trace: Mapping[str, object]) -> bool:
     exit_code = trace.get("returncode")
     return (
         trace.get("transport") == "stdio"
+        and trace.get("discoveryComplete") is True
         and trace.get("timed_out") is False
         and type(exit_code) is int
         and exit_code == 0
     )
+
+
+def failed_stdio_case(verification: Mapping[str, object] | None) -> bool:
+    """Recognize stdio failures that occur before a receipt can be produced."""
+    cases = verification.get("cases") if verification is not None else None
+    if not isinstance(cases, list):
+        return False
+    for case in cases:
+        if not isinstance(case, Mapping) or case.get("component") != "mcp" or case.get("passed") is not False:
+            continue
+        name = case.get("name")
+        if isinstance(name, str) and (name.startswith("stdio ") or " · stdio " in name):
+            return True
+    return False

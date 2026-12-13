@@ -24,6 +24,8 @@ from codex_plugin_scanner.score_registry import SCORE_DIMENSION_WEIGHTS, SECURIT
 from codex_plugin_scanner.verification import RuntimeTrace, VerificationResult
 
 TEST_NOW = datetime(2026, 11, 30, tzinfo=timezone.utc)
+REVISION = "a" * 40
+PACKAGE_DIGEST = "sha256:" + "b" * 64
 
 
 def test_universal_result_keeps_identity_and_security_decision_separate() -> None:
@@ -49,14 +51,14 @@ def test_universal_result_keeps_identity_and_security_decision_separate() -> Non
         replace(result, integrations=(IntegrationResult("optional", "skipped", "not available"),)),
         profile="strict-security",
         policy_pass=False,
-        source_revision="abc123",
-        package_digest="sha256:example",
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
         now=TEST_NOW,
     )
 
     universal = payload["universal"]
     assert universal["schemaVersion"] == "universal-scan-result.v1"
-    assert universal["artifact"]["sourceRevision"] == "abc123"
+    assert universal["artifact"]["sourceRevision"] == REVISION
     assert universal["decision"]["securityScore"] == 42
     assert universal["decision"]["weightedScore"] == 0
     assert universal["decision"]["scoreVersion"] == SECURITY_SCORE_VERSION
@@ -71,25 +73,6 @@ def test_universal_result_keeps_identity_and_security_decision_separate() -> Non
     assert universal["decision"]["confidence"] == "medium"
     assert "sourcePath" not in universal["artifact"]
     assert "/private/worktree/source" not in str(universal)
-
-
-def test_universal_result_includes_declared_capabilities_without_behavior() -> None:
-    result = ScanResult(
-        score=90,
-        grade="A",
-        categories=(),
-        timestamp="2026-11-28T00:00:00Z",
-        plugin_dir="plugin",
-        declared_capabilities=("tools:search", "network_destinations:example.test/mcp"),
-    )
-
-    universal = build_json_payload(result, now=TEST_NOW)["universal"]
-
-    snapshot = universal["capabilitySnapshot"]
-    assert snapshot["declared"] == ["network_destinations:example.test/mcp", "tools:search"]
-    assert snapshot["observed"] == []
-    assert len(snapshot["digest"]) == 64
-    assert universal["drift"]["status"] == "observed"
 
 
 def test_universal_result_exposes_a_public_artifact_graph_for_mixed_surfaces() -> None:
@@ -180,8 +163,8 @@ def test_universal_result_does_not_penalize_absent_optional_surfaces() -> None:
 
     universal = build_json_payload(
         result,
-        source_revision="abc123",
-        package_digest="sha256:example",
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
         now=TEST_NOW,
     )["universal"]
     assert universal["decision"]["safetyGate"] == "pass"
@@ -266,36 +249,6 @@ def test_universal_gate_downgrades_failed_verification() -> None:
     assert "verification_failed" in universal["decision"]["reasonCodes"]
 
 
-def test_universal_high_risk_score_is_capped_at_69() -> None:
-    finding = Finding(
-        rule_id="SEC-HIGH",
-        severity=Severity.HIGH,
-        category="security",
-        title="High finding",
-        description="A high-risk finding needs review.",
-    )
-    result = ScanResult(
-        score=100,
-        grade="A",
-        categories=(CategoryResult("security", (CheckResult("fixture", True, 100, 100, "passed"),)),),
-        timestamp="2026-11-28T00:00:00Z",
-        plugin_dir="plugin",
-        findings=(finding,),
-        severity_counts=build_severity_counts((finding,)),
-    )
-
-    universal = build_json_payload(
-        result,
-        source_revision="abc123",
-        package_digest="sha256:example",
-        now=TEST_NOW,
-    )["universal"]
-
-    assert universal["decision"]["weightedScore"] == 69
-    assert universal["decision"]["safetyGate"] == "review"
-    assert "score_capped_high_risk" in universal["decision"]["reasonCodes"]
-
-
 def test_universal_behavior_receipts_omit_trace_names() -> None:
     result = ScanResult(
         score=100,
@@ -319,6 +272,7 @@ def test_universal_behavior_receipts_omit_trace_names() -> None:
                 stderr="[stderr redacted; 0 bytes; sha256=" + "0" * 64 + "]",
                 transport="stdio",
                 protocol_version="2025-11-25",
+                discovery_complete=True,
                 capabilities=("tools",),
                 evidence_hash="1" * 64,
             ),
@@ -327,37 +281,36 @@ def test_universal_behavior_receipts_omit_trace_names() -> None:
 
     universal = build_json_payload(
         result,
-        source_revision="abc123",
-        package_digest="sha256:example",
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
         verification=verification,
         now=TEST_NOW,
     )["universal"]
     assert universal["decision"]["tier"] == "verified"
     assert universal["decision"]["confidence"] == "high"
+    assert universal["decision"]["weightedScore"] < 90
+    without_digest = build_json_payload(result, source_revision=REVISION, verification=verification, now=TEST_NOW)[
+        "universal"
+    ]
+    assert without_digest["decision"]["tier"] == "reviewed"
+    assert without_digest["decision"]["confidence"] == "medium"
     behavior = next(entry for entry in universal["evidence"] if entry["type"] == "behavior")
     assert behavior["receipts"][0]["name"] is None
     assert behavior["expiresAt"] == "2026-12-05T00:00:00Z"
     assert "private/maintainer-host" not in json.dumps(universal)
-
-
-def test_universal_static_result_cannot_claim_verified_without_a_trace() -> None:
-    result = ScanResult(
-        score=100,
-        grade="A",
-        categories=(),
-        timestamp="2026-11-28T00:00:00Z",
-        plugin_dir="plugin",
-        severity_counts=build_severity_counts(()),
-    )
-    universal = build_json_payload(
+    shorter = build_json_payload(
         result,
-        source_revision="abc123",
-        package_digest="sha256:example",
-        verification=VerificationResult(verify_pass=True, cases=(), workspace="plugin", traces=()),
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
+        verification=verification,
         now=TEST_NOW,
+        evidence_max_age_hours={"behavior": 48},
     )["universal"]
-    assert universal["decision"]["tier"] == "reviewed"
-    assert universal["decision"]["confidence"] == "medium"
+    assert next(entry for entry in shorter["evidence"] if entry["type"] == "behavior")["expiresAt"] == (
+        "2026-11-30T00:00:00Z"
+    )
+    assert shorter["decision"]["freshness"] == "stale"
+    assert shorter["decision"]["tier"] == "reviewed"
 
 
 def test_universal_result_marks_expired_evidence_for_review() -> None:
@@ -372,8 +325,8 @@ def test_universal_result_marks_expired_evidence_for_review() -> None:
 
     universal = build_json_payload(
         result,
-        source_revision="abc123",
-        package_digest="sha256:example",
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
         now=TEST_NOW,
     )["universal"]
 
@@ -458,8 +411,8 @@ def test_remote_evidence_does_not_claim_runtime_verified() -> None:
 
     universal = build_json_payload(
         result,
-        source_revision="abc123",
-        package_digest="sha256:example",
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
         verification=verification,
         now=TEST_NOW,
     )["universal"]
@@ -467,6 +420,12 @@ def test_remote_evidence_does_not_claim_runtime_verified() -> None:
     assert universal["decision"]["tier"] == "reviewed"
     assert universal["decision"]["confidence"] == "medium"
     assert any(entry["type"] == "remote" for entry in universal["evidence"])
+    shorter = build_json_payload(result, verification=verification, now=TEST_NOW, evidence_max_age_hours={"remote": 6})[
+        "universal"
+    ]
+    assert next(entry for entry in shorter["evidence"] if entry["type"] == "remote")["expiresAt"] == (
+        "2026-11-28T06:00:00Z"
+    )
 
 
 def test_capability_snapshot_and_drift_are_source_bound() -> None:
@@ -492,6 +451,7 @@ def test_capability_snapshot_and_drift_are_source_bound() -> None:
                 stderr="",
                 transport="stdio",
                 capabilities=("tools", "prompts"),
+                discovery_complete=True,
                 evidence_hash="a" * 64,
             ),
             RuntimeTrace(
@@ -523,6 +483,16 @@ def test_capability_snapshot_and_drift_are_source_bound() -> None:
     )["universal"]
     assert second["drift"]["status"] == "unchanged"
     assert second["drift"]["changedCapabilities"] == []
+    assert snapshot["stdioDiscoveryVerified"] is True
+
+    legacy_snapshot = {key: value for key, value in snapshot.items() if key != "stdioDiscoveryVerified"}
+    legacy_baseline = build_json_payload(
+        result,
+        verification=verification,
+        previous_capability_snapshot=legacy_snapshot,
+        now=TEST_NOW,
+    )["universal"]
+    assert legacy_baseline["drift"] == {"status": "unknown", "changedCapabilities": []}
 
     changed = build_json_payload(
         result,

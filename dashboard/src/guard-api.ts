@@ -1195,6 +1195,10 @@ async function fetchWithGuardAuthOnce(input: RequestInfo, init?: RequestInit): P
   if (response.status !== 401 || !guardToken || input instanceof Request) {
     return response;
   }
+  if (typeof input === "string" && input.startsWith("/v1/agent-network/broker/")
+    && (await response.clone().json().catch(() => null))?.error === "network_consent_required") {
+    return response;
+  }
   const refreshedGuardToken = await refreshGuardDashboardSession(guardToken, init?.signal);
   if (!refreshedGuardToken || refreshedGuardToken === guardToken) {
     return response;
@@ -2523,6 +2527,7 @@ export type AgentNetworkPendingContextSend = {
 };
 
 export type AgentNetworkLocalStatus = {
+  enrollment_auth?: "cloud_dpop_v1";
   schema_version: string;
   alpha_eligible: boolean;
   enabled: boolean;
@@ -2554,58 +2559,6 @@ export async function fetchAgentNetworkStatus(): Promise<AgentNetworkLocalStatus
 
 export async function fetchAgentNetworkCapability(): Promise<Record<string, unknown>> {
   return readJson<Record<string, unknown>>("/v1/agent-network/capability");
-}
-
-export type AgentNetworkEnrollmentQuote = {
-  quote_id: string;
-  expires_at: string;
-  registration_fee_credits: number | null;
-};
-
-export type AgentNetworkEnrollment = {
-  runtime_id: string;
-  uaid: string | null;
-  registration: "pending" | "registered" | "failed";
-  awaiting_credits: boolean;
-};
-
-export type AgentNetworkEnrollmentConfirmation = {
-  display_name: string;
-  declared_provider: string;
-  quote_id: string;
-  accepted_fee_credits: number;
-};
-
-export class AgentNetworkEnrollmentConflictError extends Error {}
-
-export function quoteAgentNetworkEnrollment(ownerKey: string): Promise<AgentNetworkEnrollmentQuote> {
-  return readJson("/v1/agent-network/broker/quote", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ owner_key: ownerKey }),
-  });
-}
-
-export async function confirmAgentNetworkEnrollment(
-  ownerKey: string, { display_name, declared_provider, quote_id, accepted_fee_credits }: AgentNetworkEnrollmentConfirmation,
-): Promise<AgentNetworkEnrollment> {
-  const response = await fetchWithGuardAuth("/v1/agent-network/broker/register", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ display_name, declared_provider, quote_id, accepted_fee_credits, owner_key: ownerKey }),
-  });
-  if (response.status === 409) throw new AgentNetworkEnrollmentConflictError();
-  if (!response.ok) throw new Error("Guard could not confirm registration.");
-  return response.json();
-}
-
-export function checkAgentNetworkEnrollment(ownerKey: string, runtimeId: string): Promise<AgentNetworkEnrollment> {
-  return readJson("/v1/agent-network/broker/registration", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ owner_key: ownerKey, runtime_id: runtimeId }),
-  });
-}
-
-export function connectAgentNetworkEnrollment(ownerKey: string, runtimeId: string): Promise<{ relay_uaid: string }> {
-  return readJson("/v1/agent-network/broker/pair", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ owner_key: ownerKey, runtime_id: runtimeId }),
-  });
 }
 
 export type AgentNetworkInvite = {
@@ -2743,7 +2696,7 @@ export type AgentNetworkContextProposal = {
     expires_at: string;
   };
   state: "quarantined" | "admitted" | "rejected" | "reported";
-  verified_source?: { network_id: string; sender_key_id: string };
+  verified_source?: { network_id: string; sender_key_id: string; ciphertext_digest: string };
   cigar_scope_id?: string | null;
   contains_local_evidence?: boolean;
 };
@@ -2755,6 +2708,7 @@ export async function fetchAgentNetworkContextProposals(): Promise<{ items: Agen
 }
 
 export function prepareAgentNetworkContext(input: {
+  disclosure?: "work-request-v1";
   networkId: string;
   recipientKeyId: string;
   packageId: string;
@@ -2768,15 +2722,25 @@ export function prepareAgentNetworkContext(input: {
       network_id: input.networkId,
       context_documents: {
         recipient_key_id: input.recipientKeyId, package_id: input.packageId,
-        disclosure_class: "summary", expires_at: input.expiresAt,
+        disclosure_class: input.disclosure ?? "summary", expires_at: input.expiresAt,
         documents: [{ id: "context-note", text: input.text, start_line: 1 }],
       },
     }),
   });
 }
 
+export type NetworkWorkPreview = {
+  mode: "plan" | "run";
+  budget_units: number;
+  deadline_at: string;
+  capability_pack_digest: string;
+  network_id: string;
+  sender_key_id: string;
+  source_digest: string;
+};
+
 export function previewAgentNetworkContext(packageId: string, signal: AbortSignal) {
-  return readJson<{ package_id: string; documents: { id: string; text: string }[] }>(
+  return readJson<{ package_id: string; ciphertext_digest: string; documents: { id: string; text: string }[]; work?: NetworkWorkPreview }>(
     `/v1/agent-network/context/proposals/${encodeURIComponent(packageId)}/preview`,
     { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal, cache: "no-store" },
   );
@@ -2785,12 +2749,13 @@ export function previewAgentNetworkContext(packageId: string, signal: AbortSigna
 export async function updateAgentNetworkContextProposal(
   packageId: string,
   action: "admit" | "reject" | "report",
+  ciphertext_digest?: string,
   reason?: string,
 ): Promise<{ package_id: string; state: string }> {
   return readJson(`/v1/agent-network/context/proposals/${encodeURIComponent(packageId)}/${action}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(reason ? { reason } : {}),
+    body: JSON.stringify({ ciphertext_digest, reason }),
   });
 }
 
@@ -2817,8 +2782,11 @@ export async function submitAgentNetworkHookEffect(effect: Record<string, unknow
 
 export type AgentNetworkWorkItem = {
   work_id: string;
+  origin?: { network_id: string; sender_key_id: string; epoch: number; package_id: string; scope_id?: string } | null;
+  capability_pack_digest?: string;
+  pending_control?: { action: "pause" | "stop" | "cancel" | "expire"; requested_at: string } | null;
   mode: "plan" | "run";
-  state: "awaiting_approval" | "approved" | "running" | "paused" | "stopped" | "canceled" | "expired" | "completed";
+  state: "awaiting_approval" | "approved" | "dispatching" | "running" | "paused" | "stopped" | "canceled" | "expired" | "completed" | "failed";
   budget_units: number;
   deadline_at: string;
   result_digest: string | null;
@@ -2850,14 +2818,13 @@ export async function requestAgentNetworkWork(request: {
 
 export async function updateAgentNetworkWork(
   workId: string,
-  action: "start" | "pause" | "stop" | "cancel" | "expire" | "result",
-  body: Record<string, unknown> = {},
+  action: "pause" | "stop" | "cancel" | "expire",
 ): Promise<{ work_id: string; state: string; result_digest: string | null }> {
   return readJson(`/v1/agent-network/work/${encodeURIComponent(workId)}/${action}`, {
     method: "POST",
     signal: AbortSignal.timeout(20_000),
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify({}),
   });
 }
 
@@ -2914,7 +2881,11 @@ export type AgentNetworkAuditRecord = {
 };
 
 export async function fetchAgentNetworkAudit(): Promise<{ items: AgentNetworkAuditRecord[]; recovery_required: boolean }> {
-  return readJson<{ items: AgentNetworkAuditRecord[]; recovery_required: boolean }>("/v1/agent-network/audit");
+  const audit = await readJson<{ items: AgentNetworkAuditRecord[]; recovery_required: boolean }>("/v1/agent-network/audit");
+  if (!Array.isArray(audit?.items) || !audit.items.every(event =>
+    event && [event.event_id, event.action, event.target_digest, event.outcome, event.at].every(field => typeof field === "string")
+  )) throw new Error("Invalid Network audit response");
+  return audit;
 }
 
 export type AgentNetworkRecovery = {

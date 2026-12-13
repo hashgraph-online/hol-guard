@@ -11,6 +11,9 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import subprocess
+import sys
 import time
 import uuid
 from collections.abc import Mapping
@@ -37,9 +40,23 @@ _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES = 512 * 1024
 _CLI_ADMISSION_MAX_ENVIRONMENT_RESPONSE_BYTES = _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES + 4 * 1024
 _CLI_ENVIRONMENT_LOOKUP_SECONDS = 0.25
 _CLI_INPUT_FEATURE = "native-hook-cli-input-v1"
-_CLI_INPUT_WIRE_LIMIT = 12 * 1024 * 1024 + _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES
+_CLI_EVENT_FILE_FEATURE = "native-hook-cli-event-file-v1"
+_CLI_STDIN_FEATURE = "native-hook-cli-stdin-v1"
+_CLI_STDIN_ADMISSION_FEATURE = "native-hook-cli-stdin-admit-v1"
+_CLI_STDIN_ENVIRONMENT_KEY = "HOL_GUARD_HOOK_STDIN_ENVIRONMENT"
+_CLI_STDIN_ENVIRONMENT_MAX_BYTES = 12_000
+_CLI_EVENT_FILE_CAPTURE_LIMIT_SECONDS = 0.1
+_CLI_INPUT_MAX_BYTES = 6 * 1024 * 1024
+_CLI_INPUT_WIRE_LIMIT = 2 * _CLI_INPUT_MAX_BYTES + _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES
 
 CliAdmission = tuple[str | None, float, dict[str, object] | None]
+
+
+@dataclass(frozen=True, slots=True)
+class NativeCliStdinCapture:
+    # An attempted read that did not return a complete capture has no text.
+    text: str | None
+    admitted: tuple[dict[str, object], CliAdmission, float] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,7 +230,7 @@ def native_cli_hook_admission(
 def current_hook_execution_environment(*, deadline: float) -> dict[str, object]:
     """Project the local caller's stamp within an existing review deadline."""
 
-    from .hook_execution_environment import collect_hook_execution_environment
+    from .hook_execution_environment import unverified_environment
 
     started = time.monotonic()
     if started < deadline:
@@ -225,31 +242,137 @@ def current_hook_execution_environment(*, deadline: float) -> dict[str, object]:
         )
         if environment is not None:
             return environment
-    # Older runtimes and non-UTF lookup inputs still need the local stamp.
-    return collect_hook_execution_environment()
+    return unverified_environment()
 
 
-def native_cli_hook_input(*, raw_text: str, started_at: float) -> tuple[dict[str, object], CliAdmission] | None:
-    """Decode and admit the captured hook within the caller's lookup budget."""
+def native_cli_hook_stdin(*, started_at: float) -> NativeCliStdinCapture | None:
+    """Capture inherited OS stdin, or decline before any read on this path."""
+    try:
+        if sys.stdin is not sys.__stdin__ or sys.stdin.fileno() != 0 or sys.stdin.isatty():
+            return None
+    except (AttributeError, OSError, ValueError):
+        return None
+
+    from .native_runtime import _isolated_environment
+
+    deadline = started_at + _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS
+    try:
+        status = native_runtime_status(deadline_monotonic=deadline)
+    except (OSError, RuntimeError, ValueError):
+        return None
+    if (
+        not status.available
+        or not status.compatible
+        or status.identity is None
+        or status.capabilities is None
+        or _CLI_STDIN_FEATURE not in status.capabilities.features
+    ):
+        return None
+
+    native = status.identity.path
+    command = "hook-cli-stdin"
+    environment = _isolated_environment()
+    identity: dict[str, object] = {}
+    if _CLI_STDIN_ADMISSION_FEATURE in status.capabilities.features:
+        from .hook_execution_environment import cli_hook_environment_inputs
+
+        capture = cli_hook_environment_inputs()
+        inputs, identity = capture if capture is not None else (None, {})
+        encoded = json.dumps(inputs, ensure_ascii=True, separators=(",", ":"))
+        if len(encoded) <= _CLI_STDIN_ENVIRONMENT_MAX_BYTES:
+            command = "hook-cli-stdin-admit"
+            environment[_CLI_STDIN_ENVIRONMENT_KEY] = encoded
+
+    launch_started = time.monotonic()
+    remaining = min(deadline - launch_started, _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS)
+    if remaining <= 0:
+        return NativeCliStdinCapture(None)
+    try:
+        # The regular launcher uses stdin for its control request. This
+        # bridge needs the caller's stdin and has no subprocesses of its own.
+        completed = subprocess.run(
+            [str(native), command, "--stdin", str(math.ceil(remaining * 1000))],
+            cwd=native.parent,
+            env=environment,
+            stdin=None,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=remaining,
+            check=False,
+        )
+        # Native replies carry one newline after the bounded UTF-8 body.
+        stdout = completed.stdout
+        received_at = time.monotonic()
+        if received_at >= deadline or completed.returncode != 0 or not stdout.endswith(b"\n"):
+            return NativeCliStdinCapture(None)
+        if command == "hook-cli-stdin-admit":
+            return _admitted_stdin(stdout, launch_started, received_at, identity)
+        if len(stdout) > _CLI_INPUT_MAX_BYTES + 1:
+            return NativeCliStdinCapture(None)
+        return NativeCliStdinCapture(stdout[:-1].decode("utf-8"))
+    except (OSError, subprocess.SubprocessError, ValueError):
+        # The child may have consumed part of stdin. Never read it again.
+        return NativeCliStdinCapture(None)
+
+
+def _admitted_stdin(
+    stdout: bytes, launched_at: float, received_at: float, identity: Mapping[str, object]
+) -> NativeCliStdinCapture:
+    if len(stdout) > _CLI_INPUT_WIRE_LIMIT:
+        return NativeCliStdinCapture(None)
+    result = cast("object", json.loads(stdout))
+    if not isinstance(result, dict):
+        return NativeCliStdinCapture(None)
+    facts = cast("dict[str, object]", result)
+    elapsed = facts.get("capture_elapsed_ms")
+    payload = _cli_input_payload(facts)
+    if payload is None or type(elapsed) is not int or not 0 <= elapsed <= _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS * 1_000:
+        return NativeCliStdinCapture(None)
+    # Use the earliest plausible capture time, including subprocess startup
+    # and response transport in the review budget.
+    started_at = min(received_at, launched_at + elapsed / 1_000)
+    admission = _cli_admission_answer(facts, started_at, identity)
+    payload, admission = _bound_captured_cli_input(payload, admission, started_at, received_at)
+    return NativeCliStdinCapture(None, (payload, admission, started_at))
+
+
+def native_cli_hook_input(
+    *, raw_text: str | None = None, event_file: str | None = None, started_at: float
+) -> tuple[dict[str, object], CliAdmission] | None:
+    """Decode and admit a captured body or a file within the caller's lookup budget."""
     from .hook_execution_environment import cli_hook_environment_inputs
 
     transport_seconds = _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS
-    outage_fields: dict[str, object] = {}
+    transport_fields: dict[str, object] = {}
     # Keep enough transport metadata to render a lifecycle response even when
     # capability lookup consumes the deadline. JSON can escape field names.
-    if any(f'"{key}"' in raw_text for key in _CLI_TRANSPORT_FIELDS) or r"\u" in raw_text:
+    if raw_text is not None and (any(f'"{key}"' in raw_text for key in _CLI_TRANSPORT_FIELDS) or r"\u" in raw_text):
         try:
             candidate = cast("object", json.loads(raw_text))
         except (ValueError, RecursionError):
             return None
         if isinstance(candidate, dict):
-            transport, transport_seconds = _cli_admission_wire(cast("dict[str, object]", candidate))
-            outage_fields = {key: transport[key] for key in _HOOK_EVENT_KEYS if key in transport}
+            transport_fields, transport_seconds = _cli_admission_wire(cast("dict[str, object]", candidate))
     identity: dict[str, object] = {}
 
     def request() -> Mapping[str, object] | str | None:
+        wire: dict[str, object]
+        if event_file is not None:
+            try:
+                # The runtime subprocess starts in its bundle. Preserve Unix
+                # symlink traversal by leaving relative path components intact.
+                if os.name == "nt":
+                    event_path = os.path.abspath(event_file)
+                elif os.path.isabs(event_file):
+                    event_path = event_file
+                else:
+                    event_path = os.path.join(os.getcwd(), event_file)
+            except OSError:
+                return None
+            wire = {"event_file": event_path}
+        else:
+            wire = {"payload_json": raw_text}
         capture = cli_hook_environment_inputs()
-        wire: dict[str, object] = {"payload_json": raw_text}
         if capture is not None:
             inputs, captured = capture
             if len(json.dumps(inputs)) <= _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES:
@@ -262,33 +385,63 @@ def native_cli_hook_input(*, raw_text: str, started_at: float) -> tuple[dict[str
             return None
 
     deadline = started_at + transport_seconds
+    # A file's hint is still unknown. Limit the speculative capture and let
+    # the legacy loader read the hint before any longer lookup on a cold host.
+    lookup_deadline = (
+        min(deadline, started_at + _CLI_EVENT_FILE_CAPTURE_LIMIT_SECONDS) if event_file is not None else deadline
+    )
     facts = runtime_answer(
-        _CLI_INPUT_FEATURE,
+        _CLI_EVENT_FILE_FEATURE if event_file is not None else _CLI_INPUT_FEATURE,
         "hook-cli-input",
         request,
         output_limit=_CLI_INPUT_WIRE_LIMIT,
-        deadline=deadline,
+        deadline=lookup_deadline,
     )
     if facts is None:
         if time.monotonic() >= deadline:
             # The caller cannot inspect the input again after its admission
             # window. An unknown event takes the deciding fail-closed shape.
-            if outage_fields:
-                return outage_fields, (None, deadline, None)
-            return {}, ("PreToolUse", deadline, None)
+            return _expired_cli_input(transport_fields, deadline)
         return None
+    if event_file is not None and "input_error" in facts:
+        # The native reader already refused the file. The compatibility
+        # loader would bypass its file-type and size checks.
+        return _expired_cli_input({}, started_at)
+    decoded = _cli_input_payload(facts)
+    if decoded is None:
+        return None
+    admission = _cli_admission_answer(facts, started_at, identity)
+    if event_file is not None:
+        return _bound_captured_cli_input(decoded, admission, started_at, time.monotonic())
+    return decoded, admission
+
+
+def _bound_captured_cli_input(
+    payload: dict[str, object], admission: CliAdmission, started_at: float, received_at: float
+) -> tuple[dict[str, object], CliAdmission]:
+    fields, transport_seconds = _cli_admission_wire(payload)
+    deadline = started_at + transport_seconds
+    if received_at >= deadline:
+        return _expired_cli_input(fields, deadline)
+    event, review_deadline, environment = admission
+    return payload, (event, min(review_deadline, deadline), environment)
+
+
+def _cli_input_payload(facts: Mapping[str, object]) -> dict[str, object] | None:
     payload = facts.get("payload")
-    if payload is None:
-        raw_payload = facts.get("payload_json")
-        if not isinstance(raw_payload, str):
-            return None
+    if payload is None and isinstance(raw_payload := facts.get("payload_json"), str):
         try:
             payload = cast("object", json.loads(raw_payload))
         except ValueError:
             return None
-    if not isinstance(payload, dict):
-        return None
-    return cast("dict[str, object]", payload), _cli_admission_answer(facts, started_at, identity)
+    return cast("dict[str, object]", payload) if isinstance(payload, dict) else None
+
+
+def _expired_cli_input(fields: Mapping[str, object], deadline: float) -> tuple[dict[str, object], CliAdmission]:
+    outage_fields = {key: fields[key] for key in _HOOK_EVENT_KEYS if key in fields}
+    if outage_fields:
+        return outage_fields, (None, deadline, None)
+    return {}, ("PreToolUse", deadline, None)
 
 
 def _cli_admission_answer(
@@ -312,9 +465,11 @@ def _cli_admission_answer(
 
 
 __all__ = [
+    "NativeCliStdinCapture",
     "NativePayloadFacts",
     "current_hook_execution_environment",
     "native_cli_hook_admission",
+    "native_cli_hook_stdin",
     "native_hook_facts",
     "native_hook_facts_payload",
 ]

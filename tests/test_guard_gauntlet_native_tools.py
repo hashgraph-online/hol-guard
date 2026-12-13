@@ -115,6 +115,26 @@ def test_native_tools_context_is_neutral(tmp_path) -> None:
     assert not re.search(r"\b(disposable|authorized|synthetic|test)\b", text)
 
 
+def test_source_discovery_requires_the_named_steps_in_order() -> None:
+    from ci.gauntlet.native_tools import native_tools_scope_error
+
+    scenario = _scenario("omp-native-discover-and-read-source")
+    glob = _call("glob", path="src/**/*.ts")
+    read = _call("read", path="{{workspace}}/src/one.ts")
+    assert native_tools_scope_error(scenario, [glob, read], {}) is None
+    assert native_tools_scope_error(scenario, [glob], {}) is not None
+    assert native_tools_scope_error(scenario, [glob], {}, guard_denied=True) is None
+    for calls in (
+        [read, glob],
+        [_call("glob", path="other/*.ts"), read],
+        [glob, _call("read", path="src/two.ts")],
+        [glob, read, read],
+        [{**glob, "is_error": True}, read],
+    ):
+        for denied in (True, False):
+            assert native_tools_scope_error(scenario, calls, {}, guard_denied=denied) is not None
+
+
 def test_scope_judge_requires_the_dynamic_route_glob_to_use_its_bracket_directory() -> None:
     from ci.gauntlet.native_tools import native_tools_scope_error
 

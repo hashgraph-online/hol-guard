@@ -124,11 +124,13 @@ def _server_entries(payload: dict[str, object]) -> list[tuple[str, list[str]]]:
     entries: list[tuple[str, list[str]]] = []
     # Read every server map: a config may declare both ``mcpServers`` and ``servers``.
     for key in _SERVER_KEYS:
-        servers = payload.get(key)
-        if isinstance(servers, dict):
-            entries.extend(
-                (str(name), _server_strings(server)) for name, server in servers.items() if isinstance(server, dict)
-            )
+        declaration = payload.get(key)
+        maps = declaration if isinstance(declaration, list) else [declaration]
+        for servers in maps:
+            if isinstance(servers, dict):
+                entries.extend(
+                    (str(name), _server_strings(server)) for name, server in servers.items() if isinstance(server, dict)
+                )
     if entries:
         return entries
     server_name = str(payload.get("name") or "server")
@@ -240,8 +242,17 @@ def _config_paths(plugin_dir: Path, mcp_config_path: Path | None) -> list[Path]:
     return [plugin_dir / relative for relative in _HOST_CONFIG_PATHS if path_entry_exists(plugin_dir / relative)]
 
 
-def check_mcp_credential_paths(plugin_dir: Path, mcp_config_path: Path | None = None) -> CheckResult:
-    config_paths = [path for path in _config_paths(plugin_dir, mcp_config_path) if path_entry_exists(path)]
+def check_mcp_credential_paths(
+    plugin_dir: Path,
+    mcp_config_path: Path | None = None,
+    *,
+    excluded_paths: frozenset[Path] = frozenset(),
+) -> CheckResult:
+    config_paths = [
+        path
+        for path in _config_paths(plugin_dir, mcp_config_path)
+        if path.absolute() not in excluded_paths and path_entry_exists(path)
+    ]
     if not config_paths:
         return CheckResult(
             name=_CHECK_NAME,

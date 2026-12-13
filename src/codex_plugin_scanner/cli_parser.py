@@ -72,6 +72,12 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
     scan_parser.add_argument("--release-version", help="Release version for the evidence record")
     scan_parser.add_argument("--package-digest", help="Package digest for the evidence record")
     scan_parser.add_argument(
+        "--evidence-max-age-hours",
+        action="append",
+        metavar="KIND=HOURS",
+        help="Set a shorter JSON evidence lifetime for static, behavior, or remote evidence. Repeat for each kind.",
+    )
+    scan_parser.add_argument(
         "--diff-base",
         help=(
             "Compare this scan with a report created by scan --format json. "
@@ -100,7 +106,8 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
         "--cisco-mcp-scan",
         choices=("auto", "on", "off"),
         default="auto",
-        help="Run Cisco MCP static analysis. Requires the optional [cisco] extra on Python 3.11+.",
+        help="Run Cisco MCP static analysis. In a source checkout, use the cisco-mcp dependency group "
+        "on Python 3.11.4 or later.",
     )
     scan_parser.add_argument("--cisco-policy", choices=("permissive", "balanced", "strict"), default="balanced")
     scan_parser.add_argument(
@@ -127,7 +134,28 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
         action="store_true",
         help="Run bounded MCP stdio discovery probes with credentials removed and network access denied.",
     )
+    verify_parser.add_argument(
+        "--mcp-skill",
+        nargs=2,
+        metavar=("SERVER", "URI"),
+        help="Verify one skill's files through the named local stdio server in .mcp.json.",
+    )
+    verify_parser.add_argument(
+        "--expect-skill-sha256",
+        metavar="DIGEST",
+        help="Compare --mcp-skill with skillManifestSha256 from a trusted JSON verification report.",
+    )
     verify_parser.add_argument("--format", choices=("text", "json"), default="text")
+
+    release_parser = subparsers.add_parser("verify-release", help="Verify a release artifact's GitHub build provenance")
+    release_parser.add_argument("artifact", help="Path to the downloaded release artifact")
+    release_parser.add_argument("--bundle", required=True, help="Path to the GitHub attestation bundle")
+    release_parser.add_argument("--repository", required=True, help="Expected GitHub owner/repository")
+    release_parser.add_argument("--repository-id", required=True, help="Expected numeric GitHub repository ID")
+    release_parser.add_argument("--source-revision", required=True, help="Expected full source commit SHA")
+    release_parser.add_argument("--source-ref", required=True, help="Expected full release tag ref (refs/tags/...)")
+    release_parser.add_argument("--workflow", required=True, help="Expected .github/workflows/*.yml path")
+    release_parser.add_argument("--format", choices=("text", "json"), default="text")
 
     submit_parser = subparsers.add_parser("submit", help="Emit artifact after scan+verify+policy pass")
     submit_parser.add_argument("plugin_dir", nargs="?", default=".")
@@ -156,6 +184,9 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
         default="all",
     )
     doctor_parser.add_argument("--bundle")
+    init_ci = subparsers.add_parser("init-ci", help="Set up the Plugin Scanner workflow for GitHub Actions")
+    init_ci.add_argument("repository_dir", nargs="?", default=".", help="Repository root (default: current directory)")
+    init_ci.add_argument("--stdout", action="store_true", help="Print the workflow without writing files")
     if program_mode == "combined":
         _guard_cli("add_guard_parser")(subparsers)
 

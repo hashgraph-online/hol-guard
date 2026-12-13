@@ -2,10 +2,20 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 from .hook_removal import _TARGET_TIMEOUT_SECONDS, REINSTALL_COMMAND, _error_text, _native_target_facts
-from .hook_removal_sweep import SweepUnavailableError, backup_entries, finish_removal_workflow, retained_backups
+from .hook_removal_sweep import (
+    SweepUnavailableError,
+    abandoned_removal_workflow,
+    backup_entries,
+    finish_removal_workflow,
+    recover_removal_workflow,
+    retained_backups,
+    retire_removal_workflow,
+)
 from .native_failure import failure_from_answer
 from .native_harness_client import ask, describe
 
@@ -27,6 +37,7 @@ def run_native_workflow(
 ) -> dict[str, object]:
     rows = [{"harness": plan.harness, "hook_count": plan.hook_count, "reasons": plan.reasons} for plan in plans]
     workflow: dict[str, object] = {"targets": rows, "stamp": stamp, "now": now, "source": store.guard_source}
+    receipt_id = uuid4().hex
     harness: str | None = plans[0].harness
     error: str | None = None
     for _ in plans:
@@ -39,6 +50,7 @@ def run_native_workflow(
                 harness=harness,
                 timeout_seconds=_TARGET_TIMEOUT_SECONDS,
                 workflow=workflow,
+                workflow_receipt_id=receipt_id,
                 workspace=str(context.workspace_dir) if context.workspace_dir is not None else None,
                 **_native_target_facts(context, harness),
             )
@@ -54,22 +66,37 @@ def run_native_workflow(
             error = _error_text(unavailable)
             break
 
+    if error is not None:
+        try:
+            recovered = recover_removal_workflow(context, workflow, receipt_id)
+            if recovered is not None and recovered.get("status") == "partial":
+                return _display_report(recovered)
+        except (OSError, RuntimeError, ValueError):
+            pass
+
     def finish(transport_error: str | None) -> dict[str, object]:
-        report = finish_removal_workflow(context, workflow, transport_error=transport_error)
-        results = report.get("harnesses")
-        if report.get("status") not in ("removed", "partial") or not isinstance(results, list):
-            raise SweepUnavailableError("native hook removal report malformed")
-        report["harnesses"] = _display_results(results)
-        return report
+        return _display_report(finish_removal_workflow(context, workflow, transport_error=transport_error))
 
     try:
-        return finish(error)
+        finished = finish(error)
     except (OSError, RuntimeError, ValueError) as unavailable:
         if error is None:
             try:
                 return finish(_error_text(unavailable))
             except (OSError, RuntimeError, ValueError):
                 pass
+    else:
+        if error is None and harness is None:
+            with suppress(OSError, RuntimeError, ValueError):
+                retire_removal_workflow(context, workflow, receipt_id)
+        return finished
+
+    try:
+        recovered = abandoned_removal_workflow(context, workflow, harness=harness, error=error)
+        if recovered is not None and recovered.get("status") == "partial":
+            return _display_report(recovered)
+    except (OSError, RuntimeError, ValueError):
+        pass
     # Preserve the recovery copies when a native write or finalization could
     # have happened without a reply.
     results = _display_results(workflow.get("results"))
@@ -94,6 +121,14 @@ def run_native_workflow(
         "backup_dir": str(context.guard_home / "backups" / f"hook-removal-{stamp}"),
         "backups": retained_backups(backup_entries(workflow.get("entries", []))),
     }
+
+
+def _display_report(report: dict[str, object]) -> dict[str, object]:
+    results = report.get("harnesses")
+    if report.get("status") not in ("removed", "partial") or not isinstance(results, list):
+        raise SweepUnavailableError("native hook removal report malformed")
+    report["harnesses"] = _display_results(results)
+    return report
 
 
 def _display_results(value: object) -> list[dict[str, object]]:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -15,10 +16,12 @@ from .checks.code_quality import run_code_quality_checks
 from .checks.mcp_security import resolve_mcp_security_context, run_mcp_security_checks
 from .checks.operational_security import run_operational_security_checks
 from .checks.security import run_security_checks
+from .dependency_declarations import read_dependency_declarations
 from .integrations.cisco_skill_scanner import CiscoIntegrationStatus
 from .models import (
     CategoryResult,
     CheckResult,
+    Finding,
     IntegrationResult,
     PackageSummary,
     ScanOptions,
@@ -26,6 +29,21 @@ from .models import (
     build_severity_counts,
     get_grade,
 )
+
+
+def collect_repository_findings(categories: Iterable[CategoryResult]) -> tuple[Finding, ...]:
+    """Count identical findings with the same repository-relative path once."""
+    findings: list[Finding] = []
+    seen: set[Finding] = set()
+    for category in categories:
+        for check in category.checks:
+            for finding in check.findings:
+                if finding.file_path:
+                    if finding in seen:
+                        continue
+                    seen.add(finding)
+                findings.append(finding)
+    return tuple(findings)
 
 
 def build_skill_integration_results(
@@ -59,6 +77,11 @@ def build_skill_integration_results(
         )
 
     metadata = {"policy": summary.policy_name}
+    if summary.status == CiscoIntegrationStatus.ENABLED:
+        if summary.skills_skipped:
+            metadata["input_coverage"] = "skipped"
+        elif summary.skills_scanned <= 0:
+            metadata["input_coverage"] = "incomplete"
     if summary.analyzers_used:
         metadata["analyzers"] = ",".join(summary.analyzers_used)
     if summary.analyzer_gaps:
@@ -177,6 +200,7 @@ def scan_generic_target(target_dir: Path, options: ScanOptions) -> ScanResult:
     )
     findings = tuple(finding for category in categories for check in category.checks for finding in check.findings)
     score = score_categories(categories)
+    dependencies, dependencies_incomplete = read_dependency_declarations(target_dir)
     return ScanResult(
         score=score,
         grade=get_grade(score),
@@ -193,6 +217,8 @@ def scan_generic_target(target_dir: Path, options: ScanOptions) -> ScanResult:
                 ecosystem="generic",
                 package_kind="standalone-repository",
                 root_path=str(target_dir),
+                dependencies=dependencies,
+                dependencies_incomplete=dependencies_incomplete,
             ),
         ),
     )

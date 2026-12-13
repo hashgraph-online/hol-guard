@@ -12,7 +12,10 @@ use crate::codex_hook_bridge_direct_resident::send_to_live_resident_reporting;
 use crate::policy_store::PolicySnapshotStore;
 
 const REPLY_SCHEMA: &str = "guard-hook-direct-readiness-result.v1";
+#[cfg(unix)]
 pub(crate) const FEATURE: &str = "hook-workspace-publication-lease-v1";
+#[cfg(windows)]
+pub(crate) const FEATURE: &str = "hook-workspace-publication-lease-windows-v1";
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields)]

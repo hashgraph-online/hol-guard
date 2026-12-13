@@ -8,7 +8,7 @@ import re
 import socket
 import time
 import urllib.parse
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
 
 from .checks.manifest_support import safe_manifest_path
@@ -23,14 +23,16 @@ from .marketplace_support import (
     validate_marketplace_path_requirements,
 )
 from .mcp_oauth_metadata import probe_remote_authorization_metadata
+from .mcp_registry_verification import verify_registry_manifest
 from .mcp_remote_verification import check_mcp_http
+from .mcp_skill_verification import verify_selected_skill
 from .mcp_stdio_verification import probe_mcp_stdio_server
-from .models import ScanSkipTarget
 from .path_support import is_safe_relative_path, path_entry_exists, read_text_file_within_root
 from .pinned_https import probe_pinned_https_response, resolve_host_addresses
 from .repo_detect import discover_scan_targets
 from .verification_case import RuntimeTrace as RuntimeTrace
 from .verification_case import VerificationCase
+from .verification_case import VerificationResult as VerificationResult
 
 MARKDOWN_LINK_RE = re.compile(r"\[[^]]+\]\(([^)]+)\)")
 INTERFACE_REQUIRED_FIELDS = (
@@ -40,19 +42,6 @@ INTERFACE_REQUIRED_FIELDS = (
     "category",
 )
 MAX_VALIDATED_HTTPS_ADDRESSES = 8
-
-
-@dataclass(frozen=True, slots=True)
-class VerificationResult:
-    verify_pass: bool
-    cases: tuple[VerificationCase, ...]
-    workspace: str
-    traces: tuple[RuntimeTrace, ...] = ()
-    scope: str = "plugin"
-    plugin_name: str | None = None
-    plugin_results: tuple[VerificationResult, ...] = ()
-    skipped_targets: tuple[ScanSkipTarget, ...] = ()
-    marketplace_file: str | None = None
 
 
 def build_verification_payload(result: VerificationResult) -> dict[str, object]:
@@ -83,8 +72,10 @@ def build_verification_payload(result: VerificationResult) -> dict[str, object]:
                 "transport": trace.transport,
                 "capabilities": list(trace.capabilities),
                 "evidenceHash": trace.evidence_hash,
+                **({"skillManifestSha256": trace.skill_manifest_sha256} if trace.skill_manifest_sha256 else {}),
                 "redacted": trace.redacted,
                 "evidenceType": trace.evidence_type,
+                **({"discoveryComplete": trace.discovery_complete} if trace.discovery_complete is not None else {}),
                 **({"rateLimit": trace.remote_rate_limit.to_payload()} if trace.remote_rate_limit else {}),
             }
             for trace in result.traces
@@ -824,6 +815,14 @@ def _verify_repository(repo_root: Path, *, online: bool, behavior: bool) -> Veri
     )
 
 
+def verify_mcp_skill(
+    plugin_dir: Path, server_name: str, skill_uri: str, *, expected_manifest: str | None = None
+) -> VerificationResult:
+    """Check one explicitly selected skill without contacting other configured servers."""
+    payload = _read_json(plugin_dir, plugin_dir / ".mcp.json")
+    return verify_selected_skill(plugin_dir, payload, server_name, skill_uri, expected_manifest)
+
+
 def verify_plugin(plugin_dir: str | Path, *, online: bool = False, behavior: bool = False) -> VerificationResult:
     resolved = Path(plugin_dir).resolve()
     dsh_candidates = detect_packages(resolved, Ecosystem.DEEPSEEK_HARNESS)
@@ -832,6 +831,10 @@ def verify_plugin(plugin_dir: str | Path, *, online: bool = False, behavior: boo
     discovery = discover_scan_targets(resolved)
     if discovery.scope == "repository":
         return _verify_repository(resolved, online=online, behavior=behavior)
+    if not path_entry_exists(resolved / ".codex-plugin/plugin.json"):
+        registry_result = verify_registry_manifest(resolved, online=online, behavior=behavior)
+        if registry_result is not None:
+            return registry_result
     return _verify_single_plugin(resolved, online=online, behavior=behavior, rate_limited_origins=set())
 
 

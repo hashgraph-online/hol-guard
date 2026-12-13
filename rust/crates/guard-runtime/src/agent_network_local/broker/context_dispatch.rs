@@ -421,6 +421,7 @@ mod tests {
             "relay-peer".into(),
             &group,
             &ciphertext,
+            None,
         )
         .unwrap();
         let approved =
@@ -467,6 +468,7 @@ mod tests {
             "relay-peer".into(),
             &group,
             &ciphertext,
+            None,
         )
         .unwrap();
         let stale = approve_context_envelope_enabled(home.path(), "workspace-1", 4, stale_envelope)
@@ -484,6 +486,7 @@ mod tests {
             "relay-peer".into(),
             &group,
             &ciphertext,
+            None,
         )
         .unwrap();
         let uncertain =
@@ -544,6 +547,7 @@ mod tests {
             "relay-peer".into(),
             &group,
             &ciphertext,
+            None,
         )
         .unwrap();
         let next =
