@@ -323,7 +323,13 @@ fn presentation_is_additive_and_confines_untrusted_cells() {
         json!({"rawValuesIncluded":true,"redactedFields":["argv","headers"],"symlinkItems":1,"snapshots":2})
     );
     let markdown = presentation["markdown"]["body"].as_str().unwrap();
-    assert!(markdown.contains(r"| one &lt;example&gt;&amp; \| \`code\` end | codex | skill_file | global | unknown | yes |"));
+    assert_eq!(
+        markdown,
+        concat!(
+            r"| one &lt;example&gt;&amp; \| \`code\` end | codex | skill\_file | global | unknown | yes |",
+            "\n"
+        )
+    );
     assert_eq!(
         markdown
             .lines()
