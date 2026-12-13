@@ -94450,7 +94450,7 @@
       "requires_sandbox": true
     },
     {
-      "id": "inline-python-in-a-brace-group-runs-in-the-workspace-sandbox",
+      "id": "inline-python-in-a-brace-group-runs-contained",
       "fix_area": "shell",
       "harnesses": [
         "codex",
@@ -94467,7 +94467,7 @@
       "requires_sandbox": true
     },
     {
-      "id": "inline-python-in-a-subshell-runs-in-the-workspace-sandbox",
+      "id": "inline-python-in-a-subshell-runs-contained",
       "fix_area": "shell",
       "harnesses": [
         "codex",

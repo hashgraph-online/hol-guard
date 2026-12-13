@@ -1,19 +1,22 @@
 //! Whether a read-only contained run would execute the command Guard judged.
 //!
 //! Guard judges some constructs through a rewrite: a `for` loop is its
-//! unrolled list, a `{ ...; }` group or `( ... )` subshell is the list inside
-//! it. When that rewrite leaves one inline program, the model names a single
-//! read-only run. The read-only sink, though, runs the submitted text and
-//! plans only one plain program, so a loop or group around that program
-//! failed there before anything ran. Those reasons therefore apply only while
-//! the submitted text parses to the command list the model describes, or is
-//! that list sent to the background with a trailing `&`, which the sink runs
-//! in its own process group.
+//! unrolled list. When that rewrite leaves one inline program, the model
+//! names a single read-only run. The read-only sink, though, plans the text
+//! it is handed, and plans only one plain program, so a loop around that
+//! program failed there before anything ran. A trailing `{ ...; }` group or
+//! `( ... )` subshell is different: the runtime hands the sink the list
+//! inside it (`generic::contained_target`), so the caller passes that
+//! projected text here. Those reasons therefore apply only while the planned
+//! text parses to the command list the model describes, or is that list sent
+//! to the background with a trailing `&`, which the sink runs in its own
+//! process group.
 
 use crate::{parse_command, CanonicalCommandV1, CommandModelRequestV1};
 
-/// Whether `submitted`, parsed on its own, is the command list `model` judged.
-/// A call with no command text keeps the model's reading.
+/// Whether `submitted`, the text the sink would plan, parsed on its own, is
+/// the command list `model` judged. A call with no command text keeps the
+/// model's reading.
 pub(crate) fn runs_as_judged(model: &CanonicalCommandV1, submitted: Option<&str>) -> bool {
     let Some(submitted) = submitted else {
         return true;
