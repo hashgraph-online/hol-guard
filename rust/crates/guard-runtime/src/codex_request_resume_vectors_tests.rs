@@ -31,6 +31,41 @@ const FINAL_COLUMNS: [&str; 16] = [
     "sent_at",
 ];
 
+#[cfg(any(unix, windows))]
+#[test]
+fn retry_checks_the_storage_gate_before_opening_the_database() {
+    use crate::hook_evidence_store_gate::{hold_storage_gate, try_exclusive_storage_gate};
+    use std::time::Duration;
+
+    let directory = tempfile::tempdir().unwrap();
+    let home = directory.path().canonicalize().unwrap();
+    let request = serde_json::from_value(json!({
+        "schema": super::CODEX_REQUEST_RESUME_REQUEST_SCHEMA,
+        "approval_request_id": "pending-approval",
+        "call": "retry",
+        "now": "2026-10-11T10:00:00+00:00",
+        "store_path": home.join("guard.db"),
+        "guard_home": home,
+        "busy_timeout_ms": 100,
+        "timeout_ms": 100,
+    }))
+    .unwrap();
+
+    drop(hold_storage_gate(&home, Duration::ZERO).unwrap());
+    let recovery = try_exclusive_storage_gate(&home).unwrap();
+    assert_eq!(
+        super::evaluate(&request),
+        Err("native_codex_request_resume_store_busy")
+    );
+    drop(recovery);
+
+    assert_eq!(
+        super::evaluate(&request),
+        Err("native_codex_request_resume_store_unavailable")
+    );
+    assert!(try_exclusive_storage_gate(&home).is_ok());
+}
+
 fn store() -> Connection {
     let connection = Connection::open_in_memory().expect("open");
     // `approval_requests` keeps each cell's own type so a non-text

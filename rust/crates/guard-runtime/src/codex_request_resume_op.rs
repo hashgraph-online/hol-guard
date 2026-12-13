@@ -17,6 +17,7 @@ use guard_contracts::{
     CODEX_REQUEST_RESUME_RESULT_SCHEMA,
 };
 use std::path::Path;
+use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Map, Value};
@@ -111,6 +112,19 @@ fn evaluate(request: &CodexRequestResumeRequestV1) -> Result<Outcome, &'static s
     let path =
         crate::local_store_read::require_store_path(&request.store_path, &request.guard_home)
             .map_err(|_| "native_codex_request_resume_path_invalid")?;
+    // The caller can time out while the send is still running. Keep recovery
+    // away from its database until the resident has recorded the outcome.
+    let _retry_storage_gate = if request.call == "retry" {
+        let home = path
+            .parent()
+            .ok_or("native_codex_request_resume_path_invalid")?;
+        Some(
+            crate::hook_evidence_store_gate::hold_storage_gate(home, Duration::ZERO)
+                .map_err(|_| "native_codex_request_resume_store_busy")?,
+        )
+    } else {
+        None
+    };
     let mut connection = Connection::open_with_flags(
         &path,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
