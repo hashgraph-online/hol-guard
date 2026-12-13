@@ -109,7 +109,8 @@ def test_each_sink_authority_ask_gets_more_than_the_hook_default(tmp_path, monke
 def test_a_later_ask_gets_its_own_budget_not_the_first_asks(tmp_path, monkeypatch):
     # Host steps are asked about after earlier steps ran, so a deadline taken
     # once for the whole run would leave the later asks with whatever was left.
-    clock = iter([100.0, 140.0])
+    # Each ask reads the clock when it starts and again to time itself.
+    clock = iter([100.0, 100.5, 140.0, 140.5])
     monkeypatch.setattr(contained, "time", SimpleNamespace(monotonic=lambda: next(clock)))
     deadlines = [deadline for _, deadline in _dispatch_asks(tmp_path, monkeypatch, asks=2)]
     budget = contained.CONTAINED_SINK_AUTHORITY_SECONDS

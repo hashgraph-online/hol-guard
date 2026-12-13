@@ -12,12 +12,11 @@ import json
 import os
 import threading
 import time
-from collections.abc import Mapping
-from contextvars import ContextVar
+from collections.abc import Iterator, Mapping
+from contextvars import ContextVar, Token
 from pathlib import Path
 
 from .native_process_stop_scope import native_process_stop_requested
-from .native_resident_failure_code import FailureCodeVar
 from .native_resident_revival import (
     RESTART_BLOCKED_CODE,
     HoldKey,
@@ -115,6 +114,42 @@ _MAX_PERSISTENT_CLIENTS = 16
 # keeps a child process alive. A stream parked this long behind a newer one is
 # retired, so bursts keep their streams warm and a quiet process sheds them.
 _IDLE_STREAM_TTL_SECONDS = 30.0
+
+
+class FailureCodeVar:
+    """A context variable for a privacy-safe failure code.
+
+    A later request in the same context, such as rendering the refusal for an
+    unavailable runtime, replaces the code. ``first_failure`` keeps the first
+    code set while it is open, so a caller can still report what failed first.
+    """
+
+    def __init__(self, name: str) -> None:
+        self._code: ContextVar[str | None] = ContextVar(name, default=None)
+        self._first: ContextVar[list[str] | None] = ContextVar(f"{name}_first", default=None)
+
+    def get(self) -> str | None:
+        return self._code.get()
+
+    def set(self, code: str | None) -> Token[str | None]:
+        first = self._first.get()
+        if code and first is not None and not first:
+            first.append(code)
+        return self._code.set(code)
+
+    def reset(self, token: Token[str | None]) -> None:
+        self._code.reset(token)
+
+    @contextlib.contextmanager
+    def first_failure(self) -> Iterator[list[str]]:
+        seen: list[str] = []
+        token = self._first.set(seen)
+        try:
+            yield seen
+        finally:
+            self._first.reset(token)
+
+
 _LAST_FAILURE_CODE = FailureCodeVar("native_resident_client_failure_code")
 # The pool whose restart hold produced the current context's refusal. A caller
 # deciding whether to wait out that hold needs the key it was armed under, not
