@@ -379,6 +379,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::hook_removal_sweep::FULL_REPORT_FEATURE,
     crate::hook_removal_sweep::FINISH_REPORT_FEATURE,
     crate::hook_removal_sweep::progress::FEATURE,
+    crate::hook_removal_sweep::progress::NEXT_TARGET_FEATURE,
     crate::hook_removal_sweep::progress::ABANDONED_REPORT_FEATURE,
     crate::hook_removal_sweep::progress::receipt::FEATURE,
     crate::hook_removal_sweep::SCOPED_ACTIONS_FEATURE,

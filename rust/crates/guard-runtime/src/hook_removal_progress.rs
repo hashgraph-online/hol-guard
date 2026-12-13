@@ -13,6 +13,7 @@ pub(crate) mod receipt;
 
 const MAX_HARNESSES: usize = 64;
 pub(crate) const FEATURE: &str = "native-hook-removal-workflow-v1";
+pub(crate) const NEXT_TARGET_FEATURE: &str = "native-hook-removal-next-target-v1";
 pub(crate) const ABANDONED_REPORT_FEATURE: &str = "native-hook-removal-abandoned-report-v1";
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -192,6 +193,32 @@ impl Progress {
         Ok(())
     }
 
+    /// An older resident only executes individual targets. Check its acknowledged
+    /// prefix before issuing another write and keep the same shared-file exclusions.
+    pub(super) fn target_request(&self) -> Result<Value, String> {
+        self.validate()?;
+        let acknowledged: BTreeSet<_> = self
+            .targets
+            .iter()
+            .take(self.results.len())
+            .map(|row| row.harness.as_str())
+            .collect();
+        if self
+            .entries
+            .iter()
+            .any(|entry| !acknowledged.contains(entry.harness.as_str()))
+            || self.skip().len() != self.entries.len()
+        {
+            return Err(invalid());
+        }
+        let target = self.targets.get(self.results.len()).ok_or_else(invalid)?;
+        Ok(json!({
+            "harness": target.harness,
+            "reasons": target.reasons,
+            "skip": self.skip(),
+        }))
+    }
+
     pub(crate) fn next_harness(&self) -> Option<&str> {
         self.targets
             .get(self.results.len())
@@ -300,6 +327,38 @@ mod tests {
     use std::fs;
 
     use super::*;
+
+    #[test]
+    fn older_resident_receives_only_the_next_target_and_sorted_exclusions() {
+        let mut request = json!({
+            "schema": super::super::SCHEMA, "op":"next-target",
+            "next_target":{
+                "stamp":"20261211T000000Z","now":"now","source":"default",
+                "targets":[
+                    {"harness":"codex","reasons":["managed_install"],"hook_count":1},
+                    {"harness":"cursor","reasons":["hooks"],"hook_count":2}
+                ],
+                "results":[{"harness":"codex","adapter_uninstall":"ok"}],
+                "entries":[
+                    {"harness":"codex","original_path":"z","backup_path":"copy1"},
+                    {"harness":"codex","original_path":"a","backup_path":"copy2"}
+                ]
+            }
+        });
+        let run = |value: &Value| super::super::run_command(value.to_string().as_bytes());
+        assert_eq!(
+            serde_json::from_slice::<Value>(&run(&request).unwrap()).unwrap(),
+            json!({"harness":"cursor","reasons":["hooks"],"skip":["a","z"]})
+        );
+        request["next_target"]["entries"][0]["harness"] = json!("cursor");
+        assert!(run(&request).is_err());
+        request["next_target"]["entries"][0]["harness"] = json!("codex");
+        request["next_target"]["entries"][0]["original_path"] = json!("a");
+        assert!(run(&request).is_err());
+        request["next_target"]["entries"] = json!([]);
+        request["next_target"]["results"][0]["harness"] = json!("cursor");
+        assert!(run(&request).is_err());
+    }
 
     #[test]
     fn ordered_workflow_keeps_the_first_backup_after_an_unanswered_target() {
