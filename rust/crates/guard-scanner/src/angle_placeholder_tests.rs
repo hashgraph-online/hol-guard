@@ -56,6 +56,11 @@ fn a_bracket_holding_or_joined_to_a_key_still_counts() {
         format!("API_TOKEN=\"<your token>\" + \"{value}\"\n"),
         format!("API_TOKEN=\"<your token>\"{value}\n"),
         format!("API_TOKEN=\"<your key {value}>\"\n"),
+        format!("PASSWORD=<your password>,{value}\n"),
+        format!("PASSWORD=<your password>){value}\n"),
+        format!("PASSWORD=<your password>]{value}\n"),
+        format!("PASSWORD=<your password>;{value}\n"),
+        format!("PASSWORD=\"<your password>\",{value}\n"),
         // A bracket that never closes.
         format!("PASSWORD=<your password {value}\n"),
     ] {

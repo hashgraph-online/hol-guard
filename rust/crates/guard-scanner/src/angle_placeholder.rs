@@ -62,13 +62,15 @@ pub(crate) fn spaced<'r>(value: &str, rest_of_line: &'r str) -> Option<(String, 
 }
 
 /// Whether the text after the placeholder ends the value rather than joining
-/// more characters to it. A full stop ends a sentence only when nothing
-/// follows it on the word.
+/// more characters to it. Closing punctuation such as `,` or `)` may follow,
+/// but only whitespace, the end of the line or a sentence's full stop may
+/// come after it, so `<your password>,Kq7v...` still joins a key.
 fn ends_the_value(after: &str) -> bool {
-    let mut chars = after.chars();
+    let rest = after.trim_start_matches([',', ';', ')', ']', '}', '`', '"', '\'']);
+    let mut chars = rest.chars();
     chars.next().is_none_or(|next| match next {
         '.' => chars.next().is_none_or(char::is_whitespace),
-        _ => next.is_whitespace() || matches!(next, ',' | ';' | ')' | ']' | '}' | '`' | '"' | '\''),
+        _ => next.is_whitespace(),
     })
 }
 
