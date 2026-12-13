@@ -32,6 +32,8 @@ The verified scan tier requires fresh, complete checks, a passing local behavior
 
 Check that the report matches the public revision or package digest you meant to scan. If the finding or score still looks wrong, use the [False positive form](https://github.com/hashgraph-online/hol-guard/issues/new?template=false-positive.yml). Include the rule ID or score dimension, the scanner and score versions, and what you expected. Include the result hash if you have it so the reviewer can identify the report.
 
+Share a public example or a redacted reproduction. Follow the [private reporting instructions](../../SECURITY.md#reporting-a-vulnerability) if the details would expose a vulnerability. After a correction, scan the same revision or package again and compare the affected finding or score dimension.
+
 ## Verify a published release
 
 Use the downloaded artifact and its GitHub build attestation bundle. Get the expected repository ID,
@@ -48,10 +50,13 @@ The command requires GitHub CLI 2.102.0 or newer for
 [exact workflow identity verification](https://github.com/cli/cli/security/advisories/GHSA-wjmr-j3rp-mh2g).
 It may need network access to obtain trusted signing roots. A successful
 check binds the artifact SHA-256 to the expected repository, commit, tag, and workflow. The JSON result
-omits the bundle and local paths. An unverified or unavailable result exits with status 1. The scan's
-current score and safety decisions remain independent of this release verification.
+omits the bundle and local paths and follows the [release provenance schema](../guard/schemas/github-release-provenance.v1.schema.json).
+An unverified or unavailable result exits with status 1.
 
-Share a public example or a redacted reproduction. Follow the [private reporting instructions](../../SECURITY.md#reporting-a-vulnerability) if the details would expose a vulnerability. After a correction, scan the same revision or package again and compare the affected finding or score dimension.
+A service that consumes this result must control the verifier and match the artifact digest and source
+identity to the release it expected. A submitted JSON result can be fabricated, and the archive digest
+is distinct from a scan's file-tree digest. Release verification is separate from the scan's score and
+safety decisions.
 
 ### Track scanner appeal outcomes
 
