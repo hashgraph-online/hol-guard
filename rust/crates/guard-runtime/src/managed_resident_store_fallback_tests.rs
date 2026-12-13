@@ -202,6 +202,57 @@ fn an_older_resident_can_use_the_local_offer_target_projection() {
 }
 
 #[test]
+fn attached_hook_coordination_can_use_the_local_runtime_after_a_bound_refusal() {
+    let mut request = RunnerAuthorityRequestV1 {
+        schema: guard_contracts::RUNNER_AUTHORITY_REQUEST_SCHEMA.to_owned(),
+        request_id: "coordinate".to_owned(),
+        guard_home: "/unused".to_owned(),
+        kind: "continuation_store_coordinate".to_owned(),
+        args: json!({
+            "action": "allow_once",
+            "evidence_id": "evidence-test",
+            "now": "2026-05-19T10:00:00Z",
+            "offer": {
+                "capability": "suspended-response",
+                "correlation_id": "gcr_00000000-0000-4000-8000-000000000001",
+                "original_hook_attached": true,
+                "wait_deadline": "2026-05-19T10:00:01Z",
+            },
+        }),
+    };
+    let response = |request: &RunnerAuthorityRequestV1| {
+        json!({
+            "schema": RUNNER_AUTHORITY_RESULT_SCHEMA,
+            "status": "error",
+            "code": crate::runner_authority_op::ERR_KIND,
+            "request_id": request.request_id,
+            "request_sha256": crate::runner_authority_op::request_digest(request).unwrap(),
+        })
+    };
+    let project = |request: &RunnerAuthorityRequestV1, refusal: Value| {
+        let payload =
+            serde_json::to_vec(&json!({"operation": "runner_authority", "request": request}))
+                .unwrap();
+        answered(&payload, &serde_json::to_vec(&refusal).unwrap(), soon())
+    };
+    let original_refusal = response(&request);
+    let waiting = project(&request, original_refusal.clone()).unwrap();
+    assert_eq!(waiting["payload"]["result"]["status"], "waiting");
+    assert_eq!(
+        waiting["payload"]["result"]["reason"],
+        "original_hook_waiting"
+    );
+
+    request.args["now"] = json!("2026-05-19T10:00:01Z");
+    assert!(project(&request, original_refusal).is_none());
+    let expired = project(&request, response(&request)).unwrap();
+    assert_eq!(
+        expired["payload"]["result"]["reason"],
+        "wait_window_expired"
+    );
+}
+
+#[test]
 fn a_snapshot_read_the_resident_predates_is_answered_here() {
     let home = Home::new("snapshot");
     let payload = home.envelope("guard_store", "policy_bundle_trust_rows");

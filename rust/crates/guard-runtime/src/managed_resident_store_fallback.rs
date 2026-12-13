@@ -121,7 +121,10 @@ fn answer_unknown_continuation_projection(
     // that predates it can still own the home and all of its write operations.
     if !matches!(
         request.kind.as_str(),
-        "continuation_replay_plan" | "continuation_request_offer" | "continuation_offer_target"
+        "continuation_replay_plan"
+            | "continuation_request_offer"
+            | "continuation_offer_target"
+            | "continuation_store_coordinate"
     ) || response["request_id"] != request.request_id
         || response["request_sha256"] != request_digest(&request).ok()?
     {
