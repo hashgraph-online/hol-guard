@@ -7,7 +7,6 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import datetime
-from hashlib import sha256
 from typing import Final, NamedTuple, cast
 
 from .codex_app_server_target import codex_app_server_target_reachable
@@ -39,14 +38,13 @@ from .continuation_worker import (
 )
 from .desktop_notifications import DesktopApprovalNotification, notify_pending_approval_once
 from .native_continuation_authority import (
-    native_live_hook_target,
+    live_hook_target_args,
     offer_dto,
     offer_wire,
     result_dto,
     result_wire,
 )
 from .native_runner_authority import native_runner_authority
-from .setup_contracts import contract_for
 from .store import GuardStore
 from .store_continuation import continuation_store_call
 
@@ -227,25 +225,25 @@ def continuation_offer_facts(
     operation: Mapping[str, object] | None,
     observed_at: datetime,
 ) -> ContinuationOfferFacts:
-    canonical = _canonical_harness(harness)
     metadata: Mapping[str, object] = _mapping(operation.get("metadata")) if isinstance(operation, Mapping) else {}
-    deadline, process_unavailable = native_live_hook_target(store.guard_home, operation=operation, metadata=metadata)
-    original_hook_attached = canonical == "codex" and deadline is not None and deadline > observed_at
-    raw_target = _first_text(metadata, _SESSION_KEYS)
-    session_target_verified = (
-        canonical == "codex"
-        and not original_hook_attached
-        and not process_unavailable
-        and raw_target is not None
-        and codex_app_server_target_reachable(metadata)
+    facts = native_runner_authority(
+        "continuation_offer_target",
+        {
+            "harness": harness if isinstance(harness, str) else None,
+            "observed_at": observed_at.isoformat(),
+            "live": live_hook_target_args(operation, metadata),
+            "session": {key: value for key in _SESSION_KEYS if isinstance(value := metadata.get(key), str)},
+        },
+        guard_home=store.guard_home,
     )
+    deadline = facts["wait_deadline"]
     return ContinuationOfferFacts(
-        canonical,
+        facts["harness"],
         metadata,
-        original_hook_attached,
-        deadline,
-        _opaque_target_id(canonical, raw_target),
-        session_target_verified,
+        facts["original_hook_attached"],
+        datetime.fromisoformat(deadline) if deadline is not None else None,
+        facts["opaque_target_id"],
+        facts["probe_session"] and codex_app_server_target_reachable(metadata),
     )
 
 
@@ -413,30 +411,8 @@ def _continuation_action(value: str) -> ContinuationAction:
     raise ValueError("continuation_action_invalid")
 
 
-def _canonical_harness(value: object) -> str:
-    text = _text(value)
-    if text is None:
-        return "unknown"
-    contract = contract_for(text)
-    return contract.harness if contract is not None else text.lower()
-
-
-def _opaque_target_id(harness: str, raw_target: str | None) -> str | None:
-    if raw_target is None:
-        return None
-    return f"target-{sha256(f'{harness}:{raw_target}'.encode()).hexdigest()[:32]}"
-
-
 def _required_text(value: object, error: str) -> str:
     result = _text(value)
     if result is None:
         raise ValueError(error)
     return result
-
-
-def _first_text(mapping: Mapping[str, object], keys: tuple[str, ...]) -> str | None:
-    for key in keys:
-        value = _text(mapping.get(key))
-        if value is not None:
-            return value
-    return None

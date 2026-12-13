@@ -34,6 +34,28 @@ class LiveHookTarget(NamedTuple):
     process_unavailable: bool
 
 
+def live_hook_target_args(operation: Mapping[str, object] | None, metadata: Mapping[str, object]) -> dict[str, object]:
+    declared = metadata.get(_WAITS_KEY) is True
+    identity = metadata.get(_PROCESS_KEY)
+    without_identity: dict[str, object] = {"operation": None, "metadata": {_WAITS_KEY: declared}}
+    if not isinstance(identity, Mapping) or (operation is None and not declared):
+        return without_identity
+    facts = {key: value for key in _METADATA_TEXT_KEYS if isinstance(value := metadata.get(key), str)}
+    carrier: dict[str, object] = {
+        "operation": None
+        if operation is None
+        else {
+            key: value for key in ("status", "updated_at", "created_at") if isinstance(value := operation.get(key), str)
+        },
+        "metadata": {**facts, _WAITS_KEY: declared, _PROCESS_KEY: dict(identity)},
+    }
+    try:
+        json.dumps(carrier, allow_nan=False, ensure_ascii=False).encode()
+    except (TypeError, ValueError):
+        return without_identity
+    return carrier
+
+
 def native_live_hook_target(
     guard_home: Path,
     *,
@@ -46,20 +68,10 @@ def native_live_hook_target(
     identity = metadata.get(_PROCESS_KEY)
     if not isinstance(identity, Mapping) or (operation is None and not declared):
         return fallback
-    facts = {key: value for key in _METADATA_TEXT_KEYS if isinstance(value := metadata.get(key), str)}
     try:
         answer = native_runner_authority(
             "codex_live_hook_target",
-            {
-                "operation": None
-                if operation is None
-                else {
-                    key: value
-                    for key in ("status", "updated_at", "created_at")
-                    if isinstance(value := operation.get(key), str)
-                },
-                "metadata": {**facts, _WAITS_KEY: declared, _PROCESS_KEY: dict(identity)},
-            },
+            live_hook_target_args(operation, metadata),
             guard_home=guard_home,
         )
         unavailable = answer.get("process_unavailable")
