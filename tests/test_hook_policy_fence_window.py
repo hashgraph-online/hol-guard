@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 from pathlib import Path
+from threading import Event
+from time import monotonic
 from unittest.mock import Mock
 
 import pytest
@@ -232,6 +234,29 @@ def test_refresh_falls_back_to_a_bounded_standalone_rust_call(monkeypatch, tmp_p
         generation=7,
         deadline=12.0,
     ) == {"decision": "refresh"}
+
+
+def test_standalone_refresh_stops_waiting_while_the_launcher_is_still_busy(monkeypatch) -> None:
+    started = Event()
+    release = Event()
+    calls = []
+
+    def blocked(*_args, **_kwargs):
+        calls.append(True)
+        started.set()
+        release.wait(timeout=5.0)
+        return {"late": True}
+
+    monkeypatch.setattr(fence, "runtime_answer", blocked)
+    try:
+        assert fence._standalone_refresh({}, monotonic() + 1.0) is None
+        assert started.wait(timeout=1.0)
+        assert fence._standalone_refresh({}, monotonic() + 1.0) is None
+        assert calls == [True]
+    finally:
+        release.set()
+        if fence._REFRESH_PLAN_SLOT.acquire(timeout=1.0):
+            fence._REFRESH_PLAN_SLOT.release()
 
 
 def test_native_review_refusal_does_not_enter_the_compatibility_lock(monkeypatch, tmp_path: Path) -> None:
