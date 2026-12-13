@@ -51,6 +51,7 @@ struct Request {
     plan: Option<plan::PlanRequest>,
     report: Option<plan::ReportRequest>,
     finish_report: Option<plan::FinishReport>,
+    summary: Option<summary::Report>,
     #[serde(default)]
     path: Option<String>,
     #[serde(default)]
@@ -172,6 +173,7 @@ fn answer(request: &Request) -> Result<Value, String> {
         || request.plan.is_some() != matches!(request.op.as_str(), "plan" | "preflight")
         || request.report.is_some() != (request.op == "report")
         || request.finish_report.is_some() != (request.op == "finish-report")
+        || request.summary.is_some() != (request.op == "render-summary")
         || (request.scope.is_some()
             && (!matches!(
                 request.op.as_str(),
@@ -192,6 +194,7 @@ fn answer(request: &Request) -> Result<Value, String> {
             backup::finalize(request)
         }
         _ if request.has_backup_fields() => Err(invalid()),
+        "render-summary" => summary::answer(request),
         "plan" | "preflight" | "report" | "finish-report"
             if request.path.is_none()
                 && request.candidates.is_empty()
@@ -502,6 +505,8 @@ pub(crate) use plan::{preflight::FEATURE as PREFLIGHT_FEATURE, PlanRequest};
 pub(crate) mod progress;
 #[path = "hook_removal_scoped.rs"]
 mod scoped;
+#[path = "hook_removal_summary.rs"]
+pub(crate) mod summary;
 
 #[cfg(test)]
 #[path = "hook_removal_sweep_tests.rs"]
