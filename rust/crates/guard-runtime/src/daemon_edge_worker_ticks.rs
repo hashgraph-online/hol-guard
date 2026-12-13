@@ -20,9 +20,9 @@ const ACTIVITY_BATCH_SIZE: i64 = 1_000;
 const STORAGE_BATCH_SIZE: i64 = 500;
 const UPLOADED_CLOUD_EVENT_LIMIT: i64 = 10_000;
 const UPLOADED_CLOUD_EVENT_RETAIN_DAYS: i64 = 7;
-/// Maintenance gives way to any request holding the store.
-const STORAGE_BUSY_MS: u64 = 25;
-const HOUSEKEEPING_BUSY_MS: u64 = 1;
+/// Maintenance yields to enforcement while allowing brief contention to clear.
+const STORAGE_BUSY_MS: u64 = 250;
+const HOUSEKEEPING_BUSY_MS: u64 = 250;
 /// The longest a maintenance pass spends listing and stopping leftovers.
 const REAP_BUDGET: std::time::Duration = std::time::Duration::from_secs(3);
 /// Leftovers are retired at most this often. The maintenance job retries
