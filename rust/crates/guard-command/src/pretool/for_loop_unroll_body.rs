@@ -7,7 +7,7 @@ use super::{CONTROL_WORDS, MAX_BODY_BYTES};
 #[path = "for_loop_unroll_binding.rs"]
 mod binding;
 #[path = "for_loop_unroll_capture.rs"]
-mod capture;
+pub(super) mod capture;
 #[path = "for_loop_unroll_substitution.rs"]
 mod substitution;
 

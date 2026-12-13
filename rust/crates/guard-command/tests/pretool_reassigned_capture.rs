@@ -150,3 +150,43 @@ fn lowercase_names_the_shell_keeps_for_itself_stay_refused() {
         }
     }
 }
+
+/// A loop whose body keeps a Git read's output but never reads the loop name
+/// runs the same pass each time; it was allowed before captures were written
+/// out, and stays allowed. A second capture after a Git read is read out in
+/// turn: the name of the first may appear inside `git rev-parse`, which is
+/// Git's subcommand word and reads no variable.
+#[test]
+fn a_loop_that_prints_a_git_read_capture_each_pass_stays_exact_safe() {
+    let root = fixture("git-read");
+    let project = root.join("home/project");
+    let status = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&project)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    for command in [
+        "for i in 1 2 3; do rev=$(git rev-parse --short HEAD); echo \"head $rev\"; done",
+        "for i in 1 2; do rev=$(wc -l < a.md); echo \"head $rev\"; done",
+        "rev=$(git rev-parse --short HEAD); echo \"head $rev\"; n=$(git rev-parse --short HEAD); echo \"head $n\"",
+        "rev=$(git rev-parse --short HEAD); echo \"head $rev\"; n=$(wc -l < a.md); echo \"lines $n\"",
+    ] {
+        for harness in HARNESSES {
+            assert_eq!(decision(&root, harness, command).0, "allow", "{harness}: {command}");
+        }
+    }
+    for command in [
+        "for i in 1 2; do rev=$(git rev-parse --short HEAD); $rev; done",
+        "rev=$(git rev-parse --short HEAD); n=$(wc -l < a.md); git $rev",
+        "rev=$(git rev-parse --short HEAD); echo \"$rev\"; n=$(echo rm); $n -rf a.md",
+    ] {
+        for harness in HARNESSES {
+            assert_ne!(
+                decision(&root, harness, command).0,
+                "allow",
+                "{harness}: {command}"
+            );
+        }
+    }
+}

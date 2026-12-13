@@ -137,3 +137,14 @@ fn kept_name(ident: &str) -> bool {
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
         && super::super::ordinary_loop_name(ident)
 }
+
+/// Whether a loop body keeps a command's output but never reads the loop
+/// name. Such a body runs the same pass each time, so the poll reader takes
+/// it, with its `break`, and the unroller leaves it alone: a pass written out
+/// once per word would ask each capture to be read out again.
+pub(in crate::pretool) fn left_to_the_poll_reader(items: &[(String, &'static str)]) -> bool {
+    items.iter().any(|(text, _)| standalone(text))
+        && !items
+            .iter()
+            .any(|(text, _)| super::reads_the_variable(text))
+}
