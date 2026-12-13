@@ -44,7 +44,7 @@ pub(crate) fn evaluate(args: &Value) -> KindResult {
     match args["call"].as_str().ok_or(ERR_INVALID)? {
         "project" => project(args),
         "snapshot" => Ok(json!({"snapshot": snapshot(&args["value"])})),
-        "coordinate" => coordinate(args),
+        "coordinate" => coordinate(args, false),
         "finalize" => finalize(args),
         "offer" => offer(args),
         "replay" => replay(args),
@@ -268,7 +268,11 @@ fn make_result(offer: &Value, state: &str, reason: &str, args: &Value) -> Value 
     json!({"correlation_id":offer["correlation_id"],"capability":offer["capability"],"status":state,
         "reason":reason.chars().take(128).collect::<String>(),"completed_at":args["now"],"evidence_id":args["evidence_id"]})
 }
-fn coordinate(args: &Value) -> KindResult {
+pub(crate) fn coordinate_store(args: &Value) -> KindResult {
+    coordinate(args, true)
+}
+
+fn coordinate(args: &Value, attached_hook_waits: bool) -> KindResult {
     let offer = &args["offer"];
     let capability = text(&offer["capability"]).ok_or(ERR_INVALID)?;
     let terminal = if args["action"] == "block" {
@@ -288,6 +292,11 @@ fn coordinate(args: &Value) -> KindResult {
                 .ok_or(ERR_INVALID)?
     {
         Some(("manual_retry_required", "wait_window_expired"))
+    } else if attached_hook_waits && capability == "suspended-response" {
+        if offer["original_hook_attached"] != true || offer["wait_deadline"].is_null() {
+            return Err(ERR_INVALID);
+        }
+        Some(("waiting", "original_hook_waiting"))
     } else {
         None
     };

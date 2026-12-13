@@ -98,7 +98,6 @@ AttemptSink = Callable[[ContinuationOffer, ContinuationAction, ContinuationResul
 FallbackNotifier = Callable[[ContinuationOffer, ContinuationResult], None]
 ExecutionPlan = TypeVar("ExecutionPlan")
 IsolatedRunner = Callable[[ExecutionPlan, ContinuationOffer, ContinuationAction, float], ContinuationResult]
-InlineSettler = Callable[[ContinuationOffer, ContinuationAction, Callable[[], bool]], ContinuationResult | None]
 
 
 def _subprocess_plan_worker(
@@ -128,14 +127,14 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
         notify_manual_retry: FallbackNotifier,
         isolated_plan: ExecutionPlan | None = None,
         isolated_runner: IsolatedRunner[ExecutionPlan] | None = None,
-        settle_inline: InlineSettler | None = None,
+        attached_hook_waits: bool = False,
         now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     ) -> None:
         self._record_attempt: AttemptSink = record_attempt
         self._notify_manual_retry: FallbackNotifier = notify_manual_retry
         self._isolated_plan: ExecutionPlan | None = isolated_plan
         self._isolated_runner: IsolatedRunner[ExecutionPlan] | None = isolated_runner
-        self._settle_inline: InlineSettler | None = settle_inline
+        self._attached_hook_waits: bool = attached_hook_waits
         self._now: Callable[[], datetime] = now
         self._completed: dict[tuple[str, ContinuationAction, str], ContinuationResult] = {}
 
@@ -183,15 +182,9 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
         """Return promptly when an external harness adapter stops responding.
 
         A non-cooperative adapter runs in an isolated process and is terminated
-        at the deadline, so a timeout cannot leak a daemon worker. Offers the
-        inline settler can answer without calling a harness skip the process
-        start, which costs about a second per approval.
+        at the deadline, so a timeout cannot leak a daemon worker.
         """
 
-        if self._settle_inline is not None:
-            settled = self._settle_inline(offer, action, cancelled)
-            if settled is not None:
-                return settled
         if self._isolated_plan is None or self._isolated_runner is None:
             return self._result(offer, "failed", "continuation_adapter_isolation_unavailable")
         context = multiprocessing.get_context("spawn")
@@ -235,15 +228,19 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
     def _terminal_result(
         self, offer: ContinuationOffer, *, action: ContinuationAction, cancelled: Callable[[], bool]
     ) -> ContinuationResult | None:
-        result = continuation_authority(
-            "coordinate",
-            offer=offer_wire(offer),
-            action=action,
-            cancelled=cancelled() if action != "block" else False,
-            now=self._now().isoformat(),
-            evidence_id=f"evidence-{uuid4().hex}",
-        )
-        return result_dto(result["result"])
+        call = "store_coordinate" if self._attached_hook_waits else "coordinate"
+        facts = {
+            "offer": offer_wire(offer),
+            "action": action,
+            "cancelled": action != "block" and cancelled(),
+            "now": self._now().isoformat(),
+            "evidence_id": f"evidence-{uuid4().hex}",
+        }
+        result = result_dto(continuation_authority(call, **facts)["result"])
+        if result is not None and result.status == "waiting" and cancelled():
+            facts["cancelled"] = True
+            result = result_dto(continuation_authority(call, **facts)["result"])
+        return result
 
     def _result(self, offer: ContinuationOffer, status: ContinuationStatus, reason: str) -> ContinuationResult:
         return ContinuationResult(
