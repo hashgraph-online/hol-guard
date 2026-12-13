@@ -162,12 +162,15 @@ class ExtensionControlHost:
         self._installed_authority_retry_at = 0.0
         self._on_core_registry = False
         try:
-            self._migrate_installed_authority()
-            self._enroll_authority_by_default()
+            busy_migration = self._migrate_installed_authority()
+            if not busy_migration:
+                self._enroll_authority_by_default()
             from .catalog_delivery.projection import capture
 
             _, registry, _ = capture(store)
             view = self._startup_view(registry)
+            if busy_migration and view.health is not AuthorityHealth.PROTECTED:
+                raise _InstalledAuthorityMigrationError
         except (_InstalledAuthorityMigrationError, NativePolicySnapshotError):
             registry = BUILT_IN_COMMAND_EXTENSION_REGISTRY
             view = store._tampered_view(registry.catalog_digest)
@@ -175,16 +178,18 @@ class ExtensionControlHost:
         self.runtime = ExtensionControlRuntime(view)
         self.api = ExtensionControlApiService(store=store, registry=registry, runtime=self.runtime)
 
-    def _migrate_installed_authority(self) -> None:
+    def _migrate_installed_authority(self) -> bool:
         """Admit the installed release, or report why it cannot be admitted yet.
 
-        A failure leaves the migration pending. The service then starts on a
-        tampered authority, so every hook fails closed, and each refresh
-        retries it before reading anything newer.
+        Returns ``True`` when another process holds the migration turn so the
+        caller can serve the last verified protected authority snapshot while
+        retrying on refresh. Any actual migration error raises so the service
+        falls back fail-closed.
         """
 
         # An extension-control host never queues behind another process's
-        # migration: it starts on the fallback view and retries on refresh.
+        # migration: if another process holds the turn, serve the verified
+        # protected snapshot on disk when present and retry on refresh.
         busy = False
 
         def mark_busy() -> None:
@@ -196,8 +201,11 @@ class ExtensionControlHost:
             self._installed_authority_retry_at = time.monotonic() + (
                 _MIGRATION_BUSY_RETRY_INTERVAL_SECONDS if busy else _MIGRATION_RETRY_INTERVAL_SECONDS
             )
+            if busy:
+                return True
             raise _InstalledAuthorityMigrationError
         self._installed_authority_pending = False
+        return False
 
     def _enroll_authority_by_default(self) -> None:
         """Enroll a fresh install so its controls are protected without a setup step."""
