@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import urllib.error
 
 from .native_runner_authority import NativeRunnerAuthorityError
 from .runtime.runner_native_sync import sync_url as derived_sync_url
 from .store import GuardStore
+
+_LOGGER = logging.getLogger(__name__)
 
 _VALID_SCOPES = frozenset({"artifact", "publisher", "harness", "workspace"})
 
@@ -188,13 +191,18 @@ def file_supply_chain_exception_requests(
     auth_context = _resolve_guard_sync_auth_context(store)
     filed: list[dict[str, object]] = []
     for request in requests:
-        response = _guard_cloud_exception_sync_request(
-            store,
-            auth_context=auth_context,
-            data=json.dumps(request).encode("utf-8"),
-            invalid_response_message="Guard Cloud package exception request returned an invalid response.",
-            route="supply_chain_exceptions",
-        )
+        # One failed package must not hide the requests Cloud already accepted.
+        try:
+            response = _guard_cloud_exception_sync_request(
+                store,
+                auth_context=auth_context,
+                data=json.dumps(request).encode("utf-8"),
+                invalid_response_message="Guard Cloud package exception request returned an invalid response.",
+                route="supply_chain_exceptions",
+            )
+        except Exception as error:  # best effort per package; the install stays blocked
+            _LOGGER.debug("package exception request not filed: %s", error)
+            continue
         item = response.get("item")
         request_id = item.get("requestId") if isinstance(item, dict) else None
         filed.append(
