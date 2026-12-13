@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import queue
 import subprocess
 from pathlib import Path
@@ -349,6 +350,29 @@ def test_metrics_skips_an_empty_canonical_home_for_a_legacy_store(monkeypatch, p
     _no_migration(monkeypatch, tmp_path)
     calls, _, _ = _metrics([], monkeypatch)
     assert calls[0][2:] == ["--guard-home", str(legacy)]
+
+
+def test_metrics_reports_an_unreadable_canonical_home_instead_of_a_legacy_store(
+    monkeypatch, prerequisite, tmp_path: Path
+) -> None:
+    legacy = tmp_path / ".holguard"
+    legacy.mkdir()
+    (legacy / "guard.db").write_bytes(b"")
+    canonical = tmp_path / ".hol-guard"
+    canonical.mkdir()
+    _no_migration(monkeypatch, tmp_path)
+    real_scandir = os.scandir
+
+    def scandir(path: object) -> object:
+        if Path(str(path)) == canonical:
+            raise PermissionError(str(path))
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    calls, code, out = _metrics(["--json"], monkeypatch)
+    assert calls == []
+    assert code == 1
+    assert json.loads(out.getvalue())["status"] == "unavailable"
 
 
 def test_metrics_with_a_named_store_needs_no_home(monkeypatch, prerequisite, tmp_path: Path) -> None:

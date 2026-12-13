@@ -99,7 +99,9 @@ fn a_record_time_is_an_rfc_3339_date_time() {
     for good in [
         "2026-01-02T03:04:05Z",
         "2026-01-02T03:04:05.123456+00:00",
-        "2024-02-29T23:59:60-05:30",
+        "2016-12-31T23:59:60Z",
+        "2016-12-31T18:59:60-05:00",
+        "2017-01-01T05:29:60+05:30",
     ] {
         let mut record: EffectRecordV1 = serde_json::from_str(RECORD).expect("record");
         record.recorded_at = good.to_string();
@@ -116,6 +118,8 @@ fn a_record_time_is_an_rfc_3339_date_time() {
         "2026-01-02T03:04:05.Z",
         "2026-01-02T03:04:05+24:00",
         "2026-01-02 03:04:05Z",
+        "2024-02-29T23:59:60-05:30",
+        "2026-01-02T12:00:60Z",
     ] {
         let mut record: EffectRecordV1 = serde_json::from_str(RECORD).expect("record");
         record.recorded_at = bad.to_string();

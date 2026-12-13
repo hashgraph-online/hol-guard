@@ -106,10 +106,15 @@ def _read_only_home(raw_home: str | None) -> Path:
 
 
 def _holds_anything(directory: Path) -> bool:
+    """Whether ``directory`` holds an entry. Only an absent home is empty.
+
+    A home that exists but cannot be listed raises, so the caller reports it as
+    unavailable instead of reading a legacy store in its place.
+    """
     try:
         with os.scandir(directory) as entries:
             return any(True for _ in entries)
-    except OSError:
+    except (FileNotFoundError, NotADirectoryError):
         return False
 
 

@@ -44,7 +44,8 @@ fn dotted(byte: u8) -> bool {
 /// No item appears twice and there are at most `max` of them.
 /// RFC 3339 `date-time`, as a format-checking schema reader reads it:
 /// `YYYY-MM-DDTHH:MM:SS`, an optional fraction, then `Z` or `±HH:MM`, with
-/// real calendar values.
+/// real calendar values. A leap second (`:60`) is accepted only where it falls
+/// at 23:59 UTC once the offset is applied.
 fn date_time(value: &str) -> bool {
     let bytes = value.as_bytes();
     let digits = |range: std::ops::Range<usize>| -> Option<u32> {
@@ -86,17 +87,32 @@ fn date_time(value: &str) -> bool {
         }
         rest = &fraction[width..];
     }
-    match rest {
-        [b'Z' | b'z'] => true,
-        [b'+' | b'-', h1, h2, b':', m1, m2] => {
+    // The offset in minutes east of UTC.
+    let offset = match rest {
+        [b'Z' | b'z'] => 0,
+        [sign @ (b'+' | b'-'), h1, h2, b':', m1, m2] => {
             let pair = |a: u8, b: u8| {
                 (a.is_ascii_digit() && b.is_ascii_digit())
-                    .then(|| u32::from(a - b'0') * 10 + u32::from(b - b'0'))
+                    .then(|| i64::from(a - b'0') * 10 + i64::from(b - b'0'))
             };
-            matches!((pair(*h1, *h2), pair(*m1, *m2)), (Some(h), Some(m)) if h <= 23 && m <= 59)
+            match (pair(*h1, *h2), pair(*m1, *m2)) {
+                (Some(h), Some(m)) if h <= 23 && m <= 59 => {
+                    if *sign == b'-' {
+                        -(h * 60 + m)
+                    } else {
+                        h * 60 + m
+                    }
+                }
+                _ => return false,
+            }
         }
-        _ => false,
+        _ => return false,
+    };
+    if second == 60 {
+        let utc_minute = (i64::from(hour) * 60 + i64::from(minute) - offset).rem_euclid(24 * 60);
+        return utc_minute == 23 * 60 + 59;
     }
+    true
 }
 
 fn unique<T: Eq + Hash>(items: &[T], max: usize) -> bool {
