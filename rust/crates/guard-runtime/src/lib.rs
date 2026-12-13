@@ -1266,6 +1266,7 @@ mod policy_lookup_groups;
 mod policy_lookup_local_tool_grant;
 mod policy_lookup_portable;
 mod policy_lookup_reuse;
+mod policy_receipt_explain;
 mod policy_runtime_saved;
 mod policy_runtime_saved_reuse;
 mod policy_shadow_source;

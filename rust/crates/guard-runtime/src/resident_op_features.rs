@@ -93,6 +93,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     guard_contracts::CONTAINED_WRAPPER_PLAN_FEATURE,
     guard_contracts::APPROVAL_PERSIST_SELECT_FEATURE,
     guard_contracts::POLICY_DOCUMENT_DECISION_FEATURE,
+    crate::policy_receipt_explain::FEATURE,
     guard_contracts::COMMAND_POLICY_DECISION_FEATURE,
     guard_contracts::COMMAND_EXPRESSION_VALIDATION_FEATURE,
     guard_contracts::REVIEWED_INVOCATION_BINDINGS_FEATURE,
