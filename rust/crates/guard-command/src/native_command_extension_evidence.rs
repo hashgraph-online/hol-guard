@@ -372,7 +372,7 @@ const EVALUATION_ERROR_KINDS: &[&str] = &[
     "deadline_expired_reviewable",
     "unmodeled_construct",
     "delegated_evaluation_failed",
-    "authority_tampered",
+    "global_block",
     "digest_error",
 ];
 

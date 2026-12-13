@@ -178,16 +178,18 @@ def scenario_s3_direct_lane_ack_churn(*, profile: str = "ci") -> ScenarioResult:
 
         with ThreadPoolExecutor(max_workers=4) as pool:
             futures = [pool.submit(reader) for _ in range(4)]
-            for gen in range(1, cycles + 1):
-                # Reproduces current withdraw-then-write ACK window.
-                ack_path.unlink(missing_ok=True)
-                time.sleep(0.004)
-                ack_path.write_text(
-                    json.dumps({"generation": gen, "lease_ms": DIRECT_LANE_ACK_LEASE_MS}),
-                    encoding="utf-8",
-                )
-                time.sleep(0.002)
-            stop.set()
+            try:
+                for gen in range(1, cycles + 1):
+                    # Reproduces current withdraw-then-write ACK window.
+                    ack_path.unlink(missing_ok=True)
+                    time.sleep(0.004)
+                    ack_path.write_text(
+                        json.dumps({"generation": gen, "lease_ms": DIRECT_LANE_ACK_LEASE_MS}),
+                        encoding="utf-8",
+                    )
+                    time.sleep(0.002)
+            finally:
+                stop.set()
             for future in futures:
                 future.result()
 
@@ -231,10 +233,11 @@ def scenario_s4_busy_authority_migration(*, profile: str = "ci") -> ScenarioResu
 
         holder = threading.Thread(target=hold_migration_turn, daemon=True)
         holder.start()
-        ready.wait(timeout=2.0)
+        if not ready.wait(timeout=2.0):
+            raise TimeoutError("Migration turn holder did not acquire lock in time")
         try:
             host = ExtensionControlHost(store)
-            snap = host.runtime.snapshot() if callable(getattr(host.runtime, "snapshot", None)) else None
+            snap = host.runtime.current() if callable(getattr(host.runtime, "current", None)) else None
             raw_health = getattr(snap, "health", None)
             health = getattr(raw_health, "value", str(raw_health)) if raw_health is not None else None
             pending = bool(getattr(host, "_installed_authority_pending", False))
@@ -336,6 +339,7 @@ def scenario_s6_health_contradiction_and_foreign_registration(*, profile: str = 
         (guard_home / "daemon-state.json").write_text(
             json.dumps(
                 {
+                    "state_id": "current-serving-session-0002",
                     "session_id": "current-serving-session-0002",
                     "started_at": now,
                     "port": 5475,

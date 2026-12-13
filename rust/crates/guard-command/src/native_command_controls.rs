@@ -426,7 +426,7 @@ impl CompiledNativeCommandControls {
         let evaluation_error = batch.evaluation_error.clone();
         let evaluation_error_kind = evaluation_error.as_ref().map(|_| {
             if self.global_block {
-                "authority_tampered"
+                "global_block"
             } else if deadline_expired {
                 if admin_disabled() {
                     "deadline_expired_admin_disabled"
