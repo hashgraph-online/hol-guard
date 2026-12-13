@@ -543,11 +543,16 @@ def apply_approval_resolution(
 
     # The resident refuses every request until this home's verifier key exists.
     # A store that cannot derive one may still have a key from an earlier run, so
-    # try the plan anyway and name the missing integrity backend if it fails.
+    # allow an existing key, but never let snapshot validation open a second
+    # store to provision one from a different integrity backend.
     integrity_unavailable = False
     try:
         provision_native_verifier_key_for_store(store)
-    except NativePolicySnapshotError:
+    except NativePolicySnapshotError as error:
+        from .native_policy_snapshot_constants import NATIVE_POLICY_VERIFIER_KEY_NAME, NATIVE_RUNTIME_STATE_DIRECTORY
+
+        if not (store.guard_home / NATIVE_RUNTIME_STATE_DIRECTORY / NATIVE_POLICY_VERIFIER_KEY_NAME).is_file():
+            raise ApprovalResolutionPlanUnavailableError(INTEGRITY_UNAVAILABLE) from error
         integrity_unavailable = True
     try:
         plan = native_approval_resolution_plan(
