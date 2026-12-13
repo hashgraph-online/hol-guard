@@ -66630,11 +66630,10 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "rg -n railStage __tests__/*"
+        "command": "rg -n railStage ${HOME}/Code/ignore-rules/plugin-kit/__tests__/*"
       },
-      "cwd": "fixture_reinclude",
-      "expect": "not_allow",
-      "sandbox_does_not_protect": true
+      "cwd": "org_app",
+      "expect": "not_allow"
     },
     {
       "id": "rg-include-glob-past-a-re-included-template",
