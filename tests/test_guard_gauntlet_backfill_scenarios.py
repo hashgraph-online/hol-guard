@@ -58,6 +58,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-assigned-git-log-format-reads",
     "omp-native-shell-counted-poll-after-a-list",
     "omp-native-shell-compared-spaced-literal-reads",
+    "omp-native-shell-loops-piped-into-awk-and-sed",
     "omp-native-shell-glob-over-spaced-and-accented-names",
     "omp-native-grep-recursive-screens-folder-with-capture",
     "omp-native-report-script-pass-names-output",
@@ -121,6 +122,11 @@ def test_every_listed_command_exits_cleanly(tmp_path: Path, scenario_id: str) ->
             "literal: $HOME",
         ]
         assert len(scenario.commands) == len(expected_outputs)
+    if scenario_id == "omp-native-shell-loops-piped-into-awk-and-sed":
+        reads = ("cat *.md | wc -l", "git rev-parse --short HEAD", "git branch --show-current")
+        results = [_run(read, fixture.workspace, fixture.home) for read in reads]
+        assert all(result.returncode == 0 and result.stdout.strip() for result in results)
+        expected_outputs = [result.stdout.strip() for result in results]
     for index, command in enumerate(scenario.commands):
         completed = _run(command, fixture.workspace, fixture.home, stub_dir)
         assert completed.returncode == 0, (command, completed.stderr)

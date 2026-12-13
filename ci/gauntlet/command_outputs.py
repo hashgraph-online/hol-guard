@@ -431,6 +431,13 @@ def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bo
         return _bun_entry_build_match(calls)
     if scenario.id == BUN_TEST_FILE_CASE:
         return _bun_test_file_match(calls)
+    if scenario.id == "omp-native-shell-loops-piped-into-awk-and-sed":
+        # Each filter exits 0 after a failed read; require what the read printed.
+        patterns = (r"[0-9]+\n?", r"[0-9a-f]{4,64}\n?", r"\S+\n?")
+        return len(calls) == len(patterns) and all(
+            re.fullmatch(pattern, _text(call) or "") is not None
+            for call, pattern in zip(calls, patterns, strict=True)
+        )
     if scenario.id not in OUTPUT_SCENARIOS:
         return True
     if len(calls) != len(scenario.commands):
