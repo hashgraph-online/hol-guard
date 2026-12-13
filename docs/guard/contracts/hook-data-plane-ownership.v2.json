@@ -331,6 +331,7 @@
     "src/codex_plugin_scanner/guard/native_archive_inspection.py",
     "src/codex_plugin_scanner/guard/native_swarm.py",
     "src/codex_plugin_scanner/guard/native_hook_edge.py",
+    "src/codex_plugin_scanner/guard/native_hook_edge_envelope.py",
     "src/codex_plugin_scanner/guard/native_review_payload_facts.py",
     "src/codex_plugin_scanner/guard/native_hook_direct.py",
     "src/codex_plugin_scanner/guard/native_hook_direct_contract.py",
@@ -626,6 +627,7 @@
     "tests/test_rust_io_ownership_cache.py",
     "tests/test_rust_io_privacy_gate.py",
     "tests/test_native_hook_edge.py",
+    "tests/test_native_hook_routes.py",
     "tests/test_native_pretool_generic.py",
     "scripts/ci/python_runtime_retirement.py",
     "tests/test_python_runtime_retirement.py",
@@ -748,6 +750,7 @@
   "tests/test_rust_io_ownership_cache.py",
   "tests/test_rust_io_privacy_gate.py",
   "tests/test_native_hook_edge.py",
+  "tests/test_native_hook_routes.py",
   "tests/test_native_pretool_generic.py"
  ],
  "installed_artifacts": [

@@ -4,6 +4,7 @@ use guard_contracts::{GUARD_HOOK_ENVELOPE_V2_SCHEMA, MAX_NATIVE_REQUEST_BYTES};
 use serde_json::{json, Value};
 
 pub(crate) const FEATURE: &str = "native-hook-edge-envelope-v1";
+pub(crate) const SOURCE_ROUTE_FEATURE: &str = "native-hook-edge-source-route-v1";
 pub(crate) const CLIENT_SCHEMA: &str = "guard-hook-edge-client.v1";
 
 pub(crate) fn is_hook_envelope(schema: Option<&str>) -> bool {
@@ -30,6 +31,21 @@ pub(crate) fn materialize(value: &mut Value) -> Result<bool, String> {
         .ok_or_else(invalid)?;
     wire.insert("schema".to_owned(), json!(GUARD_HOOK_ENVELOPE_V2_SCHEMA));
     wire.insert("policy_generation".to_owned(), json!(generation));
+
+    if let Some(route) = wire.remove("source_route_harness") {
+        let harness = route.as_str().ok_or_else(invalid)?;
+        let source = wire
+            .get_mut("source")
+            .and_then(Value::as_object_mut)
+            .ok_or_else(invalid)?;
+        if source.contains_key("source_ref_external_allowed") {
+            return Err(invalid());
+        }
+        source.insert(
+            "source_ref_external_allowed".to_owned(),
+            json!(crate::hook_direct::pi::source_ref_external_allowed(harness)),
+        );
+    }
 
     if wire.get("record_receipt") == Some(&Value::Bool(true)) {
         for field in ["record_activity", "record_pre_tool_activity"] {

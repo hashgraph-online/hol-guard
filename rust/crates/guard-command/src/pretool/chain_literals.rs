@@ -165,7 +165,7 @@ fn project(
         let unrolled: String =
             crate::pretool::for_loop_unroll::unroll_at(&command, home).or_else(|| {
                 let masked = crate::shell_comment_lines::mask_comments(&command);
-                crate::pretool::control_flow_flatten::flatten(&masked)
+                crate::pretool::control_flow_chain::flattened_poll(&masked)
             })?;
         inert::project(&unrolled, allowed)
     });

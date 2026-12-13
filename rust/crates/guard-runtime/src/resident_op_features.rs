@@ -24,6 +24,7 @@ pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 10] = [
 
 pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::resident_hook_edge_envelope::FEATURE,
+    crate::resident_hook_edge_envelope::SOURCE_ROUTE_FEATURE,
     crate::hook_worker_route::FEATURE,
     crate::hook_policy_fence_window_op::POST_TOOL_REVIEW_REFRESH_FEATURE,
     crate::hook_direct_counters::VIA_DAEMON_FEATURE,

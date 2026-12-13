@@ -48,11 +48,39 @@ fn client_request_cannot_override_fields_the_resident_derives() {
     rules["local_cli_rules"]["review_payload_facts"] = json!(false);
     let mut invalid_record = client_request();
     invalid_record["record_activity"] = json!("invalid");
-    for mut request in [generation, sink, rules, invalid_record] {
+    let mut invalid_source_route = client_request();
+    invalid_source_route["source_route_harness"] = json!(true);
+    let mut duplicate_source_authority = client_request();
+    duplicate_source_authority["source_route_harness"] = json!("cursor");
+    duplicate_source_authority["source"]["source_ref_external_allowed"] = json!(true);
+    for mut request in [
+        generation,
+        sink,
+        rules,
+        invalid_record,
+        invalid_source_route,
+        duplicate_source_authority,
+    ] {
         assert_eq!(
             materialize(&mut request),
             Err("native_request_schema_unsupported".to_owned())
         );
+    }
+}
+
+#[test]
+fn external_sources_follow_the_route_instead_of_the_review_harness() {
+    for (route, review, allowed) in [
+        (" OMP ", "cursor", true),
+        ("cursor", "omp", false),
+        ("oh-my-pi", "omp", false),
+    ] {
+        let mut client = client_request();
+        client["source_route_harness"] = json!(route);
+        client["harness"] = json!(review);
+        let legacy = for_foreign_peer(&mut client).unwrap().unwrap();
+        let request: GuardHookEnvelopeV2 = serde_json::from_slice(&legacy).unwrap();
+        assert_eq!(request.source.source_ref_external_allowed, allowed);
     }
 }
 
