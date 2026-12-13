@@ -2,6 +2,8 @@
 use super::runner_authority_op::{KindResult, ERR_INVALID};
 use serde_json::{json, Value};
 
+#[path = "continuation_application.rs"]
+pub(crate) mod application;
 #[path = "continuation_public.rs"]
 pub(crate) mod public;
 

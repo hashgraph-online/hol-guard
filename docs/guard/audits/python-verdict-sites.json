@@ -110,16 +110,6 @@
       "note": "Picks the sentence that describes a verdict already rendered; the default is only the text for an unreadable payload."
     },
     {
-      "file": "src/codex_plugin_scanner/guard/continuation_runtime.py",
-      "func": "_continuation_action",
-      "root": "shim-launch",
-      "reading": "fails-closed",
-      "actions": [
-        "block"
-      ],
-      "note": "Blocks a continuation it cannot settle."
-    },
-    {
       "file": "src/codex_plugin_scanner/guard/hook_review/hook_native_review_approval.py",
       "func": "pause_native_pre_tool_for_approval",
       "root": "hook",
