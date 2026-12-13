@@ -73,7 +73,8 @@ impl CommittedBatch {
             page["native_totals"] = totals;
         }
         if let Some(batch) = batch.filter(|batch| batch.observation.is_some()) {
-            page["observation"] = super::observation::project(batch, &page);
+            page["observation"] =
+                super::observation::project(batch, &page, self.store_fatal.as_ref());
         }
         encode(page, self.store_fatal)
     }

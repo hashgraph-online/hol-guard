@@ -16,6 +16,7 @@ WINDOWS_EVIDENCE_CONSUMER_FEATURE = "hook-direct-evidence-consumer-windows-v1"
 EVIDENCE_HEALTH_FEATURE = "hook-direct-evidence-health-v1"
 EVIDENCE_HEALTH_ACK_FEATURE = "hook-direct-evidence-health-ack-v1"
 _EVIDENCE_OBSERVATION_FEATURE = "hook-direct-evidence-observation-v1"
+_EVIDENCE_HEALTH_TRANSITION_FEATURE = "hook-direct-evidence-health-transition-v1"
 _DRAIN_SCHEMA = "guard-hook-direct-evidence-batch.v1"
 _DRAIN_INTERVAL_SECONDS = 0.25
 # While the queue stays empty the poll interval doubles up to this. Each poll
@@ -174,13 +175,25 @@ class ResidentEvidenceDrain:
         check = self._pending_store_fatal if native_health_ack and ack is None else None
         batch_request: dict[str, object] = {"budget_ms": batch_budget_ms, "shutdown": shutdown}
         native_observation = self._supports_feature(executable, _EVIDENCE_OBSERVATION_FEATURE)
+        native_health_transition = (
+            native_observation
+            and health_handoff
+            and self._supports_feature(executable, _EVIDENCE_HEALTH_TRANSITION_FEATURE)
+        )
         if native_observation:
             previous = self._consumer_totals
             cursor = None
             if previous is not None:
                 epoch, pages, records, failures = previous
                 cursor = {"epoch": epoch, "totals": {"pages": pages, "records": records, "failures": failures}}
-            batch_request["observation"] = {"cursor": cursor}
+            observation: dict[str, object] = {"cursor": cursor}
+            if native_health_transition:
+                pending = self._pending_store_fatal
+                observation["health"] = {
+                    "pending": {"epoch": pending[0], "id": pending[1]} if pending is not None else None,
+                    "native_check": native_health,
+                }
+            batch_request["observation"] = observation
         if requires_consumer_proof and not self._supports_feature(executable, EVIDENCE_CONSUMER_FEATURE):
             return False
         if attempted is not None:
@@ -218,7 +231,9 @@ class ResidentEvidenceDrain:
             output = None
         batch = _decode_batch(
             output,
-            lambda epoch, fatal, repair_id: self._recover_writer_store(
+            None
+            if native_health_transition
+            else lambda epoch, fatal, repair_id: self._recover_writer_store(
                 epoch,
                 fatal,
                 deadline_monotonic,
@@ -236,26 +251,13 @@ class ResidentEvidenceDrain:
                 decoded = json.loads(output)
             except (TypeError, ValueError):
                 decoded = None
-        pending = self._pending_store_fatal
-        if pending is not None and isinstance(decoded, dict) and decoded.get("epoch") != pending[0]:
-            self._pending_store_fatal = None
-        if (
-            check is not None
-            and self._pending_store_fatal == check
-            and isinstance(decoded, dict)
-            and decoded.get("epoch") == check[0]
-            and decoded.get("store_fatal_ack") == check[1]
-        ):
-            self._pending_store_fatal = None
-        if (
-            ack is not None
-            and self._store_fatal_ack == ack
-            and isinstance(decoded, dict)
-            and (decoded.get("epoch") != ack[0] or decoded.get("store_fatal_ack") == ack[1])
-        ):
-            self._store_fatal_ack = None
-            if self._pending_store_fatal == ack:
-                self._pending_store_fatal = None
+        if native_health_transition:
+            if not isinstance(decoded, dict) or not self._apply_health_transition(
+                decoded, deadline_monotonic, native_health, ack
+            ):
+                self.failures += 1
+        elif isinstance(decoded, dict):
+            self._apply_legacy_health_reply(decoded, ack, check)
         self.last_failure = (
             decoded.get("failure") if isinstance(decoded, dict) and isinstance(decoded.get("failure"), str) else None
         )
@@ -274,6 +276,51 @@ class ResidentEvidenceDrain:
             if attempted is not None:
                 self._consumer_quiesced = isinstance(decoded, dict) and decoded.get("legacy_quiesced") is True
         return more
+
+    def _apply_health_transition(
+        self, reply: dict[str, object], deadline: float | None, native_health: bool, ack: tuple[str, str] | None
+    ) -> bool:
+        observation = reply.get("observation")
+        transition = observation.get("health") if isinstance(observation, dict) else None
+        if not isinstance(transition, dict):
+            return False
+        clear_ack, recover = transition.get("clear_ack"), transition.get("recover")
+        epoch = reply.get("epoch")
+        pending, fatal = transition.get("pending"), reply.get("store_fatal")
+        if type(clear_ack) is not bool or type(recover) is not bool or not isinstance(epoch, str):
+            return False
+        identifier = None
+        if pending is not None:
+            if not isinstance(pending, dict) or pending.get("epoch") != epoch:
+                return False
+            identifier = pending.get("id")
+            if not isinstance(identifier, str):
+                return False
+        if recover:
+            if not isinstance(fatal, dict) or not isinstance(fatal.get("id"), str):
+                return False
+            with suppress(Exception):
+                self._recover_writer_store(
+                    epoch, fatal, deadline, health_handoff=True, native_health=native_health, repair_confirmed=True
+                )
+        self._pending_store_fatal = (epoch, identifier) if identifier is not None else None
+        if clear_ack and self._store_fatal_ack == ack:
+            self._store_fatal_ack = None
+        return True
+
+    def _apply_legacy_health_reply(
+        self, reply: dict[str, object], ack: tuple[str, str] | None, check: tuple[str, str] | None
+    ) -> None:
+        epoch, acknowledged = reply.get("epoch"), reply.get("store_fatal_ack")
+        pending = self._pending_store_fatal
+        if pending is not None and epoch != pending[0]:
+            self._pending_store_fatal = None
+        if check is not None and self._pending_store_fatal == check and (epoch, acknowledged) == check:
+            self._pending_store_fatal = None
+        if ack is not None and self._store_fatal_ack == ack and (epoch != ack[0] or acknowledged == ack[1]):
+            self._store_fatal_ack = None
+            if self._pending_store_fatal == ack:
+                self._pending_store_fatal = None
 
     def _apply_observation(self, value: object) -> bool:
         if not isinstance(value, dict):
