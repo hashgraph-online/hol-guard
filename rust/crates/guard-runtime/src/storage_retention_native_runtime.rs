@@ -34,7 +34,7 @@ fn active_runtime_digest(native_root: &Path) -> Option<String> {
 
 pub(super) fn prune_stale_runtime_dirs(guard_home: &Path, now: f64) -> usize {
     let native_root = guard_home.join(NATIVE_RUNTIME_DIR);
-    if !super::components_unlinked(guard_home, &native_root) {
+    if !super::components_unlinked(&native_root) {
         return 0;
     }
     let Ok(meta) = fs::symlink_metadata(&native_root) else {
@@ -92,7 +92,7 @@ pub(super) fn prune_stale_runtime_dirs(guard_home: &Path, now: f64) -> usize {
 
 pub(super) fn prune_stale_fingerprint_cache(guard_home: &Path, now: f64) -> usize {
     let cache_dir = guard_home.join(FINGERPRINT_CACHE_DIR);
-    if !super::components_unlinked(guard_home, &cache_dir) {
+    if !super::components_unlinked(&cache_dir) {
         return 0;
     }
     let Ok(meta) = fs::symlink_metadata(&cache_dir) else {
