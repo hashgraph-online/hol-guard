@@ -9,6 +9,7 @@ from codex_plugin_scanner.checks.mcp_security import resolve_mcp_security_contex
 from codex_plugin_scanner.integrations import cisco_mcp_inputs
 from codex_plugin_scanner.integrations import cisco_mcp_scanner as cisco_mcp_module
 from codex_plugin_scanner.integrations.cisco_skill_scanner import CiscoIntegrationStatus
+from codex_plugin_scanner.models import ScanOptions
 from codex_plugin_scanner.reporting import build_json_payload
 from codex_plugin_scanner.scanner import scan_plugin
 from tests.test_mcp_security import FakeCiscoFinding, _write_plugin, run_cisco_mcp_scan
@@ -30,6 +31,10 @@ def test_context_reports_unreadable_config(monkeypatch, tmp_path: Path, portable
     context = resolve_mcp_security_context(tmp_path, config_path=explicit)
     assert context.target_present and context.summary and context.summary.skipped_inputs
     assert "private diagnostic" not in context.summary.message
+    options = ScanOptions(cisco_mcp_scan="off")
+    disabled = resolve_mcp_security_context(tmp_path, options, config_path=explicit)
+    assert disabled.summary and not disabled.summary.skipped_inputs
+    assert all(not check.applicable for check in run_mcp_security_checks(tmp_path, options, disabled))
 
 
 @pytest.mark.parametrize("isolated", [True, False])

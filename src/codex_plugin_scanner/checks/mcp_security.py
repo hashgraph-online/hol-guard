@@ -205,17 +205,20 @@ def resolve_mcp_security_context(
 ) -> McpSecurityContext:
     """Resolve Cisco MCP security scan context for a plugin directory."""
 
+    scan_options = options or ScanOptions()
     selected_config = config_path or plugin_dir / ".mcp.json"
     try:
         present = stat.S_ISREG(selected_config.stat().st_mode)
     except (FileNotFoundError, NotADirectoryError):
         present = False
     except OSError:
-        return McpSecurityContext(summary=unreadable_config_summary(), target_present=True)
+        if scan_options.cisco_mcp_scan != "off":
+            return McpSecurityContext(summary=unreadable_config_summary(), target_present=True)
+        # Let the scanner report the same disabled status as for a readable configuration.
+        present = True
     if not present:
         return McpSecurityContext(summary=None, skip_message="No .mcp.json found.", target_present=False)
 
-    scan_options = options or ScanOptions()
     if selected_config == plugin_dir / ".mcp.json":
         summary = run_cisco_mcp_scan(plugin_dir, scan_options.cisco_mcp_scan)
     else:
