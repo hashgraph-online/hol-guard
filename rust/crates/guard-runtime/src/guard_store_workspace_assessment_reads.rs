@@ -20,6 +20,7 @@ use crate::guard_store_db::{query_each, query_one, value_error, Row, StoreResult
 /// is bounded by the schema (a 4 KiB root, 16 KiB of coverage, or 256 KiB
 /// of findings), so the first row always fits under the reply cap.
 pub(crate) const PAGE_BYTES: usize = 1024 * 1024;
+pub(crate) const CODEBASE_REPORT_FEATURE: &str = "codebase-check-report-v1";
 /// `recent_runs` reads at most this many runs, as Python clamped it;
 /// `latest_runs` has no limit.
 const MAX_RUNS: i64 = 200;
@@ -28,6 +29,9 @@ const RUN_COLUMNS: &str = "r.run_id, r.codebase_key, r.worktree_key, r.snapshot_
                            r.kind, r.trigger_kind, r.state, r.dirty_generation, \
                            r.coverage_json, r.error_code, r.created_at_ms, \
                            r.started_at_ms, r.finished_at_ms";
+
+#[path = "guard_store_codebase_report.rs"]
+mod codebase_report;
 
 #[path = "guard_store_workspace_assessment_latest.rs"]
 mod latest;
@@ -45,6 +49,9 @@ pub(crate) fn handles(method: &str) -> bool {
 pub(crate) fn dispatch(connection: &Connection, method: &str, args: &Args) -> StoreResult<Value> {
     match method {
         _ if latest::handles(method) => latest::dispatch(connection, method, args),
+        "list_workspace_assessment_worktrees" if args.0.contains_key("report_format") => {
+            codebase_report::report(connection, args)
+        }
         "list_workspace_assessment_worktrees" => worktrees(connection, args),
         "list_workspace_assessment_runs" => runs(connection, args),
         _ => latest_assessed(connection, args),
