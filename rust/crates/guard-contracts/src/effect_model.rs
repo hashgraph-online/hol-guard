@@ -297,6 +297,7 @@ impl EffectClassV1 {
     /// Cross-field rules the schema states: `unknown` is held or denied and
     /// never relaxable; a contained class has no remote target.
     pub fn check(&self) -> Result<(), &'static str> {
+        self.within_bounds()?;
         if self.id.is_unknown()
             && (self.area != EffectArea::Unknown || self.relaxable || self.tier.asks_nobody())
         {

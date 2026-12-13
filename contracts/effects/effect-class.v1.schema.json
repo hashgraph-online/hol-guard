@@ -28,7 +28,7 @@
         "additionalProperties": false,
         "required": ["id", "summary"],
         "properties": {
-          "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$"},
+          "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}(?![\\s\\S])"},
           "summary": {"type": "string", "minLength": 1, "maxLength": 240}
         }
       }
@@ -45,7 +45,7 @@
       "type": "array",
       "maxItems": 16,
       "uniqueItems": true,
-      "items": {"type": "string", "pattern": "^[a-z][a-zA-Z0-9]{0,63}$"}
+      "items": {"type": "string", "pattern": "^[a-z][a-zA-Z0-9]{0,63}(?![\\s\\S])"}
     },
     "relaxable": {
       "description": "Whether a signed organization policy may relax this class. Built-in held and denied classes default to false.",
@@ -68,7 +68,7 @@
       "description": "Lower-case dotted name such as git.push.routine, or the reserved name unknown.",
       "type": "string",
       "maxLength": 96,
-      "pattern": "^(unknown|[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*){1,3})$"
+      "pattern": "^(unknown|[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*){1,3})(?![\\s\\S])"
     },
     "tier": {"enum": ["contained", "routine-crossing", "held-crossing", "denied"]}
   }

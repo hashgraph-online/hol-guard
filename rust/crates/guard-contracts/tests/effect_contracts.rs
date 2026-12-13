@@ -37,9 +37,11 @@ fn examples_round_trip_through_the_typed_contracts() {
     assert_eq!(record.check(), Ok(()));
     assert_eq!(serde_json::to_value(&record).expect("json"), value(RECORD));
     let policy: EffectPolicyV1 = serde_json::from_str(POLICY).expect("policy");
+    assert_eq!(policy.check(), Ok(()));
     assert_eq!(serde_json::to_value(&policy).expect("json"), value(POLICY));
     let profile: HarnessProfileV1 = serde_json::from_str(PROFILE).expect("profile");
     assert!(profile.has_direct_delivery());
+    assert_eq!(profile.check(), Ok(()));
     assert_eq!(
         serde_json::to_value(&profile).expect("json"),
         value(PROFILE)

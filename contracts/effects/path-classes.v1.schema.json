@@ -23,7 +23,7 @@
             "type": "array",
             "maxItems": 256,
             "uniqueItems": true,
-            "items": {"type": "string", "maxLength": 200, "pattern": "^\\{(home|workspace|common-git-dir|session-temp|system|guard-home)\\}(/[^\\u0000]+)?$"}
+            "items": {"type": "string", "maxLength": 200, "pattern": "^\\{(home|workspace|common-git-dir|session-temp|system|guard-home)\\}(/[^\\u0000]+)?(?![\\s\\S])"}
           }
         },
         "allOf": [

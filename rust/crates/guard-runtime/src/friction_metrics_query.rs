@@ -21,7 +21,9 @@ pub(in crate::friction_metrics_cli) struct HarnessCounts {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(in crate::friction_metrics_cli) struct AllTime {
     pub(in crate::friction_metrics_cli) asks: u64,
-    pub(in crate::friction_metrics_cli) pending: u64,
+    /// Asks nobody answered: still pending, or expired by maintenance with
+    /// no resolution.
+    pub(in crate::friction_metrics_cli) unanswered: u64,
     pub(in crate::friction_metrics_cli) allow: u64,
     pub(in crate::friction_metrics_cli) block: u64,
 }
@@ -40,7 +42,18 @@ pub(in crate::friction_metrics_cli) struct Counts {
     pub(in crate::friction_metrics_cli) prevented_sandbox: u64,
     pub(in crate::friction_metrics_cli) prevented_other: u64,
     pub(in crate::friction_metrics_cli) contained_failures: u64,
+    pub(in crate::friction_metrics_cli) retained: Retained,
     pub(in crate::friction_metrics_cli) families: Vec<(&'static str, u64)>,
+}
+
+/// The oldest row each table still holds. Maintenance prunes receipts, asks
+/// and activity on its own schedules, so a window that starts before one of
+/// these is only partly covered and its rates are not complete history.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(in crate::friction_metrics_cli) struct Retained {
+    pub(in crate::friction_metrics_cli) receipts_from: Option<String>,
+    pub(in crate::friction_metrics_cli) asks_from: Option<String>,
+    pub(in crate::friction_metrics_cli) activity_from: Option<String>,
 }
 
 /// The families an ask is sorted into, in report order. `other` is last.
@@ -104,12 +117,17 @@ pub(in crate::friction_metrics_cli) fn collect_from(
     connection: &Connection,
     window: &Window,
 ) -> rusqlite::Result<Counts> {
+    // One read transaction, so every count comes from the same snapshot and
+    // the totals agree with each other while Guard keeps writing. It only
+    // reads: it is dropped, and so rolled back, at the end.
+    let snapshot = connection.unchecked_transaction()?;
+    let connection: &Connection = &snapshot;
     let mut counts = Counts::default();
     let (since, until) = (window.since.as_str(), window.until.as_str());
 
     counts.all_time = connection.query_row(
         "select count(*),
-                coalesce(sum(status = 'pending'), 0),
+                coalesce(sum(status in ('pending', 'expired') and resolution_action is null), 0),
                 coalesce(sum(status = 'resolved' and resolution_action = 'allow'), 0),
                 coalesce(sum(status = 'resolved' and resolution_action = 'block'), 0)
          from approval_requests where created_at < ?1",
@@ -117,7 +135,7 @@ pub(in crate::friction_metrics_cli) fn collect_from(
         |row| {
             Ok(AllTime {
                 asks: count(row, 0)?,
-                pending: count(row, 1)?,
+                unanswered: count(row, 1)?,
                 allow: count(row, 2)?,
                 block: count(row, 3)?,
             })
@@ -204,7 +222,19 @@ pub(in crate::friction_metrics_cli) fn collect_from(
         params![since, until],
         |row| count(row, 0),
     )?;
+    counts.retained = Retained {
+        receipts_from: oldest(connection, "native_hook_decision_receipts", "recorded_at")?,
+        asks_from: oldest(connection, "approval_requests", "created_at")?,
+        activity_from: oldest(connection, "command_activity", "occurred_at")?,
+    };
     Ok(counts)
+}
+
+/// The oldest timestamp `table` still holds, or `None` when it is empty.
+fn oldest(connection: &Connection, table: &str, column: &str) -> rusqlite::Result<Option<String>> {
+    connection.query_row(&format!("select min({column}) from {table}"), [], |row| {
+        row.get(0)
+    })
 }
 
 /// SQLite counts are signed; a count is never negative, so clamp at zero.

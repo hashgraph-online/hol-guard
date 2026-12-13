@@ -8,8 +8,8 @@
   "required": ["schemaVersion", "id", "harness", "publisher", "platforms", "delivery", "stateLocations", "providerHosts", "ownSandbox", "builtInTools"],
   "properties": {
     "schemaVersion": {"const": "guard.harness-profile.v1"},
-    "id": {"type": "string", "pattern": "^harness\\.[a-z][a-z0-9-]{0,47}$"},
-    "harness": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,47}$"},
+    "id": {"type": "string", "pattern": "^harness\\.[a-z][a-z0-9-]{0,47}(?![\\s\\S])"},
+    "harness": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,47}(?![\\s\\S])"},
     "publisher": {
       "type": "object",
       "additionalProperties": false,
@@ -38,14 +38,14 @@
       "type": "array",
       "maxItems": 32,
       "uniqueItems": true,
-      "items": {"type": "string", "maxLength": 200, "pattern": "^\\{(home|workspace|config)\\}(/[^/\\u0000]+)*$"}
+      "items": {"type": "string", "maxLength": 200, "pattern": "^\\{(home|workspace|config)\\}(/[^/\\u0000]+)*(?![\\s\\S])"}
     },
     "providerHosts": {
       "description": "Model-provider hosts the harness reaches; pinned for the session.",
       "type": "array",
       "maxItems": 32,
       "uniqueItems": true,
-      "items": {"type": "string", "maxLength": 253, "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$"}
+      "items": {"type": "string", "maxLength": 253, "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(?![\\s\\S])"}
     },
     "ownSandbox": {
       "type": "object",
@@ -101,7 +101,7 @@
       "minItems": 1,
       "maxItems": 8,
       "uniqueItems": true,
-      "items": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"}
+      "items": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}(?![\\s\\S])"}
     }
   }
 }

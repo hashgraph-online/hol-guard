@@ -8,7 +8,7 @@
   "required": ["schemaVersion", "id", "source", "rules"],
   "properties": {
     "schemaVersion": {"const": "guard.effect-policy.v1"},
-    "id": {"type": "string", "pattern": "^[a-z][a-z0-9.-]{0,95}$"},
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9.-]{0,95}(?![\\s\\S])"},
     "source": {"enum": ["built-in", "local", "organization"]},
     "rules": {
       "type": "array",
@@ -18,7 +18,7 @@
         "additionalProperties": false,
         "required": ["id", "classes", "outcome"],
         "properties": {
-          "id": {"type": "string", "pattern": "^[a-z][a-z0-9.-]{0,95}$"},
+          "id": {"type": "string", "pattern": "^[a-z][a-z0-9.-]{0,95}(?![\\s\\S])"},
           "classes": {
             "description": "Exact class names, or a dotted prefix ending in .* such as git.push.*.",
             "type": "array",
@@ -28,7 +28,7 @@
             "items": {
               "type": "string",
               "maxLength": 96,
-              "pattern": "^(unknown|[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*){0,3}(\\.\\*)?)$"
+              "pattern": "^(unknown|[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*){1,3}|[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*){0,2}\\.\\*)(?![\\s\\S])"
             }
           },
           "targetDigests": {
@@ -36,7 +36,7 @@
             "type": "array",
             "maxItems": 64,
             "uniqueItems": true,
-            "items": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+            "items": {"type": "string", "pattern": "^[0-9a-f]{64}(?![\\s\\S])"}
           },
           "outcome": {"enum": ["silent", "notify", "held", "denied"]}
         }

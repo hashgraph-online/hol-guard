@@ -147,3 +147,41 @@ def test_root_is_journaled() -> None:
     assert _errors("path-classes", value) == []
     value["classes"][0]["boxAccess"] = "box-owned"
     assert _errors("path-classes", value)
+
+
+@pytest.mark.parametrize(
+    ("name", "field", "valid"),
+    [
+        ("effect-class", "id", "git.push.force"),
+        ("effect-record", "harness", "example-agent"),
+        ("effect-policy", "id", "local.example"),
+        ("harness-profile", "harness", "example-agent"),
+    ],
+)
+def test_a_trailing_newline_never_satisfies_a_pattern(name: str, field: str, valid: str) -> None:
+    value = copy.deepcopy(EXAMPLES[name])
+    value[field] = valid
+    assert _errors(name, value) == []
+    value[field] = valid + "\n"
+    assert _errors(name, value)
+
+
+@pytest.mark.parametrize("selector", ["unknown", "git.push", "git.push.force", "git.*", "git.push.*", "a.b.c.*"])
+def test_policy_selector_accepts_classes_and_short_prefixes(selector: str) -> None:
+    rule = {"id": "synthetic", "classes": [selector], "outcome": "held"}
+    assert _errors("effect-policy", dict(POLICY_EXAMPLE, rules=[rule])) == []
+
+
+@pytest.mark.parametrize("selector", ["git", "a.b.c.d.*", "a.b.c.d.e", "git.*.push", "*"])
+def test_policy_selector_rejects_bare_areas_and_long_prefixes(selector: str) -> None:
+    rule = {"id": "synthetic", "classes": [selector], "outcome": "held"}
+    assert _errors("effect-policy", dict(POLICY_EXAMPLE, rules=[rule]))
+
+
+def test_record_chain_matches_its_sequence() -> None:
+    first = dict(RECORD_EXAMPLE, sequence=0, previousRecordDigest=None)
+    assert _errors("effect-record", first) == []
+    assert _errors("effect-record", dict(first, previousRecordDigest="a" * 64))
+    later = dict(RECORD_EXAMPLE, sequence=4, previousRecordDigest="a" * 64)
+    assert _errors("effect-record", later) == []
+    assert _errors("effect-record", dict(later, previousRecordDigest=None))

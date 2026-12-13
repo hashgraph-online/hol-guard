@@ -25,6 +25,8 @@ mod approval_gate;
 pub use approval_gate::*;
 mod approval_reuse;
 pub use approval_reuse::*;
+mod effect_bounds;
+pub use effect_bounds::valid_selector;
 mod effect_documents;
 pub use effect_documents::*;
 mod effect_model;

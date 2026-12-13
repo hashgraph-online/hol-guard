@@ -146,11 +146,12 @@ fn parse_time(raw: &str) -> Option<DateTime<Utc>> {
     Some(date.and_hms_opt(0, 0, 0)?.and_utc())
 }
 
-/// The store writes `YYYY-MM-DDTHH:MM:SS.ffffff+00:00`; whole seconds with the
-/// same offset compare correctly against it as text.
+/// The store writes `YYYY-MM-DDTHH:MM:SS.ffffff+00:00`. A bound in the same
+/// form compares correctly against it as text and keeps the fraction of a
+/// second the caller gave.
 fn store_time(value: DateTime<Utc>) -> String {
     value
-        .to_rfc3339_opts(SecondsFormat::Secs, false)
+        .to_rfc3339_opts(SecondsFormat::Micros, false)
         .replace('Z', "+00:00")
 }
 
@@ -242,14 +243,31 @@ fn report(counts: &query::Counts, window: &Window, exclude: &[String]) -> Value 
         .iter()
         .map(|(family, asks)| json!({"family": family, "asks": asks}))
         .collect();
+    let retained = &counts.retained;
+    // Covered only when every table still holds a row from before the window
+    // starts. An empty table says nothing either way, so it does not count.
+    let covered = [
+        &retained.receipts_from,
+        &retained.asks_from,
+        &retained.activity_from,
+    ]
+    .into_iter()
+    .flatten()
+    .all(|oldest| oldest.as_str() <= window.since.as_str());
     json!({
         "schema": SCHEMA,
         "status": "ok",
         "window": {"since": window.since, "until": window.until, "days": window.days},
+        "retention": {
+            "receiptsFrom": retained.receipts_from,
+            "asksFrom": retained.asks_from,
+            "activityFrom": retained.activity_from,
+            "windowFullyRetained": covered,
+        },
         "allTime": {
             "asks": all.asks,
-            "neverAnswered": all.pending,
-            "neverAnsweredShare": share(all.pending, all.asks),
+            "neverAnswered": all.unanswered,
+            "neverAnsweredShare": share(all.unanswered, all.asks),
             "answeredAllow": all.allow,
             "answeredBlock": all.block,
         },
@@ -297,6 +315,12 @@ pub(super) fn render(report: &Value) -> String {
         report["window"]["until"].as_str().unwrap_or(""),
         report["window"]["days"],
     );
+    if report["retention"]["windowFullyRetained"] == json!(false) {
+        text.push_str(
+            "Note: the store no longer holds every row from this window, so its counts \
+and rates are not complete history.\n\n",
+        );
+    }
     text.push_str(&format!(
         "All time: {} asks, {} never answered ({}), {} answered allow, {} answered block\n",
         all["asks"],

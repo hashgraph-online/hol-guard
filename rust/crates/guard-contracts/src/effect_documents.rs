@@ -63,6 +63,7 @@ pub struct EffectRecordV1 {
 impl EffectRecordV1 {
     /// Cross-field rules the schema states.
     pub fn check(&self) -> Result<(), &'static str> {
+        self.within_bounds()?;
         match self.kind {
             EffectRecordKind::ContainedSummary => {
                 if self.tier != EffectTier::Contained
@@ -168,7 +169,7 @@ pub enum HarnessProfileSchemaVersion {
     V1,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum HarnessPlatform {
     Macos,
@@ -177,7 +178,7 @@ pub enum HarnessPlatform {
 }
 
 /// How tool calls reach the box, in order of preference.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum HarnessDelivery {
     SessionEnvelope,
@@ -345,6 +346,7 @@ pub struct PathClassesV1 {
 impl PathClassesV1 {
     /// Every class carries the only access the box may have to it.
     pub fn check(&self) -> Result<(), &'static str> {
+        self.within_bounds()?;
         if self
             .classes
             .iter()

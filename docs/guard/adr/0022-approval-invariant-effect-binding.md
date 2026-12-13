@@ -32,14 +32,24 @@ needs to say what an effect-bound review binds, without dropping either choice.
    about `git.push.force` on that remote. The broker decides coverage from the observed effect.
 4. **Held classes need presence.** Both choices remain, and each requires proof of presence on a
    path no box can reach. This tightens the binding without removing a supported choice.
-5. **A denial that policy could permit records a proposal** that offers both choices, so "can be
+5. **What authorizes a held release.** A held effect is released by exactly one of two things:
+   presence bound to that effect's digest (Allow once, or the first release under Always allow), or
+   a saved decision on its effect key that a present person created while looking at a concrete
+   effect of that key. A later effect released under a saved decision gets no new presence proof
+   for its own digest; that is what Always allow means, and the invariant requires the choice. The
+   key bounds what it covers: class, target, credential and the verified condition set, so a later
+   push that changes any of them (a force update, a protected branch, a workflow file, a new remote)
+   is a different key and asks again. Every release under a saved decision writes an authorization
+   record that names the decision, and the user removes the decision from the same place as any
+   other approval.
+6. **A denial that policy could permit records a proposal** that offers both choices, so "can be
    approved" also holds for denials. Only invariant-level refusals are terminal: a secret-class read
    without a lease, access to approval authority, a write to Guard state.
-6. **Migration.** The release that introduces effect binding asks once more for saved approvals
+7. **Migration.** The release that introduces effect binding asks once more for saved approvals
    whose command reaches a held class, and saves the answer under the effect key. Saved approvals
    for commands that become contained stop being consulted, because nothing asks. The invariant
    already sets the precedent for a one-time re-ask when token shape changes.
-7. **Advisory hosts are unchanged.** Where Guard reports advisory
+8. **Advisory hosts are unchanged.** Where Guard reports advisory
    ([ADR 0023](0023-enforcement-modes.md)) the current token rules apply in full.
 
 Every regression test the invariant lists keeps passing without modification. New tests are added
@@ -134,7 +144,10 @@ effect-bound review, and it keeps both choices:
   effect with the same key runs without a card until the user removes the
   allow.
 
-Both choices require proof of presence on a path no box can reach. The card
+Both choices require proof of presence on a path no box can reach. A held
+effect is released either by presence bound to its own digest or by a saved
+Always allow on its key that a present person created; a release under a saved
+decision writes an authorization record naming that decision. The card
 shows the effect, built from what the broker observed (refs and commit counts,
 package and version, recipients, the diff of a host-trigger change), never
 only the command text.

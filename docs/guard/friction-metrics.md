@@ -11,8 +11,8 @@ hol-guard metrics --until 2026-12-13 --exclude-harness example-rig
 
 | Option | Meaning |
 | --- | --- |
-| `--guard-home DIR` | Guard home to read. Defaults to the usual Guard home |
-| `--db FILE` | Read this store file instead, for example a copy |
+| `--guard-home DIR` | Guard home to read. Defaults to the usual Guard home, found without moving a legacy home |
+| `--db FILE` | Read this store file instead, for example a copy. No Guard home is looked up |
 | `--until TIME` | End of the window, RFC 3339 or `YYYY-MM-DD` (midnight UTC). Defaults to now |
 | `--days N` | Window length, 1 to 3660. Defaults to 7 |
 | `--exclude-harness NAME` | Leave a harness out of the summary rate, for example test-rig traffic. Repeatable. The harness still appears in the per-harness table |
@@ -20,7 +20,8 @@ hol-guard metrics --until 2026-12-13 --exclude-harness example-rig
 
 ## What it reports
 
-- **All time, before `--until`:** asks, the share never answered, and answers by allow and block.
+- **All time, before `--until`:** asks, the share never answered (still pending, or expired with no
+  answer), and answers by allow and block.
 - **In the window:** asks (Watch-only observations excluded), distinct artifact hashes and distinct
   tool-level artifact ids, tool calls (pre-tool hook receipts), and asks per 1,000 tool calls overall
   and per harness.
@@ -32,6 +33,18 @@ hol-guard metrics --until 2026-12-13 --exclude-harness example-rig
   Guard's own review summary text, so they are good for proportions, not exact counts.
 
 A rate is `null` in JSON, and `n/a` in the table, when the window has no tool calls.
+
+## Retention
+
+Guard prunes old rows: hook receipts by age and count, and approval requests and activity on their
+own schedules. The report reads the rows that are left, so a long window, or a busy recent one, can
+start before the oldest kept row. `retention` in the JSON gives the oldest kept receipt, ask and
+activity time, and `windowFullyRetained` is `false` when any of them is later than the window's
+start. The table then prints a note that its counts and rates are not complete history. "All time"
+always means "all retained rows".
+
+All counts come from one read transaction, so a write during the report cannot mix two states of
+the store.
 
 ## Privacy and safety
 

@@ -72,6 +72,19 @@ a held crossing (`host-trigger.*` classes), previewed as a diff.
 Box access for these files is the `host-trigger` path class, which `path-classes.v1` requires to be
 `denied`.
 
+**Included configuration is a host trigger too.** Git also reads every file an `include.path` or
+`includeIf.<condition>.path` entry names, and a key set there runs on the host exactly as one set in
+`.git/config` does: a writable included file can set `core.fsmonitor`, and the next host
+`git status` runs it. Candidate A therefore keeps the existing rule in
+`guard-command/src/pretool/workspace_git_config.rs`: when repository configuration includes a file
+inside the repository, Guard does not compute a contained profile for it, and the call keeps its
+review instead of running in the box. When the box ships, every included file Guard can resolve, at
+any depth, joins the denied host-trigger set for that repository, and an include Guard cannot
+resolve (an unknown base, a condition it does not evaluate, a target that does not exist yet) keeps
+the repository out of the box, held as `host-trigger.config-include`. The box cannot add an include,
+because it cannot write `.git/config` or `.git/config.worktree`. A regression test plants
+`core.fsmonitor` in an included workspace file and checks that no host git command runs it.
+
 ## Consequences
 
 - S4 holds for repository metadata on macOS by construction, with no write window.

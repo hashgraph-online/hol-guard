@@ -204,8 +204,8 @@ fn seeded() -> Connection {
 
 fn test_window() -> Window {
     Window {
-        since: "2026-01-01T00:00:00+00:00".to_string(),
-        until: "2026-01-08T00:00:00+00:00".to_string(),
+        since: "2026-01-01T00:00:00.000000+00:00".to_string(),
+        until: "2026-01-08T00:00:00.000000+00:00".to_string(),
         days: 7,
     }
 }
@@ -218,7 +218,7 @@ fn args(items: &[&str]) -> Vec<String> {
 fn counts_follow_the_window_and_skip_watch_only_asks() {
     let counts = collect_from(&seeded(), &test_window()).expect("counts");
     assert_eq!(counts.all_time.asks, 5);
-    assert_eq!(counts.all_time.pending, 2);
+    assert_eq!(counts.all_time.unanswered, 2);
     assert_eq!(counts.all_time.allow, 2);
     assert_eq!(counts.all_time.block, 1);
     assert_eq!(counts.window_asks, 3);
@@ -357,10 +357,94 @@ fn window_text_compares_with_store_timestamps() {
         ..Options::default()
     };
     let day = window(&options, now).expect("window");
-    assert_eq!(day.since, "2026-01-07T00:00:00+00:00");
+    assert_eq!(day.since, "2026-01-07T00:00:00.000000+00:00");
+    let options = Options {
+        until: Some("2026-01-07T12:00:00.500000Z".to_string()),
+        days: Some(1),
+        ..Options::default()
+    };
+    let fraction = window(&options, now).expect("window");
+    assert_eq!(fraction.until, "2026-01-07T12:00:00.500000+00:00");
+    assert!("2026-01-07T12:00:00.250000+00:00" < fraction.until.as_str());
     let options = Options {
         until: Some("not a time".to_string()),
         ..Options::default()
     };
     assert!(window(&options, now).is_err());
+}
+
+#[test]
+fn an_expired_ask_nobody_answered_still_counts_as_unanswered() {
+    let c = store();
+    let inside = "2026-01-05T10:00:00.000001+00:00";
+    ask(
+        &c,
+        "e1",
+        "harness-a",
+        "tool_call",
+        "h1",
+        "expired",
+        None,
+        0,
+        "",
+        inside,
+    );
+    ask(
+        &c,
+        "e2",
+        "harness-a",
+        "tool_call",
+        "h2",
+        "expired",
+        Some("allow"),
+        0,
+        "",
+        inside,
+    );
+    ask(
+        &c,
+        "e3",
+        "harness-a",
+        "tool_call",
+        "h3",
+        "pending",
+        None,
+        0,
+        "",
+        inside,
+    );
+    let counts = collect_from(&c, &test_window()).expect("counts");
+    assert_eq!(counts.all_time.asks, 3);
+    assert_eq!(counts.all_time.unanswered, 2);
+}
+
+#[test]
+fn a_window_older_than_the_retained_rows_is_marked_partial() {
+    let c = seeded();
+    let counts = collect_from(&c, &test_window()).expect("counts");
+    let value = report(&counts, &test_window(), &[]);
+    assert_eq!(value["retention"]["windowFullyRetained"], true);
+    assert!(!render(&value).contains("not complete history"));
+
+    let late = Window {
+        since: "2025-06-01T00:00:00.000000+00:00".to_string(),
+        until: "2026-01-08T00:00:00.000000+00:00".to_string(),
+        days: 221,
+    };
+    let counts = collect_from(&c, &late).expect("counts");
+    let value = report(&counts, &late, &[]);
+    assert_eq!(value["retention"]["windowFullyRetained"], false);
+    assert_eq!(
+        value["retention"]["receiptsFrom"],
+        "2025-12-20T10:00:00.000001+00:00"
+    );
+    assert!(render(&value).contains("not complete history"));
+}
+
+#[test]
+fn an_empty_store_is_fully_retained() {
+    let counts = collect_from(&store(), &test_window()).expect("counts");
+    let value = report(&counts, &test_window(), &[]);
+    assert_eq!(value["retention"]["windowFullyRetained"], true);
+    assert!(value["retention"]["asksFrom"].is_null());
 }
