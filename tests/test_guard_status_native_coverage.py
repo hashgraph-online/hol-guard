@@ -10,6 +10,7 @@ import pytest
 
 from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard import protection_coverage
+from codex_plugin_scanner.guard.store import GuardStore
 
 
 @pytest.mark.usefixtures("native_approval_reuse_runtime")
@@ -25,6 +26,10 @@ def test_guard_status_uses_the_native_registration_summary(
     home = tmp_path / "home"
     workspace = tmp_path / "workspace"
     workspace.mkdir()
+    guard_home = tmp_path / "guard-home"
+    # An active install with real inventory but no registered hooks is the
+    # case where the legacy artifact-count fallback would wrongly say true.
+    GuardStore(guard_home).set_managed_install("codex", True, str(workspace), {}, "2026-01-01T00:00:00Z")
     config = home / ".codex" / "config.toml"
     config.parent.mkdir(parents=True)
     _ = config.write_text(
@@ -37,7 +42,7 @@ def test_guard_status_uses_the_native_registration_summary(
         "--home",
         str(home),
         "--guard-home",
-        str(tmp_path / "guard-home"),
+        str(guard_home),
         "--workspace",
         str(workspace),
     ]
@@ -51,6 +56,8 @@ def test_guard_status_uses_the_native_registration_summary(
         assert payload["protection_in_effect"] is False
         rows = cast(list[dict[str, object]], payload["harnesses"])
         codex = next(row for row in rows if row["harness"] == "codex")
+        assert codex["managed"] is True
+        assert codex["artifacts_scanned"] is True
         artifact_count = codex["artifact_count"]
         assert isinstance(artifact_count, int) and artifact_count > 0
         assert codex["guard_registered"] is False
