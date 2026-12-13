@@ -231,7 +231,9 @@ fn operand(word: &Word) -> bool {
 }
 
 /// The start and end of the simple command holding `substitution`; `None`
-/// when grouping, a subshell or a redirection appears up to its end.
+/// when grouping, a subshell or a redirection appears up to its end. A
+/// `2>/dev/null` or `2>&1` is passed over: it only drops a command's errors
+/// or merges them into its output, and opens nothing the test could read.
 fn bounds(
     chars: &[char],
     spans: &[ShellCommandSubstitution],
@@ -239,8 +241,9 @@ fn bounds(
 ) -> Option<(usize, usize)> {
     let (mut single, mut double, mut escaped) = (false, false, false);
     let mut begins = 0usize;
+    let mut skip_to = 0usize;
     for (at, &character) in chars.iter().enumerate() {
-        if spans.iter().any(|span| span.start <= at && at < span.end) {
+        if at < skip_to || spans.iter().any(|span| span.start <= at && at < span.end) {
             continue;
         }
         if escaped {
@@ -251,6 +254,7 @@ fn bounds(
             '\\' if !single => escaped = true,
             '\'' if !double => single = !single,
             '"' if !single => double = !double,
+            '>' if !single && !double => skip_to = stderr_sink(chars, at)?,
             '(' | ')' | '{' | '}' | '<' | '>' if !single && !double => return None,
             ';' | '&' | '|' | '\n' if !single && !double => {
                 if at >= substitution.end {
@@ -262,6 +266,24 @@ fn bounds(
         }
     }
     (!single && !double && !escaped).then_some((begins, chars.len()))
+}
+
+/// Where a `2>/dev/null` or `2>&1` whose `>` sits at `at` ends, when it is a
+/// word of its own: a blank before the `2` and a blank, list operator or the
+/// end after it.
+fn stderr_sink(chars: &[char], at: usize) -> Option<usize> {
+    if at < 2 || chars[at - 1] != '2' || !chars[at - 2].is_whitespace() {
+        return None;
+    }
+    ["/dev/null", "&1"].into_iter().find_map(|target| {
+        let end = at + 1 + target.chars().count();
+        let tail = chars.get(at + 1..end)?;
+        (tail.iter().copied().eq(target.chars())
+            && chars
+                .get(end)
+                .is_none_or(|c| c.is_whitespace() || matches!(c, ';' | '&' | '|')))
+        .then_some(end)
+    })
 }
 
 /// The words of `chars[begins..ends]`; `None` when any word is neither a

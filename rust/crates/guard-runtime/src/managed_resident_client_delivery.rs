@@ -15,6 +15,17 @@ use crate::resident_state::{
     validate_package_process_identity, validate_runtime_process_identity,
 };
 
+fn codex_prepare_delivery_uncertain(
+    payload: &[u8],
+    error: &crate::resident_client::ResidentClientError,
+) -> bool {
+    error.request_may_have_arrived
+        && crate::strict_json_value(payload).is_ok_and(|envelope| {
+            envelope["operation"] == "guard_store"
+                && envelope["request"]["method"] == "prepare_codex_live_decision"
+        })
+}
+
 /// What asking one discovered resident came to.
 enum StateOutcome {
     Answered(Vec<u8>),
@@ -30,6 +41,7 @@ pub(super) fn try_home_states(
     deadline: Instant,
     preferred_digest: &str,
     client_lease: &lease::ClientLease,
+    existing_only: bool,
 ) -> Result<Option<Vec<u8>>, String> {
     let runtime_digest = runtime_digest()?;
     // A long-lived client asks the resident that answered it last before
@@ -50,6 +62,7 @@ pub(super) fn try_home_states(
                 &runtime_digest,
                 &warm.scope,
                 &warm.state,
+                existing_only,
             )? {
                 StateOutcome::Answered(reply) => {
                     note("client_state_warm", 1);
@@ -71,6 +84,7 @@ pub(super) fn try_home_states(
             &runtime_digest,
             &scope,
             &state,
+            existing_only,
         )? {
             StateOutcome::Answered(reply) => {
                 if state.runtime_sha256 == runtime_digest {
@@ -92,6 +106,7 @@ fn try_state(
     runtime_digest: &str,
     scope: &Path,
     state: &crate::resident_state::ResidentState,
+    existing_only: bool,
 ) -> Result<StateOutcome, String> {
     if deadline.saturating_duration_since(Instant::now()).is_zero() {
         return Ok(StateOutcome::Expired);
@@ -110,9 +125,10 @@ fn try_state(
     // An authenticated older resident may own the snapshot or launch.
     // Query it without retiring it, even if it rejects the lookup.
     let foreign_lookup = foreign_request.as_ref().is_some_and(swarm_lookup);
+    let preserve_owner = existing_only || foreign_lookup;
     // Hand the home over from an older resident nothing of its runtime
     // still uses; this client then starts its own resident.
-    if !foreign_lookup
+    if !preserve_owner
         && handoff::retire_orphaned_foreign_resident(
             state_base,
             scope,
@@ -164,6 +180,9 @@ fn try_state(
         .flatten();
     let payload = foreign_hook.as_deref().unwrap_or(payload);
     if !same_runtime && handoff::requires_own_runtime(payload) {
+        if existing_only {
+            return Ok(StateOutcome::Next);
+        }
         // Never let another runtime's resident judge this request: ask it
         // to make way so this client starts a resident of its own.
         if handoff::retire_foreign_resident_for_request(
@@ -233,7 +252,7 @@ fn try_state(
         return Err("native_evidence_submission_uncertain".to_owned());
     }
     match reply {
-        Ok(reply) if foreign_lookup => return Ok(StateOutcome::Answered(reply)),
+        Ok(reply) if preserve_owner => return Ok(StateOutcome::Answered(reply)),
         // A foreign resident that rejects this runtime's policy snapshot or
         // a request it predates never will admit it; replace it with a
         // resident of our runtime.
@@ -259,6 +278,13 @@ fn try_state(
             return Ok(StateOutcome::Answered(fallback::reply(
                 payload, reply, deadline,
             )))
+        }
+        Err(error)
+            if (existing_only && error.request_may_have_arrived)
+                || codex_prepare_delivery_uncertain(payload, &error) =>
+        {
+            // The resident may have applied the operation before losing its reply.
+            return Err("native_evidence_submission_uncertain".to_owned());
         }
         Err(error) if containment::skip_failed_home_state_request(&error, same_runtime, state) => {
             note("client_state_request_skipped", 1);

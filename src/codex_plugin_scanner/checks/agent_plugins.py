@@ -13,6 +13,41 @@ _DIAGNOSTIC_CODE = re.compile(r"[a-z][a-z0-9_]{0,79}")
 _SPEC_SECTION = re.compile(r"[0-9]+(?:\.[0-9]+)*")
 
 
+def report_openai_settings_gaps(
+    unchecked_hooks: int, unchecked_settings: tuple[str, ...], package_index: int
+) -> tuple[CheckResult, IntegrationResult]:
+    unchecked = list(unchecked_settings)
+    if unchecked_hooks:
+        unchecked.append(f"{unchecked_hooks} hook source(s)")
+    message = f"Could not inspect declared OpenAI settings: {', '.join(unchecked)}."
+    finding = Finding(
+        rule_id="AGENT_PLUGIN_OPENAI_SETTINGS_UNCHECKED",
+        severity=Severity.INFO,
+        category="compatibility",
+        title="OpenAI plugin settings incompletely inspected",
+        description=message,
+        remediation="Check that the declared settings identify valid, readable resources inside the plugin root.",
+        source="agent-plugin-openai-settings",
+    )
+    return (
+        CheckResult(
+            name="OpenAI plugin settings declarations",
+            passed=False,
+            points=0,
+            max_points=0,
+            message=message,
+            findings=(finding,),
+            completed=False,
+        ),
+        IntegrationResult(
+            name=f"agent-plugin-openai-settings:{package_index}",
+            status="partial",
+            message=message,
+            findings_count=1,
+        ),
+    )
+
+
 def check_agent_plugins(root: Path, package_index: int) -> tuple[CheckResult, IntegrationResult]:
     from ..guard.plugin_kit.cli import AGENT_PLUGINS_SPEC, PluginKitNativeError, kit_request
 

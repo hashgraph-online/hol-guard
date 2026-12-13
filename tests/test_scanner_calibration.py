@@ -25,6 +25,10 @@ def test_corpus_reports_labeled_outcomes_without_fixture_contents(report):
         "plugin-http-mcp": "true_positive",
         "claude-plugin-https-mcp": "true_negative",
         "claude-plugin-http-mcp": "true_positive",
+        "gemini-streamable-https-mcp": "true_negative",
+        "gemini-streamable-http-mcp": "true_positive",
+        "gemini-sse-https-mcp": "true_negative",
+        "gemini-sse-http-mcp": "true_positive",
         "portable-plugin-https-mcp": "true_negative",
         "portable-plugin-http-mcp": "true_positive",
         "plugin-read-only-workflow": "true_negative",
@@ -40,15 +44,15 @@ def test_corpus_reports_labeled_outcomes_without_fixture_contents(report):
     assert cases["mcp-http"]["checkStatus"] == "evaluated"
     assert cases["plugin-docs-only-mcp"]["checkStatus"] == "not_applicable"
     assert report["metrics"]["labeledCaseCoverage"] == {
-        "evaluated": 14,
-        "total": 14,
+        "evaluated": 18,
+        "total": 18,
         "rate": 1.0,
         "expectedNotApplicable": 1,
     }
     assert report["metrics"]["reproducibleCases"] == len(cases)
     assert report["metrics"]["correctnessByConfidence"] == {
         "low": {"correct": 2, "labeled": 2},
-        "medium": {"correct": 12, "labeled": 12},
+        "medium": {"correct": 16, "labeled": 16},
         "high": {"correct": 0, "labeled": 0},
     }
     target_outcomes = [
@@ -60,6 +64,7 @@ def test_corpus_reports_labeled_outcomes_without_fixture_contents(report):
         ("MCP_REMOTE_URL_INSECURE", "agent-plugins", {"true_negative": 1, "true_positive": 1}),
         ("MCP_REMOTE_URL_INSECURE", "claude", {"true_negative": 1, "true_positive": 1}),
         ("MCP_REMOTE_URL_INSECURE", "codex", {"true_negative": 1, "true_positive": 1}),
+        ("MCP_REMOTE_URL_INSECURE", "gemini", {"true_negative": 2, "true_positive": 2}),
         ("MCP_REMOTE_URL_INSECURE", "mcp", {"true_negative": 1, "true_positive": 1}),
         ("SKILL_FRONTMATTER_INVALID", "skill", {"true_negative": 1, "true_positive": 1}),
     ]

@@ -13,6 +13,7 @@
 use std::path::Path;
 use std::time::Instant;
 
+use crate::pretool::workspace_contained::environment_reads;
 use guard_contracts::{GuardExecutionEnvironmentV1, PreToolResultV1};
 use serde_json::Value;
 
@@ -385,7 +386,8 @@ pub(super) fn contained(
     // On macOS the raw text can earn the same narrower profile on its own.
     let raw_reviewed = raw.reason_code == "native_command_review_required"
         || (narrower && raw.reason_code == projected.reason_code);
-    if raw.action.sensitive_target || !raw_reviewed {
+    let environment_only = environment_reads::reviewed_read(&raw, command);
+    if (raw.action.sensitive_target || !raw_reviewed) && !environment_only {
         return None;
     }
     let mut projected = projected;

@@ -109,6 +109,7 @@ pub(super) fn peel(
     home_dir: Option<&str>,
     peels_relative_inside: bool,
 ) -> Result<Option<ContainedWrapperCore>, &'static str> {
+    let command = ending::ended(command);
     let mut characters: Vec<char> = command.chars().collect();
     let report = trailing_report(&characters);
     if let Some((start, _)) = &report {
@@ -812,6 +813,9 @@ mod report;
 #[path = "sink_peel_lex.rs"]
 mod lexer;
 
+#[path = "sink_peel_ending.rs"]
+mod ending;
+
 #[path = "sink_peel_globs.rs"]
 mod globs;
 
@@ -986,3 +990,7 @@ mod tests;
 #[cfg(all(test, unix))]
 #[path = "sink_peel_heredoc_tests.rs"]
 mod heredoc_tests;
+
+#[cfg(test)]
+#[path = "sink_peel_trailing_newline_tests.rs"]
+mod trailing_newline_tests;

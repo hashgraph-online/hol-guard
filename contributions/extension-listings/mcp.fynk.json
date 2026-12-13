@@ -1,8 +1,8 @@
 {
-  "schemaVersion": "guard.extension-listing.v2",
+  "schemaVersion": "guard.extension-listing.v3",
   "extensionId": "mcp.fynk",
   "tagline": "Official fynk hosted MCP coverage: review before an agent sends contracts for signature or changes who signs.",
-  "summary": "Opt-in HOL Guard coverage for the fynk MCP Server, published by fynk. After local-admin enablement, Guard asks before an agent starts signing (which emails signature invitations to outside signatories), creates a document that may start signing in the same call, moves a document back to review (cancelling signing and invalidating signatures) or straight to done, adds, changes or removes a signatory, deletes account-wide document types, metadata, tags, teams or template parts, replaces or publishes a template, or changes team membership. Reads, searches, drafting and ordinary document edits keep the host's usual handling.",
+  "summary": "Opt-in HOL Guard coverage for the fynk MCP Server, published by fynk. After local-admin enablement, Guard asks before an agent starts signing (which emails signature invitations to outside signatories), creates a document that may start signing in the same call, moves a document back to review (cancelling signing and invalidating signatures) or straight to done, adds, changes or removes a signatory, removes a party or signature block from a document, gives, changes or revokes someone's access to a contract, invites users to the account, deletes account-wide document types, metadata, tags, teams or template parts, replaces or publishes a template, or changes team membership. Reads, searches, drafting and ordinary document edits keep the host's usual handling.",
   "category": "specialized-tools",
   "limitations": [
     "Coverage is limited to the reviewed fynk MCP tools and the surrounding Guard policy; tools fynk adds later inherit host handling until this entry is updated.",
@@ -10,10 +10,23 @@
     "fynk connectors added through a hosted connector directory may appear under a generated server name and then fall back to Guard's normal handling.",
     "A publisher profile or badge is not a security certification or an endorsement by HOL."
   ],
+  "icon": {
+    "url": "https://fynk.com/images/fynk-logo-gradient.png",
+    "alt": "fynk logo"
+  },
   "documentationUrl": "https://fynk.com/en/integrations/mcp-server/",
   "tags": ["mcp", "contracts", "e-signature", "approval"],
   "contributors": [
-    { "githubId": "62106878", "githubLogin": "wintoniak", "roles": ["author"] }
+    {
+      "githubId": "62106878",
+      "githubLogin": "wintoniak",
+      "roles": ["author"],
+      "profile": {
+        "organization": "fynk",
+        "website": "https://fynk.com",
+        "linkedin": "https://www.linkedin.com/company/fynkcom"
+      }
+    }
   ],
   "originalContributions": [],
   "upstream": { "name": "fynk MCP Server", "url": "https://github.com/fynk-com/fynk-mcp-server" }
