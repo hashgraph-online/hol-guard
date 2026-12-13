@@ -239,6 +239,26 @@ pub(super) fn another_user_may_write(_directory: &Path, _home_owner: Option<u32>
     false
 }
 
+/// Whether someone other than the home owner could rename or replace an entry
+/// of `directory` that the owner or root holds. A directory such as `/tmp`,
+/// which root owns with its sticky bit set, lets anyone add an entry but no
+/// one move another user's, so it holds the path to a directory below it as
+/// firmly as a private directory does. The entries it may gain are no
+/// concern of a path that only passes through it.
+#[cfg(unix)]
+pub(super) fn another_user_may_replace(directory: &Path, home_owner: Option<u32>) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    another_user_may_write(directory, home_owner)
+        && (home_owner.is_none()
+            || !std::fs::metadata(directory)
+                .is_ok_and(|metadata| metadata.uid() == 0 && metadata.mode() & 0o1000 != 0))
+}
+
+#[cfg(not(unix))]
+pub(super) fn another_user_may_replace(_directory: &Path, _home_owner: Option<u32>) -> bool {
+    false
+}
+
 /// Shell matching of `*` and `?` over ASCII bytes.
 fn matches(pattern: &[u8], name: &[u8]) -> bool {
     let (mut p, mut n) = (0, 0);

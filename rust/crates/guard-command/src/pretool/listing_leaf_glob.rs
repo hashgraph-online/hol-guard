@@ -197,11 +197,21 @@ fn directories_only_base_is_stable(
         .and_then(|home| std::fs::canonicalize(home).ok());
     // The home is the user's own, as the middle-of-path proof also takes it,
     // so the walk stops there; outside it every directory up to `/` counts.
+    // The directory itself must be one no one else can add an entry to. Above
+    // it, a directory only has to keep the next one in place, which a
+    // root-owned sticky directory such as `/tmp` does.
     let stable = |path: &std::path::Path, top: Option<&std::path::Path>| {
         path.ancestors()
             .filter(|ancestor| !ancestor.as_os_str().is_empty())
             .take_while(|ancestor| top.is_none_or(|top| ancestor.starts_with(top)))
-            .all(|ancestor| !super::glob_matches::another_user_may_write(ancestor, owner))
+            .enumerate()
+            .all(|(depth, ancestor)| {
+                if depth == 0 {
+                    !super::glob_matches::another_user_may_write(ancestor, owner)
+                } else {
+                    !super::glob_matches::another_user_may_replace(ancestor, owner)
+                }
+            })
     };
     let top = |path: &std::path::Path, home: Option<&std::path::Path>| {
         home.filter(|home| path.starts_with(home))

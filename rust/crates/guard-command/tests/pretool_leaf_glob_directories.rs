@@ -201,6 +201,46 @@ fn a_directories_only_glob_needs_a_directory_no_one_else_can_change() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// The fixture sits in `/tmp`, which root owns with its sticky bit set, as a
+/// Linux runner's or a developer's scratch checkout does.
+#[test]
+fn a_directories_only_glob_reads_through_a_root_sticky_directory() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = std::path::Path::new("/tmp").join(format!("hg-leaf-sticky-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    for directory in ["home/work/one", "projects/app", "projects/shared"] {
+        create_private_fixture_directory(&root, directory);
+    }
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let home = root.join("home");
+    owner_only(&home, &["", "work", "work/one"]);
+    owner_only(&root.join("projects"), &["", "app"]);
+    // A sticky directory this user owns lets anyone add entries, and so may
+    // gain the `~` entry a quoted word would read.
+    std::fs::set_permissions(
+        root.join("projects/shared"),
+        std::fs::Permissions::from_mode(0o1777),
+    )
+    .unwrap();
+    let home_text = home.to_str().unwrap();
+    for harness in ["codex", "omp", "claude-code"] {
+        for (cwd, allowed) in [
+            (root.join("projects/app"), true),
+            (root.join("projects/shared"), false),
+            (std::path::PathBuf::from("/tmp"), false),
+        ] {
+            for command in ["ls -d ~/work/*/", "ls -1d ~/work/o*/ 2>&1 | head -20"] {
+                let (allow, reason) = decision(home_text, cwd.to_str().unwrap(), harness, command);
+                assert_eq!(
+                    allow, allowed,
+                    "{harness}: {command} in {cwd:?} => {reason}"
+                );
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 fn owner_only(home: &std::path::Path, directories: &[&str]) {
     use std::os::unix::fs::PermissionsExt;
     for directory in directories {
