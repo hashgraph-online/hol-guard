@@ -12,11 +12,15 @@ use super::modified_seconds;
 
 const NATIVE_RUNTIME_DIR: &str = "native-runtime";
 const FINGERPRINT_CACHE_DIR: &str = "runtime-fingerprint-cache";
+const DAEMON_LIFECYCLE_DIR: &str = "daemon-lifecycle";
 const MIN_KEEP_RUNTIME_DIRS: usize = 5;
 const MIN_RUNTIME_AGE_SECONDS: f64 = 14.0 * 24.0 * 60.0 * 60.0;
 const MAX_RUNTIME_DELETES_PER_SWEEP: usize = 32;
 const MIN_KEEP_FINGERPRINT_FILES: usize = 16;
 const MAX_FINGERPRINT_AGE_SECONDS: f64 = 7.0 * 24.0 * 60.0 * 60.0;
+const MIN_KEEP_LIFECYCLE_FILES: usize = 64;
+const MAX_LIFECYCLE_AGE_SECONDS: f64 = 7.0 * 24.0 * 60.0 * 60.0;
+const MAX_LIFECYCLE_DELETES_PER_SWEEP: usize = 256;
 
 fn is_sha256_dir_name(name: &str) -> bool {
     name.len() == 64
@@ -119,6 +123,47 @@ pub(super) fn prune_stale_fingerprint_cache(guard_home: &Path, now: f64) -> usiz
     let mut deleted = 0;
     for (index, (mtime, path)) in files.into_iter().enumerate() {
         if index < MIN_KEEP_FINGERPRINT_FILES || (now - mtime) < MAX_FINGERPRINT_AGE_SECONDS {
+            continue;
+        }
+        if fs::remove_file(&path).is_ok() {
+            deleted += 1;
+        }
+    }
+    deleted
+}
+
+pub(super) fn prune_stale_daemon_lifecycle(guard_home: &Path, now: f64) -> usize {
+    let dir = guard_home.join(DAEMON_LIFECYCLE_DIR);
+    if !super::components_unlinked(&dir) {
+        return 0;
+    }
+    let Ok(meta) = fs::symlink_metadata(&dir) else {
+        return 0;
+    };
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return 0;
+    }
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return 0;
+    };
+    let mut files: Vec<(f64, PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(entry_meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if entry_meta.file_type().is_symlink() || !entry_meta.is_file() {
+            continue;
+        }
+        files.push((modified_seconds(&entry_meta), path));
+    }
+    files.sort_by(|left, right| right.0.total_cmp(&left.0));
+    let mut deleted = 0;
+    for (index, (mtime, path)) in files.into_iter().enumerate() {
+        if deleted >= MAX_LIFECYCLE_DELETES_PER_SWEEP {
+            break;
+        }
+        if index < MIN_KEEP_LIFECYCLE_FILES || (now - mtime) < MAX_LIFECYCLE_AGE_SECONDS {
             continue;
         }
         if fs::remove_file(&path).is_ok() {

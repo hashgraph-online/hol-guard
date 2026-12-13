@@ -144,7 +144,18 @@ pub(crate) fn maintain(connection: &Connection, args: &Args) -> StoreResult<Valu
         "select 1 as present from command_activity_rollup_pending limit 1",
         &[],
     )?;
-    if last_completed == Some(today) && pending.is_none() {
+    let detail_row_limit = args
+        .opt_int("detail_row_limit")?
+        .filter(|value| *value >= 1)
+        .unwrap_or(DEFAULT_COMMAND_ACTIVITY_DETAIL_LIMIT);
+    let detail_over_limit = query_one(
+        connection,
+        "select count(*) as present from command_activity_rollup_membership where detail_present = 1",
+        &[],
+    )?
+    .map(|row| int(&row, "present") > detail_row_limit)
+    .unwrap_or(false);
+    if last_completed == Some(today) && pending.is_none() && !detail_over_limit {
         recover(connection, "maintenance")?;
         return Ok(json!([false, true, 0, 0, 0, 0]));
     }
@@ -158,10 +169,6 @@ pub(crate) fn maintain(connection: &Connection, args: &Args) -> StoreResult<Valu
             complete: int(&state, "rollup_backfill_complete") != 0,
         },
     )?;
-    let detail_row_limit = args
-        .opt_int("detail_row_limit")?
-        .filter(|value| *value >= 1)
-        .unwrap_or(DEFAULT_COMMAND_ACTIVITY_DETAIL_LIMIT);
     let (detail_deleted, correlations_deleted) = delete_retained_detail(
         connection,
         args.str("detail_cutoff")?,
