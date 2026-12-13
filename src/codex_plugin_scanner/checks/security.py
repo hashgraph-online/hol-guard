@@ -22,6 +22,7 @@ from ..path_support import (
     resolves_within_root,
 )
 from .mcp_credential_paths import check_mcp_credential_paths
+from .security_approval_defaults import RISKY_APPROVAL_PATTERNS, is_sandbox_mode_type_alias
 from .security_binaries import UninspectedBinary, inspect_packaged_binary, uninspected_binary_check
 from .security_failures import ScanInputUnreadableError, unreadable_scan_input_failure
 from .security_secret_patterns import (
@@ -136,11 +137,6 @@ DANGEROUS_MCP_PATTERNS: list[re.Pattern[str]] = [
     re.compile(r"cmd\s*/c", re.I),
 ]
 
-RISKY_APPROVAL_PATTERNS: list[re.Pattern[str]] = [
-    re.compile(r"danger-full-access"),
-    re.compile(r'approval[_ -]?policy["\']?\s*[:=]\s*["\']never["\']', re.I),
-    re.compile(r'approvalMode["\']?\s*[:=]\s*["\']bypass["\']', re.I),
-]
 # Markdown can name a risky value without setting it, as a rule or a changelog
 # does: "sandbox `danger-full-access`". Only a bare value alone in an inline code
 # span, outside fenced and indented code and not after an assignment or a flag,
@@ -1211,7 +1207,7 @@ def _markdown_code_lines(lines: list[str]) -> list[bool]:
 def _has_risky_approval_default(relative_path: Path, content: str, *, declared: bool = False) -> bool:
     """Whether the file sets a risky approval or sandbox default.
 
-    Documentation may name a value in an inline code span without setting it.
+    Documentation may name a value in an inline code span or a sandbox mode type alias.
     A file an ecosystem declares as package content (``declared``), an agent
     instruction file, and every non-Markdown file are matched as before.
     """
@@ -1230,6 +1226,8 @@ def _has_risky_approval_default(relative_path: Path, content: str, *, declared: 
         for match in pattern.finditer(content):
             index = bisect.bisect_right(line_starts, match.start()) - 1
             line_start = line_starts[index]
+            if code_lines[index] and is_sandbox_mode_type_alias(MARKDOWN_BLOCKQUOTE_PREFIX_RE.sub("", lines[index])):
+                continue
             if "\n" in match.group(0) or code_lines[index]:
                 return True
             if not _is_documented_approval_value(lines[index], match.start() - line_start, match.end() - line_start):
