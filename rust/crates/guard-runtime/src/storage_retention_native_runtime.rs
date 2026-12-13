@@ -12,8 +12,8 @@ use super::modified_seconds;
 
 const NATIVE_RUNTIME_DIR: &str = "native-runtime";
 const FINGERPRINT_CACHE_DIR: &str = "runtime-fingerprint-cache";
-const MIN_KEEP_RUNTIME_DIRS: usize = 3;
-const MIN_RUNTIME_AGE_SECONDS: f64 = 24.0 * 60.0 * 60.0;
+const MIN_KEEP_RUNTIME_DIRS: usize = 5;
+const MIN_RUNTIME_AGE_SECONDS: f64 = 14.0 * 24.0 * 60.0 * 60.0;
 const MAX_RUNTIME_DELETES_PER_SWEEP: usize = 32;
 const MIN_KEEP_FINGERPRINT_FILES: usize = 16;
 const MAX_FINGERPRINT_AGE_SECONDS: f64 = 7.0 * 24.0 * 60.0 * 60.0;
@@ -34,6 +34,9 @@ fn active_runtime_digest(native_root: &Path) -> Option<String> {
 
 pub(super) fn prune_stale_runtime_dirs(guard_home: &Path, now: f64) -> usize {
     let native_root = guard_home.join(NATIVE_RUNTIME_DIR);
+    if !super::components_unlinked(guard_home, &native_root) {
+        return 0;
+    }
     let Ok(meta) = fs::symlink_metadata(&native_root) else {
         return 0;
     };
@@ -89,6 +92,9 @@ pub(super) fn prune_stale_runtime_dirs(guard_home: &Path, now: f64) -> usize {
 
 pub(super) fn prune_stale_fingerprint_cache(guard_home: &Path, now: f64) -> usize {
     let cache_dir = guard_home.join(FINGERPRINT_CACHE_DIR);
+    if !super::components_unlinked(guard_home, &cache_dir) {
+        return 0;
+    }
     let Ok(meta) = fs::symlink_metadata(&cache_dir) else {
         return 0;
     };
@@ -132,7 +138,7 @@ mod tests {
         let root = dir.path().join(NATIVE_RUNTIME_DIR);
         fs::create_dir_all(&root).expect("native-runtime");
         let mut newest_mtime = 0.0_f64;
-        for index in 0..6 {
+        for index in 0..8 {
             let name = format!("{index:064x}");
             let sub = root.join(name);
             fs::create_dir_all(&sub).expect("sha dir");
