@@ -356,7 +356,9 @@ fn evidence_drain_records_one_capture_after_opt_in() {
     };
     use std::time::{Duration, Instant};
 
-    let home = scratch();
+    let temporary_home = tempfile::tempdir().unwrap();
+    let home = fs::canonicalize(temporary_home.path()).unwrap();
+    fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).unwrap();
     let (receipts, inventory) = store_vectors();
     build_database(&home.join("guard.db"), &receipts, &inventory);
     let vectors = vectors();
@@ -410,5 +412,4 @@ fn evidence_drain_records_one_capture_after_opt_in() {
     );
     drain(&request, &queue, Some("oauth")).unwrap();
     assert_eq!(fs::read(output).unwrap(), capture);
-    let _ = fs::remove_dir_all(&home);
 }
