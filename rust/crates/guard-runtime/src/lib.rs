@@ -1254,6 +1254,7 @@ mod policy_bundle_store_identities;
 mod policy_bundle_transport_tests;
 mod policy_decision_lookup_op;
 mod policy_document_decide_op;
+mod policy_receipt_explain;
 mod policy_document_op;
 mod policy_effective;
 mod policy_enforcement;
