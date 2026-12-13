@@ -52,10 +52,8 @@ fn normalized(value: &str) -> String {
         .replace('_', "-")
 }
 
-/// `default_harness.strip().lower().replace("_", "-") in {"pi", "omp"}`, the
-/// `source_ref_external_allowed` that `_review_native_edge_with_snapshot`
-/// passes the edge.
-pub(super) fn source_ref_external_allowed(harness: &str) -> bool {
+/// Only the Pi and OMP hook routes may review a source reference outside the workspace.
+pub(crate) fn source_ref_external_allowed(harness: &str) -> bool {
     PI_HARNESSES.contains(&normalized(harness).as_str())
 }
 

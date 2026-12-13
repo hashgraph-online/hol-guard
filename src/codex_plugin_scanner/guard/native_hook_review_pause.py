@@ -54,6 +54,7 @@ class PausePreview(NamedTuple):
     reuse: str | None
     plan: PausePlan | None
     terminal_reuse: bool = False
+    selected_without_spend: bool = False
 
 
 class ReuseCompletion(NamedTuple):
@@ -97,6 +98,7 @@ def native_hook_review_pause_preview(
     inputs: Mapping[str, object],
     terminal: Mapping[str, object] | None = None,
     deadline: float | None = None,
+    select_without_spend: bool = False,
 ) -> PausePreview | PauseSelection | None:
     """Project the disposition, settling only when the host sends terminal intent."""
     effect = getattr(store, "native_review_pause_effect", None)
@@ -106,6 +108,8 @@ def native_hook_review_pause_preview(
     facts.update(artifact_hash=identity, spend=False, peek=True)
     method = "settle_native_review_reuse"
     args = {**facts, "pause_plan": dict(inputs), "include_terminal_reuse": True}
+    if select_without_spend:
+        args["select_without_spend"] = True
     if terminal is not None:
         candidate = {**args, "terminal_selection": dict(terminal)}
         request = {"action": "reuse", "method": method, "args": candidate}
@@ -147,7 +151,7 @@ def native_hook_review_pause_preview(
             if reuse is None and response is None:
                 return PauseSelection(action)
         raise NativeHookReviewReuseCompletionError("native_hook_review_reuse_completion_unavailable")
-    return _pause_preview(result)
+    return _pause_preview(result, select_without_spend=select_without_spend)
 
 
 def native_hook_review_claimed_pause_preview(
@@ -184,15 +188,22 @@ def native_hook_review_claimed_pause_preview(
     return _pause_preview(reply)
 
 
-def _pause_preview(result: Mapping[str, object]) -> PausePreview:
+def _pause_preview(result: Mapping[str, object], *, select_without_spend: bool = False) -> PausePreview:
     reuse = result.get("reuse")
     action = result.get("action")
     fallback = result.get("without_reuse")
     continuation = ("containment", "package_response", "queue")
     keys = {"reuse", "action", "without_reuse"}
     terminal_reuse = set(result) == keys | {"terminal_reuse"} and result.get("terminal_reuse") is True
+    selected_without_spend = (
+        select_without_spend
+        and set(result) == keys | {"selected_without_spend"}
+        and result.get("selected_without_spend") is True
+        and reuse in (None, "blocked")
+        and (reuse is None or action not in continuation)
+    )
     if (
-        (set(result) != keys and not terminal_reuse)
+        (set(result) != keys and not terminal_reuse and not selected_without_spend)
         or reuse not in (None, "blocked", "allowed", "pending")
         or not isinstance(action, str)
         or action not in ("reuse", "saved_decision", "custom_response", *continuation)
@@ -202,7 +213,7 @@ def _pause_preview(result: Mapping[str, object]) -> PausePreview:
     ):
         raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
     plan = PausePlan(action, fallback if isinstance(fallback, str) else None)
-    return PausePreview(reuse if isinstance(reuse, str) else None, plan, terminal_reuse)
+    return PausePreview(reuse if isinstance(reuse, str) else None, plan, terminal_reuse, selected_without_spend)
 
 
 def complete_native_hook_review_reuse(

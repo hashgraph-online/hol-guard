@@ -5,6 +5,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 from threading import Lock
+from time import monotonic
+from typing import TypedDict
+
+_FAILURE_REASON_FEATURE = "hook-unavailable-failure-reason-v1"
+_FAILURE_REASON_PROBE_SECONDS = 0.05
+_UNAVAILABLE_REASON = "HOL Guard could not check this action right now. Retry the same action once."
 
 _CLI_AVAILABILITY_FEATURE = "native-hook-availability-v1"
 _CLI_AVAILABILITY_COMMAND = "hook-availability"
@@ -13,6 +19,7 @@ _CLI_UNAVAILABLE_EVENT_COMMAND = "hook-unavailable-event"
 _EVENT_FIELDS = ("event", "eventName", "hook_event_name", "hookEventName", "hook_name", "hookName")
 _WORKER_ROUTE_REQUEST = "worker_route_request"
 _RUNTIME_HARNESS_QUERY = "runtime_harness_query"
+_RUNTIME_HARNESS_VALUES = "runtime_harness_values"
 _WORKER_ROUTES = ("claude_question", "permission_passthrough", "cursor_pretool", "hook_review")
 _WORKER_TOOL_NAME_MAX_CHARS = 4 * 1024
 _PASSIVE_EVENT_COMPACT = frozenset(
@@ -57,12 +64,15 @@ def _runtime_availability(payload: Mapping[str, object], *, deadline: float | No
     request = {key: payload[key] for key in _EVENT_FIELDS if key in payload}
     worker_route = payload.get(_WORKER_ROUTE_REQUEST)
     runtime_harness_query = payload.get(_RUNTIME_HARNESS_QUERY)
+    runtime_harness_values = payload.get(_RUNTIME_HARNESS_VALUES)
     cache_key = None
     if isinstance(worker_route, dict):
         request[_WORKER_ROUTE_REQUEST] = worker_route
     if isinstance(runtime_harness_query, str):
         request[_RUNTIME_HARNESS_QUERY] = runtime_harness_query
-    if not isinstance(worker_route, dict) and not isinstance(runtime_harness_query, str):
+    if isinstance(runtime_harness_values, list):
+        request[_RUNTIME_HARNESS_VALUES] = runtime_harness_values
+    if not any(key in request for key in (_WORKER_ROUTE_REQUEST, _RUNTIME_HARNESS_QUERY, _RUNTIME_HARNESS_VALUES)):
         cache_key = tuple((key, value) for key, value in request.items() if isinstance(value, str))
         with _RUNTIME_AVAILABILITY_LOCK:
             cached = _RUNTIME_AVAILABILITY_CACHE.get(cache_key)
@@ -98,7 +108,9 @@ def _native_availability(
             # An older resident may return only event facts. Try the installed
             # binary for requested projections that the resident omitted.
             route_missing = _WORKER_ROUTE_REQUEST in payload and resident.get("worker_route") not in _WORKER_ROUTES
-            harness_missing = _RUNTIME_HARNESS_QUERY in payload and "runtime_harness" not in resident
+            harness_missing = (
+                _RUNTIME_HARNESS_QUERY in payload or _RUNTIME_HARNESS_VALUES in payload
+            ) and "runtime_harness" not in resident
             if route_missing or harness_missing:
                 standalone = _runtime_availability(payload, deadline=deadline)
                 if (
@@ -116,6 +128,45 @@ def native_runtime_harness_query(query: str, *, guard_home: Path, deadline: floa
     return _native_availability({_RUNTIME_HARNESS_QUERY: query}, guard_home=guard_home, deadline=deadline)
 
 
+def native_runtime_harness_values(
+    values: list[str], *, guard_home: Path, deadline: float | None
+) -> dict[str, object] | None:
+    """Project a direct library caller's decoded harness override values."""
+    return _native_availability({_RUNTIME_HARNESS_VALUES: values}, guard_home=guard_home, deadline=deadline)
+
+
+class UnavailableReasonFields(TypedDict, total=False):
+    reason: str
+    prompt_reason: str
+    failure_code: str
+
+
+def unavailable_reason_fields(
+    reason: str | None, failure_code: str | None, deadline: float | None
+) -> UnavailableReasonFields:
+    """Encode the outage for the installed Rust runtime's request version."""
+    from .native_resident_revival import RESTART_BLOCKED_CODE, native_unavailable_reason
+    from .native_runtime import native_runtime_status
+
+    if not reason and failure_code == RESTART_BLOCKED_CODE:
+        now = monotonic()
+        probe_deadline = now + _FAILURE_REASON_PROBE_SECONDS
+        if deadline is not None:
+            probe_deadline = min(deadline, probe_deadline)
+        if probe_deadline > now:
+            # Missing this optional feature must not delay the renderer's own probe.
+            capabilities = native_runtime_status(
+                deadline_monotonic=probe_deadline, backoff_on_probe_failure=False
+            ).capabilities
+            if capabilities is not None and _FAILURE_REASON_FEATURE in capabilities.features:
+                return {"failure_code": failure_code}
+        # Older launchers need the repair message as literal text.
+        reason = native_unavailable_reason(failure_code, _UNAVAILABLE_REASON)
+    if reason and reason != _UNAVAILABLE_REASON:
+        return {"reason": reason, "prompt_reason": reason}
+    return {}
+
+
 def standalone_unavailable_event(
     payload: Mapping[str, object],
     harness: str,
@@ -124,6 +175,7 @@ def standalone_unavailable_event(
     reason_code: str | None = None,
     reason: str | None = None,
     prompt_reason: str | None = None,
+    failure_code: str | None = None,
 ) -> dict[str, object] | None:
     """Render an outage response without the resident or tool contents."""
     from .mdm.runtime_request import runtime_answer
@@ -136,6 +188,7 @@ def standalone_unavailable_event(
         ("reason_code", reason_code),
         ("reason", reason),
         ("prompt_reason", prompt_reason),
+        ("failure_code", failure_code),
     ):
         if value is not None:
             request[key] = value

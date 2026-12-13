@@ -2,9 +2,11 @@
 
 import time
 from collections.abc import Mapping
+from pathlib import Path
 
 import pytest
 
+from codex_plugin_scanner.guard.hook_review.hook_native_review_pause_selection import select_review_pause
 from codex_plugin_scanner.guard.native_hook_review_pause import (
     NativeHookReviewPauseError,
     NativeHookReviewReuseCompletionError,
@@ -16,6 +18,54 @@ from codex_plugin_scanner.guard.native_hook_review_pause import (
     terminal_review_selection,
 )
 from codex_plugin_scanner.guard.sqlite_tuning import sqlite_operation_deadline_monotonic
+
+
+@pytest.mark.parametrize("older", [False, True])
+def test_non_spending_selection_keeps_approval_for_the_caller(older: bool) -> None:
+    class Store:
+        def native_review_pause_effect(self, *, action: str, method: str, args: Mapping[str, object]) -> object:
+            assert action == "reuse" and method == "settle_native_review_reuse"
+            assert args["select_without_spend"] is True
+            assert args["peek"] is True and args["spend"] is False
+            if older:
+                return {"reuse": "pending", "action": "reuse", "without_reuse": "queue"}
+            return {"reuse": None, "action": "queue", "without_reuse": None, "selected_without_spend": True}
+
+    fallback_calls: list[object] = []
+
+    def legacy_settle(_store: object, **args: object) -> None:
+        assert args["spend"] is False and args["peek"] is False
+        fallback_calls.append(args)
+
+    result = select_review_pause(
+        Store(),
+        harness="codex",
+        facts={
+            "is_command": True,
+            "tool_name": "Bash",
+            "launch_target": "git status",
+            "artifact_id": "codex:bash",
+            "connector_candidate": False,
+            "receipt_only": False,
+            "package_review_reason": None,
+        },
+        workspace=None,
+        identity="bound-identity",
+        guard_home=Path("."),
+        deadline=time.monotonic() + 5,
+        claim_saved_approval=False,
+        claimed_saved_allow_hash=None,
+        claimed_approval_request_id=None,
+        saved=False,
+        custom=False,
+        verdict={},
+        payload={},
+        relay_launch=None,
+        settle=legacy_settle,
+        standalone_plan=lambda *_a, **_k: pytest.fail("resident already sent a plan"),
+    )
+    assert result == PauseSelection("queue")
+    assert len(fallback_calls) == int(older)
 
 
 @pytest.mark.parametrize("peer", ["current", "older", "lost_reply"])

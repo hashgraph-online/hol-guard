@@ -89,6 +89,14 @@ pub(crate) fn settle_reuse(connection: &Connection, args: &Args<'_>) -> StoreRes
         return Err(invalid());
     }
     let plan = PauseContinuation::from_wire(raw_plan)?;
+    if args.flag("select_without_spend")? {
+        // A live review whose caller owns the final claim can honor a block,
+        // but must leave an unspent approval for that caller to handle.
+        let reuse = guard_store_native_review_consume::settled(connection, args, false)?;
+        let mut reply = plan.preview(reuse);
+        reply["selected_without_spend"] = json!(true);
+        return Ok(reply);
+    }
     let reuse = guard_store_native_review_consume::settle(connection, args)?;
     let mut reply = plan.preview(reuse);
     if args.flag("include_terminal_reuse")? {

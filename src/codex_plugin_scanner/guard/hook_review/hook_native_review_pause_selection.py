@@ -83,7 +83,12 @@ def select_review_pause(
     )
     if claimed_saved_allow_hash is None:
         preview = native_hook_review_pause_preview(
-            store, **reuse_identity, inputs=continuation, terminal=terminal, deadline=deadline
+            store,
+            **reuse_identity,
+            inputs=continuation,
+            terminal=terminal,
+            deadline=deadline,
+            select_without_spend=not claim_saved_approval and not expired,
         )
     elif not claim_saved_approval:
         preview = native_hook_review_claimed_pause_preview(
@@ -136,6 +141,8 @@ def select_review_pause(
         plan = standalone_plan(plan_inputs, guard_home=guard_home, deadline=deadline)
     else:
         require_review_time(deadline)
+    if preview is not None and preview.selected_without_spend:
+        return PauseSelection(plan.action, reuse_hint if plan.action == "reuse" else None)
     if plan.action != "reuse":
         return PauseSelection(plan.action)
     completion = None
