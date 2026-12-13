@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import math
 import sqlite3
+import time
+import uuid
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import asdict
@@ -13,10 +15,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
+from .mdm.runtime_request import runtime_answer
 from .native_runner_authority import native_runner_authority
 
 if TYPE_CHECKING:
-    from .continuation_contract import ContinuationOffer, ContinuationResult
+    from .continuation_contract import ContinuationAction, ContinuationOffer, ContinuationResult
 
 _WAITS_KEY = "codex_hook_waits_for_browser_approval"
 _PROCESS_KEY = "codex_browser_wait_process"
@@ -121,6 +124,46 @@ def result_dto(value: object) -> ContinuationResult | None:
     fields = dict(cast(Mapping[str, Any], value))
     fields["completed_at"] = datetime.fromisoformat(fields["completed_at"])
     return ContinuationResult(**fields)
+
+
+def wait_for_claim_result(
+    guard_home: Path,
+    store_path: Path,
+    claim_request_id: str,
+    offer: ContinuationOffer,
+    action: ContinuationAction,
+    *,
+    deadline: float,
+) -> tuple[bool, ContinuationResult | None]:
+    request_id = uuid.uuid4().hex
+
+    def request() -> dict[str, object] | None:
+        # Leave time for the subprocess to return its last observation.
+        budget_ms = min(500, int((deadline - time.monotonic()) * 1_000) - 30)
+        if budget_ms <= 0:
+            return None
+        return {
+            "schema": "guard-continuation-claim-wait-request.v1",
+            "request_id": request_id,
+            "guard_home": str(guard_home),
+            "store_path": str(store_path),
+            "claim_request_id": claim_request_id,
+            "offer": offer_wire(offer),
+            "action": action,
+            "wait_ms": budget_ms,
+        }
+
+    response = runtime_answer(
+        "continuation-claim-wait-v1", "continuation-claim-wait", request, deadline=deadline, output_limit=64 * 1024
+    )
+    if (
+        response is None
+        or response.get("schema") != "guard-continuation-claim-wait-result.v1"
+        or response.get("request_id") != request_id
+        or "result" not in response
+    ):
+        return False, None
+    return True, result_dto(response["result"])
 
 
 def continuation_authority(call: str, *, guard_home: Path | None = None, **args: Any) -> dict[str, Any]:

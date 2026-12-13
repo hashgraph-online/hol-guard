@@ -44,6 +44,7 @@ from .native_continuation_authority import (
     offer_wire,
     result_dto,
     result_wire,
+    wait_for_claim_result,
 )
 from .native_runner_authority import NativeRunnerAuthorityRefusalError, native_runner_authority
 from .store import GuardStore
@@ -106,22 +107,23 @@ def continue_request_after_application(
         lease_seconds=max(_CLAIM_LEASE_SECONDS, timeout_seconds + 5.0),
     )
     if claim_id is None:
-        wait_deadline = time.monotonic() + min(timeout_seconds, 0.5)
-        while True:
-            _, _, previous = _stored_continuation_replay(store, request_id, offer=offer, action=normalized_action)
-            if previous is not None:
-                _persist_attempt(
-                    store,
-                    request_id=request_id,
-                    action=normalized_action,
-                    offer=offer,
-                    result=previous,
-                    now=now,
-                )
-                return _payload(offer, previous, replayed=True)
-            if time.monotonic() >= wait_deadline:
-                break
-            time.sleep(0.01)
+        deadline = time.monotonic() + max(0.0, min(timeout_seconds, 0.5))
+        answered, previous = wait_for_claim_result(
+            store.guard_home, store.path, request_id, offer, normalized_action, deadline=deadline
+        )
+        if not answered:
+            # Bundles predating the standalone wait still use resident reads.
+            while True:
+                _, _, previous = _stored_continuation_replay(store, request_id, offer=offer, action=normalized_action)
+                remaining = deadline - time.monotonic()
+                if previous is not None or remaining <= 0:
+                    break
+                time.sleep(min(0.01, remaining))
+        if previous is not None:
+            _persist_attempt(
+                store, request_id=request_id, action=normalized_action, offer=offer, result=previous, now=now
+            )
+            return _payload(offer, previous, replayed=True)
         return _payload(offer, _result(offer, "waiting", "continuation_claimed", now), replayed=True)
     coordinator = ContinuationCoordinator(
         record_attempt=lambda offer, action, result: _persist_attempt(
