@@ -3630,6 +3630,38 @@
       "expect": "allow"
     },
     {
+      "id": "grep-include-wildcard-gauntlet-sibling-names",
+      "fix_area": "search",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rln \"report-window-marker\" ${HOME}/other-project/src --include=\"*.t*\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-include-wildcard-gauntlet-sibling-suffix",
+      "fix_area": "search",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rn \"report-window-marker\" ${HOME}/other-project/src --include='*port.*'"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "neg-grep-include-double-wildcard-over-env-backup",
       "fix_area": "negative",
       "harnesses": [
