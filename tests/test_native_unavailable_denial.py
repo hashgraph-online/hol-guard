@@ -216,7 +216,8 @@ def test_unavailable_native_encodes_the_failure_for_the_installed_runtime(
     features = {"hook-unavailable-failure-reason-v1"} if native_reason else set()
     deadlines: list[float] = []
 
-    def status(*, deadline_monotonic: float) -> object:
+    def status(*, deadline_monotonic: float, backoff_on_probe_failure: bool) -> object:
+        assert not backoff_on_probe_failure
         deadlines.append(deadline_monotonic)
         return SimpleNamespace(capabilities=SimpleNamespace(features=features))
 
@@ -255,6 +256,44 @@ def test_unavailable_native_encodes_the_failure_for_the_installed_runtime(
         assert deadlines == [100.05]
         assert "hol-guard repair" in str(seen["reason"])
         assert "failure_code" not in seen
+
+
+def test_optional_feature_probe_timeout_leaves_the_renderer_available(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from codex_plugin_scanner.guard import native_runtime
+    from codex_plugin_scanner.guard.native_hook_availability import unavailable_reason_fields
+
+    binary = tmp_path / "hol-guard-runtime"
+    identity = native_runtime.NativeRuntimeIdentity(path=binary, size=10, mtime_ns=1, sha256="a" * 64)
+    monkeypatch.setenv("HOL_GUARD_NATIVE", "force")
+    monkeypatch.setenv("HOL_GUARD_NATIVE_BINARY", str(binary))
+    monkeypatch.setattr(native_runtime, "_runtime_candidates", lambda: (binary,))
+    monkeypatch.setattr(native_runtime, "_validate_binary", lambda _candidate: identity)
+    monkeypatch.setattr(native_runtime, "_capabilities_cache", {})
+    monkeypatch.setattr(native_runtime, "_capabilities_retry_after", {})
+    timeouts: list[float] = []
+
+    def capabilities(_binary, _args, *, input_text, timeout_seconds):
+        timeouts.append(timeout_seconds)
+        if timeout_seconds < 0.08:
+            return None
+        return json.dumps(
+            {
+                "protocol_version": 1,
+                "runtime_version": "1.0.0",
+                "rule_digest": "b" * 64,
+                "build_sha": "c" * 40,
+                "target": "test",
+                "features": ["hook-unavailable-failure-reason-v1"],
+            }
+        )
+
+    monkeypatch.setattr(native_runtime, "_run_native_process", capabilities)
+    fields = unavailable_reason_fields(None, "native_resident_restart_circuit_open", None)
+    assert "hol-guard repair" in fields["reason"]
+    assert native_runtime.native_runtime_status().compatible
+    assert len(timeouts) == 2
 
 
 def test_prompt_denial_names_repair_when_the_runtime_will_not_restart(tmp_path: Path) -> None:

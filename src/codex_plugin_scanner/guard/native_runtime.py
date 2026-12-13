@@ -295,6 +295,7 @@ def _capabilities_for_identity(
     sha256: str,
     *,
     deadline_monotonic: float | None = None,
+    backoff_on_probe_failure: bool = True,
 ) -> NativeRuntimeCapabilities | None:
     key = (path, size, mtime_ns, sha256)
     now = time.monotonic()
@@ -336,7 +337,7 @@ def _capabilities_for_identity(
                 _capabilities_cache.pop(next(iter(_capabilities_cache)))
             _capabilities_cache[key] = capabilities
             _capabilities_retry_after.pop(key, None)
-        else:
+        elif backoff_on_probe_failure:
             _capabilities_retry_after[key] = time.monotonic() + _CAPABILITIES_RETRY_BACKOFF_SECONDS
     return capabilities
 
@@ -362,7 +363,9 @@ def _status_request_key(candidates: tuple[Path, ...]) -> tuple[str, tuple[str, .
     return native_mode(), tuple(str(candidate) for candidate in candidates)
 
 
-def native_runtime_status(*, deadline_monotonic: float | None = None) -> NativeRuntimeStatus:
+def native_runtime_status(
+    *, deadline_monotonic: float | None = None, backoff_on_probe_failure: bool = True
+) -> NativeRuntimeStatus:
     preferred = preferred_key = None
     if native_mode() == "force":
         preferred = primary_candidates("force", os.environ.get(_NATIVE_BINARY_ENV), _bundled_runtime_candidate())
@@ -402,7 +405,9 @@ def native_runtime_status(*, deadline_monotonic: float | None = None) -> NativeR
         remember_scoped_status(key, process)
         return process
     before = process_snapshot(candidates)
-    status = _compute_runtime_status(candidates, deadline_monotonic=deadline_monotonic)
+    status = _compute_runtime_status(
+        candidates, deadline_monotonic=deadline_monotonic, backoff_on_probe_failure=backoff_on_probe_failure
+    )
     remember_scoped_status(key, status)
     remember_process_status(key, status, before)
     if (
@@ -430,6 +435,7 @@ def _compute_runtime_status(
     candidates: tuple[Path, ...],
     *,
     deadline_monotonic: float | None = None,
+    backoff_on_probe_failure: bool = True,
 ) -> NativeRuntimeStatus:
     mode = native_mode()
     for candidate in candidates:
@@ -456,6 +462,7 @@ def _compute_runtime_status(
             identity.mtime_ns,
             identity.sha256,
             deadline_monotonic=deadline_monotonic,
+            backoff_on_probe_failure=backoff_on_probe_failure,
         )
         if capabilities is None:
             continue

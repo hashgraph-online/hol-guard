@@ -141,7 +141,10 @@ def unavailable_reason_fields(
         if deadline is not None:
             probe_deadline = min(deadline, probe_deadline)
         if probe_deadline > now:
-            capabilities = native_runtime_status(deadline_monotonic=probe_deadline).capabilities
+            # Missing this optional feature must not delay the renderer's own probe.
+            capabilities = native_runtime_status(
+                deadline_monotonic=probe_deadline, backoff_on_probe_failure=False
+            ).capabilities
             if capabilities is not None and _FAILURE_REASON_FEATURE in capabilities.features:
                 return {"failure_code": failure_code}
         # Older launchers need the repair message as literal text.
