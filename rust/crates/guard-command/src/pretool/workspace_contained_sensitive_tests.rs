@@ -95,6 +95,31 @@ fn a_workspace_holding_a_protected_file_keeps_the_review() {
     }
 }
 
+/// A withheld directory such as `deploy.key/` and a Unix name holding a
+/// backslash are both outside what the walk can vouch for, so either keeps
+/// the review.
+#[test]
+fn a_withheld_directory_or_a_backslash_name_keeps_the_review() {
+    for (name, file) in [
+        ("sensitive-withheld-dir", "deploy.key/notes.txt"),
+        ("sensitive-backslash-name", "notes\\.env"),
+    ] {
+        let ws = project(name);
+        let _cleanup = Cleanup(ws.clone());
+        let path = ws.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "x").unwrap();
+        for command in SCRIPTS {
+            let (reason, action, _) = outcome(&ws, command);
+            assert_eq!(
+                reason, "native_sensitive_access_review",
+                "{file}: {command}"
+            );
+            assert_eq!(action, "review", "{file}: {command}");
+        }
+    }
+}
+
 /// Every npm install links `node_modules/.bin` shims to scripts inside the
 /// project, so those links alone must not keep the review.
 #[test]

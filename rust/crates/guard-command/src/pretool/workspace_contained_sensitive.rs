@@ -97,9 +97,7 @@ fn names_credential_glob(text: &str) -> bool {
     })
     .filter(|word| word.contains(['*', '?']))
     .map(|word| word.replace(['*', '?'], ""))
-    .any(|bare| {
-        !bare.is_empty() && guard_secure_fs::credential_named_path(Path::new(&bare))
-    })
+    .any(|bare| !bare.is_empty() && guard_secure_fs::credential_named_path(Path::new(&bare)))
 }
 
 /// [`keyword_only`] for the review of a program fed on standard input, read
@@ -176,11 +174,22 @@ pub(super) fn workspace_holds_no_readable_credential_file(workspace: &Path) -> b
             if file_type.is_symlink() && !inner_link(&path, &root, &withheld) {
                 return false;
             }
+            // On Unix a backslash is part of the name, and the sandbox matches
+            // the name as written, so a name holding one keeps the review
+            // rather than being matched as a different path.
+            if cfg!(unix) && relative.contains('\\') {
+                return false;
+            }
             let relative = relative.replace('\\', "/");
             // `.git` is walked like any other directory: the sandbox lets a
             // program read it, so a credential-named or hard-linked file there
             // keeps the review too.
             if withheld.iter().any(|rule| rule.is_match(&relative)) {
+                // The macOS sandbox denies a withheld directory itself but not
+                // what it holds, so a withheld directory keeps the review.
+                if file_type.is_dir() {
+                    return false;
+                }
                 continue;
             }
             if guard_secure_fs::credential_named_path(Path::new(&relative))

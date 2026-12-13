@@ -8214,7 +8214,7 @@
       "tool_input": {
         "command": "python3 - <<'PY'\nfrom urllib.parse import urlsplit\nprint(urlsplit('http://:password@example.com/path').port)\nPY"
       },
-      "cwd": "org_app",
+      "cwd": "home_project",
       "expect": "allow",
       "requires_sandbox": true
     },
@@ -8231,7 +8231,7 @@
       "tool_input": {
         "command": "python3 -c \"label = 'Password: '; print(label.strip())\""
       },
-      "cwd": "org_app",
+      "cwd": "home_project",
       "expect": "allow",
       "requires_sandbox": true
     },
