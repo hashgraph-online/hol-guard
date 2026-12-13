@@ -17,9 +17,65 @@ from codex_plugin_scanner.guard.cli.codebase_commands import run_codebases_comma
 from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.native_guard_store import NativeGuardStoreUnavailable
 from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+from codex_plugin_scanner.guard.native_runtime_values import NativeRuntimeCapabilities, NativeRuntimeStatus
 from codex_plugin_scanner.guard.store import GuardStore
 
 from .test_guard_codebases_cli import STAT, run, snapshots
+
+
+def test_verified_older_capabilities_use_the_legacy_store_reads_in_both_formats(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # This only controls capability discovery and the raw store replies. The
+    # public command and compatibility rendering run without replacement.
+    status = NativeRuntimeStatus(
+        mode="auto",
+        available=True,
+        compatible=True,
+        reason="verified fixture",
+        capabilities=NativeRuntimeCapabilities(1, "3.62.0", "0" * 64, "a" * 40, "fixture", ("guard-store-v1",)),
+    )
+    monkeypatch.setattr(native_codebase_report, "native_runtime_status", lambda: status)
+    assert native_codebase_report.needs_older_report()
+    store = GuardStore(tmp_path / "guard-home")
+    calls: list[tuple[str, dict[str, object]]] = []
+
+    def raw_reads(method: str, args: Mapping[str, object]) -> object:
+        calls.append((method, dict(args)))
+        if method == "list_workspace_assessment_runs":
+            return {"items": [], "next": None}
+        assert method == "list_workspace_assessment_worktrees"
+        return {
+            "items": [
+                {
+                    "root": "/example/project",
+                    "codebase_key": "a" * 64,
+                    "worktree_key": "b" * 64,
+                    "dirty_generation": 0,
+                    "last_completed_generation": 0,
+                    "last_scan_at_ms": None,
+                    "paused": 0,
+                    "admitted_at_ms": 1,
+                    "ended": 0,
+                }
+            ],
+            "next": None,
+        }
+
+    monkeypatch.setattr(store, "_native_store_call", raw_reads)
+    text_code, text = run(store, ["list"])
+    json_code, encoded = run(store, ["list", "--json"])
+    assert text_code == json_code == 0
+    assert text == "Codebases Guard checks on this machine:\n  /example/project  (waiting to check)\n"
+    assert json.loads(encoded)["codebases"][0]["check_state"] == "waiting to check"
+    assert (
+        calls
+        == [
+            ("list_workspace_assessment_runs", {"mode": "latest"}),
+            ("list_workspace_assessment_worktrees", {"include_paused": True}),
+        ]
+        * 2
+    )
 
 
 @pytest.mark.usefixtures("native_approval_reuse_runtime")
