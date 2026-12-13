@@ -1322,6 +1322,14 @@ jobs:
               sed -E 's/#[^ "'\'')]*//g' "$file"
               echo "::endgroup::"
             done
+      - name: Check installed doctor reliability
+        working-directory: ${{ runner.temp }}
+        env:
+          HOL_GUARD_NATIVE: auto
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+        run: >-
+          "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_doctor_reliability.py"
+          "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
 
   cisco-full:
     needs: [plan, native-command-evaluators]
