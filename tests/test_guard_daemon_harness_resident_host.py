@@ -213,10 +213,10 @@ def test_the_view_reads_the_worker_that_reviewed_the_daemons_hooks(
 
         monkeypatch.setattr(worker, "review_http_payload", tapped)
 
-        def unexpected_query_parse(*_args: object) -> Any:
+        def unexpected_query_projection(*_args: object, **_kwargs: object) -> Any:
             pytest.fail("the current daemon already resolved runtime-harness")
 
-        monkeypatch.setattr(hook_calls, "parse_qs", unexpected_query_parse)
+        monkeypatch.setattr(hook_calls, "native_runtime_harness_query", unexpected_query_projection)
         for query, runtime_harness in (
             ("", None),
             ("&runtime-harness=omp&runtime%2Dharness=+Oh-My-Pi%20&runtime-harness=", "Oh-My-Pi"),

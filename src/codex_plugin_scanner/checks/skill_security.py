@@ -271,7 +271,7 @@ def _local_skill_instruction_findings(plugin_dir: Path, skills_dir: Path) -> tup
                     severity=Severity.HIGH,
                     category="skill-security",
                     title="Risky local skill instruction detected",
-                    description=f'The skill includes "{match.group(0)}" and {behavior}.',
+                    description=f"The skill {behavior}.",
                     remediation=(
                         "Remove instructions that read sensitive local files, launch shell wrappers, "
                         "or send workspace data to remote endpoints."

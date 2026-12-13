@@ -56,6 +56,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-tool-named-variables",
     "omp-native-shell-cd-then-clean-output-then-build",
     "omp-native-shell-assigned-git-log-format-reads",
+    "omp-native-shell-counted-poll-after-a-list",
     "omp-native-shell-compared-spaced-literal-reads",
     "omp-native-shell-glob-over-spaced-and-accented-names",
     "omp-native-grep-recursive-screens-folder-with-capture",

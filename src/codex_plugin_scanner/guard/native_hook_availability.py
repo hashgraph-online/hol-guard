@@ -12,6 +12,7 @@ _CLI_UNAVAILABLE_EVENT_FEATURE = "native-hook-unavailable-event-v1"
 _CLI_UNAVAILABLE_EVENT_COMMAND = "hook-unavailable-event"
 _EVENT_FIELDS = ("event", "eventName", "hook_event_name", "hookEventName", "hook_name", "hookName")
 _WORKER_ROUTE_REQUEST = "worker_route_request"
+_RUNTIME_HARNESS_QUERY = "runtime_harness_query"
 _WORKER_ROUTES = ("claude_question", "permission_passthrough", "cursor_pretool", "hook_review")
 _WORKER_TOOL_NAME_MAX_CHARS = 4 * 1024
 _PASSIVE_EVENT_COMPACT = frozenset(
@@ -55,10 +56,13 @@ def _runtime_availability(payload: Mapping[str, object], *, deadline: float | No
 
     request = {key: payload[key] for key in _EVENT_FIELDS if key in payload}
     worker_route = payload.get(_WORKER_ROUTE_REQUEST)
+    runtime_harness_query = payload.get(_RUNTIME_HARNESS_QUERY)
     cache_key = None
     if isinstance(worker_route, dict):
         request[_WORKER_ROUTE_REQUEST] = worker_route
-    else:
+    if isinstance(runtime_harness_query, str):
+        request[_RUNTIME_HARNESS_QUERY] = runtime_harness_query
+    if not isinstance(worker_route, dict) and not isinstance(runtime_harness_query, str):
         cache_key = tuple((key, value) for key, value in request.items() if isinstance(value, str))
         with _RUNTIME_AVAILABILITY_LOCK:
             cached = _RUNTIME_AVAILABILITY_CACHE.get(cache_key)
@@ -91,14 +95,25 @@ def _native_availability(
     if guard_home is not None:
         resident = native_hook_availability(payload, guard_home=guard_home, deadline=deadline)
         if isinstance(resident, Mapping):
-            # The installed binary can know the route while an older resident
-            # supplies only event facts. Keep the resident facts if both miss.
-            if _WORKER_ROUTE_REQUEST in payload and resident.get("worker_route") not in _WORKER_ROUTES:
+            # An older resident may return only event facts. Try the installed
+            # binary for requested projections that the resident omitted.
+            route_missing = _WORKER_ROUTE_REQUEST in payload and resident.get("worker_route") not in _WORKER_ROUTES
+            harness_missing = _RUNTIME_HARNESS_QUERY in payload and "runtime_harness" not in resident
+            if route_missing or harness_missing:
                 standalone = _runtime_availability(payload, deadline=deadline)
-                if standalone is not None and standalone.get("worker_route") in _WORKER_ROUTES:
+                if (
+                    standalone is not None
+                    and (not route_missing or standalone.get("worker_route") in _WORKER_ROUTES)
+                    and (not harness_missing or "runtime_harness" in standalone)
+                ):
                     return standalone
             return dict(resident)
     return _runtime_availability(payload, deadline=deadline)
+
+
+def native_runtime_harness_query(query: str, *, guard_home: Path, deadline: float) -> dict[str, object] | None:
+    """Project the override carried by an older daemon's authenticated request."""
+    return _native_availability({_RUNTIME_HARNESS_QUERY: query}, guard_home=guard_home, deadline=deadline)
 
 
 def standalone_unavailable_event(

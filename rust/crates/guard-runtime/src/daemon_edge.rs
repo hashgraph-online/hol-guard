@@ -33,6 +33,14 @@ mod workspace_preparation;
 
 use reads::{NativeReads, Outcome};
 
+pub(crate) fn runtime_harness_from_query(query: &str) -> Option<String> {
+    http::query_value(query, "runtime-harness")
+        .ok()
+        .flatten()
+        .map(|value| crate::claude_hook_bridge_render::py_strip(&value).to_owned())
+        .filter(|value| !value.is_empty())
+}
+
 pub(crate) fn note_resident_hook_counters(
     guard_home: &std::path::Path,
     epoch: &str,

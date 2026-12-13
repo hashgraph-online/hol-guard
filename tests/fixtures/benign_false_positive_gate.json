@@ -29020,6 +29020,22 @@
       "expect": "allow"
     },
     {
+      "id": "shell-discovery-path-only",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "type -p git node"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "shell-type-lookup",
       "fix_area": "shell",
       "harnesses": [
@@ -94482,7 +94498,13 @@
       "cwd": "worktree",
       "expect": "allow",
       "requires_sandbox": true
-    }
+    },
+    {"id": "counted-poll-after-sleep-branch-echo", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "sleep 1; for i in 1 2 3; do b=$(git branch --show-current); [ -n \"$b\" ] && break; sleep 1; done; echo \"on: $b\""}, "cwd": "worktree", "expect": "allow"},
+    {"id": "counted-poll-after-line-branch", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "git rev-parse --is-inside-work-tree\nfor i in 1 2 3; do b=$(git branch --show-current); [ -n \"$b\" ] && break; sleep 1; done; echo \"branch: $b\""}, "cwd": "worktree", "expect": "allow"},
+    {"id": "counted-poll-after-sleep-head-hash", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "sleep 1; for i in 1 2; do h=$(git rev-parse --short HEAD); [ -n \"$h\" ] && break; sleep 1; done; echo \"head $h\""}, "cwd": "worktree", "expect": "allow"},
+    {"id": "neg-counted-poll-after-list-then-delete", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "sleep 1; for i in 1 2 3; do b=$(git branch --show-current); [ -n \"$b\" ] && break; rm -rf src; done"}, "cwd": "worktree", "expect": "not_allow", "sandbox_does_not_protect": true},
+    {"id": "neg-counted-poll-after-list-key-read", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "sleep 1; for i in 1 2; do k=$(cat ~/.ssh/id_ed25519); [ -n \"$k\" ] && break; sleep 1; done; echo \"$k\""}, "cwd": "worktree", "expect": "not_allow"},
+    {"id": "neg-counted-poll-after-assignment-delete", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "d=src; for i in 1 2; do b=$(git branch --show-current); [ -n \"$b\" ] && break; sleep 1; done; rm -rf \"$d\""}, "cwd": "worktree", "expect": "not_allow", "sandbox_does_not_protect": true}
   ],
   "mcp_cases": [
     {
