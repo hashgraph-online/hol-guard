@@ -137,7 +137,7 @@ fn only_a_pre_tool_review_the_short_budget_may_cause_goes_to_the_daemon() {
             "decision": "deny",
             "minimum_action": "review",
             "reason_code": "native_command_extension_evaluation_failed",
-            "observations": { "evaluation_error_kind": "deadline_expired_reviewable" },
+            "command_extensions": { "deadline_expired": true },
         }))),
         Some(HookDirectDefer::ExtensionTimedOut)
     );
@@ -146,7 +146,7 @@ fn only_a_pre_tool_review_the_short_budget_may_cause_goes_to_the_daemon() {
             "decision": "deny",
             "minimum_action": "block",
             "reason_code": "native_command_extension_evaluation_failed",
-            "observations": { "evaluation_error_kind": "deadline_expired_admin_disabled" },
+            "command_extensions": { "deadline_expired": true },
         }))),
         None
     );
