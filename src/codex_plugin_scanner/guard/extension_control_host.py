@@ -159,10 +159,17 @@ class ExtensionControlHost:
 
         self.store = store
         self._installed_authority_pending = False
+        self._installed_authority_busy = False
         self._installed_authority_retry_at = 0.0
         self._on_core_registry = False
         try:
-            busy_migration = self._migrate_installed_authority()
+            busy_migration = False
+            try:
+                self._migrate_installed_authority()
+            except _InstalledAuthorityMigrationError:
+                if not self._installed_authority_busy:
+                    raise
+                busy_migration = True
             if not busy_migration:
                 self._enroll_authority_by_default()
             from .catalog_delivery.projection import capture
@@ -178,18 +185,15 @@ class ExtensionControlHost:
         self.runtime = ExtensionControlRuntime(view)
         self.api = ExtensionControlApiService(store=store, registry=registry, runtime=self.runtime)
 
-    def _migrate_installed_authority(self) -> bool:
+    def _migrate_installed_authority(self) -> None:
         """Admit the installed release, or report why it cannot be admitted yet.
 
-        Returns ``True`` when another process holds the migration turn so the
-        caller can serve the last verified protected authority snapshot while
-        retrying on refresh. Any actual migration error raises so the service
-        falls back fail-closed.
+        Raises ``_InstalledAuthorityMigrationError`` whenever admission does
+        not complete; sets ``_installed_authority_busy`` when another process
+        holds the migration turn so callers can keep serving a verified
+        protected snapshot while retrying on refresh.
         """
 
-        # An extension-control host never queues behind another process's
-        # migration: if another process holds the turn, serve the verified
-        # protected snapshot on disk when present and retry on refresh.
         busy = False
 
         def mark_busy() -> None:
@@ -198,14 +202,13 @@ class ExtensionControlHost:
 
         if not migrate_installed_authority(self.store, wait_seconds=0.0, on_busy=mark_busy):
             self._installed_authority_pending = True
+            self._installed_authority_busy = busy
             self._installed_authority_retry_at = time.monotonic() + (
                 _MIGRATION_BUSY_RETRY_INTERVAL_SECONDS if busy else _MIGRATION_RETRY_INTERVAL_SECONDS
             )
-            if busy:
-                return True
             raise _InstalledAuthorityMigrationError
         self._installed_authority_pending = False
-        return False
+        self._installed_authority_busy = False
 
     def _enroll_authority_by_default(self) -> None:
         """Enroll a fresh install so its controls are protected without a setup step."""
@@ -300,9 +303,10 @@ class ExtensionControlHost:
                 # view and retry on the next backoff window.
                 return self.runtime.current()
             try:
-                if self._migrate_installed_authority():
-                    return self.runtime.current()
+                self._migrate_installed_authority()
             except _InstalledAuthorityMigrationError:
+                if self._installed_authority_busy or not hasattr(self.store, "_tampered_view"):
+                    return self.runtime.current()
                 tampered = self.store._tampered_view(self.api.catalog_digest)
                 return self.runtime.refresh(tampered)
             self._installed_authority_retry_at = 0.0
