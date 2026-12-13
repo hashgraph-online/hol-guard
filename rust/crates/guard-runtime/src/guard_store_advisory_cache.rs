@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::guard_store_args::Args;
-use crate::guard_store_db::{exec, query_all, StoreError, StoreResult};
+use crate::guard_store_db::{exec, query_all, query_each, StoreError, StoreResult};
 use crate::guard_store_json::{dumps_sorted, py_strip};
 
 pub(crate) const CLI_READ_FEATURE: &str = "guard-store-advisory-cli-read-v1";
@@ -56,15 +56,7 @@ pub(crate) fn cache(connection: &Connection, args: &Args) -> StoreResult<Value> 
 /// under the resident's reply frame limit.
 const LIST_REPLY_BUDGET: usize = 1024 * 1024;
 
-/// One page of cached rows newest first (ties in insertion order, as the
-/// Python store returned them): at most `limit` (unbounded when it is null or
-/// negative), starting after the `after` cursor when given. The payload text
-/// is returned as stored so the caller decodes it exactly as before. A page
-/// that would pass the reply budget stops early (always keeping its first row),
-/// sets `more` and returns the `next` cursor to continue from. The cursor is a
-/// position in a total order, so rows a sync rewrites between pages cannot make
-/// a later page repeat rows.
-pub(crate) fn list(connection: &Connection, args: &Args) -> StoreResult<Value> {
+fn page_query(args: &Args) -> StoreResult<(String, Vec<Value>)> {
     let limit = match args.raw("limit") {
         None => -1,
         Some(_) => args.int("limit")?,
@@ -91,33 +83,72 @@ pub(crate) fn list(connection: &Connection, args: &Args) -> StoreResult<Value> {
         }
     };
     params.push(Value::from(limit));
-    let rows = query_all(
-        connection,
-        &format!(
+    Ok((
+        format!(
             "select rowid, publisher_key, payload_json, updated_at from publisher_cache \
              {filter}order by updated_at desc, rowid asc limit ?"
         ),
-        &params,
-    )?;
+        params,
+    ))
+}
+
+/// One page of cached rows newest first (ties in insertion order, as the
+/// Python store returned them): at most `limit` (unbounded when it is null or
+/// negative), starting after the `after` cursor when given. The payload text
+/// is returned as stored so the caller decodes it exactly as before. A page
+/// that would pass the reply budget stops early (always keeping its first row),
+/// sets `more` and returns the `next` cursor to continue from. The cursor is a
+/// position in a total order, so rows a sync rewrites between pages cannot make
+/// a later page repeat rows.
+pub(crate) fn list(connection: &Connection, args: &Args) -> StoreResult<Value> {
+    let (sql, params) = page_query(args)?;
+    let rows = query_all(connection, &sql, &params)?;
     let mut page = Vec::with_capacity(rows.len());
     let mut used = 0;
     let mut next = Value::Null;
     for mut row in rows {
         let rowid = row.remove("rowid").unwrap_or(Value::Null);
-        let cursor = serde_json::json!({"updated_at": row["updated_at"], "rowid": rowid});
+        let cursor = json!({"updated_at": row["updated_at"], "rowid": rowid});
         let row = Value::Object(row);
         used += serde_json::to_string(&row).map_or(0, |text| text.len());
         if used > LIST_REPLY_BUDGET && !page.is_empty() {
-            return Ok(serde_json::json!({"rows": page, "more": true, "next": next}));
+            return Ok(json!({"rows": page, "more": true, "next": next}));
         }
         page.push(row);
         next = cursor;
     }
-    Ok(serde_json::json!({"rows": page, "more": false, "next": Value::Null}))
+    Ok(json!({"rows": page, "more": false, "next": Value::Null}))
 }
 
+// The CLI only allocates one page and one look-ahead row on the Rust side.
+// SQLite may still scan/sort the unindexed cache to produce that ordered page.
+fn cli_raw_page(connection: &Connection, args: &Args) -> StoreResult<Value> {
+    let (sql, params) = page_query(args)?;
+    let mut page = Vec::new();
+    let mut used = 0;
+    let mut next = Value::Null;
+    let mut more = false;
+    query_each(connection, &sql, &params, |mut row| {
+        let rowid = row.remove("rowid").unwrap_or(Value::Null);
+        let cursor = json!({"updated_at": row["updated_at"], "rowid": rowid});
+        let row = Value::Object(row);
+        used += serde_json::to_string(&row).map_or(0, |text| text.len());
+        if used > LIST_REPLY_BUDGET && !page.is_empty() {
+            more = true;
+            return Ok(false);
+        }
+        page.push(row);
+        next = cursor;
+        Ok(true)
+    })?;
+    Ok(json!({"rows": page, "more": more, "next": if more { next } else { Value::Null }}))
+}
+
+// Same names and numeric ordering as Python's SEVERITY_RANK.
+const CLI_SEVERITIES: [&str; 5] = ["info", "low", "medium", "high", "critical"];
+
 fn severity_rank(value: &str) -> Option<usize> {
-    ["info", "low", "medium", "high", "critical"]
+    CLI_SEVERITIES
         .iter()
         .position(|item| value.eq_ignore_ascii_case(item))
 }
@@ -134,7 +165,7 @@ pub(crate) fn cli_page(connection: &Connection, args: &Args) -> StoreResult<Valu
         })
         .transpose()?;
     let min_rank = args.opt_str("min_severity")?.and_then(severity_rank);
-    let raw = list(connection, args)?;
+    let raw = cli_raw_page(connection, args)?;
     let rows = raw["rows"].as_array().ok_or(INVALID_PAYLOAD)?;
     let mut items = Vec::new();
     for row in rows {
@@ -281,6 +312,40 @@ mod cli_tests {
             .as_str()
             .unwrap()
             .ends_with(r#""counter":NaN}"#));
+    }
+
+    #[test]
+    fn streaming_cli_keeps_raw_limits_and_cursors_to_empty_termination() {
+        let db = database();
+        let large = json!({"body":"x".repeat(610_000)}).to_string();
+        for index in 0..12 {
+            seed(
+                &db,
+                &index.to_string(),
+                &large,
+                if index < 6 { "z" } else { "a" },
+            );
+        }
+        let mut next = Value::Null;
+        for index in 0..12 {
+            let parameters = json!({"limit":null, "after":next});
+            let args = Args(parameters.as_object().unwrap());
+            let raw = list(&db, &args).unwrap();
+            let limited = cli_raw_page(&db, &args).unwrap();
+            assert_eq!(limited, raw);
+            assert_eq!(limited["rows"].as_array().unwrap().len(), 1);
+            assert_eq!(limited["more"], index < 11);
+            if index != 11 {
+                next = limited["next"].clone();
+            }
+        }
+        let parameters =
+            json!({"advisory_id_json":r#""absent""#,"after":{"updated_at":"a","rowid":12}});
+        let empty = page(&db, parameters);
+        assert_eq!(
+            empty,
+            json!({"items": [], "scanned": 0, "more": false, "next": null})
+        );
     }
 
     #[test]
