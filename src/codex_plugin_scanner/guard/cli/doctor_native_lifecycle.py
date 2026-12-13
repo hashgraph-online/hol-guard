@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
@@ -59,13 +60,38 @@ class _LifecycleWithDoctorNote(dict[str, object]):
 
     __slots__ = ("doctor_note",)
 
-    def __init__(self, lifecycle: NativeResidentLifecycle, doctor_note: LifecycleDoctorNote) -> None:
+    def __init__(self, lifecycle: Mapping[str, object], doctor_note: LifecycleDoctorNote) -> None:
         super().__init__(lifecycle)
         self.doctor_note = doctor_note
 
 
 def native_lifecycle_doctor_note(lifecycle: object) -> LifecycleDoctorNote | None:
     return lifecycle.doctor_note if isinstance(lifecycle, _LifecycleWithDoctorNote) else None
+
+
+def carry_redacted_lifecycle_note(
+    original: Mapping[str, object],
+    sanitized: Mapping[str, object],
+    redact: Callable[[str], str],
+) -> None:
+    """Carry presentation metadata across sanitization, never the raw note."""
+
+    before = original.get("native_runtime")
+    after = sanitized.get("native_runtime")
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return
+    note = native_lifecycle_doctor_note(before.get("lifecycle"))
+    lifecycle = after.get("lifecycle")
+    if note is None or not isinstance(lifecycle, dict):
+        return
+    after["lifecycle"] = _LifecycleWithDoctorNote(
+        lifecycle,
+        LifecycleDoctorNote(
+            lines=tuple(redact(line) for line in note.lines),
+            title=redact(note.title) if note.title is not None else None,
+            tone=note.tone,
+        ),
+    )
 
 
 def _note_text(value: object) -> bool:

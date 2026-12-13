@@ -8,14 +8,14 @@ import time
 from io import StringIO
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
-from rich.console import Console
 
 from codex_plugin_scanner.guard import native_runtime
 from codex_plugin_scanner.guard.cli import doctor_native_runtime
 from codex_plugin_scanner.guard.cli.doctor_native_lifecycle import native_lifecycle_doctor_note
-from codex_plugin_scanner.guard.cli.render import _render_doctor
+from codex_plugin_scanner.guard.cli.render import emit_guard_payload
 from codex_plugin_scanner.guard.command_probes import without_command_probes
 from codex_plugin_scanner.guard.native_runtime import NativeRuntimeIdentity, NativeRuntimeStatus
 
@@ -194,8 +194,8 @@ def test_the_section_carries_the_journal_and_no_private_detail(monkeypatch: pyte
 
 def _rendered(lifecycle: object) -> str:
     stream = StringIO()
-    console = Console(file=stream, width=100, color_system=None)
-    _render_doctor(console, {"tables": [], "native_runtime": {"lifecycle": lifecycle}})
+    with patch.dict(os.environ, {"COLUMNS": "120"}):
+        emit_guard_payload("doctor", {"tables": [], "native_runtime": {"lifecycle": lifecycle}}, False, stream)
     return " ".join(stream.getvalue().split())
 
 
@@ -204,19 +204,25 @@ def test_doctor_displays_native_note_without_changing_health_json(
 ) -> None:
     note = {
         "kind": "panel",
-        "title": "Native note title",
+        "title": "Native note title: api key: example-title-value",
         "tone": "degraded",
-        "lines": ["Native lead", "Native counts", "Native next step"],
+        "lines": ["Native lead", "Native counts", "Native next step: Authorization: Bearer example-line-value"],
     }
     health = _snapshot(**_COLD_STARTS)
     _installed(monkeypatch, json.dumps({"health": health, "doctor_note": note}))
 
     lifecycle = doctor_native_runtime.native_resident_lifecycle(tmp_path)
 
-    assert json.loads(json.dumps(lifecycle)) == health
+    payload: dict[str, object] = {"tables": [], "native_runtime": {"lifecycle": lifecycle}}
+    stream = StringIO()
+    emit_guard_payload("doctor", payload, True, stream)
+    assert json.loads(stream.getvalue()) == {"tables": [], "native_runtime": {"lifecycle": health}}
+
     output = _rendered(lifecycle)
     assert "Native note title" in output
     assert "Native counts" in output
+    assert "example-title-value" not in output
+    assert "example-line-value" not in output
     assert "Cold starts:" not in output
     assert "Native runtime unhealthy today" not in output
 
