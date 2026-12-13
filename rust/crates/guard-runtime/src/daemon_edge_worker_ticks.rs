@@ -281,7 +281,6 @@ pub(super) fn maintain(reads: &NativeReads, config: &ReadConfig) -> bool {
             json!({}),
             HOUSEKEEPING_BUSY_MS,
         );
-        crate::storage_retention::sweep_after_maintenance(config.guard_home());
     }
     completed && activity_done
 }
