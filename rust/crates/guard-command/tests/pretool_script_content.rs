@@ -449,3 +449,45 @@ fn a_module_that_only_could_reach_urllib_dynamically_keeps_the_sandbox() {
     assert_eq!(result.minimum_action, "block", "{}", result.reason);
     assert_eq!(result.reason_code, EXFILTRATION);
 }
+
+/// A `for` loop around one inline program is judged as that program once the
+/// loop is unrolled, but the read-only sink plans only a single plain
+/// program, so such a call failed there with exit 126 before anything ran.
+/// The loop takes the workspace sandbox the same program spelled as a `;`
+/// list takes. A trailing brace group or subshell keeps the read-only
+/// profile, because the runtime hands the sink the program inside it, and so
+/// does the bare program. Each command is judged in a fresh project.
+#[test]
+fn a_loop_around_one_inline_program_skips_the_readonly_sink() {
+    let body = "python3 -c \"from pkg import f; print(f())\"";
+    let project = || {
+        let fixture = Fixture::new();
+        fixture.write("pkg/__init__.py", "def f():\n    return 1\n");
+        fixture
+    };
+    let contained = cfg!(target_os = "macos")
+        || (cfg!(target_os = "linux") && guard_command::pretool::workspace_sandbox_available());
+    for harness in ["omp", "claude-code", "codex"] {
+        let command = format!("for i in 1 2; do {body}; done");
+        let result = project().classify(harness, &command);
+        assert_ne!(result.decision, "allow", "{harness}");
+        assert_ne!(
+            result.reason_code, "native_python_eval_readonly_containment_required",
+            "{harness}"
+        );
+        if contained {
+            assert_eq!(result.minimum_action, "sandbox-required", "{harness}");
+            for command in [
+                body.to_owned(),
+                format!("{{ {body}; }}"),
+                format!("( {body} )"),
+            ] {
+                assert_eq!(
+                    project().classify(harness, &command).reason_code,
+                    "native_python_eval_readonly_containment_required",
+                    "{harness}: {command}"
+                );
+            }
+        }
+    }
+}
