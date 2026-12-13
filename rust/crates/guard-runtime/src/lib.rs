@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 #![recursion_limit = "512"]
 
+mod abom_export;
 mod access_graph_snapshot;
 mod active_pack_security;
 #[path = "adapters/adapter_inventory.rs"]
@@ -26,7 +27,6 @@ mod aibom_mcp_metadata;
 mod aibom_op;
 mod aibom_paths;
 mod aibom_primary_content;
-mod abom_export;
 mod aibom_report_summaries_op;
 mod aibom_skill_rules;
 mod aibom_skills;
