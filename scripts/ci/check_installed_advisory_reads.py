@@ -8,9 +8,12 @@ import os
 import runpy
 import sys
 from contextlib import redirect_stdout
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import cast
 from unittest.mock import patch
+from zipfile import ZipFile
 
 
 def _console(console: Path, home: Path, *args: str) -> str:
@@ -27,14 +30,35 @@ def _console(console: Path, home: Path, *args: str) -> str:
     return output.getvalue()
 
 
-def _check(root: Path) -> None:
+def _check_package(wheel: Path) -> Path:
     from codex_plugin_scanner.guard.cli import advisory_cache_read
     from codex_plugin_scanner.guard.native_runtime import native_runtime_status
 
     console = Path(sys.executable).parent / "hol-guard"
+    prefix = Path(sys.prefix).resolve()
     module = Path(advisory_cache_read.__file__).resolve()
-    if not module.is_relative_to(Path(sys.prefix).resolve()) or not console.is_file():
+    if not module.is_relative_to(prefix) or not console.is_file() or not console.resolve().is_relative_to(prefix):
         raise RuntimeError("advisory reads must load from the installed wheel")
+
+    package = module.parents[2]
+    bundled = package / "_native"
+    with ZipFile(wheel) as archive:
+
+        def archived(path: str) -> bytes:
+            return archive.read(f"codex_plugin_scanner/{path}")
+
+        for path in ("guard/cli/advisory_cache_read.py", "guard/cli/commands_dispatch_admin.py"):
+            if (package / path).read_bytes() != archived(path):
+                raise RuntimeError("installed advisory source does not match the sealed wheel")
+        manifest_bytes = archived("_native/runtime-manifest.json")
+        with archive.open("codex_plugin_scanner/_native/hol-guard-runtime") as runtime:
+            digest = sha256()
+            for chunk in iter(lambda: runtime.read(1024 * 1024), b""):
+                digest.update(chunk)
+            runtime_sha = digest.hexdigest()
+    if (bundled / "runtime-manifest.json").read_bytes() != manifest_bytes:
+        raise RuntimeError("installed advisory manifest does not match the sealed wheel")
+    expected = cast(dict[str, object], json.loads(manifest_bytes))
 
     status = native_runtime_status()
     manifest, capabilities, identity = status.manifest, status.capabilities, status.identity
@@ -45,15 +69,15 @@ def _check(root: Path) -> None:
         or manifest is None
         or capabilities is None
         or identity is None
-        or identity.sha256 != manifest.runtime_sha256
-        or capabilities.build_sha != manifest.source_sha
-        or manifest.source_sha != os.environ["GITHUB_SHA"]
+        or identity.path.resolve() != (bundled / "hol-guard-runtime").resolve()
+        or not identity.sha256 == manifest.runtime_sha256 == expected["runtime_sha256"] == runtime_sha
+        or not capabilities.build_sha == manifest.source_sha == expected["source_sha"]
         or capabilities.runtime_version != manifest.package_version
         or "guard-store-advisory-cli-read-v1" not in capabilities.features
     ):
         raise RuntimeError("installed runtime identity or advisory read capability did not verify")
 
-    _exercise(console, root)
+    return console
 
 
 def _exercise(console: Path, root: Path) -> None:
@@ -128,16 +152,16 @@ def _exercise(console: Path, root: Path) -> None:
     ]
 
 
-def main() -> int:
+def main(wheel: Path) -> int:
     if not sys.flags.isolated or sys.prefix == sys.base_prefix or "HOL_GUARD_NATIVE_BINARY" in os.environ:
         raise RuntimeError("run with the installed virtual environment's Python -I and embedded runtime")
     with TemporaryDirectory(prefix="guard-installed-advisories-") as temporary:
         root = Path(temporary)
         with patch.dict(os.environ, {"HOME": str(root), "XDG_CACHE_HOME": str(root / "cache")}):
-            _check(root)
+            _exercise(_check_package(wheel), root)
     print("Installed advisory list and explain: native text/JSON, alias resolution and newest-100 filtering verified.")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(Path(sys.argv[1])))
