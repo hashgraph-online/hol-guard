@@ -163,7 +163,7 @@ def probe_mcp_stdio_server(
     )
     if discovery_complete:
         discovery_message = f"MCP discovery responses were observed for {', '.join(sorted(successful_fields))}"
-        if "skills" in successful_fields:
+        if "skills" in successful_fields and skill_uri is None:
             discovery_message += ". Skill discovery inspected metadata only"
     elif incomplete_pages:
         discovery_message = "MCP discovery reported additional pages without a complete result"
@@ -175,6 +175,7 @@ def probe_mcp_stdio_server(
     redacted_stderr = f"[stderr redacted; {len(result.stderr.encode())} bytes; sha256={stderr_digest}]"
     digest = hashlib.sha256(f"{summary}\n{stderr_digest}\n{discovery_complete}".encode())
     skill_status = None
+    manifest_hash = None
     if skill_uri is not None:
         skill_status = "unavailable"
         if result.returncode == 0 and not result.timed_out:
@@ -185,6 +186,10 @@ def probe_mcp_stdio_server(
             else []
         )
         digest.update(json.dumps([name, skill_uri, skill_status, verified_files], ensure_ascii=True).encode("ascii"))
+        if verified_files and discovery_complete:
+            # The trace includes diagnostics and response order, which can change independently of the files.
+            manifest = json.dumps(["mcp-skill-v1", name, skill_uri, verified_files], separators=(",", ":"))
+            manifest_hash = hashlib.sha256(manifest.encode("ascii")).hexdigest()
     trace = RuntimeTrace(
         component="mcp",
         name="stdio",
@@ -200,6 +205,7 @@ def probe_mcp_stdio_server(
         capabilities=tuple(sorted(successful_fields & allowed_capabilities)) if discovery_complete else (),
         discovery_complete=discovery_complete,
         evidence_hash=digest.hexdigest(),
+        skill_manifest_sha256=manifest_hash,
     )
     cases = [
         VerificationCase(
@@ -246,7 +252,9 @@ def probe_mcp_stdio_server(
             "mcp",
             f"stdio side effects:{name}",
             True,
-            "Probe used initialization and read-only discovery methods only",
+            "Probe requested read-only discovery and verification of the selected skill"
+            if skill_uri is not None
+            else "Probe used initialization and read-only discovery methods only",
             "read-only-probe",
         ),
     ]
