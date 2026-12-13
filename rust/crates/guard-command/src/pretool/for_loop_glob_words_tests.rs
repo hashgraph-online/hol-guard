@@ -1,0 +1,71 @@
+use super::expand;
+use std::path::{Path, PathBuf};
+
+fn tree(label: &str, files: &[&str]) -> PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/for-loop-glob-words")
+        .join(format!("{label}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("home/project")).unwrap();
+    for file in files {
+        std::fs::write(root.join("home/project").join(file), "x\n").unwrap();
+    }
+    std::fs::canonicalize(root).unwrap()
+}
+
+fn expanded(root: &Path, command: &str) -> Option<String> {
+    let home = root.join("home");
+    let cwd = home.join("project");
+    let context = crate::pretool::PathContext::for_session(
+        Some(home.to_str().unwrap()),
+        Some(cwd.to_str().unwrap()),
+        None,
+    );
+    expand(command, context)
+}
+
+#[test]
+fn a_loop_pattern_is_written_out_as_the_names_it_matches() {
+    let root = tree("plain", &["b.md", "a.md", "notes.txt"]);
+    assert_eq!(
+        expanded(&root, "for f in *.md; do wc -l < \"$f\"; done").as_deref(),
+        Some("for f in a.md b.md; do wc -l < \"$f\"; done")
+    );
+    assert_eq!(
+        expanded(
+            &root,
+            "for f in notes.txt ?.md\ndo n=$(wc -l < \"$f\"); echo \"$n\"; done"
+        )
+        .as_deref(),
+        Some("for f in notes.txt a.md b.md\ndo n=$(wc -l < \"$f\"); echo \"$n\"; done")
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_loop_keeps_its_pattern_unless_every_match_is_a_plain_readable_name() {
+    let root = tree("refused", &["a.md", "c d.md", "key.pem", "-e.txt"]);
+    for command in [
+        // A name holding a blank would split once written out.
+        "for f in *.md; do wc -l < \"$f\"; done",
+        // A key file keeps the read reviewed.
+        "for f in *.pem; do wc -l < \"$f\"; done",
+        // A name that reads as an option.
+        "for f in *.txt; do wc -l < \"$f\"; done",
+        // A pattern that matches nothing has nothing to write out.
+        "for f in *.rs; do wc -l < \"$f\"; done",
+        // A step before the loop could add a name before the header expands.
+        "touch x.md; for f in *.md; do wc -l < \"$f\"; done",
+        // Only bare patterns in the working directory are listed.
+        "for f in docs/*.md; do wc -l < \"$f\"; done",
+        "for f in \"*.md\"; do wc -l < \"$f\"; done",
+        "for f in $HOME/*.md; do wc -l < \"$f\"; done",
+        // A loop with no pattern is the unroller's to read.
+        "for f in a.md; do wc -l < \"$f\"; done",
+        "for 1f in *.md; do wc -l < \"$f\"; done",
+        "for f in *.md do wc -l < \"$f\"; done",
+    ] {
+        assert_eq!(expanded(&root, command), None, "{command}");
+    }
+    let _ = std::fs::remove_dir_all(root);
+}

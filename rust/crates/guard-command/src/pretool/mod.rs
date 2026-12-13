@@ -168,6 +168,7 @@ mod fanout_reads;
 mod filter_pattern_text;
 mod find_reads;
 mod for_loop_find_words;
+mod for_loop_glob_words;
 mod for_loop_unroll;
 mod gem_reads;
 pub(crate) mod git_apply_check;
