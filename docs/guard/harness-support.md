@@ -13,8 +13,14 @@ differ, the generated page is current.
 
 The Rust runtime resolves verdict exit codes in `hook_decision_directive::exit_code`.
 Claude Code reads printed CLI documents only on exit zero, including denials.
-If the resident cannot render a document, the CLI uses the fixed delivery status
-in `hook-fail-closed-envelopes.v1.json` without requesting another verdict.
+
+When rendering fails, the CLI consults `hook-fail-closed-envelopes.v1.json`.
+Harnesses without a `cli_bridge_outage` entry use `cli_document_pause_status`
+for events that pause and exit `0` for passive events. The `render_failure`
+and `block_document` modes request a native failure document. The
+`block_stderr` mode requests a refusal on stderr. If that native request
+also fails, all three modes exit `2` for tool, permission and prompt decisions
+and stay silent with exit `0` for observations.
 
 | Harness | Blocking verdict | Nonblocking verdict |
 | --- | --- | --- |
