@@ -15,12 +15,12 @@ from .code_quality import check_no_eval, check_no_shell_injection
 from .kimi_support import looks_like_path, manifest_label, object_sequence
 from .security import (
     DANGEROUS_MCP_PATTERNS,
-    ArchiveCoverage,
     check_credential_access,
     check_license,
     check_no_approval_bypass_defaults,
     check_security_md,
 )
+from .security_archives import ArchiveCoverage
 from .security_binaries import UninspectedBinary, uninspected_binary_check
 
 KIMI_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")

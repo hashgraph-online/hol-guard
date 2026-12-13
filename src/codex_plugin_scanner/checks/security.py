@@ -23,6 +23,7 @@ from ..path_support import (
 )
 from .mcp_credential_paths import check_mcp_credential_paths
 from .security_approval_defaults import RISKY_APPROVAL_PATTERNS, is_sandbox_mode_type_alias
+from .security_archives import ArchiveCoverage, exclude_binary
 from .security_binaries import UninspectedBinary, inspect_packaged_binary, uninspected_binary_check
 from .security_failures import ScanInputUnreadableError, unreadable_scan_input_failure
 from .security_secret_patterns import (
@@ -102,26 +103,6 @@ MAX_SECRET_MATCHES_PER_FILE = 10_000
 MAX_SCAN_DEPTH = 64
 MAX_UNINSPECTED_BINARIES = 64
 
-ARCHIVE_EXTS = {".zip", ".tar", ".gz", ".7z", ".rar"}
-BINARY_EXTS = {
-    *ARCHIVE_EXTS,
-    ".png",
-    ".jpg",
-    ".jpeg",
-    ".gif",
-    ".ico",
-    ".webp",
-    ".woff",
-    ".woff2",
-    ".ttf",
-    ".eot",
-    ".otf",
-    ".wasm",
-    ".pyc",
-    ".so",
-    ".dylib",
-}
-
 DANGEROUS_MCP_PATTERNS: list[re.Pattern[str]] = [
     re.compile(r"rm\s+-rf"),
     re.compile(r"\bsudo\b"),
@@ -200,44 +181,6 @@ def _raise_walk_error(error: OSError) -> None:
     raise ScanInputUnreadableError(f"filesystem traversal failed: {reason}") from error
 
 
-class ArchiveCoverage:
-    """Count files omitted by extension without retaining names or opening archives."""
-
-    def __init__(self) -> None:
-        self.count = 0
-
-    def checks(self) -> tuple[CheckResult, ...]:
-        if not self.count:
-            return ()
-        message = f"{self.count} file(s) with archive extensions were excluded from text inspection."
-        finding = Finding(
-            rule_id="UNINSPECTED_PACKAGED_ARCHIVE",
-            severity=Severity.INFO,
-            category="Security",
-            title="Archive contents were not inspected",
-            description=message,
-            remediation="Review the packaged files separately and compare them with the scanned source before use.",
-        )
-        return (
-            CheckResult(
-                name="Packaged archive coverage",
-                passed=False,
-                completed=False,
-                points=0,
-                max_points=0,
-                message=message,
-                findings=(finding,),
-            ),
-        )
-
-
-def _exclude_binary(root: Path, path: Path, archives: ArchiveCoverage | None) -> bool:
-    suffix = path.suffix.lower()
-    if archives is not None and suffix in ARCHIVE_EXTS and resolves_within_root(root, path, require_exists=True):
-        archives.count += 1
-    return suffix in BINARY_EXTS
-
-
 def _scan_all_files(
     plugin_dir: Path,
     files: tuple[Path, ...] | None = None,
@@ -257,7 +200,7 @@ def _scan_all_files(
                 metadata = path.lstat()
                 if not stat.S_ISREG(metadata.st_mode):
                     continue
-                if not _exclude_binary(plugin_dir, path, archives) and resolves_within_root(
+                if not exclude_binary(plugin_dir, path, archives) and resolves_within_root(
                     plugin_dir, path, require_exists=True
                 ):
                     discovered.append(path.resolve(strict=True))
@@ -290,7 +233,7 @@ def _scan_all_files(
                 raise ScanBudgetExceededError(f"filesystem entries exceeded {MAX_SCAN_ENTRIES}")
             for name in sorted(names):
                 path = current / name
-                if path.is_symlink() or not path.is_file() or _exclude_binary(resolved_root, path, archives):
+                if path.is_symlink() or not path.is_file() or exclude_binary(resolved_root, path, archives):
                     continue
                 if not resolves_within_root(resolved_root, path, require_exists=True):
                     continue
