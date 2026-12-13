@@ -109,12 +109,17 @@ def _seed_request(
 
 
 @pytest.mark.parametrize("harness", ["pi", "omp", "grok", "openclaw", "hermes"])
-def test_retry_only_harnesses_persist_a_manual_retry_once(tmp_path: Path, harness: str) -> None:
+def test_retry_only_harnesses_persist_a_manual_retry_once(
+    tmp_path: Path, harness: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notices: list[object] = []
+    monkeypatch.setattr("codex_plugin_scanner.guard.continuation_runtime.notify_pending_approval_once", notices.append)
     store = GuardStore(tmp_path / harness)
     request = _seed_request(store, harness=harness, request_id=f"request-{harness}", metadata={"session_id": "opaque"})
 
-    first = continue_request_after_application(store, request_row=request, action="allow_once", now=NOW)
+    first = continue_request_after_application(store, request_row=request, action="allow", now=NOW)
     second = continue_request_after_application(store, request_row=request, action="allow_once", now=NOW)
+    assert len(notices) == 1
 
     assert first["continuationStatus"] == "manual_retry_required"
     assert first["localManualRetryNotification"] is True

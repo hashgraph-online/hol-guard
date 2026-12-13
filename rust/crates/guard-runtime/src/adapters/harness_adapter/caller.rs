@@ -113,10 +113,13 @@ pub(super) fn launcher_env(ctx: &Ctx) -> Step<Vec<(String, String)>> {
     if !frozen(ctx)? {
         env.push(("PYTHONPATH".to_owned(), package_root(ctx)?.to_owned()));
     }
-    for name in LAUNCHER_BINDING_ENV {
-        if let Some(value) = ctx.env(name).filter(|value| !value.is_empty()) {
-            env.push((name.to_owned(), value.to_owned()));
-        }
-    }
+    env.extend(launcher_bindings(ctx));
     Ok(env)
+}
+
+pub(super) fn launcher_bindings(ctx: &Ctx) -> impl Iterator<Item = (String, String)> + '_ {
+    LAUNCHER_BINDING_ENV.into_iter().filter_map(|name| {
+        let value = ctx.env(name).filter(|value| !value.is_empty())?;
+        Some((name.to_owned(), value.to_owned()))
+    })
 }

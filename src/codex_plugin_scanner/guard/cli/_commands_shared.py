@@ -194,7 +194,6 @@ from .connect_flow import (
     run_guard_device_connect_command,
     run_guard_disconnect_command,
 )
-from .docs import build_install_connect_docs_payload
 from .install_commands import (
     apply_managed_install,
     build_harness_setup_plan,
