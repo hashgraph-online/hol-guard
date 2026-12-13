@@ -342,8 +342,10 @@ def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bo
     if scenario.id == "omp-native-python-inline-probe-ending-in-a-newline":
         return len(calls) == 1 and _text(calls[0]) == '{"ok": true}\n'
     if scenario.id == "python-inline-behind-short-timeout":
-        # A run stopped at its deadline can still end the call; require the script's output.
-        return len(calls) == 1 and _text(calls[0]) == CALC_RUN
+        # A run stopped at its deadline can still end the call; require the script's
+        # output. Reading the project's README keeps the run in the read-only sandbox,
+        # whose start the deadline must allow for; a pure one-liner may run unsandboxed.
+        return len(calls) == 1 and _text(calls[0]) == "Settings\n"
     if scenario.id == "omp-native-shell-quoted-dollar-in-printed-reads":
         # The outer echo can succeed even when an inner program is missing.
         patterns = (

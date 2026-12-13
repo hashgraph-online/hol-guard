@@ -19,9 +19,9 @@ def _call(text):
 @pytest.mark.parametrize(
     ("calls", "expected"),
     [
-        ([_call("calc ok\n5\n")], True),
-        ([_call("calc ok\n")], False),
-        ([_call("5\n")], False),
+        ([_call("Settings\n")], True),
+        ([_call("Settings")], False),
+        ([_call("[0, 1, 2, 3, 4, 5]\n")], False),
         ([_call("")], False),
         ([_call("pytest_restricted_timeout: The run exceeded its 2-second deadline.\n")], False),
         ([{"name": "bash", "result": {}}], False),

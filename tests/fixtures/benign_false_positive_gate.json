@@ -44648,7 +44648,7 @@
       "requires_sandbox": true
     },
     {
-      "id": "python-inline-workspace-import-behind-short-timeout",
+      "id": "python-inline-workspace-read-behind-short-timeout",
       "fix_area": "shell",
       "harnesses": [
         "codex",
@@ -44658,7 +44658,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "timeout 2 python3 -c \"from test_calc import add; print(add(2, 3))\""
+        "command": "timeout 2 python3 -c \"print(open('README.md').read().split()[0])\""
       },
       "cwd": "worktree",
       "expect": "allow",
