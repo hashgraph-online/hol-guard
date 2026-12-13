@@ -11,7 +11,7 @@ use crate::context_assistance_engine::screened_texts;
 use crate::context_assistance_prompt_files::walk_exact;
 use crate::context_assistance_prompt_words::test_file;
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
@@ -135,7 +135,12 @@ pub(super) fn note(
         }
     }
     if tool == "Bash" && command(input).contains("pytest") {
-        for (span, line) in failing(place, output(payload), until) {
+        let workdir = ran_in(place, input);
+        let here = Place {
+            cwd: &workdir,
+            ..*place
+        };
+        for (span, line) in failing(&here, output(payload), until) {
             if !earlier.contains(&span) {
                 lines.push((Some(span), line));
             }
@@ -502,6 +507,18 @@ fn test_path(place: &Place<'_>, reported: &str) -> Option<String> {
         directory = here.parent().map(Path::to_path_buf);
     }
     None
+}
+
+/// The directory a shell call ran in: Codex's `workdir` when it names a
+/// folder inside the project (resolved against the hook's working folder
+/// when relative), otherwise that working folder.
+fn ran_in(place: &Place<'_>, input: &Value) -> PathBuf {
+    let named = input.get("workdir").and_then(Value::as_str).map(Path::new);
+    named
+        .filter(|dir| !dir.components().any(|part| part == Component::ParentDir))
+        .map(|dir| place.cwd.join(dir))
+        .filter(|dir| dir.starts_with(place.root))
+        .unwrap_or_else(|| place.cwd.to_path_buf())
 }
 
 /// Codex names its shell tool `exec_command` (or `functions.exec_command`);

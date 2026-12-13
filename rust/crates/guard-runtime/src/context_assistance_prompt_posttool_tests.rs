@@ -191,6 +191,35 @@ fn a_failing_test_run_from_codex_points_at_the_test() {
     }
 }
 
+/// A failing test is looked for from the folder the Codex call names in
+/// `workdir`, not only from the hook's working folder; a `workdir` outside
+/// the project is ignored.
+#[test]
+fn a_codex_failing_test_is_found_from_its_workdir() {
+    let project = Project::new();
+    let sub = project.root.join("sub");
+    std::fs::create_dir_all(sub.join("tests")).unwrap();
+    std::fs::write(sub.join("tests/test_sub.py"), TESTS).unwrap();
+    let output = "FAILED tests/test_sub.py::test_urlize - AssertionError\n1 failed";
+    for tool in ["exec_command", "functions.exec_command"] {
+        for workdir in [json!(sub.to_str().unwrap()), json!("sub")] {
+            let payload = json!({
+                "tool_name": tool,
+                "tool_input": {"cmd": "python -m pytest -q tests", "workdir": workdir},
+                "tool_response": {"output": output},
+            });
+            let note = project.note(payload, None).expect("a pointer");
+            assert!(note.contains("sub/tests/test_sub.py:4-5"), "{tool}: {note}");
+        }
+    }
+    let outside = json!({
+        "tool_name": "exec_command",
+        "tool_input": {"cmd": "python -m pytest -q tests", "workdir": "/"},
+        "tool_response": {"output": output},
+    });
+    assert_eq!(project.note(outside, None), None);
+}
+
 /// A Codex `exec_command` search is answered like a `Bash` one.
 #[test]
 fn a_codex_exec_command_search_points_at_the_definition() {
