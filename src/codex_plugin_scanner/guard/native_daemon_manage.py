@@ -46,6 +46,8 @@ _START_TIMEOUT_FLOOR_SECONDS = 14.0
 _RECOVERY_WORKER_TIMEOUT_SECONDS = 30.0
 _MANAGE_DEFAULT_SECONDS = 30.0
 _MANAGE_OUTPUT_LIMIT = 64 * 1024
+_RELIABILITY_TEXT_FEATURE = "daemon-reliability-text-v1"
+_RELIABILITY_TEXT_LIMIT = 2 * _MANAGE_OUTPUT_LIMIT + 4 * 1024
 _EPHEMERAL_REAP_INTERVAL_SECONDS = 30.0
 _LAUNCH_NONCE_ENV = "HOL_GUARD_DAEMON_LAUNCH_NONCE"
 _SHIM_TOOL_DIRS_ENV = "HOL_GUARD_SHIM_TOOL_DIRS"
@@ -93,6 +95,8 @@ def _daemon_manage(
     args: Mapping[str, object] | Callable[[], Mapping[str, object]] | None = None,
     frozen_check: bool = True,
     extra_features: tuple[str, ...] = (),
+    output_limit: int | Callable[[tuple[str, ...]], int] = _MANAGE_OUTPUT_LIMIT,
+    args_with_features: Callable[[tuple[str, ...]], Mapping[str, object]] | None = None,
 ) -> dict[str, object] | None:
     """One `daemon-manage` answer from the native runtime, or `None`."""
 
@@ -140,7 +144,9 @@ def _daemon_manage(
         if launch_extra:
             payload.update({key: value for key, value in launch_extra.items() if value is not None})
         payload.update(launch_environment)
-        request_args = args() if callable(args) else args
+        request_args = (
+            args_with_features(features) if args_with_features is not None else args() if callable(args) else args
+        )
         if request_args:
             payload["args"] = {key: value for key, value in request_args.items() if value is not None}
         budget = manage_deadline - time.monotonic()
@@ -152,8 +158,8 @@ def _daemon_manage(
     return runtime_answer(
         "daemon-manage-v1",
         "daemon-manage",
-        RequestWithFeatures(request) if launch else request,
-        output_limit=_MANAGE_OUTPUT_LIMIT,
+        RequestWithFeatures(request) if launch or args_with_features is not None else request,
+        output_limit=output_limit,
         deadline=manage_deadline + 1.0,
         extra_features=extra_features,
         allow_windows_breakaway=allow_windows_breakaway,
@@ -163,7 +169,10 @@ def _daemon_manage(
 def _ask(op: str, guard_home: Path, **args: object) -> dict[str, object]:
     """A state op's answer; a missing runtime or a bad argument raises."""
 
-    answer = _daemon_manage(op, guard_home, args=args)
+    return _checked_manage_answer(_daemon_manage(op, guard_home, args=args))
+
+
+def _checked_manage_answer(answer: dict[str, object] | None) -> dict[str, object]:
     if answer is None:
         raise RuntimeError("Guard daemon management requires the native runtime.")
     if "error" in answer:
@@ -925,6 +934,43 @@ def daemon_reliability_report(
     if crash_reports_dir is not None:
         args["crash_reports_dir"] = str(crash_reports_dir)
     return _ask("reliability", guard_home, **args)
+
+
+def daemon_reliability_text_or_legacy(
+    guard_home: Path, *, days: int, crash_reports_dir: Path | None
+) -> str | dict[str, object]:
+    """Ask the selected executable for native text, or its original report if older."""
+
+    def capable(features: tuple[str, ...]) -> bool:
+        return _RELIABILITY_TEXT_FEATURE in features
+
+    use_text = False
+
+    def build_args(features: tuple[str, ...]) -> Mapping[str, object]:
+        nonlocal use_text
+        use_text = capable(features)
+        args: dict[str, object] = {"days": days, "processes": True}
+        if crash_reports_dir is not None:
+            args["crash_reports_dir"] = str(crash_reports_dir)
+        if use_text:
+            args["format"] = "text"
+        return args
+
+    answer = _checked_manage_answer(
+        _daemon_manage(
+            "reliability",
+            guard_home,
+            args_with_features=build_args,
+            output_limit=lambda features: _RELIABILITY_TEXT_LIMIT if capable(features) else _MANAGE_OUTPUT_LIMIT,
+        )
+    )
+    if not use_text:
+        return answer
+    if answer.keys() == {"schema", "text"} and answer["schema"] == _RELIABILITY_TEXT_FEATURE:
+        text = answer["text"]
+        if isinstance(text, str) and text.startswith("Guard daemon reliability, last ") and text.endswith("\n"):
+            return text
+    raise RuntimeError("Guard daemon management requires the native runtime.")
 
 
 def record_daemon_repair(guard_home: Path) -> None:

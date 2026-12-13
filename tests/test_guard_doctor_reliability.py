@@ -179,3 +179,89 @@ def test_the_native_report_counts_a_fixture_home(tmp_path, monkeypatch) -> None:
     assert report["orphaned_daemons"]["status"] in {"known", "unknown"}
     # The report itself writes nothing: the journal holds the fixture and the one repair.
     assert len(list((guard_home / "daemon-lifecycle").iterdir())) == 7
+
+
+@pytest.mark.parametrize(
+    ("response", "text"),
+    [
+        (None, None),
+        ({"window": {"days": 90}}, None),
+        ({"schema": "daemon-reliability-text-v1"}, None),
+        ({"schema": "daemon-reliability-text-v1", "text": "unrelated\n"}, None),
+        (
+            {"schema": "daemon-reliability-text-v1", "text": "Guard daemon reliability, last 90 days\nNative view\n"},
+            "Guard daemon reliability, last 90 days\nNative view\n",
+        ),
+    ],
+)
+def test_capable_local_text_uses_one_bound_route_without_legacy_fallback(tmp_path, monkeypatch, response, text) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner.guard import native_runtime
+
+    monkeypatch.setattr(
+        native_runtime,
+        "native_runtime_status",
+        lambda **_kwargs: SimpleNamespace(
+            available=True,
+            compatible=True,
+            identity=SimpleNamespace(path=tmp_path / "runtime"),
+            capabilities=SimpleNamespace(features=("daemon-manage-v1", "daemon-reliability-text-v1")),
+        ),
+    )
+    calls = []
+
+    def respond(path, argv, *, input_text, **kwargs):
+        calls.append((path, argv, json.loads(input_text), kwargs))
+        return json.dumps(response) if response is not None else None
+
+    monkeypatch.setattr(native_runtime, "_run_native_process", respond)
+    output = io.StringIO()
+    monkeypatch.setattr(doctor_reliability, "render_reliability_report", lambda _: pytest.fail("legacy fallback"))
+    if text is None:
+        with pytest.raises(RuntimeError, match=r"^Guard daemon management requires the native runtime\.$"):
+            run_guard_command(_args(tmp_path, json=False, days=90), output_stream=output)
+        assert output.getvalue() == ""
+    else:
+        assert run_guard_command(_args(tmp_path, json=False, days=90), output_stream=output) == 0
+        assert output.getvalue() == text
+    [(path, argv, request, kwargs)] = calls
+    assert path == tmp_path / "runtime"
+    assert argv == ("daemon-manage", "--stdin")
+    assert request["op"] == "reliability"
+    assert request["args"]["format"] == "text"
+    assert request["args"]["days"] == 90
+    assert kwargs["output_limit"] == 132 * 1024
+
+
+@pytest.mark.skipif(_runtime_binary() is None, reason="needs the native runtime binary")
+def test_public_text_matches_legacy_report_bytes_without_starting_daemon(tmp_path, monkeypatch) -> None:
+    from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+
+    monkeypatch.setenv("HOL_GUARD_NATIVE", "force")
+    (tmp_path / "home").mkdir()
+    guard_home = tmp_path / "guard-home"
+    at = time.time_ns() - DAY_NS
+    _event(guard_home, at, 7, "ready")
+    _event(guard_home, at + 1, 7, "exiting", "sample_reason")
+    _event(guard_home, at + 2, 9, "recovery_requested", "sample_recovery")
+    real_legacy = doctor_reliability.render_reliability_report
+    raw = io.StringIO()
+    assert run_guard_command(_args(tmp_path, days=90), output_stream=raw) == 0
+    expected = real_legacy(json.loads(raw.getvalue()))
+
+    status = native_runtime_status()
+    if status.capabilities is not None and "daemon-reliability-text-v1" in status.capabilities.features:
+
+        def forbid(_report):
+            pytest.fail("native-capable local runtime invoked Python reliability rendering")
+
+        monkeypatch.setattr(doctor_reliability, "render_reliability_report", forbid)
+
+    def no_gate(*_args, **_kwargs):
+        pytest.fail("read-only reliability command entered lifecycle maintenance")
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.cli.commands_router.enforce_lifecycle_gate", no_gate)
+    output = io.StringIO()
+    assert run_guard_command(_args(tmp_path, days=90, json=False), output_stream=output) == 0
+    assert output.getvalue() == expected

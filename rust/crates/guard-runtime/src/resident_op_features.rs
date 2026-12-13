@@ -449,4 +449,5 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-durable-runtime-collapse-v1",
     "native-exact-cloud-review-v1",
     "native-verified-github-read-v2",
+    "daemon-reliability-text-v1",
 ];
