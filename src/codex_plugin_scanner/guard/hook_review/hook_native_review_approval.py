@@ -39,6 +39,7 @@ from .hook_fail_closed import (
     fail_closed_pre_tool,
     render_pre_tool,
     render_pre_tool_review,
+    render_review_queue_failure,
 )
 from .hook_native_review_pause_selection import require_review_time, select_review_pause
 
@@ -274,13 +275,7 @@ def pause_native_pre_tool_for_approval(
         respond={"native_review": {}},
     )
     if queued is None:
-        failed = dict(native_result)
-        failed["decision"] = "deny"
-        failed["minimum_action"] = "block"
-        failed["policy_action"] = "block"
-        failed["reason_code"] = "native_review_queue_failed"
-        failed["reason"] = "HOL Guard could not record this review for approval."
-        return render_pre_tool(harness, failed, guard_home=guard_home, deadline=deadline)
+        return render_review_queue_failure(harness, native_result, guard_home=guard_home, deadline=deadline)
     # The queue call renders the paused review with the row it stored; a row
     # read back separately carries none.
     response = queued.pop("hook_response", None)

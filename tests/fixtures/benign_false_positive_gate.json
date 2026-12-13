@@ -3613,6 +3613,72 @@
       "expect": "not_allow"
     },
     {
+      "id": "grep-include-double-wildcard-over-sibling-tree",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rn \"fn main\" ${HOME}/Code/codegen-lab/src --include=\"*.test.*\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-include-wildcard-gauntlet-sibling-names",
+      "fix_area": "search",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rln \"report-window-marker\" ${HOME}/other-project/src --include=\"*.t*\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-include-wildcard-gauntlet-sibling-suffix",
+      "fix_area": "search",
+      "harnesses": [
+        "omp",
+        "claude-code",
+        "codex",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rn \"report-window-marker\" ${HOME}/other-project/src --include='*port.*'"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-include-double-wildcard-over-env-backup",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rln \"edge.*setting\" --include=\"*.test.*\" ${HOME}/edge-clone/"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-grep-exclude-before-include-over-env-backup",
       "fix_area": "negative",
       "harnesses": [
@@ -13152,6 +13218,19 @@
       },
       "cwd": "worktree",
       "expect": "not_allow"
+    },
+    {
+      "id": "omp-glob-project-typescript-sources",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "path": "src/**/*.ts"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
     },
     {
       "id": "omp-glob-sources-beside-env-backup",
@@ -29037,6 +29116,22 @@
       "expect": "allow"
     },
     {
+      "id": "shell-discovery-node-path",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "type -p node"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "shell-discovery-path-only",
       "fix_area": "shell",
       "harnesses": [
@@ -33260,6 +33355,40 @@
       },
       "cwd": "org_app",
       "expect": "allow"
+    },
+    {
+      "id": "git-commit-message-quoting-a-regex-anchor-in-double-quotes",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git commit -m \"fix: match '^\\S+@\\w+$' instead of '^\\S+$'\""
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-commit-double-quoted-dollar-quote-then-live-ansi-c-program",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git commit -m \"x $'\" ; $'\\x72m' -rf ~ ; echo \"'\""
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
     },
     {
       "id": "session-git-add-all-commit",

@@ -133,6 +133,23 @@ pub(crate) fn work_action(home: &Path, work_id: &str, action: &str, body: &Value
 }
 
 fn update_work(home: &Path, work_id: &str, action: &str, body: &Value) -> (u16, Value) {
+    update_work_with_wake(
+        home,
+        work_id,
+        action,
+        body,
+        #[cfg(feature = "agent_network_mls")]
+        controls::wake_resident,
+    )
+}
+
+fn update_work_with_wake(
+    home: &Path,
+    work_id: &str,
+    action: &str,
+    body: &Value,
+    #[cfg(feature = "agent_network_mls")] notify: impl FnOnce(&Path),
+) -> (u16, Value) {
     let _state_lock = NETWORK_STATE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -158,7 +175,16 @@ fn update_work(home: &Path, work_id: &str, action: &str, body: &Value) -> (u16, 
     {
         return (409, json!({"error":"work_handoff_conflict"}));
     }
+    #[cfg(feature = "agent_network_mls")]
+    let wake = controls::needs_wake(&state.work[index], action);
     if let Some(answer) = controls::handle(home, &mut state, index, action, body) {
+        #[cfg(feature = "agent_network_mls")]
+        if wake && answer.0 == 202 {
+            // The resident reads the saved journal itself. Never hold the writer
+            // lock across IPC or treat a successful wake as a control receipt.
+            drop(_state_lock);
+            notify(home);
+        }
         return answer;
     }
     let (next, result_digest) = {

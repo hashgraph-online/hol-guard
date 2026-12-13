@@ -124,6 +124,7 @@ fn answer_unknown_continuation_projection(
         "continuation_replay_plan"
             | "continuation_replay_source_plan"
             | "continuation_request_offer"
+            | "continuation_resolution_copy"
             | "continuation_offer_target"
             | "continuation_store_coordinate"
     ) || response["request_id"] != request.request_id

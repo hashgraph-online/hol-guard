@@ -189,7 +189,7 @@ fn respond(
         // A link shape the resident cannot sign leaves no raw URL behind, as
         // the direct lane does once a request is queued.
         reason = match link(&canonical_harness(&inputs.harness), &reason, url) {
-            Some(linked) => linked,
+            Some(linked) => crate::native_review_link::redirect_relay(linked, redirected),
             None => py_strip(&format!(
                 "{} {SIGNED_LINK_UNAVAILABLE}",
                 without_raw_url(&reason, url)

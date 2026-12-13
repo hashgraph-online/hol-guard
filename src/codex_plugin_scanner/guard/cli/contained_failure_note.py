@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 import time
 from collections.abc import Mapping
@@ -11,7 +12,14 @@ if TYPE_CHECKING:
     from ..store import GuardStore
 
 _FEATURE = "native-contained-failure-record-v1"
-_RECORD_BUDGET_SECONDS = 0.5
+# The reporter that takes a diagnosis and saves a failure the resident misses.
+_DIAGNOSIS_FEATURE = "native-contained-failure-record-v2"
+# The whole note, including starting the reporter on a loaded host; the
+# reporter keeps its own send to the resident shorter and saves the failure
+# when the resident does not take it.
+_RECORD_BUDGET_SECONDS = 3.0
+_CODE = re.compile(r"[a-z0-9_.:-]{1,64}")
+_MAX_ELAPSED_MS = 600_000
 # The predecessor path still produces these notes when it owns the submission.
 UNAUTHORIZED_KIND = "unauthorized"
 RECORDED = (
@@ -32,6 +40,7 @@ def record_contained_failure(
     reason_code: str,
     exit_code: int,
     payload: Mapping[str, object] | None,
+    diagnosis: Mapping[str, object] | None = None,
 ) -> None:
     """Print the native recording result after the sink prints its own failure."""
     from ..mdm.runtime_request import RequestWithFeatures, runtime_answer
@@ -47,7 +56,7 @@ def record_contained_failure(
     def build(features: tuple[str, ...]) -> dict[str, object] | None:
         if _FEATURE not in features:
             return None
-        return {
+        request: dict[str, object] = {
             "guard_home": str(store.guard_home),
             "source": store.guard_source,
             "harness": harness,
@@ -57,6 +66,10 @@ def record_contained_failure(
             "payload": dict(payload) if payload is not None else None,
             "budget_ms": max(0, int((deadline - time.monotonic()) * 1000)),
         }
+        reported = _diagnosis(diagnosis)
+        if reported and _DIAGNOSIS_FEATURE in features:
+            request["diagnosis"] = reported
+        return request
 
     try:
         answer = runtime_answer(
@@ -76,6 +89,21 @@ def record_contained_failure(
         return
     note = answer.get("note") if answer is not None and set(answer) == {"note"} else None
     print(note if isinstance(note, str) and note else UNRECORDED, file=sys.stderr)
+
+
+def _diagnosis(diagnosis: Mapping[str, object] | None) -> dict[str, object]:
+    """The codes and time the reporter accepts; anything else is left out."""
+    if diagnosis is None:
+        return {}
+    reported: dict[str, object] = {
+        name: value
+        for name in ("cause", "direct_defer")
+        if isinstance(value := diagnosis.get(name), str) and _CODE.fullmatch(value)
+    }
+    elapsed = diagnosis.get("authority_elapsed_ms")
+    if isinstance(elapsed, int) and not isinstance(elapsed, bool) and elapsed >= 0:
+        reported["authority_elapsed_ms"] = min(elapsed, _MAX_ELAPSED_MS)
+    return reported
 
 
 def _legacy_record(

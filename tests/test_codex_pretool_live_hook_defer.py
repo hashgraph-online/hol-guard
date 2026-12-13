@@ -17,6 +17,38 @@ from tests.test_guard_codex_resume_endpoints import _post_json, _request, _seed_
 _FROZEN_NOW = "2026-05-19T10:00:00+00:00"
 
 
+@pytest.mark.parametrize("malformed", [True, False])
+def test_display_outage_after_send_does_not_advise_another_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, malformed: bool
+) -> None:
+    store = GuardStore(tmp_path / "guard-home")
+    store.add_approval_request(_request("sent"), _FROZEN_NOW)
+    sent = {"status": "sent", "message": "Sent."}
+    monkeypatch.setattr(continuation, "_codex_continuation", lambda **kwargs: sent)
+
+    def unavailable(*args: object, **kwargs: object) -> dict[str, object]:
+        if malformed:
+            return {"copy": {}}
+        raise continuation.NativeRunnerAuthorityError("unavailable")
+
+    monkeypatch.setattr(continuation, "native_runner_authority", unavailable)
+    updated, copy = continuation.apply_local_approval_continuation(
+        store=store,
+        updated={"retry_hint": "Retry now."},
+        request_id="sent",
+        action="allow",
+        harness="codex",
+        copy={"title": "Approved", "body": "Retry now."},
+        now=lambda: _FROZEN_NOW,
+    )
+    assert updated["codexResume"] == sent
+    assert updated["copy"] == copy
+    assert updated["retry_hint"] == updated["resolution_summary"] == copy["body"]
+    assert "unavailable" in copy["body"]
+    assert "retry" not in copy["body"].lower()
+    assert "Codex continuation display unavailable" in caplog.text
+
+
 def test_codex_approve_pretooluse_defers_within_bridge_wait(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

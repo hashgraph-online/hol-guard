@@ -37,6 +37,33 @@ def test_hermes_blocks_and_other_harnesses_use_the_hook_envelope() -> None:
     }
 
 
+def test_review_queue_failure_stays_blocked_if_resident_cannot_render(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unavailable(kind: str, harness: str, params: dict[str, object], **kwargs: object) -> None:
+        assert (kind, harness) == ("review_queue_failed", "codex")
+        assert params == {"verdict": {"decision": "allow", "minimum_action": "warn"}}
+        assert kwargs["guard_home"] == tmp_path
+
+    monkeypatch.setattr(hook_fail_closed, "native_render_cli", unavailable)
+    response = hook_fail_closed.render_review_queue_failure(
+        "codex",
+        {"decision": "allow", "minimum_action": "warn"},
+        guard_home=tmp_path,
+        deadline=None,
+    )
+    assert response == fail_closed_pre_tool(
+        "codex",
+        reason_code="native_review_queue_failed",
+        reason="HOL Guard could not record this review for approval.",
+    )
+    hook_output = response["hookSpecificOutput"]
+    assert isinstance(hook_output, dict)
+    assert hook_output["permissionDecision"] == "deny"
+    assert "approval_url" not in response
+
+
 def test_bound_fail_closed_pre_tool_prefers_the_native_renderer(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

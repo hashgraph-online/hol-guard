@@ -80,6 +80,18 @@ def _answer(request: Mapping[str, object], key: str, *, feature: str) -> object:
     return answer[key]
 
 
+def removal_summary(report: Mapping[str, object]) -> str:
+    answer = _runtime(
+        {"op": "render-summary", "summary": report},
+        feature="native-hook-removal-summary-v1",
+        timeout_seconds=5.0,
+    )
+    summary = answer.get("summary")
+    if not isinstance(summary, str) or not summary:
+        raise SweepUnavailableError("native removal summary malformed")
+    return summary
+
+
 def _result(value: object) -> SweepFileResult:
     if not isinstance(value, dict):
         raise SweepUnavailableError("native hook sweep answer malformed")

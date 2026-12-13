@@ -398,6 +398,7 @@ mod continuation_claim_wait;
 mod continuation_grants;
 mod continuation_lineage;
 mod continuation_metadata;
+mod continuation_resolution_copy;
 mod continuation_store;
 #[cfg(test)]
 mod contributed_mcp_catalog_test_support;
@@ -1252,6 +1253,7 @@ mod policy_bundle_store_identities;
 #[cfg(test)]
 mod policy_bundle_transport_tests;
 mod policy_decision_lookup_op;
+mod policy_delivery_status;
 mod policy_document_decide_op;
 mod policy_document_op;
 mod policy_effective;

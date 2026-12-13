@@ -26,7 +26,7 @@ class _Client:
         return self._outcome
 
 
-def _fail_in_sink(tmp_path, monkeypatch, outcome, receipt, *, native=None):
+def _fail_in_sink(tmp_path, monkeypatch, outcome, receipt, *, native=None, review=None):
     from codex_plugin_scanner.guard.cli import commands_hook_native_authority as authority
 
     sent = []
@@ -40,7 +40,7 @@ def _fail_in_sink(tmp_path, monkeypatch, outcome, receipt, *, native=None):
     request.write_text("synthetic")
     original = {"tool_input": {"command": "bunx vitest run"}}
     monkeypatch.setattr(sink, "read_contained_test_request", lambda *args, **kwargs: original)
-    monkeypatch.setattr(authority, "try_native_hook_authority", lambda **kwargs: receipt)
+    monkeypatch.setattr(authority, "try_native_hook_authority", review or (lambda **kwargs: receipt))
 
     def execute(payload, **kwargs):
         kwargs["authorize"](payload)
@@ -111,7 +111,7 @@ def test_a_capable_launcher_allows_fallback_only_before_sending(tmp_path, monkey
     if legacy_sent:
         assert legacy_sent[0]["kind"] == "pytest-v1"
     assert len(captured) == 1
-    assert 0 < captured[0].pop("budget_ms") <= 500
+    assert 0 < captured[0].pop("budget_ms") <= 3000
     assert captured[0] == {
         "guard_home": str(tmp_path),
         "source": "fixture",
@@ -150,3 +150,135 @@ def test_a_request_expiring_during_preflight_can_use_the_legacy_recorder(tmp_pat
     assert len(legacy_sent) == 1
     assert legacy_sent[0]["kind"] == "pytest-v1"
     assert capsys.readouterr().err.splitlines() == ["synthetic_denial: denied", note.RECORDED]
+
+
+@pytest.mark.parametrize("features", [(), ("native-contained-failure-record-v2",)])
+def test_the_failure_says_why_the_resident_did_not_answer(tmp_path, monkeypatch, features):
+    # A refusal printed "the native policy runtime did not answer" and kept no
+    # cause, so a slow or absent resident could not be told apart afterwards.
+    from codex_plugin_scanner.guard import native_resident_client
+
+    captured = []
+
+    def review(*, trace, **_kwargs):
+        trace["direct_defer"] = "resident_not_ready"
+        native_resident_client.record_native_resident_client_failure_code("resident_ack_timeout")
+        # Rendering the refusal replaced the code; the first one is the cause.
+        native_resident_client.record_native_resident_client_failure_code(None)
+        native_resident_client.record_native_resident_client_failure_code("native_client_timed_out")
+        return {"decision": "deny", "reason_code": "native_pre_tool_unavailable"}
+
+    def native(_feature, _command, request, *, on_dispatch, **_kwargs):
+        captured.append(request.build(("native-contained-failure-record-v1", *features)))
+        on_dispatch()
+        return {"note": note.RECORDED}
+
+    result, _, _ = _fail_in_sink(tmp_path, monkeypatch, True, None, native=native, review=review)
+    assert result == 126
+    if not features:
+        assert "diagnosis" not in captured[0]
+        return
+    diagnosis = captured[0]["diagnosis"]
+    assert 0 <= diagnosis.pop("authority_elapsed_ms") <= 3000
+    assert diagnosis == {"cause": "resident_ack_timeout", "direct_defer": "resident_not_ready"}
+
+
+def test_a_diagnostic_requests_failure_is_not_the_first_failure(tmp_path, monkeypatch):
+    # A readiness question that timed out while the direct lane deferred was
+    # kept as the cause, though the review's own request failed differently.
+    from codex_plugin_scanner.guard import native_resident_client
+
+    def failing(**_kwargs):
+        native_resident_client.record_native_resident_client_failure_code("native_client_timed_out")
+        return None
+
+    monkeypatch.setattr(native_resident_client, "_resident_client_request", failing)
+    with native_resident_client.native_resident_client_first_failure() as first:
+        native_resident_client.native_resident_client_request(
+            executable=tmp_path / "runtime",
+            guard_home=tmp_path,
+            environment={},
+            payload=b"{}",
+            timeout_seconds=1.0,
+            diagnostic=True,
+        )
+        native_resident_client.record_native_resident_client_failure_code("native_client_stream_failed")
+    assert first == ["native_client_stream_failed"]
+
+
+def test_a_diagnostic_error_frame_leaves_the_failure_code_alone(tmp_path, monkeypatch):
+    # The decode recorded a diagnostic's error frame after its restore, so it
+    # replaced the caller's code and could take the first-failure slot.
+    import json
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner.guard import native_execution, native_resident_client
+    from codex_plugin_scanner.guard.native_approval_errors import FINITE_FAILURE_CODES
+
+    code = min(FINITE_FAILURE_CODES)
+    frame = json.dumps({"error": code, "retryable": True}).encode()
+    monkeypatch.setattr(native_execution, "native_resident_client_request", lambda **_kwargs: frame)
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(path=tmp_path / "runtime", sha256="0" * 64),
+        capabilities=SimpleNamespace(features=("resident-protocol-v2", "fixture-v1")),
+    )
+
+    def ask(*, diagnostic):
+        return native_execution._resident_request(
+            operation="fixture",
+            request={},
+            guard_home=tmp_path,
+            timeout_seconds=1.0,
+            required_feature="fixture-v1",
+            record_resilience=False,
+            diagnostic=diagnostic,
+            status=status,
+        )
+
+    native_resident_client.record_native_resident_client_failure_code(None)
+    with native_resident_client.native_resident_client_first_failure() as first:
+        ask(diagnostic=True)
+        assert native_resident_client.native_resident_client_failure_code() is None
+        ask(diagnostic=False)
+    assert native_resident_client.native_resident_client_failure_code() == code
+    assert first == [code]
+
+
+def test_a_diagnosis_keeps_only_codes_and_a_bounded_time():
+    assert note._diagnosis(
+        {"cause": "has space", "direct_defer": "/private/path", "authority_elapsed_ms": 10**9, "extra": "x"}
+    ) == {"authority_elapsed_ms": 600_000}
+    assert note._diagnosis({"authority_elapsed_ms": True}) == {}
+    assert note._diagnosis(None) == {}
+
+
+def test_the_authority_ask_reports_the_direct_lane_defer(tmp_path, monkeypatch):
+    from codex_plugin_scanner.guard.cli import commands_hook_native_authority as authority
+
+    monkeypatch.setattr(
+        authority, "native_hook_direct", lambda **_kwargs: {"outcome": "defer", "reason": "resident_not_ready"}
+    )
+
+    class _Worker:
+        def __init__(self, **_kwargs):
+            pass
+
+        def review_http_payload(self, **_kwargs):
+            return {"decision": "deny", "reason_code": "native_pre_tool_unavailable"}
+
+    monkeypatch.setattr(authority, "HookWorker", _Worker)
+    monkeypatch.setattr(authority, "ResidentEvidenceClient", lambda **_kwargs: None)
+    trace: dict[str, object] = {}
+    answer = authority.try_native_hook_authority(
+        payload={"hook_event_name": "PreToolUse"},
+        harness="omp",
+        home_dir=tmp_path,
+        guard_home=tmp_path,
+        workspace=tmp_path,
+        store=SimpleNamespace(guard_home=tmp_path),
+        trace=trace,
+    )
+    assert answer["reason_code"] == "native_pre_tool_unavailable"
+    assert trace == {"direct_defer": "resident_not_ready"}

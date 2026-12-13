@@ -28,7 +28,7 @@ from ..native_policy_snapshot_constants import NativePolicySnapshotError
 from ..policy_authority import PolicyAuthorityError
 from ..policy_decision_engine import PolicyEventError, compile_local_rows, decide_command, decide_rows, parse_event
 from ..policy_decision_explain import explain_receipt_decision
-from ..policy_delivery_status import format_policy_status, policy_status_payload
+from ..policy_delivery_status import PolicyStatusUnavailableError, policy_status_report
 from ..policy_document import GuardPolicyDocument, policy_document_digest
 from ..policy_document_diagnostics import PolicyValidationReport, StructuredDiagnostic, validate_policy_file
 from ..policy_document_io import PolicyCompilationError, PolicyFileTrustError, write_private_policy_text
@@ -418,8 +418,16 @@ def confirm_policy_import(
 
 
 def run_policy_status(args: Any, store: GuardStore, output_stream: TextIO | None) -> int:
-    payload = policy_status_payload(store, offline=bool(getattr(args, "offline", False)))
-    _emit(output_stream, payload, as_json=wants_json(args), text=format_policy_status(payload))
+    try:
+        payload, text = policy_status_report(store, offline=bool(getattr(args, "offline", False)))
+    except PolicyStatusUnavailableError:
+        _emit(
+            output_stream,
+            {"error": "native_policy_delivery_status_unavailable", "message": "Guard policy status is unavailable."},
+            as_json=wants_json(args),
+        )
+        return 4
+    _emit(output_stream, payload, as_json=wants_json(args), text=text)
     return 0
 
 

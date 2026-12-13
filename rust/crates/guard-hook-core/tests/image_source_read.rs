@@ -50,8 +50,9 @@ fn host_spelling(path: std::path::PathBuf) -> std::path::PathBuf {
 
 /// An Oh My Pi `read` result for an image: a source reference to the file
 /// beside the text note the host presented with the image block. The
-/// extension marks the summary truncated because the attached image's encoded
-/// data is longer than its string limit, though the note itself is complete.
+/// extension may mark the summary truncated for the attached image's encoded
+/// data, though the note itself is complete. The edge always reviews with
+/// observe off and applies Watch in its policy join, so these requests do too.
 fn image_read(root: &std::path::Path, path: &str, note: &str) -> NativeHookRequestV1 {
     let digest = format!("{:x}", Sha256::digest(note.as_bytes()));
     let chars = note.chars().count();
@@ -75,7 +76,7 @@ fn image_read(root: &std::path::Path, path: &str, note: &str) -> NativeHookReque
         home_dir: root.to_string_lossy().into(),
         guard_home: root.join("guard").to_string_lossy().into(),
         source_ref_external_allowed: true,
-        observe_mode: true,
+        observe_mode: false,
         deadline_budget_ms: Some(750),
     }
 }
@@ -84,13 +85,16 @@ const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0
 const NOTE: &str = "Read image file [image/png]";
 
 #[test]
-fn an_image_read_reaches_the_agent() {
+fn an_image_read_is_withheld_with_its_own_reason() {
+    // Watch passes this reason on in the edge's policy join; enforcement
+    // keeps it. A plain folder outside the source tree counts too.
     let root = TestRoot::new();
-    std::fs::create_dir(root.0.join("renders")).unwrap();
-    std::fs::write(root.0.join("renders/scene-wide.png"), PNG).unwrap();
-    let result = review_post_tool(&image_read(&root.0, "renders/scene-wide.png", NOTE));
-    assert_eq!(result.reason_code, "output_scan_allow");
-    assert_eq!(result.model_output_action, "allow_original");
+    std::fs::create_dir(root.0.join("design-shots")).unwrap();
+    std::fs::write(root.0.join("design-shots/1440x900.png"), PNG).unwrap();
+    let result = review_post_tool(&image_read(&root.0, "design-shots/1440x900.png", NOTE));
+    assert_eq!(result.decision, "deny");
+    assert_eq!(result.reason_code, "image_not_reviewed");
+    assert_eq!(result.model_output_action, "block");
 }
 
 #[test]
@@ -99,17 +103,14 @@ fn an_image_read_is_still_held_to_the_presented_note() {
     std::fs::write(root.0.join("scene.png"), PNG).unwrap();
     let token = format!("{}{}", ["gh", "p_"].concat(), "b".repeat(30));
     let leaked = image_read(&root.0, "scene.png", &format!("{NOTE} {token}"));
-    assert_eq!(
-        review_post_tool(&leaked).reason_code,
-        "observe_output_secret_match"
-    );
+    assert_eq!(review_post_tool(&leaked).reason_code, "output_secret_match");
 
     // The digest must describe the complete presented note.
     let mut mismatch = image_read(&root.0, "scene.png", NOTE);
     mismatch.payload["guard_source_ref"]["output_chars"] = json!(1);
     assert_eq!(
         review_post_tool(&mismatch).reason_code,
-        "observe_no_output_to_review"
+        "no_output_to_review"
     );
 }
 
@@ -118,12 +119,12 @@ fn other_binary_files_stay_withheld() {
     let root = TestRoot::new();
     std::fs::write(root.0.join("notes.db"), b"SQLite format 3\0\0\0").unwrap();
     let result = review_post_tool(&image_read(&root.0, "notes.db", NOTE));
-    assert_eq!(result.reason_code, "observe_no_output_to_review");
+    assert_eq!(result.reason_code, "no_output_to_review");
 
     // A PNG name does not make other bytes an image.
     std::fs::write(root.0.join("fake.png"), b"\0\0\0\0binary").unwrap();
     let result = review_post_tool(&image_read(&root.0, "fake.png", NOTE));
-    assert_eq!(result.reason_code, "observe_no_output_to_review");
+    assert_eq!(result.reason_code, "no_output_to_review");
 }
 
 #[test]
@@ -132,16 +133,5 @@ fn text_that_starts_like_an_image_keeps_the_source_proof() {
     let token = format!("{}{}", ["gh", "p_"].concat(), "b".repeat(30));
     std::fs::write(root.0.join("notes.txt"), format!("GIF89a {token}\n")).unwrap();
     let result = review_post_tool(&image_read(&root.0, "notes.txt", NOTE));
-    assert_eq!(result.reason_code, "observe_source_secret_match");
-}
-
-#[test]
-fn enforcement_keeps_withholding_an_image_read() {
-    let root = TestRoot::new();
-    std::fs::write(root.0.join("scene.png"), PNG).unwrap();
-    let mut enforced = image_read(&root.0, "scene.png", NOTE);
-    enforced.observe_mode = false;
-    let result = review_post_tool(&enforced);
-    assert_eq!(result.reason_code, "no_output_to_review");
-    assert_eq!(result.model_output_action, "block");
+    assert_eq!(result.reason_code, "source_secret_match");
 }

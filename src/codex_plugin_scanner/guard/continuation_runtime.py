@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Final, NamedTuple, cast
@@ -17,30 +16,20 @@ from .continuation_contract import (
     ContinuationOffer,
     ContinuationResult,
 )
-from .continuation_payload import (
-    continuation_payload as _payload,
-)
-from .continuation_payload import (
-    continuation_result as _result,
-)
-from .continuation_payload import (
-    mapping_value as _mapping,
-)
-from .continuation_payload import (
-    parse_aware_timestamp as _parse_aware_timestamp,
-)
-from .continuation_payload import (
-    text_value as _text,
-)
+from .continuation_snapshot import correlation_fields, correlation_request
 from .continuation_worker import (
     StoreContinuationPlan,
     run_store_continuation_plan,
 )
 from .desktop_notifications import DesktopApprovalNotification, notify_pending_approval_once
 from .native_continuation_authority import (
+    continuation_payload as _payload,
+)
+from .native_continuation_authority import (
     live_hook_target_args,
     offer_dto,
     offer_wire,
+    parse_aware_timestamp,
     result_dto,
     result_wire,
     wait_for_claim_result,
@@ -76,14 +65,15 @@ def continue_request_after_application(
 
     request_id = _required_text(request_row.get("request_id"), "continuation_request_id_missing")
     normalized_action = _continuation_action(action)
-    observed_at = _parse_aware_timestamp(now)
-    offer = _offer_from_request(
+    observed_at = parse_aware_timestamp(now)
+    offer_args = _request_offer_args(
         store,
         request_row=request_row,
         request_id=request_id,
         observed_at=observed_at,
         headless=headless,
     )
+    offer = offer_dto(native_runner_authority("continuation_request_offer", offer_args)["offer"])
     offer, offer_hash, previous = _stored_continuation_replay(
         store, request_id, offer=offer, action=normalized_action, request_row=request_row
     )
@@ -122,7 +112,10 @@ def continue_request_after_application(
                 store, request_id=request_id, action=normalized_action, offer=offer, result=previous, now=now
             )
             return _payload(offer, previous, replayed=True)
-        return _payload(offer, _result(offer, "waiting", "continuation_claimed", now), replayed=True)
+        return native_runner_authority(
+            "continuation_pending_claim",
+            {"offer": offer_wire(offer), "now": observed_at.isoformat(), "action": normalized_action},
+        )
     coordinator = ContinuationCoordinator(
         record_attempt=lambda offer, action, result: _persist_attempt(
             store,
@@ -161,7 +154,7 @@ def continue_request_after_application(
     return _payload(offer, result, replayed=False)
 
 
-def _offer_from_request(
+def _request_offer_args(
     store: GuardStore,
     *,
     request_row: Mapping[str, object],
@@ -169,40 +162,24 @@ def _offer_from_request(
     observed_at: datetime,
     headless: bool,
     operation_override: Mapping[str, object] | None = None,
-) -> ContinuationOffer:
+) -> dict[str, object]:
     operation = operation_override or store.get_guard_operation_for_approval_request(request_id)
     facts = continuation_offer_facts(
         store, harness=request_row.get("harness"), operation=operation, observed_at=observed_at
     )
-    request = _correlation_fields(request_row)
-    for field in ("continuation_snapshot", "continuation_snapshot_json", "decision_v2_json", "action_envelope_json"):
-        request[field] = _correlation_fields(_mapping(request_row.get(field)))
-    answer = native_runner_authority(
-        "continuation_request_offer",
-        {
-            "request_id": request_id,
-            "request": request,
-            "operation_metadata": _correlation_fields(facts.metadata),
-            "facts": {
-                "harness": facts.harness,
-                "original_hook_attached": facts.original_hook_attached,
-                "wait_deadline": facts.wait_deadline.isoformat() if facts.wait_deadline is not None else None,
-                "opaque_target_id": facts.opaque_target_id,
-                "session_target_verified": facts.session_target_verified,
-                "headless": headless,
-                "now": observed_at.isoformat(),
-            },
-        },
-    )
-    return offer_dto(answer["offer"])
-
-
-def _correlation_fields(value: Mapping[str, object]) -> dict[str, object]:
-    """Bound the carrier to fields that could hold a gcr_ UUID."""
     return {
-        key: candidate
-        for key in ("correlationId", "correlation_id")
-        if (candidate := _text(value.get(key))) is not None and len(candidate) == 40 and candidate.isascii()
+        "request_id": request_id,
+        "request": correlation_request(request_row),
+        "operation_metadata": correlation_fields(facts.metadata),
+        "facts": {
+            "harness": facts.harness,
+            "original_hook_attached": facts.original_hook_attached,
+            "wait_deadline": facts.wait_deadline.isoformat() if facts.wait_deadline is not None else None,
+            "opaque_target_id": facts.opaque_target_id,
+            "session_target_verified": facts.session_target_verified,
+            "headless": headless,
+            "now": observed_at.isoformat(),
+        },
     }
 
 
@@ -259,21 +236,15 @@ def continuation_offer_payload(
     """Serialize only capability facts that a Cloud reviewer may safely consume."""
 
     request_id = _required_text(request_row.get("request_id"), "continuation_request_id_missing")
-    offer = _offer_from_request(
+    offer_args = _request_offer_args(
         store,
         request_row=request_row,
         request_id=request_id,
-        observed_at=_parse_aware_timestamp(now),
+        observed_at=parse_aware_timestamp(now),
         headless=headless,
         operation_override=operation,
     )
-    return {
-        "correlationId": offer.correlation_id,
-        "capability": offer.capability,
-        "hookAttached": offer.original_hook_attached,
-        "opaqueTargetId": offer.opaque_target_id,
-        "waitDeadline": offer.wait_deadline.isoformat() if offer.wait_deadline is not None else None,
-    }
+    return native_runner_authority("continuation_public_offer", offer_args)
 
 
 def _finalize_persist_attempt(
@@ -346,15 +317,19 @@ def _stored_continuation_replay(
     if not isinstance(plan, dict):
         # Older residents return the unprojected row from the same read.
         plan = native_runner_authority("continuation_replay_source_plan", {**replay, "prior": response})
-    deadline = plan["frozen_deadline"]
-    if deadline is not None:
-        offer = replace(
-            offer,
-            capability="suspended-response",
-            original_hook_attached=True,
-            wait_deadline=datetime.fromisoformat(deadline),
-            opaque_target_id=None,
-        )
+    if plan["frozen_deadline"] is not None:
+        selected = plan.get("frozen_offer")
+        if selected is None:
+            selected = native_runner_authority(
+                "continuation_legacy_frozen_offer",
+                {
+                    "offer": replay["offer"],
+                    "frozen_deadline": plan["frozen_deadline"],
+                    "offer_hash": plan["offer_hash"],
+                },
+                guard_home=store.guard_home,
+            )
+        offer = offer_dto(selected)
     return offer, plan["offer_hash"], result_dto(plan["result"])
 
 
@@ -408,6 +383,17 @@ def _continuation_action(value: str) -> ContinuationAction:
     if value == "block":
         return "block"
     raise ValueError("continuation_action_invalid")
+
+
+def _mapping(value: object) -> Mapping[str, object]:
+    if not isinstance(value, Mapping):
+        return {}
+    mapping = cast(Mapping[object, object], value)
+    return {key: item for key, item in mapping.items() if isinstance(key, str)}
+
+
+def _text(value: object) -> str | None:
+    return value.strip() if isinstance(value, str) and value.strip() else None
 
 
 def _required_text(value: object, error: str) -> str:

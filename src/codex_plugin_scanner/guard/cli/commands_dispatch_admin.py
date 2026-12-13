@@ -197,10 +197,7 @@ def _run_guard_explain_command(
     output_stream: TextIO | None = None,
 ) -> int:
     store = _require_guard_store(store)
-    if str(args.target).strip().lower() == "install-connect":
-        payload = build_install_connect_docs_payload()
-    else:
-        payload = _build_explain_payload_with_mode(store, args.target, cisco_mode=args.cisco_mode)
+    payload = _build_explain_payload_with_mode(store, args.target, cisco_mode=args.cisco_mode)
     _emit("explain", payload, getattr(args, "json", False))
     return 0
 

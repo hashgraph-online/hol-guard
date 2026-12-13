@@ -74,6 +74,7 @@ mod includes;
 mod missing;
 pub(super) use missing::unmatched_glob;
 mod reach;
+mod whole_tree;
 mod writes_nothing;
 pub(in crate::pretool) use reach::sensitive_reach_reason;
 
@@ -367,7 +368,13 @@ fn scan_into(
         // exclude, so any `--exclude` beside an include keeps review too.
         // `--exclude-dir` is matched against directories only, so it holds.
         && (!includes_present || exclusions.leave_includes_exact())
-        && includes.scope_proven(&targets, context)
+        && (includes.scope_proven(&targets, context)
+            || (recursive
+                && !dereference
+                // Bash expands `--include {.env,x}` into extra file operands
+                // the tree proof never sees, so a braced include keeps review.
+                && !includes.globs().iter().any(|glob| glob.contains('{') && glob.contains('}'))
+                && whole_tree::proven(&targets, context, &exclusions.directories)))
         && (!stdin_only || (pattern_supplied && !recursive))
         && cleared_globs.iter().all(|glob| cleared_glob(glob))
         && (!recursive || {

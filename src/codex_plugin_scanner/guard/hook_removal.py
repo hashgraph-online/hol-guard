@@ -407,29 +407,20 @@ def remove_all_guard_hooks(
 
 
 def format_removal_summary(report: dict[str, object]) -> str:
-    """Human-readable result of ``remove_all_guard_hooks``."""
+    """Render a completed report without rerunning removal or restarting the daemon."""
+    import json
 
-    harnesses = report.get("harnesses")
-    items = [item for item in harnesses if isinstance(item, dict)] if isinstance(harnesses, list) else []
-    names = ", ".join(str(item.get("harness")) for item in items) or "none"
-    status = report.get("status")
-    if report.get("dry_run"):
-        if not items:
-            return "No Guard hooks found. Nothing would be removed."
-        return f"Dry run. Guard hooks would be removed from {len(items)} app(s): {names}."
-    if status == "nothing_to_remove":
-        return "No Guard hooks found. Nothing to remove."
-    lines = [
-        f"Guard hooks removed from {report.get('affected_harness_count', len(items))} app(s): {names}.",
-        f"Hook handlers removed from config files: {report.get('removed_hook_count', 0)}.",
-    ]
-    backup_dir = report.get("backup_dir")
-    if backup_dir:
-        lines.append(f"Backups of every modified file: {backup_dir}")
-    if status == "partial":
-        lines.append("Some hooks could not be removed; see `--json` for details, then re-run this command.")
-    lines.append(f"Reinstall: {report.get('reinstall_command', REINSTALL_COMMAND)}")
-    return "\n".join(lines)
+    from .hook_removal_sweep import removal_summary
+
+    fields = ("status", "dry_run", "backup_dir", "removed_hook_count", "reinstall_command", "affected_harness_count")
+    display = {key: report[key] for key in fields if key in report}
+    rows = report.get("harnesses")
+    if isinstance(rows, list):
+        display["harnesses"] = [{"harness": row.get("harness")} for row in rows if isinstance(row, dict)]
+    try:
+        return removal_summary(display)
+    except (OSError, RuntimeError, ValueError):
+        return json.dumps(display, sort_keys=True)
 
 
 __all__ = [

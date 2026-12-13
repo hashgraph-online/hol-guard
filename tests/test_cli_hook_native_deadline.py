@@ -244,3 +244,18 @@ def test_cli_lookup_timeout_retains_the_event_without_a_budget_hint(monkeypatch,
         {"hook_event_name": event},
         (None, 110.0, None),
     )
+
+
+def test_missing_native_projection_preserves_names_without_granting_exemptions(monkeypatch):
+    monkeypatch.setenv("GIT_PAGER", "cat")
+    monkeypatch.setenv("NODE_OPTIONS", "--no-warnings")
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "yes")
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/fixture/lib")
+    monkeypatch.setattr(native_payload_facts, "runtime_answer", lambda *args, **kwargs: None)
+
+    stamp = collect_hook_execution_environment()
+    assert {"GIT_PAGER", "NODE_OPTIONS", "GIT_CONFIG_NOSYSTEM", "LD_LIBRARY_PATH"} <= set(stamp["environment_names"])
+    assert stamp["git_pager_disabled"] is False
+    assert stamp["git_config_no_system"] is False
+    assert stamp["library_search_paths"] == {}
+    assert "node_options_inert" not in stamp

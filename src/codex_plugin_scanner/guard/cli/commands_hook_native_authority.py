@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from ..harness_context import HarnessContext
-from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY, collect_hook_execution_environment
+from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY, unverified_environment
 from ..hook_failure_bridge import native_hook_failure, native_stderr_hook_failure, outage_stderr_failure
 from ..hook_review.hook_fail_closed import CLI_BRIDGE_OUTAGE, fail_closed_response
 from ..hook_review.hook_worker import HookWorker
@@ -192,8 +192,12 @@ def try_native_hook_authority(
     store: GuardStore,
     deadline: float | None = None,
     event_name: str | None = None,
+    trace: dict[str, object] | None = None,
 ) -> dict[str, Any]:
     """Review one hook with the same fail-closed worker the daemon uses.
+
+    ``trace`` receives the direct lane's defer code, for a caller that reports
+    why an answer took the worker route.
 
     Rust's direct lane answers settled requests without starting a short-lived
     Python worker. Deferred reviews keep the worker route because it owns the
@@ -218,6 +222,8 @@ def try_native_hook_authority(
                 if isinstance(transition, dict) and isinstance(transition.get("observation"), dict):
                     response["guard_transition_observation"] = dict(transition["observation"])
                 return response
+        if trace is not None and isinstance(direct, dict) and isinstance(direct.get("reason"), str):
+            trace["direct_defer"] = direct["reason"]
         # Short-lived CLI hooks publish and await the resident-ACKed policy
         # snapshot themselves. Deferred direct answers use the established
         # worker path, which preserves approval and readiness invariants.
@@ -366,7 +372,7 @@ def route_native_hook(
             # Capture the caller's context from the shell the command would run in.
             if capture_environment:
                 payload[HOOK_EXECUTION_ENVIRONMENT_KEY] = (
-                    environment if environment is not None else collect_hook_execution_environment()
+                    environment if environment is not None else unverified_environment()
                 )
             response = try_native_hook_authority(
                 payload=payload,
