@@ -157,15 +157,21 @@ fn inline_span(
         // The substitution runs in a subshell, so a plain word in its own
         // text, such as `state` in `state=$(gh pr view --json state)`, can
         // neither read nor set the name. An expansion, a subscript or
-        // arithmetic, which reads a bare name, still refuses.
+        // arithmetic, which reads a bare name, still refuses. A letter after
+        // a backslash, as the `n` of `tr -d '\n'`, is an escape and names
+        // nothing.
         let own_word = at > assignment.name_start
             && at < assignment.value_end
             && !assignment.raw.contains("((")
             && matches!(
                 chars[at - 1],
-                ' ' | '\t' | '.' | ',' | '-' | '/' | '"' | '\'' | '=' | '%'
+                ' ' | '\t' | '.' | ',' | '-' | '/' | '"' | '\'' | '=' | '%' | '\\'
             );
-        if at == assignment.name_start || own_word || rebound.is_some_and(|start| at >= start) {
+        if at == assignment.name_start
+            || own_word
+            || quoted_escape(masked, spans, at)
+            || rebound.is_some_and(|start| at >= start)
+        {
             continue;
         }
         if at <= assignment.value_end
@@ -328,6 +334,38 @@ fn resolved(prefix: &str, body: &str) -> Option<String> {
 /// written in place of its assignment, could change that shell: a stage
 /// that starts with a steering word such as `cd` or `export`, a group, or an
 /// assignment. Inside `$(...)` each stays in the substitution's own subshell.
+/// Whether the name at `at` follows a backslash inside quotes, as the `n` of
+/// `printf '%s\n'` or `printf "%s\n"` before or after the assignment. Both
+/// quotes keep the backslash, so the program gets the two characters as
+/// written and the name is read only by a shell that reads the text again.
+fn quoted_escape(masked: &[char], spans: &[ShellCommandSubstitution], at: usize) -> bool {
+    if at == 0 || masked[at - 1] != '\\' {
+        return false;
+    }
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    for (index, &character) in masked[..at - 1].iter().enumerate() {
+        if spans
+            .iter()
+            .any(|span| span.start <= index && index < span.end)
+        {
+            continue;
+        }
+        if escaped {
+            escaped = false;
+        } else if single {
+            single = character != '\'';
+        } else {
+            match character {
+                '\\' => escaped = true,
+                '\'' if !double => single = true,
+                '"' => double = !double,
+                _ => {}
+            }
+        }
+    }
+    single || double && !escaped
+}
+
 fn changes_shell(body: &str) -> bool {
     let chars: Vec<char> = body.chars().collect();
     let begins = command_begins(&chars, &[]);

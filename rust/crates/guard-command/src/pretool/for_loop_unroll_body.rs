@@ -342,9 +342,8 @@ fn body_items_at<'a>(
                                 Position::RedirectTarget if item.len() != opened => Position::Other,
                                 other => other,
                             };
-                            item.push_str(&reference(
-                                &chars, &mut i, name, position, mode, &captured,
-                            )?);
+                            let kept = capture::readable(&item, &captured);
+                            item.push_str(&reference(&chars, &mut i, name, position, mode, kept)?);
                         }
                         other => item.push(other),
                     }
@@ -363,7 +362,8 @@ fn body_items_at<'a>(
                     (name, mode, depth),
                     &mut captured,
                 )? {
-                    item.push_str(&reference(&chars, &mut i, name, position, mode, &captured)?);
+                    let kept = capture::readable(&item, &captured);
+                    item.push_str(&reference(&chars, &mut i, name, position, mode, kept)?);
                 }
                 at_word_start = false;
                 command_position = false;

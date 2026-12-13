@@ -58,6 +58,33 @@ fn reassigned_captures_and_the_loops_that_write_them_are_exact_safe() {
 }
 
 #[test]
+fn a_capture_whose_body_escapes_the_name_letter_is_exact_safe() {
+    // The `n` of `tr -d '\n'` or `printf '%s\n'` follows a backslash and names
+    // nothing.
+    let root = fixture("escaped");
+    for command in [
+        "n=$(tr -d '\\n' < a.md); echo \"$n\"",
+        "n=$(wc -l < a.md | tr -d '\\n')",
+        "n=$(wc -l < a.md | tr -d \"\\n\"); echo \"a.md: $n\"",
+        "t=$(tr -d '\\t' < a.md); echo \"$t\"",
+        "for f in a.md b.md; do n=$(wc -l < $f | tr -d '\\n'); echo \"$f: $n\"; done",
+        "n=$(wc -l < a.md | tr -d '\\n'); echo \"a.md: $n\"; n=$(wc -l < b.md | tr -d '\\n'); echo \"b.md: $n\"",
+        "n=$(wc -l < a.md); printf '%s\\n' \"$n\"",
+        "n=$(wc -l < a.md); printf \"lines: %s\\n\" \"$n\"",
+        "printf 'a\\n'; n=$(wc -l < a.md); echo \"$n\"",
+        "for f in a.md b.md; do n=$(wc -l < \"$f\"); printf '%s %s\\n' \"$f\" \"$n\"; done",
+    ] {
+        for harness in HARNESSES {
+            assert_eq!(
+                decision(&root, harness, command),
+                ("allow".to_owned(), "native_exact_safe_command".to_owned()),
+                "{harness}: {command}"
+            );
+        }
+    }
+}
+
+#[test]
 fn captures_that_read_secrets_or_run_their_value_keep_their_review() {
     let root = fixture("refused");
     for command in [
@@ -68,6 +95,11 @@ fn captures_that_read_secrets_or_run_their_value_keep_their_review() {
         "for f in a.md; do n=$(echo rm); $n -rf \"$f\"; done",
         "for f in a.md; do n=$(wc -l \"$f\") sh -c \"$n\"; done",
         "for f in a.md; do PATH=$(pwd); wc -l \"$f\"; done",
+        "n=$(tr -d '\\n' < ~/.ssh/id_ed25519); echo \"$n\"",
+        "n=$(echo \\$n); echo \"$n\"",
+        "for f in a.md; do n=$(wc -l < $f | tr -d '\\n'); $n; done",
+        "n=$(wc -l < a.md); eval '[[ \\n -gt 0 ]]'",
+        "n=$(wc -l < a.md); printf '%s\\n' \"$n\"; $n",
     ] {
         for harness in HARNESSES {
             let (action, reason) = decision(&root, harness, command);

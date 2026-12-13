@@ -56,6 +56,19 @@ pub(super) fn read(
     })
 }
 
+/// The kept names a read in `item`, the text read so far, may take: all of
+/// them in an `echo` or `printf` stage, which only prints the value, and none
+/// anywhere else. A value handed to a launcher, an interpreter, a `trap` or a
+/// test that ends a poll keeps the loop refused.
+pub(super) fn readable<'a>(item: &str, captured: &'a [String]) -> &'a [String] {
+    let stage = item.rsplit(['|', '&']).next().unwrap_or(item);
+    if matches!(stage.split_whitespace().next(), Some("echo" | "printf")) {
+        captured
+    } else {
+        &[]
+    }
+}
+
 /// The name `item`, the text read so far, assigns when it is `NAME=` alone.
 fn opened(item: &str, loop_name: &str) -> Option<String> {
     let ident = item.trim_start().strip_suffix('=')?;
