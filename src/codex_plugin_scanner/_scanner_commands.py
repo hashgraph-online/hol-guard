@@ -25,7 +25,7 @@ from .rules.specs import RuleSpec
 from .safe_output import write_bytes_atomic_no_follow, write_text_atomic_no_follow
 from .scanner import scan_plugin
 from .suppressions import apply_severity_overrides, apply_suppressions, compute_effective_score
-from .verification import build_doctor_report, build_verification_payload, verify_plugin
+from .verification import build_doctor_report, build_verification_payload, verify_mcp_skill, verify_plugin
 
 RuleSpecLookup = Callable[[str], RuleSpec | None]
 
@@ -260,7 +260,14 @@ def run_verify(args: argparse.Namespace) -> int:
     if not resolved.is_dir():
         print(f'Error: "{resolved}" is not a directory.', file=sys.stderr)
         return 1
-    verification = verify_plugin(resolved, online=args.online, behavior=getattr(args, "behavior", False))
+    skill = getattr(args, "mcp_skill", None)
+    if skill is not None:
+        if args.online or getattr(args, "behavior", False):
+            print("Error: Use --mcp-skill without --online or --behavior.", file=sys.stderr)
+            return 1
+        verification = verify_mcp_skill(resolved, *skill)
+    else:
+        verification = verify_plugin(resolved, online=args.online, behavior=getattr(args, "behavior", False))
     payload = build_verification_payload(verification)
     if args.format == "json":
         print(json.dumps(payload, indent=2))
