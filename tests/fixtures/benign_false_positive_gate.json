@@ -33270,7 +33270,7 @@
       },
       "cwd": "uv_venv_app",
       "expect": "not_allow",
-      "sandbox_does_not_protect": true
+      "contained_ok": true
     },
     {
       "id": "session-linked-modules-vite-build-tail",
