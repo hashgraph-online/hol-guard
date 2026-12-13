@@ -420,6 +420,7 @@ pub(crate) fn sweep_after_maintenance(guard_home: &Path) {
     let _ = temp::prune_abandoned_temp_files(guard_home, now);
     let _ = native_runtime::prune_stale_runtime_dirs(guard_home, now);
     let _ = native_runtime::prune_stale_fingerprint_cache(guard_home, now);
+    let _ = native_runtime::prune_stale_daemon_lifecycle(guard_home, now);
 }
 
 /// `st_mtime` as Python reads it: seconds since the epoch, negative before

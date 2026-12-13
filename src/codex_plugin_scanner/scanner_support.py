@@ -129,6 +129,8 @@ def build_mcp_integration_results(
         "scan_mode": summary.scan_mode,
         "targets_scanned": str(summary.targets_scanned),
     }
+    if summary.skipped_inputs:
+        metadata["input_coverage"] = "skipped"
     if summary.analyzers_used:
         metadata["analyzers"] = ",".join(summary.analyzers_used)
     if summary.analyzer_gaps:

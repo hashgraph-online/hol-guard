@@ -85,6 +85,8 @@ mod script;
 mod search_widening;
 #[path = "workspace_contained_sed.rs"]
 mod sed;
+#[path = "workspace_contained_sensitive.rs"]
+pub(crate) mod sensitive;
 #[path = "workspace_contained_settings.rs"]
 mod settings;
 #[path = "workspace_contained_sibling.rs"]
@@ -567,6 +569,7 @@ pub(super) fn convert(
     payload: &Value,
     command_text: Option<&str>,
 ) {
+    let keyword_only = sensitive::keyword_only(result, model, context, payload);
     if !(host_eligible(harness, event, payload) || windows_eligible(harness, event))
         || !matches!(
             result.action.action_type,
@@ -575,7 +578,8 @@ pub(super) fn convert(
         // The sandbox's allowlisted environment holds no secret, so a program
         // that only reads its own environment no longer counts as sensitive.
         || (result.action.sensitive_target
-            && !environment_reads::only_environment_reads(command_text))
+            && !environment_reads::only_environment_reads(command_text)
+            && !keyword_only)
         // A spelled-out key, token or password is already in the transcript,
         // and the sandbox still lets the command write it into the workspace.
         || model.is_some_and(|model| super::literal_secrets::holds_literal_secret(&model.normalized_text))
@@ -618,13 +622,18 @@ pub(super) fn convert(
     // matched rule to carry only risks the sandbox bounds.
     let reviewable =
         |reason: &str| reason == floor_reason || (!package && reason == EXTENSION_REVIEW);
+    // A sensitive-data review raised only by a protected word in the command
+    // text: the sandbox withholds every credential path and the home folder,
+    // so it can stand in for the review once the workspace walk below finds
+    // no credential-named file the sandbox would leave readable.
+    let sensitive_review = !package && keyword_only;
     // A program whose only sensitive word is its own environment is reviewed
     // as a sensitive read on the host; the sandbox's environment holds no
     // secret, so that review is one the sandbox can stand in for.
     let environment_only = result.reason_code == "native_sensitive_access_review"
         && result.action.sensitive_target
         && environment_reads::only_environment_reads(command_text);
-    let generic = (reviewable(result.reason_code.as_str()) || environment_only)
+    let generic = (reviewable(result.reason_code.as_str()) || environment_only || sensitive_review)
         && result.minimum_action == "review";
     // The Git floor existed because unsandboxed helpers could run; inside the
     // sandbox the configuration is write-denied and helpers stay contained.
@@ -637,6 +646,10 @@ pub(super) fn convert(
     let (Some(model), Some(controls), Some(cwd)) = (model, controls, context.cwd) else {
         return;
     };
+    if cfg!(windows) && sensitive_review {
+        // The Windows planner has no workspace walk to bound the read.
+        return;
+    }
     if cfg!(windows) {
         // Windows runs no shell in its sandbox: only the command lists the
         // planner reads into steps are admitted, and Git steps keep their
@@ -782,6 +795,9 @@ pub(super) fn convert(
     ) {
         return;
     }
+    if sensitive_review && !sensitive::workspace_holds_no_readable_credential_file(&workspace) {
+        return;
+    }
     if launch::outside(shaped, &workspace, context, execution_environment) {
         // Nothing marks a generic review as unrecognised any more plainly, so
         // only that one is renamed; any other reason already says more.
@@ -796,6 +812,11 @@ pub(super) fn convert(
         return;
     }
     mark_contained(result);
+    if sensitive_review {
+        // The sandbox, not a review, now bounds the access, so the policy
+        // layer must not raise its secret-read setting for this run.
+        result.action.sensitive_target = false;
+    }
 }
 
 /// Whether every package-manager word in this command is a local runner the

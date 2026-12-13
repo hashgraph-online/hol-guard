@@ -28,8 +28,6 @@ _SCOPED_ACTIONS_FEATURE = "native-hook-removal-scoped-actions-v1"
 _PLAN_FEATURE = "native-hook-removal-plan-v1"
 _PREFLIGHT_FEATURE = "native-hook-removal-preflight-v1"
 _REPORT_FEATURE = "native-hook-removal-report-v1"
-_FULL_REPORT_FEATURE = "native-hook-removal-full-report-v1"
-_FINISH_REPORT_FEATURE = "native-hook-removal-finish-report-v1"
 _WORKFLOW_FEATURE = "native-hook-removal-workflow-v1"
 _ABANDONED_REPORT_FEATURE = "native-hook-removal-abandoned-report-v1"
 _PROGRESS_RECEIPT_FEATURE = "native-hook-removal-progress-receipt-v1"
@@ -170,48 +168,34 @@ def removal_report(context: HarnessContext, outcomes: list[dict[str, object]]) -
     return answer
 
 
-def full_removal_report(
-    context: HarnessContext, outcomes: list[dict[str, object]], full: Mapping[str, object]
-) -> dict[str, object]:
-    """Ask the read-only verifier to assemble the complete report."""
-    return _runtime(
-        {"op": "report", "report": {**_roots(context), "outcomes": outcomes, "full": full}},
-        feature=_FULL_REPORT_FEATURE,
+def next_removal_target(
+    workflow: Mapping[str, object],
+    expected: str | None,
+    answer: Mapping[str, object] | None = None,
+) -> tuple[dict[str, object], list[str]]:
+    """Advance a single-target reply without dispatching another write."""
+    reply = _runtime(
+        {"op": "next-target", "next_target": workflow, "target_answer": answer},
+        feature="native-hook-removal-next-target-v1",
     )
-
-
-def finish_removal_report(
-    context: HarnessContext,
-    outcomes: list[dict[str, object]],
-    results: list[dict[str, object]],
-    *,
-    backup_dir: str,
-    entries: list[dict[str, str]],
-    stamp: str,
-    uncertain: bool,
-) -> dict[str, object] | None:
-    """Ask a current runtime to finish backups and verify the removal once."""
-    if not runtime_offers(_FINISH_REPORT_FEATURE):
-        return None
-    return _runtime(
-        {
-            "op": "finish-report",
-            "finish_report": {
-                "report": {**_roots(context), "outcomes": outcomes},
-                "harnesses": results,
-                "backup_dir": backup_dir,
-                "entries": entries,
-                "stamp": stamp,
-                "retain_existing": uncertain,
-            },
-        },
-        feature=_FINISH_REPORT_FEATURE,
-        timeout_seconds=2 * _TIMEOUT_SECONDS,
-    )
+    skip, candidate = reply.get("skip"), reply.get("workflow")
+    if (
+        "next_harness" not in reply
+        or reply["next_harness"] != expected
+        or not isinstance(candidate, dict)
+        or not isinstance(skip, list)
+        or not all(isinstance(p, str) for p in skip)
+    ):
+        raise SweepUnavailableError("native hook removal target malformed")
+    return candidate, skip
 
 
 def finish_removal_workflow(
-    context: HarnessContext, workflow: Mapping[str, object], *, transport_error: str | None
+    context: HarnessContext,
+    workflow: Mapping[str, object],
+    *,
+    transport_error: str | None,
+    advancement_error: str | None = None,
 ) -> dict[str, object]:
     return _runtime(
         {
@@ -221,6 +205,7 @@ def finish_removal_workflow(
                 "guard_home": str(context.guard_home),
                 "workflow": workflow,
                 "transport_error": transport_error,
+                **({"advancement_error": advancement_error} if advancement_error else {}),
             },
         },
         feature=_WORKFLOW_FEATURE,

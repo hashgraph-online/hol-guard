@@ -13,6 +13,7 @@ pub(crate) mod receipt;
 
 const MAX_HARNESSES: usize = 64;
 pub(crate) const FEATURE: &str = "native-hook-removal-workflow-v1";
+pub(crate) const NEXT_TARGET_FEATURE: &str = "native-hook-removal-next-target-v1";
 pub(crate) const ABANDONED_REPORT_FEATURE: &str = "native-hook-removal-abandoned-report-v1";
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -44,6 +45,7 @@ pub(super) struct FinishWorkflow {
     workspace: Option<String>,
     guard_home: String,
     transport_error: Option<String>,
+    advancement_error: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -66,12 +68,26 @@ pub(super) fn finish(work: &FinishWorkflow) -> Result<Value, String> {
     let home = absolute(&work.home)?;
     let workspace = work.workspace.as_deref().map(absolute).transpose()?;
     let backup_dir = backup_directory(&work.guard_home, &work.workflow.stamp)?;
-    work.workflow.clone().finish(
+    let mut progress = work.workflow.clone();
+    if let Some(error) = &work.advancement_error {
+        if error.is_empty() || work.transport_error.is_some() {
+            return Err(invalid());
+        }
+        // No target write was in flight when the launcher lost progress.
+        progress.record_pending(None, false);
+    }
+    let mut report = progress.finish(
         &home,
         workspace.as_deref(),
         &backup_dir,
-        work.transport_error.as_deref(),
-    )
+        work.transport_error
+            .as_deref()
+            .or(work.advancement_error.as_deref()),
+    )?;
+    if let Some(error) = &work.advancement_error {
+        report["workflow_error"] = json!(error);
+    }
+    Ok(report)
 }
 
 /// Report the acknowledged prefix when finishing gave no answer. This only
@@ -192,6 +208,36 @@ impl Progress {
         Ok(())
     }
 
+    /// An older resident only executes individual targets. Check its acknowledged
+    /// prefix before issuing another write and keep the same shared-file exclusions.
+    pub(super) fn target_request(&self, answer: Option<&Value>) -> Result<Value, String> {
+        self.validate()?;
+        if let Some(answer) = answer {
+            let mut reply = self.clone().advance(answer.clone())?;
+            let advanced = Self::decode(reply["workflow"].take())?;
+            return advanced.target_request(None);
+        }
+        let acknowledged: BTreeSet<_> = self
+            .targets
+            .iter()
+            .take(self.results.len())
+            .map(|row| row.harness.as_str())
+            .collect();
+        if self
+            .entries
+            .iter()
+            .any(|entry| !acknowledged.contains(entry.harness.as_str()))
+            || self.skip().len() != self.entries.len()
+        {
+            return Err(invalid());
+        }
+        Ok(json!({
+            "next_harness": self.next_harness(),
+            "workflow": self,
+            "skip": self.skip(),
+        }))
+    }
+
     pub(crate) fn next_harness(&self) -> Option<&str> {
         self.targets
             .get(self.results.len())
@@ -302,6 +348,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn older_resident_receives_only_the_next_target_and_sorted_exclusions() {
+        let mut request = json!({
+            "schema": super::super::SCHEMA, "op":"next-target",
+            "next_target":{
+                "stamp":"20261211T000000Z","now":"now","source":"default",
+                "targets":[
+                    {"harness":"codex","reasons":["managed_install"],"hook_count":1},
+                    {"harness":"cursor","reasons":["hooks"],"hook_count":2}
+                ],
+                "results":[{"harness":"codex","adapter_uninstall":"ok"}],
+                "entries":[
+                    {"harness":"codex","original_path":"z","backup_path":"copy1"},
+                    {"harness":"codex","original_path":"a","backup_path":"copy2"}
+                ]
+            }
+        });
+        let run = |value: &Value| super::super::run_command(value.to_string().as_bytes());
+        let reply: Value = serde_json::from_slice(&run(&request).unwrap()).unwrap();
+        assert_eq!(reply["next_harness"], "cursor");
+        assert_eq!(reply["skip"], json!(["a", "z"]));
+        let mut completed = request.clone();
+        completed["target_answer"] = json!({"result":{"adapter_uninstall":"ok"},"backups":[]});
+        let reply: Value = serde_json::from_slice(&run(&completed).unwrap()).unwrap();
+        assert_eq!(reply["next_harness"], Value::Null);
+        assert_eq!(reply["workflow"]["results"][1]["harness"], "cursor");
+        completed["target_answer"]["result"]["adapter_uninstall"] = json!("invalid");
+        assert!(run(&completed).is_err());
+        request["next_target"]["entries"][0]["harness"] = json!("cursor");
+        assert!(run(&request).is_err());
+        request["next_target"]["entries"][0]["harness"] = json!("codex");
+        request["next_target"]["entries"][0]["original_path"] = json!("a");
+        assert!(run(&request).is_err());
+        request["next_target"]["entries"] = json!([]);
+        request["next_target"]["results"][0]["harness"] = json!("cursor");
+        assert!(run(&request).is_err());
+    }
+
+    #[test]
     fn ordered_workflow_keeps_the_first_backup_after_an_unanswered_target() {
         let root = tempfile::tempdir().unwrap();
         let guard_home = root.path().join("guard");
@@ -356,6 +440,18 @@ mod tests {
             let bytes = super::super::run_command(request.to_string().as_bytes())?;
             Ok::<Value, String>(serde_json::from_slice(&bytes).unwrap())
         };
+        let interrupted = run(&json!({
+            "schema": super::super::SCHEMA, "op": "finish-report",
+            "finish_report": {
+                "workflow": state, "guard_home": guard_home, "home": root.path(),
+                "advancement_error": "plan lost"
+            }
+        }))
+        .unwrap();
+        assert_eq!(interrupted["status"], "partial");
+        assert_eq!(interrupted["workflow_error"], "plan lost");
+        assert_eq!(interrupted["harnesses"][1]["adapter_uninstall"], "skipped");
+        assert_eq!(interrupted["backups"][0]["backup_path"], saved_copy);
         let abandoned = run(&request).unwrap();
         assert_eq!(abandoned["status"], "partial");
         assert_eq!(abandoned["harnesses"][0]["adapter_uninstall"], "ok");

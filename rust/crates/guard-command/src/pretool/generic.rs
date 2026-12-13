@@ -23,6 +23,7 @@ mod windows_host_steps;
 #[cfg(unix)]
 pub(super) use env_prefix_projection::project_heredoc_script;
 pub use env_prefix_projection::{bindable_setting, reviewable_setting_name};
+pub(in crate::pretool) use omp::local_scratch_file;
 #[cfg(test)]
 pub(crate) use omp::loopback_browser_program;
 pub use omp::omp_eval_commit_drafts;
@@ -47,6 +48,17 @@ mod omp;
 mod omp_bash_cwd;
 #[path = "generic_read_decisions.rs"]
 mod read_decisions;
+
+/// Whether a tool input reads as sensitive only because its command text names
+/// a protected word: no sensitive path, URL, text or prompt value, and no
+/// intent to get around Guard.
+pub(crate) fn sensitive_only_from_command_text(payload: &serde_json::Value) -> bool {
+    extract::extract_generic_signals(payload).is_ok_and(|signals| {
+        signals.sensitive_target
+            && !signals.independent_sensitive_target
+            && !signals.guard_bypass_intent
+    })
+}
 
 /// Resolve the host's tool-level directory for an execution-owner preview.
 /// This is path observation only; the owner must still judge current policy.
