@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import cast
 
 from ..continuation_runtime import continuation_offer_payload
-from ..continuation_snapshot import CONTINUATION_CAPABILITIES
 from ..native_runner_authority import NativeRunnerAuthorityError
 from ..review_contracts import (
     GuardReviewContractError,
@@ -32,26 +31,6 @@ _EVENT_TYPE_MAP = {
 }
 # Row columns the event reads that the native row projection does not carry.
 _EVENT_COLUMNS = ("updated_at", "guard_version", "first_seen_guard_version", "last_seen_guard_version")
-
-
-def _terminal_projection(
-    result: dict[str, object] | None,
-) -> tuple[dict[str, object], str, str] | None:
-    if result is None:
-        return None
-    capability = result.get("capability")
-    completed_at = result.get("completedAt")
-    if (
-        not isinstance(capability, str)
-        or capability not in CONTINUATION_CAPABILITIES
-        or not isinstance(completed_at, str)
-        or not completed_at
-    ):
-        raise StoredReviewEventError(
-            "continuation_result_invalid",
-            "Stored Review event continuation result is invalid.",
-        )
-    return result, capability, completed_at
 
 
 def _now() -> str:
@@ -218,7 +197,6 @@ def project_cloud_review_event(
                 "Stored Review event identity does not match the active delivery binding.",
             )
         stored_event = decode_stored_review_event(outbox_row)
-        terminal_projection = _terminal_projection(stored_event.continuation_result)
         continuation = stored_event.continuation_snapshot
         if continuation is None:
             raise StoredReviewEventError(
@@ -294,9 +272,5 @@ def project_cloud_review_event(
             "payloadHash": stored_event.payload_hash,
         }
     )
-    if terminal_projection is not None:
-        terminal_result, terminal_capability, terminal_completed_at = terminal_projection
-        event["continuationResult"] = terminal_result
-        event["continuationCapability"] = terminal_capability
-        event["localUpdatedAt"] = terminal_completed_at
+    event.update(stored_event.terminal_fields)
     return sequence, event

@@ -136,6 +136,13 @@ fn optional_text(value: Option<&Value>) -> Result<Option<&str>, ()> {
     }
 }
 
+pub(crate) fn is_continuation_capability(capability: &str) -> bool {
+    matches!(
+        capability,
+        "retry-only" | "session-resume" | "suspended-response" | "unsupported"
+    )
+}
+
 /// Canonical frozen continuation snapshot, or `None` for any ambiguous or
 /// unsafe shape.
 pub(crate) fn validated_continuation_snapshot(value: &Value) -> Option<Map<String, Value>> {
@@ -155,14 +162,7 @@ pub(crate) fn validated_continuation_snapshot(value: &Value) -> Option<Map<Strin
         return None;
     }
     let capability = stripped(object.get("capability"))?;
-    if ![
-        "retry-only",
-        "session-resume",
-        "suspended-response",
-        "unsupported",
-    ]
-    .contains(&capability)
-    {
+    if !is_continuation_capability(capability) {
         return None;
     }
     let hook_attached = object.get("hookAttached")?.as_bool()?;
