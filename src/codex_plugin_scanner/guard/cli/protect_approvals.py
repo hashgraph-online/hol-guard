@@ -43,6 +43,8 @@ def _queue_local_protect_approvals(
     if not _should_queue_local_protect_approval():
         return
     plan = _protect_approval_plan(response_payload, guard_home=guard_home)
+    if plan is not None:
+        _file_cloud_policy_exception_requests(response_payload, plan, store=store)
     if plan is None or plan.get("queue") is not True:
         return
     from ..blocked_request_mode import approval_wait_hint, asks_for_approval, safe_alternative_reason
@@ -169,6 +171,52 @@ def _queue_local_protect_approvals(
     response_payload["approval_delivery"] = approval_delivery_payload(display_harness)
     localize_pending_approval_copy(response_payload, display_harness)
     _bind_protect_receipt_approval(response_payload, store=store)
+
+
+def _file_cloud_policy_exception_requests(
+    response_payload: dict[str, object],
+    plan: dict[str, Any],
+    *,
+    store: GuardStore,
+) -> None:
+    """File the Guard Cloud exception requests a Cloud policy block needs.
+
+    No local approval can lift a Cloud policy rule, so the block reaches an
+    admin as a Cloud request and the agent shows the user its link. Filing is
+    best effort: the install stays blocked whether or not it succeeds.
+    """
+    requests = [item for item in plan.get("exception_requests") or [] if isinstance(item, dict)]
+    if not requests or response_payload.get("dry_run") is True:
+        return
+    from ..cloud_exception_requests import file_supply_chain_exception_requests
+
+    try:
+        filed = file_supply_chain_exception_requests(store, requests)
+    except Exception as error:  # the block stands whether or not filing works
+        _LOGGER.debug("cloud exception request not filed: %s", error)
+        return
+    response_payload["cloud_exception_requests"] = filed
+    packages = ", ".join(
+        " ".join(str(part) for part in (item.get("package"), item.get("version")) if part)
+        for item in filed["requests"]
+        if isinstance(item, dict)
+    )
+    review_url = filed.get("review_url")
+    message = f"Guard asked a workspace admin to allow {packages}."
+    if isinstance(review_url, str) and review_url:
+        message = f"{message} Approve it here: {review_url}"
+    next_step = "Retry this install after an admin approves the request."
+    evaluation = response_payload.get("supply_chain_evaluation")
+    if isinstance(evaluation, dict):
+        user_copy = evaluation.get("user_copy")
+        if not isinstance(user_copy, dict):
+            user_copy = {}
+            evaluation["user_copy"] = user_copy
+        user_copy["harness_message"] = message
+        user_copy["next_step"] = next_step
+        if isinstance(review_url, str) and review_url:
+            user_copy["dashboard_url"] = review_url
+    response_payload["review_hint"] = f"{message} {next_step}"
 
 
 def _should_queue_local_protect_approval() -> bool:
