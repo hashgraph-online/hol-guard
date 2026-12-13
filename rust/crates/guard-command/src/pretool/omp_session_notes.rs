@@ -116,6 +116,7 @@ pub(in crate::pretool) fn edit(
     Some(HashlineEdit::SessionNote)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 #[path = "omp_session_notes_tests.rs"]
 mod tests;

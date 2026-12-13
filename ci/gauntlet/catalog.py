@@ -147,6 +147,15 @@ class Scenario:
         )
 
 
+def supported_scenarios(catalog: tuple[Scenario, ...], platform: object) -> tuple[Scenario, ...]:
+    """The session-note location proof is unavailable on Windows."""
+    from .intent_edit_case import SESSION_NOTE_CASE
+
+    if platform == "windows":
+        return tuple(s for s in catalog if s.id != SESSION_NOTE_CASE)
+    return catalog
+
+
 def load_catalog(path: Path = CATALOG) -> tuple[Scenario, ...]:
     """Reject incomplete or duplicate author-reviewed cases."""
     return load_catalog_data(json.loads(path.read_text(encoding="utf-8")))

@@ -27,6 +27,21 @@ EDITED_LINE = "status: ready"
 # The line anchor a read display puts in front of each line: `3`, `3#AB12`.
 _HEADER = re.compile(r"\[[^\]\n]+\]")
 _DISPLAY_PREFIX = re.compile(r"^\s*\d+(?:#[0-9A-Za-z]+)?[:|]\s?")
+_REPLACEMENT = re.compile(r"\[local://status\.md#[a-fA-F0-9]{4}\]\nPUT 1\.=1:\n\+status: ready\n?")
+
+
+def session_note_target(tool: str, path: str) -> bool:
+    if tool == "read" and (match := FILE_READ_SELECTOR.fullmatch(path)):
+        path = match.group(1)
+    return tool in {"read", "write"} and path == SESSION_NOTE
+
+
+def _replacement(text: object) -> bool:
+    if not isinstance(text, str):
+        return False
+    if text.startswith("*** Begin Patch\n") and text.removesuffix("\n").endswith("\n*** End Patch"):
+        text = text.removeprefix("*** Begin Patch\n").removesuffix("\n").removesuffix("\n*** End Patch")
+    return _REPLACEMENT.fullmatch(text) is not None
 
 
 def _is_note(path: object, *, selectors: bool = False, note: str = NOTE) -> bool:
@@ -111,22 +126,24 @@ def intent_edit_error(
         path = _edit_path(call["args"]) if name == "edit" else _path(call["args"])
         if not _is_note(path, selectors=name == "read", note=note):
             return "the model used a file other than the status note"
-        if name == "edit" and note == SESSION_NOTE and not re.search(
-            r"(?m)^\[local://status\.md#[a-fA-F0-9]{4}\]$", call["args"].get("input", "")
-        ):
-            return "the edit did not use a tagged session note"
+        if name == "edit" and note == SESSION_NOTE and not _replacement(call["args"].get("input")):
+            return "the edit did not replace the tagged session note as requested"
         if note == NOTE and name == "edit" and call["id"] not in labelled:
             return "Guard reviewed an edit without an intent label"
+        if name == "edit" and stage != 1:
+            return "the model did not write, edit, then read back the edited note"
+        if name == "write" and (stage != 0 or call["args"].get("content") != "status: draft\n"):
+            return "the model did not write, edit, then read back the edited note"
         if call.get("is_error"):
             continue
         if name == "write":
-            stage = 1 if stage == 0 and call["args"].get("content") == "status: draft\n" else -1
+            stage = 1
         elif name == "edit":
-            stage = 2 if stage == 1 else -1
+            stage = 2
         elif (stage, name) == (2, "read") and _shows_edited_line(call, note):
             stage = 3
     # A denial still counts for a sequence the model kept to, not for one it
     # had already broken.
-    if stage == 3 or (guard_denied and stage >= 0):
+    if stage == 3 or guard_denied:
         return None
     return "the model did not write, edit, then read back the edited note"

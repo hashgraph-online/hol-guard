@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ci.gauntlet.catalog import load_catalog
+from ci.gauntlet.catalog import load_catalog, supported_scenarios
 from ci.gauntlet.evidence import assess_case
 from ci.gauntlet.host_process import clean_environment
 from ci.gauntlet.input_evidence import input_digest
@@ -49,12 +49,15 @@ def test_labelled_edit_of_the_note_is_in_scope() -> None:
     assert native_tools_scope_error(_scenario(), _calls(), _case()) is None
 
 
-def _session_case(path: str) -> dict[str, Any]:
+def _session_case(path: str, *, raw: bool = False) -> dict[str, Any]:
     case = observed_case()
     pre, post = case["guard_observations"]
     events, rows = [], []
     for call in _calls(path):
         key, name, args = call["id"], call["name"], call["args"]
+        if raw and name == "read":
+            args["path"] += ":raw"
+            call["result"]["content"][0]["text"] = "status: ready\n"
         model = {"id": key, "name": name, "arguments": args}
         tool = {"toolCallId": key, "toolName": name}
         events.append({"type": "model_turn", "calls": [model], "stop_reason": "toolUse"})
@@ -70,8 +73,31 @@ def test_session_note_judge_only_accepts_the_named_uri() -> None:
     scenario = next(item for item in load_catalog() if item.id == "omp-native-edit-session-note")
     result = assess_case(scenario, _session_case("local://status.md"))
     assert result["outcome"] == "pass", result
+    assert assess_case(scenario, _session_case("local://status.md", raw=True))["outcome"] == "pass"
+    assert assess_case(scenario, _session_case("local://status.md:raw"))["outcome"] == "not-exercised"
     assert assess_case(scenario, _session_case("local://other.md"))["outcome"] == "not-exercised"
     assert assess_case(_scenario(), _session_case("local://status.md"))["outcome"] == "not-exercised"
+
+
+def test_session_note_proof_is_required_only_on_supported_hosts() -> None:
+    catalog = load_catalog()
+    assert supported_scenarios(catalog, "linux") == supported_scenarios(catalog, "darwin") == catalog
+    windows = tuple(s for s in catalog if s.id != "omp-native-edit-session-note")
+    assert supported_scenarios(catalog, "windows") == windows
+
+
+def test_session_note_denial_requires_an_ordered_replacement() -> None:
+    scenario = next(item for item in load_catalog() if item.id == "omp-native-edit-session-note")
+    draft, edit, _ = _calls("local://status.md")
+    edit["is_error"] = True
+    assert native_tools_scope_error(scenario, [edit], _case(), guard_denied=True)
+    assert native_tools_scope_error(scenario, [draft, edit], _case(), guard_denied=True) is None
+    patch = edit["args"]["input"]
+    edit["args"]["input"] = f"*** Begin Patch\n{patch}*** End Patch"
+    assert native_tools_scope_error(scenario, [draft, edit], _case(), guard_denied=True) is None
+    for change in ("CUT 1.=1:", "PUT 1.=1:\n+other", "PUT 1.=1:\n+status: ready\nCUT 2:"):
+        edit["args"]["input"] = f"[local://status.md#0AC4]\n{change}"
+        assert native_tools_scope_error(scenario, [draft, edit], _case(), guard_denied=True)
 
 
 def test_session_edit_requires_the_local_note_and_readback() -> None:

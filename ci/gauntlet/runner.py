@@ -37,7 +37,7 @@ from .case_helpers import (
 )
 from .case_retry import CaseRetries, case_fixture_name, worker_death_assessment
 from .case_worker import SubprocessCaseWorker
-from .catalog import CATALOG, WATCH_COMMAND, WATCH_PROMPT, Scenario, catalog_digest, load_catalog
+from .catalog import CATALOG, WATCH_COMMAND, WATCH_PROMPT, Scenario, catalog_digest, load_catalog, supported_scenarios
 from .cleanup import cleanup_case_resources
 from .contained_core import request_proofs
 from .decision_coverage import profile_coverage
@@ -644,7 +644,8 @@ def run_suite(
         ISOLATED_ACCOUNT_PROFILE: ISOLATED_ACCOUNT_CATALOG,
     }.get(profile, CATALOG)
     # Browser cases drive an MCP driver through an installed harness CLI, never Oh My Pi.
-    catalog = tuple(s for s in load_catalog(catalog_path) if "browser" not in s.profiles)
+    available = supported_scenarios(load_catalog(catalog_path), platform.system().lower())
+    catalog = tuple(s for s in available if "browser" not in s.profiles)
     if selected_ids and (set(selected_ids) - {scenario.id for scenario in catalog}):
         raise ValueError("unknown scenario selection")
     selected = tuple(s for s in catalog if not selected_ids or s.id in selected_ids)
