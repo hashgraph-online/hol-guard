@@ -51,6 +51,8 @@ struct Request {
     plan: Option<plan::PlanRequest>,
     report: Option<plan::ReportRequest>,
     finish_report: Option<plan::FinishReport>,
+    next_target: Option<progress::Progress>,
+    target_answer: Option<Value>,
     summary: Option<summary::Report>,
     #[serde(default)]
     path: Option<String>,
@@ -173,6 +175,8 @@ fn answer(request: &Request) -> Result<Value, String> {
         || request.plan.is_some() != matches!(request.op.as_str(), "plan" | "preflight")
         || request.report.is_some() != (request.op == "report")
         || request.finish_report.is_some() != (request.op == "finish-report")
+        || request.next_target.is_some() != (request.op == "next-target")
+        || (request.target_answer.is_some() && request.next_target.is_none())
         || request.summary.is_some() != (request.op == "render-summary")
         || (request.scope.is_some()
             && (!matches!(
@@ -195,6 +199,18 @@ fn answer(request: &Request) -> Result<Value, String> {
         }
         _ if request.has_backup_fields() => Err(invalid()),
         "render-summary" => summary::answer(request),
+        "next-target"
+            if request.path.is_none()
+                && request.candidates.is_empty()
+                && request.roots.is_empty()
+                && !request.dry_run =>
+        {
+            request
+                .next_target
+                .as_ref()
+                .ok_or_else(invalid)?
+                .target_request(request.target_answer.as_ref())
+        }
         "plan" | "preflight" | "report" | "finish-report"
             if request.path.is_none()
                 && request.candidates.is_empty()

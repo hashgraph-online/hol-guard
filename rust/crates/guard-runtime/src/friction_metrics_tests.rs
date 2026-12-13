@@ -1,0 +1,560 @@
+use chrono::{TimeZone, Utc};
+use rusqlite::{params, Connection};
+
+use super::query::{collect, collect_from, family, FAMILIES};
+use super::{parse, render, report, window, Options, Window};
+
+const SECRET_MARKER: &str = "synthetic-private-marker";
+
+fn store() -> Connection {
+    let connection = Connection::open_in_memory().expect("open");
+    connection
+        .execute_batch(
+            "create table approval_requests (
+                request_id text primary key, harness text not null, artifact_id text,
+                artifact_type text, artifact_hash text, status text not null,
+                resolution_action text, watch_only_observation integer not null default 0,
+                risk_summary text, raw_command_text text, created_at text not null);
+             create table native_hook_decision_receipts (
+                decision_id text primary key, harness text not null,
+                event_name text not null, recorded_at text not null);
+             create table command_activity (
+                activity_id text primary key, occurred_at text not null,
+                execution_status text not null, policy_action text,
+                approval_reuse_status text not null);
+             create table guard_events (
+                event_id integer primary key autoincrement, event_name text not null,
+                payload_json text not null, occurred_at text not null);",
+        )
+        .expect("schema");
+    connection
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ask(
+    c: &Connection,
+    id: &str,
+    harness: &str,
+    kind: &str,
+    hash: &str,
+    status: &str,
+    action: Option<&str>,
+    watch: i64,
+    summary: &str,
+    at: &str,
+) {
+    c.execute(
+        "insert into approval_requests (request_id, harness, artifact_id, artifact_type,
+            artifact_hash, status, resolution_action, watch_only_observation, risk_summary,
+            raw_command_text, created_at) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        params![
+            id,
+            harness,
+            format!("tool:{id}"),
+            kind,
+            hash,
+            status,
+            action,
+            watch,
+            summary,
+            format!("cat /{SECRET_MARKER}"),
+            at
+        ],
+    )
+    .expect("ask");
+}
+
+fn receipt(c: &Connection, id: &str, harness: &str, event: &str, at: &str) {
+    c.execute(
+        "insert into native_hook_decision_receipts values (?1, ?2, ?3, ?4)",
+        params![id, harness, event, at],
+    )
+    .expect("receipt");
+}
+
+fn activity(
+    c: &Connection,
+    id: &str,
+    execution: &str,
+    action: Option<&str>,
+    reuse: &str,
+    at: &str,
+) {
+    c.execute(
+        "insert into command_activity values (?1, ?2, ?3, ?4, ?5)",
+        params![id, at, execution, action, reuse],
+    )
+    .expect("activity");
+}
+
+fn seeded() -> Connection {
+    let c = store();
+    let inside = "2026-01-05T10:00:00.000001+00:00";
+    let before = "2025-12-20T10:00:00.000001+00:00";
+    let after = "2026-01-09T00:00:00.000001+00:00";
+    let unproven = format!("HOL Guard requires review because this command could not be confirmed near /{SECRET_MARKER}");
+    ask(
+        &c,
+        "a1",
+        "harness-a",
+        "tool_call",
+        "h1",
+        "pending",
+        None,
+        0,
+        &unproven,
+        inside,
+    );
+    ask(
+        &c,
+        "a2",
+        "harness-a",
+        "tool_call",
+        "h1",
+        "resolved",
+        Some("allow"),
+        0,
+        "HOL Guard requires fresh approval under the installed policy's secret screen.",
+        inside,
+    );
+    ask(
+        &c,
+        "a3",
+        "harness-b",
+        "package_request",
+        "h2",
+        "resolved",
+        Some("block"),
+        0,
+        "",
+        inside,
+    );
+    ask(
+        &c,
+        "a4",
+        "harness-b",
+        "tool_call",
+        "h3",
+        "pending",
+        None,
+        1,
+        "watch only",
+        inside,
+    );
+    ask(
+        &c,
+        "a5",
+        "harness-a",
+        "tool_call",
+        "h4",
+        "resolved",
+        Some("allow"),
+        0,
+        "",
+        before,
+    );
+    ask(
+        &c,
+        "a6",
+        "harness-a",
+        "tool_call",
+        "h5",
+        "pending",
+        None,
+        0,
+        "",
+        after,
+    );
+    for index in 0..4 {
+        receipt(&c, &format!("ra{index}"), "harness-a", "PreToolUse", inside);
+    }
+    receipt(&c, "rb0", "harness-b", "PreToolUse", inside);
+    receipt(&c, "rb1", "harness-b", "PostToolUse", inside);
+    receipt(&c, "rb2", "harness-b", "PreToolUse", before);
+    activity(
+        &c,
+        "c1",
+        "prevented",
+        Some("block"),
+        "not-applicable",
+        inside,
+    );
+    activity(
+        &c,
+        "c2",
+        "prevented",
+        Some("sandbox-required"),
+        "not-applicable",
+        inside,
+    );
+    activity(
+        &c,
+        "c3",
+        "confirmed_success",
+        Some("allow"),
+        "accepted",
+        inside,
+    );
+    activity(&c, "c4", "confirmed_success", None, "accepted", before);
+    c.execute(
+        "insert into guard_events (event_name, payload_json, occurred_at) values ('contained_run_failed', '{}', ?1), ('approval.created', '{}', ?1)",
+        params![inside],
+    )
+    .expect("event");
+    c.execute(
+        "insert into guard_events (event_name, payload_json, occurred_at) values ('approval.created', '{}', ?1)",
+        params![before],
+    )
+    .expect("event");
+    c
+}
+
+fn test_window() -> Window {
+    Window {
+        since: "2026-01-01T00:00:00.000000+00:00".to_string(),
+        until: "2026-01-08T00:00:00.000000+00:00".to_string(),
+        days: 7,
+    }
+}
+
+fn args(items: &[&str]) -> Vec<String> {
+    items.iter().map(|item| item.to_string()).collect()
+}
+
+#[test]
+fn counts_follow_the_window_and_skip_watch_only_asks() {
+    let counts = collect_from(&seeded(), &test_window()).expect("counts");
+    assert_eq!(counts.all_time.asks, 5);
+    assert_eq!(counts.all_time.unanswered, 2);
+    assert_eq!(counts.all_time.allow, 2);
+    assert_eq!(counts.all_time.block, 1);
+    assert_eq!(counts.window_asks, 3);
+    assert_eq!(counts.distinct_hashes, 2);
+    assert_eq!(counts.distinct_ids, 3);
+    assert_eq!(counts.harnesses["harness-a"].tool_calls, 4);
+    assert_eq!(counts.harnesses["harness-a"].asks, 2);
+    assert_eq!(counts.harnesses["harness-b"].tool_calls, 1);
+    assert_eq!(counts.harnesses["harness-b"].asks, 1);
+    assert_eq!((counts.reuse_accepted, counts.reuse_not_applicable), (1, 2));
+    assert_eq!((counts.prevented_block, counts.prevented_sandbox), (1, 1));
+    assert_eq!(counts.contained_failures, 1);
+    let families: Vec<(&str, u64)> = counts
+        .families
+        .iter()
+        .filter(|(_, n)| *n > 0)
+        .copied()
+        .collect();
+    assert_eq!(
+        families,
+        vec![
+            ("unproven_command", 1),
+            ("package_policy", 1),
+            ("secret_name_screen", 1)
+        ]
+    );
+}
+
+#[test]
+fn report_rates_and_summary_exclusion() {
+    let counts = collect_from(&seeded(), &test_window()).expect("counts");
+    let value = report(&counts, &test_window(), &["harness-b".to_string()]);
+    let rows = value["inWindow"]["harnesses"].as_array().expect("rows");
+    assert_eq!(rows[0]["asksPerThousandToolCalls"], 500.0);
+    assert_eq!(rows[1]["excludedFromSummary"], true);
+    assert_eq!(value["inWindow"]["summary"]["asks"], 2);
+    assert_eq!(value["inWindow"]["summary"]["toolCalls"], 4);
+    assert_eq!(value["allTime"]["neverAnsweredShare"], 0.4);
+}
+
+#[test]
+fn report_holds_aggregates_only() {
+    let counts = collect_from(&seeded(), &test_window()).expect("counts");
+    let value = report(&counts, &test_window(), &[]);
+    let text = format!("{value}\n{}", render(&value));
+    for leaked in [SECRET_MARKER, "tool:a1", "h1", "a2", "cat /"] {
+        assert!(!text.contains(leaked), "report leaked {leaked}");
+    }
+}
+
+#[test]
+fn every_family_is_reported_in_a_fixed_order() {
+    let counts = collect_from(&store(), &test_window()).expect("counts");
+    let names: Vec<&str> = counts.families.iter().map(|(name, _)| *name).collect();
+    assert_eq!(names, FAMILIES.to_vec());
+    assert_eq!(family("tool_call", "anything else"), "other");
+    assert_eq!(
+        family("tool_call", "this command chains 3 steps"),
+        "unproven_command"
+    );
+    assert_eq!(
+        family(
+            "tool_call",
+            "HOL Guard requires review before this file read can execute."
+        ),
+        "file_tool_review"
+    );
+}
+
+#[test]
+fn empty_rates_are_null_not_zero() {
+    let counts = collect_from(&store(), &test_window()).expect("counts");
+    let value = report(&counts, &test_window(), &[]);
+    assert!(value["inWindow"]["summary"]["asksPerThousandToolCalls"].is_null());
+    assert!(value["allTime"]["neverAnsweredShare"].is_null());
+    assert!(render(&value).contains("n/a"));
+}
+
+#[test]
+fn the_store_is_opened_read_only() {
+    let dir = std::env::temp_dir().join(format!("guard-metrics-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    let path = dir.join("guard.db");
+    let seeded = seeded();
+    seeded
+        .backup(
+            rusqlite::MAIN_DB,
+            &path,
+            None::<fn(rusqlite::backup::Progress)>,
+        )
+        .expect("copy");
+    let before = std::fs::read(&path).expect("read");
+    let counts = collect(&path, &test_window()).expect("counts");
+    assert_eq!(counts.window_asks, 3);
+    assert_eq!(std::fs::read(&path).expect("read"), before);
+    assert_eq!(
+        collect(&dir.join("missing.db"), &test_window()),
+        Err("guard_store_unavailable")
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn arguments_parse_and_reject_bad_values() {
+    let options = parse(&args(&[
+        "--guard-home",
+        "home",
+        "--json",
+        "--days=3",
+        "--exclude-harness",
+        "x",
+        "--exclude-harness=y",
+    ]))
+    .expect("parse");
+    assert_eq!(options.guard_home.as_deref(), Some("home"));
+    assert!(options.json);
+    assert_eq!(options.days, Some(3));
+    assert_eq!(options.exclude, vec!["x".to_string(), "y".to_string()]);
+    assert!(parse(&args(&["--days", "0"])).is_err());
+    assert!(parse(&args(&["--db"])).is_err());
+    assert!(parse(&args(&["--surprise"])).is_err());
+    assert!(parse(&args(&["-h"])).expect("help").help);
+}
+
+#[test]
+fn window_text_compares_with_store_timestamps() {
+    let now = Utc
+        .with_ymd_and_hms(2026, 1, 8, 0, 0, 0)
+        .single()
+        .expect("now");
+    let default = window(&Options::default(), now).expect("window");
+    assert_eq!(default, test_window());
+    let options = Options {
+        until: Some("2026-01-08".to_string()),
+        days: Some(1),
+        ..Options::default()
+    };
+    let day = window(&options, now).expect("window");
+    assert_eq!(day.since, "2026-01-07T00:00:00.000000+00:00");
+    let options = Options {
+        until: Some("2026-01-07T12:00:00.500000Z".to_string()),
+        days: Some(1),
+        ..Options::default()
+    };
+    let fraction = window(&options, now).expect("window");
+    assert_eq!(fraction.until, "2026-01-07T12:00:00.500000+00:00");
+    assert!("2026-01-07T12:00:00.250000+00:00" < fraction.until.as_str());
+    let options = Options {
+        until: Some("not a time".to_string()),
+        ..Options::default()
+    };
+    assert!(window(&options, now).is_err());
+}
+
+#[test]
+fn an_expired_ask_nobody_answered_still_counts_as_unanswered() {
+    let c = store();
+    let inside = "2026-01-05T10:00:00.000001+00:00";
+    ask(
+        &c,
+        "e1",
+        "harness-a",
+        "tool_call",
+        "h1",
+        "expired",
+        None,
+        0,
+        "",
+        inside,
+    );
+    ask(
+        &c,
+        "e2",
+        "harness-a",
+        "tool_call",
+        "h2",
+        "expired",
+        Some("allow"),
+        0,
+        "",
+        inside,
+    );
+    ask(
+        &c,
+        "e3",
+        "harness-a",
+        "tool_call",
+        "h3",
+        "pending",
+        None,
+        0,
+        "",
+        inside,
+    );
+    let counts = collect_from(&c, &test_window()).expect("counts");
+    assert_eq!(counts.all_time.asks, 3);
+    assert_eq!(counts.all_time.unanswered, 2);
+}
+
+#[test]
+fn a_window_older_than_the_retained_rows_is_marked_partial() {
+    let c = seeded();
+    let counts = collect_from(&c, &test_window()).expect("counts");
+    let value = report(&counts, &test_window(), &[]);
+    assert_eq!(value["retention"]["windowFullyRetained"], true);
+    assert!(!render(&value).contains("not complete history"));
+
+    let late = Window {
+        since: "2025-06-01T00:00:00.000000+00:00".to_string(),
+        until: "2026-01-08T00:00:00.000000+00:00".to_string(),
+        days: 221,
+    };
+    let counts = collect_from(&c, &late).expect("counts");
+    let value = report(&counts, &late, &[]);
+    assert_eq!(value["retention"]["windowFullyRetained"], false);
+    assert_eq!(
+        value["retention"]["receiptsFrom"],
+        "2025-12-20T10:00:00.000001+00:00"
+    );
+    assert!(render(&value).contains("not complete history"));
+}
+
+#[test]
+fn an_empty_store_is_fully_retained() {
+    let counts = collect_from(&store(), &test_window()).expect("counts");
+    let value = report(&counts, &test_window(), &[]);
+    assert_eq!(value["retention"]["windowFullyRetained"], true);
+    assert!(value["retention"]["asksFrom"].is_null());
+}
+
+#[test]
+fn an_old_ask_resolved_late_does_not_prove_the_window_was_kept() {
+    // Maintenance prunes answered asks by when they were resolved. An ask
+    // created before the window but expired inside it leaves no proof that
+    // the window's own answered asks were all kept.
+    let c = store();
+    c.execute_batch("alter table approval_requests add column resolved_at text")
+        .expect("column");
+    let before = "2025-12-20T10:00:00.000001+00:00";
+    let inside = "2026-01-05T10:00:00.000001+00:00";
+    ask(
+        &c,
+        "old",
+        "harness-a",
+        "tool",
+        "h1",
+        "expired",
+        None,
+        0,
+        "",
+        before,
+    );
+    ask(
+        &c,
+        "new",
+        "harness-a",
+        "tool",
+        "h2",
+        "resolved",
+        Some("allow"),
+        0,
+        "",
+        inside,
+    );
+    c.execute(
+        "update approval_requests set resolved_at = ?1 where request_id = 'old'",
+        params!["2026-01-06T00:00:00.000000+00:00"],
+    )
+    .expect("resolve");
+    let value = report(
+        &collect_from(&c, &test_window()).unwrap(),
+        &test_window(),
+        &[],
+    );
+    assert_eq!(value["retention"]["asksFrom"], before);
+    assert_eq!(value["retention"]["windowFullyRetained"], false);
+
+    // Resolved before the window: the window's asks were never in reach.
+    c.execute(
+        "update approval_requests set resolved_at = ?1 where request_id = 'old'",
+        params!["2025-12-21T00:00:00.000000+00:00"],
+    )
+    .expect("resolve");
+    let value = report(
+        &collect_from(&c, &test_window()).unwrap(),
+        &test_window(),
+        &[],
+    );
+    assert_eq!(value["retention"]["windowFullyRetained"], true);
+}
+
+#[test]
+fn events_count_toward_retention_unless_a_workflow_record_keeps_them() {
+    let c = store();
+    let event = |at: &str| {
+        c.execute(
+            "insert into guard_events (event_name, payload_json, occurred_at) values ('e', '{}', ?1)",
+            params![at],
+        )
+        .expect("event");
+    };
+    event("2025-12-20T00:00:00.000000+00:00");
+    event("2026-01-05T00:00:00.000000+00:00");
+    let value = report(
+        &collect_from(&c, &test_window()).unwrap(),
+        &test_window(),
+        &[],
+    );
+    assert_eq!(
+        value["retention"]["eventsFrom"],
+        "2025-12-20T00:00:00.000000+00:00"
+    );
+    assert_eq!(value["retention"]["windowFullyRetained"], true);
+
+    // Maintenance never deletes an event a workflow record points at, so an
+    // old one of those proves nothing about the window.
+    c.execute_batch(
+        "create table guard_workflow_capability_receipts (event_id integer);
+         insert into guard_workflow_capability_receipts values (1);",
+    )
+    .expect("kept");
+    let value = report(
+        &collect_from(&c, &test_window()).unwrap(),
+        &test_window(),
+        &[],
+    );
+    assert_eq!(
+        value["retention"]["eventsFrom"],
+        "2026-01-05T00:00:00.000000+00:00"
+    );
+    assert_eq!(value["retention"]["windowFullyRetained"], false);
+}

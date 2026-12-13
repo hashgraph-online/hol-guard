@@ -404,6 +404,7 @@ pub mod pretool_repository_hidden_walks;
 pub mod pretool_request_path_context;
 pub mod pretool_rg_files_name_only;
 pub mod pretool_rg_glob_committed;
+pub mod pretool_rg_glob_root_whitelist;
 pub mod pretool_rg_glob_under_search_root;
 pub mod pretool_rg_hidden_tracked;
 pub mod pretool_rg_inclusion_globs;

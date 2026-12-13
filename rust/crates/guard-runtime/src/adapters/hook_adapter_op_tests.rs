@@ -20,6 +20,73 @@ fn host() -> Value {
 }
 
 #[test]
+fn payload_event_precedes_the_cli_default_in_the_bound_envelope() {
+    for (fields, expected) in [
+        (json!(["d"]), "PreToolUse"),
+        (
+            json!(["d", "event", " POSTtooluse ", "hook_event_name", "Stop"]),
+            "PostToolUse",
+        ),
+        (
+            json!([
+                "d",
+                "event",
+                "\u{1c}",
+                "hook_event_name",
+                "permissionRequestV2",
+                "hook_name",
+                "Stop"
+            ]),
+            "PermissionRequest",
+        ),
+        (
+            json!(["d", "event", 42, "hookEventName", "userPromptSubmitted"]),
+            "UserPromptSubmit",
+        ),
+        (json!(["d", "hook_name", "preToolUse"]), "PreToolUse"),
+        (
+            json!([
+                "d",
+                "eventName",
+                "Stop",
+                "hook_name",
+                "beforeShellExecution"
+            ]),
+            "Stop",
+        ),
+        (json!(["d", "hookName", "customEvent"]), "customEvent"),
+    ] {
+        let run = |payload: &Value, event: &str| {
+            let reply = resident(envelope(
+                HOOK_ADAPTER_REQUEST_SCHEMA,
+                json!({
+                    "kind": "action_envelope", "event_name": event, "payload": payload,
+                    "harness": "codex", "host": host(), "home_dir": null,
+                    "workspace": null, "path_env": null, "devin_project_dir": null,
+                }),
+            ))
+            .unwrap();
+            assert_eq!(reply["status"], "ok", "{reply}");
+            super::ordered_map(&reply["payload"]).ok().unwrap()
+        };
+        let actual = run(&fields, "PreToolUse");
+        assert_eq!(
+            actual.get("event_name").and_then(super::OValue::as_str),
+            Some(expected)
+        );
+        let explicit = if fields == json!(["d"]) {
+            run(&json!(["d", "hook_event_name", expected]), "PostToolUse")
+        } else {
+            run(&fields, "PostToolUse")
+        };
+        assert_eq!(
+            super::OValue::Map(actual).compact_json(),
+            super::OValue::Map(explicit).compact_json()
+        );
+    }
+}
+
+#[test]
 fn codex_live_precheck_uses_the_adapter_payload_and_rebuilds_the_envelope() {
     use super::{envelope_map, OValue};
 

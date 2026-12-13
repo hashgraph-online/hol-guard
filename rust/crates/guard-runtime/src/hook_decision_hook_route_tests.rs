@@ -1,5 +1,5 @@
 //! Parity vectors recorded from the retired Python pipeline ladder
-//! (`run_native_hook_pipeline`, frozen in `scripts/ci/record_hook_route_vectors.py`),
+//! (`run_native_hook_pipeline`, fixture recorded at 2bb570973f67eeba2962f9b5776ff291f7ebd0d1),
 //! replayed through the resident `hook_decide` operation.
 
 use guard_contracts::{HOOK_DECISION_HOOK_ROUTE_FEATURE, HOOK_DECISION_REQUEST_SCHEMA};
@@ -69,7 +69,7 @@ fn plan_of(payload: &Value) -> Vec<&str> {
 fn matches_python_pipeline_ladder_vectors() {
     let vectors = gunzip_json(VECTORS);
     let vectors = vectors.as_array().unwrap();
-    assert!(vectors.len() >= 600);
+    assert_eq!(vectors.len(), 600);
     for vector in vectors {
         let facts = &vector["facts"];
         let payload = route(facts);

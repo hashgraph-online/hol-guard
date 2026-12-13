@@ -188,15 +188,41 @@ def test_removal_recovers_a_committed_reply_without_resuming(tmp_path: Path, mon
     assert len({receipt for _, receipt in calls}) == 1
 
 
-@pytest.mark.parametrize("report_mode", ["older-peer", "full-report", "malformed-report", "finish-report"])
-def test_native_removal_keeps_progress_without_replaying_an_unanswered_target(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, report_mode: str
-) -> None:
+def test_no_launcher_progress_never_dispatches_or_claims_a_backup(tmp_path, monkeypatch):
+    from codex_plugin_scanner.guard import hook_removal, hook_removal_sweep, hook_removal_workflow
+
+    plans = [hook_removal.HarnessPlan("codex", hook_count=1)]
+    monkeypatch.setattr(hook_removal, "plan_hook_removal", lambda *_args: plans)
+    monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", lambda: False)
+    monkeypatch.setattr(hook_removal, "_supports_native_targets", lambda: True)
+    monkeypatch.setattr(hook_removal, "_native_target", lambda *_a, **_k: pytest.fail("unexpected write"))
+    monkeypatch.setattr(hook_removal_sweep, "runtime_answer", lambda *_a, **_k: None)
+    store = cast("GuardStore", SimpleNamespace(guard_source="caller"))
+    report = remove_all_guard_hooks(context=_context(tmp_path), store=store)
+    assert report["status"] == "partial"
+    assert report["backup_dir"] is None
+    assert report["backups"] == []
+
+
+@pytest.fixture
+def progress_launcher():
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+
+    if not runtime_offers("native-hook-removal-next-target-v1"):
+        pytest.skip("requires a launcher with hook removal progress support")
+
+
+@pytest.mark.usefixtures("progress_launcher")
+@pytest.mark.parametrize("failure", ["lost-target", "lost-plan", "wrong-target", "lost-exclusions", "malformed-report"])
+def test_older_resident_keeps_progress_without_replaying_a_target(tmp_path, monkeypatch, failure):
     from codex_plugin_scanner.guard import hook_removal, hook_removal_sweep, hook_removal_workflow
 
     context = _context(tmp_path)
     plans = [hook_removal.HarnessPlan(harness, hook_count=1) for harness in ("claude-code", "codex", "cursor")]
-    copy = tmp_path / "settings.backup"
+    now = datetime(2026, 12, 11, tzinfo=timezone.utc)
+    directory = context.guard_home / "backups" / "hook-removal-20261211T000000Z"
+    directory.mkdir(parents=True)
+    copy = directory / "claude-code-settings"
     copy.write_text("original")
     copied = {
         "harness": "claude-code",
@@ -205,7 +231,7 @@ def test_native_removal_keeps_progress_without_replaying_an_unanswered_target(
         "sha256": "a" * 64,
     }
     calls: list[tuple[str, list[str]]] = []
-    legacy_reports = []
+    real_answer = hook_removal_sweep.runtime_answer
 
     def target(_context, _store, harness: str, *, skip: list[str], **_kwargs):
         calls.append((harness, skip))
@@ -214,70 +240,56 @@ def test_native_removal_keeps_progress_without_replaying_an_unanswered_target(
         assert harness == "claude-code"
         return {"adapter_uninstall": "ok", "swept_hook_count": 1, "sweep_errors": []}, [copied]
 
-    def report(_context, outcomes: list[dict[str, object]]) -> dict[str, object]:
-        legacy_reports.append(outcomes)
-        assert [outcome["adapter_uninstall"] for outcome in outcomes] == ["ok", "error", "skipped"]
-        return {"status": "partial", "removed_hook_count": 1, "affected_harness_count": 1, "remaining": []}
-
-    def native_report(feature, command, request, **_kwargs):
-        assert command == "hook-removal-sweep"
-        if report_mode == "older-peer":
-            return None
-        if report_mode == "finish-report":
-            assert feature == "native-hook-removal-finish-report-v1"
-            assert request["op"] == "finish-report"
-            finish = request["finish_report"]
-            assert finish["entries"] == [copied]
-            report_input = finish["report"]
-            full = {**finish, "backups": [{key: value for key, value in copied.items() if key != "sha256"}]}
-        else:
-            assert feature == "native-hook-removal-full-report-v1"
-            assert request["op"] == "report"
-            report_input = request["report"]
-            full = report_input["full"]
-        assert [outcome["adapter_uninstall"] for outcome in report_input["outcomes"]] == ["ok", "error", "skipped"]
-        assert full["retain_existing"] is True
-        answer = {
-            "dry_run": False,
-            "status": "partial",
-            "removed_hook_count": 1,
-            "affected_harness_count": 1,
-            "remaining": [],
-            "harnesses": full["harnesses"],
-            "backup_dir": full["backup_dir"],
-            "backups": full["backups"],
-            "reinstall_command": hook_removal.REINSTALL_COMMAND,
-        }
-        if report_mode == "malformed-report":
-            answer["backups"] = [{}]
-        return answer
+    def answer(feature, command, request, **kwargs):
+        if request["op"] == "next-target" and calls:
+            if failure == "wrong-target":
+                return {"next_harness": "claude-code", "skip": [], "workflow": {}}
+            if failure == "lost-exclusions":
+                reply = real_answer(feature, command, request, **kwargs)
+                assert reply is not None
+                return {**reply, "skip": []}
+            if failure == "lost-plan":
+                return None
+        if feature == "native-hook-removal-workflow-v1":
+            key = "transport_error" if failure in {"lost-target", "malformed-report"} else "advancement_error"
+            assert request["finish_report"][key]
+            if failure == "malformed-report":
+                return {"status": "partial", "harnesses": [], "backups": [{}]}
+        return real_answer(feature, command, request, **kwargs)
 
     monkeypatch.setattr(hook_removal, "plan_hook_removal", lambda *_args: plans)
     monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", lambda: False)
     monkeypatch.setattr(hook_removal, "_supports_native_targets", lambda: True)
     monkeypatch.setattr(hook_removal, "_native_target", target)
-    monkeypatch.setattr(hook_removal_sweep, "runtime_offers", lambda _feature: report_mode == "finish-report")
-    monkeypatch.setattr(hook_removal_sweep, "runtime_answer", native_report)
-    monkeypatch.setattr(hook_removal, "removal_report", report)
+    monkeypatch.setattr(hook_removal_sweep, "runtime_answer", answer)
     monkeypatch.setattr(hook_removal, "_legacy_target", lambda *_a, **_k: pytest.fail("mutation replayed"))
-    monkeypatch.setattr(hook_removal, "finalize_backups", lambda *_a, **_k: pytest.fail("backups pruned"))
-
-    result = remove_all_guard_hooks(context=context, store=cast("GuardStore", object()))
+    store = cast("GuardStore", SimpleNamespace(guard_source="caller"))
+    result = remove_all_guard_hooks(context=context, store=store, now=now)
 
     assert result["status"] == "partial"
-    assert result["removed_hook_count"] == 1
+    rows = result["harnesses"]
+    assert isinstance(rows, list)
+    dispatched = failure in {"lost-target", "malformed-report"}
+    assert [row["adapter_uninstall"] for row in rows] == ["ok", "error" if dispatched else "skipped", "skipped"]
+    if not dispatched:
+        assert result["workflow_error"]
+        assert rows[1]["backup_error"]
+        assert "adapter_error" not in rows[1]
     assert result["backups"] == [{key: value for key, value in copied.items() if key != "sha256"}]
-    assert calls == [("claude-code", []), ("codex", [copied["original_path"]])]
-    assert bool(legacy_reports) is (report_mode not in ("finish-report", "full-report"))
+    assert copy.read_text() == "original"
+    expected = [("claude-code", [])]
+    if failure in {"lost-target", "malformed-report"}:
+        expected.append(("codex", [copied["original_path"]]))
+    assert calls == expected
 
 
+@pytest.mark.usefixtures("progress_launcher")
 @pytest.mark.parametrize("reply_lost", [False, True])
 def test_native_finish_removal_does_not_run_a_second_backup_finalizer(tmp_path, monkeypatch, reply_lost):
-    from codex_plugin_scanner.guard import hook_removal, hook_removal_sweep, hook_removal_workflow
+    from codex_plugin_scanner.guard import hook_removal, hook_removal_workflow
 
     context = _context(tmp_path)
     plans = [hook_removal.HarnessPlan("claude-code", hook_count=1)]
-    finalized = []
     now = datetime(2026, 12, 11, tzinfo=timezone.utc)
     directory = context.guard_home / "backups" / "hook-removal-20261211T000000Z"
     directory.mkdir(parents=True)
@@ -295,24 +307,25 @@ def test_native_finish_removal_does_not_run_a_second_backup_finalizer(tmp_path, 
         for copy in (unchanged, surviving)
     ]
     kept = {key: value for key, value in entries[1].items() if key != "sha256"}
+    finalized = []
+    native_finish = hook_removal_workflow.finish_removal_workflow
 
-    def finish(feature, command, request, **_kwargs):
-        assert feature == "native-hook-removal-finish-report-v1"
-        assert command == "hook-removal-sweep"
-        args = request["finish_report"]
-        assert args["retain_existing"] is False
-        assert args["entries"] == entries
-        finalized.append(args)
+    def finish(_context, workflow, *, transport_error):
+        if transport_error is not None:
+            assert reply_lost
+            return native_finish(_context, workflow, transport_error=transport_error)
+        assert workflow["entries"] == entries
+        finalized.append(workflow)
         unchanged.unlink()
         if reply_lost:
-            return None
+            raise TimeoutError("reply lost")
         return {
             "dry_run": False,
             "status": "removed",
             "removed_hook_count": 1,
             "affected_harness_count": 1,
             "remaining": [],
-            "harnesses": args["harnesses"],
+            "harnesses": workflow["results"],
             "backup_dir": str(directory),
             "backups": [kept],
             "reinstall_command": hook_removal.REINSTALL_COMMAND,
@@ -322,20 +335,14 @@ def test_native_finish_removal_does_not_run_a_second_backup_finalizer(tmp_path, 
     monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", lambda: False)
     monkeypatch.setattr(hook_removal, "_supports_native_targets", lambda: True)
     monkeypatch.setattr(hook_removal, "_native_target", lambda *_a, **_k: ({"adapter_uninstall": "ok"}, entries))
-    monkeypatch.setattr(hook_removal_sweep, "runtime_offers", lambda _feature: True)
-    monkeypatch.setattr(hook_removal_sweep, "runtime_answer", finish)
-    monkeypatch.setattr(hook_removal, "full_removal_report", lambda *_a, **_k: {})
-    monkeypatch.setattr(hook_removal, "finalize_backups", lambda *_a, **_k: pytest.fail("backup finalization replayed"))
-    monkeypatch.setattr(
-        hook_removal,
-        "removal_report",
-        lambda *_args: {"status": "removed", "removed_hook_count": 1, "affected_harness_count": 1, "remaining": []},
-    )
-
-    report = remove_all_guard_hooks(context=context, store=cast("GuardStore", object()), now=now)
+    monkeypatch.setattr(hook_removal_workflow, "finish_removal_workflow", finish)
+    store = cast("GuardStore", SimpleNamespace(guard_source="caller"))
+    report = remove_all_guard_hooks(context=context, store=store, now=now)
     assert len(finalized) == 1
     assert report["status"] == ("partial" if reply_lost else "removed")
-    assert report["harnesses"] == finalized[0]["harnesses"]
+    assert report["removed_hook_count"] == 1
+    assert report["remaining"] == []
+    assert report["harnesses"] == finalized[0]["results"]
     assert report["backups"] == [kept]
     assert not unchanged.exists()
     assert surviving.read_bytes() == b'{"original":true}'
@@ -384,21 +391,11 @@ def test_packaged_native_removal_updates_the_store_and_preserves_the_backup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from codex_plugin_scanner.guard import hook_removal, hook_removal_workflow
-    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
 
     if not hook_removal._supports_native_targets():
         pytest.skip("runtime does not support the native removal target")
     if hook_removal_workflow.supports_native_workflow():
         monkeypatch.setattr(hook_removal, "_native_target", lambda *_a, **_k: pytest.fail("older target path invoked"))
-    if runtime_offers("native-hook-removal-full-report-v1"):
-        native_report = hook_removal._full_native_report
-
-        def require_full_report(*args, **kwargs):
-            answer = native_report(*args, **kwargs)
-            assert answer is not None
-            return answer
-
-        monkeypatch.setattr(hook_removal, "_full_native_report", require_full_report)
     context = _context(tmp_path)
     config = context.home_dir / ".claude" / "settings.json"
     config.parent.mkdir()
