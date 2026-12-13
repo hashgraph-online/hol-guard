@@ -68,6 +68,8 @@ mod home;
 mod kubernetes;
 #[path = "native_command_link_makers.rs"]
 mod link_makers;
+#[path = "native_command_unmodeled_literal_redirects.rs"]
+mod literal_redirects;
 #[path = "native_command_unmodeled_operands.rs"]
 mod operands;
 #[path = "native_command_unmodeled_quoted_angles.rs"]
@@ -95,6 +97,7 @@ use fd_exec::{fd_exec_programs, text_outside_fd_exec_arguments};
 use find_exec::{find_exec_programs, text_outside_exec_arguments, EXEC_ACTIONS};
 use link_makers::link_precedes_a_write;
 pub(crate) use link_makers::may_leave_a_link;
+use literal_redirects::{bare_literal_redirects_only, literal_redirects_only};
 use operands::text_in_command_positions;
 pub(crate) use prefix::{launcher_body, prefix_reads_a_program_file, Handover};
 use redirections::without_redirections;
@@ -1033,49 +1036,6 @@ fn sourcing_names_its_files(
 /// literal paths.
 fn plain_after_heredocs(shell: &str) -> bool {
     !moves_data(&unquoted_literal(shell)) || literal_redirects_only(shell)
-}
-
-/// Every redirect names a literal path or is a quoted heredoc fed to `cat`,
-/// or to `python3 -` as a builtin-only program, and
-/// the rest substitutes nothing and, when a redirect names a file other than
-/// `/dev/null`, makes no link that redirect could follow. A plain home target
-/// such as `~/pr.json` names the literal path the shell expands it to (see
-/// `home`).
-fn literal_redirects_only(text: &str) -> bool {
-    redirects_only_reading(text, false)
-}
-
-/// [`literal_redirects_only`] with each inert `${NAME...}` left after the
-/// redirects are removed read as `$NAME`, the way the expansion arm reads the
-/// text without them. `id=${t%%:*}` copies a parameter exactly as `id=$t`
-/// does, yet beside a `>/dev/null` it counted as data moving, so an ordinary
-/// loop blocked outright with no approval left to give it. A redirect target
-/// is never rewritten: the projection has already refused a computed one.
-fn bare_literal_redirects_only(text: &str) -> bool {
-    redirects_only_reading(text, true)
-}
-
-fn redirects_only_reading(text: &str, bare: bool) -> bool {
-    let homed = home::with_plain_home_targets(text);
-    let text = homed.as_deref().unwrap_or(text);
-    workspace_redirects::project_naming_files(text).is_some_and(|(projected, names_files)| {
-        let projected = if bare {
-            expansion::as_bare_parameters(&projected)
-        } else {
-            projected
-        };
-        // `2>&1>log` keeps the descriptor copy in the projected text. That
-        // copy is not a file write, so it does not by itself move data.
-        let projected = projected.replace("2>&1", " ").replace("2>/dev/null", " ");
-        // The projection removed every redirect the shell would act on, or it
-        // reported nothing to project. An angle bracket still standing in it is
-        // quoted or escaped text the shell passes through as an argument: the
-        // `<address>` of a commit trailer, an HTML tag, a comparison. Reading
-        // those as data movement blocked an ordinary heredoc file write
-        // outright, with no approval left to give it.
-        let literal = unquoted_literal(&projected).replace(['<', '>'], " ");
-        !(moves_data(&literal) || (names_files && link_precedes_a_write(text, &literal)))
-    })
 }
 
 /// A backgrounded pipeline stays out of the review floor. The pipe check

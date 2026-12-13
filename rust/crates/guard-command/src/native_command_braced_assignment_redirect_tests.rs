@@ -24,8 +24,10 @@ fn a_braced_assignment_beside_a_null_redirect_is_never_an_evaluation_failure() {
             result.reason_code, "native_command_extension_evaluation_failed",
             "{command}: {detail:?}"
         );
-        assert_ne!(
-            result.minimum_action, "block",
+        // The fix restores the review the same loop gets without the
+        // redirect. It never turns that review into an allow.
+        assert_eq!(
+            result.minimum_action, "review",
             "{command}: {}",
             result.reason_code
         );
