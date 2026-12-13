@@ -114,6 +114,7 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         }
         "continuation_authority" => crate::continuation_authority_op::evaluate(args),
         "continuation_replay_plan" => crate::continuation_authority_op::replay_plan(args),
+        "continuation_request_offer" => crate::continuation_authority_op::request_offer(args),
         "projection_approval"
         | "projection_receipt"
         | "projection_surfaces"

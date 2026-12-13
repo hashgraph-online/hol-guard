@@ -88,6 +88,15 @@ def offer_wire(offer: ContinuationOffer) -> dict[str, Any]:
     return cast(dict[str, Any], _wire(asdict(offer)))
 
 
+def offer_dto(value: Mapping[str, Any]) -> ContinuationOffer:
+    from .continuation_contract import ContinuationOffer
+
+    fields = dict(value)
+    if fields["wait_deadline"] is not None:
+        fields["wait_deadline"] = datetime.fromisoformat(fields["wait_deadline"])
+    return ContinuationOffer(**fields)
+
+
 def result_wire(result: ContinuationResult) -> dict[str, Any]:
     return cast(dict[str, Any], _wire(asdict(result)))
 
