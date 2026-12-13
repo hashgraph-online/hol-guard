@@ -1298,6 +1298,14 @@ jobs:
           # The wheel carries its own runtime. Force mode fails the run on a
           # degraded native route instead of quietly testing a weaker one.
           echo "HOL_GUARD_NATIVE=force" >> "$GITHUB_ENV"
+      - name: Check installed daemon status
+        working-directory: ${{ runner.temp }}
+        env:
+          HOL_GUARD_NATIVE: auto
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+        run: >-
+          "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_daemon_status.py"
+          "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
       - name: Check installed extensions inventory
         working-directory: ${{ runner.temp }}
         env:
