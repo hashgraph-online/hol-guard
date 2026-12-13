@@ -5,9 +5,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 from threading import Lock
+from time import monotonic
 from typing import TypedDict
 
 _FAILURE_REASON_FEATURE = "hook-unavailable-failure-reason-v1"
+_FAILURE_REASON_PROBE_SECONDS = 0.05
 _UNAVAILABLE_REASON = "HOL Guard could not check this action right now. Retry the same action once."
 
 _CLI_AVAILABILITY_FEATURE = "native-hook-availability-v1"
@@ -134,9 +136,14 @@ def unavailable_reason_fields(
     from .native_runtime import native_runtime_status
 
     if not reason and failure_code == RESTART_BLOCKED_CODE:
-        capabilities = native_runtime_status(deadline_monotonic=deadline).capabilities
-        if capabilities is not None and _FAILURE_REASON_FEATURE in capabilities.features:
-            return {"failure_code": failure_code}
+        now = monotonic()
+        probe_deadline = now + _FAILURE_REASON_PROBE_SECONDS
+        if deadline is not None:
+            probe_deadline = min(deadline, probe_deadline)
+        if probe_deadline > now:
+            capabilities = native_runtime_status(deadline_monotonic=probe_deadline).capabilities
+            if capabilities is not None and _FAILURE_REASON_FEATURE in capabilities.features:
+                return {"failure_code": failure_code}
         # Older launchers need the repair message as literal text.
         reason = native_unavailable_reason(failure_code, _UNAVAILABLE_REASON)
     if reason and reason != _UNAVAILABLE_REASON:

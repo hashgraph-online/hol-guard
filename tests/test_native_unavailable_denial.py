@@ -202,6 +202,7 @@ def test_unavailable_native_uses_standalone_rust_document_when_resident_is_down(
 def test_unavailable_native_encodes_the_failure_for_the_installed_runtime(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, native_reason: bool
 ) -> None:
+    from codex_plugin_scanner.guard import native_hook_availability as availability
     from codex_plugin_scanner.guard import native_runtime
     from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
 
@@ -213,16 +214,27 @@ def test_unavailable_native_encodes_the_failure_for_the_installed_runtime(
 
     monkeypatch.setattr(evidence, "native_unavailable_event_response", native)
     features = {"hook-unavailable-failure-reason-v1"} if native_reason else set()
+    deadlines: list[float] = []
+
+    def status(*, deadline_monotonic: float) -> object:
+        deadlines.append(deadline_monotonic)
+        return SimpleNamespace(capabilities=SimpleNamespace(features=features))
+
+    monkeypatch.setattr(availability, "monotonic", lambda: 100.0)
     monkeypatch.setattr(
         native_runtime,
         "native_runtime_status",
-        lambda **_: SimpleNamespace(capabilities=SimpleNamespace(features=features)),
+        status,
     )
     from codex_plugin_scanner.guard.native_resident_client import record_native_resident_client_failure_code
 
     record_native_resident_client_failure_code("native_resident_restart_circuit_open")
     try:
-        host = SimpleNamespace(metrics=SimpleNamespace(record_route=lambda _route: None), activity_writer=None)
+        host = SimpleNamespace(
+            metrics=SimpleNamespace(record_route=lambda _route: None),
+            activity_writer=None,
+            _apply_structured_unavailable_overlay=lambda response, **_: response,
+        )
         evidence._record_unavailable_native(
             cast(Any, host),
             {"hook_event_name": "PreToolUse", "tool_name": "Bash"},
@@ -230,14 +242,17 @@ def test_unavailable_native_encodes_the_failure_for_the_installed_runtime(
             event_name="PreToolUse",
             reason_code="native_pre_tool_unavailable",
             guard_home=tmp_path,
+            structured_outage=evidence.StructuredOutage(tmp_path, 100.02) if native_reason else None,
         )
     finally:
         record_native_resident_client_failure_code(None)
     if native_reason:
+        assert deadlines == [100.02]
         assert seen["failure_code"] == "native_resident_restart_circuit_open"
         assert "reason" not in seen
         assert "prompt_reason" not in seen
     else:
+        assert deadlines == [100.05]
         assert "hol-guard repair" in str(seen["reason"])
         assert "failure_code" not in seen
 

@@ -146,7 +146,8 @@ def _record_unavailable_native(
 ) -> dict[str, object]:
     failure_code = native_resident_client_failure_code()
     submit = getattr(host.activity_writer, "submit_pre_tool_activity", None)
-    reason_fields = unavailable_reason_fields(reason, failure_code, deadline)
+    reason_deadline = structured_outage.deadline if deadline is None and structured_outage is not None else deadline
+    reason_fields = unavailable_reason_fields(reason, failure_code, reason_deadline)
     try:
         native = native_unavailable_event_response(
             payload,
