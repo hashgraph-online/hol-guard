@@ -12616,6 +12616,48 @@
       "expect": "allow"
     },
     {
+      "id": "post-tool-print-setup-guide-with-described-placeholders",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "cat portal/docs/setup.md"
+      },
+      "tool_response": {
+        "stdout": "# Local setup\n\n1. Copy the template and fill in each value:\n\n    export DATABASE_PASSWORD=<your database password>\n    export API_TOKEN=\"<token from the dashboard>\"\n\n2. Seed the admin account with\n   `configure(enabled=True, admin_password=<a locally generated value>, retries=3)`.\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "post-tool-grep-setup-guide-described-placeholder-lines",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "grep -n -i 'export\\|password' portal/docs/setup.md"
+      },
+      "tool_response": {
+        "stdout": "5:    export DATABASE_PASSWORD=<your database password>\n6:    export API_TOKEN=\"<token from the dashboard>\"\n9:   `configure(enabled=True, admin_password=<a locally generated value>, retries=3)`.\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "omp-read-auth-feature-directory",
       "fix_area": "read",
       "harnesses": [
