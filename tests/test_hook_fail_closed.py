@@ -58,7 +58,9 @@ def test_review_queue_failure_stays_blocked_if_resident_cannot_render(
         reason_code="native_review_queue_failed",
         reason="HOL Guard could not record this review for approval.",
     )
-    assert response["hookSpecificOutput"]["permissionDecision"] == "deny"
+    hook_output = response["hookSpecificOutput"]
+    assert isinstance(hook_output, dict)
+    assert hook_output["permissionDecision"] == "deny"
     assert "approval_url" not in response
 
 
