@@ -140,7 +140,8 @@ fn silent_omp_local_setup_keeps_the_review_without_waiting() {
             inputs.setup_reason = Some(setup("example", surface, false, &[], true, changed));
             let response = answer(&inputs, None);
             let text = response["reason"].as_str().unwrap();
-            assert!(text.contains("example") && text.contains("Do not poll"));
+            assert!(text.contains(inputs.setup_reason.as_deref().unwrap()));
+            assert!(text.contains("Do not poll"));
             assert!(!text.contains("approvals wait"));
             assert_eq!(response["decision"], "deny");
             assert_eq!(response["approval_resume"]["request_id"], "abc");
