@@ -385,6 +385,34 @@ fn a_poll_pipeline_stage_that_writes_or_runs_its_input_keeps_its_answer() {
     }
 }
 
+/// A counted poll written after a plain list opens the way the same poll does
+/// at the start of the text, with the list in front run once before it.
+#[test]
+fn a_counted_poll_after_a_plain_list_allows() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        r#"sleep 1; for i in 1 2 3; do n=$(gh pr checks 12 --repo example-org/widgets | wc -l); [ "$n" -eq 0 ] && break; sleep 5; done; echo "left: $n""#,
+        "gh pr view 12 --repo example-org/widgets\nfor i in $(seq 1 5); do n=$(gh pr checks 12 --repo example-org/widgets | wc -l); [ \"$n\" -eq 0 ] && break; sleep 5; done",
+    ] {
+        assert_eq!(decision(&controls, command).0, "allow", "{command}");
+    }
+}
+
+/// The list in front may not bind or expand what the poll reads, may not gate
+/// the poll, and the poll's own steps keep their answers.
+#[test]
+fn a_counted_poll_after_a_list_that_binds_or_gates_it_keeps_its_answer() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        r#"n=0; for i in 1 2; do n=$(gh pr checks 12 --repo example-org/widgets | wc -l); [ "$n" -eq 0 ] && break; sleep 5; done; rm -rf build"#,
+        r#"sleep 1; for i in 1 2; do n=$(cat ~/.ssh/id_rsa | wc -l); [ "$n" -eq 0 ] && break; sleep 5; done"#,
+        r#"sleep 1; for i in 1 2; do n=$(gh pr checks 12 --repo example-org/widgets | wc -l); [ "$n" -eq 0 ] && break; rm -rf build; done"#,
+        r#"gh pr view 12 --repo example-org/widgets && for i in 1 2; do n=$(gh pr checks 12 --repo example-org/widgets | sh); [ "$n" -eq 0 ] && break; sleep 5; done"#,
+    ] {
+        assert_ne!(decision(&controls, command).0, "allow", "{command}");
+    }
+}
+
 #[test]
 fn a_loop_label_may_print_a_jq_filter_that_joins_with_a_quoted_space() {
     let controls = controls(github("enabled", None), false);
