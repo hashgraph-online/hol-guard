@@ -24,7 +24,6 @@ use serde_json::{json, Map, Value};
 use crate::codex_request_resume_capabilities::capabilities;
 use crate::codex_request_resume_live::defer_live;
 use crate::codex_request_resume_store::{self as store, ResumeSeed, ResumeUpdate};
-use crate::codex_request_resume_worker::payload as resume_payload;
 use crate::codex_thread_continue_op::{continue_thread, ContinueRequest};
 use crate::guard_store_db::{StoreError, StoreResult};
 use crate::guard_store_json::py_str;
@@ -75,7 +74,7 @@ pub(crate) fn evaluate_codex_request_resume_request(
     let request_sha256 = request_digest_with_limit(request, CODEX_REQUEST_RESUME_MAX_BYTES)
         .map_err(|_| "native_codex_request_resume_too_large".to_owned())?;
     let (status, code, payload) = match evaluate(request) {
-        Ok(Outcome::Resume(resume)) => ("ok", "ok", Some(resume_payload(request, resume))),
+        Ok(Outcome::Resume(resume)) => ("ok", "ok", Some(json!({ "resume": resume }))),
         Ok(Outcome::Refused(error)) => ("ok", "ok", Some(json!({ "error": error }))),
         Ok(Outcome::Capabilities {
             socket_available,

@@ -41,11 +41,6 @@ pub(super) fn reply(payload: &[u8], response: Vec<u8>, deadline: Instant) -> Vec
     if let Some(answer) = answer_unknown_continuation_projection(payload, &decoded, deadline) {
         return answer;
     }
-    if let Some(answer) =
-        crate::codex_request_resume_worker::legacy_reply(payload, &decoded, deadline)
-    {
-        return answer;
-    }
     if let Some(answer) = answer_legacy_review_event(payload, &decoded, deadline) {
         return answer;
     }

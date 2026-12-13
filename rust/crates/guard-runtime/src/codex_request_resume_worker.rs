@@ -1,5 +1,5 @@
 //! Derive bounded continuation evidence from an already completed retry.
-//! The client may see an older resident's reply. Never repeat the send.
+//! Only the client projects evidence. The resident always returns the resume record.
 
 use guard_contracts::{
     CodexRequestResumeRequestV1, CODEX_REQUEST_RESUME_MAX_BYTES,
@@ -32,27 +32,28 @@ fn result(resume: &Value) -> Value {
     json!({"status":status,"reason":reason})
 }
 
-pub(crate) fn payload(request: &CodexRequestResumeRequestV1, resume: Option<Value>) -> Value {
-    let mut payload = json!({"resume":resume});
-    if request.call == "retry" && payload["resume"].is_object() {
-        payload["worker_result"] = result(&payload["resume"]);
-    }
-    payload
-}
-
-pub(crate) fn legacy_reply(bytes: &[u8], response: &Value, deadline: Instant) -> Option<Vec<u8>> {
-    if response["schema"] != CODEX_REQUEST_RESUME_RESULT_SCHEMA
-        || response["status"] != "ok"
-        || response["code"] != "ok"
-        || !response["payload"]["resume"].is_object()
-        || response["payload"].get("worker_result").is_some()
-        || response["payload"].get("error").is_some()
+pub(crate) fn project(bytes: &[u8], reply: &[u8], deadline: Instant) -> Option<Vec<u8>> {
+    // Skip unrelated client operations without decoding their envelopes.
+    if bytes.len() > CODEX_REQUEST_RESUME_MAX_BYTES
+        || !std::str::from_utf8(bytes)
+            .ok()?
+            .contains("codex_request_resume")
         || Instant::now() >= deadline
     {
         return None;
     }
     let envelope = crate::strict_json_value(bytes).ok()?;
     if envelope["operation"] != "codex_request_resume" {
+        return None;
+    }
+    let mut response = crate::strict_json_value(reply).ok()?;
+    if response["schema"] != CODEX_REQUEST_RESUME_RESULT_SCHEMA
+        || response["status"] != "ok"
+        || response["code"] != "ok"
+        || !response["payload"]["resume"].is_object()
+        || response["payload"].get("error").is_some()
+        || Instant::now() >= deadline
+    {
         return None;
     }
     let request: CodexRequestResumeRequestV1 =
@@ -65,9 +66,8 @@ pub(crate) fn legacy_reply(bytes: &[u8], response: &Value, deadline: Instant) ->
     {
         return None;
     }
-    let mut answer = response.clone();
-    answer["payload"]["worker_result"] = result(&response["payload"]["resume"]);
-    serde_json::to_vec(&answer).ok()
+    response["payload"]["worker_result"] = result(&response["payload"]["resume"]);
+    serde_json::to_vec(&response).ok()
 }
 
 #[cfg(test)]
@@ -75,7 +75,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_older_reply_must_match_the_retry_before_projection() {
+    fn evidence_requires_the_bound_retry_reply() {
         let request: CodexRequestResumeRequestV1 = serde_json::from_value(json!({
             "schema": CODEX_REQUEST_RESUME_REQUEST_SCHEMA, "call": "retry",
             "request_id": "worker", "approval_request_id": "approval",
@@ -96,14 +96,14 @@ mod tests {
             "payload":{"resume":resume}
         });
         let deadline = Instant::now() + std::time::Duration::from_secs(5);
-        let projected = legacy_reply(&bytes, &reply, deadline).unwrap();
+        let wire = serde_json::to_vec(&reply).unwrap();
+        let projected = project(&bytes, &wire, deadline).unwrap();
         let value: Value = serde_json::from_slice(&projected).unwrap();
-        assert_eq!(value["payload"], payload(&request, Some(resume)));
+        assert_eq!(value["payload"]["resume"], resume);
         assert_eq!(value["payload"]["worker_result"]["status"], "resumed");
-        assert!(legacy_reply(&bytes, &value, deadline).is_none());
-        assert!(legacy_reply(&bytes, &reply, Instant::now()).is_none());
+        assert!(project(&bytes, &wire, Instant::now()).is_none());
         reply["request_sha256"] = json!("sha256:wrong");
-        assert!(legacy_reply(&bytes, &reply, deadline).is_none());
+        assert!(project(&bytes, &serde_json::to_vec(&reply).unwrap(), deadline).is_none());
     }
 
     #[test]
