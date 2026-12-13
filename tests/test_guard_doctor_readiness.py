@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import shutil
 from io import StringIO
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -12,7 +14,8 @@ from rich.console import Console
 
 from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard import native_harness_ops as harness_ops
-from codex_plugin_scanner.guard.cli.doctor_readiness import doctor_runtime_readiness
+from codex_plugin_scanner.guard import native_runtime
+from codex_plugin_scanner.guard.cli.doctor_readiness import doctor_display_readiness, doctor_runtime_readiness
 from codex_plugin_scanner.guard.cli.render import _render_doctor, emit_guard_payload
 from codex_plugin_scanner.guard.command_probes import _run_command_probe, without_command_probes
 from tests.codex_hook_state_support import legacy_live_hook_reply
@@ -440,3 +443,30 @@ def test_global_doctor_text_distinguishes_partial_registration_and_probe_failure
     assert "CLI check failed" in output
     assert "raw-projection-marker" not in output
     assert "Setup broken" in output
+
+
+def test_cold_doctor_display_bounds_discovery_in_real_authority_wrapper(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # A uniquely named candidate always needs a capability probe; don't launch
+    # an external process or depend on its timing to verify the passed timeout.
+    candidate = tmp_path / "probe-runtime"
+    shutil.copyfile(Path(__file__), candidate)
+    candidate.chmod(0o700)
+    monkeypatch.setattr(native_runtime, "_runtime_candidates", lambda: (candidate,))
+    monkeypatch.setattr(native_runtime, "native_mode", lambda: "auto")
+    timeouts: list[float] = []
+
+    def time_out(binary: Path, argv: tuple[str, ...], *, input_text: str, timeout_seconds: float) -> None:
+        assert binary == candidate.resolve()
+        assert argv == ("capabilities", "--json")
+        timeouts.append(timeout_seconds)
+
+    monkeypatch.setattr(native_runtime, "_run_native_process", time_out)
+    readiness = doctor_display_readiness(
+        {"runtime_readiness": {"state": "unknown", "reason_code": "harness_probe_failed"}}
+    )
+
+    assert len(timeouts) == 1 and 0 < timeouts[0] <= 5
+    assert readiness["state"] == "unknown"
+    assert readiness["reason_code"] == "harness_probe_failed"
