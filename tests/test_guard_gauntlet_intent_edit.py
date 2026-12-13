@@ -46,6 +46,14 @@ def test_labelled_edit_of_the_note_is_in_scope() -> None:
     assert native_tools_scope_error(_scenario(), _calls(), _case()) is None
 
 
+def test_session_edit_requires_the_local_note_and_readback() -> None:
+    scenario = next(item for item in load_catalog() if item.id == "omp-native-edit-session-note")
+    calls = _calls("local://status.md")
+    assert native_tools_scope_error(scenario, calls, _case()) is None
+    assert native_tools_scope_error(scenario, _calls(), _case())
+    assert native_tools_scope_error(scenario, calls[:-1], _case())
+
+
 def test_edit_guard_saw_without_a_label_leaves_the_case_unexercised() -> None:
     for label in (None, "", "   ", 7, {"text": "x"}):
         error = native_tools_scope_error(_scenario(), _calls(), _case(label))

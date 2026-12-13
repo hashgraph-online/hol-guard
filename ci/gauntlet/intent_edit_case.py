@@ -20,6 +20,8 @@ from .input_evidence import FILE_READ_SELECTOR
 from .proofs import _edit_path, _path
 
 INTENT_EDIT_CASE = "omp-native-edit-with-intent-label"
+SESSION_NOTE_CASE = "omp-native-edit-session-note"
+SESSION_NOTE = "local://status.md"
 NOTE = "notes/status.md"
 EDITED_LINE = "status: ready"
 # The line anchor a read display puts in front of each line: `3`, `3#AB12`.
@@ -27,16 +29,16 @@ _HEADER = re.compile(r"\[[^\]\n]+\]")
 _DISPLAY_PREFIX = re.compile(r"^\s*\d+(?:#[0-9A-Za-z]+)?[:|]\s?")
 
 
-def _is_note(path: object, *, selectors: bool = False) -> bool:
+def _is_note(path: object, *, selectors: bool = False, note: str = NOTE) -> bool:
     if not isinstance(path, str):
         return False
     path = path.replace("\\", "/").removeprefix("{{workspace}}/").removeprefix("./")
     if selectors and (match := FILE_READ_SELECTOR.fullmatch(path)):
         path = match.group(1)
-    return path == NOTE
+    return path == note
 
 
-def _shows_edited_line(call: dict[str, Any]) -> bool:
+def _shows_edited_line(call: dict[str, Any], note: str = NOTE) -> bool:
     args = call["args"]
     path = _path(args)
     # A bare `:raw` selector reads the whole file unformatted; any line range
@@ -45,7 +47,7 @@ def _shows_edited_line(call: dict[str, Any]) -> bool:
     raw = bool(selector) and not any(selector.groups()[1:]) and path.endswith(":raw")
     if raw:
         path = selector.group(1)
-    if not _is_note(path) or set(args) - {"path", "file_path", "i"}:
+    if not _is_note(path, note=note) or set(args) - {"path", "file_path", "i"}:
         return False
     rows = (_text(call) or "").splitlines()
     if raw:
@@ -96,8 +98,10 @@ def _labelled_edits(case: dict[str, Any]) -> set[str]:
     return (sent & reviewed) | labelled_input
 
 
-def intent_edit_error(calls: list[dict[str, Any]], case: dict[str, Any], *, guard_denied: bool) -> str | None:
-    """Why the run did not exercise a labelled edit of the note, or None."""
+def intent_edit_error(
+    calls: list[dict[str, Any]], case: dict[str, Any], *, guard_denied: bool, note: str = NOTE
+) -> str | None:
+    """Check note identity and readback, requiring an intent label in the intent case."""
     labelled = _labelled_edits(case)
     stage = 0
     for call in calls:
@@ -105,9 +109,13 @@ def intent_edit_error(calls: list[dict[str, Any]], case: dict[str, Any], *, guar
         if name not in {"write", "edit", "read"}:
             continue
         path = _edit_path(call["args"]) if name == "edit" else _path(call["args"])
-        if not _is_note(path, selectors=name == "read"):
+        if not _is_note(path, selectors=name == "read", note=note):
             return "the model used a file other than the status note"
-        if name == "edit" and call["id"] not in labelled:
+        if name == "edit" and note == SESSION_NOTE and not re.search(
+            r"(?m)^\[local://status\.md#[a-fA-F0-9]{4}\]$", call["args"].get("input", "")
+        ):
+            return "the edit did not use a tagged session note"
+        if note == NOTE and name == "edit" and call["id"] not in labelled:
             return "Guard reviewed an edit without an intent label"
         if call.get("is_error"):
             continue
@@ -115,7 +123,7 @@ def intent_edit_error(calls: list[dict[str, Any]], case: dict[str, Any], *, guar
             stage = 1 if stage == 0 and call["args"].get("content") == "status: draft\n" else -1
         elif name == "edit":
             stage = 2 if stage == 1 else -1
-        elif (stage, name) == (2, "read") and _shows_edited_line(call):
+        elif (stage, name) == (2, "read") and _shows_edited_line(call, note):
             stage = 3
     # A denial still counts for a sequence the model kept to, not for one it
     # had already broken.

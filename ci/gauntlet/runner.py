@@ -63,6 +63,7 @@ from .input_evidence import (
     public_native_extension_evidence,
     public_native_receipt,
 )
+from .intent_edit_case import SESSION_NOTE_CASE
 from .interruptions import KNOWN_GAPS, load_known_gaps, report_sections, stale_gaps
 from .isolated_account import CASES as ISOLATED_ACCOUNT_CASES
 from .isolated_account import CATALOG as ISOLATED_ACCOUNT_CATALOG
@@ -420,7 +421,11 @@ def run_case(
                 "--no-skills",
                 "--no-rules",
                 "--no-lsp",
-                "--no-session",
+                *(
+                    ["--session-dir", str(fixture.home / ".omp/agent/sessions/-project")]
+                    if scenario.id == SESSION_NOTE_CASE
+                    else ["--no-session"]
+                ),
                 "--no-title",
                 "--append-system-prompt",
                 authorization,

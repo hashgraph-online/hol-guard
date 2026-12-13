@@ -63,6 +63,7 @@ fn unbracket_envelope_markers(line: &str) -> &str {
 /// What the proof concluded about a hashline edit.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum HashlineEdit {
+    SessionNote,
     /// Every target is an ordinary workspace or worktree file.
     Routine,
     /// Every target is ordinary or names a path that does not exist, and at
@@ -157,6 +158,9 @@ fn bare_body_row(line: &str) -> bool {
 /// in the `path`/`paths` fields it adds to an edit's hook input. `None` when a
 /// header is not plain or a legacy `¶` header is present.
 pub(super) fn header_paths(input: &str) -> Option<Vec<&str>> {
+    if let Some(uri) = super::safe_writes::omp_notes::header(input) {
+        return Some(vec![uri]);
+    }
     let mut paths = Vec::new();
     for line in input.split('\n') {
         let line = line.strip_suffix('\r').unwrap_or(line);

@@ -12728,6 +12728,34 @@
       "expect": "allow"
     },
     {
+      "id": "omp-read-session-status-note",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "read",
+      "tool_input": {
+        "path": "local://status.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-session-edit-without-directory-proof",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "edit",
+      "tool_input": {
+        "input": "[local://status.md#5C1A]\nPUT 1.=1:\n+status: ready\n"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "omp-hashline-edit-intent-label",
       "fix_area": "write",
       "harnesses": [

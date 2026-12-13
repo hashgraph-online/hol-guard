@@ -42,7 +42,7 @@ fn normal_parts(path: &Path) -> Option<Vec<&str>> {
 }
 
 /// A visible Markdown name that is not an agent instruction file.
-fn plan_note_name(name: &str) -> bool {
+pub(super) fn plan_note_name(name: &str) -> bool {
     !name.starts_with('.')
         && Path::new(name)
             .extension()

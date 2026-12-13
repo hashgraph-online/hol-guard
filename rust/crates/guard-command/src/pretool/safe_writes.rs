@@ -6,6 +6,8 @@ mod copies;
 mod hooks_path;
 #[path = "mkdir_targets.rs"]
 mod mkdir_targets;
+#[path = "omp_session_notes.rs"]
+pub(super) mod omp_notes;
 #[path = "plan_note_writes.rs"]
 mod plan_notes;
 #[path = "write_target_screens.rs"]
