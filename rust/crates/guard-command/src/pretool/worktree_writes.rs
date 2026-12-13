@@ -48,6 +48,23 @@ pub(super) fn worktree_of_repository_under(workspace: &Path, target: &Path) -> b
     linked_worktree(target).is_some_and(|(_, common)| common.starts_with(workspace))
 }
 
+/// Whether `target` lies in a linked worktree of a repository kept inside the
+/// session folder. A session opened on a folder of checkouts is not itself a
+/// repository, so [`same_repository_worktree`] never holds there, yet the
+/// `git worktree add /tmp/<name>` checkout of one of those repositories is the
+/// same work. A folder holding the home directory proves nothing: every
+/// repository on the machine would be "inside" it.
+pub(super) fn session_folder_worktree(
+    workspace: &Path,
+    target: &Path,
+    home_dir: Option<&str>,
+) -> bool {
+    home_dir
+        .and_then(|home| std::fs::canonicalize(home).ok())
+        .is_some_and(|home| !home.starts_with(workspace) && !home.starts_with(target))
+        && worktree_of_repository_under(workspace, target)
+}
+
 /// The checkout root and shared Git directory of the linked worktree holding
 /// `target`, when its registration links back to it.
 fn linked_worktree(target: &Path) -> Option<(PathBuf, PathBuf)> {

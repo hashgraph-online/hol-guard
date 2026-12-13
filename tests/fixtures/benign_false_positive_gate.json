@@ -12762,6 +12762,50 @@
       "expect": "allow"
     },
     {
+      "id": "omp-write-session-folder-tmp-worktree",
+      "fix_area": "write",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "write",
+      "tool_input": {
+        "path": "${TMP_ORG_WT}/src/index.ts",
+        "content": "export const railStage = 2;\n"
+      },
+      "cwd": "tmp_org",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-hashline-edit-session-folder-tmp-worktree-two-files",
+      "fix_area": "write",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "edit",
+      "tool_input": {
+        "input": "[${TMP_ORG_WT}/src/index.ts#5C1A]\nPUT >$:\n+export const railLimit = 3;\n[${TMP_ORG_WT}/tests/index.test.ts#7D2B]\nPUT >$:\n+// railLimit is covered by the stage test.\n"
+      },
+      "cwd": "tmp_org",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-write-tmp-worktree-of-repository-outside-session",
+      "fix_area": "write",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "write",
+      "tool_input": {
+        "path": "${TMP_ORG_WT}/src/index.ts",
+        "content": "export const railStage = 2;\n"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "omp-hashline-edit-padded-header-sibling-note",
       "fix_area": "write",
       "harnesses": [
