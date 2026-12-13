@@ -40,7 +40,7 @@ class ScanQualitySignals:
     """Quality context shown beside the scan verdict without changing its gate."""
 
     score_delta: int
-    coverage_percent: int
+    check_coverage_percent: int
     points_covered: int
     points_available: int
     confidence: str
@@ -82,7 +82,7 @@ def build_scan_quality_signals(
     )
     return ScanQualitySignals(
         score_delta=resolved_effective_score - resolved_raw_score,
-        coverage_percent=int(coverage["coveragePercent"]),
+        check_coverage_percent=int(coverage["checkCoveragePercent"]),
         points_covered=int(coverage["pointsCovered"]),
         points_available=int(coverage["pointsAvailable"]),
         confidence=str(decision["confidence"]),
@@ -209,7 +209,8 @@ def build_scan_pr_comment_body(
         f"- Policy profile: `{profile}`",
         f"- Max severity: `{severity_label}`",
         f"- Findings: `{sum(result.severity_counts.values())}`",
-        f"- Coverage: `{quality.coverage_percent}%` ({quality.points_covered}/{quality.points_available} points)",
+        f"- Check coverage: `{quality.check_coverage_percent}%`",
+        f"- Points earned: `{quality.points_covered}/{quality.points_available}`",
         f"- Confidence: `{quality.confidence}`",
         f"- Evidence freshness: `{quality.freshness}`",
         f"- Evidence age: `{quality.evidence_age}`",

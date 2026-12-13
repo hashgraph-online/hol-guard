@@ -404,10 +404,10 @@ pub(super) fn safe_hol_guard_arguments(arguments: &[String]) -> bool {
     matches!(
         words.as_slice(),
         ["--version"]
-            | ["status" | "doctor" | "settings"]
+            | ["status" | "settings"]
             | ["daemon", "status"]
             | ["daemon", "ensure"]
-            | ["status" | "doctor" | "settings", "--json"]
+            | ["status" | "settings", "--json"]
             | ["settings", "list" | "explain" | "doctor"]
             | ["settings", "list" | "explain" | "doctor", "--json"]
             | ["daemon", "status", "--json"]
@@ -418,6 +418,7 @@ pub(super) fn safe_hol_guard_arguments(arguments: &[String]) -> bool {
             | ["runtime", "posture"]
             | ["runtime", "posture", "--json"]
     ) || help_request(&words)
+        || doctor::doctor_inspection(&words)
         || command_inspection(&words)
         || approval_inspection(&words)
         || record_inspection(&words)
@@ -425,6 +426,7 @@ pub(super) fn safe_hol_guard_arguments(arguments: &[String]) -> bool {
         || posture_inspection(&words)
         || cloud_actions::cloud_actions_inspection(&words)
         || network::network_inspection(&words)
+        || controls::controls_inspection(&words)
 }
 
 /// `hol-guard explain <target>` prints the evidence Guard already holds for
@@ -781,6 +783,12 @@ mod cloud_actions;
 
 #[path = "guard_diagnostics_network.rs"]
 mod network;
+
+#[path = "guard_diagnostics_doctor.rs"]
+mod doctor;
+
+#[path = "guard_diagnostics_controls.rs"]
+mod controls;
 
 #[cfg(test)]
 #[path = "guard_diagnostics_tests.rs"]

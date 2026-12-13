@@ -61,23 +61,7 @@ if TYPE_CHECKING:
 from ._commands_shared import *
 from .commands_parser_helpers import *
 from ..browser_opener import open_browser_url
-from .commands_support_hook_payload_loader import _load_hook_payload as _load_hook_payload_impl
 
-
-def _load_hook_payload(
-    event_file: str | None,
-    *,
-    input_text: str | None = None,
-    harness: str | None = None,
-    normalize: bool = True,
-) -> dict[str, object]:
-    """Load the raw hook payload; the native runtime prepares it per harness.
-
-    ``harness`` and ``normalize`` are accepted for the hook command's call
-    shape and ignored: Python never rewrites a payload before native authority.
-    """
-
-    return _load_hook_payload_impl(event_file, input_text=input_text)
 
 _BLOCKING_ACTIONS = frozenset({"review", "require-reapproval", "sandbox-required", "block"})
 
@@ -400,6 +384,5 @@ __all__ = [
     "_approval_center_browser_url",
     "_approval_surface_policy_for_flow", "_browser_url_with_guard_params", "_coalesce_string",
     "_headless_approval_resolver", "_hook_action_envelope",
-    "_load_hook_payload",
     "_open_approval_center", "_public_approval_center_url",
 ]

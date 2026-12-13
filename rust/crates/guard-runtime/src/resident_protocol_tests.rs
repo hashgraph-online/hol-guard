@@ -111,6 +111,44 @@ fn approval_requests_have_a_smaller_raw_payload_bound() {
 }
 
 #[test]
+fn agent_network_hook_requires_an_alpha_runtime_and_explicit_opt_in() {
+    let (store, root) = policy_store();
+    let request = serde_json::to_vec(&serde_json::json!({
+        "operation": "agent_network_hook",
+        "request": {"effect": "Prepare", "binding": {
+            "schema_version": guard_contracts::AGENT_NETWORK_HOOK_SCHEMA_V1,
+            "network_id": "example-network",
+            "recipient_key_id": "example-recipient",
+            "capability_digest": "a".repeat(64),
+            "content_class": "encrypted_context",
+            "policy_generation": 1,
+            "effect_digest": "b".repeat(64),
+        }},
+    }))
+    .unwrap();
+    let eligible = crate::guard_config_load::network_alpha_eligible();
+    if !eligible {
+        fs::write(
+            root.join("config.toml"),
+            "experimental_agent_networks_enabled = true\n",
+        )
+        .unwrap();
+    }
+    let expected = if eligible {
+        "native_agent_network_disabled"
+    } else {
+        "native_request_schema_unsupported"
+    };
+    let error = evaluate_resident_bytes(&request, Some(&store)).unwrap_err();
+    assert_eq!(error, expected);
+    let reply: Value = serde_json::from_slice(&safe_error_response(&error, false)).unwrap();
+    assert_eq!(reply["error"], expected);
+    assert_eq!(reply["retryable"], false);
+    drop(store);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn resident_workspace_enrollment_requires_canonical_absolute_candidate() {
     let (store, root) = policy_store();
     let relative = br#"{"operation":"workspace_review_authority_enroll","request":{"record_path":"relative.json"}}"#;

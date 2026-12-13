@@ -366,9 +366,8 @@ except TimeoutError:
 def test_mutation_journal_contains_identities_and_no_private_contents(tmp_path: Path) -> None:
     import json
 
-    from codex_plugin_scanner.guard.codex_hook_integrity import atomic_write_text
     from codex_plugin_scanner.guard.native_owned import codex_install_transaction
-    from tests.codex_hook_integrity_fixtures import restore_private_file
+    from tests.codex_hook_integrity_fixtures import atomic_write_text, restore_private_file
 
     home = tmp_path / "guard-home"
     config = tmp_path / "home/.codex/config.toml"
@@ -399,7 +398,7 @@ def test_cached_launch_retains_exact_previous_artifact_identity(
         home_dir=tmp_path / "home", workspace_dir=None, guard_home=tmp_path / "guard-home", home_override_explicit=True
     )
     source_root = Path(codex.__file__).resolve().parents[2]
-    files = [path for role, path in codex._hook_manifest_spec(context).packaged_file_paths if role != "bridge"]
+    files = harness_support.codex_generation_sources(codex._hook_manifest_spec(context))
     # Two immutable package layouts with identical reviewed code, so this
     # models a path/format migration without authenticating altered code.
     for generation in ("old", "new"):
@@ -451,14 +450,14 @@ def test_retained_launch_cap_revokes_oldest_without_accepting_changed_argv(
 
     from codex_plugin_scanner.guard import codex_harness_client as codex
     from codex_plugin_scanner.guard import codex_hook_runtime_trust as runtime_trust
-    from codex_plugin_scanner.guard.codex_hook_integrity import load_authenticated_hook_manifest_path
+    from tests.codex_hook_integrity_fixtures import load_authenticated_hook_manifest_path
 
     context = HarnessContext(
         home_dir=tmp_path / "home", workspace_dir=None, guard_home=tmp_path / "guard-home", home_override_explicit=True
     )
     source_root = Path(codex.__file__).resolve().parents[2]
     adapter_path = Path(codex.__file__).relative_to(source_root)
-    files = [path for role, path in codex._hook_manifest_spec(context).packaged_file_paths if role != "bridge"]
+    files = harness_support.codex_generation_sources(codex._hook_manifest_spec(context))
     commands = []
     for number in range(10):
         root = tmp_path / f"generation-{number}"

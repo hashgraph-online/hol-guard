@@ -13,7 +13,7 @@
 //! nested substitution or a body the lexer cannot read keeps it opaque too.
 
 use super::super::assignment;
-use super::super::lex::{items, tokenize};
+use super::super::lex::{items, names_variable, tokenize, Stage, Token};
 
 /// The command with each `$(...)` replaced by `$` and filler of the same
 /// width, once every body `holds`; the command itself when it has none.
@@ -105,4 +105,30 @@ pub(super) fn steers(
                     .iter()
                     .map(|&(from, to)| &chars[from..to]),
             ))
+}
+
+/// Whether a step runs `echo`, or `printf` with no option that could be
+/// `-v`, under its own name with no leading assignment: such a step writes
+/// to its output and sets no variable, whatever words it prints.
+pub(super) fn prints_only(stage: &[(usize, usize)], chars: &[char]) -> bool {
+    match command_word(stage, 0, chars) {
+        Some(Some(word)) if word == "echo" => true,
+        Some(Some(word)) if word == "printf" => {
+            !super::sets_a_variable(stage[1..].iter().map(|&(from, to)| &chars[from..to]))
+        }
+        _ => false,
+    }
+}
+
+/// Whether a step of `list` mentions the variable `name` and might set it.
+/// A step that only prints sets nothing, so `printf 'HOME=%s\n' "$HOME"`
+/// labels the value it prints and leaves the projection standing.
+pub(super) fn some_step_may_set(list: &[(Vec<Stage>, Token)], chars: &[char], name: &str) -> bool {
+    list.iter().flat_map(|(stages, _)| stages).any(|stage| {
+        let text: String = stage
+            .iter()
+            .flat_map(|&(from, to)| chars[from..to].iter().chain([&' ']))
+            .collect();
+        names_variable(&text, |named| named == name) && !prints_only(stage, chars)
+    })
 }

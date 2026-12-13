@@ -675,7 +675,7 @@ fn http_header_value<'a>(headers: &'a BTreeMap<String, String>, name: &str) -> O
 /// `DPoP-Nonce` header is present (and whose `error` field, when JSON, is one
 /// of `use_dpop_nonce` / `invalid_dpop_proof`) carries the nonce for the
 /// retry.
-fn dpop_nonce_from_http_error(
+pub(crate) fn dpop_nonce_from_http_error(
     status: u16,
     headers: &BTreeMap<String, String>,
     payload: Option<&Value>,
@@ -827,6 +827,8 @@ fn sync_exchange(
     nonce_fast_path: bool,
     budget: Option<&SyncBudget>,
 ) -> Result<SyncResponse, SyncFetchError> {
+    // Only the inventory caller can recheck permission before resending file bytes.
+    let capture_upload = request.headers.contains_key("X-Guard-Capture-Revision");
     let mut current_request = request.clone();
     let mut current_timeout = timeout_seconds;
     let mut retried_timeout = false;
@@ -856,6 +858,13 @@ fn sync_exchange(
                 headers,
                 body,
             }) => {
+                if capture_upload {
+                    return Err(SyncFetchError::Http(SyncHttpFailure {
+                        status,
+                        headers,
+                        body,
+                    }));
+                }
                 let payload = parse_json_body(&body);
                 if nonce_fast_path && status == 401 && nonce_retry_count < SYNC_NONCE_RETRY_LIMIT {
                     if let Some(nonce) =
@@ -919,7 +928,7 @@ fn sync_exchange(
                 }));
             }
             Err(SyncHttpError::Timeout(msg)) => {
-                if !retried_timeout {
+                if !capture_upload && !retried_timeout {
                     retried_timeout = true;
                     current_timeout = retry_timeout_seconds;
                     if let Some(next) = guard_sync_request_for_retry(&current_request) {
@@ -1251,7 +1260,7 @@ pub fn is_network_outage_reason(reason: &str) -> bool {
 
 /// `urllib.parse.urlencode` parity — percent-encode every byte outside the
 /// unreserved RFC 3986 set so the form body matches the Python byte-for-byte.
-fn form_urlencode_field(name: &str, value: &str) -> String {
+pub(crate) fn form_urlencode_field(name: &str, value: &str) -> String {
     let mut out = String::with_capacity(value.len() + name.len() + 2);
     let push = |out: &mut String, s: &str| {
         for &b in s.as_bytes() {

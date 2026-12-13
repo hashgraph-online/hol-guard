@@ -339,3 +339,66 @@ fn a_quoted_tilde_keeps_its_quotes_after_any_separator() {
         "git log HEAD"
     );
 }
+
+#[test]
+fn a_format_code_naming_the_variable_is_not_a_read() {
+    let shown = DISPLAY_VALUE;
+    for (command, text, judged) in [
+        (
+            "h=$(git log -1 --format=%h); echo \"head: $h\"",
+            format!("git log -1 --format=%h; echo \"head: {shown}\""),
+            "git log -1 --format=%h",
+        ),
+        (
+            "h=$(git log -1 --format='%h'); echo $h",
+            format!("git log -1 --format='%h'; echo {shown}"),
+            "git log -1 --format='%h'",
+        ),
+        (
+            "s=$(git log -1 --format=%s); echo \"subject: $s\"",
+            format!("git log -1 --format=%s; echo \"subject: {shown}\""),
+            "git log -1 --format=%s",
+        ),
+    ] {
+        assert_eq!(
+            inlined(command),
+            Some((text, judged.to_owned())),
+            "{command}"
+        );
+    }
+    assert_eq!(
+        project("h=$(git log -1 --format=%h); git show --stat \"$h\"", reads).as_deref(),
+        Some(format!("git log -1 --format=%h; git show --stat \"{COMMIT_VALUE}\"").as_str())
+    );
+}
+
+#[test]
+fn arithmetic_reading_the_name_still_refuses() {
+    for command in [
+        "h=$(echo $((x%h))); echo \"$h\"",
+        "h=$(echo \"$h%\"); echo \"$h\"",
+        "h=$(printf %s $h); echo \"$h\"",
+    ] {
+        assert_eq!(inlined(command), None, "{command}");
+    }
+}
+
+/// A lookup that folds its errors into the value with `2>&1` is still one
+/// pipeline; a background `&` or a descriptor copy to a file is not.
+#[test]
+fn an_assigned_lookup_may_fold_its_errors_into_the_value() {
+    for command in [
+        "n=$(git status --porcelain 2>&1 | wc -l); echo \"changed: $n\"",
+        "s=$(gh pr view 12 --json state 2>/dev/null); [ \"$s\" = MERGED ] && echo merged",
+    ] {
+        assert!(project(command, |_| true).is_some(), "{command}");
+    }
+    for command in [
+        "n=$(git status --porcelain & wc -l); echo \"changed: $n\"",
+        "n=$(git status --porcelain >& out.txt); echo \"changed: $n\"",
+        // An escaped `>` is text, so the `&` after it ends a background job.
+        "n=$(printf x \\>&1 | wc -l); echo \"changed: $n\"",
+    ] {
+        assert_eq!(project(command, |_| true), None, "{command}");
+    }
+}

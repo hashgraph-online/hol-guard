@@ -6,15 +6,23 @@ import json
 import threading
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Any, cast
 
 _STATUS_TIMEOUT_SECONDS = 10.0
 
 
+@dataclass(frozen=True, slots=True)
+class RequestWithFeatures:
+    """Build a wire request using the selected runtime's capabilities."""
+
+    build: Callable[[tuple[str, ...]], Mapping[str, object] | str | None]
+
+
 def runtime_answer(
     feature: str,
     command: str,
-    request: Mapping[str, object] | str | Callable[[], Mapping[str, object] | None],
+    request: Mapping[str, object] | str | Callable[[], Mapping[str, object] | str | None] | RequestWithFeatures,
     *,
     output_limit: int,
     timeout_seconds: float | None = None,
@@ -24,6 +32,7 @@ def runtime_answer(
     stop_event: threading.Event | None = None,
     allow_windows_breakaway: bool = False,
     environment_keys: tuple[str, ...] = (),
+    on_dispatch: Callable[[], None] | None = None,
 ) -> dict[str, object] | None:
     """The runtime's JSON object answer to one request.
 
@@ -31,12 +40,15 @@ def runtime_answer(
     JSON object. A caller that maps an unencodable request to its own error
     passes the encoded text, so runtime faults never read as bad input. A
     `deadline` bounds the status check and the command together; without one
-    the command gets `timeout_seconds` of its own. The status check alone
-    never takes longer than `status_timeout_seconds`. A callable request is
+    the command gets `timeout_seconds` of its own. `RequestWithFeatures`
+    lets a caller select a wire format for the same runtime that will receive
+    it. The status check alone never takes longer than `status_timeout_seconds`.
+    A callable request is
     built after the status check, so it can size itself to what is left of
     the deadline; it returns `None` to send nothing. Setting `stop_event`
     kills the command and answers `None`. `environment_keys` names variables
-    the command inherits beyond the isolated environment.
+    the command inherits beyond the isolated environment. `on_dispatch` runs
+    after preflight, when the request is handed to the process transport.
     """
 
     from ..native_process_stop_scope import native_process_stop_requested
@@ -56,12 +68,15 @@ def runtime_answer(
         or any(name not in status.capabilities.features for name in (feature, *extra_features))
     ):
         return None
-    if callable(request):
+    if isinstance(request, RequestWithFeatures):
+        built = request.build(status.capabilities.features)
+    elif callable(request):
         built = request()
-        if built is None:
-            return None
-        request = built
-    input_text = request if isinstance(request, str) else json.dumps(request, sort_keys=True)
+    else:
+        built = request
+    if built is None:
+        return None
+    input_text = built if isinstance(built, str) else json.dumps(built, sort_keys=True)
     if deadline is not None:
         timeout_seconds = deadline - time.monotonic()
     if timeout_seconds is None or timeout_seconds <= 0:
@@ -76,6 +91,8 @@ def runtime_answer(
         # the job may let it break away, and closing it does not kill it.
         options["allow_windows_breakaway"] = True
         options["windows_kill_on_job_close"] = False
+    if on_dispatch is not None:
+        on_dispatch()
     output = _run_native_process(
         status.identity.path,
         (command, "--stdin"),
@@ -91,7 +108,12 @@ def runtime_answer(
     return cast(dict[str, object], answer) if isinstance(answer, dict) else None
 
 
-def runtime_offers(feature: str, *, status_timeout_seconds: float = _STATUS_TIMEOUT_SECONDS) -> bool:
+def runtime_offers(
+    feature: str,
+    *,
+    status_timeout_seconds: float = _STATUS_TIMEOUT_SECONDS,
+    runtime_version: str | None = None,
+) -> bool:
     """Whether a compatible runtime offers `feature`, without asking it anything."""
 
     from ..native_runtime import native_runtime_status
@@ -102,5 +124,6 @@ def runtime_offers(feature: str, *, status_timeout_seconds: float = _STATUS_TIME
         and status.compatible
         and status.identity is not None
         and status.capabilities is not None
+        and (runtime_version is None or status.capabilities.runtime_version == runtime_version)
         and feature in status.capabilities.features
     )

@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from codex_plugin_scanner.guard import store_secret_policy_integrity
+from codex_plugin_scanner.guard.library_call_deadline import LIBRARY_CALL_DEADLINE
 from codex_plugin_scanner.guard.library_calls import run_library_call
 from codex_plugin_scanner.guard.models import GuardApprovalRequest
 from codex_plugin_scanner.guard.store import GuardStore
@@ -167,6 +170,54 @@ def test_policy_integrity_calls_reject_malformed_arguments(tmp_path: Path) -> No
 def test_policy_integrity_begin_answers_the_mode_without_signing(tmp_path: Path) -> None:
     answer = _call(tmp_path, "policy.integrity_begin", {"now": "2026-05-01T00:00:00+00:00", "sign": False})
     assert set(answer["ok"]) == {"mode"}  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("name", ["policy.integrity_material", "hook.integrity_key"])
+def test_policy_integrity_material_only_reads_an_existing_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    def material(*, create: bool) -> tuple[bytes, str]:
+        assert not create
+        return b"test-key", "test-key-id"
+
+    store = SimpleNamespace(_policy_integrity_secret_material=material)
+    monkeypatch.setattr("codex_plugin_scanner.guard.library_calls.GuardStore", lambda _home: store)
+    assert _call(tmp_path, name, {}) == {"ok": {"integrity_key_b64": "dGVzdC1rZXk", "integrity_key_id": "test-key-id"}}
+
+
+@pytest.mark.parametrize(
+    ("name", "reply_key"),
+    [("policy.integrity_finalize_locked", "ok"), ("hook.integrity_finalize", "finalized")],
+)
+def test_locked_policy_finalization_honors_the_library_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, reply_key: str
+) -> None:
+    calls = []
+    next_state = {"cutover_complete": True, "generation": 8, "pending_generation": None, "version": 1}
+
+    def finalize(state: dict[str, object], *, deadline: float) -> bool:
+        calls.append((state, deadline))
+        return True
+
+    store = SimpleNamespace(_finalize_policy_integrity_control_state=finalize)
+    monkeypatch.setattr("codex_plugin_scanner.guard.library_calls.GuardStore", lambda _home: store)
+    deadline = time.monotonic() + 30.0
+    token = LIBRARY_CALL_DEADLINE.set(deadline)
+    try:
+        assert _call(tmp_path, name, {"next_control_state": next_state}) == {"ok": {reply_key: True}}
+    finally:
+        LIBRARY_CALL_DEADLINE.reset(token)
+
+    token = LIBRARY_CALL_DEADLINE.set(time.monotonic() - 1.0)
+    try:
+        result = _call(tmp_path, name, {"next_control_state": next_state})
+    finally:
+        LIBRARY_CALL_DEADLINE.reset(token)
+    if reply_key == "finalized":
+        assert result == {"ok": {"finalized": False}}
+    else:
+        assert result["error"]["message"] == "policy_integrity_finalize_failed"  # type: ignore[index]
+    assert calls == [(next_state, deadline)]
 
 
 class _MemorySecretStore:

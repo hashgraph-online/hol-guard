@@ -140,6 +140,14 @@ def _list_item(operation: str, item: Any) -> bool:
     return isinstance(item, str)
 
 
+def restricted_error(payload: object) -> RestrictedPytestError | None:
+    if isinstance(payload, dict) and set(payload) == {"reason_code", "message"}:
+        reason, message = payload["reason_code"], payload["message"]
+        if isinstance(reason, str) and reason in _REASONS and isinstance(message, str) and len(message) <= 4096:
+            return RestrictedPytestError(reason, message)
+    return None
+
+
 def _request(operation: str, wire_input: Mapping[str, Any], expected: type | tuple[type, ...]) -> Any:
     try:
         payload = _call(
@@ -153,23 +161,20 @@ def _request(operation: str, wire_input: Mapping[str, Any], expected: type | tup
         )
     except (OSError, RuntimeError, TypeError, ValueError):
         payload = NativeRequestContextFailure("native_request_context_transport_failed")
-    if isinstance(payload, dict):
-        if set(payload) == {"reason_code", "message"}:
-            reason, message = payload["reason_code"], payload["message"]
-            if isinstance(reason, str) and reason in _REASONS and isinstance(message, str) and len(message) <= 4096:
-                raise RestrictedPytestError(reason, message)
-        if set(payload) == {"value"}:
-            value = payload["value"]
-            if type(value) in (expected if isinstance(expected, tuple) else (expected,)):
-                if (
-                    type(value) is list
-                    and operation
-                    not in {"bun_vitest_invocation", "tsx_test_invocation", "mapping_evidence", "mapping_elf"}
-                    and not all(_list_item(operation, item) for item in value)
-                ) or (expected is dict and not all(isinstance(key, str) for key in value)):
-                    pass
-                else:
-                    return value
+    failure = restricted_error(payload)
+    if failure is not None:
+        raise failure
+    if isinstance(payload, dict) and set(payload) == {"value"}:
+        value = payload["value"]
+        if type(value) in (expected if isinstance(expected, tuple) else (expected,)):
+            if (
+                type(value) is list
+                and operation not in {"bun_vitest_invocation", "tsx_test_invocation", "mapping_evidence", "mapping_elf"}
+                and not all(_list_item(operation, item) for item in value)
+            ) or (expected is dict and not all(isinstance(key, str) for key in value)):
+                pass
+            else:
+                return value
     code = payload.code if isinstance(payload, NativeRequestContextFailure) else "invalid_reply"
     raise RestrictedPytestError(
         PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,

@@ -443,30 +443,28 @@ def test_another_runtimes_longer_hold_does_not_spend_this_hooks_budget(monkeypat
     assert slept and slept[0] == pytest.approx(0.2, abs=0.05)
 
 
-def test_a_refusal_without_a_recorded_hold_waits_for_nobody(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Only the pool that armed a hold records its key. Without one there is no
-    # hold this request can be said to be inside, so the retry is the ordinary
-    # dropped-round-trip one and borrows no time from another runtime's pacing.
+def test_a_native_restart_refusal_is_final(monkeypatch: pytest.MonkeyPatch) -> None:
     revival._HOLDS.clear()
     revival.arm_restart_hold(("other-runtime", "other-state"))
     slept: list[float] = []
     monkeypatch.setattr(adapter.time, "sleep", slept.append)
     seen = _refusing_once(monkeypatch, revival.RESTART_BLOCKED_CODE)
 
-    envelope = adapter.native_action_envelope(
-        "codex", "PreToolUse", {}, workspace=None, home_dir=None, deadline=adapter.time.monotonic() + 5
-    )
-
-    assert envelope is not None
-    assert len(seen) == 2
+    with pytest.raises(adapter.NativeHookAdapterError) as error:
+        adapter.native_action_envelope(
+            "codex", "PreToolUse", {}, workspace=None, home_dir=None, deadline=adapter.time.monotonic() + 5
+        )
+    assert error.value.code == "native_hook_adapter_unavailable"
+    assert len(seen) == 1
     assert slept == []
 
 
-def test_a_client_timeout_spends_the_budget_and_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("code", ["native_client_timed_out", "native_client_deadline_exceeded"])
+def test_a_client_timeout_spends_the_budget_and_is_not_retried(monkeypatch: pytest.MonkeyPatch, code: str) -> None:
     revival._HOLDS.clear()
     slept: list[float] = []
     monkeypatch.setattr(adapter.time, "sleep", slept.append)
-    seen = _refusing_once(monkeypatch, "native_client_timed_out")
+    seen = _refusing_once(monkeypatch, code)
 
     with pytest.raises(adapter.NativeHookAdapterError):
         adapter.native_action_envelope(

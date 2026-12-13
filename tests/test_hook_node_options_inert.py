@@ -11,9 +11,8 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.hook_execution_environment import (
-    HOOK_EXECUTION_ENVIRONMENT_KEY,
+    collect_hook_execution_environment,
     node_options_inert,
-    stamp_hook_input_text,
 )
 from tests import pi_extension_support as pi_extension_source
 
@@ -80,7 +79,6 @@ def _pi_execution_environment(tmp_path: Path, node_options: str | None) -> dict[
 
 @pytest.mark.parametrize(("value", "expected"), NODE_OPTIONS_CASES)
 def test_python_senders_mark_only_inert_node_options(
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     value: str | None,
     expected: bool,
@@ -90,17 +88,13 @@ def test_python_senders_mark_only_inert_node_options(
     else:
         monkeypatch.setenv("NODE_OPTIONS", value)
 
-    contexts = [
-        json.loads(stamp_hook_input_text("{}"))[HOOK_EXECUTION_ENVIRONMENT_KEY],
-    ]
-
+    context = collect_hook_execution_environment()
     assert node_options_inert(value) is expected
-    for context in contexts:
-        # The key is present only when true, and the value itself is never sent.
-        assert context.get("node_options_inert", False) is expected
-        assert ("node_options_inert" in context) is expected
-        if value and value.strip():
-            assert value.strip() not in json.dumps(context)
+    # The key is present only when true, and the value itself is never sent.
+    assert context.get("node_options_inert", False) is expected
+    assert ("node_options_inert" in context) is expected
+    if value and value.strip():
+        assert value.strip() not in json.dumps(context)
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="the Pi extension runs under node")

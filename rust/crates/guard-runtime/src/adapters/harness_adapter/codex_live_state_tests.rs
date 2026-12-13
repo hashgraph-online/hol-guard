@@ -68,6 +68,31 @@ fn a_missing_manifest_reports_unprotected_with_its_path() {
 }
 
 #[test]
+fn live_doctor_projection_matches_the_legacy_projection_of_the_same_state() {
+    let (_dir, root) = root();
+    let ctx = ctx(&root);
+    let config = root.join("home/.codex/config.toml");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(&config, "[features]\nhooks = false\n").unwrap();
+    let mut fields = fields(&root, &config);
+    let legacy = live_hook_state(&ctx, &fields).unwrap();
+    let warnings = json!(["Codex command is not available."]);
+    let base_status = json!("not_found");
+    fields.insert(
+        "doctor".into(),
+        json!({"warnings": warnings, "base_status": base_status}),
+    );
+    let answer = live_hook_state(&ctx, &fields).unwrap();
+    assert_eq!(answer["state"], legacy["state"]);
+    let state: Map<String, Value> =
+        serde_json::from_str(legacy["state"].as_str().unwrap()).unwrap();
+    let expected =
+        super::super::codex_live_hooks::doctor(&state, Some(&warnings), Some(&base_status))
+            .unwrap();
+    assert_eq!(answer["doctor"], expected);
+}
+
+#[test]
 fn a_spec_for_another_config_is_refused() {
     let (_dir, root) = root();
     let ctx = ctx(&root);

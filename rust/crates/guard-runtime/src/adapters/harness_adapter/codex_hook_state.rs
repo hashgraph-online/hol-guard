@@ -6,9 +6,7 @@ use std::path::Path;
 
 use serde_json::{json, Map, Value};
 
-use super::codex::{
-    compact, flag, registered, text, ENFORCEMENT_BOUNDARY, EVENTS, HOOK_UNAVAILABLE,
-};
+use super::codex::{compact, registered, text, ENFORCEMENT_BOUNDARY, EVENTS, HOOK_UNAVAILABLE};
 use super::codex_live_hooks::{event_matches, FALLBACK_REASONS};
 use super::codex_merge::Entries;
 use super::codex_owners::{long_paths, EVENTS as OWNER_EVENTS};
@@ -149,13 +147,14 @@ pub(super) fn owned_matches(
         .collect()
 }
 
-/// Runs `body` over the caller's `windows` and `long_paths`. A short name
-/// the request does not name is expanded by this host.
+/// Runs `body` with the resident's command syntax unless a caller specifies
+/// one. A short name the request does not name is expanded by this host.
 pub(super) fn with_syntax<T>(
     fields: &Map<String, Value>,
     body: impl FnOnce(&mut Syntax) -> Step<T>,
 ) -> Step<T> {
-    let mut syntax = Syntax::new(flag(fields, "windows")?, long_paths(fields)?);
+    let mut syntax = Syntax::from_host_hint(fields.get("windows"), long_paths(fields)?)
+        .ok_or(Failure::Invalid)?;
     body(&mut syntax)
 }
 

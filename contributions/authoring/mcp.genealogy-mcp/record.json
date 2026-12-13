@@ -1,0 +1,13 @@
+{
+  "builderVersion": "1.0.0",
+  "contributionId": "mcp.genealogy-mcp",
+  "managedFiles": {
+    "contributions/authoring/mcp.genealogy-mcp/README.md": "54833748ba06bee708b1bafbb40f6189dc5571833cc3302cfaa17a69bd3ec061",
+    "contributions/authoring/mcp.genealogy-mcp/discovery.json": "0de9255c97826a5703f0c1ae20dba2a650c43a5bb02762898610adeb9372001c",
+    "contributions/authoring/mcp.genealogy-mcp/report.json": "b7140742e476a508435f6d5af01baa5f35b15c1c57d0f3779bcdf83b2dbfaea0",
+    "contributions/authoring/mcp.genealogy-mcp/review.json": "cbe1dd1103009573f0bfb1237cc4214e40ac8fb046efe0755fffab5223ab4954",
+    "contributions/mcp-servers/mcp.genealogy-mcp.json": "71246710e35d4cb9c32b9f79b0873f261ab32d37bc354c57652e82fc59f5b0c0"
+  },
+  "revisionDigest": "d421e22761d479f3953170963181f76b9a2fcb7b2a527bbafa94c1c4be9eaa3f",
+  "schemaVersion": "guard.extension-authoring-install.v1"
+}

@@ -11,15 +11,56 @@ from __future__ import annotations
 import secrets
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 from codex_plugin_scanner.guard.models import GuardArtifact
-from codex_plugin_scanner.guard.native_hook_authority_state import hook_authority_state
+from codex_plugin_scanner.guard.native_context import ensure_resident_prerequisite
+from codex_plugin_scanner.guard.native_execution import _resident_request
+from codex_plugin_scanner.guard.native_store_policy import _payload, encode_key
 
 if TYPE_CHECKING:
     from codex_plugin_scanner.guard.store import GuardStore
 
 CLAUDE_GUARD_APPROVAL_HEADER = "HOL Guard"
 CLAUDE_GUARD_APPROVAL_OPTIONS = ("Allow once", "Allow during this session", "Keep blocked")
+
+
+def call_claude_authority_state(
+    store: GuardStore,
+    operation: str,
+    *,
+    now: str,
+    create_key: bool = False,
+    **fields: object,
+) -> dict[str, object] | None:
+    """Call the Rust resident to seed or inspect authority state in tests."""
+
+    if not ensure_resident_prerequisite(store.guard_home):
+        return None
+    request: dict[str, object] = {
+        "schema": "guard-hook-authority-state-request.v1",
+        "request_id": f"hook-authority-state-{uuid4().hex}",
+        "store_path": str(store.path),
+        "guard_home": str(store.guard_home),
+        "op": operation,
+        "now": now,
+        **{name: value for name, value in fields.items() if value is not None},
+    }
+    key, key_id = store._policy_integrity_secret_material(create=create_key)
+    if key is not None and key_id is not None:
+        request["integrity_key_b64"] = encode_key(key)
+        request["integrity_key_id"] = key_id
+    reply = _resident_request(
+        operation="hook_authority_state",
+        request=request,
+        guard_home=store.guard_home,
+        timeout_seconds=5.0,
+        required_feature="hook-authority-state-v1",
+        response_schema="guard-hook-authority-state-result.v1",
+        max_request_bytes=512 * 1024,
+        record_success=False,
+    )
+    return _payload(reply, request, store.guard_home)
 
 
 def claude_guard_approval_question_text(approval_code: str) -> str:
@@ -74,7 +115,7 @@ def record_claude_permission_notice(
         notice_payload["wrapper_chain"] = [item for item in wrapper_chain if isinstance(item, str) and item]
     if tool_name is not None:
         notice_payload["tool_name"] = tool_name
-    hook_authority_state(
+    call_claude_authority_state(
         store,
         "claude_record_notice",
         now=saved_at,

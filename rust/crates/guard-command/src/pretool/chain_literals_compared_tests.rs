@@ -105,6 +105,45 @@ fn a_value_compared_as_a_string_takes_the_display_stand_in() {
     }
 }
 
+/// A quoted literal may hold a blank: the shell passes it as one word, and
+/// the test compares the value with it like any other string.
+#[test]
+fn a_quoted_literal_with_a_blank_is_one_operand() {
+    let v = DISPLAY_VALUE;
+    for (command, expected) in [
+        (
+            "[ \"$(git branch --show-current)\" = \"main branch\" ] && echo yes",
+            format!("[ \"{v}\" = \"main branch\" ] && echo yes"),
+        ),
+        (
+            "test \"$(git branch --show-current)\" != 'release 2' && echo other",
+            format!("test \"{v}\" != 'release 2' && echo other"),
+        ),
+        (
+            "[ \"a b\" = \"$(git rev-parse --abbrev-ref HEAD)\" ]; echo done",
+            format!("[ \"a b\" = \"{v}\" ]; echo done"),
+        ),
+    ] {
+        assert_eq!(
+            projected(command).as_deref(),
+            Some(expected.as_str()),
+            "{command}"
+        );
+    }
+    for command in [
+        // A blank outside quotes still ends the word, so the test has more
+        // words than one comparison.
+        "[ \"$(git branch --show-current)\" = main branch ] && echo x",
+        // A quoted operand that expands or holds a pattern stays unread.
+        "[ \"$(git branch --show-current)\" = \"main $BRANCH\" ] && echo x",
+        "[ \"$(git branch --show-current)\" = \"main `id`\" ] && echo x",
+        "[ \"$(git branch --show-current)\" = \"ma *\" ] && echo x",
+        "[ \"$(git branch --show-current)\" = \"main\tbranch\" ] && echo x",
+    ] {
+        assert_eq!(projected(command), None, "{command}");
+    }
+}
+
 #[test]
 fn a_test_this_slot_does_not_read_keeps_the_substitution_opaque() {
     for command in [
@@ -185,4 +224,27 @@ fn each_compared_command_is_judged_on_its_own() {
             .contains(".ssh")),
         None
     );
+}
+
+/// A read that drops its errors, or folds them into its output, ahead of the
+/// test opens nothing the test could read, so the slot still reads the
+/// value: `s=$(gh pr view 12 2>/dev/null); [ "$s" = MERGED ]` is written as
+/// the lookup followed by the same test of its printed value.
+#[test]
+fn an_error_sink_ahead_of_the_test_keeps_the_slot() {
+    for command in [
+        "gh pr view 12 --json state 2>/dev/null; [ \"$(gh pr view 12 --json state)\" = MERGED ] && echo merged",
+        "git status --porcelain 2>&1 | head -1; [ -z \"$(git status --porcelain)\" ] && echo clean",
+    ] {
+        assert!(projected(command).is_some(), "{command}");
+    }
+    for command in [
+        "gh pr view 12 --json state > state.txt; [ \"$(cat state.txt)\" = MERGED ] && echo merged",
+        "gh pr view 12 --json state 2>err.txt; [ \"$(cat err.txt)\" = x ] && echo failed",
+        "gh pr view 12 --json state 2>/dev/nullx; [ \"$(git branch --show-current)\" = main ]",
+        "gh pr view 12 --json state 2>&2; [ \"$(git branch --show-current)\" = main ]",
+        "gh pr view 12 --json state x2>/dev/null; [ \"$(git branch --show-current)\" = main ]",
+    ] {
+        assert_eq!(projected(command), None, "{command}");
+    }
 }

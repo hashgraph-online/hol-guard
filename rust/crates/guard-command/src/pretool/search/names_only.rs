@@ -38,8 +38,16 @@ pub(in crate::pretool) fn safe_names_only_search_target(
 }
 
 fn visible_walk_target(value: &str, context: ReadContext<'_>) -> bool {
-    // A walk through `..` reaches a sibling tree whose ignore rules were never
-    // inspected, as it does for a search that reads.
+    // A leading run of `..` names the directory it climbs to, which owes the
+    // proof that same directory spelled whole owes: `rg --files ..` lists what
+    // `rg --files /code` lists from `/code/app`.
+    if let Some(folded) = folded_climb(value, context) {
+        return folded
+            .to_str()
+            .is_some_and(|folded| visible_walk_target(folded, context));
+    }
+    // Any other `..` could step back out of a linked directory the spelling
+    // does not show, and reach a tree whose ignore rules were never inspected.
     if tree::parent_component(value)
         || !super::super::safe_reads::bounded_read_target(
             value,
@@ -61,4 +69,34 @@ fn visible_walk_target(value: &str, context: ReadContext<'_>) -> bool {
     super::walk_memo::memoized(&root, &[], &[], false, false, true, || {
         tree::walk_uncached(root.clone(), &[], &[], false, false, None, true)
     })
+}
+
+/// A relative spelling whose only `..` parts open it, folded against the real
+/// working directory. The kernel walks `..` from where the cwd really is, so
+/// from the canonical cwd the lexical fold is the directory the walk reads.
+pub(super) fn folded_climb(value: &str, context: ReadContext<'_>) -> Option<std::path::PathBuf> {
+    let mut parts = value
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".");
+    if value.starts_with(['/', '~']) || value.contains('\\') || parts.next()? != ".." {
+        return None;
+    }
+    if parts
+        .skip_while(|part| *part == "..")
+        .any(|part| part == "..")
+    {
+        return None;
+    }
+    let cwd = std::fs::canonicalize(tree::expanded_operand(".", context)?).ok()?;
+    let mut folded = std::path::PathBuf::new();
+    for component in cwd.join(value).components() {
+        match component {
+            std::path::Component::ParentDir => {
+                folded.pop();
+            }
+            std::path::Component::CurDir => {}
+            component => folded.push(component),
+        }
+    }
+    Some(folded)
 }

@@ -47,7 +47,7 @@ pub(crate) fn hold_storage_gate(
     guard_home: &Path,
     wait: Duration,
 ) -> Result<StorageGateHold, io::Error> {
-    let gate = open_gate(&guard_home.join(STORAGE_GATE_FILE_NAME))?;
+    let gate = open_gate(&guard_home.join(STORAGE_GATE_FILE_NAME), true)?;
     let deadline = Instant::now() + wait;
     loop {
         match FileExt::try_lock_shared(&gate) {
@@ -63,18 +63,29 @@ pub(crate) fn hold_storage_gate(
     }
 }
 
+/// Inspect the current store while preventing cooperating writers and recovery
+/// from changing it. The drain must never wait for or create this gate.
+pub(crate) fn try_exclusive_storage_gate(guard_home: &Path) -> io::Result<StorageGateHold> {
+    let gate = open_gate(&guard_home.join(STORAGE_GATE_FILE_NAME), false)?;
+    if !gate.metadata()?.is_file() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    FileExt::try_lock_exclusive(&gate)?;
+    Ok(StorageGateHold(gate))
+}
+
 /// The gate opened without following a link at the leaf, created private when
 /// it is not there yet.
 #[cfg(unix)]
-fn open_gate(path: &Path) -> Result<File, io::Error> {
+fn open_gate(path: &Path, create: bool) -> Result<File, io::Error> {
     use std::os::unix::fs::OpenOptionsExt;
     std::fs::OpenOptions::new()
         .read(true)
         .write(true)
-        .create(true)
+        .create(create)
         .truncate(false)
         .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)
 }
 
@@ -82,14 +93,14 @@ fn open_gate(path: &Path) -> Result<File, io::Error> {
 /// so a shared hold here coexists with Python's shared holds and waits only
 /// for an exclusive one.
 #[cfg(windows)]
-fn open_gate(path: &Path) -> Result<File, io::Error> {
+fn open_gate(path: &Path, create: bool) -> Result<File, io::Error> {
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
     const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
     let file = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
-        .create(true)
+        .create(create)
         .truncate(false)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path)?;
@@ -104,7 +115,7 @@ fn open_gate(path: &Path) -> Result<File, io::Error> {
 }
 
 #[cfg(not(any(unix, windows)))]
-fn open_gate(_path: &Path) -> Result<File, io::Error> {
+fn open_gate(_path: &Path, _create: bool) -> Result<File, io::Error> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         "the Guard storage gate needs file locking",

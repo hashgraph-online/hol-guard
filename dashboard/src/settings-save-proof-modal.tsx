@@ -312,19 +312,19 @@ export function SettingsSaveProofModal(props: SettingsSaveProofModalProps) {
     >
       <form
         ref={dialogRef}
-        className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+        className="max-h-full w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
         onSubmit={handleConfirm}
       >
         <div className="flex items-center gap-3">
           <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-brand-blue/10">
             <HiMiniKey className="h-5 w-5 text-brand-blue" aria-hidden="true" />
           </span>
-          <div>
+          <div className="min-w-0">
             <SectionLabel>Approval required</SectionLabel>
             <h2 id="settings-save-proof-title" className="text-lg font-semibold tracking-tight text-brand-dark">
               {props.title}
             </h2>
-            <p className="text-sm text-brand-dark/70">{props.detail}</p>
+            <p className="whitespace-pre-wrap break-words text-sm text-brand-dark/70">{props.detail}</p>
           </div>
         </div>
 

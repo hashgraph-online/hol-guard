@@ -34,12 +34,17 @@ def capture(context, config, plan, tmp_path):
     return path, digest
 
 
-def test_private_request_roundtrip_preserves_exact_review_and_changes_nothing(inverse, tmp_path):  # noqa: F811
+def test_private_request_roundtrip_preserves_exact_review_and_changes_nothing(inverse, tmp_path, monkeypatch):  # noqa: F811
+    from codex_plugin_scanner.guard import codex_hook_repair_request as review_request
+    from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+
     context, config, manifest, _, plan = inverse
     before = participant_digests(context, config, manifest)
     path, digest = capture(context, config, plan, tmp_path)
-    with codex_install_transaction(context.guard_home, config, actor=PUBLICATION_INVERSE_ACTION):
-        loaded = load_codex_hook_repair_request(
+
+    def load():
+        return load_codex_hook_repair_request(
             path,
             guard_home=context.guard_home,
             config_path=config,
@@ -47,6 +52,20 @@ def test_private_request_roundtrip_preserves_exact_review_and_changes_nothing(in
             deadline_monotonic=time.monotonic() + 30,
             inverse_spec=_hook_manifest_spec(context),
         )
+
+    if runtime_offers("codex-hook-inverse-request-rebuild-v1"):
+
+        def legacy_inverse(*_args, **_kwargs):
+            pytest.fail("the launcher advertised native inverse reconstruction")
+
+        monkeypatch.setattr(review_request, "prepare_authenticated_hook_publication_inverse", legacy_inverse)
+        monkeypatch.setattr(review_request, "bind_codex_publication_inverse_verification", legacy_inverse)
+        with pytest.raises(CodexHookIntegrityError) as refused:
+            load()
+        assert refused.value.reason == "codex_hook_transaction_owner_missing"
+
+    with codex_install_transaction(context.guard_home, config, actor=PUBLICATION_INVERSE_ACTION):
+        loaded = load()
     assert loaded.payload() == plan.payload()
     assert loaded.subject() == plan.subject()
     assert path.stat().st_mode & 0o777 == 0o600

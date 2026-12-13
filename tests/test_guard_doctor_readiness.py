@@ -14,7 +14,7 @@ from codex_plugin_scanner.guard import native_harness_ops as harness_ops
 from codex_plugin_scanner.guard.cli.doctor_readiness import doctor_runtime_readiness
 from codex_plugin_scanner.guard.cli.render import _render_doctor, emit_guard_payload
 from codex_plugin_scanner.guard.command_probes import _run_command_probe, without_command_probes
-from tests.codex_hook_state_support import fixed_hook_state
+from tests.codex_hook_state_support import legacy_live_hook_reply
 
 
 def _doctor_json(rc: int, capsys: pytest.CaptureFixture[str]) -> Any:
@@ -259,8 +259,8 @@ def test_global_doctor_validates_registration_without_executable_probes(tmp_path
         encoding="utf-8",
     )
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.codex_harness_client.codex_native_hook_state",
-        fixed_hook_state(verified=False, reason="codex_hook_interpreter_path_mismatch"),
+        "codex_plugin_scanner.guard.codex_harness_client.live_hook_ask",
+        legacy_live_hook_reply(verified=False, reason="codex_hook_interpreter_path_mismatch"),
     )
     rc = main(
         [
@@ -282,6 +282,38 @@ def test_global_doctor_validates_registration_without_executable_probes(tmp_path
     assert codex["setup_status"] == "broken"
     assert codex["runtime_readiness"]["state"] == "fail"
     assert codex["runtime_readiness"]["reason_code"] == "guard_setup_broken"
+
+
+def test_codex_doctor_gets_hook_state_and_diagnostics_from_one_read(tmp_path, monkeypatch, capsys) -> None:
+    home = tmp_path / "home"
+    config = home / ".codex" / "config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text("[features]\nhooks = false\n", encoding="utf-8")
+
+    def unexpected_legacy_projection(*_args: object) -> None:
+        pytest.fail("doctor sent the hook state back for an extra projection")
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_codex_ops.codex_doctor_result", unexpected_legacy_projection)
+    rc = main(
+        [
+            "guard",
+            "doctor",
+            "codex",
+            "--json",
+            "--home",
+            str(home),
+            "--guard-home",
+            str(tmp_path / "guard-home"),
+            "--workspace",
+            str(tmp_path / "workspace"),
+        ]
+    )
+    payload = _doctor_json(rc, capsys)
+    assert rc == 0
+    assert payload["native_hook_state"]["config_present"] is True
+    assert payload["native_hook_state"]["protection_active"] is False
+    assert any("native hooks are disabled" in warning for warning in payload["warnings"])
+    assert payload["runtime_readiness"]["state"] != "pass"
 
 
 def test_passive_probe_scope_resets_after_nested_scope_and_exception(monkeypatch) -> None:

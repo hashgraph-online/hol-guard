@@ -47,6 +47,11 @@ pub(super) fn executable(ctx: &Ctx) -> Step<&str> {
     text(ctx, "executable")
 }
 
+/// The caller's interpreter as the authenticated daemon record names it.
+pub(super) fn resolved_executable(ctx: &Ctx) -> Step<&str> {
+    text(ctx, "executable_resolved")
+}
+
 /// The executable a bounded hook config names: the caller's interpreter, or
 /// for a frozen caller its prune-safe launcher path.
 pub(super) fn cli_executable(ctx: &Ctx) -> Step<&str> {
@@ -94,7 +99,7 @@ pub(super) fn can_rebind(ctx: &Ctx) -> Step<bool> {
 /// caller's interpreter.
 pub(super) fn hook_python(ctx: &Ctx) -> Step<&str> {
     if frozen(ctx)? {
-        text(ctx, "executable_resolved")
+        resolved_executable(ctx)
     } else {
         executable(ctx)
     }

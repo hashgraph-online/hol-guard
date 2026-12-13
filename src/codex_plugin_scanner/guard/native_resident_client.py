@@ -386,6 +386,7 @@ def native_resident_client_request(
     diagnostic: bool = False,
     idle_only: bool = False,
     idle_wait_seconds: float = 0.0,
+    native_restart_wait: bool = False,
 ) -> bytes | None:
     """Send bounded bytes through a persistent Rust client stream.
 
@@ -414,6 +415,7 @@ def native_resident_client_request(
             diagnostic=diagnostic,
             idle_only=idle_only,
             idle_wait_seconds=idle_wait_seconds,
+            native_restart_wait=native_restart_wait,
         )
     finally:
         if diagnostic:
@@ -435,6 +437,7 @@ def _resident_client_request(
     diagnostic: bool,
     idle_only: bool = False,
     idle_wait_seconds: float = 0.0,
+    native_restart_wait: bool = False,
 ) -> bytes | None:
     _LAST_FAILURE_CODE.set(None)
     _LAST_HOLD_KEY.set(None)
@@ -462,7 +465,8 @@ def _resident_client_request(
             return None
     else:
         pool = _client_pool_for(executable, guard_home / "native-runtime", environment)
-    return pool.request(
+    send = partial(pool.request, native_restart_wait=True) if native_restart_wait else pool.request
+    return send(
         payload,
         deadline_monotonic=deadline,
         diagnostic=diagnostic,

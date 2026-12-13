@@ -22,7 +22,15 @@ the scanner.
 The declared skills directory is missing. Remove the stale declaration or add the directory with valid skill files.
 
 ### skill-frontmatter-invalid
-A skill document has invalid or incomplete frontmatter. Correct its name and required fields before publishing.
+A skill document has invalid or incomplete frontmatter. Correct the field named in the finding.
+For standalone skills, review the optional field constraints in the [Agent Skills specification](https://agentskills.io/specification#frontmatter).
+
+### skill-local-reference-unavailable
+A local Markdown link or image in a standalone `SKILL.md` has an invalid path or points to a missing or unbundled item.
+Bundle the intended item with the skill and link to it as `references/guide.md` or another path relative to
+the skill directory. The scanner checks existence and containment without reading the target or fetching
+external links. The link check reports partial coverage when the Markdown body exceeds 64 KiB.
+[Agent Skills file references](https://agentskills.io/specification#file-references)
 
 ## Security
 
@@ -37,8 +45,8 @@ The project does not explain its security reporting path. Add a SECURITY.md with
 The project has no discoverable license. Add the intended license before distributing the integration.
 
 ### hardcoded-secret
-Secret-like material was found in source. Remove it, rotate it, and load credentials through an approved runtime
-secret mechanism.
+Secret-like material was found in source. Revoke and rotate the exposed credential, remove the literal from the
+reported file, and load the replacement through an approved runtime secret store.
 
 ### runtime-credential-access
 The integration reads a runtime credential. Confirm the access is required, scoped, and documented.
@@ -49,6 +57,11 @@ document the permission boundary.
 
 ### dangerous-mcp-command
 An MCP command can execute a risky operation. Make the command read-only or require an explicit, bounded approval.
+
+### mcp-credential-path-access
+An MCP server's arguments, working directory or environment name a credential file or directory, such as
+`~/.aws/credentials` or `~/.ssh`. Remove the path from the server configuration and give the server a
+dedicated credential scoped to the service it needs.
 
 ### mcp-config-invalid-json
 The MCP configuration is not valid JSON. Correct it and rerun protocol discovery.
@@ -93,7 +106,9 @@ Untrusted data reaches a shell command. Use argument arrays and validate values 
 ## Operational security
 
 ### github-action-unpinned
-An action is referenced by a mutable tag. Pin it to a reviewed commit SHA.
+An action is referenced by a mutable tag or branch. Keep the repository and any action subdirectory in the
+reported `uses` field. Replace only the tag or branch after `@` with the full 40-character SHA of a reviewed
+commit from that repository.
 
 ### github-actions-write-all
 The workflow grants broad write permissions. Grant only the permissions required by each job.

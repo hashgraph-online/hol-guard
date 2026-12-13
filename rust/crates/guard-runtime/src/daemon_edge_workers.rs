@@ -375,10 +375,23 @@ fn watch_idle(reads: &NativeReads, timeout: Duration, mut sleep: impl FnMut(Dura
             sleep(IDLE_POLL);
             continue;
         }
+        let has_evidence = || {
+            reads
+                .config()
+                .is_some_and(|config| library::has_pending_evidence(&config))
+        };
+        if has_evidence() {
+            sleep(Duration::from_millis(50));
+            continue;
+        }
         let held = pass(reads, "worker.idle_holds", json!({}))
             .and_then(|answer| answer.get("hold").and_then(Value::as_bool))
             .unwrap_or(false);
-        if !held && reads.active_connections() == 0 && reads.idle_for() >= timeout {
+        if !held
+            && reads.active_connections() == 0
+            && reads.idle_for() >= timeout
+            && !has_evidence()
+        {
             return;
         }
         sleep(IDLE_HOLD);

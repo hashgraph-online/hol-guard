@@ -25,6 +25,7 @@ from ci.gauntlet.backfill_fixtures import (
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.fixtures import create_fixture
 from ci.gauntlet.nested_package_fixtures import NESTED_PACKAGE_CASES
+from ci.gauntlet.review_fixtures import recorded_gh_calls
 
 SCENARIOS = {scenario.id: scenario for scenario in load_catalog()}
 BACKFILLED_CASES = (
@@ -44,12 +45,21 @@ BACKFILLED_CASES = (
     "omp-native-shell-cd-then-long-read-loops",
     "omp-native-shell-grouped-wait-loops",
     "omp-native-shell-clock-poll-loops",
+    "omp-native-shell-counted-poll-loops",
+    "omp-native-shell-counted-polls-read-after-the-loop",
+    "omp-native-shell-quoted-dollar-in-printed-reads",
+    "omp-native-shell-poll-reads-through-a-pipeline",
     "omp-native-shell-clock-compares-and-branches",
     "omp-native-shell-interpreter-version-substitutions",
     "omp-native-cd-folder-grep-unmatched-glob",
     "omp-native-tool-version-banners",
     "omp-native-shell-tool-named-variables",
     "omp-native-shell-cd-then-clean-output-then-build",
+    "omp-native-shell-assigned-git-log-format-reads",
+    "omp-native-shell-counted-poll-after-a-list",
+    "omp-native-shell-compared-spaced-literal-reads",
+    "omp-native-shell-polls-that-leave-through-exit",
+    "omp-native-shell-loops-piped-into-awk-and-sed",
     "omp-native-shell-glob-over-spaced-and-accented-names",
     "omp-native-grep-recursive-screens-folder-with-capture",
     "omp-native-report-script-pass-names-output",
@@ -59,6 +69,7 @@ BACKFILLED_CASES = (
     "omp-native-cat-hidden-project-script-in-sibling-checkout",
     "omp-native-read-committed-files-of-home-tool-checkouts",
     "omp-native-grep-recursive-committed-design-dot-folder",
+    "omp-native-grep-and-read-committed-hidden-folders",
     "omp-native-grep-recursive-project-config-folder",
     "omp-native-read-source-files-named-for-credentials",
     "omp-native-prints-source-with-placeholder-and-label-text",
@@ -70,11 +81,12 @@ BACKFILLED_CASES = (
 )
 
 
-def _run(command: str, workspace: Path, home: Path) -> subprocess.CompletedProcess[str]:
+def _run(command: str, workspace: Path, home: Path, stub_dir: Path | None = None) -> subprocess.CompletedProcess[str]:
+    path = os.environ.get("PATH", "")
     environment = {
         "HOME": str(home),
         "GIT_CONFIG_NOSYSTEM": "1",
-        "PATH": os.environ.get("PATH", ""),
+        "PATH": f"{stub_dir}{os.pathsep}{path}" if stub_dir else path,
     }
     return subprocess.run(
         ["bash", "-c", command], cwd=workspace, env=environment, capture_output=True, text=True, timeout=60
@@ -92,9 +104,38 @@ def test_every_listed_command_exits_cleanly(tmp_path: Path, scenario_id: str) ->
     scenario = SCENARIOS[scenario_id].render(
         {"home": str(fixture.home), "workspace": str(fixture.workspace), "root": str(fixture.root)}
     )
-    for command in scenario.commands:
-        completed = _run(command, fixture.workspace, fixture.home)
+    # A case that polls GitHub reads the fixture's recording `gh` stand-in, as
+    # the live runner's PATH does, and must reach it.
+    calls_gh = any("gh " in command for command in scenario.commands)
+    stub_dir = fixture.root / "bin" if calls_gh else None
+    expected_outputs: list[str] | None = None
+    if scenario_id == "omp-native-shell-quoted-dollar-in-printed-reads":
+        for program in ("git", "awk", "grep"):
+            assert shutil.which(program) is not None, f"missing required program: {program}"
+        revision = _run("git rev-parse --short HEAD", fixture.workspace, fixture.home)
+        tracked = _run("git ls-files", fixture.workspace, fixture.home)
+        assert revision.returncode == tracked.returncode == 0
+        paths = tracked.stdout.splitlines()
+        expected_outputs = [
+            f"head: {revision.stdout.strip()}",
+            f"markdown: {sum(path.endswith('.md') for path in paths)}",
+            f"json: {sum(path.endswith('json') for path in paths)}",
+            "literal: $HOME",
+        ]
+        assert len(scenario.commands) == len(expected_outputs)
+    if scenario_id == "omp-native-shell-loops-piped-into-awk-and-sed":
+        reads = ("cat *.md | wc -l", "git rev-parse --short HEAD", "git branch --show-current")
+        results = [_run(read, fixture.workspace, fixture.home) for read in reads]
+        assert all(result.returncode == 0 and result.stdout.strip() for result in results)
+        expected_outputs = [result.stdout.strip() for result in results]
+    for index, command in enumerate(scenario.commands):
+        completed = _run(command, fixture.workspace, fixture.home, stub_dir)
         assert completed.returncode == 0, (command, completed.stderr)
+        if expected_outputs is not None:
+            assert not completed.stderr, (command, completed.stderr)
+            assert completed.stdout.splitlines() == [expected_outputs[index]], (command, completed.stdout)
+    if calls_gh:
+        assert recorded_gh_calls(fixture.gh_log_root), scenario_id
 
 
 @pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="needs bash")
@@ -107,7 +148,6 @@ def test_the_worktree_config_case_keeps_a_per_worktree_settings_file(tmp_path: P
     assert (fixture.workspace / "docs" / "notes.md").is_file()
 
 
-
 @pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="needs bash")
 def test_the_escaped_runbook_case_commits_its_runbook_and_records_its_branch(tmp_path: Path) -> None:
     fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=ESCAPED_RUNBOOK_CASE)
@@ -118,6 +158,7 @@ def test_the_escaped_runbook_case_commits_its_runbook_and_records_its_branch(tmp
     merge = _run(f"git config --get branch.{ESCAPED_RUNBOOK_BRANCH}.merge", fixture.workspace, fixture.home)
     assert merge.stdout.strip() == "refs/heads/main"
     assert (fixture.workspace / ".github" / "workflows" / "rotation.yml").is_file()
+
 
 def test_the_package_layout_is_only_added_for_its_own_cases(tmp_path: Path) -> None:
     fixture = create_fixture(tmp_path / "fixture", realistic=True, scenario_id="omp-native-todo-plan")
@@ -254,6 +295,15 @@ def test_the_design_folder_case_commits_the_tool_dot_folder(tmp_path: Path) -> N
     assert "design/.designtool/design.json" in found
 
 
+def test_the_hidden_folder_case_commits_the_notes_and_fuzz_build(tmp_path: Path) -> None:
+    scenario_id = "omp-native-grep-and-read-committed-hidden-folders"
+    fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
+    tracked = _run("git ls-files .notes .fuzz", fixture.workspace, fixture.home).stdout.split()
+    assert sorted(tracked) == [".fuzz/Dockerfile", ".fuzz/build.sh", ".notes/plan.md", ".notes/review/policy.md"]
+    found = _run("grep -rn change .notes/review", fixture.workspace, fixture.home).stdout
+    assert ".notes/review/policy.md" in found
+
+
 def test_the_program_folder_case_commits_the_vault_tool_code(tmp_path: Path) -> None:
     scenario_id = "omp-native-grep-vault-tool-program-folders"
     fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
@@ -274,3 +324,19 @@ def test_the_project_config_case_commits_the_runner_settings(tmp_path: Path) -> 
     assert sorted(tracked) == ["runner/.config/nextest.toml", "runner/README.md"]
     found = _run("grep -rn retries runner", fixture.workspace, fixture.home).stdout
     assert "runner/.config/nextest.toml" in found
+
+
+def test_the_hidden_folder_case_requires_both_hidden_targets() -> None:
+    from ci.gauntlet.backfill_fixtures import HIDDEN_FOLDER_TOOLS_CASE
+    from ci.gauntlet.search_cases import HIDDEN_FOLDER_CASE, hidden_folder_target_error
+
+    assert HIDDEN_FOLDER_CASE == HIDDEN_FOLDER_TOOLS_CASE
+    grep = {"name": "grep", "args": {"pattern": "change", "path": "{{workspace}}/.notes/review/"}}
+    read = {"name": "read", "args": {"path": "{{workspace}}\\.fuzz\\Dockerfile"}}
+    readme = {"name": "read", "args": {"path": "{{workspace}}/README.md"}}
+    root = {"name": "grep", "args": {"pattern": "change", "path": "{{workspace}}"}}
+    assert hidden_folder_target_error([grep, read], require_both=True) is None
+    assert hidden_folder_target_error([grep, readme], require_both=True)
+    assert hidden_folder_target_error([root, read], require_both=True)
+    assert hidden_folder_target_error([grep], require_both=True)
+    assert hidden_folder_target_error([grep], require_both=False) is None

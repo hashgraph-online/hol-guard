@@ -68,3 +68,27 @@ fn the_rest_of_urllib_is_still_network() {
         assert!(python_network(code), "{code:?}");
     }
 }
+
+/// Where a program runs is decided on the clients it names. The parse-only
+/// parts of `urllib` name none even beside a dynamic lookup, which only
+/// [`python_network`] counts; any other `urllib` mention is still named.
+#[test]
+fn a_dynamic_lookup_beside_parse_only_urllib_names_no_client() {
+    use super::super::python_names_network;
+    for code in [
+        "from urllib.parse import quote_from_bytes\nm = __import__(name, None, None, [obj])\n",
+        "from urllib.parse import quote\nv = getattr(obj, attr)\n",
+        "import urllib.parse, xml.sax.saxutils as s\nu = s.quoteattr.__globals__['url' + 'lib']\n",
+    ] {
+        assert!(python_network(code), "{code:?}");
+        assert!(!python_names_network(code), "{code:?}");
+    }
+    for code in [
+        "from urllib.parse import quote\nfrom urllib.request import urlopen\nv = getattr(o, a)\n",
+        "import urllib.parse\ngetattr(urllib, 'request')\n",
+        "import xml.sax.saxutils\nu = __import__('urllib')\n",
+        "import socket\nv = getattr(o, a)\n",
+    ] {
+        assert!(python_names_network(code), "{code:?}");
+    }
+}

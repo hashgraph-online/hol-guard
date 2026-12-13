@@ -118,7 +118,36 @@ fn plain_directory_change(segment: &CommandSegmentV1) -> bool {
 
 /// `cat`, `head`, `tail`, `wc`, `nl` or a line-printing `sed -n` over plain
 /// source-code file tokens only.
-pub(super) fn source_file_read_segment(segment: &CommandSegmentV1) -> bool {
+fn source_file_read_segment(segment: &CommandSegmentV1) -> bool {
+    source_read_segment(segment, None)
+}
+
+pub(super) fn bounded_source_read(
+    segment: &CommandSegmentV1,
+    context: super::PathContext<'_>,
+) -> bool {
+    source_file_read_segment(segment) || source_glob_read_segment(segment, context)
+}
+
+/// A pattern can borrow the literal source-name exemption only when the
+/// reader's directory is known and every possible match passes both proofs.
+pub(super) fn source_glob_read_segment(
+    segment: &CommandSegmentV1,
+    context: super::PathContext<'_>,
+) -> bool {
+    segment.text.contains(['*', '?'])
+        && super::credential_keyword_text(&segment.text)
+        && !segment.text.contains(['\'', '"', '\\'])
+        && segment.environment_names.is_empty()
+        && segment.wrapper_chain.is_empty()
+        && segment.tokens.len() == segment.arguments.len() + 1
+        && source_read_segment(segment, Some(context))
+}
+
+fn source_read_segment(
+    segment: &CommandSegmentV1,
+    context: Option<super::PathContext<'_>>,
+) -> bool {
     let Some(executable) = segment.executable.as_deref() else {
         return false;
     };
@@ -131,10 +160,31 @@ pub(super) fn source_file_read_segment(segment: &CommandSegmentV1) -> bool {
     // A lone `-` is the stdin operand, and stdin is not a source file.
     operands.is_some_and(|operands| {
         !operands.is_empty()
-            && operands
-                .iter()
-                .all(|argument| plain_source_code_path(argument) && !sensitive_command(argument))
+            && operands.iter().all(|argument| {
+                if !argument.contains(['*', '?']) {
+                    return plain_source_code_path(argument) && !sensitive_command(argument);
+                }
+                context.is_some_and(|context| checked_source_glob(argument, context))
+            })
     })
+}
+
+fn checked_source_glob(pattern: &str, context: super::PathContext<'_>) -> bool {
+    let Some(cwd) = context.cwd else {
+        return false;
+    };
+    let Some((_, extension)) = pattern.rsplit_once('.') else {
+        return false;
+    };
+    guard_secure_fs::is_source_code_extension(extension)
+        && !pattern.starts_with('~')
+        && super::safe_reads::glob_file_matches(pattern, context).is_some_and(|matches| {
+            matches.iter().all(|word| {
+                super::source_file_words::source_file_name(word)
+                    && std::fs::symlink_metadata(Path::new(cwd).join(word))
+                        .is_ok_and(|metadata| metadata.is_file())
+            })
+        })
 }
 
 fn exact_safe_search_command(model: &CanonicalCommandV1) -> bool {

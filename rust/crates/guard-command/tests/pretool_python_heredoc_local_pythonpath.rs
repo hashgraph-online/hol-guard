@@ -216,19 +216,46 @@ fn outcome_with_exported(root: &Path, command: &str, names: &[&str]) -> (String,
     (result.minimum_action, result.reason_code)
 }
 
-/// The inherited value is only read as the working directory when the session
-/// leaves it unset. An exported value Guard never saw may name a directory the
-/// sandbox launcher refuses, so the command keeps its review.
+/// An exported inherited value gets the verdict an unset one gets on Unix.
+/// The workspace sandbox starts the shell with only the entries of that
+/// value inside the workspace, and a harness can export one into each shell
+/// it starts but not into the hook, so the sink that re-asks with the shell's
+/// environment must reach the verdict the hook reached. The Windows planner
+/// drops the value instead, so an exported one keeps its review there.
 #[test]
-fn an_exported_inherited_pythonpath_keeps_the_review() {
+fn an_exported_inherited_pythonpath_gets_the_verdict_of_an_unset_one() {
     let (root, _cleanup) = checkout("inherited-exported");
-    let command = "PYTHONPATH=src:$PYTHONPATH python3 -c 'print(1)'";
-    let unset = outcome_with_exported(&root, command, &["GIT_CONFIG_NOSYSTEM"]);
-    assert_eq!((unset.0.as_str(), unset.1.as_str()), CONTAINED, "unset");
-    let (action, reason) =
-        outcome_with_exported(&root, command, &["GIT_CONFIG_NOSYSTEM", "PYTHONPATH"]);
-    assert_ne!(action, "sandbox-required", "exported: {reason}");
-    assert_ne!(action, "allow", "exported: {reason}");
+    for command in [
+        "PYTHONPATH=src:$PYTHONPATH python3 -c 'print(1)'",
+        "PYTHONPATH=${PYTHONPATH}:src python3 -c 'import pkg; print(pkg.X)'",
+    ] {
+        let unset = outcome_with_exported(&root, command, &["GIT_CONFIG_NOSYSTEM"]);
+        assert_eq!(
+            (unset.0.as_str(), unset.1.as_str()),
+            CONTAINED,
+            "unset: {command}"
+        );
+        let (action, reason) =
+            outcome_with_exported(&root, command, &["GIT_CONFIG_NOSYSTEM", "PYTHONPATH"]);
+        if cfg!(windows) {
+            assert_ne!(action, "sandbox-required", "exported: {command}: {reason}");
+            assert_ne!(action, "allow", "exported: {command}: {reason}");
+        } else {
+            assert_eq!(
+                (action.as_str(), reason.as_str()),
+                CONTAINED,
+                "exported: {command}"
+            );
+        }
+    }
+    // What sits beside the inherited value is still read on its merits.
+    let (action, reason) = outcome_with_exported(
+        &root,
+        "PYTHONPATH=src:$PYTHONPATH python3 -c 'import probe'",
+        &["GIT_CONFIG_NOSYSTEM", "PYTHONPATH"],
+    );
+    assert_ne!(action, "sandbox-required", "probe: {reason}");
+    assert_ne!(action, "allow", "probe: {reason}");
 }
 
 #[cfg(unix)]

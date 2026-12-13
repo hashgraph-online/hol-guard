@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import time
+import uuid
 from collections.abc import Mapping
-from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -17,11 +17,23 @@ from ..native_policy_fence_window import (
     PolicySourceFenceBusyError,
     PolicySourceFenceWait,
     native_review_fence,
+    native_review_retry_decision,
     published_binding_token,
 )
 from ..native_policy_snapshot_constants import NativePolicySnapshotError
-from ..native_resident_client import native_resident_client_failure_code
-from .hook_worker_native_evidence import ReviewDelivery, final_pre_tool_handoff_supported, submit_edge_receipt
+from ..native_resident_client import (
+    native_resident_client_failure_code,
+    native_resident_client_failure_hold_key,
+    record_native_resident_client_failure_code,
+    record_native_resident_client_failure_hold_key,
+)
+from .hook_worker_native_evidence import (
+    ReviewDelivery,
+    StructuredOutage,
+    final_pre_tool_handoff_supported,
+    submit_edge_receipt,
+)
+from .hook_worker_readiness import observed_workspace_policy_binding
 
 if TYPE_CHECKING:
     from .hook_worker_native import _HookWorkerNativeHost
@@ -53,6 +65,7 @@ def superseded_post_tool_snapshot(
     policy_snapshot: Mapping[str, object] | None,
     event_name: str,
     *,
+    guard_home: Path,
     workspace: Path | None,
     deadline: float | None,
 ) -> Mapping[str, object] | None:
@@ -78,11 +91,36 @@ def superseded_post_tool_snapshot(
     if not callable(request_refresh):
         return None
     generation = policy_snapshot.get("generation")
+    hold_key = native_resident_client_failure_hold_key()
     try:
-        request_refresh(generation if isinstance(generation, int) and not isinstance(generation, bool) else None)
+        decision = native_review_retry_decision(
+            guard_home=guard_home,
+            request_id=uuid.uuid4().hex,
+            failure_code=SNAPSHOT_NOT_CURRENT_ERROR,
+            event_name=event_name,
+            elapsed_ms=0,
+            remaining_ms=max(0, int((deadline - time.monotonic()) * 1_000)),
+            refreshed_once=False,
+            publisher_enabled=True,
+            snapshot_present=True,
+            snapshot_enforcing=policy_snapshot.get("mode") == "enforce",
+            generation=generation,
+            deadline=deadline,
+        )
+        if decision is None or decision.get("decision") != "refresh":
+            return None
+        if time.monotonic() >= deadline:
+            return None
+        request_refresh(
+            generation if isinstance(generation, int) and not isinstance(generation, bool) else None,
+            deadline=deadline,
+        )
         refreshed = worker._native_policy_snapshot(workspace, deadline=deadline)
     except (OSError, TimeoutError, NativePolicySnapshotError):
         return None
+    finally:
+        record_native_resident_client_failure_code(SNAPSHOT_NOT_CURRENT_ERROR)
+        record_native_resident_client_failure_hold_key(hold_key)
     return refreshed if refreshed is not None and time.monotonic() < deadline else None
 
 
@@ -101,6 +139,7 @@ def review_native_edge(
     claimed_saved_allow_hash: str | None = None,
     claimed_approval_request_id: str | None = None,
     policy_snapshot: Mapping[str, object] | None = None,
+    workspace_policy_observed: bool = False,
 ) -> dict[str, object]:
     """Retry one rejected admission after fresh ACK, within the original deadline."""
     from .hook_worker_native import _record_unavailable_native
@@ -108,8 +147,13 @@ def review_native_edge(
     snapshot = policy_snapshot
     refreshed_once = False
     fence_wait = PolicySourceFenceWait(deadline, guard_home=guard_home)
+    snapshot_holder: list[Mapping[str, object] | None] = [snapshot]
     try:
         while True:
+            # Only the first attempt follows the edge's preparation.
+            # Any rejected admission must reacquire its binding as usual.
+            observe_current_binding = workspace_policy_observed
+            workspace_policy_observed = False
             try:
                 return _review_native_edge_once(
                     worker,
@@ -126,12 +170,45 @@ def review_native_edge(
                     claimed_saved_allow_hash=claimed_saved_allow_hash,
                     claimed_approval_request_id=claimed_approval_request_id,
                     policy_snapshot=snapshot,
+                    snapshot_holder=snapshot_holder,
+                    workspace_policy_observed=observe_current_binding,
                 )
             except PolicySourceFenceBusyError:
                 # The fence refused admission before any evaluation, so the same
                 # request is retried as-is once it clears, within the deadline.
-                if fence_wait.pause():
+                attempted_snapshot = snapshot_holder[0]
+                fence_wait.start()
+                plan_started = time.monotonic()
+                remaining_ms = 0 if deadline is None else max(0, int((deadline - plan_started) * 1000))
+                decision = native_review_retry_decision(
+                    guard_home=guard_home,
+                    request_id=fence_wait.request_id,
+                    failure_code=POLICY_SOURCE_FENCE_ERROR,
+                    event_name=event_name,
+                    elapsed_ms=fence_wait.elapsed_ms,
+                    remaining_ms=remaining_ms,
+                    refreshed_once=False,
+                    publisher_enabled=False,
+                    snapshot_present=attempted_snapshot is not None,
+                    snapshot_enforcing=attempted_snapshot is not None and attempted_snapshot.get("mode") == "enforce",
+                    generation=None,
+                    deadline=deadline,
+                )
+                # A resident predating the review-decision action still has the
+                # existing wait operation. Keep that compatibility adapter
+                # fail-closed when the new decision cannot be read.
+                poll_value = decision.get("poll") if decision is not None else None
+                poll = poll_value if isinstance(poll_value, Mapping) else None
+                if decision is None and fence_wait.pause():
                     continue
+                if (
+                    decision is not None
+                    and decision.get("decision") == "wait"
+                    and poll is not None
+                    and fence_wait.pause(poll=poll, plan_started=plan_started)
+                ):
+                    continue
+                fence_wait.abort()
                 response = _record_unavailable_native(
                     worker,
                     payload,
@@ -147,18 +224,27 @@ def review_native_edge(
                 # The native engine rejected admission; no tool or approval result
                 # was accepted. Release the mutation lease before waiting for the
                 # publisher. Never reset the caller deadline or retry a deny verdict.
-                can_refresh = (
-                    not refreshed_once
-                    and deadline is not None
-                    and time.monotonic() < deadline
-                    and event_name in {"UserPromptSubmit", "PreToolUse"}
-                    and getattr(worker, "_publish_native_policy", False) is True
+                remaining_ms = 0 if deadline is None else max(0, int((deadline - time.monotonic()) * 1000))
+                attempted_snapshot = snapshot_holder[0]
+                decision = native_review_retry_decision(
+                    guard_home=guard_home,
+                    request_id=fence_wait.request_id,
+                    failure_code=error.code,
+                    event_name=event_name,
+                    elapsed_ms=fence_wait.elapsed_ms,
+                    remaining_ms=remaining_ms,
+                    refreshed_once=refreshed_once,
+                    publisher_enabled=getattr(worker, "_publish_native_policy", False) is True,
+                    snapshot_present=attempted_snapshot is not None,
+                    snapshot_enforcing=attempted_snapshot is not None and attempted_snapshot.get("mode") == "enforce",
+                    generation=error.generation,
+                    deadline=deadline,
                 )
-                if can_refresh and deadline is not None:
+                if decision is not None and decision.get("decision") == "refresh" and deadline is not None:
                     publisher = getattr(worker, "policy_snapshot_publisher", None)
                     request_refresh = getattr(publisher, "request_control_binding_refresh", None)
-                    if callable(request_refresh):
-                        request_refresh(error.generation)
+                    if callable(request_refresh) and time.monotonic() < deadline:
+                        request_refresh(error.generation, deadline=deadline)
                         snapshot = worker._native_policy_snapshot(workspace, deadline=deadline)
                         refreshed = snapshot is not None and (
                             error.code == SNAPSHOT_NOT_CURRENT_ERROR or snapshot.get("mode") == "enforce"
@@ -201,14 +287,24 @@ def _review_native_edge_once(
     claimed_saved_allow_hash: str | None = None,
     claimed_approval_request_id: str | None = None,
     policy_snapshot: Mapping[str, object] | None = None,
+    snapshot_holder: list[Mapping[str, object] | None] | None = None,
+    workspace_policy_observed: bool = False,
 ) -> dict[str, object]:
     from .hook_worker_native import _record_unavailable_native
 
     # Only the publisher's acknowledged binding is used here. HTTP payload
     # fields never establish snapshot authority. Rust still checks the
     # resident generation, digest and all installed floors.
+    if (
+        policy_snapshot is None
+        and workspace_policy_observed
+        and getattr(worker, "_publish_native_policy", False) is True
+    ):
+        policy_snapshot = observed_workspace_policy_binding(worker.policy_snapshot_publisher, workspace)
     if policy_snapshot is None:
         policy_snapshot = worker._native_policy_snapshot(workspace, deadline=deadline)
+    if snapshot_holder is not None:
+        snapshot_holder[0] = policy_snapshot
     # Native evaluation and Python delivery use the same acknowledged
     # posture. A local Watch edit cannot weaken an enforcing snapshot
     # before its replacement is accepted. A missing binding takes the
@@ -259,32 +355,31 @@ def _review_native_edge_once(
             # discarding it turns ordinary work into an approval row. The
             # fence's own entry check still refuses to start a review that is
             # already out of time.
-        if fenced is None and (
-            unleased_binding is None or published_binding_token(worker.policy_snapshot_publisher) != unleased_binding
-        ):
-            # Reached without the lease, and a control mutation published
-            # across it. Honouring this response could allow a command, or
-            # claim a saved approval, against the policy being replaced.
-            return worker._apply_structured_unavailable_overlay(
-                _record_unavailable_native(
+        if fenced is None:
+            current_binding = (
+                None if unleased_binding is None else published_binding_token(worker.policy_snapshot_publisher)
+            )
+            # Keep the final binding check local. A resident round trip that
+            # compares two historical tokens would widen the race window
+            # without observing a publication that commits during that call.
+            if unleased_binding is None or current_binding != unleased_binding:
+                # Reached without the lease, and a control mutation published
+                # across it. Honouring this response could allow a command, or
+                # claim a saved approval, against the policy being replaced.
+                return _record_unavailable_native(
                     worker,
                     payload,
                     harness=harness,
                     event_name=event_name,
                     reason_code="native_command_control_fence_unavailable",
                     guard_home=guard_home,
-                ),
-                harness=harness,
-                event_name=event_name,
-                guard_home=guard_home,
-                workspace=workspace,
-                deadline=deadline,
-            )
+                    structured_outage=StructuredOutage(workspace, deadline),
+                )
         if claimed_saved_allow_hash is not None:
             from .hook_worker_native import _record_native_pre_activity
 
             separate_receipt = event_name != "PreToolUse" or not final_pre_tool_handoff_supported(worker)
-            if separate_receipt:
+            if separate_receipt and not delivery.post_tool_evidence_uncertain:
                 submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)
             if claim_saved_approval:
                 spent = native_review_settle_claimed_payload(
@@ -308,34 +403,24 @@ def _review_native_edge_once(
                 if spent not in ("allowed", "unchanged"):
                     if not separate_receipt:
                         submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)
-                    return worker._apply_structured_unavailable_overlay(
-                        _record_unavailable_native(
-                            worker,
-                            payload,
-                            harness=harness,
-                            event_name=event_name,
-                            reason_code="native_saved_approval_unavailable",
-                            guard_home=guard_home,
-                        ),
+                    return _record_unavailable_native(
+                        worker,
+                        payload,
                         harness=harness,
                         event_name=event_name,
+                        reason_code="native_saved_approval_unavailable",
                         guard_home=guard_home,
-                        workspace=workspace,
-                        deadline=deadline,
+                        structured_outage=StructuredOutage(workspace, deadline),
                     )
-            response = _record_native_pre_activity(
-                worker,
-                harness,
-                payload,
-                response,
-                delivery.receipt,
-                recorded=delivery.activity_recorded,
-                receipt_recorded=delivery.receipt_recorded or separate_receipt,
-            )
-        if delivery.capture and delivery.receipt is not None and worker.capture_writer is not None:
-            with suppress(Exception):
-                _ = worker.capture_writer.submit_native_capture(
-                    guard_home=guard_home, payload=payload, receipt=delivery.receipt
+            if not delivery.post_tool_evidence_uncertain:
+                response = _record_native_pre_activity(
+                    worker,
+                    harness,
+                    payload,
+                    response,
+                    delivery.receipt,
+                    recorded=delivery.activity_recorded,
+                    receipt_recorded=delivery.receipt_recorded or separate_receipt,
                 )
         if native_used:
             worker.metrics.record_route("native_resident")
@@ -352,36 +437,24 @@ def _review_native_edge_once(
             )
         return response
     except TimeoutError:
-        return worker._apply_structured_unavailable_overlay(
-            _record_unavailable_native(
-                worker,
-                payload,
-                harness=harness,
-                event_name=event_name,
-                reason_code="native_review_deadline_exceeded",
-                guard_home=guard_home,
-            ),
+        return _record_unavailable_native(
+            worker,
+            payload,
             harness=harness,
             event_name=event_name,
+            reason_code="native_review_deadline_exceeded",
             guard_home=guard_home,
-            workspace=workspace,
-            deadline=deadline,
+            structured_outage=StructuredOutage(workspace, deadline),
         )
     except (OSError, NativePolicySnapshotError):
         if fenced is False:
             raise
-        return worker._apply_structured_unavailable_overlay(
-            _record_unavailable_native(
-                worker,
-                payload,
-                harness=harness,
-                event_name=event_name,
-                reason_code="native_command_control_fence_unavailable",
-                guard_home=guard_home,
-            ),
+        return _record_unavailable_native(
+            worker,
+            payload,
             harness=harness,
             event_name=event_name,
+            reason_code="native_command_control_fence_unavailable",
             guard_home=guard_home,
-            workspace=workspace,
-            deadline=deadline,
+            structured_outage=StructuredOutage(workspace, deadline),
         )

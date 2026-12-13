@@ -96,15 +96,20 @@ pub fn evaluate_package_request_artifact(
     );
     match (result, error) {
         (Some(result), _) => {
-            let result = match ReviewTriggers::load(deps, store, artifact, workspace_dir) {
-                Some(triggers) => apply_review_triggers(deps, artifact, &triggers, result),
+            let triggers = ReviewTriggers::load(deps, store, artifact, workspace_dir);
+            let result = match triggers.as_ref() {
+                Some(triggers) => apply_review_triggers(deps, artifact, triggers, result),
                 None => result,
             };
-            Ok(super::hold_unresolved_package_cwd(
-                deps.identity,
+            let mut result = super::hold_unresolved_package_cwd(deps.identity, artifact, result);
+            registry_popularity::apply_final_popularity(
+                deps,
                 artifact,
-                result,
-            ))
+                workspace_dir,
+                triggers.as_ref(),
+                &mut result,
+            );
+            Ok(result)
         }
         (None, Some(error)) => Err(error),
         (None, None) => Err(EvalError::Internal(

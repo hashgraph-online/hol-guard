@@ -16,6 +16,7 @@ import pytest
 from codex_plugin_scanner.guard import native_package_review_plan as package_review
 from codex_plugin_scanner.guard.blocked_request_mode import SAFE_ALTERNATIVE_GUIDANCE, connector_setup_reason
 from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
+from codex_plugin_scanner.guard.native_hook_review_pause import PausePlan
 
 _CENTER = "http://guard.example.test"
 _URL = f"{_CENTER}/requests/abc"
@@ -102,7 +103,7 @@ def _pause(
         # These tests exercise the Python queue/render adapter. The resident
         # disposition plan is covered by its own transport tests, so keep the
         # connector fixtures independent of a compiled runtime in a temp home.
-        "native_hook_review_pause": lambda _inputs, **_k: "queue",
+        "native_hook_review_pause": lambda _inputs, **_k: PausePlan("queue"),
         "native_package_review_response": lambda *_a, **_k: package_review.PackageReviewOutcome(None),
         "native_review_approval_center_url": lambda _store: _CENTER,
         "queue_native_pre_tool_review": queue,

@@ -38,6 +38,10 @@ def test_new_contribution_notifies_only_reviewed_numeric_ids() -> None:
     assert "setup guide and blog content" in body
     assert "verified publisher badge toolkit" in body
     assert "claiming alone does not publish" in body
+    assert "pipx install hol-guard" in body
+    assert "30-day free HOL Guard Pro contributor trial" in body
+    assert "first local check" in body
+    assert "free verified publisher profile and README badge" in body
     assert "## Try it in your agent" in body
     assert "hol-guard command controls apply command.example --target-kind extension --state enabled" in body
     assert "hol-guard receipts" in body
@@ -53,10 +57,13 @@ def test_trial_steps_list_only_command_extensions() -> None:
     )
     assert "controls apply command.example" in mixed
     assert "controls apply mcp.example" not in mixed
+    assert "30-day free HOL Guard Pro contributor trial" in mixed
 
     mcp_only = MODULE.build_comment([MODULE.NoticeItem("mcp.example", (("100", None),))], MODULE.DEFAULT_STUDIO_URL)
     assert "## Try it in your agent" not in mcp_only
     assert "controls apply" not in mcp_only
+    assert "30-day free HOL Guard Pro contributor trial" in mcp_only
+    assert "pipx install hol-guard" in mcp_only
     assert "Claim verification re-reads" in mcp_only
 
 

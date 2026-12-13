@@ -161,7 +161,19 @@ fn respond(
         inputs.connector_is_local,
     );
     let request_id = inputs.request_id.as_deref().filter(|_| inputs.queued);
-    if let Some(id) = request_id.filter(|_| inputs.retry_reuses_approval) {
+    let redirected = inputs.retry_reuses_approval
+        && request_id.is_some()
+        && setup.is_none()
+        && crate::blocked_request_mode::suggest_next_step(
+            &canonical_harness(&inputs.harness),
+            inputs.ask,
+            result
+                .get("reason_code")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+            &mut reason,
+        );
+    if let Some(id) = request_id.filter(|_| inputs.retry_reuses_approval && !redirected) {
         let hint = approval_wait_hint_for_home(id, &inputs.guard_home, &inputs.home_dir);
         reason = py_strip(&format!("{reason} {hint}")).to_owned();
     }

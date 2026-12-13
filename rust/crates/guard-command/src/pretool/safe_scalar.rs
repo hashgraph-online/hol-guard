@@ -306,6 +306,18 @@ pub(super) fn node_syntax_check_arguments(
     }
 }
 
+/// A lone `node --help` (or `-h`) prints Node's option list and exits
+/// without reading a script or a project file. Unlike `--version`, Node
+/// answers it from JavaScript after its bootstrap, so a `--require` or
+/// `--import` preload inherited through `NODE_OPTIONS` runs first; the call
+/// is admitted only when no inherited Node or npm variable can load code.
+/// Guard's own read-only Node sandbox asks about this probe before every
+/// contained Vitest, Node test or Node tool run.
+pub(super) fn node_help_arguments(arguments: &[String], context: super::PathContext<'_>) -> bool {
+    context.npm_config_inert
+        && matches!(arguments, [flag] if matches!(flag.as_str(), "--help" | "-h"))
+}
+
 #[cfg(test)]
 #[path = "safe_scalar_process_listing_tests.rs"]
 mod process_listing_tests;

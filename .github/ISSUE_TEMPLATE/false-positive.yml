@@ -1,5 +1,5 @@
 name: False positive
-description: Guard warned about, paused, or blocked something that is safe.
+description: Ask for a review of a Guard decision, scanner finding, or scanner score.
 title: "[false positive] "
 labels:
   - bug
@@ -7,8 +7,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Use this form when HOL Guard or the plugin scanner flagged a plugin, skill, MCP server, hook, or command that you believe is safe.
-        Do not paste secrets, tokens, private file contents, or internal hostnames. Redact paths that identify you or your organization.
+        Use this form to ask for a review of a HOL Guard decision or plugin scanner result.
+        This issue is public. Redact secrets, tokens, private file contents, internal hostnames, and paths that identify you or your organization.
+        Use the [private reporting instructions](https://github.com/hashgraph-online/hol-guard/security/policy) if the details would expose a vulnerability.
   - type: input
     id: plugin
     attributes:
@@ -41,15 +42,15 @@ body:
   - type: textarea
     id: decision
     attributes:
-      label: What did Guard say?
-      description: The decision (warn, review, approval needed, block) and the reason or rule id it showed. Run `hol-guard receipts` for the latest entries.
+      label: What did the report or decision say?
+      description: Include the reason, rule ID, score dimension, or Guard decision. For a local Guard decision, run `hol-guard receipts` to find the latest entries.
     validations:
       required: true
   - type: textarea
     id: why-safe
     attributes:
-      label: Why is this safe?
-      description: What the flagged behavior actually does, and how you checked.
+      label: What did you expect?
+      description: Describe the expected finding, score, or decision. Explain what you checked and how.
     validations:
       required: true
   - type: textarea
@@ -58,7 +59,12 @@ body:
       label: Reproduction
       description: Steps, a minimal command, or a public plugin version that reproduces the flag.
   - type: input
+    id: scan-identity
+    attributes:
+      label: Public report identifiers
+      description: For a scanner result, include the source revision or package digest, score version, and result hash if available.
+  - type: input
     id: version
     attributes:
-      label: Guard version
+      label: Guard or scanner version
       description: Output of `hol-guard --version` (or `plugin-scanner --version`). Leave blank if you only saw the flag on the marketplace page.

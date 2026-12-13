@@ -118,9 +118,11 @@ def native_unavailable_event_response(
     deadline: float | None = None,
     record_post_tool_activity: bool = False,
     record_pre_tool_activity: bool = False,
+    include_structured_outage: bool = False,
     reason_code: str | None = None,
     reason: str | None = None,
     prompt_reason: str | None = None,
+    failure_code: str | None = None,
     watch_continue: bool = False,
 ) -> dict[str, object] | None:
     """Ask Rust for the canonical event and its outage response.
@@ -135,16 +137,22 @@ def native_unavailable_event_response(
     }
     if record_pre_tool_activity:
         params["record_pre_tool_activity"] = True
+    if include_structured_outage:
+        params["include_structured_outage"] = True
     if reason_code is not None:
         params["reason_code"] = reason_code
     if reason is not None:
         params["reason"] = reason
     if prompt_reason is not None:
         params["prompt_reason"] = prompt_reason
+    if failure_code is not None:
+        params["failure_code"] = failure_code
     if watch_continue:
         params["watch_continue"] = True
+    # A foreign pre-upgrade resident rejects the new kind before recording.
+    # The installed standalone renderer can then apply the same failure code.
     rendered = native_render_cli(
-        "unavailable_event",
+        "unavailable_event_failure_reason" if failure_code is not None else "unavailable_event",
         harness,
         params,
         guard_home=guard_home,
@@ -164,6 +172,8 @@ def native_unavailable_event_response(
     }
     if document.get("watch_continue") is True:
         result["watch_continue"] = True
+    if include_structured_outage and isinstance(outage := document.get("structured_outage"), dict):
+        result["structured_outage"] = outage
     return result
 
 
@@ -205,6 +215,7 @@ def native_render_cli(
         "package_review_settle",
         "review_reuse",
         "unavailable_event",
+        "unavailable_event_failure_reason",
     }:
         payload = _render_payload(
             wire,
@@ -401,12 +412,10 @@ def native_render_pre_tool(
     return _render({"kind": "pre_tool", "harness": harness, "verdict": dict(verdict)}, guard_home, deadline)
 
 
-def native_render_accepted_allow(
-    harness: str, verdict: Mapping[str, object], *, guard_home: Path | None = None, deadline: float | None = None
+def native_render_containment_review(
+    harness: str, verdict: Mapping[str, object], *, guard_home: Path, deadline: float | None
 ) -> dict[str, object] | None:
-    """Render an accepted saved-approval allow with its reuse status in Rust."""
-
-    return _render({"kind": "accepted_allow", "harness": harness, "verdict": dict(verdict)}, guard_home, deadline)
+    return _render({"kind": "containment_review", "harness": harness, "verdict": dict(verdict)}, guard_home, deadline)
 
 
 def native_render_recording_only_pre_tool(
@@ -480,7 +489,6 @@ __all__ = [
     "native_exact_command_block_response",
     "native_hook_availability",
     "native_recording_only_for_binding",
-    "native_render_accepted_allow",
     "native_render_cli",
     "native_render_fail_closed_response",
     "native_render_fail_closed_verdict",

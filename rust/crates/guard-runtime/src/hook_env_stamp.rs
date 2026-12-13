@@ -1,5 +1,4 @@
-//! Port of `hook_execution_environment.py` (`stamp_hook_input_text`) and
-//! the remaining-time hint for the native hook bridges.
+//! Execution-environment stamps and remaining-time hints for native hook bridges.
 //!
 //! Both rewrite the hook input the way CPython's `json.loads` + `json.dumps`
 //! would: object members keep their first position, numbers keep their
@@ -324,7 +323,7 @@ pub(crate) fn collect_hook_execution_environment(environment: &DecodedEnvironmen
     PyVal::Dict(stamp)
 }
 
-/// `stamp_hook_input_text(text)` against `environment`.
+/// Stamp the hook input with the supplied execution environment.
 pub(crate) fn stamp_hook_input_text(text: &str, environment: &DecodedEnvironment) -> Stamp {
     let parsed = match pyjson::parse_mapping_lone_surrogates(text) {
         Ok(parsed) => parsed,

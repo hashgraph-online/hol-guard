@@ -68,11 +68,32 @@ pub(super) struct SearchFilter {
     /// Inclusions are stored lowercased and matched against lowercased
     /// names, for a host that may select names regardless of letter case.
     fold_case: bool,
+    /// Every path a path-shaped inclusion may be matched against when the
+    /// host's match base is unknown: an entry is selected when any of them,
+    /// joined to its path from the root, matches. Empty means `base` alone.
+    bases: Vec<String>,
 }
 
 impl SearchFilter {
     /// `None` means the filter cannot be modeled and no proof may be claimed.
+    /// A path-shaped inclusion is never modeled here: see
+    /// [`Self::from_input_with_bases`].
     pub(super) fn from_input(input: &Map<String, Value>) -> Option<Self> {
+        Self::from_input_with_bases(input, None)
+    }
+
+    /// Like [`Self::from_input`], but a path-shaped inclusion such as
+    /// `.github/workflows/*.yml` is modeled against every path in `bases`.
+    /// ripgrep matches such a glob against an entry's path with the
+    /// directory it runs in stripped off, and the host does not say which
+    /// directory that is, so the caller lists every reading: the search
+    /// root's path from each of its ancestors, and the whole path. An entry
+    /// counts as selected when any reading matches, which selects at least
+    /// what the host does.
+    pub(super) fn from_input_with_bases(
+        input: &Map<String, Value>,
+        bases: Option<Vec<String>>,
+    ) -> Option<Self> {
         let mut filter = Self {
             include: Vec::new(),
             exclude: Vec::new(),
@@ -80,6 +101,7 @@ impl SearchFilter {
             path_shaped: false,
             base: String::new(),
             fold_case: false,
+            bases: Vec::new(),
         };
         if let Some(kind) = input.get("type") {
             let kind = kind.as_str()?;
@@ -97,6 +119,11 @@ impl SearchFilter {
         if glob.is_empty() || glob.contains(char::is_whitespace) || has_top_level_comma(glob) {
             return None;
         }
+        // ripgrep reads a glob that starts with `#` as a comment and drops
+        // it, so the search would run without the narrowing.
+        if glob.starts_with('#') {
+            return None;
+        }
         let (negated, body) = match glob.strip_prefix('!') {
             Some(rest) => (true, rest),
             None => (false, glob),
@@ -106,10 +133,29 @@ impl SearchFilter {
             glob_matches(pattern, "probe").ok()?;
         }
         if expanded.iter().any(|pattern| pattern.contains('/')) {
-            // Path-shaped globs depend on ripgrep's match base. An inclusion
-            // could reach ignored files, so no proof is claimed; an
-            // exclusion is dropped so it never hides a file.
-            return if negated { Some(filter) } else { None };
+            // Path-shaped globs depend on ripgrep's match base. Without the
+            // readings of that base an inclusion could reach ignored files,
+            // so no proof is claimed; an exclusion is dropped so it never
+            // hides a file.
+            if negated {
+                return Some(filter);
+            }
+            let bases = bases.filter(|bases| !bases.is_empty())?;
+            if !single_width_wildcards_absent(glob)
+                || expanded.iter().any(|pattern| {
+                    pattern.starts_with('/')
+                        || pattern.ends_with('/')
+                        || pattern.contains("//")
+                        || pattern.contains('\\')
+                        || pattern.split('/').any(|part| part == "." || part == "..")
+                })
+            {
+                return None;
+            }
+            filter.include = expanded;
+            filter.path_shaped = true;
+            filter.bases = bases;
+            return Some(filter);
         }
         if negated {
             filter.exclude = expanded;
@@ -176,6 +222,7 @@ impl SearchFilter {
             path_shaped,
             base: String::new(),
             fold_case: false,
+            bases: Vec::new(),
         })
     }
 
@@ -253,6 +300,28 @@ impl SearchFilter {
     /// Whether an inclusion can match a path below `relative`. A glob
     /// without a `/` matches a name at any depth, so it always can.
     fn reaches_past(&self, relative: &str) -> bool {
+        self.readings(relative)
+            .iter()
+            .any(|reading| self.reaches_past_from(reading))
+    }
+
+    /// Every path an inclusion may be matched against for an entry at
+    /// `relative`: that path alone, or under each reading of the base.
+    fn readings<'a>(&self, relative: &'a str) -> Vec<Cow<'a, str>> {
+        if self.bases.is_empty() {
+            return vec![Cow::Borrowed(relative)];
+        }
+        self.bases
+            .iter()
+            .map(|base| match (base.is_empty(), relative.is_empty()) {
+                (true, _) => Cow::Borrowed(relative),
+                (false, true) => Cow::Owned(base.clone()),
+                (false, false) => Cow::Owned(format!("{base}/{relative}")),
+            })
+            .collect()
+    }
+
+    fn reaches_past_from(&self, relative: &str) -> bool {
         self.include.iter().any(|pattern| {
             if !pattern.contains('/') {
                 return true;
@@ -286,13 +355,15 @@ impl SearchFilter {
     }
 
     fn includes(&self, name: &str, relative: &str) -> bool {
+        let readings = self.readings(relative);
         self.include.iter().any(|pattern| {
-            let text = if pattern.contains('/') {
-                relative
+            if pattern.contains('/') {
+                readings
+                    .iter()
+                    .any(|reading| glob_matches(pattern, &self.folded(reading)).unwrap_or(true))
             } else {
-                name
-            };
-            glob_matches(pattern, &self.folded(text)).unwrap_or(true)
+                glob_matches(pattern, &self.folded(name)).unwrap_or(true)
+            }
         })
     }
 

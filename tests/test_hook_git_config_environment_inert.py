@@ -7,9 +7,8 @@ import json
 import pytest
 
 from codex_plugin_scanner.guard.hook_execution_environment import (
-    HOOK_EXECUTION_ENVIRONMENT_KEY,
+    collect_hook_execution_environment,
     git_config_environment_inert,
-    stamp_hook_input_text,
 )
 
 # Mirrors the cases in guard-contracts' execution_environment_tests.rs.
@@ -63,12 +62,18 @@ def test_python_sender_marks_only_quote_path_entries(
     entries: dict[str, str],
     expected: bool,
 ) -> None:
-    for name in ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_KEY_1", "GIT_CONFIG_VALUE_1"):
+    for name in (
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_KEY_0",
+        "GIT_CONFIG_VALUE_0",
+        "GIT_CONFIG_KEY_1",
+        "GIT_CONFIG_VALUE_1",
+    ):
         monkeypatch.delenv(name, raising=False)
     for name, value in entries.items():
         monkeypatch.setenv(name, value)
 
-    context = json.loads(stamp_hook_input_text("{}"))[HOOK_EXECUTION_ENVIRONMENT_KEY]
+    context = collect_hook_execution_environment()
 
     assert git_config_environment_inert(entries) is expected
     # The key is present only when true, and no value is ever sent.

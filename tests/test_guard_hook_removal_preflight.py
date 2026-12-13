@@ -1,0 +1,115 @@
+"""Native preflight gates the existing adapter handoff on a fresh scan."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from io import StringIO
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
+
+import pytest
+
+from codex_plugin_scanner.guard import hook_removal, hook_removal_preflight, hook_removal_workflow
+from codex_plugin_scanner.guard.cli import commands_remove_hooks
+from codex_plugin_scanner.guard.hook_removal_sweep import SweepUnavailableError
+from tests.test_guard_hook_removal import _context
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from codex_plugin_scanner.guard.harness_context import HarnessContext
+    from codex_plugin_scanner.guard.store import GuardStore
+
+
+ROW = {"harness": "codex", "reasons": ["managed_install"], "files_with_hooks": [], "hook_count": 0}
+
+
+@pytest.fixture(autouse=True)
+def _preflight_capability(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(hook_removal_preflight, "supports_removal_preflight", lambda: True)
+    monkeypatch.setattr(hook_removal, "list_harnesses", lambda: ("codex", "cursor"))
+
+    def no_legacy_plan(*_args: object) -> None:
+        pytest.fail("the native preflight must own the fresh scan")
+
+    monkeypatch.setattr(hook_removal, "plan_hook_removal", no_legacy_plan)
+
+
+def _store() -> GuardStore:
+    return cast("GuardStore", SimpleNamespace(list_managed_installs=lambda: [{"harness": "codex", "active": True}]))
+
+
+def test_removal_takes_the_native_plan_after_confirmation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    context = _context(tmp_path)
+    steps: list[str] = []
+    monkeypatch.setattr(commands_remove_hooks, "removal_gate_enabled", lambda _home: False)
+    monkeypatch.setattr(commands_remove_hooks, "lifecycle_authority_home", lambda home, **_kwargs: home)
+    monkeypatch.setattr(commands_remove_hooks, "confirm_hook_removal", lambda *_args: steps.append("confirmed"))
+
+    def managed_installs() -> list[dict[str, object]]:
+        assert steps == ["confirmed"]
+        return [{"harness": "codex", "active": True}]
+
+    def preflight(
+        ctx: HarnessContext, roster: tuple[str, ...], active: set[str], *, dry_run: bool
+    ) -> dict[str, object]:
+        assert steps == ["confirmed"]
+        assert ctx == context and roster == ("codex", "cursor") and active == {"codex"} and not dry_run
+        steps.append("scanned")
+        return {"plans": [ROW]}
+
+    def adapter(
+        ctx: HarnessContext, _store: GuardStore, plans: list[hook_removal.HarnessPlan], **_kwargs: str
+    ) -> dict[str, object]:
+        assert steps == ["confirmed", "scanned"]
+        assert ctx == context and [plan.to_dict() for plan in plans] == [ROW]
+        steps.append("adapter")
+        return {"status": "removed"}
+
+    monkeypatch.setattr(hook_removal_preflight, "removal_preflight", preflight)
+    monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", lambda: True)
+    monkeypatch.setattr(hook_removal_workflow, "run_native_workflow", adapter)
+    output = StringIO()
+    assert (
+        commands_remove_hooks.run_hook_removal(
+            argparse.Namespace(json=True),
+            guard_home=context.guard_home,
+            context=context,
+            store=cast("GuardStore", SimpleNamespace(list_managed_installs=managed_installs)),
+            output_stream=output,
+        )
+        == 0
+    )
+    assert steps == ["confirmed", "scanned", "adapter"]
+    assert json.loads(output.getvalue()) == {"status": "removed"}
+
+
+@pytest.mark.parametrize(
+    ("dry_run", "reply", "status"),
+    [
+        (True, {"report": {"dry_run": True, "status": "planned", "harnesses": [ROW]}}, "planned"),
+        (False, {"plans": [ROW, ROW]}, "partial"),
+        (False, {"plans": [{**ROW, "reasons": ["hook_scan_unavailable"]}]}, "partial"),
+        (False, None, "partial"),
+    ],
+)
+def test_terminal_or_unavailable_preflight_never_calls_an_adapter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dry_run: bool, reply: dict[str, object] | None, status: str
+) -> None:
+    def preflight(*_args: object, **_kwargs: object) -> dict[str, object]:
+        if reply is None:
+            raise SweepUnavailableError("native hook sweep unavailable")
+        return reply
+
+    def no_adapter() -> bool:
+        pytest.fail("the preflight did not authorize adapter work")
+
+    monkeypatch.setattr(hook_removal_preflight, "removal_preflight", preflight)
+    monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", no_adapter)
+    report = hook_removal.remove_all_guard_hooks(context=_context(tmp_path), store=_store(), dry_run=dry_run)
+    assert report["status"] == status
+    if status == "partial":
+        assert report["backup_dir"] is None and report["removed_hook_count"] == 0
+    else:
+        assert reply is not None and report == reply["report"]

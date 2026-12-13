@@ -107,7 +107,10 @@ def _installed_unversioned_python(interpreter: Path) -> str | None:
 
 def clean_environment(home: Path, agent_dir: Path, canary: str) -> dict[str, str]:
     """The model/host receives no inherited provider, cloud or GitHub credential."""
-    environment = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT", "WINDIR") if key in os.environ}
+    # SDKROOT carries the macOS SDK the driver probed as linkable, so cases that
+    # build Rust link against the same SDK the native wheel did.
+    inherited = ("PATH", "SYSTEMROOT", "WINDIR", "SDKROOT")
+    environment = {key: os.environ[key] for key in inherited if key in os.environ}
     # The SDK's `omp` launcher is `#!/usr/bin/env bun`: a host Guard's Bun shim
     # would review the agent launch itself, prompt included, before the case
     # Guard sees anything.
@@ -126,6 +129,10 @@ def clean_environment(home: Path, agent_dir: Path, canary: str) -> dict[str, str
         TERM="dumb",
         NO_COLOR="1",
         GIT_CONFIG_NOSYSTEM="1",
+        # Oh My Pi labels every tool call with an intent string `i` in its
+        # interactive TUI, the way people run it, and leaves the label off in
+        # print and SDK runs. Turn it on so cases send the calls users send.
+        PI_INTENT_TRACING="1",
     )
     return environment
 

@@ -30,7 +30,7 @@ def test_the_read_sends_only_the_decision_id(tmp_path: Path, monkeypatch: pytest
     monkeypatch.setattr(store, "_native_store_call", native)
 
     assert store.get_native_decision_receipt(_ID) is None
-    assert calls == [("get_native_decision_receipt", {"decision_id": _ID})]
+    assert calls == [("read_validated_native_decision_receipt", {"decision_id": _ID})]
 
 
 @pytest.mark.parametrize("decision_id", ["missing", "A" * 64, "a" * 63, ""])
@@ -49,17 +49,6 @@ def test_a_malformed_id_never_reaches_the_store(
 
 def test_an_unknown_id_reads_as_no_receipt(tmp_path: Path) -> None:
     assert GuardStore(tmp_path).get_native_decision_receipt(_ID) is None
-
-
-def test_a_cell_outside_the_receipt_types_reads_as_no_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    store = GuardStore(tmp_path)
-
-    def native(_method: str, _args: object, **_kwargs: Any) -> object:
-        raise _unavailable("native_guard_store_cell_invalid")
-
-    monkeypatch.setattr(store, "_native_store_call", native)
-
-    assert store.get_native_decision_receipt(_ID) is None
 
 
 def test_an_unavailable_runtime_is_not_read_as_no_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -87,12 +76,13 @@ def test_a_malformed_answer_is_refused(tmp_path: Path, monkeypatch: pytest.Monke
         store.get_native_decision_receipt(_ID)
 
 
-def test_a_row_that_fails_validation_reads_as_no_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_native_checked_receipt_is_returned_directly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     store = GuardStore(tmp_path)
+    receipt = {"decision_id": _ID, "workspace_bound": True}
 
     def native(_method: str, _args: object, **_kwargs: Any) -> object:
-        return {"decision_id": _ID, "workspace_bound": 2}
+        return receipt
 
     monkeypatch.setattr(store, "_native_store_call", native)
 
-    assert store.get_native_decision_receipt(_ID) is None
+    assert store.get_native_decision_receipt(_ID) is receipt

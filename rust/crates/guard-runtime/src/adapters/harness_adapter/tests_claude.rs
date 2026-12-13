@@ -121,6 +121,10 @@ fn a_frozen_bridge_recovers_its_daemon_through_the_frozen_launcher() {
     assert_eq!(recovery[1], "--_hol-guard-codex-daemon-recover");
     let binding: Value = serde_json::from_str(recovery[2].as_str().unwrap()).unwrap();
     assert!(binding["guard_home"].is_string() && binding["home_dir"].is_string());
+    let args = &payload["hooks"]["SessionStart"][0]["hooks"][0]["args"];
+    let session: Value = serde_json::from_str(args[3].as_str().unwrap()).unwrap();
+    assert_eq!(session["refresh_identity"]["frozen"], true);
+    assert_eq!(session["refresh_identity"]["executable"], "/py");
 }
 
 #[test]

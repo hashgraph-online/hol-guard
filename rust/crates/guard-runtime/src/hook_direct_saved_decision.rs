@@ -40,7 +40,7 @@ use crate::connector_setup::grant_lifts;
 use crate::local_store_read::{open_read_only, STORE_FILE_NAME};
 use crate::policy_store::policy_store_direct_lane::DirectLaneBinding;
 use crate::policy_store::PolicySnapshotStore;
-use guard_command::hook_responses::{pre_tool, Object};
+use guard_command::hook_responses::Object;
 use guard_contracts::{HOOK_RENDER_MAX_BYTES, NATIVE_EXACT_ACTION_MAX_BYTES};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -345,18 +345,22 @@ pub(crate) fn saved_verdict(
 /// Records the approval witness for a call this hook lets through on the
 /// user's answer, so its `PostToolUse` honors the same approval
 /// (`native_admitted_call`).
+/// An answer that rests on an Allow once records it only once that approval
+/// is spent ([`consume::after_spend`]).
 fn admit_if_accepted(context: &Context<'_>, response: &Value) {
     if crate::native_admitted_call::accepted(response.get("approval_reuse_status")) {
-        crate::native_admitted_call::record_for_hook(
-            context.guard_home,
-            context.harness,
-            context.payload,
-        );
+        let (guard_home, harness) = (context.guard_home.to_owned(), context.harness.to_owned());
+        let payload = context.payload.clone();
+        consume::after_spend(move || {
+            crate::native_admitted_call::record_for_hook(&guard_home, &harness, &payload);
+        });
     }
 }
 
 /// Hands a browser call the user's approval allowed to Guard's relay for the same call, when the
-/// harness runs the server inside it (`relay_approved_call.rs`).
+/// harness runs the server inside it (`relay_approved_call.rs`). Like the admission, a handoff
+/// resting on an Allow once waits for its spend, so a call the daemon answered first is never
+/// left claimable for the relay a second time.
 fn hand_approval_to_relay(context: &Context<'_>, response: &Value) {
     if !crate::native_admitted_call::accepted(response.get("approval_reuse_status")) {
         return;
@@ -371,7 +375,7 @@ fn hand_approval_to_relay(context: &Context<'_>, response: &Value) {
         context.guard_home,
         launch,
     ) {
-        approved.record();
+        consume::after_spend(move || approved.record());
     }
 }
 
@@ -386,9 +390,7 @@ pub(crate) fn render(harness: &str, verdict: &Object, status: &str) -> Option<Va
 /// Render a verdict already held by the resident, without budgeting for an
 /// extra serialized request to the daemon.
 pub(crate) fn render_approval(harness: &str, verdict: &Object, status: &str) -> Value {
-    let mut response = pre_tool(harness, verdict);
-    response.insert("approval_reuse_status".to_owned(), json!(status));
-    Value::Object(response)
+    crate::hook_review_pause_op::render_response(harness, verdict, status)
 }
 
 /// `_native_review_is_approvable`: a review the user answers. The user's own

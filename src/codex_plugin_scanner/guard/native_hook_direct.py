@@ -5,15 +5,27 @@ from __future__ import annotations
 import time
 from collections.abc import Mapping
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from .native_execution import _resident_request
 from .native_hook_edge import _decode_edge
+from .native_post_tool_evidence import POST_TOOL_EVIDENCE_ACK_FEATURE, PRE_SEND_REFUSALS, PostToolEvidenceAttempt
+from .native_resident_client import native_resident_client_failure_code
 from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from typing import TypedDict
+
+    class _ResidentSendOptions(TypedDict, total=False):
+        on_send: Callable[[], None]
+
+
 HOOK_DIRECT_FEATURE = "hook-direct-v1"
 HOOK_DIRECT_DEADLINE_AT_FEATURE = "hook-direct-deadline-at-v1"
+_HOOK_WORKER_ROUTE_FEATURE = "hook-worker-route-v1"
+_VIA_DAEMON_FEATURE = "hook-direct-via-daemon-v1"
 
 
 def native_hook_direct(
@@ -26,6 +38,8 @@ def native_hook_direct(
     deadline: float | None,
     emergency_safe_only: bool = False,
     lifecycle_only: bool = False,
+    via_daemon: bool = False,
+    post_tool_evidence: PostToolEvidenceAttempt | None = None,
 ) -> dict[str, object] | None:
     """Ask Rust to answer or defer one direct hook request."""
 
@@ -49,8 +63,20 @@ def native_hook_direct(
     features = getattr(capabilities, "features", ())
     if HOOK_DIRECT_DEADLINE_AT_FEATURE in features:
         request["deadline_at_unix_micros"] = deadline_at_unix_micros
+    if _HOOK_WORKER_ROUTE_FEATURE in features:
+        request["include_worker_route"] = True
     if lifecycle_only:
         request["lifecycle_only"] = True
+    if via_daemon and _VIA_DAEMON_FEATURE in features:
+        request["via_daemon"] = True
+    attempted = False
+
+    def mark_sent() -> None:
+        nonlocal attempted
+        attempted = True
+
+    record_attempt = post_tool_evidence is not None and POST_TOOL_EVIDENCE_ACK_FEATURE in features
+    send_options: _ResidentSendOptions = {"on_send": mark_sent} if record_attempt else {}
     try:
         response = _resident_request(
             operation="hook_direct",
@@ -60,15 +86,25 @@ def native_hook_direct(
             required_feature=HOOK_DIRECT_FEATURE,
             record_success=False,
             status=status,
+            **send_options,
         )
     except (OSError, RuntimeError, TypeError, ValueError):
-        return None
+        response = None
     if not isinstance(response, Mapping):
+        if (
+            attempted
+            and post_tool_evidence is not None
+            and native_resident_client_failure_code() not in PRE_SEND_REFUSALS
+        ):
+            post_tool_evidence.mark_uncertain()
         return None
     outcome = response.get("outcome")
     if outcome == "defer":
         native_record_resident_success(status.identity.sha256, guard_home)
-        return {"outcome": "defer", "reason": response.get("reason")}
+        deferred: dict[str, object] = {"outcome": "defer", "reason": response.get("reason")}
+        if isinstance(worker_route := response.get("worker_route"), str):
+            deferred["worker_route"] = worker_route
+        return deferred
     if outcome == "answer":
         edge = response.get("edge")
         decoded = cast(dict[str, object] | None, _decode_edge(dict(edge))) if isinstance(edge, Mapping) else None
@@ -86,6 +122,8 @@ def native_hook_direct(
             native_record_resident_success(status.identity.sha256, guard_home)
             return decoded
     native_record_resident_failure(status.identity.sha256, guard_home, reason="native_hook_direct_schema")
+    if attempted and post_tool_evidence is not None:
+        post_tool_evidence.mark_uncertain()
     return None
 
 

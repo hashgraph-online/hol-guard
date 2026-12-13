@@ -109,11 +109,13 @@ def test_install_bakes_source_root_into_structured_session_start_argv(tmp_path: 
     assert hook_argv[-3:] == (str(context.guard_home), str(context.home_dir), str(context.workspace_dir))
 
 
-def test_session_start_argv_preserves_exact_paths(
+def test_legacy_session_start_argv_preserves_exact_paths(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    from codex_plugin_scanner.guard.mdm import runtime_request
+
     guard_home = str(tmp_path / "guard home 'quote $dollar `backtick` & semicolon; 雪 ")
     home_dir = str(tmp_path / 'home "double" (paren) \\backslash')
     workspace_dir = str(tmp_path / "-workspace trailing ")
@@ -138,6 +140,7 @@ def test_session_start_argv_preserves_exact_paths(
     monkeypatch.setattr(claude_hook_entry, "_daemon_module", lambda: FakeDaemonModule())
     monkeypatch.setattr(claude_hook_entry, "refresh_claude_hooks", fake_refresh)
     monkeypatch.setattr(harness_client, "ask", recording_ask)
+    monkeypatch.setattr(runtime_request, "runtime_offers", lambda *_args, **_kwargs: False)
 
     result = claude_hook_entry._run_session_start_from_argv((guard_home, home_dir, workspace_dir))
 

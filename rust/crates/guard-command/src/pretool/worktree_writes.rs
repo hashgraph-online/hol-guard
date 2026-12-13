@@ -37,38 +37,42 @@ pub(super) fn same_repository_worktree(workspace: &Path, target: &Path) -> bool 
     let Some((source_root, source)) = repository_common_directory(workspace) else {
         return false;
     };
+    linked_worktree(target).is_some_and(|(root, common)| root != source_root && common == source)
+}
+
+/// Whether `target` is a linked worktree of a repository whose shared Git
+/// directory lies inside `workspace`: a session opened on a folder of
+/// checkouts may enter a sibling worktree of one of them, but not an
+/// unrelated repository outside the folder.
+pub(super) fn worktree_of_repository_under(workspace: &Path, target: &Path) -> bool {
+    linked_worktree(target).is_some_and(|(_, common)| common.starts_with(workspace))
+}
+
+/// The checkout root and shared Git directory of the linked worktree holding
+/// `target`, when its registration links back to it.
+fn linked_worktree(target: &Path) -> Option<(PathBuf, PathBuf)> {
     // The nearest ancestor holding a `.git` entry owns the target, exactly as
     // it does in `primary_checkout_of_worktree`. A nested checkout keeps its
     // own identity: its `.git` is a directory, so it is not a worktree of this
     // repository, and the enclosing worktree's gitfile further up the path
     // does not answer for it.
-    let Some(root) = target
+    let root = target
         .ancestors()
-        .find(|root| root.join(".git").symlink_metadata().is_ok())
-    else {
-        return false;
-    };
-    let Some(admin) = bounded_git_metadata(&root.join(".git"))
+        .find(|root| root.join(".git").symlink_metadata().is_ok())?;
+    let admin = bounded_git_metadata(&root.join(".git"))
         .and_then(|text| {
             text.trim()
                 .strip_prefix("gitdir: ")
                 .map(|path| root.join(path))
         })
-        .and_then(|path| std::fs::canonicalize(path).ok())
-    else {
-        return false;
-    };
-    let Some(common) = bounded_git_metadata(&admin.join("commondir"))
-        .and_then(|path| std::fs::canonicalize(admin.join(path.trim())).ok())
-    else {
-        return false;
-    };
-    root != source_root
-        && common == source
-        && admin.starts_with(common.join("worktrees"))
+        .and_then(|path| std::fs::canonicalize(path).ok())?;
+    let common = bounded_git_metadata(&admin.join("commondir"))
+        .and_then(|path| std::fs::canonicalize(admin.join(path.trim())).ok())?;
+    (admin.starts_with(common.join("worktrees"))
         && bounded_git_metadata(&admin.join("gitdir"))
             .and_then(|path| std::fs::canonicalize(admin.join(path.trim())).ok())
-            .is_some_and(|backlink| backlink == root.join(".git"))
+            .is_some_and(|backlink| backlink == root.join(".git")))
+    .then(|| (root.to_path_buf(), common))
 }
 
 /// Whether `target` lies in the primary checkout whose `.git` the linked
@@ -167,7 +171,7 @@ pub(in crate::pretool) fn repository_common_directory(
     None
 }
 
-fn bounded_git_metadata(path: &Path) -> Option<String> {
+pub(in crate::pretool) fn bounded_git_metadata(path: &Path) -> Option<String> {
     use std::io::Read;
     // A named pipe would block File::open until a writer appears and hold a
     // resident worker past the request deadline. Open without blocking, then

@@ -245,9 +245,8 @@ fn bounded_task_input(input: &serde_json::Map<String, Value>, tool_name: Option<
 /// only move the marker along that list.
 const HOST_PLAN_TOOL: &str = "mcp__ccd_turn__update_plan";
 
-/// The Claude desktop app's end-of-turn card: a recap, an optional question
-/// and at most two buttons from a fixed set. A button only proposes the next
-/// step to the user, who still starts it; the card itself runs nothing.
+/// The Claude desktop app's end-of-turn card: a recap, a question and up to two
+/// reply or app-action buttons. A button only proposes; the card runs nothing.
 const HOST_WRAP_UP_TOOL: &str = "mcp__ccd_turn__wrap_up";
 
 fn bounded_turn_plan(input: &serde_json::Map<String, Value>) -> bool {
@@ -298,25 +297,26 @@ fn bounded_turn_wrap_up(input: &serde_json::Map<String, Value>) -> bool {
 }
 
 fn bounded_wrap_up_action(action: &Value) -> bool {
+    const APP_ACTIONS: [&str; 9] = [
+        "commit",
+        "create_pr",
+        "merge",
+        "fix_ci",
+        "address_comments",
+        "resolve_conflicts",
+        "verify",
+        "archive",
+        "new_session",
+    ];
     action.as_object().is_some_and(|action| {
         action
             .keys()
             .all(|key| matches!(key.as_str(), "label" | "action"))
             && bounded_text(action.get("label"), 128)
-            && matches!(
-                action.get("action").and_then(Value::as_str),
-                Some(
-                    "commit"
-                        | "create_pr"
-                        | "merge"
-                        | "fix_ci"
-                        | "address_comments"
-                        | "resolve_conflicts"
-                        | "verify"
-                        | "archive"
-                        | "new_session"
-                )
-            )
+            && action.get("action").is_none_or(|kind| {
+                kind.as_str()
+                    .is_some_and(|kind| APP_ACTIONS.contains(&kind))
+            })
     })
 }
 

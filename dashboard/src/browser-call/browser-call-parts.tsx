@@ -19,6 +19,8 @@ export function CardRow(props: {
 const FLAG_TONES = {
   note: "border-slate-200 bg-slate-50 text-brand-dark/80",
   attention: "border-brand-attention/30 bg-brand-attention/[0.08] text-brand-dark",
+  /** For the one fact that should stop a reader: a key or sign-in file leaving this computer. */
+  danger: "border-red-300 bg-red-50 font-semibold text-red-900",
 } as const;
 
 /** A short status tag. Its text is its accessible name, so it never relies on color. */

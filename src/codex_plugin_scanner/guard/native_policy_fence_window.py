@@ -7,9 +7,12 @@ import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager
+from contextvars import copy_context
 from pathlib import Path
+from threading import Event, Lock, Thread
 from typing import cast, final
 
+from .mdm.runtime_request import runtime_answer
 from .native_command_control_authority_io import (
     NativeCommandControlAuthorityUnavailableError,
     hold_command_control_authority_lock,
@@ -22,9 +25,11 @@ LEASE_WAIT_SECONDS = 0.25
 _WRITE_FEATURE = "hook-policy-fence-window-write-v1"
 _WAIT_FEATURE = "hook-policy-fence-window-wait-v1"
 _REVIEW_FEATURE = "hook-review-fence-v1"
+_POST_TOOL_REFRESH_FEATURE = "hook-post-tool-review-refresh-v1"
 _REQUEST_SCHEMA = "guard-hook-policy-fence-window-request.v1"
 _RESULT_SCHEMA = "guard-hook-policy-fence-window-result.v1"
 _TIMEOUT_SECONDS = 0.1
+_REFRESH_PLAN_SLOT = Lock()
 
 POLICY_SOURCE_FENCE_ERROR = "native_business_source_mutation_in_progress"
 POLICY_UPDATE_PENDING_REASON_CODE = "native_policy_update_in_progress"
@@ -64,6 +69,8 @@ def _fence_request(
         required_feature = _WRITE_FEATURE
         if action == "wait":
             required_feature = _WAIT_FEATURE
+        elif action == "review_post_tool_decide":
+            required_feature = _POST_TOOL_REFRESH_FEATURE
         elif action.startswith("review_"):
             required_feature = _REVIEW_FEATURE
         reply = _resident_request(
@@ -74,9 +81,64 @@ def _fence_request(
             required_feature=required_feature,
             response_schema=_RESULT_SCHEMA,
             record_resilience=False,
+            diagnostic=action == "review_post_tool_decide",
         )
     except (OSError, RuntimeError, TypeError, ValueError):
+        reply = None
+    result = _bound_fence_result(reply, request_id)
+    if result is not None:
+        return result
+    if (
+        deadline is not None
+        and action in {"review_decide", "review_post_tool_decide"}
+        and fields.get("failure_code") != POLICY_SOURCE_FENCE_ERROR
+    ):
+        # Limit this read-only planner to one short call. The hook still
+        # needs time to acquire a binding and render under its own deadline.
+        # Fence waits use the resident, which registers the resulting attempt.
+        fallback = _standalone_refresh(request, deadline)
+        if fallback is not None and fallback.get("schema") == _RESULT_SCHEMA:
+            return _bound_fence_result(fallback, request_id)
+    return None
+
+
+def _standalone_refresh(request: Mapping[str, object], hook_deadline: float) -> dict[str, object] | None:
+    deadline = min(hook_deadline, time.monotonic() + _TIMEOUT_SECONDS)
+    if deadline <= time.monotonic() or not _REFRESH_PLAN_SLOT.acquire(blocking=False):
         return None
+    finished = Event()
+    answer: dict[str, object] | None = None
+
+    def plan() -> None:
+        nonlocal answer
+        try:
+            answer = runtime_answer(
+                "hook-review-refresh-v1",
+                "hook-review-refresh",
+                lambda: {**request, "remaining_ms": _remaining_ms(hook_deadline, time.monotonic())},
+                deadline=deadline,
+                output_limit=4096,
+            )
+        except (OSError, RuntimeError, TypeError, ValueError):
+            pass
+        finally:
+            _REFRESH_PLAN_SLOT.release()
+            finished.set()
+
+    # The launcher owns process cleanup, which can outlast the planner budget.
+    # Let it finish off the hook thread. A single slot prevents queued launches.
+    context = copy_context()
+    try:
+        Thread(target=context.run, args=(plan,), name="hol-guard-hook-refresh-plan", daemon=True).start()
+    except (OSError, RuntimeError):
+        _REFRESH_PLAN_SLOT.release()
+        return None
+    if not finished.wait(max(0.0, deadline - time.monotonic())) or time.monotonic() > deadline:
+        return None
+    return answer
+
+
+def _bound_fence_result(reply: Mapping[str, object] | None, request_id: str) -> dict[str, object] | None:
     result = reply.get("result") if reply is not None else None
     if isinstance(result, dict):
         body = cast(dict[str, object], result)
@@ -87,6 +149,44 @@ def _fence_request(
 
 def _remaining_ms(deadline: float | None, now: float) -> int:
     return max(0, int((deadline - now) * 1000)) if deadline is not None else 0
+
+
+def native_review_retry_decision(
+    *,
+    guard_home: Path,
+    request_id: str,
+    failure_code: str,
+    event_name: str,
+    elapsed_ms: int,
+    remaining_ms: int,
+    refreshed_once: bool,
+    publisher_enabled: bool,
+    snapshot_present: bool,
+    snapshot_enforcing: bool,
+    generation: object,
+    deadline: float | None,
+) -> dict[str, object] | None:
+    """Ask the resident whether a rejected review may retry or refresh."""
+
+    result = _fence_request(
+        guard_home,
+        action="review_post_tool_decide" if event_name == "PostToolUse" else "review_decide",
+        request_id=request_id,
+        deadline=deadline,
+        failure_code=failure_code,
+        event_name=event_name,
+        elapsed_ms=elapsed_ms,
+        remaining_ms=remaining_ms,
+        refreshed_once=refreshed_once,
+        publisher_enabled=publisher_enabled,
+        snapshot_present=snapshot_present,
+        snapshot_enforcing=snapshot_enforcing,
+        generation=generation if type(generation) is int else None,
+    )
+    if result is None:
+        return None
+    decision = result.get("decision")
+    return decision if isinstance(decision, dict) else {"decision": "unavailable"}
 
 
 @final
@@ -106,15 +206,29 @@ class PolicySourceFenceWait:
             self._guard_home, action=action, request_id=self._request_id, deadline=self._deadline, **fields
         )
 
-    def pause(self) -> bool:
+    def start(self) -> None:
         if self._started is None:
             self._started = time.monotonic()
             _ = self._call("enter")
-        now = time.monotonic()
+
+    def abort(self) -> None:
+        self._exhausted = True
+
+    @property
+    def elapsed_ms(self) -> int:
+        if self._started is None:
+            return 0
+        return math.ceil((time.monotonic() - self._started) * 1000)
+
+    def pause(self, *, poll: Mapping[str, object] | None = None, plan_started: float | None = None) -> bool:
+        self.start()
+        now = time.monotonic() if plan_started is None else plan_started
         remaining_ms = _remaining_ms(self._deadline, now)
-        result = self._call("wait", elapsed_ms=math.ceil((now - self._started) * 1000), remaining_ms=remaining_ms)
-        poll = result.get("poll") if result is not None else None
-        if isinstance(poll, dict):
+        if poll is None:
+            result = self._call("wait", elapsed_ms=self.elapsed_ms, remaining_ms=remaining_ms)
+            poll_result = result.get("poll") if result is not None else None
+            poll = poll_result if isinstance(poll_result, Mapping) else None
+        if isinstance(poll, Mapping):
             plan = cast(dict[str, object], poll)
             delay_ms = plan.get("sleep_ms")
             retry_ms = plan.get("retry_by_ms")
@@ -140,6 +254,10 @@ class PolicySourceFenceWait:
     @property
     def attempt_deadline(self) -> float | None:
         return self._attempt_deadline
+
+    @property
+    def request_id(self) -> str:
+        return self._request_id
 
     def finish(self) -> None:
         if self._started is not None:

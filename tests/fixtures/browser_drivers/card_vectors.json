@@ -54,7 +54,8 @@
         "site": {
           "origin": "https://shop.example.test",
           "first_visit_in_task": false,
-          "left_granted_site": false
+          "left_granted_site": false,
+          "registrable_domain": "example.test"
         },
         "profile_line": "shared",
         "detail": {
@@ -128,7 +129,8 @@
         "site": {
           "origin": "https://shop.example.test",
           "first_visit_in_task": false,
-          "left_granted_site": false
+          "left_granted_site": false,
+          "registrable_domain": "example.test"
         },
         "profile_line": "isolated",
         "detail": {
@@ -202,7 +204,8 @@
         "site": {
           "origin": "https://shop.example.test",
           "first_visit_in_task": false,
-          "left_granted_site": false
+          "left_granted_site": false,
+          "registrable_domain": "example.test"
         },
         "profile_line": "shared",
         "detail": {
@@ -265,6 +268,197 @@
           "left_granted_site": false
         },
         "profile_line": "dedicated",
+        "detail": {
+          "element_preview": null,
+          "input_kind": null,
+          "input_length": null,
+          "input_masked": false
+        },
+        "risk_chips": [],
+        "provider_findings": [],
+        "choices": [
+          "allow_once",
+          "always_allow",
+          "deny"
+        ],
+        "steps": []
+      }
+    },
+    {
+      "name": "a look-alike host names its owner and is flagged international",
+      "request": {
+        "action": {
+          "version": 2,
+          "driver": {
+            "id": "browser.playwright-mcp",
+            "kind": "mcp",
+            "identity_hash": null,
+            "trust_class": "first-party"
+          },
+          "session": {
+            "harness": "claude-code",
+            "session_ref_digest": null,
+            "profile_mode": "shared"
+          },
+          "intent": "browser.navigation",
+          "operation": "browser_navigate",
+          "verb": "navigate",
+          "target": {
+            "origin": "https://login.example.com.xn--exmple-cua.test",
+            "site_group": null,
+            "path_prefix": "/",
+            "is_loopback": false,
+            "is_guard_origin": false,
+            "url_redacted": "https://login.example.com.xn--exmple-cua.test/"
+          },
+          "element": null,
+          "input": null,
+          "sensitive_surface_flags": [],
+          "cdp": null,
+          "volatile_fields_dropped": []
+        },
+        "agent": "Codex"
+      },
+      "card": {
+        "headline": "Codex wants to open login.example.com.xn--exmple-cua.test",
+        "verb": "navigate",
+        "site": {
+          "origin": "https://login.example.com.xn--exmple-cua.test",
+          "first_visit_in_task": false,
+          "left_granted_site": false,
+          "registrable_domain": "xn--exmple-cua.test",
+          "address_flags": [
+            "international"
+          ]
+        },
+        "profile_line": "shared",
+        "detail": {
+          "element_preview": null,
+          "input_kind": null,
+          "input_length": null,
+          "input_masked": false
+        },
+        "risk_chips": [],
+        "provider_findings": [],
+        "choices": [
+          "allow_once",
+          "always_allow",
+          "deny"
+        ],
+        "steps": []
+      }
+    },
+    {
+      "name": "a cloud metadata address is flagged as a private IP",
+      "request": {
+        "action": {
+          "version": 2,
+          "driver": {
+            "id": "browser.playwright-mcp",
+            "kind": "mcp",
+            "identity_hash": null,
+            "trust_class": "first-party"
+          },
+          "session": {
+            "harness": "claude-code",
+            "session_ref_digest": null,
+            "profile_mode": "shared"
+          },
+          "intent": "browser.navigation",
+          "operation": "browser_navigate",
+          "verb": "navigate",
+          "target": {
+            "origin": "http://169.254.169.254",
+            "site_group": null,
+            "path_prefix": "/",
+            "is_loopback": false,
+            "is_guard_origin": false,
+            "url_redacted": "http://169.254.169.254/"
+          },
+          "element": null,
+          "input": null,
+          "sensitive_surface_flags": [],
+          "cdp": null,
+          "volatile_fields_dropped": []
+        },
+        "agent": "Codex"
+      },
+      "card": {
+        "headline": "Codex wants to open 169.254.169.254",
+        "verb": "navigate",
+        "site": {
+          "origin": "http://169.254.169.254",
+          "first_visit_in_task": false,
+          "left_granted_site": false,
+          "address_flags": [
+            "ip_address",
+            "local_network"
+          ]
+        },
+        "profile_line": "shared",
+        "detail": {
+          "element_preview": null,
+          "input_kind": null,
+          "input_length": null,
+          "input_masked": false
+        },
+        "risk_chips": [],
+        "provider_findings": [],
+        "choices": [
+          "allow_once",
+          "always_allow",
+          "deny"
+        ],
+        "steps": []
+      }
+    },
+    {
+      "name": "a private-network name has no owner and is flagged",
+      "request": {
+        "action": {
+          "version": 2,
+          "driver": {
+            "id": "browser.playwright-mcp",
+            "kind": "mcp",
+            "identity_hash": null,
+            "trust_class": "first-party"
+          },
+          "session": {
+            "harness": "claude-code",
+            "session_ref_digest": null,
+            "profile_mode": "shared"
+          },
+          "intent": "browser.navigation",
+          "operation": "browser_navigate",
+          "verb": "navigate",
+          "target": {
+            "origin": "http://printer.local",
+            "site_group": null,
+            "path_prefix": "/",
+            "is_loopback": false,
+            "is_guard_origin": false,
+            "url_redacted": "http://printer.local/"
+          },
+          "element": null,
+          "input": null,
+          "sensitive_surface_flags": [],
+          "cdp": null,
+          "volatile_fields_dropped": []
+        },
+        "agent": "Codex"
+      },
+      "card": {
+        "headline": "Codex wants to open printer.local",
+        "verb": "navigate",
+        "site": {
+          "origin": "http://printer.local",
+          "first_visit_in_task": false,
+          "left_granted_site": false,
+          "address_flags": [
+            "local_network"
+          ]
+        },
+        "profile_line": "shared",
         "detail": {
           "element_preview": null,
           "input_kind": null,
@@ -396,7 +590,8 @@
         "site": {
           "origin": "https://docs.example.test",
           "first_visit_in_task": true,
-          "left_granted_site": true
+          "left_granted_site": true,
+          "registrable_domain": "example.test"
         },
         "profile_line": "unknown",
         "detail": {

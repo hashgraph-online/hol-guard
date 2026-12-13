@@ -86,7 +86,7 @@ fn split(
     home: &Path,
 ) -> Option<(Option<PathBuf>, Map<String, Value>)> {
     input.get("command")?.as_str()?;
-    let directory = requested(input.get("cwd")?, workspace, home)?;
+    let directory = requested(input.get("cwd")?, workspace, Some(home))?;
     let mut rest = input.clone();
     rest.remove("cwd");
     Some((directory, rest))
@@ -100,7 +100,7 @@ fn split(
 /// the session directory. Forms the host rewrites before resolving (`@` and
 /// `:` prefixes, `file:` and other URLs, non-ASCII text, backslashes) are
 /// refused, as native authority sends them to review.
-fn requested(value: &Value, workspace: &Path, home: &Path) -> Option<Option<PathBuf>> {
+fn requested(value: &Value, workspace: &Path, home: Option<&Path>) -> Option<Option<PathBuf>> {
     let value = value.as_str()?;
     if value.chars().all(|character| character == '/') {
         return Some(None);
@@ -119,7 +119,7 @@ fn requested(value: &Value, workspace: &Path, home: &Path) -> Option<Option<Path
         if !rest.is_empty() && !rest.starts_with('/') {
             return None;
         }
-        home.join(rest.trim_start_matches('/'))
+        home?.join(rest.trim_start_matches('/'))
     } else {
         workspace.join(value)
     };
@@ -129,6 +129,26 @@ fn requested(value: &Value, workspace: &Path, home: &Path) -> Option<Option<Path
         return None;
     }
     Some((directory != root).then_some(directory))
+}
+
+/// Resolve the hook's directory argument without drawing a receipt or
+/// deciding where its sandbox may be rooted.
+pub(crate) fn directory_request(input: &Value) -> Value {
+    let answer = (|| {
+        let workspace = Path::new(input.get("workspace")?.as_str()?);
+        let home = input.get("home").and_then(Value::as_str).map(Path::new);
+        let directory = requested(input.get("cwd")?, workspace, home)?;
+        Some(match directory {
+            Some(path) => json!({ "value": [path.to_str()?] }),
+            None => json!({ "value": [] }),
+        })
+    })();
+    answer.unwrap_or_else(|| {
+        json!({
+            "reason_code": "contained_run_authorization_failed",
+            "message": "Guard could not resolve the directory this command runs in.",
+        })
+    })
 }
 
 /// Whether the sandbox may be rooted at `root`: the workspace itself, or

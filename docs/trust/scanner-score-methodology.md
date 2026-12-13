@@ -1,0 +1,53 @@
+# How to read the scanner's security score
+
+Run `plugin-scanner scan . --format json` and find `universal.decision` in the result. Start with `safetyGate`, `freshness`, and `confidence`. Use `weightedScore` to compare runs with the same `scoreVersion` and comparable evidence. The report lists check coverage under `universal.coverage` and records when each piece of evidence expires under `universal.evidence`.
+
+## Security score v4
+
+The scanner multiplies each dimension's score by its weight and rounds the total. `scoreDimensions` includes the inputs and their evidence labels.
+
+Use `coverage.checkCoveragePercent` for the share of applicable checks with a recorded result and `coverage.analyzerGapCount` for missing analyzer evidence. `coverage.coveragePercent` is the share of available points earned. Compare reports with the same `coverage.coverageFingerprint` to match the scan profile, applicable checks and analyzer coverage.
+
+| Input | Weight | What the scanner measures |
+| --- | --- | --- |
+| Security behavior | 30% | The effective scanner score from its checks and policy. |
+| Package and protocol conformance | 20% | Points earned on applicable checks, as a percentage of available points. |
+| Source and dependency provenance | 15% | 25 points each for a full source commit identifier, a supplied SHA-256 package digest, and a passing check for lockfiles or pinned requirements across the detected dependency manifests. The first two are assertions. The remaining 25 points require independently verified release provenance. |
+| Runtime behavior | 15% | A recorded local stdio behavior receipt and an overall passing verification run. The dimension scores zero if the receipt is missing or any required verification check fails. An HTTP reachability receipt has its own evidence entry. |
+| Maintenance reliability | 10% | The scanner reports zero and `no-maintenance-evidence` until it can verify maintenance history. Integration completion is recorded under check coverage. |
+| Transparency | 10% | Whether the redacted report carries a source revision or package digest. |
+
+Critical findings and a failed policy set the weighted score to zero and block the safety gate. A high-severity finding caps the weighted score at 69 if the gate has not already blocked the result. Check the finding list and reason codes to see what triggered the decision.
+
+The verified scan tier requires fresh, complete checks, a passing local behavior receipt, a full source commit and SHA-256 digest, and at least 90 points in both static security and check conformance. The tier describes the observed scan. Confirm publisher ownership and release integrity separately. The weighted score still reflects missing provenance and maintenance evidence.
+
+## Check the evidence before relying on a result
+
+- Match the source revision or package digest to the artifact you are reviewing. Keep the scanner version and score version with any saved report.
+- Freshness measures the age of the evidence when the report is generated. Static evidence expires after 30 days, local behavior evidence after seven days, and remote evidence after one day. Check the relevant expiry dates against the current time when you read a saved report. A missing or unreadable expiry leaves that entry's age unverified. The report can still show fresh static evidence after a runtime check times out.
+- Confidence describes how much the scanner could substantiate. Read the incomplete integration and analyzer gap counts before comparing a partial result with a complete scan.
+- Use the score to prioritize review and compare like-for-like runs. Treat installation approval as a separate decision. Read [the scanner's test corpus and known gaps](scanner-evasion-corpus.md) for examples of behavior outside its static coverage.
+
+## Ask for a score or finding review
+
+Check that the report matches the public revision or package digest you meant to scan. If the finding or score still looks wrong, use the [False positive form](https://github.com/hashgraph-online/hol-guard/issues/new?template=false-positive.yml). Include the rule ID or score dimension, the scanner and score versions, and what you expected. Include the result hash if you have it so the reviewer can identify the report.
+
+Share a public example or a redacted reproduction. Follow the [private reporting instructions](../../SECURITY.md#reporting-a-vulnerability) if the details would expose a vulnerability. After a correction, scan the same revision or package again and compare the affected finding or score dimension.
+
+## Measure changes against the offline fixture set
+
+From a repository checkout with test dependencies installed, run `uv run --no-sync python -m scripts.scanner_calibration`. Save its JSON and pass `--baseline path/to/report.json` on the next run to see which fields changed for each fixture. When the fixture set changes, the comparison uses only cases with matching digests of their inputs and expected results. It lists new, removed, and redefined cases separately. Older reports without those digests can still be compared against the identical fixture set. Check `scoreVersion` before interpreting a score change.
+
+With the `cisco-mcp` dependency group installed and MCP containment available, add
+`--include-behavior` to measure accuracy in the high-confidence bucket. It runs read-only discovery
+against a bundled local fixture while checking a labeled pair of workflow configurations. If the
+analyzer or contained probe cannot produce high-confidence evidence, the two cases count as unavailable.
+The default run uses static checks only.
+
+Each fixture runs twice in separate temporary directories with a fixed observation time. The report counts false positives and negatives against the designated rule, reports unavailable scans separately, and shows how many labeled cases were correct at each confidence level. Ambiguous and incomplete fixtures stay outside the error-rate denominators. The report contains rule IDs and decision fields. Both modes use local fixtures with reserved domains.
+
+Read `labeledCaseCoverage` alongside the error rates. A missing, unfinished, or unexpectedly inapplicable check is unavailable. `expectedNotApplicable` counts deliberate exceptions, such as a benign fixture whose MCP URL appears only in documentation. Those cases contribute to coverage because the scanner correctly recognized that the check did not apply. Compare only unchanged cases when the expected checks or corpus change.
+
+The report breaks out errors by rule and integration type. The labeled cases cover insecure MCP URLs in standalone servers, Codex plugins, and portable Agent Plugins. They also cover broad GitHub Actions permissions on Codex plugins and invalid Agent Skill metadata. Treat those counts as regression checks for the cases in the report. Ecosystem-wide accuracy and appeal outcomes require additional labeled cases and reviewed maintainer reports. [Agent Plugins MCP configuration schema](https://agent-plugins.org/schemas/1.0.0/mcp.schema.json)
+
+The [version and weights](../../src/codex_plugin_scanner/score_registry.py) and [decision logic](../../src/codex_plugin_scanner/universal_result.py) are available in source.

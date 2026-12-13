@@ -1,31 +1,96 @@
-use super::core::{gate, load, save};
-use super::delivery::bounded_ascii;
+use super::core::{gate, invite_key_pair, load, save};
+use super::delivery::{bounded_ascii, envelope_signing_bytes};
 use super::*;
 use crate::agent_network_mls::{
-    decrypt, join_group_from_serialized, LocalMlsGroup, LocalMlsMember,
+    join_group_from_serialized, private_commit_epoch, LocalMlsGroup, LocalMlsMember,
 };
 use base64::Engine;
-use openmls::prelude::tls_codec::Serialize as TlsSerialize;
 
-fn decode(value: Option<&Value>, max: usize) -> Option<Vec<u8>> {
+const MEMBERSHIP_UPDATE_LIMIT: usize = 32;
+/// OpenMLS's default forward-distance window covers 1,000 skipped generations.
+pub(super) const APPLICATION_SENDS_PER_EPOCH: u16 = 1000;
+
+pub(super) fn decode(value: Option<&Value>, max: usize) -> Option<Vec<u8>> {
     let value = bounded_ascii(value, max)?;
     base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(value)
         .ok()
 }
 
-fn encode(bytes: &[u8]) -> String {
+pub(super) fn encode(bytes: &[u8]) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
-fn network_mut<'a>(state: &'a mut State, network_id: &str) -> Option<&'a mut Network> {
+pub(super) fn owner_signer(
+    state: &State,
+    network: &Network,
+) -> Result<Ed25519KeyPair, (u16, Value)> {
+    invite_key_pair(&state.device_secret)
+        .filter(|key| {
+            network.owner_public_key.as_deref() == Some(&encode(key.public_key().as_ref()))
+        })
+        .ok_or_else(|| (403, json!({"error":"network_owner_required"})))
+}
+
+fn owner_mls_signing_bytes(network_id: &str, artifacts: &[&[u8]]) -> Vec<u8> {
+    let mut bytes = b"hol-agent-network-owner-mls/v1\0".to_vec();
+    bytes.extend(Sha256::digest(network_id.as_bytes()));
+    bytes.push(artifacts.len() as u8);
+    for artifact in artifacts {
+        bytes.extend(Sha256::digest(artifact));
+    }
+    bytes
+}
+
+fn sign_owner_mls(signer: &Ed25519KeyPair, network_id: &str, artifacts: &[&[u8]]) -> String {
+    encode(
+        signer
+            .sign(&owner_mls_signing_bytes(network_id, artifacts))
+            .as_ref(),
+    )
+}
+
+fn signed_update(
+    signer: &Ed25519KeyPair,
+    network_id: &str,
+    mls_epoch: u64,
+    commit: &[u8],
+) -> MlsMembershipUpdate {
+    MlsMembershipUpdate {
+        network_id: network_id.to_owned(),
+        mls_epoch,
+        commit: encode(commit),
+        mls_commit_signature: sign_owner_mls(signer, network_id, &[commit]),
+    }
+}
+
+fn owner_mls_signature_valid(network: &Network, artifacts: &[&[u8]], signature: &[u8]) -> bool {
+    let Some(public_key) = network.owner_public_key.as_deref().and_then(|key| {
+        base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(key)
+            .ok()
+    }) else {
+        return false;
+    };
+    UnparsedPublicKey::new(&ED25519, public_key)
+        .verify(
+            &owner_mls_signing_bytes(&network.network_id, artifacts),
+            signature,
+        )
+        .is_ok()
+}
+
+pub(super) fn network_mut<'a>(state: &'a mut State, network_id: &str) -> Option<&'a mut Network> {
     state
         .networks
         .iter_mut()
         .find(|network| network.network_id == network_id)
 }
 
-fn restore_group(state: &State, network_id: &str) -> Result<LocalMlsGroup, (u16, Value)> {
+pub(super) fn restore_group(
+    state: &State,
+    network_id: &str,
+) -> Result<LocalMlsGroup, (u16, Value)> {
     let network = state
         .networks
         .iter()
@@ -40,97 +105,39 @@ fn restore_group(state: &State, network_id: &str) -> Result<LocalMlsGroup, (u16,
         .map_err(|_| (409, json!({"error":"network_mls_state_invalid"})))
 }
 
-pub(crate) fn key_package(home: &Path) -> (u16, Value) {
-    if let Err(answer) = gate(home) {
-        return answer;
-    }
-    let _state_lock = NETWORK_STATE_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut state = load(home);
-    let member = match state.mls_member_snapshot.as_deref() {
-        Some(snapshot) => {
-            let Some(bytes) = decode(Some(&json!(snapshot)), 8 * 1024 * 1024) else {
-                return (409, json!({"error":"network_mls_identity_invalid"}));
-            };
-            match LocalMlsMember::from_encrypted_snapshot(state.device_key_id.as_bytes(), &bytes) {
-                Ok(member) => member,
-                Err(_) => return (409, json!({"error":"network_mls_identity_invalid"})),
-            }
-        }
-        None => match LocalMlsMember::new(state.device_key_id.as_bytes()) {
-            Ok(member) => member,
-            Err(_) => return (500, json!({"error":"network_mls_identity_failed"})),
-        },
-    };
-    let Ok(bundle) = member.key_package() else {
-        return (500, json!({"error":"network_mls_key_package_failed"}));
-    };
-    let Ok(snapshot) = member.encrypted_snapshot() else {
-        return (500, json!({"error":"network_mls_identity_failed"}));
-    };
-    state.mls_member_snapshot = Some(encode(&snapshot));
-    if save(home, &state).is_err() {
-        return (500, json!({"error":"network_state_write_failed"}));
-    }
-    let Ok(serialized) = bundle.key_package().tls_serialize_detached() else {
-        return (500, json!({"error":"network_mls_key_package_failed"}));
-    };
-    (
-        200,
-        json!({"key_package":encode(&serialized),"device_key_id":state.device_key_id}),
-    )
-}
+#[path = "mls_administration.rs"]
+mod administration;
+pub(crate) use administration::{add_member, key_package, remove_member, rotate_application_epoch};
+#[cfg(test)]
+pub(super) use administration::{
+    add_member_enabled, remove_member_enabled, rotate_application_epoch_enabled,
+};
 
-pub(crate) fn add_member(home: &Path, body: &Value) -> (u16, Value) {
-    if let Err(answer) = gate(home) {
-        return answer;
-    }
-    let _state_lock = NETWORK_STATE_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let Some(network_id) = bounded_ascii(body.get("network_id"), 128) else {
-        return (400, json!({"error":"validation_failed"}));
-    };
-    let Some(key_package_bytes) = decode(body.get("key_package"), 32 * 1024) else {
-        return (400, json!({"error":"network_mls_key_package_invalid"}));
-    };
-    let mut state = load(home);
-    let mut group = match restore_group(&state, &network_id) {
-        Ok(group) => group,
-        Err(answer) => return answer,
-    };
-    let key_package = match group.validate_key_package(&key_package_bytes) {
-        Ok(key_package) => key_package,
-        Err(_) => return (400, json!({"error":"network_mls_key_package_invalid"})),
-    };
-    let Ok((commit, welcome)) = group.add_member_with_commit(&key_package) else {
-        return (409, json!({"error":"network_mls_membership_change_failed"}));
-    };
-    let Ok(tree) = group.serialized_ratchet_tree() else {
-        return (500, json!({"error":"network_mls_tree_serialize_failed"}));
-    };
-    let Ok(snapshot) = group.snapshot() else {
-        return (500, json!({"error":"network_mls_snapshot_failed"}));
-    };
-    if let Some(network) = network_mut(&mut state, &network_id) {
-        network.mls_snapshot = Some(encode(&snapshot));
-    } else {
-        return (404, json!({"error":"network_not_found"}));
-    }
-    if save(home, &state).is_err() {
-        return (500, json!({"error":"network_state_write_failed"}));
-    }
-    (
-        201,
-        json!({"network_id":network_id,"commit":encode(&commit),"welcome":encode(&welcome),"ratchet_tree":encode(&tree),"plaintext":false}),
-    )
+#[path = "mls_update_history.rs"]
+mod update_history;
+pub(crate) use update_history::membership_updates;
+
+#[cfg(test)]
+#[path = "mls_lifecycle_tests.rs"]
+mod tests;
+#[cfg(test)]
+#[path = "work/incoming_tests.rs"]
+mod work_tests;
+
+pub(super) fn reset_send_window(state: &mut State, id: &str, epoch: u64) {
+    state
+        .mls_send_windows
+        .insert(id.into(), MlsSendWindow { epoch, prepared: 0 });
 }
 
 pub(crate) fn apply_commit(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
+    apply_membership_update(home, body)
+}
+
+fn apply_membership_update(home: &Path, body: &Value) -> (u16, Value) {
     let _state_lock = NETWORK_STATE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -140,35 +147,163 @@ pub(crate) fn apply_commit(home: &Path, body: &Value) -> (u16, Value) {
     let Some(commit) = decode(body.get("commit"), 128 * 1024) else {
         return (400, json!({"error":"network_mls_commit_invalid"}));
     };
+    let Some(signature) = decode(body.get("mls_commit_signature"), 128) else {
+        return (
+            400,
+            json!({"error":"network_mls_commit_signature_required"}),
+        );
+    };
     let mut state = load(home);
-    let mut group = match restore_group(&state, &network_id) {
+    let Some(network) = state
+        .networks
+        .iter()
+        .find(|network| network.network_id == network_id)
+    else {
+        return (404, json!({"error":"network_not_found"}));
+    };
+    if !owner_mls_signature_valid(network, &[&commit], &signature) {
+        return (403, json!({"error":"network_mls_commit_signature_invalid"}));
+    }
+    persist_membership_update(home, &mut state, &network_id, &commit)
+}
+
+pub(super) fn apply_relay_membership(
+    home: &Path,
+    envelope: &AgentNetworkCiphertextEnvelopeV1,
+) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    apply_relay_membership_enabled(home, envelope)
+}
+
+fn apply_relay_membership_enabled(
+    home: &Path,
+    envelope: &AgentNetworkCiphertextEnvelopeV1,
+) -> (u16, Value) {
+    if envelope.conversation_id.as_deref()
+        != Some(guard_command::agent_network_transport::MEMBERSHIP_CONVERSATION_ID)
+        || envelope.validate().is_err()
+    {
+        return (400, json!({"error":"network_membership_envelope_invalid"}));
+    }
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !guard_contracts::envelope_lifetime_valid(envelope, std::time::SystemTime::now()) {
+        return (400, json!({"error":"message_expired_or_invalid_lifetime"}));
+    }
+    let mut state = load(home);
+    let network_id = &envelope.network_id;
+    if envelope.recipient_key_id != state.device_key_id {
+        return (403, json!({"error":"network_membership_recipient_invalid"}));
+    }
+    let Some(network) = state
+        .networks
+        .iter()
+        .find(|network| &network.network_id == network_id)
+    else {
+        return (404, json!({"error":"network_not_found"}));
+    };
+    let decode_wire = |value: &str| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(value);
+    let signature_valid = network.owner_public_key.as_deref().is_some_and(|key| {
+        match (decode_wire(key), decode_wire(&envelope.signature)) {
+            (Ok(key), Ok(signature)) => UnparsedPublicKey::new(&ED25519, key)
+                .verify(&envelope_signing_bytes(envelope), &signature)
+                .is_ok(),
+            _ => false,
+        }
+    });
+    if !signature_valid {
+        return (403, json!({"error":"network_mls_commit_signature_invalid"}));
+    }
+    let Ok(commit) = decode_wire(&envelope.ciphertext) else {
+        return (400, json!({"error":"network_mls_commit_invalid"}));
+    };
+    if private_commit_epoch(&commit, network_id.as_bytes()) != Some(envelope.epoch) {
+        return (400, json!({"error":"network_mls_commit_invalid"}));
+    }
+    persist_membership_update(home, &mut state, network_id, &commit)
+}
+
+fn persist_membership_update(
+    home: &Path,
+    state: &mut State,
+    network_id: &str,
+    commit: &[u8],
+) -> (u16, Value) {
+    let commit_sha256 = hex::encode(Sha256::digest(commit));
+    if let Some(receipt) = state
+        .networks
+        .iter()
+        .find(|network| network.network_id == network_id)
+        .into_iter()
+        .flat_map(|network| &network.mls_received_updates)
+        .find(|update| update.commit_sha256 == commit_sha256)
+    {
+        return (
+            202,
+            json!({"network_id":network_id,"mls_epoch":receipt.epoch,"state":"committed","deduplicated":true,"plaintext":false}),
+        );
+    }
+    let mut group = match restore_group(state, network_id) {
         Ok(group) => group,
         Err(answer) => return answer,
     };
-    if group.apply_commit(&commit).is_err() {
+    if group.has_applied_commit(commit) {
+        if let Some(epoch) = private_commit_epoch(commit, network_id.as_bytes()) {
+            return (
+                202,
+                json!({"network_id":network_id,"mls_epoch":epoch,"state":"committed","deduplicated":true,"plaintext":false}),
+            );
+        }
+    }
+    if group.apply_commit(commit).is_err() {
         return (409, json!({"error":"network_mls_commit_rejected"}));
     }
+    let mls_epoch = group.current_epoch();
     let Ok(snapshot) = group.snapshot() else {
         return (500, json!({"error":"network_mls_snapshot_failed"}));
     };
-    if let Some(network) = network_mut(&mut state, &network_id) {
+    if let Some(network) = network_mut(state, network_id) {
         network.mls_snapshot = Some(encode(&snapshot));
+        network.mls_received_updates.push(MlsReceivedUpdate {
+            commit_sha256,
+            epoch: mls_epoch,
+        });
+        if network.mls_received_updates.len() > MEMBERSHIP_UPDATE_LIMIT {
+            network.mls_received_updates.remove(0);
+        }
     }
-    if save(home, &state).is_err() {
+    reset_send_window(state, network_id, mls_epoch);
+    if save(home, state).is_err() {
         return (500, json!({"error":"network_state_write_failed"}));
     }
     (
         202,
-        json!({"network_id":network_id,"state":"committed","plaintext":false}),
+        json!({"network_id":network_id,"mls_epoch":mls_epoch,"state":"committed","deduplicated":false,"plaintext":false}),
     )
 }
 
 pub(crate) fn join_material(
     state: &mut State,
     network_id: &str,
+    invite_id: &str,
     welcome: &[u8],
     tree: &[u8],
+    signature: &[u8],
 ) -> Result<(), (u16, Value)> {
+    let network = state
+        .networks
+        .iter()
+        .find(|network| network.network_id == network_id)
+        .ok_or_else(|| (404, json!({"error":"network_not_found"})))?;
+    if !owner_mls_signature_valid(network, &[invite_id.as_bytes(), welcome, tree], signature) {
+        return Err((
+            403,
+            json!({"error":"network_mls_material_signature_invalid"}),
+        ));
+    }
     let member_snapshot = state
         .mls_member_snapshot
         .as_deref()
@@ -185,77 +320,12 @@ pub(crate) fn join_material(
     let network = network_mut(state, network_id)
         .ok_or_else(|| (404, json!({"error":"network_not_found"})))?;
     network.mls_snapshot = Some(encode(&snapshot));
+    reset_send_window(state, network_id, group.current_epoch());
     Ok(())
 }
 
-pub(crate) fn encrypt(home: &Path, body: &Value) -> (u16, Value) {
-    if let Err(answer) = gate(home) {
-        return answer;
-    }
-    let _state_lock = NETWORK_STATE_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let Some(network_id) = bounded_ascii(body.get("network_id"), 128) else {
-        return (400, json!({"error":"validation_failed"}));
-    };
-    let Some(plaintext) = decode(body.get("plaintext"), 64 * 1024) else {
-        return (400, json!({"error":"network_mls_plaintext_invalid"}));
-    };
-    let mut state = load(home);
-    let mut group = match restore_group(&state, &network_id) {
-        Ok(group) => group,
-        Err(answer) => return answer,
-    };
-    let Ok(ciphertext) = group.encrypt(&plaintext) else {
-        return (409, json!({"error":"network_mls_encrypt_failed"}));
-    };
-    let Ok(snapshot) = group.snapshot() else {
-        return (500, json!({"error":"network_mls_snapshot_failed"}));
-    };
-    if let Some(network) = network_mut(&mut state, &network_id) {
-        network.mls_snapshot = Some(encode(&snapshot));
-    }
-    if save(home, &state).is_err() {
-        return (500, json!({"error":"network_state_write_failed"}));
-    }
-    (
-        200,
-        json!({"network_id":network_id,"ciphertext":encode(&ciphertext),"plaintext":false}),
-    )
-}
-
-pub(crate) fn decrypt_message(home: &Path, body: &Value) -> (u16, Value) {
-    if let Err(answer) = gate(home) {
-        return answer;
-    }
-    let _state_lock = NETWORK_STATE_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let Some(network_id) = bounded_ascii(body.get("network_id"), 128) else {
-        return (400, json!({"error":"validation_failed"}));
-    };
-    let Some(ciphertext) = decode(body.get("ciphertext"), 128 * 1024) else {
-        return (400, json!({"error":"network_mls_ciphertext_invalid"}));
-    };
-    let mut state = load(home);
-    let mut group = match restore_group(&state, &network_id) {
-        Ok(group) => group,
-        Err(answer) => return answer,
-    };
-    let Ok(plaintext) = decrypt(&mut group, &ciphertext) else {
-        return (403, json!({"error":"network_mls_decrypt_failed"}));
-    };
-    let Ok(snapshot) = group.snapshot() else {
-        return (500, json!({"error":"network_mls_snapshot_failed"}));
-    };
-    if let Some(network) = network_mut(&mut state, &network_id) {
-        network.mls_snapshot = Some(encode(&snapshot));
-    }
-    if save(home, &state).is_err() {
-        return (500, json!({"error":"network_state_write_failed"}));
-    }
-    (
-        200,
-        json!({"network_id":network_id,"plaintext":encode(&plaintext)}),
-    )
-}
+#[path = "mls_messages.rs"]
+mod messages;
+#[cfg(test)]
+use messages::encrypt_enabled;
+pub(crate) use messages::{decrypt_message, encrypt};

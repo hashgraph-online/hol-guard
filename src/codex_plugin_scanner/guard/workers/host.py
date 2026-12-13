@@ -132,9 +132,15 @@ class WorkerHost:
         return running, sync_running
 
     def answer_refresh_request(self) -> None:
-        """Answers a request handler's refresh request left in the store."""
+        """Pick up a queue refresh and Review outbox writes from other processes."""
 
-        nonce = self.store.take_worker_refresh_request()
+        sync = self._cloud_review_sync
+        wake = sync.wake_signal if sync is not None else None
+        observed_wake_generation = wake.generation() if wake is not None else None
+        nonce, outbox_generation = self.store.take_worker_refresh_state()
+        if wake is not None and outbox_generation is not None:
+            # A local write may already have published a newer generation while the poll ran.
+            wake.notify_if_outbox_changed(outbox_generation, observed_wake_generation=observed_wake_generation)
         if nonce is None:
             return
         running, sync_running = self.refresh_queues()
@@ -301,9 +307,9 @@ class WorkerHost:
                 home_dir=self.home_dir,
                 activity_writer=ResidentEvidenceClient(store=self.store),
                 evidence_dispatch=ResidentEvidenceDispatch(),
-                capture_writer=None,
                 wait_for_native_policy=False,
                 start_native_policy=False,
+                daemon_origin=True,
             )
         except Exception:
             _LOGGER.exception("Guard worker host could not build the native policy publisher")

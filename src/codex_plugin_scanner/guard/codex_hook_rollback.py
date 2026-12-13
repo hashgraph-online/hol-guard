@@ -6,7 +6,6 @@ The resident reads the identities and the bytes; see
 
 from __future__ import annotations
 
-import base64
 import os
 from pathlib import Path
 from typing import Any
@@ -32,26 +31,3 @@ def _identity(value: object) -> tuple[int, int, int, int, int] | None:
 def rollback_file_identity(path: Path) -> tuple[int, int, int, int, int] | None:
     """``(st_dev, st_ino, st_size, st_mtime_ns, st_ctime_ns)`` of a single-link regular file."""
     return _identity(_publication("identity", path))
-
-
-def _encoded(value: bytes | None) -> str | None:
-    return None if value is None else base64.b64encode(value).decode("ascii")
-
-
-def require_unchanged_config_for_rollback(
-    path: Path,
-    original: bytes | None,
-    written: bytes,
-    *,
-    original_identity: tuple[int, int, int, int, int] | None,
-    written_identity: tuple[int, int, int, int, int] | None,
-) -> None:
-    """Check under the lifecycle lock; this does not fence non-cooperating writers."""
-    _publication(
-        "rollback_check",
-        path,
-        original=_encoded(original),
-        written=_encoded(written),
-        original_identity=list(original_identity) if original_identity is not None else None,
-        written_identity=list(written_identity) if written_identity is not None else None,
-    )

@@ -10,6 +10,9 @@
 //!   answers `{"repaired": true, "cleared": [...]}` or `{"error": code}`.
 //! - `ensure`: reuse, adopt or launch the home's daemon; answers
 //!   `{"url": url}` or `{"error": message, "kind": "timeout"|"runtime", "code": code}`.
+//!
+//! Launch requests can carry `launcher_environment` facts instead of an
+//! already composed `launcher_env`.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -22,6 +25,8 @@ use serde_json::{json, Map, Value};
 
 use crate::daemon_policy_authority::load_authenticated_daemon_identity;
 
+#[path = "daemon_manage_claude_session_start.rs"]
+pub(crate) mod claude_session_start;
 #[path = "daemon_manage_ensure.rs"]
 pub(crate) mod ensure;
 #[cfg(all(test, unix))]
@@ -31,6 +36,8 @@ mod exit_record_tests;
 mod failure;
 #[path = "daemon_manage_host.rs"]
 mod host;
+#[path = "daemon_manage_launcher_environment.rs"]
+mod launcher_environment;
 #[cfg(all(test, unix))]
 #[path = "daemon_manage_leftover_tests.rs"]
 mod leftover_tests;
@@ -52,6 +59,8 @@ mod peer;
 mod records;
 #[path = "daemon_manage_recover.rs"]
 mod recover;
+#[path = "daemon_manage_recover_live.rs"]
+mod recover_live;
 #[path = "daemon_manage_recovery_host.rs"]
 pub(crate) mod recovery_host;
 #[path = "daemon_manage_reliability.rs"]
@@ -64,6 +73,8 @@ mod serve_stderr;
 mod start_progress;
 #[path = "daemon_manage_state.rs"]
 mod state;
+#[path = "daemon_manage_stop.rs"]
+pub(crate) mod stop;
 #[cfg(all(test, unix))]
 #[path = "daemon_manage_tests.rs"]
 mod tests;
@@ -71,6 +82,7 @@ mod tests;
 const SCHEMA: &str = "daemon-manage.v1";
 const MAX_REQUEST_BYTES: u64 = 64 * 1024;
 const MAX_BUDGET_MS: u64 = 600_000;
+pub(crate) use recover_live::FEATURE as LIVE_RECOVERY_FEATURE;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -113,6 +125,8 @@ struct Request {
     start_lock_held: bool,
     #[serde(default)]
     launcher_env: BTreeMap<String, String>,
+    #[serde(default)]
+    launcher_environment: Option<launcher_environment::Facts>,
     #[serde(default)]
     env_port: Option<String>,
     #[serde(default)]
@@ -172,6 +186,8 @@ fn answer(request: &Request, raw: &Map<String, Value>) -> Result<Value, String> 
             .map(|budget| Instant::now() + Duration::from_millis(budget)),
     );
     match request.op.as_str() {
+        claude_session_start::OP => Ok(claude_session_start::answer(request, &caller, deadline)),
+        "stop" => Ok(stop::stop(&caller, deadline)),
         "retire" => Ok(
             json!({"retired": retire::retire_all(&caller, request.keep_port, "requested_retire", deadline)}),
         ),
@@ -182,8 +198,21 @@ fn answer(request: &Request, raw: &Map<String, Value>) -> Result<Value, String> 
         "repair_locator" => Ok(repair_locator(&caller, deadline)),
         "reliability" => Ok(reliability::report(&caller, &request.args)),
         "record_repair" => Ok(reliability::record_repair(&caller)),
+        "recover_live" => recover_live::answer(
+            &caller.guard_home,
+            &request.args,
+            request.failure_kind.as_deref(),
+            deadline,
+        ),
         "ensure" | "recover" | "schedule_recovery" | "schedule_ensure" => {
-            let ensure = ensure_of(request);
+            let launcher_env = launcher_environment::resolve(request, &caller)?;
+            let ensure = ensure_of(request, &launcher_env);
+            let worker_env = if request.launcher_environment.is_some() {
+                launcher_env.as_ref()
+            } else {
+                &request.worker_env
+            };
+            let worker_request = || prepared_worker_request(raw, request, &launcher_env);
             let failure_kind = request.failure_kind.as_deref().unwrap_or("");
             Ok(match request.op.as_str() {
                 "recover" => {
@@ -196,8 +225,8 @@ fn answer(request: &Request, raw: &Map<String, Value>) -> Result<Value, String> 
                 "schedule_recovery" => recover::schedule(
                     &caller,
                     failure_kind,
-                    raw.clone(),
-                    &request.worker_env,
+                    worker_request(),
+                    worker_env,
                     request.worker_cwd.as_deref(),
                 ),
                 "schedule_ensure" => {
@@ -215,10 +244,10 @@ fn answer(request: &Request, raw: &Map<String, Value>) -> Result<Value, String> 
                         .to_owned();
                     state::schedule_ensure(
                         &caller,
-                        raw.clone(),
+                        worker_request(),
                         current,
                         predicted,
-                        &request.worker_env,
+                        worker_env,
                         request.worker_cwd.as_deref(),
                     )
                 }
@@ -256,7 +285,10 @@ fn caller_of(request: &Request) -> host::Caller {
 }
 
 /// The launch configuration an `ensure` request carries.
-fn ensure_of(request: &Request) -> ensure::Ensure<'_> {
+fn ensure_of<'a>(
+    request: &'a Request,
+    launcher_env: &'a BTreeMap<String, String>,
+) -> ensure::Ensure<'a> {
     ensure::Ensure {
         launch: &request.launch,
         serve_executable: request.serve_executable.as_deref(),
@@ -267,9 +299,24 @@ fn ensure_of(request: &Request) -> ensure::Ensure<'_> {
         background_maintenance: request.background_maintenance,
         allow_windows_job_breakaway: request.allow_windows_job_breakaway,
         start_lock_held: request.start_lock_held,
-        launcher_env: &request.launcher_env,
+        launcher_env,
         env_port: request.env_port.as_deref(),
     }
+}
+
+/// A detached worker receives the same environment for its daemon and never
+/// carries the caller's unprojected environment facts into a second launch.
+fn prepared_worker_request(
+    raw: &Map<String, Value>,
+    request: &Request,
+    launcher_env: &BTreeMap<String, String>,
+) -> Map<String, Value> {
+    let mut worker = raw.clone();
+    if request.launcher_environment.is_some() {
+        worker.remove("launcher_environment");
+        worker.insert("launcher_env".to_owned(), json!(launcher_env));
+    }
+    worker
 }
 
 /// `POST /v1/daemon/repair`, answered by the daemon edge: the edge is the

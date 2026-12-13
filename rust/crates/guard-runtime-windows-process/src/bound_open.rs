@@ -52,6 +52,33 @@ struct FileIdInformation {
     file_id: [u8; 16],
 }
 
+/// Query the full file ID and volume serial directly from the open handle.
+/// Unlike the portable stat identity, this requires FileIdInfo support.
+pub fn exact_handle_file_id(file: &std::fs::File) -> io::Result<FileId> {
+    let raw = file.as_raw_handle() as HANDLE;
+    let mut info = FileIdInformation {
+        volume_serial_number: 0,
+        file_id: [0; 16],
+    };
+    // SAFETY: The output buffer matches FILE_ID_INFO and the borrowed
+    // file keeps the handle open for the query.
+    if unsafe {
+        GetFileInformationByHandleEx(
+            raw,
+            FileIdInfo,
+            &mut info as *mut FileIdInformation as *mut _,
+            size_of::<FileIdInformation>() as DWORD,
+        )
+    } == FALSE
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(FileId {
+        volume_serial: info.volume_serial_number,
+        id: info.file_id,
+    })
+}
+
 struct HandleInfo {
     id: FileId,
     links: DWORD,
@@ -113,26 +140,7 @@ fn handle_info(file: &std::fs::File, require_tag: bool) -> io::Result<HandleInfo
     let reparse = information.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
         || tag_info.NextEntryOffset & FILE_ATTRIBUTE_REPARSE_POINT != 0
         || tag_info.ReparseTag != 0;
-    let mut id_info = FileIdInformation {
-        volume_serial_number: 0,
-        file_id: [0; 16],
-    };
-    // SAFETY: The output buffer matches FILE_ID_INFO's layout and size, and
-    // `raw` remains open.
-    let id = if unsafe {
-        GetFileInformationByHandleEx(
-            raw,
-            FileIdInfo,
-            &mut id_info as *mut FileIdInformation as *mut _,
-            size_of::<FileIdInformation>() as DWORD,
-        )
-    } != FALSE
-    {
-        FileId {
-            volume_serial: id_info.volume_serial_number,
-            id: id_info.file_id,
-        }
-    } else {
+    let id = exact_handle_file_id(file).unwrap_or_else(|_| {
         // File systems without FileIdInfo, such as FAT, still report the
         // 64-bit index, which is unique on them. A volume answers the same
         // way for every file, so both forms never meet in one comparison.
@@ -144,7 +152,7 @@ fn handle_info(file: &std::fs::File, require_tag: bool) -> io::Result<HandleInfo
             volume_serial: u64::from(information.dwVolumeSerialNumber),
             id,
         }
-    };
+    });
     let filetime =
         |time: FILETIME| (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
     Ok(HandleInfo {

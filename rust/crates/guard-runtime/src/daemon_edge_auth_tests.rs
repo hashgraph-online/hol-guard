@@ -109,6 +109,70 @@ fn takes_a_signed_dashboard_session_from_either_header() {
 }
 
 #[test]
+fn agent_network_routes_accept_only_the_local_dashboard_session_on_exposed_paths() {
+    let dashboard = session(&dashboard_claims(), TOKEN);
+    let mut approval_claims = dashboard_claims();
+    approval_claims["surface"] = json!("approval-center");
+    approval_claims["request_id"] = json!("request-fixture");
+    let approval_link = session(&approval_claims, TOKEN);
+
+    let local = "http://127.0.0.1:5474";
+    let preview = "context/proposals/package-fixture/preview";
+    let configure = "broker/membership/configure";
+    let external = "https://example.com";
+    for (method, path, origin, session, expected) in [
+        ("GET", "status", local, &dashboard, true),
+        ("POST", "broker/intent", local, &dashboard, true),
+        ("POST", "broker/intent", external, &dashboard, false),
+        ("GET", "broker/intent", local, &dashboard, false),
+        ("POST", "broker/intent", local, &approval_link, false),
+        ("POST", "key-package", local, &dashboard, true),
+        ("POST", "members", local, &dashboard, true),
+        ("POST", "connect-relay", local, &dashboard, true),
+        ("POST", "connect-relay", local, &approval_link, false),
+        ("POST", "connect-relay", external, &dashboard, false),
+        ("POST", "join", local, &dashboard, true),
+        ("GET", "status", "https://hol.org", &dashboard, false),
+        ("GET", "status", local, &approval_link, false),
+        ("POST", "members", local, &approval_link, false),
+        ("POST", "encrypt", local, &dashboard, true),
+        ("POST", preview, local, &dashboard, true),
+        ("GET", preview, local, &dashboard, false),
+        ("POST", preview, local, &approval_link, false),
+        ("POST", preview, external, &dashboard, false),
+        ("POST", "hooks/effect", local, &dashboard, true),
+        ("POST", "hooks/effect", external, &dashboard, false),
+        ("POST", "hooks/effect", local, &approval_link, false),
+        ("POST", "decrypt", local, &dashboard, false),
+        ("POST", "broker/pair", local, &dashboard, true),
+        ("POST", "broker/quote", local, &dashboard, true),
+        ("POST", "broker/register", local, &dashboard, true),
+        ("POST", "broker/registration", local, &dashboard, true),
+        ("POST", "broker/register", local, &approval_link, false),
+        ("POST", "broker/register", external, &dashboard, false),
+        ("POST", configure, local, &dashboard, false),
+        ("POST", "broker/membership/flush", local, &dashboard, false),
+        ("POST", "commits", local, &dashboard, true),
+        ("POST", "commits", local, &approval_link, false),
+        ("POST", "commits/rekey", local, &dashboard, true),
+        ("POST", "commits/rekey", external, &dashboard, false),
+        ("GET", "commits/rekey", local, &dashboard, false),
+        ("POST", "commits/rekey", local, &approval_link, false),
+    ] {
+        let head = format!(
+            "{method} /v1/agent-network/{path} HTTP/1.1\r\nOrigin: {origin}\r\nX-Guard-Dashboard-Session: {session}\r\n\r\n",
+        );
+        let request = parse_request(head.as_bytes()).unwrap();
+        let caller = if method == "POST" {
+            authorize_write(&request, TOKEN)
+        } else {
+            authorize(&request, TOKEN)
+        };
+        assert_eq!(caller.is_some(), expected, "{method} {path} from {origin}");
+    }
+}
+
+#[test]
 fn leaves_every_other_session_to_the_daemon() {
     let signed = |claims: Value| session(&claims, TOKEN);
     let mut expired = dashboard_claims();

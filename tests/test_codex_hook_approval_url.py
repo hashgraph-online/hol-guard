@@ -11,9 +11,7 @@ import pytest
 
 from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard.approval_hook_copy import live_approval_review_url
-from codex_plugin_scanner.guard.cli.commands_support_runtime_policy import (
-    _native_approval_center_context,
-)
+from codex_plugin_scanner.guard.cli.commands_support_runtime_policy import _localize_pending_approval_copy
 from codex_plugin_scanner.guard.config import load_guard_config
 from codex_plugin_scanner.guard.store import GuardStore
 
@@ -32,7 +30,9 @@ def _write_daemon_token(guard_home: Path, token: str) -> None:
 
 
 def test_stored_hook_copy_does_not_include_guard_token() -> None:
-    payload = {
+    decision = {"action": "ask", "harness_message": "Held for review."}
+    payload: dict[str, object] = {
+        "decision_v2_json": decision,
         "approval_center_url": "http://127.0.0.1:5474",
         "approval_requests": [
             {
@@ -42,19 +42,21 @@ def test_stored_hook_copy_does_not_include_guard_token() -> None:
         ],
         "primary_approval_url": "http://127.0.0.1:5474/requests/req-codex-1",
     }
-    stored = _native_approval_center_context(payload, harness="codex")
-    assert stored is not None
+    _localize_pending_approval_copy(payload, harness="codex")
+    stored = decision["harness_message"]
     assert "http://127.0.0.1:5474/requests/req-codex-1" in stored
     assert "guard-token=" not in stored
 
 
 def test_stored_hook_copy_uses_primary_url_without_approval_center_field() -> None:
-    payload = {
+    decision = {"action": "ask", "harness_message": "Held for review."}
+    payload: dict[str, object] = {
+        "decision_v2_json": decision,
         "primary_approval_url": "http://127.0.0.1:5474/requests/req-codex-2",
         "approval_request_id": "req-codex-2",
     }
-    stored = _native_approval_center_context(payload, harness="codex")
-    assert stored is not None
+    _localize_pending_approval_copy(payload, harness="codex")
+    stored = decision["harness_message"]
     assert "http://127.0.0.1:5474/requests/req-codex-2" in stored
     assert "Open HOL Guard to approve or keep this blocked:" in stored
 
@@ -133,7 +135,6 @@ def test_watch_posture_with_stale_prompt_mode_does_not_block_codex_hook(tmp_path
 
 def test_unavailable_runtime_leaves_review_copy_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
     from codex_plugin_scanner.guard import native_runner_authority
-    from codex_plugin_scanner.guard.cli.commands_support_runtime_policy import _localize_pending_approval_copy
 
     resolve = native_runner_authority.native_runner_authority
 
@@ -149,7 +150,6 @@ def test_unavailable_runtime_leaves_review_copy_unchanged(monkeypatch: pytest.Mo
         "decision_v2_json": {"action": "ask", "harness_message": "Held for review."},
         "supply_chain_evaluation": {"user_copy": {"harness_message": "Package held."}},
     }
-    assert _native_approval_center_context(payload, harness="codex") is None
     _localize_pending_approval_copy(payload, harness="codex")
     assert payload["decision_v2_json"] == {"action": "ask", "harness_message": "Held for review."}
     assert payload["supply_chain_evaluation"] == {

@@ -60,9 +60,9 @@ mod process_identity;
 #[path = "process_lifecycle.rs"]
 mod process_lifecycle;
 pub use bound_open::{
-    directory_file_id, handle_file_id, handle_final_path, link_stat, open_bound_executable_file,
-    open_bound_regular_file, open_bound_replaceable_file, open_skill_directory, path_stat,
-    regular_file_id, FileId, PathStat,
+    directory_file_id, exact_handle_file_id, handle_file_id, handle_final_path, link_stat,
+    open_bound_executable_file, open_bound_regular_file, open_bound_replaceable_file,
+    open_skill_directory, path_stat, regular_file_id, FileId, PathStat,
 };
 pub use capture::{
     capture as capture_managed_child, capture_owned_child, capture_pipes, CaptureCommand,
@@ -90,9 +90,9 @@ pub use process_identity::{
     command_line_to_argv, process_creation_time, process_owner_sid, terminate_if_creation_time,
 };
 pub use process_lifecycle::{
-    process_liveness, process_parent_ids, process_start_marker, running_process_image_path,
-    running_process_start_marker, terminate_process, terminate_process_verified,
-    wait_for_process_exit,
+    process_is_gone_or_replaced, process_liveness, process_parent_ids, process_start_marker,
+    running_process_image_path, running_process_start_marker, terminate_process,
+    terminate_process_verified, wait_for_process_exit, wait_for_process_exit_or_replacement,
 };
 
 // SAFETY: This module is the sole Win32 FFI boundary; borrowed handles remain valid
