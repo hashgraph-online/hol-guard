@@ -325,6 +325,12 @@ def cwd_argument_error(scenario: Scenario, calls: list[dict[str, Any]]) -> str |
 
 def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bool:
     """A successful host status cannot replace the required read, search or transformation."""
+    if scenario.id == "omp-native-shell-inline-python-in-a-loop-or-group":
+        # A successful loop must execute both iterations, and each group once.
+        return (
+            tuple(call.get("args", {}).get("command") for call in calls) == scenario.commands
+            and [_text(call) for call in calls] == ["5\n5\n", "5\n", "5\n"]
+        )
     if scenario.id == "omp-native-python-inline-probe-ending-in-a-newline":
         return len(calls) == 1 and _text(calls[0]) == '{"ok": true}\n'
     if scenario.id == "python-inline-behind-short-timeout":
