@@ -203,7 +203,7 @@ def test_evidence_consumer_requires_selected_compiler_capability_and_publication
     attempts: list[str | None] = []
     monkeypatch.setattr(transport, "native_policy_snapshot_publish_request_v3", lambda **_kwargs: {})
 
-    def publish(make_head, relay, *, business, readiness_receipt, windows_evidence_receipt):
+    def publish(make_head, relay, *, business, readiness_receipt, windows_evidence_receipt, renewal_receipt):
         assert not business
         head, _ = make_head(features)
         binding = json.loads(head.splitlines()[0])["direct_lane"]
@@ -267,7 +267,7 @@ def test_windows_consumer_uses_its_own_receipt(
     attempts: list[str | None] = []
     monkeypatch.setattr(transport, "native_policy_snapshot_publish_request_v3", lambda **_kwargs: {})
 
-    def publish(make_head, relay, *, business, readiness_receipt, windows_evidence_receipt):
+    def publish(make_head, relay, *, business, readiness_receipt, windows_evidence_receipt, renewal_receipt):
         assert not business
         head, _ = make_head(features)
         binding = json.loads(head.splitlines()[0])["direct_lane"]

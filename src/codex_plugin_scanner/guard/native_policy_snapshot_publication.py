@@ -372,6 +372,12 @@ class NativePolicySnapshotPublicationMixin:
             elif readiness_lease is not None and os.name != "nt":
                 consumer_receipt = readiness_lease.confirm_consumer
             resident_fingerprint_before = publisher._current_input_fingerprint()[1]
+            renewal_due_at_ms: int | None = None
+
+            def record_renewal_due(due_at_ms: int) -> None:
+                nonlocal renewal_due_at_ms
+                renewal_due_at_ms = due_at_ms
+
             try:
                 business_source = publisher._compiled_business_source()
                 # Shutdown can withdraw the lane while this publication is being prepared.
@@ -399,6 +405,7 @@ class NativePolicySnapshotPublicationMixin:
                         resident_generation=publisher._live_resident_generation() if publication is not None else None,
                     ),
                     consumer_receipt=consumer_receipt,
+                    renewal_receipt=record_renewal_due,
                     business_policy=(
                         cast(Mapping[str, object], _strict_json_loads_v3(business_source.binding_bytes))
                         if business_source is not None
@@ -529,7 +536,7 @@ class NativePolicySnapshotPublicationMixin:
                     publisher._failure_count = 0
                     publisher._note_resident_acknowledged_locked()
                     publisher._retry_not_before_monotonic = None
-                    publisher._schedule_renewal_locked(snapshot)
+                    publisher._schedule_renewal_locked(snapshot, renewal_due_at_ms=renewal_due_at_ms)
                     publisher._commit_workspace_readiness_locked(compiled_workspaces)
                     publisher._condition.notify_all()
         except NativePolicySnapshotError as error:
