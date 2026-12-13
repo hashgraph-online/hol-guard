@@ -131,7 +131,7 @@ fn answer_unknown_continuation_projection(
 }
 
 // Re-decode the authenticated row when an older resident returned the event
-// before it supplied continuation evidence. Explicitly null evidence stands.
+// before it supplied all continuation and terminal evidence fields.
 fn answer_legacy_review_event(
     payload: &[u8],
     response: &Value,
@@ -139,12 +139,11 @@ fn answer_legacy_review_event(
 ) -> Option<Vec<u8>> {
     use crate::runner_authority_op::{evaluate_runner_authority, request_digest};
 
+    let event = response["payload"]["event"].as_object()?;
     if response["schema"] != RUNNER_AUTHORITY_RESULT_SCHEMA
         || response["status"] != "ok"
         || response["code"] != "ok"
-        || response["payload"]["event"]
-            .as_object()?
-            .contains_key("continuation_snapshot")
+        || (event.contains_key("continuation_snapshot") && event.contains_key("terminal_fields"))
         || Instant::now() >= deadline
     {
         return None;

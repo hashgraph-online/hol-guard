@@ -325,7 +325,7 @@ fn only_a_store_operation_is_answered() {
 }
 
 #[test]
-fn an_older_residents_bound_review_reply_gets_the_local_continuation_snapshot() {
+fn an_older_residents_bound_review_reply_gets_the_local_evidence() {
     use crate::guard_store_outbox_decode::{
         EVENT_SCHEMA_NAME, SNAPSHOT_COLUMNS, SNAPSHOT_JSON_FIELDS,
     };
@@ -418,4 +418,16 @@ fn an_older_residents_bound_review_reply_gets_the_local_continuation_snapshot() 
     .is_none());
     legacy["payload"]["event"]["continuation_snapshot"] = Value::Null;
     assert!(answered(&payload, &serde_json::to_vec(&legacy).unwrap(), soon()).is_none());
+
+    // A resident may already know the continuation snapshot but predate
+    // the terminal fields, including the empty projection for this event.
+    let event = legacy["payload"]["event"].as_object_mut().unwrap();
+    event.insert("continuation_snapshot".into(), continuation);
+    let terminal_fields = event.remove("terminal_fields").unwrap();
+    assert_eq!(terminal_fields, json!({}));
+    let answer = answered(&payload, &serde_json::to_vec(&legacy).unwrap(), soon()).unwrap();
+    assert_eq!(
+        answer["payload"]["event"]["terminal_fields"],
+        terminal_fields
+    );
 }
