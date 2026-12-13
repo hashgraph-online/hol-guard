@@ -53,8 +53,13 @@ fn a_wildcard_include_is_proven_by_what_it_selects_below_the_root() {
         ("-rn x --include *.md ~//work/app/docs".to_owned(), true),
         ("-rn x --include *.md ~//.ssh".to_owned(), false),
         // `grep` matches a glob holding a separator against the whole name
-        // it reached the file by, which this walk does not render.
-        ("-rn x --include docs/*.md .".to_owned(), false),
+        // it reached the file by, which this walk does not render. Over a
+        // tree the walk proves whole that does not matter, because an
+        // include can only narrow what is opened.
+        ("-rn x --include docs/*.md .".to_owned(), true),
+        // Over a tree the walk cannot prove, the separator glob still says
+        // nothing about which files it selects.
+        (format!("-rn x --include docs/*.md {h}"), false),
         // An include and an exclude together are still unread: their
         // precedence differs across implementations.
         (

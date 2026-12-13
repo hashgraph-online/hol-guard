@@ -74,6 +74,7 @@ mod includes;
 mod missing;
 pub(super) use missing::unmatched_glob;
 mod reach;
+mod whole_tree;
 mod writes_nothing;
 pub(in crate::pretool) use reach::sensitive_reach_reason;
 
@@ -367,30 +368,10 @@ fn scan_into(
         // exclude, so any `--exclude` beside an include keeps review too.
         // `--exclude-dir` is matched against directories only, so it holds.
         && (!includes_present || exclusions.leave_includes_exact())
-        // An include only narrows what a recursive search opens, so a tree
-        // the walk proves whole needs no proof of what the globs select. That
-        // covers globs such as `*.test.*`, whose second wildcard BSD grep may
-        // match across a separator.
         && (includes.scope_proven(&targets, context)
             || (recursive
                 && !dereference
-                && targets.iter().all(|target| {
-                    tree::safe_recursive_target_excluding(
-                        target,
-                        context,
-                        &[],
-                        &exclusions.directories,
-                        true,
-                        false,
-                    ) || sibling::grep_walk_root(
-                        target,
-                        context,
-                        &[],
-                        &exclusions.directories,
-                        true,
-                        None,
-                    )
-                })))
+                && whole_tree::proven(&targets, context, &exclusions.directories)))
         && (!stdin_only || (pattern_supplied && !recursive))
         && cleared_globs.iter().all(|glob| cleared_glob(glob))
         && (!recursive || {
