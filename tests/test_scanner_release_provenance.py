@@ -85,6 +85,9 @@ def test_release_provenance_checks_exact_snapshot_and_policy(
     assert report["artifactSha256"] == hashlib.sha256(b"release bytes").hexdigest()
     assert report["bundleSha256"] == hashlib.sha256(b"bundle bytes").hexdigest()
     assert report["expected"]["repositoryId"] == "42"
+    for key in ("repository", "repositoryId", "signerWorkflow"):
+        expected = report["expected"]
+        assert not provenance_schema.is_valid({**report, "expected": {**expected, key: expected[key] + "\n"}})
     assert "private verifier diagnostic" not in output.out + output.err
     assert str(tmp_path) not in output.out + output.err
     assert not provenance_schema.is_valid({**report, "reason": "unknown_reason"})
@@ -131,6 +134,24 @@ def test_oversized_bundle_does_not_invoke_verifier(command, monkeypatch, capsys,
     assert report["reason"] == "release_input_unreadable"
     assert report["artifactSha256"] is not None
     assert report["bundleSha256"] is None
+
+
+def test_cleanup_failure_preserves_both_digests(command, monkeypatch, capsys, provenance_schema):
+    class FailedCleanup(release_provenance.TemporaryDirectory):
+        def __exit__(self, *args):
+            super().__exit__(*args)
+            raise OSError("cleanup failed")
+
+    monkeypatch.setattr(release_provenance, "TemporaryDirectory", FailedCleanup)
+    monkeypatch.setattr(release_provenance.shutil, "which", lambda _: "/opt/bin/gh")
+    monkeypatch.setattr(release_provenance, "_verify", lambda *args: ("verified", "expected_build_verified"))
+    assert main(command) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["status"] == "unavailable"
+    assert report["reason"] == "release_input_unreadable"
+    assert report["artifactSha256"] and report["bundleSha256"]
+    provenance_schema.validate(report)
+    assert not provenance_schema.is_valid({**report, "artifactSha256": None})
 
 
 def test_missing_github_cli_produces_unavailable_result(command, monkeypatch, capsys, provenance_schema):

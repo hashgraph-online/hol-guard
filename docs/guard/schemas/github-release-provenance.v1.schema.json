@@ -17,15 +17,15 @@
       "required": ["repository", "repositoryId", "sourceRevision", "sourceRef", "signerWorkflow"],
       "additionalProperties": false,
       "properties": {
-        "repository": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}$"},
-        "repositoryId": {"type": "string", "pattern": "^[1-9][0-9]{0,19}$"},
+        "repository": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}(?![\\s\\S])"},
+        "repositoryId": {"type": "string", "pattern": "^[1-9][0-9]{0,19}(?![\\s\\S])"},
         "sourceRevision": {"type": "string", "minLength": 40, "maxLength": 40, "pattern": "^[a-f0-9]{40}$"},
         "sourceRef": {
           "type": "string",
           "pattern": "^refs/tags/[^/]+(?:/[^/]+)*$",
           "not": {"pattern": "\\.\\.|@\\{|[\\u0000-\\u0020\\u007f~^:?*\\[\\\\]|/\\.|\\.lock(?:/|$)|\\.$"}
         },
-        "signerWorkflow": {"type": "string", "pattern": "^\\.github/workflows/[A-Za-z0-9_.-]{1,100}\\.ya?ml$"}
+        "signerWorkflow": {"type": "string", "pattern": "^\\.github/workflows/[A-Za-z0-9_.-]{1,100}\\.ya?ml(?![\\s\\S])"}
       }
     }
   },
@@ -65,9 +65,12 @@
     {
       "properties": {
         "status": {"const": "unavailable"},
-        "reason": {"const": "release_input_unreadable"},
-        "bundleSha256": {"type": "null"}
-      }
+        "reason": {"const": "release_input_unreadable"}
+      },
+      "anyOf": [
+        {"properties": {"bundleSha256": {"type": "null"}}},
+        {"properties": {"artifactSha256": {"$ref": "#/$defs/sha256"}}}
+      ]
     }
   ],
   "$defs": {
