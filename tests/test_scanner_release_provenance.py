@@ -1,0 +1,89 @@
+"""Tests for the scanner's opt-in release provenance command."""
+
+import hashlib
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from codex_plugin_scanner import release_provenance
+from codex_plugin_scanner.cli import main
+
+
+@pytest.fixture
+def command(tmp_path):
+    artifact = tmp_path / "release.whl"
+    artifact.write_bytes(b"release bytes")
+    bundle = tmp_path / "bundle.jsonl"
+    bundle.write_bytes(b"bundle bytes")
+    return [
+        "verify-release",
+        str(artifact),
+        "--bundle",
+        str(bundle),
+        "--repository",
+        "example/release",
+        "--repository-id",
+        "42",
+        "--source-revision",
+        "a" * 40,
+        "--source-ref",
+        "refs/tags/v1.2.0",
+        "--workflow",
+        ".github/workflows/publish.yml",
+        "--format",
+        "json",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "verifier_stdout", "status", "reason"),
+    [
+        (0, b'["42"]', "verified", "expected_build_verified"),
+        (0, b'["41"]', "unverified", "repository_id_not_verified"),
+        (1, b"private verifier diagnostic", "unverified", "provenance_not_verified"),
+        (0, b"invalid output", "unavailable", "invalid_verifier_response"),
+    ],
+)
+def test_release_provenance_checks_exact_snapshot_and_policy(
+    command, tmp_path, monkeypatch, capsys, exit_code, verifier_stdout, status, reason
+):
+    monkeypatch.setattr(release_provenance.shutil, "which", lambda _: "/opt/bin/gh")
+
+    def verify(args, **kwargs):
+        assert args[:3] == ["/opt/bin/gh", "attestation", "verify"]
+        assert args[args.index("--source-digest") + 1] == "a" * 40
+        assert args[args.index("--source-ref") + 1] == "refs/tags/v1.2.0"
+        assert args[args.index("--signer-workflow") + 1] == "example/release/.github/workflows/publish.yml"
+        assert args[args.index("--repo") + 1] == "example/release"
+        assert args[args.index("--hostname") + 1] == "github.com"
+        assert kwargs["timeout"] == 45
+        assert Path(args[3]).read_bytes() == b"release bytes"
+        assert Path(args[args.index("--bundle") + 1]).read_bytes() == b"bundle bytes"
+        assert not Path(args[3]).is_relative_to(tmp_path)
+        return subprocess.CompletedProcess(args, exit_code, stdout=verifier_stdout)
+
+    monkeypatch.setattr(release_provenance.subprocess, "run", verify)
+    assert main(command) == int(status != "verified")
+    output = capsys.readouterr()
+    report = json.loads(output.out)
+    assert report["status"] == status
+    assert report["reason"] == reason
+    assert report["artifactSha256"] == hashlib.sha256(b"release bytes").hexdigest()
+    assert report["bundleSha256"] == hashlib.sha256(b"bundle bytes").hexdigest()
+    assert report["expected"]["repositoryId"] == "42"
+    assert "private verifier diagnostic" not in output.out + output.err
+    assert str(tmp_path) not in output.out + output.err
+
+
+def test_oversized_bundle_does_not_invoke_verifier(command, monkeypatch, capsys):
+    monkeypatch.setattr(release_provenance.shutil, "which", lambda _: "/opt/bin/gh")
+    monkeypatch.setattr(release_provenance, "_MAX_BUNDLE_BYTES", 4)
+
+    def unexpected_run(*args, **kwargs):
+        pytest.fail("oversized input reached verifier")
+
+    monkeypatch.setattr(release_provenance.subprocess, "run", unexpected_run)
+    assert main(command) == 1
+    assert json.loads(capsys.readouterr().out)["reason"] == "release_input_unreadable"

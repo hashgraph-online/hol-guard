@@ -130,6 +130,16 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
     )
     verify_parser.add_argument("--format", choices=("text", "json"), default="text")
 
+    release_parser = subparsers.add_parser("verify-release", help="Verify a release artifact's GitHub build provenance")
+    release_parser.add_argument("artifact", help="Path to the downloaded release artifact")
+    release_parser.add_argument("--bundle", required=True, help="Path to the GitHub attestation bundle")
+    release_parser.add_argument("--repository", required=True, help="Expected GitHub owner/repository")
+    release_parser.add_argument("--repository-id", required=True, help="Expected numeric GitHub repository ID")
+    release_parser.add_argument("--source-revision", required=True, help="Expected full source commit SHA")
+    release_parser.add_argument("--source-ref", required=True, help="Expected full release tag ref (refs/tags/...)")
+    release_parser.add_argument("--workflow", required=True, help="Expected .github/workflows/*.yml path")
+    release_parser.add_argument("--format", choices=("text", "json"), default="text")
+
     submit_parser = subparsers.add_parser("submit", help="Emit artifact after scan+verify+policy pass")
     submit_parser.add_argument("plugin_dir", nargs="?", default=".")
     submit_parser.add_argument("--profile", choices=("default", "public-marketplace", "strict-security"))
