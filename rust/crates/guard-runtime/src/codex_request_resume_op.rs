@@ -22,6 +22,7 @@ use std::time::Duration;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Map, Value};
 
+use crate::codex_request_resume_busy::is_busy;
 use crate::codex_request_resume_capabilities::capabilities;
 use crate::codex_request_resume_live::defer_live;
 use crate::codex_request_resume_store::{self as store, ResumeSeed, ResumeUpdate};
@@ -164,13 +165,6 @@ fn evaluate(request: &CodexRequestResumeRequestV1) -> Result<Outcome, &'static s
         StoreError::Sqlite(error) if is_busy(&error) => "native_codex_request_resume_store_busy",
         _ => "native_codex_request_resume_store_failed",
     })
-}
-
-fn is_busy(error: &rusqlite::Error) -> bool {
-    matches!(
-        error.sqlite_error_code(),
-        Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
-    )
 }
 
 pub(crate) struct Call<'a> {
