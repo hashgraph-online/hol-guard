@@ -58,7 +58,7 @@ class TestNoApprovalBypassDefaults:
         """Documentation can name the mode in a code span or a type declaration."""
         target = tmp_path / path
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
+        target.write_bytes(content.encode("utf-8"))
 
         result = check_no_approval_bypass_defaults(tmp_path)
 
