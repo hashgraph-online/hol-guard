@@ -194,6 +194,9 @@ fn a_secret_below_the_crate_folder_still_asks() {
             for (call, action) in fixture.listings(&path, "**/*") {
                 assert_ne!(action, "allow", "{plant}: {call}");
             }
+            // A bare absolute folder is walked like `folder/**/*`.
+            let bare = json!({"pattern": path.as_str(), "path": "."});
+            assert_ne!(fixture.run("omp", "find", bare), "allow", "{plant}: {path}");
         }
     }
 }

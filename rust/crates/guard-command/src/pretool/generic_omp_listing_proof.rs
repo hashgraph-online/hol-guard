@@ -4,7 +4,7 @@
 //! in? The helpers here bound brace expansions and `;`-separated path lists
 //! before the walk is judged.
 
-use super::grep_glob::glob_directory;
+use super::grep_glob::{absolute_find_selector, glob_directory};
 use super::{
     contained_selector, directory_allow, generic_action, generic_result, input_path, scalar_keys,
     strict_tool_input, GenericSignals, OmpContext,
@@ -32,8 +32,8 @@ pub(super) fn listing(
     }
     let recursive = signals.tool_name.as_deref() == Some("find") || input.contains_key("pattern");
     let gitignore = input.get("gitignore").and_then(Value::as_bool) != Some(false);
-    let (glob, targets) = match absolute_find {
-        Some(selector) => (true, vec![selector]),
+    let (glob, targets) = match &absolute_find {
+        Some(selector) => (true, vec![selector.as_str()]),
         None => (
             signals.tool_name.as_deref() == Some("glob"),
             search_targets(path.unwrap_or("."), context)?,
@@ -105,20 +105,6 @@ pub(super) fn listing(
             );
             result
         })
-}
-
-/// Oh My Pi's `find` hands its glob tool `path` joined with `pattern`, and an
-/// absolute pattern replaces `path` (`resolveToCwd`). The glob tool walks
-/// below the selector's literal folder, so the call is proven as that glob.
-/// It stays recursive: the host splits a literal folder into a `**/*` walk.
-fn absolute_find_selector<'a>(pattern: &'a str, signals: &GenericSignals) -> Option<&'a str> {
-    (signals.tool_name.as_deref() == Some("find")
-        && pattern.starts_with('/')
-        && pattern.trim() == pattern
-        && pattern.len() <= 1024
-        && !pattern.contains([';', '\\', '\0', '\n', '\r', '$', '`'])
-        && !pattern.split('/').any(|part| part == "." || part == ".."))
-    .then_some(pattern)
 }
 
 fn listing_target_proven(
