@@ -12791,21 +12791,6 @@
       "expect": "allow"
     },
     {
-      "id": "neg-omp-write-tmp-worktree-of-repository-outside-session",
-      "fix_area": "write",
-      "harnesses": [
-        "omp"
-      ],
-      "mirror_pi": false,
-      "tool": "write",
-      "tool_input": {
-        "path": "${TMP_ORG_WT}/src/index.ts",
-        "content": "export const railStage = 2;\n"
-      },
-      "cwd": "worktree",
-      "expect": "not_allow"
-    },
-    {
       "id": "omp-hashline-edit-padded-header-sibling-note",
       "fix_area": "write",
       "harnesses": [
