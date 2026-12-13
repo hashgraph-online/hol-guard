@@ -163,11 +163,8 @@ pub(super) fn roots_proven(roots: &[&str], globs: &[&str], context: ReadContext<
         // rest of `__tests__`. A match that is a file has no walk.
         if root.contains(['*', '?', '[']) {
             if let Some(matches) = tree::glob_root_matches(root, context) {
-                // A glob that matches nothing disappears under `nullglob`,
-                // and rg left with no root searches its working directory.
-                if matches.is_empty() {
-                    return tree::expanded_operand(".", context).is_some_and(|cwd| proven(&cwd));
-                }
+                // The list includes the working directory when the shell
+                // can match nothing, since `nullglob` then leaves rg no root.
                 return matches.iter().all(|path| proven(path));
             }
         }

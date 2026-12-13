@@ -86,6 +86,9 @@ fn a_glob_root_that_reaches_the_re_included_file_keeps_its_review() {
         "rg -n stage tests",
         // Under `nullglob` an empty glob vanishes and rg walks the cwd.
         "rg -n stage tests/none-*",
+        // Case folding matches the unit files, but a case-sensitive shell
+        // matches nothing and rg again walks the cwd.
+        "rg -n stage tests/UNIT-*",
     ] {
         assert_ne!(action(&fixture, command), "allow", "{command}");
     }

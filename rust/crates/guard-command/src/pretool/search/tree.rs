@@ -369,10 +369,17 @@ pub(in crate::pretool) fn glob_matches_nothing(value: &str, context: ReadContext
         .is_some_and(|matches| matches.is_empty())
 }
 
-/// Every path a shell could hand a program for the glob `value`, under the
-/// strict superset model, or `None` when the expansion stopped or refused.
+/// Every path a program could search for the glob root `value`, or `None`
+/// when the expansion stopped or refused. The strict list folds case, so a
+/// case-sensitive shell can still match nothing; `nullglob` then drops the
+/// word and the program walks its working directory, which is added.
 pub(super) fn glob_root_matches(value: &str, context: ReadContext<'_>) -> Option<Vec<PathBuf>> {
-    glob_expand::expand_glob_matches_strict(value, context)
+    let mut matches = glob_expand::expand_glob_matches_strict(value, context)?;
+    let shell = glob_expand::expand_glob_matches(value, context);
+    if shell.is_none_or(|found| found.is_empty()) {
+        matches.push(expanded_operand(".", context)?);
+    }
+    Some(matches)
 }
 
 /// Content-search glob operand: every match is walked, and matches inside an
