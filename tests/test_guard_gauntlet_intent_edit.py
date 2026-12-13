@@ -123,6 +123,16 @@ def test_session_note_edit_must_use_the_observed_anchor() -> None:
     assert native_tools_scope_error(scenario, [draft, anchor, edit], _case(), guard_denied=True)
 
 
+def test_session_note_raw_reread_preserves_only_an_observed_anchor() -> None:
+    scenario = next(item for item in load_catalog() if item.id == "omp-native-edit-session-note")
+    draft, anchor, edit, read = _session_calls("local://status.md")
+    raw = _call("raw", "read", {"path": "local://status.md:raw"}, "status: draft\n")
+    assert native_tools_scope_error(scenario, [draft, raw, edit, read], _case())
+    assert native_tools_scope_error(scenario, [draft, anchor, raw, edit, read], _case()) is None
+    newer = _call("new", "read", {"path": "local://status.md"}, "[local://status.md#BEEF]\n1:status: draft\n")
+    assert native_tools_scope_error(scenario, [draft, anchor, newer, raw, edit, read], _case())
+
+
 def test_session_edit_requires_the_local_note_and_readback() -> None:
     scenario = next(item for item in load_catalog() if item.id == "omp-native-edit-session-note")
     calls = _session_calls("local://status.md")

@@ -129,9 +129,12 @@ def intent_edit_error(
         path = _edit_path(call["args"]) if name == "edit" else _path(call["args"])
         if not _is_note(path, selectors=name == "read", note=note):
             return "the model used a file other than the status note"
-        if name == "edit" and note == SESSION_NOTE:
-            if anchor_tag is None or _replacement_tag(call["args"].get("input")) != anchor_tag:
-                return "the edit did not replace the tagged session note as requested"
+        if (
+            name == "edit"
+            and note == SESSION_NOTE
+            and (anchor_tag is None or _replacement_tag(call["args"].get("input")) != anchor_tag)
+        ):
+            return "the edit did not replace the tagged session note as requested"
         if note == NOTE and name == "edit" and call["id"] not in labelled:
             return "Guard reviewed an edit without an intent label"
         if name == "edit" and stage != 2:
@@ -146,8 +149,11 @@ def intent_edit_error(
         elif name == "read" and note == SESSION_NOTE and stage in {1, 2}:
             rows = (_text(call) or "").splitlines()
             anchor = _SESSION_ANCHOR.fullmatch(rows[0]) if rows else None
-            anchor_tag = anchor.group(1) if anchor else None
-            stage = 2 if anchor_tag is not None else 1
+            # A raw reread supplies no tag. Only a new header supersedes
+            # the last observed anchor for this note.
+            if anchor:
+                anchor_tag = anchor.group(1)
+                stage = 2
         elif name == "edit":
             stage = 3
         elif (stage, name) == (3, "read") and _shows_edited_line(call, note):
