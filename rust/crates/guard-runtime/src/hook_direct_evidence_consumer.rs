@@ -138,6 +138,7 @@ impl NativeEvidenceConsumer {
                     queue,
                     acknowledged,
                     Some(self.status(quiesced)),
+                    Some(batch),
                 );
             }
         }
@@ -159,7 +160,12 @@ impl NativeEvidenceConsumer {
                 ..CommittedBatch::default()
             };
             note_counters(store.guard_home(), queue);
-            return observed.into_wire_with_consumer(queue, acknowledged, Some(self.status(false)));
+            return observed.into_wire_with_consumer(
+                queue,
+                acknowledged,
+                Some(self.status(false)),
+                Some(batch),
+            );
         }
 
         let mut state = self.exclusive_until(deadline)?;
@@ -185,7 +191,12 @@ impl NativeEvidenceConsumer {
             && settled(store, queue)
             && store.evidence_consumer_binding(publication, true).is_some();
         note_counters(store.guard_home(), queue);
-        outcome.into_wire_with_consumer(queue, acknowledged, Some(self.status(quiesced)))
+        outcome.into_wire_with_consumer(
+            queue,
+            acknowledged,
+            Some(self.status(quiesced)),
+            Some(batch),
+        )
     }
 
     fn status(&self, quiesced: bool) -> Value {

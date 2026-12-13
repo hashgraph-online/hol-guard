@@ -5,9 +5,11 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from codex_plugin_scanner.guard import native_policy_snapshot_publisher as publisher_api
 from codex_plugin_scanner.guard.native_policy_snapshot import (
     POLICY_SNAPSHOT_ACK_REQUIRES_NEW_GENERATION,
     NativePolicySnapshotPublisher,
@@ -218,13 +220,27 @@ def test_publisher_process_restart_reuses_cached_payload(
         second_publisher.close()
 
 
-def test_renewal_materializes_higher_generation_before_expiry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("use_native_deadline", [False, True])
+def test_renewal_materializes_higher_generation_before_expiry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, use_native_deadline: bool
+) -> None:
     guard_home = tmp_path / "guard-home"
     store = GuardStore(guard_home)
     master = b"x" * 32
     monkeypatch.setattr(store, "_policy_integrity_secret_material", lambda *, create: (master, "master-id"))
     clock = _DeterministicClock()
     calls: list[bytes] = []
+    native_publish = publisher_api._publish_snapshot_v3
+    due_at_ms = int(clock.wall * 1_000) + 25_000
+
+    def publish(**kwargs: Any) -> tuple[dict[str, object], int]:
+        receipt = kwargs.pop("renewal_receipt")
+        result = native_publish(**kwargs)
+        if use_native_deadline:
+            receipt(due_at_ms)
+        return result
+
+    monkeypatch.setattr(publisher_api, "_publish_snapshot_v3", publish)
 
     def client_request(**kwargs: object) -> bytes:
         payload = kwargs["payload"]
@@ -247,6 +263,11 @@ def test_renewal_materializes_higher_generation_before_expiry(tmp_path: Path, mo
         due = publisher._renewal_due_monotonic
         assert due is not None
         assert due < clock.monotonic + 24 * 60 * 60
+        expected_native_due = clock.monotonic + due_at_ms / 1_000 - clock.wall
+        if use_native_deadline:
+            assert due == pytest.approx(expected_native_due, abs=0.001, rel=0)
+        else:
+            assert abs(due - expected_native_due) > 1
 
         clock.monotonic = due + 0.001
         clock.wall += 1.0

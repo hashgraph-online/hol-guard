@@ -228,6 +228,20 @@ def test_evidence_bridge_forwards_a_large_pair_to_the_writer(monkeypatch, tmp_pa
     assert submitted == [fields]
 
 
+def test_evidence_recovery_returns_only_the_writers_acknowledgement(monkeypatch, tmp_path: Path) -> None:
+    from unittest.mock import Mock
+
+    from codex_plugin_scanner.guard.hook_server_registry import SERVERS
+
+    fatal = {"id": "test-fatal", "code": "native_guard_store_sqlite_corrupt"}
+    writer = Mock()
+    writer.recover_drain_store_fatal.return_value = fatal["id"]
+    monkeypatch.setitem(SERVERS, str(tmp_path), Mock(hook_worker=Mock(activity_writer=writer)))
+    request = json.dumps({"id": 2, "call": "hook.recover_evidence_store", "args": fatal}).encode()
+    assert json.loads(desktop_library_call.answer_line(tmp_path, request)) == {"id": 2, "ok": "test-fatal"}
+    writer.recover_drain_store_fatal.assert_called_once_with(fatal)
+
+
 def test_a_worker_exception_returns_a_structured_answer_and_the_pool_continues(monkeypatch, tmp_path: Path) -> None:
     calls = 0
 

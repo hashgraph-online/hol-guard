@@ -16,7 +16,6 @@ from .continuation_contract import (
     ContinuationCoordinator,
     ContinuationOffer,
     ContinuationResult,
-    capability_offer,
 )
 from .continuation_payload import (
     continuation_payload as _payload,
@@ -31,12 +30,8 @@ from .continuation_payload import (
     parse_aware_timestamp as _parse_aware_timestamp,
 )
 from .continuation_payload import (
-    previous_result as _previous_result,
-)
-from .continuation_payload import (
     text_value as _text,
 )
-from .continuation_snapshot import canonical_continuation_correlation_id
 from .continuation_worker import (
     StoreContinuationPlan,
     run_store_continuation_plan,
@@ -45,6 +40,7 @@ from .continuation_worker import (
 from .desktop_notifications import DesktopApprovalNotification, notify_pending_approval_once
 from .native_continuation_authority import (
     native_live_hook_target,
+    offer_dto,
     offer_wire,
     result_dto,
     result_wire,
@@ -90,9 +86,8 @@ def continue_request_after_application(
         observed_at=observed_at,
         headless=headless,
     )
-    existing = store.get_request_resume(request_id)
-    offer, offer_hash, previous = _continuation_replay_plan(
-        request_row, existing, offer=offer, action=normalized_action
+    offer, offer_hash, previous = _stored_continuation_replay(
+        store, request_id, offer=offer, action=normalized_action, request_row=request_row
     )
     if previous is not None:
         _persist_attempt(
@@ -114,8 +109,7 @@ def continue_request_after_application(
     if claim_id is None:
         wait_deadline = time.monotonic() + min(timeout_seconds, 0.5)
         while True:
-            existing = store.get_request_resume(request_id)
-            previous = _replayable_result(existing, offer=offer, offer_hash=offer_hash, action=normalized_action)
+            _, _, previous = _stored_continuation_replay(store, request_id, offer=offer, action=normalized_action)
             if previous is not None:
                 _persist_attempt(
                     store,
@@ -164,7 +158,7 @@ def continue_request_after_application(
         timeout_seconds=timeout_seconds,
         cancelled=cancelled,
     )
-    authoritative = _previous_result(store.get_request_resume(request_id), offer=offer, action=normalized_action)
+    _, _, authoritative = _stored_continuation_replay(store, request_id, offer=offer, action=normalized_action)
     if authoritative is not None:
         return _payload(offer, authoritative, replayed=authoritative.evidence_id != result.evidence_id)
     return _payload(offer, result, replayed=False)
@@ -183,20 +177,36 @@ def _offer_from_request(
     facts = continuation_offer_facts(
         store, harness=request_row.get("harness"), operation=operation, observed_at=observed_at
     )
-    return capability_offer(
-        correlation_id=canonical_continuation_correlation_id(
-            request_id=request_id,
-            request_row=request_row,
-            operation_metadata=facts.metadata,
-        ),
-        harness=facts.harness,
-        original_hook_attached=facts.original_hook_attached,
-        wait_deadline=facts.wait_deadline,
-        opaque_target_id=facts.opaque_target_id,
-        session_target_verified=facts.session_target_verified,
-        headless=headless,
-        now=lambda: observed_at,
+    request = _correlation_fields(request_row)
+    for field in ("continuation_snapshot", "continuation_snapshot_json", "decision_v2_json", "action_envelope_json"):
+        request[field] = _correlation_fields(_mapping(request_row.get(field)))
+    answer = native_runner_authority(
+        "continuation_request_offer",
+        {
+            "request_id": request_id,
+            "request": request,
+            "operation_metadata": _correlation_fields(facts.metadata),
+            "facts": {
+                "harness": facts.harness,
+                "original_hook_attached": facts.original_hook_attached,
+                "wait_deadline": facts.wait_deadline.isoformat() if facts.wait_deadline is not None else None,
+                "opaque_target_id": facts.opaque_target_id,
+                "session_target_verified": facts.session_target_verified,
+                "headless": headless,
+                "now": observed_at.isoformat(),
+            },
+        },
     )
+    return offer_dto(answer["offer"])
+
+
+def _correlation_fields(value: Mapping[str, object]) -> dict[str, object]:
+    """Bound the carrier to fields that could hold a gcr_ UUID."""
+    return {
+        key: candidate
+        for key in ("correlationId", "correlation_id")
+        if (candidate := _text(value.get(key))) is not None and len(candidate) == 40 and candidate.isascii()
+    }
 
 
 class ContinuationOfferFacts(NamedTuple):
@@ -294,22 +304,24 @@ def _finalize_persist_attempt(
     return cast(bool, finalized["finalized"])
 
 
-def _continuation_replay_plan(
-    request_row: Mapping[str, object],
-    existing: Mapping[str, object] | None,
+def _stored_continuation_replay(
+    store: GuardStore,
+    request_id: str,
     *,
     offer: ContinuationOffer,
     action: ContinuationAction,
+    request_row: Mapping[str, object] | None = None,
 ) -> tuple[ContinuationOffer, str, ContinuationResult | None]:
-    plan = native_runner_authority(
-        "continuation_replay_plan",
-        {
-            "prior": existing,
-            "offer": offer_wire(offer),
-            "action": action,
-            "snapshot": _snapshot_for_replay(request_row) if existing is not None else None,
-        },
-    )
+    replay = {
+        "offer": offer_wire(offer),
+        "action": action,
+        "snapshot": _snapshot_for_replay(request_row) if request_row is not None else None,
+    }
+    response = store.get_request_continuation_replay(request_id, replay)
+    plan = response.get("replay_plan") if response is not None else None
+    if not isinstance(plan, dict):
+        # Older residents return the unprojected row from the same read.
+        plan = native_runner_authority("continuation_replay_plan", {**replay, "prior": response})
     deadline = plan["frozen_deadline"]
     if deadline is not None:
         offer = replace(
@@ -347,29 +359,6 @@ def _snapshot_for_replay(request_row: Mapping[str, object]) -> dict[str, object]
     if wait_deadline.utcoffset() is None:
         return None
     return {**raw_snapshot, "waitDeadline": wait_deadline.isoformat()}
-
-
-def _replayable_result(
-    existing: Mapping[str, object] | None,
-    *,
-    offer: ContinuationOffer,
-    offer_hash: str,
-    action: ContinuationAction,
-) -> ContinuationResult | None:
-    """Ask the native replay only for a row bound to this offer and action.
-
-    Replay can only succeed for a row carrying this offer hash, this action and
-    a persisted status, so the claim-wait loop skips the native round trip for
-    every other row.
-    """
-    if (
-        not isinstance(existing, Mapping)
-        or existing.get("continuation_offer_hash") != offer_hash
-        or existing.get("continuation_action") != action
-        or not isinstance(existing.get("continuation_status"), str)
-    ):
-        return None
-    return _previous_result(existing, offer=offer, action=action)
 
 
 def _persist_attempt(

@@ -15,6 +15,7 @@ EVIDENCE_CONSUMER_FEATURE = "hook-direct-evidence-consumer-v1"
 WINDOWS_EVIDENCE_CONSUMER_FEATURE = "hook-direct-evidence-consumer-windows-v1"
 EVIDENCE_HEALTH_FEATURE = "hook-direct-evidence-health-v1"
 EVIDENCE_HEALTH_ACK_FEATURE = "hook-direct-evidence-health-ack-v1"
+_EVIDENCE_OBSERVATION_FEATURE = "hook-direct-evidence-observation-v1"
 _DRAIN_SCHEMA = "guard-hook-direct-evidence-batch.v1"
 _DRAIN_INTERVAL_SECONDS = 0.25
 # While the queue stays empty the poll interval doubles up to this. Each poll
@@ -73,6 +74,14 @@ def _decode_batch(
         with suppress(Exception):
             on_store_fatal(epoch, fatal, page.get("store_fatal_repair"))
     return pages, record_count, more, failed
+
+
+def _counts(value: object) -> tuple[int, int, int] | None:
+    if isinstance(value, dict):
+        pages, records, failures = (value.get(field) for field in ("pages", "records", "failures"))
+        if type(pages) is int and type(records) is int and type(failures) is int and min(pages, records, failures) >= 0:
+            return pages, records, failures
+    return None
 
 
 class ResidentEvidenceDrain:
@@ -164,6 +173,14 @@ class ResidentEvidenceDrain:
         native_health = native_health_ack and not shutdown
         check = self._pending_store_fatal if native_health_ack and ack is None else None
         batch_request: dict[str, object] = {"budget_ms": batch_budget_ms, "shutdown": shutdown}
+        native_observation = self._supports_feature(executable, _EVIDENCE_OBSERVATION_FEATURE)
+        if native_observation:
+            previous = self._consumer_totals
+            cursor = None
+            if previous is not None:
+                epoch, pages, records, failures = previous
+                cursor = {"epoch": epoch, "totals": {"pages": pages, "records": records, "failures": failures}}
+            batch_request["observation"] = {"cursor": cursor}
         if requires_consumer_proof and not self._supports_feature(executable, EVIDENCE_CONSUMER_FEATURE):
             return False
         if attempted is not None:
@@ -243,7 +260,10 @@ class ResidentEvidenceDrain:
             decoded.get("failure") if isinstance(decoded, dict) and isinstance(decoded.get("failure"), str) else None
         )
         pages, count, more, failed = batch
-        if isinstance(decoded, dict) and (consumer is not None if attempted is None else "consumer" in decoded):
+        if native_observation:
+            if not isinstance(decoded, dict) or not self._apply_observation(decoded.get("observation")):
+                self.failures += 1
+        elif isinstance(decoded, dict) and (consumer is not None if attempted is None else "consumer" in decoded):
             self._observe_consumer(decoded, shutdown=shutdown)
         else:
             self.pages += pages
@@ -255,6 +275,28 @@ class ResidentEvidenceDrain:
                 self._consumer_quiesced = isinstance(decoded, dict) and decoded.get("legacy_quiesced") is True
         return more
 
+    def _apply_observation(self, value: object) -> bool:
+        if not isinstance(value, dict):
+            return False
+        delta = _counts(value.get("delta"))
+        quiesced = value.get("quiesced")
+        if delta is None or (quiesced is not None and type(quiesced) is not bool):
+            return False
+        cursor = value.get("cursor")
+        if cursor is not None:
+            if not isinstance(cursor, dict) or not isinstance(epoch := cursor.get("epoch"), str):
+                return False
+            totals = _counts(cursor.get("totals"))
+            if totals is None:
+                return False
+            self._consumer_totals = (epoch, *totals)
+        self.pages += delta[0]
+        self.records += delta[1]
+        self.failures += delta[2]
+        if quiesced is not None:
+            self._consumer_quiesced = quiesced
+        return True
+
     def _observe_consumer(self, decoded: dict[str, object], *, shutdown: bool) -> None:
         raw_status = decoded.get("consumer")
         if not isinstance(raw_status, dict):
@@ -264,19 +306,10 @@ class ResidentEvidenceDrain:
             self._consumer_quiesced = status.get("quiesced") is True
 
     def _observe_native_totals(self, epoch: object, raw_totals: object) -> bool:
-        if not isinstance(epoch, str) or not isinstance(raw_totals, dict):
+        totals = _counts(raw_totals)
+        if not isinstance(epoch, str) or totals is None:
             return False
-        totals = cast("dict[str, object]", raw_totals)
-        pages, records, failures = (totals.get(field) for field in ("pages", "records", "failures"))
-        if (
-            type(pages) is not int
-            or pages < 0
-            or type(records) is not int
-            or records < 0
-            or type(failures) is not int
-            or failures < 0
-        ):
-            return False
+        pages, records, failures = totals
         previous = self._consumer_totals
         if previous is not None and previous[0] == epoch:
             if pages < previous[1] or records < previous[2] or failures < previous[3]:

@@ -410,7 +410,7 @@ fn write_state_file(home: &Home, payload: &[u8]) -> Result<(), String> {
     )
 }
 
-fn now_ms() -> Result<u64, String> {
+pub(crate) fn now_ms() -> Result<u64, String> {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()

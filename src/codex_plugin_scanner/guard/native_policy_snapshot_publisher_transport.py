@@ -79,6 +79,7 @@ def _publish_snapshot_v3(
     readiness_receipt: Callable[[object], None] | None = None,
     consumer_receipt: Callable[[object], None] | None = None,
     consumer_attempt: Callable[[str | None], None] | None = None,
+    renewal_receipt: Callable[[int], None] | None = None,
 ) -> tuple[dict[str, object], int]:
     """Have the native publisher materialize, push and authenticate a snapshot."""
 
@@ -187,6 +188,7 @@ def _publish_snapshot_v3(
             business=business_policy is not None,
             readiness_receipt=receipt,
             windows_evidence_receipt=windows_receipt,
+            renewal_receipt=renewal_receipt,
         )
     finally:
         _clear_request_key(request)
@@ -210,6 +212,7 @@ def _run_publish(
     business: bool,
     readiness_receipt: Callable[[object], None] | None = None,
     windows_evidence_receipt: Callable[[object], None] | None = None,
+    renewal_receipt: Callable[[int], None] | None = None,
 ) -> tuple[dict[str, object], int]:
     from .native_policy_snapshot_business_bridge import _selected_runtime
     from .native_policy_snapshot_windows_key import _reported_code
@@ -306,6 +309,11 @@ def _run_publish(
                 readiness_receipt(published.get("workspace_readiness_publication"))
             if windows_evidence_receipt is not None and isinstance(published, dict):
                 windows_evidence_receipt(published.get("windows_evidence_publication"))
+            if renewal_receipt is not None and isinstance(published, dict):
+                renewal_due = published.get("renewal_due_at_ms")
+                expires = result[0].get("expires_at_ms")
+                if type(renewal_due) is int and type(expires) is int and 0 <= renewal_due <= expires:
+                    renewal_receipt(renewal_due)
             return result
         if stopped.is_set():
             raise NativePolicySnapshotError("native_policy_snapshot_runtime_unavailable")
