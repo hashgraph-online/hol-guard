@@ -51,7 +51,9 @@ The command requires GitHub CLI 2.102.0 or newer for
 It may need network access to obtain trusted signing roots. A successful
 check binds the artifact SHA-256 to the expected repository, commit, tag, and workflow. The JSON result
 omits the bundle and local paths and follows the [release provenance schema](../guard/schemas/github-release-provenance.v1.schema.json).
-An unverified or unavailable result exits with status 1.
+Both `unverified` and `unavailable` exit with status 1. Read `status` and `reason` before deciding what to fix.
+For `unverified`, check the expected release identity and attestation. For `unavailable`, check the input
+files and verifier installation before retrying. Neither result establishes where the artifact came from.
 
 A service that consumes this result must control the verifier and match the artifact digest and source
 identity to the release it expected. A submitted JSON result can be fabricated, and the archive digest
