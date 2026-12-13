@@ -38,7 +38,6 @@ from .cli.connect_flow import (
 )
 from .config import load_guard_config, maybe_auto_revert_watch
 from .consumer.projection import wire_artifact
-from .continuation_payload import parse_aware_timestamp
 from .continuation_runtime import continuation_offer_facts
 from .desktop_notifications import (
     DesktopApprovalNotification,
@@ -66,6 +65,7 @@ from .native_approval_resolution import (
 )
 from .native_approval_scope import UNAVAILABLE as APPROVAL_SCOPE_UNAVAILABLE
 from .native_approval_scope import ApprovalScopeUnavailableError
+from .native_continuation_authority import parse_aware_timestamp
 from .native_daemon_manage import load_guard_daemon_auth_token
 from .native_harness_ops import approval_flow
 from .native_package_workspace_scope import NativePackageWorkspaceScopeError

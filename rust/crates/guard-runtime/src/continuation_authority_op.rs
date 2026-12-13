@@ -2,6 +2,9 @@
 use super::runner_authority_op::{KindResult, ERR_INVALID};
 use serde_json::{json, Value};
 
+#[path = "continuation_public.rs"]
+pub(crate) mod public;
+
 fn text(value: &Value) -> Option<&str> {
     value
         .as_str()
