@@ -82,13 +82,31 @@ def daemon_registration(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
             and state.get("session_id") != session_id
             and _foreign_row_is_reclaimable(state, port=port)
         ):
-            store.upsert_runtime_state(
-                session_id=session_id,
-                daemon_host="127.0.0.1",
-                daemon_port=port,
-                started_at=started_at,
-                last_heartbeat_at=now,
-            )
+            expected_foreign_session = state.get("session_id")
+            expected_foreign_heartbeat = state.get("last_heartbeat_at")
+            with store._try_hold_storage_gate(exclusive=False) as gate_held:  # pyright: ignore[reportPrivateUsage]
+                if gate_held:
+                    with sqlite3.connect(store.path, timeout=1.0) as conn:
+                        conn.execute(
+                            """
+                            update guard_runtime_state
+                            set session_id = ?, daemon_host = '127.0.0.1', daemon_port = ?,
+                                started_at = ?, last_heartbeat_at = ?
+                            where state_key = 'runtime'
+                              and session_id = ?
+                              and (daemon_port = ? or last_heartbeat_at = ?)
+                            """,
+                            (
+                                session_id,
+                                port,
+                                started_at,
+                                now,
+                                expected_foreign_session,
+                                port,
+                                expected_foreign_heartbeat,
+                            ),
+                        )
+                        conn.commit()
             state = store.get_runtime_state()
     except _EXPECTED_ERRORS:
         state = None
