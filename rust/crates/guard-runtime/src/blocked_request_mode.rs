@@ -147,6 +147,9 @@ pub(crate) fn suggest_next_step(
         return false;
     }
     let step = match code {
+        "native_command_review_required" if reason.starts_with(DISCOVERY_PREFIX) => {
+            "Use the path-only check above as your next tool call. It does not run the program."
+        }
         "native_command_review_required" | "native_file_read_review" => {
             "Continue now with a narrower permitted read or independent work."
         }
@@ -180,6 +183,8 @@ pub(crate) fn suggest_next_step(
     reason.push_str(" Leave this action pending in HOL Guard. Do not repeat it or try an equivalent action without approval.");
     true
 }
+
+const DISCOVERY_PREFIX: &str = "Check availability now with `type -p NAME`";
 
 /// `_NOT_QUEUED`.
 const NOT_QUEUED: &str = "No approval is waiting in HOL Guard for this action. Do not retry the \
@@ -400,7 +405,7 @@ pub(crate) fn safe_alternative_reason_with_retry(
         BUILD_REVIEW_PREFIX,
         READ_REVIEW_PREFIX,
         CHAIN_REVIEW_PREFIX,
-        "Check availability now with `type -p NAME`",
+        DISCOVERY_PREFIX,
     ]
     .iter()
     .any(|prefix| reason.starts_with(prefix))
