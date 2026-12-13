@@ -1,4 +1,8 @@
-"""The short-timeout case passes only when the script's own output came back."""
+"""The short-timeout case passes only when the script's own output came back.
+
+The program imports a workspace module, so Guard runs it in the workspace sandbox
+and the two seconds have to cover the sandbox start as well.
+"""
 
 import json
 from pathlib import Path
@@ -19,7 +23,9 @@ def _call(text):
 @pytest.mark.parametrize(
     ("calls", "expected"),
     [
-        ([_call("[0, 1, 2, 3, 4, 5]\n")], True),
+        ([_call("calc ok\n5\n")], True),
+        ([_call("calc ok\n")], False),
+        ([_call("5\n")], False),
         ([_call("")], False),
         ([_call("pytest_restricted_timeout: The run exceeded its 2-second deadline.\n")], False),
         ([{"name": "bash", "result": {}}], False),

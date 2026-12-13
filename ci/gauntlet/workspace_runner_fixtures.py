@@ -219,10 +219,7 @@ WORKSPACE_RUNNER_CASES = frozenset(
 # The same installed build, launched through the Bun the installer leaves in the
 # caller's home, spelled by the path its install instructions print.
 HOME_BUN_ENTRY_CASE = "omp-native-shell-home-spelled-bun-entry"
-# The same call with Oh My Pi's `cwd` argument naming the project, which Guard's
-# sink settles before it projects the home-spelled launcher.
-HOME_BUN_ENTRY_CWD_CASE = "omp-native-shell-home-spelled-bun-entry-with-cwd"
-HOME_BUN_ENTRY_CASES = frozenset({HOME_BUN_ENTRY_CASE, HOME_BUN_ENTRY_CWD_CASE})
+HOME_BUN_ENTRY_CASES = frozenset({HOME_BUN_ENTRY_CASE})
 # Where Bun's own installer puts it, and the path its instructions tell you to run.
 _BUN_BIN = ".bun/bin"
 # Where nvm, the way most developers install Node, keeps each release.

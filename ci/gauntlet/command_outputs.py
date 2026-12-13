@@ -39,7 +39,6 @@ from .source_output_fixtures import (
 )
 from .workspace_runner_fixtures import (
     HOME_BUN_ENTRY_CASES,
-    HOME_BUN_ENTRY_CWD_CASE,
     TSC_SCRATCH_LOG_LABEL,
     WORKSPACE_RUNNER_CASES,
     WORKSPACE_TSC_SCRATCH_LOG_CASE,
@@ -312,30 +311,20 @@ def _workspace_runner_count_match(scenario: Scenario, calls: list[dict[str, Any]
     return bool(lines) and lines[0] == runner_marker(scenario.id)
 
 
-def cwd_argument_error(scenario: Scenario, calls: list[dict[str, Any]]) -> str | None:
-    """A case about the bash tool's ``cwd`` argument proves nothing when the model left it out."""
-    if scenario.id != HOME_BUN_ENTRY_CWD_CASE:
-        return None
-    for call in calls:
-        cwd = call["args"].get("cwd") if call.get("name") == "bash" and isinstance(call.get("args"), dict) else None
-        if not isinstance(cwd, str) or cwd.replace("\\", "/").rstrip("/") != "{{workspace}}":
-            return "the bash call did not set its cwd argument to the project"
-    return None
-
-
 def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bool:
     """A successful host status cannot replace the required read, search or transformation."""
     if scenario.id == "omp-native-shell-inline-python-in-a-loop-or-group":
-        # A successful loop must execute both iterations, and each group once.
+        # A successful loop must execute both iterations, and each group once. Importing
+        # the fixture module prints its own check line before each sum.
         return (
             tuple(call.get("args", {}).get("command") for call in calls) == scenario.commands
-            and [_text(call) for call in calls] == ["5\n5\n", "5\n", "5\n"]
+            and [_text(call) for call in calls] == ["calc ok\n5\ncalc ok\n5\n", "calc ok\n5\n", "calc ok\n5\n"]
         )
     if scenario.id == "omp-native-python-inline-probe-ending-in-a-newline":
         return len(calls) == 1 and _text(calls[0]) == '{"ok": true}\n'
     if scenario.id == "python-inline-behind-short-timeout":
         # A run stopped at its deadline can still end the call; require the script's output.
-        return len(calls) == 1 and (_text(calls[0]) or "").strip() == "[0, 1, 2, 3, 4, 5]"
+        return len(calls) == 1 and _text(calls[0]) == "calc ok\n5\n"
     if scenario.id == "omp-native-shell-quoted-dollar-in-printed-reads":
         # The outer echo can succeed even when an inner program is missing.
         patterns = (

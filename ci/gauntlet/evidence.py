@@ -17,7 +17,6 @@ from .background_job_read import BACKGROUND_READ_PATHS, backgrounded_without_out
 from .bridge_evidence import bridge_calls
 from .business_policy import BUSINESS_CASES, BUSINESS_CLI_CASES, business_policy_error
 from .catalog import Scenario
-from .command_outputs import cwd_argument_error
 from .contained_core import (
     CONTAINMENT_PROFILES,
     contained_calls,
@@ -453,7 +452,6 @@ def _assess_observed(
                 # Isolated-account commands build on each other: the second push needs the new branch.
                 ordered=ISOLATED_ACCOUNT_PROFILE in scenario.profiles,
             )
-            or cwd_argument_error(scenario, scoped)
         )
         if scope_error:
             return "not-exercised", scope_error

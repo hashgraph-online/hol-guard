@@ -9,7 +9,10 @@ CASE = "omp-native-shell-inline-python-in-a-loop-or-group"
 SCENARIO = next(s for s in load_catalog() if s.id == CASE)
 
 
-def calls(outputs=("5\n5\n", "5\n", "5\n")):
+OK = "calc ok\n5\n"
+
+
+def calls(outputs=(OK + OK, OK, OK)):
     return [
         {
             "name": "bash",
@@ -27,12 +30,13 @@ def test_all_inline_calculations_are_required():
 @pytest.mark.parametrize(
     "outputs",
     [
-        ("5\n", "5\n", "5\n"),
-        ("", "5\n", "5\n"),
-        ("5\n6\n", "5\n", "5\n"),
-        ("5\n5\nextra\n", "5\n", "5\n"),
-        ("5\n5\n", "", "5\n"),
-        ("5\n5\n", "5\n", "6\n"),
+        (OK, OK, OK),
+        ("", OK, OK),
+        ("5\n5\n", "5\n", "5\n"),
+        (OK + "calc ok\n6\n", OK, OK),
+        (OK + OK + "extra\n", OK, OK),
+        (OK + OK, "", OK),
+        (OK + OK, OK, "calc ok\n6\n"),
     ],
 )
 def test_partial_or_incorrect_calculations_do_not_pass(outputs):
