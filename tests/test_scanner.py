@@ -180,6 +180,30 @@ class TestScanPlugin:
             for finding in result.findings
         )
 
+    def test_nested_marketplaces_keep_lexical_paths_for_external_locations(self, tmp_path, monkeypatch):
+        repo = tmp_path / "repo"
+        paths = {"alpha/.github/dependabot.yml", "beta/.github/dependabot.yml"}
+        external_paths = {}
+        for relative_path in paths:
+            marketplace = (repo / relative_path).parent.parent
+            manifest = marketplace / ".agents/plugins/marketplace.json"
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text('{"plugins":[]}', encoding="utf-8")
+            (marketplace / "package.json").write_text("{}", encoding="utf-8")
+            external_paths[repo / relative_path] = tmp_path / relative_path
+        original_resolve = Path.resolve
+
+        def resolve(path, *args, **kwargs):
+            if path in external_paths:
+                return original_resolve(external_paths[path], *args, **kwargs)
+            return original_resolve(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "resolve", resolve)
+
+        result = scan_plugin(repo)
+
+        assert paths <= {finding.file_path for finding in result.findings if finding.rule_id == "DEPENDABOT_MISSING"}
+
     def test_with_marketplace_plugin(self):
         result = scan_plugin(FIXTURES / "with-marketplace")
         mp_cat = next(c for c in result.categories if c.name == "Marketplace")

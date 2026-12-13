@@ -182,14 +182,13 @@ def _rebase_finding(finding: Finding, plugin_dir: Path, repo_root: Path) -> Find
         return finding
     file_path = plugin_dir / finding.file_path
     try:
-        resolved_path, resolved_root = file_path.resolve(), repo_root.resolve()
-    except (OSError, RuntimeError):
-        resolved_path, resolved_root = Path(abspath(file_path)), Path(abspath(repo_root))
-    try:
-        rebased_path = resolved_path.relative_to(resolved_root).as_posix()
-    except ValueError:
-        return finding
-    return replace(finding, file_path=rebased_path)
+        rebased_path = file_path.resolve().relative_to(repo_root.resolve())
+    except (OSError, RuntimeError, ValueError):
+        lexical_path, lexical_root = Path(abspath(file_path)), Path(abspath(repo_root))
+        if not lexical_path.is_relative_to(lexical_root):
+            return finding
+        rebased_path = lexical_path.relative_to(lexical_root)
+    return replace(finding, file_path=rebased_path.as_posix())
 
 
 def _rebase_check_result(check: CheckResult, plugin_dir: Path, repo_root: Path) -> CheckResult:
