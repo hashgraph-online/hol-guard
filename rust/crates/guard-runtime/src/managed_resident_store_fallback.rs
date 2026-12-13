@@ -38,7 +38,7 @@ pub(super) fn reply(payload: &[u8], response: Vec<u8>, deadline: Instant) -> Vec
     let Ok(decoded) = crate::strict_json_value(&response) else {
         return response;
     };
-    if let Some(answer) = answer_unknown_replay_plan(payload, &decoded, deadline) {
+    if let Some(answer) = answer_unknown_continuation_projection(payload, &decoded, deadline) {
         return answer;
     }
     match answer_unknown_read(payload, &decoded, deadline) {
@@ -94,7 +94,7 @@ fn reports_unknown_method(response: &Value) -> bool {
         && response["payload"]["message"] == METHOD_UNKNOWN
 }
 
-fn answer_unknown_replay_plan(
+fn answer_unknown_continuation_projection(
     payload: &[u8],
     response: &Value,
     deadline: Instant,
@@ -116,8 +116,10 @@ fn answer_unknown_replay_plan(
         serde_json::from_value(envelope.get("request")?.clone()).ok()?;
     // This projection has no store or delivery effects. A foreign resident
     // that predates it can still own the home and all of its write operations.
-    if request.kind != "continuation_replay_plan"
-        || response["request_id"] != request.request_id
+    if !matches!(
+        request.kind.as_str(),
+        "continuation_replay_plan" | "continuation_request_offer"
+    ) || response["request_id"] != request.request_id
         || response["request_sha256"] != request_digest(&request).ok()?
     {
         return None;

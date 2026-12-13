@@ -24,7 +24,7 @@ use crate::guard_store_args::Args;
 use crate::guard_store_codex_live_authority::{self as live_authority, EVIDENCE_REQUIRED};
 use crate::guard_store_db::{StoreError, StoreResult};
 use crate::guard_store_json::{add_micros_aware_isoformat, add_seconds_utc_isoformat, py_strip};
-use crate::guard_store_outbox_identity::{correlation_id, correlation_shaped};
+use crate::guard_store_outbox_identity::continuation_correlation;
 use crate::policy_store::PolicySnapshotStore;
 
 #[path = "guard_store_codex_live_admission.rs"]
@@ -449,26 +449,8 @@ fn read_request(
 /// `canonical_continuation_correlation_id`: the first canonical correlation
 /// the request, its snapshot or its operation carries, else the request's own.
 fn correlation(request: &Value, metadata: &Value, request_id: &str) -> StoreResult<String> {
-    let sources = [
-        &request["continuation_snapshot"],
-        &request["continuation_snapshot_json"],
-        metadata,
-        &request["decision_v2_json"],
-        &request["action_envelope_json"],
-        request,
-    ];
-    let carried = sources
-        .into_iter()
-        .filter(|source| source.is_object())
-        .flat_map(|source| ["correlationId", "correlation_id"].map(|key| &source[key]))
-        .filter_map(Value::as_str)
-        .map(py_strip)
-        .find(|text| correlation_shaped(text));
-    match carried {
-        Some(carried) => Ok(carried.to_owned()),
-        None => correlation_id(request_id)
-            .ok_or_else(|| StoreError::Value("local_request_id is required".to_owned())),
-    }
+    continuation_correlation(request, metadata, request_id)
+        .ok_or_else(|| StoreError::Value("local_request_id is required".to_owned()))
 }
 
 /// `previous_result`: the result `prior` already recorded for this offer.

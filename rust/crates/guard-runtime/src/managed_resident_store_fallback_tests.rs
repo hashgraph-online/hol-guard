@@ -129,6 +129,43 @@ fn an_older_residents_bound_rejection_uses_the_local_replay_projection() {
 }
 
 #[test]
+fn an_older_resident_can_use_the_local_request_offer_projection() {
+    let preferred = "gcr_00000000-0000-4000-8000-000000000001";
+    let request = RunnerAuthorityRequestV1 {
+        schema: guard_contracts::RUNNER_AUTHORITY_REQUEST_SCHEMA.to_owned(),
+        request_id: "offer".to_owned(),
+        guard_home: "/unused".to_owned(),
+        kind: "continuation_request_offer".to_owned(),
+        args: json!({
+            "request_id": "approval",
+            "request": {
+                "continuation_snapshot": {"correlationId": "invalid", "correlation_id": preferred},
+                "continuation_snapshot_json": {"correlationId": "gcr_00000000-0000-4000-8000-000000000002"},
+            },
+            "operation_metadata": {"correlationId": "gcr_00000000-0000-4000-8000-000000000003"},
+            "facts": {"harness": "pi", "correlation_id": "ignored"},
+        }),
+    };
+    let payload =
+        serde_json::to_vec(&json!({"operation": "runner_authority", "request": request})).unwrap();
+    let mut rejected = json!({
+        "schema": RUNNER_AUTHORITY_RESULT_SCHEMA,
+        "status": "error",
+        "code": crate::runner_authority_op::ERR_KIND,
+        "request_id": request.request_id,
+        "request_sha256": crate::runner_authority_op::request_digest(&request).unwrap(),
+    });
+    let response = serde_json::to_vec(&rejected).unwrap();
+    let answer = answered(&payload, &response, soon()).unwrap();
+    assert_eq!(answer["status"], "ok");
+    assert_eq!(answer["request_sha256"], rejected["request_sha256"]);
+    assert_eq!(answer["payload"]["offer"]["correlation_id"], preferred);
+    assert_eq!(answer["payload"]["offer"]["capability"], "retry-only");
+    rejected["request_id"] = json!("different");
+    assert!(answered(&payload, &serde_json::to_vec(&rejected).unwrap(), soon()).is_none());
+}
+
+#[test]
 fn a_snapshot_read_the_resident_predates_is_answered_here() {
     let home = Home::new("snapshot");
     let payload = home.envelope("guard_store", "policy_bundle_trust_rows");

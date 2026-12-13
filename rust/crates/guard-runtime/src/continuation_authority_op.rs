@@ -207,6 +207,18 @@ pub(crate) fn offer(args: &Value) -> KindResult {
         "contract_version":"guard.harness-continuation.v2"}}),
     )
 }
+
+pub(crate) fn request_offer(args: &Value) -> KindResult {
+    let correlation = crate::guard_store_outbox_identity::continuation_correlation(
+        &args["request"],
+        &args["operation_metadata"],
+        text(&args["request_id"]).ok_or(ERR_INVALID)?,
+    )
+    .ok_or(ERR_INVALID)?;
+    let mut facts = args["facts"].as_object().ok_or(ERR_INVALID)?.clone();
+    facts.insert("correlation_id".to_owned(), json!(correlation));
+    offer(&Value::Object(facts))
+}
 pub(crate) fn finalize(args: &Value) -> KindResult {
     let projection = project(args)?;
     let offer = &args["offer"];

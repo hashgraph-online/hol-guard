@@ -14,6 +14,7 @@ import pytest
 
 from codex_plugin_scanner.guard.continuation_contract import ContinuationOffer, ContinuationResult
 from codex_plugin_scanner.guard.continuation_runtime import (
+    continuation_offer_payload,
     continue_request_after_application,
 )
 from codex_plugin_scanner.guard.live_process_identity import current_process_identity
@@ -365,6 +366,21 @@ def test_continuation_derives_valid_correlation_instead_of_using_raw_job_id(tmp_
     assert len(correlation_id) == len("gcr_00000000-0000-0000-0000-000000000000")
     assert correlation_id != request_id
     assert replay["correlationId"] == correlation_id
+
+
+def test_request_offer_keeps_the_first_valid_saved_correlation(tmp_path: Path) -> None:
+    store = GuardStore(tmp_path / "saved-offer-correlation")
+    snapshot = "gcr_00000000-0000-4000-8000-000000000001"
+    metadata = "gcr_00000000-0000-4000-8000-000000000002"
+    request = _seed_request(store, harness="pi", request_id="request-offer", metadata={"correlationId": metadata})
+    request["continuation_snapshot"] = {"correlationId": "bad", "correlation_id": f"\u2003{snapshot}\u2003"}
+
+    offer = continuation_offer_payload(store, request_row=request, now=NOW, headless=True)
+
+    assert offer["correlationId"] == snapshot
+    assert offer["capability"] == "retry-only"
+    request["continuation_snapshot"] = {"correlationId": "x" * (5 * 1024 * 1024)}
+    assert continuation_offer_payload(store, request_row=request, now=NOW, headless=True)["correlationId"] == metadata
 
 
 def test_cross_worker_race_executes_one_durable_continuation(tmp_path: Path) -> None:

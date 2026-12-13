@@ -16,7 +16,6 @@ from .continuation_contract import (
     ContinuationCoordinator,
     ContinuationOffer,
     ContinuationResult,
-    capability_offer,
 )
 from .continuation_payload import (
     continuation_payload as _payload,
@@ -36,7 +35,6 @@ from .continuation_payload import (
 from .continuation_payload import (
     text_value as _text,
 )
-from .continuation_snapshot import canonical_continuation_correlation_id
 from .continuation_worker import (
     StoreContinuationPlan,
     run_store_continuation_plan,
@@ -45,6 +43,7 @@ from .continuation_worker import (
 from .desktop_notifications import DesktopApprovalNotification, notify_pending_approval_once
 from .native_continuation_authority import (
     native_live_hook_target,
+    offer_dto,
     offer_wire,
     result_dto,
     result_wire,
@@ -183,20 +182,36 @@ def _offer_from_request(
     facts = continuation_offer_facts(
         store, harness=request_row.get("harness"), operation=operation, observed_at=observed_at
     )
-    return capability_offer(
-        correlation_id=canonical_continuation_correlation_id(
-            request_id=request_id,
-            request_row=request_row,
-            operation_metadata=facts.metadata,
-        ),
-        harness=facts.harness,
-        original_hook_attached=facts.original_hook_attached,
-        wait_deadline=facts.wait_deadline,
-        opaque_target_id=facts.opaque_target_id,
-        session_target_verified=facts.session_target_verified,
-        headless=headless,
-        now=lambda: observed_at,
+    request = _correlation_fields(request_row)
+    for field in ("continuation_snapshot", "continuation_snapshot_json", "decision_v2_json", "action_envelope_json"):
+        request[field] = _correlation_fields(_mapping(request_row.get(field)))
+    answer = native_runner_authority(
+        "continuation_request_offer",
+        {
+            "request_id": request_id,
+            "request": request,
+            "operation_metadata": _correlation_fields(facts.metadata),
+            "facts": {
+                "harness": facts.harness,
+                "original_hook_attached": facts.original_hook_attached,
+                "wait_deadline": facts.wait_deadline.isoformat() if facts.wait_deadline is not None else None,
+                "opaque_target_id": facts.opaque_target_id,
+                "session_target_verified": facts.session_target_verified,
+                "headless": headless,
+                "now": observed_at.isoformat(),
+            },
+        },
     )
+    return offer_dto(answer["offer"])
+
+
+def _correlation_fields(value: Mapping[str, object]) -> dict[str, object]:
+    """Bound the carrier to fields that could hold a gcr_ UUID."""
+    return {
+        key: candidate
+        for key in ("correlationId", "correlation_id")
+        if (candidate := _text(value.get(key))) is not None and len(candidate) == 40 and candidate.isascii()
+    }
 
 
 class ContinuationOfferFacts(NamedTuple):

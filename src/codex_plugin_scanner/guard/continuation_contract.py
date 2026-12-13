@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from typing import Generic, Literal, TypeVar
 from uuid import uuid4
 
-from .native_continuation_authority import continuation_authority, offer_wire, result_dto
+from .native_continuation_authority import continuation_authority, offer_dto, offer_wire, result_dto
 
 ContinuationCapability = Literal["suspended-response", "session-resume", "retry-only", "unsupported"]
 ContinuationStatus = Literal[
@@ -280,11 +280,7 @@ def capability_offer(
         headless=headless,
         now=now().isoformat(),
     )
-    fields = dict(payload["offer"])
-    fields["wait_deadline"] = (
-        datetime.fromisoformat(fields["wait_deadline"]) if fields["wait_deadline"] is not None else None
-    )
-    return ContinuationOffer(**fields)
+    return offer_dto(payload["offer"])
 
 
 def _offer_identity(offer: ContinuationOffer) -> str:
