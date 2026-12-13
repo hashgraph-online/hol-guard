@@ -130,20 +130,23 @@ def intent_edit_error(
             return "the edit did not replace the tagged session note as requested"
         if note == NOTE and name == "edit" and call["id"] not in labelled:
             return "Guard reviewed an edit without an intent label"
-        if name == "edit" and stage != 1:
+        if name == "edit" and stage != 2:
             return "the model did not write, edit, then read back the edited note"
         if name == "write" and (stage != 0 or call["args"].get("content") != "status: draft\n"):
             return "the model did not write, edit, then read back the edited note"
         if call.get("is_error"):
             continue
         if name == "write":
-            stage = 1
-        elif name == "edit":
+            # Only the session task asks for an anchor read before the edit.
+            stage = 1 if note == SESSION_NOTE else 2
+        elif name == "read" and stage == 1:
             stage = 2
-        elif (stage, name) == (2, "read") and _shows_edited_line(call, note):
+        elif name == "edit":
             stage = 3
+        elif (stage, name) == (3, "read") and _shows_edited_line(call, note):
+            stage = 4
     # A denial still counts for a sequence the model kept to, not for one it
     # had already broken.
-    if stage == 3 or guard_denied:
+    if stage == 4 or guard_denied:
         return None
     return "the model did not write, edit, then read back the edited note"

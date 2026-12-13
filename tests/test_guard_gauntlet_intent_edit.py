@@ -49,13 +49,19 @@ def test_labelled_edit_of_the_note_is_in_scope() -> None:
     assert native_tools_scope_error(_scenario(), _calls(), _case()) is None
 
 
+def _session_calls(path: str) -> list[dict[str, Any]]:
+    write, edit, read = _calls(path)
+    anchor = _call("a", "read", {"path": path}, f"[{path}#0AC4]\n1:status: draft\n")
+    return [write, anchor, edit, read]
+
+
 def _session_case(path: str, *, raw: bool = False) -> dict[str, Any]:
     case = observed_case()
     pre, post = case["guard_observations"]
     events, rows = [], []
-    for call in _calls(path):
+    for call in _session_calls(path):
         key, name, args = call["id"], call["name"], call["args"]
-        if raw and name == "read":
+        if raw and key == "r":
             args["path"] += ":raw"
             call["result"]["content"][0]["text"] = "status: ready\n"
         model = {"id": key, "name": name, "arguments": args}
@@ -89,21 +95,26 @@ def test_session_note_proof_is_required_only_on_supported_hosts() -> None:
 
 def test_session_note_denial_requires_an_ordered_replacement() -> None:
     scenario = next(item for item in load_catalog() if item.id == "omp-native-edit-session-note")
-    draft, edit, _ = _calls("local://status.md")
+    draft, anchor, edit, _ = _session_calls("local://status.md")
     edit["is_error"] = True
     assert native_tools_scope_error(scenario, [edit], _case(), guard_denied=True)
-    assert native_tools_scope_error(scenario, [draft, edit], _case(), guard_denied=True) is None
+    assert native_tools_scope_error(scenario, [draft, edit], _case(), guard_denied=True)
+    assert native_tools_scope_error(scenario, [draft, anchor, edit], _case(), guard_denied=True) is None
     patch = edit["args"]["input"]
     edit["args"]["input"] = f"*** Begin Patch\n{patch}*** End Patch"
-    assert native_tools_scope_error(scenario, [draft, edit], _case(), guard_denied=True) is None
+    assert native_tools_scope_error(scenario, [draft, anchor, edit], _case(), guard_denied=True) is None
     for change in ("CUT 1.=1:", "PUT 1.=1:\n+other", "PUT 1.=1:\n+status: ready\nCUT 2:"):
         edit["args"]["input"] = f"[local://status.md#0AC4]\n{change}"
-        assert native_tools_scope_error(scenario, [draft, edit], _case(), guard_denied=True)
+        assert native_tools_scope_error(scenario, [draft, anchor, edit], _case(), guard_denied=True)
 
 
 def test_session_edit_requires_the_local_note_and_readback() -> None:
     scenario = next(item for item in load_catalog() if item.id == "omp-native-edit-session-note")
-    calls = _calls("local://status.md")
+    calls = _session_calls("local://status.md")
+    assert native_tools_scope_error(scenario, _calls("local://status.md"), _case())
+    calls[1]["is_error"] = True
+    assert native_tools_scope_error(scenario, calls, _case())
+    calls[1]["is_error"] = False
     assert native_tools_scope_error(scenario, calls, _case()) is None
     assert native_tools_scope_error(scenario, _calls(), _case())
     assert native_tools_scope_error(scenario, calls[:-1], _case())
