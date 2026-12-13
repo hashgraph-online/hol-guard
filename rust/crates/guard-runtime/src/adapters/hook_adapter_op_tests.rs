@@ -56,11 +56,11 @@ fn payload_event_precedes_the_cli_default_in_the_bound_envelope() {
         ),
         (json!(["d", "hookName", "customEvent"]), "customEvent"),
     ] {
-        let run = |event: &str| {
+        let run = |payload: &Value, event: &str| {
             let reply = resident(envelope(
                 HOOK_ADAPTER_REQUEST_SCHEMA,
                 json!({
-                    "kind": "action_envelope", "event_name": event, "payload": fields,
+                    "kind": "action_envelope", "event_name": event, "payload": payload,
                     "harness": "codex", "host": host(), "home_dir": null,
                     "workspace": null, "path_env": null, "devin_project_dir": null,
                 }),
@@ -69,14 +69,19 @@ fn payload_event_precedes_the_cli_default_in_the_bound_envelope() {
             assert_eq!(reply["status"], "ok", "{reply}");
             super::ordered_map(&reply["payload"]).ok().unwrap()
         };
-        let actual = run("PreToolUse");
+        let actual = run(&fields, "PreToolUse");
         assert_eq!(
             actual.get("event_name").and_then(super::OValue::as_str),
             Some(expected)
         );
+        let explicit = if fields == json!(["d"]) {
+            run(&json!(["d", "hook_event_name", expected]), "PostToolUse")
+        } else {
+            run(&fields, "PostToolUse")
+        };
         assert_eq!(
             super::OValue::Map(actual).compact_json(),
-            super::OValue::Map(run(expected)).compact_json()
+            super::OValue::Map(explicit).compact_json()
         );
     }
 }
