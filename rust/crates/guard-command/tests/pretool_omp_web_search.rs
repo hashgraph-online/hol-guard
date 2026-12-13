@@ -50,6 +50,9 @@ fn a_web_search_the_plain_search_proof_cannot_clear_keeps_its_review() {
         json!({"query": "what does (https://status.example.test/?api_key=abc) return"}),
         json!({"query": "is http://169.254.169.254/latest/meta-data/ reachable"}),
         json!({"query": "open file:///etc/hosts"}),
+        // A multi-byte character before `://` is read without a panic.
+        json!({"query": "é://x"}),
+        json!({"query": "日本http://169.254.169.254/latest/meta-data/"}),
     ] {
         let result = omp_web_search(input.clone());
         assert_ne!(result.minimum_action, "allow", "{input}");

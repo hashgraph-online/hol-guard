@@ -297,9 +297,13 @@ fn prompt_urls(prompt_values: &[String]) -> Vec<String> {
         .flat_map(|value| value.split_whitespace())
         .filter_map(|word| {
             let start = word.find("://")?;
+            // Step past the whole character that ends the prefix: a
+            // multi-byte one such as `é` must not split mid-character.
             let begin = word[..start]
-                .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
-                .map_or(0, |at| at + 1);
+                .char_indices()
+                .rev()
+                .find(|&(_, c)| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+                .map_or(0, |(at, c)| at + c.len_utf8());
             let trimmed = word[begin..]
                 .trim_end_matches(|c: char| matches!(c, '"' | '\'' | ')' | ']' | '>' | ',' | '.'));
             Some(trimmed.to_owned())
