@@ -265,6 +265,7 @@ pub(crate) fn extract_generic_signals(
         empty_read_request: path_values.is_empty() && empty_argument_targets(&argument_maps(root)),
         path_values,
         url_values,
+        prompt_urls: prompt_urls(&prompt_values),
         request_body_or_method: request_body_or_method(&maps),
         retrieval_arguments_only: retrieval_arguments_only(&argument_maps(root)),
         github_read_only: false,
@@ -284,6 +285,29 @@ pub(crate) fn extract_generic_signals(
         declares_secret_object: super::tracked_names::declares_secret_object(payload),
         event_hint,
     })
+}
+
+/// The `scheme://` words in prompt or query text, with the quotes, brackets
+/// and sentence punctuation around them dropped. A search tool sends its
+/// query to the provider, so a URL written there leaves the machine as surely
+/// as one passed in `url`.
+fn prompt_urls(prompt_values: &[String]) -> Vec<String> {
+    prompt_values
+        .iter()
+        .flat_map(|value| value.split_whitespace())
+        .filter_map(|word| {
+            let start = word.find("://")?;
+            // Step past the whole character that ends the prefix: a
+            // multi-byte one such as `é` must not split mid-character.
+            let begin = word[..start]
+                .char_indices()
+                .rev()
+                .find(|&(_, c)| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+                .map_or(0, |(at, c)| at + c.len_utf8());
+            let trimmed = word[begin..].trim_end_matches(['"', '\'', ')', ']', '>', ',', '.']);
+            Some(trimmed.to_owned())
+        })
+        .collect()
 }
 
 /// A tool that exposes a request body, headers or a non-GET method is not a

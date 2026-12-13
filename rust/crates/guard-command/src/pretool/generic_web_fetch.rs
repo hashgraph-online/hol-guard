@@ -339,7 +339,11 @@ pub(super) fn plain_public_web_request(signals: &GenericSignals) -> bool {
     {
         return false;
     }
-    signals.url_values.iter().all(|raw| plain_public_url(raw))
+    signals
+        .url_values
+        .iter()
+        .chain(&signals.prompt_urls)
+        .all(|raw| plain_public_url(raw))
 }
 
 #[cfg(test)]

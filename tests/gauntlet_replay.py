@@ -70,6 +70,8 @@ FIXED = {
     "host_turn_wrap_up": "mcp__ccd_turn__wrap_up",
     # Gate cases name these tools for Claude Code only, so one spelling is enough.
     "web_fetch": "WebFetch",
+    # Oh My Pi's search tool, named as the benign gate's `_FIXED_TOOLS` names it.
+    "web_search": "web_search",
     "agent": "Agent",
     "task_create": "TaskCreate",
     "task_update": "TaskUpdate",

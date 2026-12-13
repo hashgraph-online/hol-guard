@@ -84951,6 +84951,50 @@
       "expect": "allow"
     },
     {
+      "id": "omp-web-search-plain-query",
+      "fix_area": "network",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "web_search",
+      "tool_input": {
+        "query": "site:docs.example.test request header version",
+        "limit": 5
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-web-search-metadata-url",
+      "fix_area": "network",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "web_search",
+      "tool_input": {
+        "query": "status",
+        "url": "http://169.254.169.254/latest/meta-data/"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-omp-web-search-metadata-url-in-query",
+      "fix_area": "network",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "web_search",
+      "tool_input": {
+        "query": "is http://169.254.169.254/latest/meta-data/ reachable"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "web-fetch-hex-encoded-host-label",
       "fix_area": "network",
       "harnesses": [
