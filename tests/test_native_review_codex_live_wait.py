@@ -23,7 +23,7 @@ from codex_plugin_scanner.guard.codex_live_decision import (
 )
 from codex_plugin_scanner.guard.continuation_contract import ContinuationOffer
 from codex_plugin_scanner.guard.continuation_payload import offer_hash
-from codex_plugin_scanner.guard.continuation_runtime import _continuation_replay_plan
+from codex_plugin_scanner.guard.continuation_runtime import _stored_continuation_replay
 from codex_plugin_scanner.guard.continuation_runtime_local import apply_local_approval_continuation
 from codex_plugin_scanner.guard.continuation_snapshot import validated_continuation_snapshot
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
@@ -590,7 +590,7 @@ def test_a_block_the_waiting_hook_already_completed_is_not_recorded_again_after_
 _FROZEN_CORRELATION = "gcr_00000000-0000-4000-8000-000000000001"
 
 
-def _frozen_block(wait_deadline: str) -> tuple[dict[str, object], dict[str, object], ContinuationOffer]:
+def _frozen_block(store: GuardStore, wait_deadline: str, binding: str) -> tuple[dict[str, object], ContinuationOffer]:
     retry_only = ContinuationOffer(
         correlation_id=_FROZEN_CORRELATION,
         harness="codex",
@@ -604,19 +604,25 @@ def _frozen_block(wait_deadline: str) -> tuple[dict[str, object], dict[str, obje
         "opaqueTargetId": None,
         "waitDeadline": wait_deadline,
     }
-    resume: dict[str, object] = {
-        "continuation_capability": "suspended-response",
-        "continuation_action": "block",
-        "continuation_status": "blocked_not_resumed",
-        "continuation_completed_at": "2026-10-29T03:15:15+02:00",
-        "continuation_evidence": [{"evidenceId": "evidence-frozen-block"}],
-    }
-    return {"continuation_snapshot": snapshot}, resume, retry_only
+    completed = "2026-10-29T03:15:15+02:00"
+    with sqlite3.connect(store.path) as connection:
+        connection.execute(
+            "insert into guard_request_resumes (request_id, harness, strategy, status, created_at, updated_at, "
+            "continuation_capability, continuation_action, continuation_status, continuation_completed_at, "
+            "continuation_evidence_json, continuation_offer_hash) values "
+            "('frozen-block', 'codex', 'manual-only', 'pending', ?, ?, 'suspended-response', 'block', "
+            "'blocked_not_resumed', ?, ?, ?)",
+            (completed, completed, completed, json.dumps([{"evidenceId": "evidence-frozen-block"}]), binding),
+        )
+    return {"continuation_snapshot": snapshot}, retry_only
 
 
-def test_a_frozen_deadline_keeps_its_offset_when_the_block_is_replayed(native_context_digest: Path) -> None:
+@pytest.mark.parametrize("legacy_reply", [False, True], ids=["store-projection", "older-resident"])
+def test_a_frozen_deadline_keeps_its_offset_when_the_block_is_replayed(
+    tmp_path: Path, native_context_digest: Path, monkeypatch: pytest.MonkeyPatch, legacy_reply: bool
+) -> None:
     deadline = "2026-10-29T03:15:00+02:00"
-    request_row, resume, retry_only = _frozen_block(deadline)
+    store = GuardStore(tmp_path / "guard-home")
     recorded = ContinuationOffer(
         correlation_id=_FROZEN_CORRELATION,
         harness="codex",
@@ -624,22 +630,41 @@ def test_a_frozen_deadline_keeps_its_offset_when_the_block_is_replayed(native_co
         original_hook_attached=True,
         wait_deadline=datetime.fromisoformat(deadline),
     )
-    resume["continuation_offer_hash"] = offer_hash(recorded)
+    binding = offer_hash(recorded)
+    request_row, retry_only = _frozen_block(store, deadline, binding)
+    if legacy_reply:
+        monkeypatch.setattr(
+            store, "get_request_continuation_replay", lambda request_id, _: store.get_request_resume(request_id)
+        )
+    else:
 
-    frozen, frozen_hash, replay = _continuation_replay_plan(request_row, resume, offer=retry_only, action="block")
+        def unexpected_fallback(*_args: object) -> None:
+            pytest.fail("The store must return the replay projection in its first reply.")
+
+        monkeypatch.setattr(
+            "codex_plugin_scanner.guard.continuation_runtime.native_runner_authority", unexpected_fallback
+        )
+
+    frozen, frozen_hash, replay = _stored_continuation_replay(
+        store, "frozen-block", offer=retry_only, action="block", request_row=request_row
+    )
 
     assert replay is not None
     assert frozen == recorded
-    assert frozen_hash == resume["continuation_offer_hash"]
+    assert frozen_hash == binding
     assert replay.evidence_id == "evidence-frozen-block"
 
 
 @pytest.mark.parametrize("deadline", ["not-a-time", "2026-10-29T03:15:00"])
-def test_a_frozen_deadline_that_cannot_be_read_declines_the_replay(native_context_digest: Path, deadline: str) -> None:
-    request_row, resume, retry_only = _frozen_block(deadline)
-    resume["continuation_offer_hash"] = "sha256:" + "0" * 64
+def test_a_frozen_deadline_that_cannot_be_read_declines_the_replay(
+    tmp_path: Path, native_context_digest: Path, deadline: str
+) -> None:
+    store = GuardStore(tmp_path / "guard-home")
+    request_row, retry_only = _frozen_block(store, deadline, "sha256:" + "0" * 64)
 
-    selected, selected_hash, replay = _continuation_replay_plan(request_row, resume, offer=retry_only, action="block")
+    selected, selected_hash, replay = _stored_continuation_replay(
+        store, "frozen-block", offer=retry_only, action="block", request_row=request_row
+    )
     assert selected == retry_only
     assert selected_hash == offer_hash(retry_only)
     assert replay is None
