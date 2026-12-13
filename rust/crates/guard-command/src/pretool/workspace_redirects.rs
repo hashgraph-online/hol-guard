@@ -373,10 +373,11 @@ pub(super) fn contained(
     }
     // The sandbox runs the command as written, so its shape is the stripped text's.
     contained_shape(command, &stripped, &workspace)?;
+    let reviewed_payload = readers::reviewed_payload(payload, command, &stripped, entered);
     let raw = super::evaluate_envelope(
         harness,
         event,
-        &readers::reviewed_payload(payload, command, &stripped, entered),
+        &reviewed_payload,
         None,
         deadline,
         context,
@@ -387,7 +388,22 @@ pub(super) fn contained(
     let raw_reviewed = raw.reason_code == "native_command_review_required"
         || (narrower && raw.reason_code == projected.reason_code);
     let environment_only = environment_reads::reviewed_read(&raw, command);
-    if (raw.action.sensitive_target || !raw_reviewed) && !environment_only {
+    // A program whose only sensitive mark is a protected word in its text,
+    // such as a test building `http://:password@host/`, runs in the sandbox,
+    // which withholds every credential path, once the workspace holds no
+    // credential-named file the sandbox would leave readable. The walk covers
+    // the admitted workspace only, so a program run after a `cd` elsewhere,
+    // whose files the walk never saw, keeps its review.
+    let keyword_only = !environment_only
+        && !entered
+        && crate::pretool::workspace_contained::sensitive::reviewed_read(
+            &raw,
+            command,
+            context,
+            &reviewed_payload,
+            &workspace,
+        );
+    if (raw.action.sensitive_target || !raw_reviewed) && !environment_only && !keyword_only {
         return None;
     }
     let mut projected = projected;
