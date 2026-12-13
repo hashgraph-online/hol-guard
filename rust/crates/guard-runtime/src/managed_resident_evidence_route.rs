@@ -48,7 +48,9 @@ impl Submission {
             || payload.starts_with(br#"{"operation":"hook_post_tool_single_evidence","#);
         let grouped = payload.starts_with(br#"{"operation": "hook_post_tool_evidence", "#)
             || payload.starts_with(br#"{"operation":"hook_post_tool_evidence","#);
-        if !single && !grouped {
+        let resume = payload.starts_with(br#"{"operation": "hook_post_tool_resume", "#)
+            || payload.starts_with(br#"{"operation":"hook_post_tool_resume","#);
+        if !single && !grouped && !resume {
             return Ok(None);
         }
         if payload.len() > MAX_REQUEST_BYTES {
@@ -70,7 +72,7 @@ impl Submission {
             .map_err(|_| INVALID.to_owned())?;
         request.action = match request.action {
             HookEvidenceWriterActionV1::SubmitPostToolActivity(activity) => activity
-                .into_submission(grouped)
+                .into_submission(grouped || resume, resume)
                 .ok_or_else(|| INVALID.to_owned())?,
             action @ HookEvidenceWriterActionV1::SubmitRemainingPostToolActivity(_) if grouped => {
                 action

@@ -25,16 +25,20 @@ impl PostToolActivity {
     pub(crate) fn into_submission(
         self,
         allow_combined: bool,
+        discovery_recorded: bool,
     ) -> Option<HookEvidenceWriterActionV1> {
         match (&self.harness, &self.event, &self.payload, &self.receipt) {
             (None, None, None, Some(_)) => self
                 .receipt
                 .map(|receipt| HookEvidenceWriterActionV1::SubmitNativeDecisionReceipt { receipt }),
-            (Some(_), Some(_), Some(_), None) => {
-                Some(HookEvidenceWriterActionV1::SubmitPostToolActivity(self))
-            }
-            (Some(_), Some(_), Some(_), Some(_)) if allow_combined => {
-                Some(HookEvidenceWriterActionV1::SubmitPostToolActivity(self))
+            (Some(_), Some(_), Some(_), receipt) if allow_combined || receipt.is_none() => {
+                if discovery_recorded {
+                    Some(HookEvidenceWriterActionV1::SubmitRemainingPostToolActivity(
+                        self,
+                    ))
+                } else {
+                    Some(HookEvidenceWriterActionV1::SubmitPostToolActivity(self))
+                }
             }
             _ => None,
         }
