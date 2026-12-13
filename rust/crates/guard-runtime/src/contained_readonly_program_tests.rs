@@ -170,3 +170,19 @@ fn a_chain_or_redirection_is_not_one_command() {
         assert!(!one_command(command), "{command}");
     }
 }
+
+#[test]
+fn a_system_timeout_budgets_the_program_and_not_the_sandbox_start() {
+    // `timeout 2 python -c ...` timed out before the script ran: the
+    // sandbox's own start counted against the two seconds.
+    assert_eq!(
+        plain_program("timeout 2 python3 -c 'print(1)'").map(|program| program.1),
+        Some(Some(2))
+    );
+    assert_eq!(run_deadline(Some(2)), 2 + START_ALLOWANCE_SECONDS);
+    assert_eq!(run_deadline(Some(0)), START_ALLOWANCE_SECONDS);
+    // No `timeout` keeps Guard's cap, and no request reaches past it.
+    assert_eq!(run_deadline(None), RUN_TIMEOUT_SECONDS);
+    assert_eq!(run_deadline(Some(RUN_TIMEOUT_SECONDS)), RUN_TIMEOUT_SECONDS);
+    assert_eq!(run_deadline(Some(u64::MAX)), RUN_TIMEOUT_SECONDS);
+}

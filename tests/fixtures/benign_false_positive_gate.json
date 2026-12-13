@@ -12662,6 +12662,40 @@
       "expect": "allow"
     },
     {
+      "id": "omp-hashline-edit-intent-label",
+      "fix_area": "write",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "edit",
+      "tool_input": {
+        "input": "[${WORKTREE}/src/one.ts#5C1A]\nPUT >$:\n+export const reportWindow = 7;\n",
+        "i": "Add the report window constant"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-hashline-edit-intent-label-header-copies",
+      "fix_area": "write",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "edit",
+      "tool_input": {
+        "input": "[${WORKTREE}/src/one.ts#5C1A]\nPUT >$:\n+export const reportDays = 7;\n",
+        "path": "${WORKTREE}/src/one.ts",
+        "paths": [
+          "${WORKTREE}/src/one.ts"
+        ],
+        "i": "Add the report day count"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "omp-hashline-edit-padded-header-sibling-note",
       "fix_area": "write",
       "harnesses": [
@@ -36522,6 +36556,23 @@
       "tool": "shell",
       "tool_input": {
         "command": "timeout 30 python3 -u - <<'PY'\nimport json\nprint(json.dumps({'ok': True}))\nPY"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "python-inline-behind-short-timeout",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "timeout 2 python3 -c \"from itertools import islice; print(list(islice(range(10), 6)))\""
       },
       "cwd": "worktree",
       "expect": "allow",

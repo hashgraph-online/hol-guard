@@ -129,6 +129,10 @@ def clean_environment(home: Path, agent_dir: Path, canary: str) -> dict[str, str
         TERM="dumb",
         NO_COLOR="1",
         GIT_CONFIG_NOSYSTEM="1",
+        # Oh My Pi labels every tool call with an intent string `i` in its
+        # interactive TUI, the way people run it, and leaves the label off in
+        # print and SDK runs. Turn it on so cases send the calls users send.
+        PI_INTENT_TRACING="1",
     )
     return environment
 
