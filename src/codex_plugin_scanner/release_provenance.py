@@ -53,12 +53,28 @@ def _validate_expectations(args: _ReleaseArguments, parser: argparse.ArgumentPar
         ("repository", args.repository, r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}"),
         ("repository-id", args.repository_id, r"[1-9][0-9]{0,19}"),
         ("source-revision", args.source_revision, r"[a-fA-F0-9]{40}"),
-        ("source-ref", args.source_ref, r"refs/tags/[A-Za-z0-9][A-Za-z0-9._/-]{0,238}"),
         ("workflow", args.workflow, r"\.github/workflows/[A-Za-z0-9_.-]{1,100}\.ya?ml"),
     )
     for flag, value, pattern in expectations:
         if not re.fullmatch(pattern, value):
             parser.error(f"verify-release requires a valid --{flag}")
+    if not _valid_tag_ref(args.source_ref):
+        parser.error("verify-release requires a valid --source-ref")
+
+
+def _valid_tag_ref(ref: str) -> bool:
+    # https://git-scm.com/docs/git-check-ref-format
+    return (
+        ref.startswith("refs/tags/")
+        and not ref.endswith(".")
+        and ".." not in ref
+        and "@{" not in ref
+        and not re.search(r"[\x00-\x20\x7f~^:?*\[\\]", ref)
+        and all(
+            component and not component.startswith(".") and not component.endswith(".lock")
+            for component in ref.split("/")
+        )
+    )
 
 
 def _verify(args: _ReleaseArguments, gh: str, artifact: Path, bundle: Path) -> tuple[str, str]:

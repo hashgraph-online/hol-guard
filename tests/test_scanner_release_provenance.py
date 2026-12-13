@@ -29,7 +29,7 @@ def command(tmp_path):
         "--source-revision",
         "a" * 40,
         "--source-ref",
-        "refs/tags/v1.2.0",
+        "refs/tags/v1.2.0+build.1",
         "--workflow",
         ".github/workflows/publish.yml",
         "--format",
@@ -54,7 +54,7 @@ def test_release_provenance_checks_exact_snapshot_and_policy(
     def verify(args, **kwargs):
         assert args[:3] == ["/opt/bin/gh", "attestation", "verify"]
         assert args[args.index("--source-digest") + 1] == "a" * 40
-        assert args[args.index("--source-ref") + 1] == "refs/tags/v1.2.0"
+        assert args[args.index("--source-ref") + 1] == "refs/tags/v1.2.0+build.1"
         assert args[args.index("--signer-workflow") + 1] == "example/release/.github/workflows/publish.yml"
         assert args[args.index("--repo") + 1] == "example/release"
         assert args[args.index("--hostname") + 1] == "github.com"
@@ -87,3 +87,12 @@ def test_oversized_bundle_does_not_invoke_verifier(command, monkeypatch, capsys)
     monkeypatch.setattr(release_provenance.subprocess, "run", unexpected_run)
     assert main(command) == 1
     assert json.loads(capsys.readouterr().out)["reason"] == "release_input_unreadable"
+
+
+@pytest.mark.parametrize("invalid_ref", ["refs/heads/main", "refs/tags/", "refs/tags/foo..bar", "refs/tags/a.lock/b"])
+def test_command_rejects_invalid_release_tag_refs(command, capsys, invalid_ref):
+    command[command.index("--source-ref") + 1] = invalid_ref
+    with pytest.raises(SystemExit) as error:
+        main(command)
+    assert error.value.code == 2
+    assert "verify-release requires a valid --source-ref" in capsys.readouterr().err
