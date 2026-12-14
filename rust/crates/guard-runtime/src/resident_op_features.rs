@@ -443,6 +443,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::plugin_stats_report_request::FEATURE,
     crate::update_release_candidate_plan::FEATURE,
     crate::update_release_candidate_plan::OVERVIEW_FEATURE,
+    crate::scanner_ci_report::FEATURE,
     crate::aibom_instruction_trust::FEATURE,
     crate::aibom_stored_export_wire::FEATURE,
     crate::policy_examples_op::FEATURE,
