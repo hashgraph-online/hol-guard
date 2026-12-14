@@ -243,3 +243,53 @@ def test_an_interrupted_upload_is_replaced_only_in_a_draft(publisher, monkeypatc
     publisher.publish_assets("tag", "1" * 40, paths, expected)
     assert uploads == ["cut.zip"]
     assert calls[0][1].endswith("/releases/assets/2") and calls[0][-1] == "DELETE"
+
+
+@pytest.mark.parametrize("result", ["saved", "absent", "mismatch", "starter", "offline", "refused"])
+def test_upload_reconciles_a_lost_reply_before_retry(publisher, monkeypatch, result):
+    from http.client import RemoteDisconnected
+
+    source = "1" * 40
+    draft = {"id": 7, "tag_name": "tag", "target_commitish": source, "prerelease": True, "draft": True}
+    spec = {"sha256": "a" * 64, "length": 1}
+    saved = {"id": 8, "name": "a.zip", "state": "uploaded", "size": 1, "digest": "sha256:" + spec["sha256"]}
+    uploads, writes = [], []
+
+    def inventory(identity):
+        assert identity == 7
+        if not uploads or result in ("absent", "offline"):
+            return {}
+        if result == "mismatch":
+            return {"a.zip": dict(saved, digest="sha256:" + "b" * 64)}
+        if result == "starter":
+            return {"a.zip": dict(saved, state="starter")}
+        return {"a.zip": saved}
+
+    def upload(identity, path, *, expected):
+        assert identity == 7 and expected == spec
+        uploads.append(path)
+        if result == "refused":
+            raise ValueError("refused")
+        if result == "absent" and len(uploads) == 2:
+            return saved
+        raise RemoteDisconnected()
+
+    monkeypatch.setattr(publisher, "release", lambda tag: draft)
+    monkeypatch.setattr(publisher, "verify_tag", lambda *args, **kwargs: None)
+    monkeypatch.setattr(publisher, "pace_write", lambda: None)
+    monkeypatch.setattr(publisher.time, "sleep", lambda delay: None)
+    monkeypatch.setattr(publisher, "asset_inventory", inventory)
+    monkeypatch.setattr(publisher, "upload_asset", upload)
+    monkeypatch.setattr(publisher, "github", lambda *args: writes.append(args) or json.dumps(dict(draft, draft=False)))
+
+    def publish():
+        publisher.publish_assets("tag", source, {"a.zip": "a.zip"}, {"a.zip": spec})
+
+    if result in ("saved", "absent"):
+        publish()
+        assert len(writes) == 1 and "PATCH" in writes[0]
+    else:
+        with pytest.raises(ValueError if result in ("mismatch", "refused") else RemoteDisconnected):
+            publish()
+        assert not writes
+    assert len(uploads) == {"absent": 2, "offline": 3}.get(result, 1)

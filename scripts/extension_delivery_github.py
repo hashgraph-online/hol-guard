@@ -136,6 +136,25 @@ def verify_tag(tag, source, *, missing=False):
         raise ValueError("delivery release tag differs from reviewed source")
 
 
+def upload_or_reconcile(identity, path, name, spec):
+    expected = {key: spec[key] for key in ("sha256", "length")}
+    for attempt in range(3):
+        pace_write()
+        try:
+            return upload_asset(identity, path, expected=expected)
+        except (ConnectionResetError, TimeoutError):
+            # A lost response can mean the server already committed the bytes.
+            # Never overwrite an existing asset. The caller verifies its digest.
+            time.sleep(2**attempt)
+            existing = asset_inventory(identity).get(name)
+            if existing is not None:
+                if existing.get("state") != "uploaded":
+                    raise
+                return existing
+            if attempt == 2:
+                raise
+
+
 def publish_assets(tag, source, paths, expected, *, verify_existing_provenance=None):
     if not 0 < len(expected) <= 256 or set(paths) != set(expected):
         raise ValueError("delivery release asset inventory invalid")
@@ -200,8 +219,7 @@ def publish_assets(tag, source, paths, expected, *, verify_existing_provenance=N
                 continue
             verify_asset(asset, spec)
             continue
-        pace_write()
-        asset = upload_asset(identity, paths[name], expected={key: spec[key] for key in ("sha256", "length")})
+        asset = upload_or_reconcile(identity, paths[name], name, spec)
         if asset.get("name") != name:
             raise ValueError("uploaded delivery asset identity differs")
         verify_asset(asset, spec)
