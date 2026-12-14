@@ -212,10 +212,11 @@ fn executable_text(code: &str) -> String {
                 let triple = bytes[at..].starts_with(&[quote; 3]);
                 let width = if triple { 3 } else { 1 };
                 at += width;
-                let mut field = false;
+                // Open braces inside the current f-string field; 0 is literal text.
+                let mut field = 0_usize;
                 while at < bytes.len() {
                     let byte = bytes[at];
-                    if byte == b'\\' && !field {
+                    if byte == b'\\' && field == 0 {
                         out[at] = b' ';
                         if at + 1 < bytes.len() {
                             out[at + 1] = b' ';
@@ -230,17 +231,19 @@ fn executable_text(code: &str) -> String {
                     if !triple && byte == b'\n' {
                         break;
                     }
-                    if formatted && byte == b'{' && !field {
+                    if formatted && byte == b'{' && field == 0 {
                         if bytes.get(at + 1) == Some(&b'{') {
                             out[at] = b' ';
                             out[at + 1] = b' ';
                             at += 2;
                             continue;
                         }
-                        field = true;
-                    } else if field && byte == b'}' {
-                        field = false;
-                    } else if !field && byte != b'\n' {
+                        field = 1;
+                    } else if field > 0 && byte == b'{' {
+                        field += 1;
+                    } else if field > 0 && byte == b'}' {
+                        field -= 1;
+                    } else if field == 0 && byte != b'\n' {
                         out[at] = b' ';
                     }
                     at += 1;

@@ -105,6 +105,7 @@ fn a_socket_used_only_for_the_host_name_names_no_client() {
         "import socket\nprint(socket.gethostname())\n",
         "def f():\n    import socket\n    return socket.gethostname()\n",
         "import socket\nlabel = f'{socket.gethostname()}-x'\n",
+        "import socket\nlabel = f\"{ {} or socket.gethostname()}\"\n",
         "import os\nimport socket  # host label\nh = socket.gethostname() or 'x'\n",
         "x = 1; import socket\nh = socket.gethostname()\n",
     ] {
