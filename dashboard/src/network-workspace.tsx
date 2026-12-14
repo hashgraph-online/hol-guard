@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import QRCode from "react-qr-code";
 import { HiMiniBeaker } from "react-icons/hi2";
 import { NetworkStart } from "./network-start";
@@ -50,6 +50,11 @@ function sectionCopy(tab: string, inNetwork: boolean) {
 let notifyNetworkSaved: ((uncertainRoute?: string) => void) | undefined;
 // Only the two setup paths can be marked. Acknowledge each via All Networks.
 const unconfirmedSetup = new Set<string>();
+const setupListeners = new Set<() => void>();
+function subscribeSetup(listener: () => void) {
+  setupListeners.add(listener);
+  return () => { setupListeners.delete(listener); };
+}
 
 const emptyAgentForm = { agent_id: "", display_name: "", provider: "api", fingerprint_sha256: "", capability_digest: "", public_key: "" };
 
@@ -57,7 +62,6 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
   const [status, setStatus] = useState<AgentNetworkLocalStatus | null>(null);
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
-  const [unconfirmed, setUnconfirmed] = useState(() => new Set(unconfirmedSetup));
   const [message, setMessage] = useState<string | null>(null);
   const [statusUnavailable, setStatusUnavailable] = useState(false);
   const [proposals, setProposals] = useState<AgentNetworkContextProposal[]>([]);
@@ -71,6 +75,7 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
   const [agentForm, setAgentForm] = useState(emptyAgentForm);
   const [section, setSection] = useState<{ route: string; tab: 'swarm' | 'activity' | 'agents' | 'context' | 'work' | 'policies' | 'audit' }>();
   const route = props.route ?? '/networks';
+  const uncertain = useSyncExternalStore(subscribeSetup, () => unconfirmedSetup.has(route), () => false);
   let routeNetworkId: string | null = null;
   if (route.startsWith('/networks/')) {
     const encodedId = route.slice('/networks/'.length);
@@ -115,10 +120,7 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
   // A route change creates a distinct callback even when the form stays mounted.
   const refreshSaved = useCallback((uncertainRoute?: string) => {
     refreshNetworkStatus();
-    if (uncertainRoute) {
-      setUnconfirmed(new Set(unconfirmedSetup));
-      if (uncertainRoute === "/networks/new") setName("");
-    }
+    if (uncertainRoute === "/networks/new") setName("");
     if (uncertainRoute === route) {
       setMessage(null);
       return;
@@ -140,13 +142,15 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
   }
 
   function checkUnconfirmedSetup() {
+    if (route === "/networks/new") setName("");
     unconfirmedSetup.add(route);
+    setupListeners.forEach(listener => listener());
     notifyNetworkSaved?.(route);
   }
 
   function openAllNetworks() {
     if (unconfirmedSetup.delete(route)) {
-      setUnconfirmed(new Set(unconfirmedSetup));
+      setupListeners.forEach(listener => listener());
       setMessage(null);
     }
     props.onNavigate("/networks");
@@ -299,7 +303,6 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
   ] as const;
   const creatingNetwork = route === "/networks/new";
   const setup = creatingNetwork || route === "/networks/join";
-  const uncertain = unconfirmed.has(route);
   const setupTitle = creatingNetwork ? "Create a Network" : "Join a Network";
   const firstUse = route === "/networks" && activeTab === "activity" && status?.enabled &&
     !statusUnavailable && !status.recovery_required && status.networks === 0 && !localNetworks.length;

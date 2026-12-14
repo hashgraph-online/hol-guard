@@ -83,7 +83,7 @@ test("discarding an invite ignores a file read that finishes after reopening", a
   await expect(input).toHaveValue("replacement");
 });
 
-for (const action of ["join", "creation", "creation after returning", "creation on overview", "join outside Networks"]) test(`a lost ${action} reply leads to saved Networks without resubmitting`, async ({ page }) => {
+for (const action of ["join", "creation", "creation after returning", "creation on overview", "join outside Networks", "creation while disabled"]) test(`a lost ${action} reply leads to saved Networks without resubmitting`, async ({ page }) => {
   const joining = action.startsWith("join");
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
@@ -119,7 +119,15 @@ for (const action of ["join", "creation", "creation after returning", "creation 
     await button("Create a Network").click();
     await expect(page.getByLabel("Network name", { exact: true })).toBeVisible();
   }
-  if (action === "creation on overview" || action === "join outside Networks") {
+  if (action === "creation while disabled") {
+    await page.route("**/v1/agent-network/status", route => route.fulfill({ json: { enabled: false } }), { times: 1 });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(button("Open Experimental features")).toBeVisible();
+    const failed = page.waitForEvent("requestfailed", request => request.url().endsWith(endpoint.slice(2)));
+    release();
+    await failed;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  } else if (action === "creation on overview" || action === "join outside Networks") {
     await page.goBack();
     await expect(button("Create a Network")).toBeVisible();
     if (joining) {

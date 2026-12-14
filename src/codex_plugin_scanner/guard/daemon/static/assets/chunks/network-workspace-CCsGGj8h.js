@@ -2373,12 +2373,18 @@ function sectionCopy(tab, inNetwork) {
 }
 let notifyNetworkSaved;
 const unconfirmedSetup = /* @__PURE__ */ new Set();
+const setupListeners = /* @__PURE__ */ new Set();
+function subscribeSetup(listener) {
+  setupListeners.add(listener);
+  return () => {
+    setupListeners.delete(listener);
+  };
+}
 const emptyAgentForm = { agent_id: "", display_name: "", provider: "api", fingerprint_sha256: "", capability_digest: "", public_key: "" };
 function NetworkWorkspace(props) {
   const [status, setStatus] = reactExports.useState(null);
   const [name, setName] = reactExports.useState("");
   const [creating, setCreating] = reactExports.useState(false);
-  const [unconfirmed, setUnconfirmed] = reactExports.useState(() => new Set(unconfirmedSetup));
   const [message, setMessage] = reactExports.useState(null);
   const [statusUnavailable, setStatusUnavailable] = reactExports.useState(false);
   const [proposals, setProposals] = reactExports.useState([]);
@@ -2392,6 +2398,7 @@ function NetworkWorkspace(props) {
   const [agentForm, setAgentForm] = reactExports.useState(emptyAgentForm);
   const [section, setSection] = reactExports.useState();
   const route = props.route ?? "/networks";
+  const uncertain = reactExports.useSyncExternalStore(subscribeSetup, () => unconfirmedSetup.has(route), () => false);
   let routeNetworkId = null;
   if (route.startsWith("/networks/")) {
     const encodedId = route.slice("/networks/".length);
@@ -2432,10 +2439,7 @@ function NetworkWorkspace(props) {
   }, []);
   const refreshSaved = reactExports.useCallback((uncertainRoute) => {
     refreshNetworkStatus();
-    if (uncertainRoute) {
-      setUnconfirmed(new Set(unconfirmedSetup));
-      if (uncertainRoute === "/networks/new") setName("");
-    }
+    if (uncertainRoute === "/networks/new") setName("");
     if (uncertainRoute === route) {
       setMessage(null);
       return;
@@ -2454,12 +2458,14 @@ function NetworkWorkspace(props) {
     props.onNavigate(`/networks/${encodeURIComponent(networkId)}`);
   }
   function checkUnconfirmedSetup() {
+    if (route === "/networks/new") setName("");
     unconfirmedSetup.add(route);
+    setupListeners.forEach((listener) => listener());
     notifyNetworkSaved?.(route);
   }
   function openAllNetworks() {
     if (unconfirmedSetup.delete(route)) {
-      setUnconfirmed(new Set(unconfirmedSetup));
+      setupListeners.forEach((listener) => listener());
       setMessage(null);
     }
     props.onNavigate("/networks");
@@ -2623,7 +2629,6 @@ function NetworkWorkspace(props) {
   ];
   const creatingNetwork = route === "/networks/new";
   const setup = creatingNetwork || route === "/networks/join";
-  const uncertain = unconfirmed.has(route);
   const setupTitle = creatingNetwork ? "Create a Network" : "Join a Network";
   const firstUse = route === "/networks" && activeTab === "activity" && status?.enabled && !statusUnavailable && !status.recovery_required && status.networks === 0 && !localNetworks.length;
   const showCreation = creatingNetwork && !uncertain && status?.enabled && !statusUnavailable && !status.recovery_required;
