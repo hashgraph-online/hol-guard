@@ -12,7 +12,7 @@ from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, cast
 
-from ..native_hook_availability import OFFLINE_AVAILABILITY, standalone_unavailable_event
+from ..native_hook_availability import offline_availability, standalone_unavailable_event
 from ..native_hook_render import (
     availability_harness_response,
     canonical_hook_event_name,
@@ -25,20 +25,20 @@ from ..native_runtime import native_runtime_status
 if TYPE_CHECKING:
     from .hook_worker import HookWorker
 
-MEDIATION_FIELD: str = next(iter(OFFLINE_AVAILABILITY["overlay"]))
+MEDIATION_FIELD = "structured_content_mediation"
 
 
 def withholds_structured_destination(*, harness: str, event_name: str) -> bool:
     """Identify which adapters need the fixed response during a full outage."""
 
     normalized = harness.strip().lower().replace("_", "-")
-    return normalized in OFFLINE_AVAILABILITY["structured"].get(event_name, ())
+    return normalized in offline_availability()["structured"].get(event_name, ())
 
 
 def withhold_structured_destination(response: dict[str, object]) -> dict[str, object]:
     """Fixed adapter response for an unreachable native authority."""
 
-    return {**response, **deepcopy(OFFLINE_AVAILABILITY["overlay"])}
+    return {**response, **deepcopy(offline_availability()["overlay"])}
 
 
 def structured_outage_overlay(
@@ -50,9 +50,8 @@ def structured_outage_overlay(
     load_config: object | None = None,
     projection: object = None,
 ) -> dict[str, object]:
-    withhold = withhold_structured_destination({})
     if deadline is not None and monotonic() >= deadline:
-        return withhold if withholds_structured_destination(harness=harness, event_name=event_name) else {}
+        return _offline_overlay(harness, event_name)
     if isinstance(projection, dict):
         rendered = ("document", projection)
     else:
@@ -69,8 +68,8 @@ def structured_outage_overlay(
     if deadline is not None and monotonic() >= deadline:
         native_overlay = rendered[1] if rendered is not None and rendered[0] == "document" else None
         if native_overlay:
-            return withhold
-        return withhold if withholds_structured_destination(harness=harness, event_name=event_name) else {}
+            return withhold_structured_destination({})
+        return _offline_overlay(harness, event_name)
     if rendered is not None and rendered[0] == "document":
         overlay = rendered[1]
         if overlay is not None and not overlay:
@@ -83,16 +82,18 @@ def structured_outage_overlay(
                 try:
                     configured = load_config()
                     if getattr(configured, "managed_policy", None) is not None:
-                        return withhold
+                        return withhold_structured_destination({})
                 except Exception:
-                    return withhold
+                    return withhold_structured_destination({})
             return {}
-        if overlay is not None and overlay != withhold:
-            return withhold
-        if overlay == withhold:
-            return withhold
+        if overlay is not None:
+            return withhold_structured_destination({})
+    return _offline_overlay(harness, event_name)
+
+
+def _offline_overlay(harness: str, event_name: str) -> dict[str, object]:
     if withholds_structured_destination(harness=harness, event_name=event_name):
-        return withhold
+        return withhold_structured_destination({})
     return {}
 
 
@@ -131,7 +132,7 @@ def unavailable_event_response(
         native_event = native.get("event_name")
         native_response = native.get("response")
         if isinstance(native_event, str) and isinstance(native_response, dict):
-            if native_event in OFFLINE_AVAILABILITY["activity"] and native.get("activity_recorded") is not True:
+            if native_event in offline_availability()["activity"] and native.get("activity_recorded") is not True:
                 worker._record_post_tool_activity(
                     harness=harness,
                     payload=payload,
@@ -149,23 +150,25 @@ def unavailable_event_response(
 
     # A missing renderer leaves only the bounded compatibility response. This
     # path is itself fail-closed and cannot claim that evidence was recorded.
-    fallback_event = canonical_hook_event_name(payload, guard_home=guard_home, deadline=deadline)
-    if fallback_event in OFFLINE_AVAILABILITY["activity"]:
+    wire_event = canonical_hook_event_name(payload, guard_home=guard_home, deadline=deadline)
+    compact = wire_event.strip().lower().replace("_", "").replace("-", "")
+    fallback_event = offline_availability()["worker_aliases"].get(compact, wire_event)
+    if fallback_event in offline_availability()["activity"]:
         worker._record_post_tool_activity(
             harness=harness,
             payload=payload,
             event=fallback_event,
         )
     normalized_harness = harness.strip().lower().replace("_", "-")
-    reply = OFFLINE_AVAILABILITY["permission"].get(fallback_event, {}).get(normalized_harness)
+    reply = offline_availability()["permission"].get(fallback_event, {}).get(normalized_harness)
     if isinstance(reply, dict):
         return deepcopy(reply)
-    codes = OFFLINE_AVAILABILITY["codes"]
+    codes = offline_availability()["codes"]
     response = availability_harness_response(
         harness=harness,
         event_name=fallback_event,
         reason_code=codes.get(fallback_event, codes["*"]),
-        reason=OFFLINE_AVAILABILITY["reason"],
+        reason=offline_availability()["reason"],
         guard_home=guard_home,
         deadline=deadline,
     )

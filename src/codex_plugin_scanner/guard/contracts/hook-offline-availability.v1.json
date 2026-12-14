@@ -1,13 +1,16 @@
 {
   "schema": "hol-guard.hook-offline-availability.v1",
-  "fields": [
-    "event",
-    "eventName",
-    "hook_event_name",
-    "hookEventName",
-    "hook_name",
-    "hookName"
-  ],
+  "worker_aliases": {
+    "posttool": "PostToolUse",
+    "posttooluse": "PostToolUse",
+    "posttoolcall": "PostToolUse",
+    "aftershellexecution": "PostToolUse",
+    "afterreadfile": "PostToolUse",
+    "afterwritefile": "PostToolUse",
+    "aftermcpexecution": "PostToolUse",
+    "permissionrequest": "PermissionRequest",
+    "permissionrequestv2": "PermissionRequest"
+  },
   "default_event": "PreToolUse",
   "wire_aliases": {
     "prompt": "UserPromptSubmit",

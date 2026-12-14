@@ -81,6 +81,14 @@ fn offline_availability_matches_native_rules() {
             (alias.into(), json!(facts::runtime_event(&payload)))
         })
         .collect();
+    let worker_aliases: Map<String, Value> = facts::POST_EVENTS
+        .iter()
+        .chain(facts::PERMISSION_EVENTS)
+        .map(|&alias| {
+            let payload = Map::from_iter([("event".into(), json!(alias))]);
+            (alias.into(), json!(facts::runtime_event(&payload)))
+        })
+        .collect();
     let permission: Map<String, Value> = super::PERMISSION_HOSTS
         .iter()
         .copied()
@@ -106,7 +114,7 @@ fn offline_availability_matches_native_rules() {
     copilot["hookSpecificOutput"]["hookEventName"] = json!("copilotPermissionRequest");
     let expected = json!({
         "schema": "hol-guard.hook-offline-availability.v1",
-        "fields": facts::CLI_EVENT_KEYS,
+        "worker_aliases": worker_aliases,
         "default_event": facts::runtime_event(&Map::new()),
         "wire_aliases": prompt_aliases,
         "passive": facts::PASSIVE_EVENTS,

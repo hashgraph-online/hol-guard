@@ -192,6 +192,16 @@ pub(crate) const PASSIVE_EVENTS: &[&str] = &[
     "posttoolcall",
 ];
 pub(crate) const PASSIVE_PREFIX: &str = "after";
+pub(crate) const POST_EVENTS: &[&str] = &[
+    "posttool",
+    "posttooluse",
+    "posttoolcall",
+    "aftershellexecution",
+    "afterreadfile",
+    "afterwritefile",
+    "aftermcpexecution",
+];
+pub(crate) const PERMISSION_EVENTS: &[&str] = &["permissionrequest", "permissionrequestv2"];
 pub(crate) const PROMPT_EVENTS: &[&str] = &["prompt", "userpromptsubmit", "userpromptsubmitted"];
 
 pub(crate) fn availability_response(payload: &Map<String, Value>) -> Value {
@@ -241,14 +251,8 @@ pub(crate) fn runtime_event(payload: &Map<String, Value>) -> String {
             | "beforereadfile"
             | "beforewritefile"
             | "beforemcpexecution" => "PreToolUse",
-            "posttool"
-            | "posttooluse"
-            | "posttoolcall"
-            | "aftershellexecution"
-            | "afterreadfile"
-            | "afterwritefile"
-            | "aftermcpexecution" => "PostToolUse",
-            "permissionrequest" | "permissionrequestv2" => "PermissionRequest",
+            name if POST_EVENTS.contains(&name) => "PostToolUse",
+            name if PERMISSION_EVENTS.contains(&name) => "PermissionRequest",
             name if PROMPT_EVENTS.contains(&name) => "UserPromptSubmit",
             _ => raw,
         }
