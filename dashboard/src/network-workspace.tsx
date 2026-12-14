@@ -12,6 +12,14 @@ import { WorkspacePageHeader } from "./workspace-page-header";
 import { NetworkDiagnostics } from "./network-diagnostics";
 import { NetworkSwarm } from "./network-swarm";
 
+// Let the new label reach the accessibility tree before moving focus.
+function focusNetworkName(input: HTMLInputElement | null) {
+  if (!input) return;
+  window.setTimeout(() => {
+    if (input.isConnected && document.activeElement === document.body) input.focus();
+  }, 120);
+}
+
 function keyStatus(network: NonNullable<AgentNetworkLocalStatus["local_networks"]>[number]) {
   if (network.mls_epoch_update_required) return "Keys need an update.";
   if (network.mls_epoch == null) return "Key status unavailable.";
@@ -75,7 +83,10 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
   const sendEpoch = selectedNetwork?.mls_epoch;
   const [destination, setDestination] = useState('');
   const registrationNetwork = routeNetworkId ? selectedNetwork : localNetworks.find(network => network.network_id === destination);
-  const roster = !routeNetworkId ? agents : selectedNetwork ? agents.filter(agent => agent.network_id === routeNetworkId) : [];
+  let roster = agents;
+  if (routeNetworkId) {
+    roster = selectedNetwork ? agents.filter(agent => agent.network_id === routeNetworkId) : [];
+  }
   const canRegister = !!registrationNetwork && !!status?.enabled && !status.recovery_required && !statusUnavailable;
   const rosterVisible = status?.enabled !== false && (activeTab === 'agents' || (activeTab === 'swarm' && !!selectedNetwork));
   const [rosterState, setRosterState] = useState<'loading' | 'ready' | 'failed'>('loading');
@@ -313,7 +324,7 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
           <label className="block text-sm font-semibold text-brand-dark" htmlFor="network-name">Network name</label>
           <input id="network-name" placeholder="Research team" value={name} maxLength={120}
             onChange={(event) => setName(event.target.value)} disabled={creating}
-            className="mt-2 w-full max-w-md rounded-lg border border-brand-dark/25 bg-white px-3 py-2 text-brand-dark" autoFocus />
+            className="mt-2 w-full max-w-md rounded-lg border border-brand-dark/25 bg-white px-3 py-2 text-brand-dark" ref={focusNetworkName} />
           <div className="mt-4 flex flex-wrap gap-3">
             <ActionButton variant="quiet" disabled={creating} onClick={() => {
               setName("");

@@ -57,6 +57,32 @@ test("local request export, bounded reply, expiration and discard never join imp
   expect(writes).toEqual([]);
 });
 
+test("discarding an invite ignores a file read that finishes after reopening", async ({ page }) => {
+  await openEnabledNetworks(page);
+  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.getByRole("button", { name: "Join a Network", exact: true }).click();
+  const open = page.getByRole("button", { name: "I already have an invite" });
+  await open.click();
+  await page.evaluate(() => {
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = async function () {
+      const data = await read.call(this);
+      await new Promise<void>(resolve => window.addEventListener("finish-read", () => resolve(), { once: true }));
+      return data;
+    };
+  });
+  await page.locator('input[type="file"]').setInputFiles(file("discarded"));
+  await expect(page.getByText("Reading on this device…")).toBeVisible();
+  await page.getByRole("button", { name: "Stop and discard" }).click();
+  await open.click();
+  await page.getByText("Paste text instead").click();
+  const input = page.getByRole("textbox", { name: "Invite from the owner" });
+  await input.fill("replacement");
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-read")));
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(input).toHaveValue("replacement");
+});
+
 test("an uncertain approval cannot be repeated after losing the response", async ({ page }) => {
   await openEnabledNetworks(page);
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {

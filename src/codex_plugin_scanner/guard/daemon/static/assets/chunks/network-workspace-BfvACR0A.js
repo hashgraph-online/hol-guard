@@ -1602,7 +1602,7 @@ function TransferInput({ id, label: label2, limit, value, disabled, onChange }) 
     onChange(oversized ? "" : text);
     setError(oversized ? "This is too large. Ask the sender for the original file." : "");
   }
-  async function load(file) {
+  async function load(file, input) {
     onChange("");
     setError("");
     if (file.size > limit || !file.size) {
@@ -1611,7 +1611,8 @@ function TransferInput({ id, label: label2, limit, value, disabled, onChange }) 
     }
     setReading(true);
     try {
-      accept(new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()));
+      const data = await file.arrayBuffer();
+      if (input.isConnected) accept(new TextDecoder("utf-8", { fatal: true }).decode(data));
     } catch {
       setError("Couldn’t read that file. Try pasting the text instead.");
     } finally {
@@ -1632,7 +1633,7 @@ function TransferInput({ id, label: label2, limit, value, disabled, onChange }) 
           onChange: (event) => {
             const file = event.currentTarget.files?.[0];
             event.currentTarget.value = "";
-            if (file) void load(file);
+            if (file) void load(file, event.currentTarget);
           }
         }
       )
@@ -2133,13 +2134,23 @@ function NetworkMembershipUpdateHistory({ networkId, rekeyEpoch, rekeyRequired, 
   ] });
 }
 function networkReport({ status, unavailable, scoped, network }) {
-  const local = unavailable ? "status_unavailable" : !status ? "checking" : !status.enabled ? "disabled" : status.recovery_required ? "recovery_required" : scoped && !network ? "membership_unavailable" : "available";
+  let local = "available";
+  if (unavailable) local = "status_unavailable";
+  else if (!status) local = "checking";
+  else if (!status.enabled) local = "disabled";
+  else if (status.recovery_required) local = "recovery_required";
+  else if (scoped && !network) local = "membership_unavailable";
   const active = local === "available";
+  let keys = "unknown";
+  if (active && scoped && network) {
+    if (network.mls_epoch_update_required) keys = "refresh_required";
+    else if (Number.isSafeInteger(network.mls_epoch)) keys = "epoch_present";
+  }
   return JSON.stringify({
     schema: "guard.network.diagnostics.v1",
     local,
     scope: scoped ? "network" : "device",
-    keys: !active || !scoped ? "unknown" : network?.mls_epoch_update_required ? "refresh_required" : Number.isSafeInteger(network?.mls_epoch) ? "epoch_present" : "unknown",
+    keys,
     enrollment: active && status?.enrollment_auth === "cloud_dpop_v1" ? "cloud_dpop_v1" : "unknown"
   }, null, 2);
 }
@@ -2307,6 +2318,12 @@ function NetworkSwarm({ agents, loading, unavailable }) {
     ] }, current.agent_id)
   ] });
 }
+function focusNetworkName(input) {
+  if (!input) return;
+  window.setTimeout(() => {
+    if (input.isConnected && document.activeElement === document.body) input.focus();
+  }, 120);
+}
 function keyStatus(network) {
   if (network.mls_epoch_update_required) return "Keys need an update.";
   if (network.mls_epoch == null) return "Key status unavailable.";
@@ -2362,7 +2379,10 @@ function NetworkWorkspace(props) {
   const sendEpoch = selectedNetwork?.mls_epoch;
   const [destination, setDestination] = reactExports.useState("");
   const registrationNetwork = routeNetworkId ? selectedNetwork : localNetworks.find((network) => network.network_id === destination);
-  const roster = !routeNetworkId ? agents : selectedNetwork ? agents.filter((agent) => agent.network_id === routeNetworkId) : [];
+  let roster = agents;
+  if (routeNetworkId) {
+    roster = selectedNetwork ? agents.filter((agent) => agent.network_id === routeNetworkId) : [];
+  }
   const canRegister = !!registrationNetwork && !!status?.enabled && !status.recovery_required && !statusUnavailable;
   const rosterVisible = status?.enabled !== false && (activeTab === "agents" || activeTab === "swarm" && !!selectedNetwork);
   const [rosterState, setRosterState] = reactExports.useState("loading");
@@ -2602,7 +2622,7 @@ function NetworkWorkspace(props) {
           onChange: (event) => setName(event.target.value),
           disabled: creating,
           className: "mt-2 w-full max-w-md rounded-lg border border-brand-dark/25 bg-white px-3 py-2 text-brand-dark",
-          autoFocus: true
+          ref: focusNetworkName
         }
       ),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 flex flex-wrap gap-3", children: [

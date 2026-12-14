@@ -11,16 +11,23 @@ type Input = {
 
 // Emit only fixed categories. Never spread response data, route strings or errors.
 export function networkReport({ status, unavailable, scoped, network }: Input) {
-  const local = unavailable ? "status_unavailable" : !status ? "checking" :
-    !status.enabled ? "disabled" : status.recovery_required ? "recovery_required" :
-    scoped && !network ? "membership_unavailable" : "available";
+  let local = "available";
+  if (unavailable) local = "status_unavailable";
+  else if (!status) local = "checking";
+  else if (!status.enabled) local = "disabled";
+  else if (status.recovery_required) local = "recovery_required";
+  else if (scoped && !network) local = "membership_unavailable";
   const active = local === "available";
+  let keys = "unknown";
+  if (active && scoped && network) {
+    if (network.mls_epoch_update_required) keys = "refresh_required";
+    else if (Number.isSafeInteger(network.mls_epoch)) keys = "epoch_present";
+  }
   return JSON.stringify({
     schema: "guard.network.diagnostics.v1",
     local,
     scope: scoped ? "network" : "device",
-    keys: !active || !scoped ? "unknown" : network?.mls_epoch_update_required ? "refresh_required" :
-      Number.isSafeInteger(network?.mls_epoch) ? "epoch_present" : "unknown",
+    keys,
     enrollment: active && status?.enrollment_auth === "cloud_dpop_v1" ? "cloud_dpop_v1" : "unknown",
   }, null, 2);
 }

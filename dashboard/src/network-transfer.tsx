@@ -13,7 +13,7 @@ export function TransferInput({ id, label, limit, value, disabled, onChange }: {
     setError(oversized ? "This is too large. Ask the sender for the original file." : "");
   }
 
-  async function load(file: File) {
+  async function load(file: File, input: HTMLInputElement) {
     onChange("");
     setError("");
     if (file.size > limit || !file.size) {
@@ -22,7 +22,9 @@ export function TransferInput({ id, label, limit, value, disabled, onChange }: {
     }
     setReading(true);
     try {
-      accept(new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()));
+      const data = await file.arrayBuffer();
+      // Discarding the form detaches this input even if its parent stays mounted.
+      if (input.isConnected) accept(new TextDecoder("utf-8", { fatal: true }).decode(data));
     } catch {
       setError("Couldn’t read that file. Try pasting the text instead.");
     } finally {
@@ -38,7 +40,7 @@ export function TransferInput({ id, label, limit, value, disabled, onChange }: {
         onChange={event => {
           const file = event.currentTarget.files?.[0];
           event.currentTarget.value = "";
-          if (file) void load(file);
+          if (file) void load(file, event.currentTarget);
         }} />
     </label>
     <details className="mt-3 text-sm text-brand-dark">
