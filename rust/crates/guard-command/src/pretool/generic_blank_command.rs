@@ -49,7 +49,12 @@ pub(super) fn blank_shell_command(payload: &Value) -> bool {
             let Some(text) = value.as_str() else {
                 return false;
             };
-            if !text.trim().is_empty() {
+            // Only the shell's own blanks. `trim` also strips Unicode
+            // spaces such as U+00A0, which bash reads as a command name.
+            if !text
+                .chars()
+                .all(|character| matches!(character, ' ' | '\t' | '\n'))
+            {
                 return false;
             }
             command_seen = true;

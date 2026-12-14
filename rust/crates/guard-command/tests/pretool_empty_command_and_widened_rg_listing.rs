@@ -79,6 +79,18 @@ fn an_empty_command_beside_an_unknown_field_keeps_its_verdict() {
 }
 
 #[test]
+fn a_command_of_non_shell_whitespace_is_not_empty() {
+    let root = workspace("unicode-blank");
+    for harness in ["omp", "claude-code"] {
+        for command in ["\u{a0}", "\u{2003}", "\r", " \u{a0} "] {
+            let (decision, reason) = decide(&root.0, harness, json!({"command": command}));
+            assert_ne!(reason, "native_empty_command", "{harness} {command:?}");
+            assert_ne!(decision, "allow", "{harness} {command:?}");
+        }
+    }
+}
+
+#[test]
 fn a_widened_names_only_rg_listing_inside_the_cwd_is_allowed() {
     let root = workspace("widened");
     for harness in ["omp", "claude-code"] {
