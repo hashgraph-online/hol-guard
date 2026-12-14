@@ -1,7 +1,7 @@
 //! Offline scanner-report context from the bundled public harness claim contract.
 //! This does not inspect the host, change policy, or determine enforcement.
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::sync::OnceLock;
 
 pub(crate) const COMMAND: &str = "scanner-guard-coverage";
