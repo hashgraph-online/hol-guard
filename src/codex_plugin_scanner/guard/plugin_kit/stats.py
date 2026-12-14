@@ -19,12 +19,18 @@ from typing import Any
 
 from ...version import __version__
 from ..mdm.network import ManagedNetworkError, managed_urlopen
+from ..mdm.runtime_request import RequestWithFeatures, runtime_answer
 
 STATS_URL = "https://hol.org/api/v1/guard/plugins/{slug}/stats"
 KEY_ENV = "HOL_API_KEY"
 KEYS_URL = "https://hol.org/guard/plugins"
 _STATS_LIMIT_BYTES = 64 * 1024
 _STATS_TIMEOUT_SECONDS = 20.0
+_NATIVE_FEATURE = "native-plugin-stats-report-v1"
+_NATIVE_COMMAND = "plugin-stats-report"
+_NATIVE_SCHEMA = "guard.plugin-stats-report.v1"
+_NATIVE_LIMIT = 2 * 1024 * 1024
+_NATIVE_UNAVAILABLE = "Guard's native runtime could not prepare the listing stats report."
 
 
 class PluginStatsError(RuntimeError):
@@ -38,8 +44,8 @@ def read_key(environ: Mapping[str, str] | None = None) -> str:
     return key
 
 
-def fetch_stats(slug: str, key: str) -> dict[str, Any]:
-    url = STATS_URL.format(slug=urllib.parse.quote(slug, safe=""))
+def _exchange(url: str, key: str) -> bytes | int | None:
+    """Use the existing managed HTTP policy and keep the key in this process."""
     request = urllib.request.Request(
         url,
         headers={
@@ -50,29 +56,129 @@ def fetch_stats(slug: str, key: str) -> dict[str, Any]:
     )
     try:
         with managed_urlopen(request, timeout=_STATS_TIMEOUT_SECONDS) as response:
-            raw = response.read(_STATS_LIMIT_BYTES + 1)
+            return response.read(_STATS_LIMIT_BYTES + 1)
     except urllib.error.HTTPError as error:
-        if error.code == 401:
+        return error.code
+    except (ManagedNetworkError, urllib.error.URLError, OSError):
+        return None
+
+
+def _legacy_parse(slug: str, reply: bytes | int | None) -> dict[str, Any]:
+    if isinstance(reply, int):
+        if reply == 401:
             raise PluginStatsError(
                 f"HOL did not accept the key in {KEY_ENV}. It may have been revoked."
                 f" Create a new one under Stats in your terminal at {KEYS_URL}"
-            ) from error
-        if error.code == 403:
-            raise PluginStatsError(f"The key's account does not own {slug} on HOL.") from error
-        if error.code == 400:
-            raise PluginStatsError("Use a HOL listing slug such as owner/plugin.") from error
-        raise PluginStatsError(f"HOL could not answer right now (HTTP {error.code}). Try again shortly.") from error
-    except (ManagedNetworkError, urllib.error.URLError, OSError) as error:
-        raise PluginStatsError("The stats could not be downloaded from HOL.") from error
-    if len(raw) > _STATS_LIMIT_BYTES:
+            )
+        if reply == 403:
+            raise PluginStatsError(f"The key's account does not own {slug} on HOL.")
+        if reply == 400:
+            raise PluginStatsError("Use a HOL listing slug such as owner/plugin.")
+        raise PluginStatsError(f"HOL could not answer right now (HTTP {reply}). Try again shortly.")
+    if reply is None:
+        raise PluginStatsError("The stats could not be downloaded from HOL.")
+    if len(reply) > _STATS_LIMIT_BYTES:
         raise PluginStatsError("The stats from HOL were larger than expected.")
     try:
-        stats = json.loads(raw)
+        stats = json.loads(reply)
     except ValueError as error:
         raise PluginStatsError("The stats from HOL were not valid JSON.") from error
     if not isinstance(stats, dict) or stats.get("apiVersion") != "v1":
         raise PluginStatsError("The stats from HOL were not in the expected shape. Run: hol-guard update")
     return stats
+
+
+def _url(slug: str) -> str:
+    return STATS_URL.format(slug=urllib.parse.quote(slug, safe=""))
+
+
+def fetch_stats(slug: str, key: str) -> dict[str, Any]:
+    """Compatibility entry point for a launcher paired with an older runtime."""
+    return _legacy_parse(slug, _exchange(_url(slug), key))
+
+
+def _native_answer(request: Mapping[str, object] | RequestWithFeatures) -> dict[str, object] | None:
+    return runtime_answer(
+        "plugin-kit-v1",
+        _NATIVE_COMMAND,
+        request,
+        output_limit=_NATIVE_LIMIT,
+        timeout_seconds=5.0,
+    )
+
+
+def _native_check(answer: dict[str, object] | None) -> dict[str, object]:
+    if answer is None or answer.get("schema") != _NATIVE_SCHEMA:
+        raise PluginStatsError(_NATIVE_UNAVAILABLE)
+    if answer.get("result") == "error" and set(answer) == {"schema", "result", "message"}:
+        message = answer.get("message")
+        if isinstance(message, str) and message:
+            raise PluginStatsError(message)
+    return answer
+
+
+def _legacy_render(result: Mapping[str, Any], *, as_json: bool) -> str:
+    return (json.dumps(result, indent=2, sort_keys=True) if as_json else "\n".join(render_stats(result))) + "\n"
+
+
+def stats_report(slug: str, *, as_json: bool) -> str:
+    """Use the selected native report while keeping credential-bearing I/O here."""
+    # An empty key must make no HTTP request, even with an incompatible runtime.
+    key = os.environ.get(KEY_ENV, "").strip()
+    selected = False
+
+    def prepare(features: tuple[str, ...]) -> Mapping[str, object] | None:
+        nonlocal selected
+        selected = _NATIVE_FEATURE in features
+        if not selected:
+            return None
+        return {"schema": _NATIVE_SCHEMA, "action": {"kind": "prepare", "slug": slug, "has_key": bool(key)}}
+
+    prepared = _native_answer(RequestWithFeatures(prepare))
+    if not selected:
+        return _legacy_render(fetch_stats(slug, read_key()), as_json=as_json)
+    request = _native_check(prepared)
+    # Verify the exact first-party destination and existing I/O limits before
+    # attaching a credential. Native output cannot redirect a managed request.
+    fixed_url = _url(slug)
+    if not key or request != {
+        "schema": _NATIVE_SCHEMA,
+        "result": "request",
+        "url": fixed_url,
+        "max_bytes": _STATS_LIMIT_BYTES,
+        "timeout_seconds": _STATS_TIMEOUT_SECONDS,
+    }:
+        raise PluginStatsError(_NATIVE_UNAVAILABLE)
+
+    reply = _exchange(fixed_url, key)
+    outcome: dict[str, object]
+    if isinstance(reply, bytes):
+        outcome = {"kind": "body", "hex": reply.hex()}
+    elif isinstance(reply, int):
+        outcome = {"kind": "refused", "status": reply}
+    else:
+        outcome = {"kind": "unavailable"}
+    answer = _native_check(
+        _native_answer(
+            {
+                "schema": _NATIVE_SCHEMA,
+                "action": {"kind": "report", "slug": slug, "json": as_json, "reply": outcome},
+            }
+        )
+    )
+    if answer == {"schema": _NATIVE_SCHEMA, "result": "output_limit"}:
+        # The already received response can be rendered locally without another
+        # network request, when the historical report is wider than the wire.
+        return _legacy_render(_legacy_parse(slug, reply), as_json=as_json)
+    body = answer.get("body")
+    if (
+        answer.get("result") == "report"
+        and set(answer) == {"schema", "result", "body"}
+        and isinstance(body, str)
+        and body.endswith("\n")
+    ):
+        return body
+    raise PluginStatsError(_NATIVE_UNAVAILABLE)
 
 
 def _is_count(value: object) -> bool:

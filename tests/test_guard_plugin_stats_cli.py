@@ -176,3 +176,59 @@ def test_stats_reads_the_key_only_from_the_environment_and_never_prints_it(
         assert code == 0
         assert "holp_abc" not in out + err
     assert all("holp_abc" not in request.full_url for request in requests)
+
+
+def test_native_stats_keeps_transport_policy_and_key_at_the_http_boundary(
+    requests: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+    schema = "guard.plugin-stats-report.v1"
+
+    def native(feature: str, command: str, request: Any, **kwargs: object) -> dict[str, object]:
+        assert feature == "plugin-kit-v1"
+        assert command == "plugin-stats-report"
+        assert "environment_keys" not in kwargs
+        wire = (
+            request.build(("native-plugin-stats-report-v1",))
+            if isinstance(request, stats.RequestWithFeatures)
+            else request
+        )
+        assert "holp_abc" not in json.dumps(wire)
+        calls.append(wire)
+        if wire["action"]["kind"] == "prepare":
+            assert wire == {"schema": schema, "action": {"kind": "prepare", "slug": "acme/toolgate", "has_key": True}}
+            return {
+                "schema": schema,
+                "result": "request",
+                "url": "https://hol.org/api/v1/guard/plugins/acme%2Ftoolgate/stats",
+                "max_bytes": 65536,
+                "timeout_seconds": 20,
+            }
+        assert wire["action"]["json"] is True
+        assert json.loads(bytes.fromhex(wire["action"]["reply"]["hex"])) == STATS
+        return {"schema": schema, "result": "report", "body": '{"native_report": true}\n'}
+
+    monkeypatch.setattr(stats, "runtime_answer", native)
+    code, out, err = run(["plugin", "stats", "acme/toolgate", "--json"], monkeypatch)
+    assert (code, out, err) == (0, '{"native_report": true}\n', "")
+    assert len(calls) == 2 and len(requests) == 1
+    assert requests[0].get_header("Authorization") == "Bearer holp_abc.secret"
+
+
+def test_native_stats_will_not_send_a_key_to_an_unexpected_destination(
+    requests: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def native(feature: str, command: str, request: Any, **kwargs: object) -> dict[str, object]:
+        request.build(("native-plugin-stats-report-v1",))
+        return {
+            "schema": "guard.plugin-stats-report.v1",
+            "result": "request",
+            "url": "https://example.invalid/stats",
+            "max_bytes": 65536,
+            "timeout_seconds": 20,
+        }
+
+    monkeypatch.setattr(stats, "runtime_answer", native)
+    code, out, err = run(["plugin", "stats", "acme/toolgate"], monkeypatch)
+    assert code == 2 and out == "" and requests == []
+    assert "could not prepare" in err and "holp_abc" not in err
