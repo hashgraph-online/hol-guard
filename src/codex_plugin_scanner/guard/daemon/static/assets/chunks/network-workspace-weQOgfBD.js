@@ -345,6 +345,8 @@ function WorkFields({ draft, onChange }) {
     ] })
   ] });
 }
+class DraftError extends Error {
+}
 const deliveryLabels = {
   accepted: "Accepted by the relay",
   acknowledged: "Relay reports an acknowledgement",
@@ -398,8 +400,8 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
   }
   async function deliver(approved, clearDraft) {
     const result = await submitAgentNetworkHookEffect({ effect: "Submit", binding: approved });
-    if (!result.dispatch || result.review.decision !== "allow") {
-      throw new Error("Guard is waiting for relay confirmation.");
+    if (!result?.dispatch || result.review?.decision !== "allow" || typeof result.dispatch.state !== "string" || !Object.hasOwn(deliveryLabels, result.dispatch.state)) {
+      throw new DraftError("Guard is waiting for relay confirmation.");
     }
     if (result.dispatch.state === "expired" && clearDraft && (work || text)) {
       finish(approved);
@@ -418,7 +420,11 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
       finish(approved);
       resetSend();
     }
-    setError(failure instanceof Error ? failure.message : "Guard could not send this context.");
+    if (failure instanceof DraftError || failure instanceof AgentNetworkContextApprovalStaleError) {
+      setError(failure.message);
+    } else {
+      setError(approved ? "Guard couldn’t confirm the send. Check delivery before sending another note." : "Guard couldn’t prepare this message. Check your project and Network keys before trying again.");
+    }
   }
   async function send(proof) {
     if (!canPrepare) return;
@@ -429,7 +435,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
       let packet = envelope;
       if (packet && Date.parse(expiresAt) <= Date.now()) {
         resetSend();
-        throw new Error("This draft expired. Review it again to prepare a new send.");
+        throw new DraftError("This draft expired. Review it again to prepare a new send.");
       }
       if (!packet) {
         const content = work ? await workDocument(work, Number(epoch), networkId, recipientKeyId) : {
@@ -440,11 +446,11 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, ...content });
         packet = draft.envelope;
         if (currentEpoch.current !== epoch || epoch != null && packet.epoch !== epoch || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId) {
-          throw new Error("Network keys changed. Refresh the Network before sending.");
+          throw new DraftError("Network keys changed. Refresh the Network before sending.");
         }
         const relayExpiry = typeof packet.expires_at === "string" ? packet.expires_at : "";
         if (work && !(Date.parse(relayExpiry) > Date.now() && Date.parse(relayExpiry) <= Date.parse(content.expiresAt))) {
-          throw new Error("The encrypted request needs a valid deadline. Refresh Guard and try again.");
+          throw new DraftError("The encrypted request needs a valid deadline. Refresh Guard and try again.");
         }
         setEnvelope(packet);
         setExpiresAt(relayExpiry || content.expiresAt);
@@ -453,10 +459,15 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         action: "approve_network_context_send",
         scope_id: scopeId,
         envelope: packet
-      }, proof);
+      }, proof).catch((failure) => {
+        if (failure instanceof Error && "code" in failure && failure.code === "approval_gate_required") {
+          throw new DraftError("Enter your current approval credentials and try again.");
+        }
+        throw new DraftError("Guard couldn’t confirm approval. Check the approval gate and try again.");
+      });
       const candidate = approved.binding;
       if (typeof candidate?.effect_digest !== "string") {
-        throw new Error("Guard did not confirm the approval. Try again with this draft.");
+        throw new DraftError("Guard did not confirm the approval. Try again with this draft.");
       }
       exact = candidate;
       if (work && Date.parse(String(packet.expires_at)) <= Date.now()) {
@@ -464,7 +475,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         resetSend();
         setConfirm(false);
         onOutboxChange?.();
-        throw new Error("This request expired during approval. Review the deadline before sending again.");
+        throw new DraftError("This request expired during approval. Review the deadline before sending again.");
       }
       setBinding(exact);
       setConfirm(false);

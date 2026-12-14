@@ -36,7 +36,11 @@ async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verifie
   });
   await page.route("**/v1/agent-network/hooks/effect", route => {
     expect(route.request().postDataJSON()).toEqual({ effect: "Submit", binding });
-    const state = calls.includes("accepted") ? outcome : "accepted";
+    if (!calls.includes("unavailable")) {
+      calls.push("unavailable");
+      return route.fulfill({ status: 503, json: { message: "private-relay-canary" } });
+    }
+    const state = !calls.includes("unknown") ? "unknown" : calls.includes("accepted") ? outcome : "accepted";
     calls.push(state);
     return route.fulfill({ json: { review: { decision: "allow" }, dispatch: { state } } });
   });
@@ -56,11 +60,18 @@ async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verifie
   await expect(page.getByText(/Network keys changed/)).toBeVisible();
   expect(calls).toEqual(["encrypt"]);
   await send.click();
+  await expect(page.getByText(/couldn’t confirm the send/)).toBeVisible();
+  await expect(page.getByText("private-relay-canary")).toHaveCount(0);
+  const check = page.getByRole("button", { name: "Check delivery" });
+  await check.click();
+  await expect(page.getByText(/waiting for relay confirmation/)).toBeVisible();
+  await expect(send).toHaveCount(0);
+  await check.click();
   await expect(page.getByText("Accepted by the relay")).toBeVisible();
   await page.getByRole("button", { name: "Check delivery" }).click();
   const verified = outcome === "peer_verified";
   await expect(page.getByText(verified ? "Delivery verified" : "Relay reports an acknowledgement")).toBeVisible();
   await expect(page.getByText(verified ? /may still be unread/ : /could not verify a receipt/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Check delivery" })).toHaveCount(0);
-  expect(calls).toEqual(["encrypt", "encrypt", "approve", "accepted", outcome]);
+  expect(calls).toEqual(["encrypt", "encrypt", "approve", "unavailable", "unknown", "accepted", outcome]);
 }
