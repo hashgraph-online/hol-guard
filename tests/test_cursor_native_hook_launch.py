@@ -71,13 +71,29 @@ def test_frozen_hook_uses_verified_spawn_with_environment_as_data(
     assert cursor_client.run_frozen_cursor_hook(argv) == 2
 
 
+def _launch_plan(code: int) -> dict[str, object]:
+    output = (
+        {}
+        if code == 0
+        else {
+            "permission": "deny",
+            "user_message": "HOL Guard could not complete the native hook decision safely.",
+        }
+    )
+    return {"accepted": True, "unavailable_code": code, "unavailable_stdout": json.dumps(output) + "\n"}
+
+
 @pytest.mark.parametrize(("event", "exit_code"), [("beforeReadFile", 2), ("After-MCP_Execution", 0)])
 def test_frozen_cursor_timeout_returns_one_complete_event_response(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], event: str, exit_code: int
 ) -> None:
     from codex_plugin_scanner.guard import native_hook_bridge
 
-    monkeypatch.setattr(cursor_client, "ask", lambda *_args, **_kwargs: {"accepted": True})
+    def plan(*_args, **kwargs):
+        assert kwargs["args"] == ["--cursor-hook-event", event]
+        return _launch_plan(exit_code)
+
+    monkeypatch.setattr(cursor_client, "ask", plan)
     runtime = tmp_path / "runtime"
     monkeypatch.setattr(native_hook_bridge, "native_hook_bridge_executable", lambda *_args, **_kwargs: runtime)
     samples = iter([1.0, 1.0, 5.0])
@@ -123,7 +139,9 @@ def test_frozen_cursor_discovery_failure_requires_an_accepted_script(
 
     now = 0.0
     monkeypatch.setattr(cursor_client, "time", SimpleNamespace(monotonic=lambda: now))
-    monkeypatch.setattr(cursor_client, "ask", lambda *_args, **_kwargs: {"accepted": accepted})
+    monkeypatch.setattr(
+        cursor_client, "ask", lambda *_args, **_kwargs: _launch_plan(exit_code) if accepted else {"accepted": False}
+    )
 
     def discover(*_args, **_kwargs):
         nonlocal now
@@ -154,7 +172,7 @@ def test_frozen_cursor_incomplete_reply_uses_the_event_fallback(
 ) -> None:
     from codex_plugin_scanner.guard import native_hook_bridge
 
-    monkeypatch.setattr(cursor_client, "ask", lambda *_args, **_kwargs: {"accepted": True})
+    monkeypatch.setattr(cursor_client, "ask", lambda *_args, **_kwargs: _launch_plan(2))
     runtime = tmp_path / "runtime"
     monkeypatch.setattr(native_hook_bridge, "native_hook_bridge_executable", lambda *_args, **_kwargs: runtime)
     monkeypatch.setattr(
@@ -168,6 +186,26 @@ def test_frozen_cursor_incomplete_reply_uses_the_event_fallback(
         "permission": "deny",
         "user_message": "HOL Guard could not complete the native hook decision safely.",
     }
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {},
+        {"unavailable_code": 0, "unavailable_stdout": '{"permission":"allow"}'},
+        {"unavailable_code": 0, "unavailable_stdout": "{"},
+        {"unavailable_code": False, "unavailable_stdout": "{}"},
+    ],
+)
+def test_frozen_cursor_missing_or_invalid_plan_never_grants_permission(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], fields: dict[str, object]
+) -> None:
+    from codex_plugin_scanner.guard import native_hook_bridge
+
+    monkeypatch.setattr(cursor_client, "ask", lambda *_args, **_kwargs: {"accepted": True, **fields})
+    monkeypatch.setattr(native_hook_bridge, "native_hook_bridge_executable", lambda *_args, **_kwargs: None)
+    assert cursor_client.run_frozen_cursor_hook(["hook.py", "--cursor-hook-event", "beforeReadFile"]) == 2
+    assert json.loads(capsys.readouterr().out)["permission"] == "deny"
 
 
 def test_frozen_cursor_launch_reads_the_managed_client_without_running_it(

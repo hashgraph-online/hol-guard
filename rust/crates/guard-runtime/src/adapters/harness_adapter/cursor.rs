@@ -444,7 +444,25 @@ pub(crate) fn dispatch(
                 .file_name()
                 .and_then(|name| name.to_str())
                 .is_some_and(|name| name.eq_ignore_ascii_case(SCRIPT_NAME));
-            Ok(json!({ "accepted": legacy && super::cursor_files::live_script(ctx, path) }))
+            if !legacy || !super::cursor_files::live_script(ctx, path) {
+                return Ok(json!({ "accepted": false }));
+            }
+            // Prepare the timeout reply before bridge discovery consumes the
+            // remaining budget. Only the managed command's event slot counts.
+            let event = match fields
+                .get("args")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+            {
+                Some([Value::String(flag), Value::String(event), ..])
+                    if flag == crate::cursor_hook_bridge::EVENT_FLAG =>
+                {
+                    event.as_str()
+                }
+                _ => "",
+            };
+            let (stdout, code) = crate::cursor_hook_bridge_response::unavailable_output(event);
+            Ok(json!({ "accepted": true, "unavailable_stdout": stdout, "unavailable_code": code }))
         }
         _ => common(spec, op, ctx),
     }

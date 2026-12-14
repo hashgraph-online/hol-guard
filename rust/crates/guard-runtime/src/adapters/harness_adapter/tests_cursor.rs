@@ -205,6 +205,36 @@ fn cursor_uninstall_of_an_empty_home_reports_inactive() {
 }
 
 #[test]
+fn frozen_cursor_prepares_the_bridge_reply_only_for_a_managed_script() {
+    let home = Home::new();
+    let script = home.home().join(".cursor/hooks/hol-guard-cursor-hook.py");
+    write(&script, "raise SystemExit(79)\n");
+    let mut fields = Map::new();
+    fields.insert("script".into(), json!(script));
+    let flag = crate::cursor_hook_bridge::EVENT_FLAG;
+    for (args, code) in [
+        (json!([flag, " After-MCP_Execution "]), 0),
+        (json!([flag, "afterShellExecution"]), 0),
+        (json!([flag, "beforeReadFile"]), 2),
+        (json!(["unexpected", flag, "afterShellExecution"]), 2),
+        (json!([flag]), 2),
+        (json!([]), 2),
+    ] {
+        fields.insert("args".into(), args);
+        let answer = ask(&home, "frozen_hook_script", &fields).unwrap();
+        assert_eq!(answer["accepted"], true);
+        assert_eq!(answer["unavailable_code"], code);
+        let output: Value =
+            serde_json::from_str(answer["unavailable_stdout"].as_str().unwrap()).unwrap();
+        if code == 0 {
+            assert_eq!(output, json!({}));
+        } else {
+            assert_eq!(output["permission"], "deny");
+        }
+    }
+}
+
+#[test]
 fn cursor_rejects_a_missing_hook_script() {
     let home = Home::new();
     let missing = home
@@ -215,7 +245,7 @@ fn cursor_rejects_a_missing_hook_script() {
     let mut fields = Map::new();
     fields.insert("script".into(), json!(missing));
     let answer = ask(&home, "frozen_hook_script", &fields).unwrap();
-    assert_eq!(answer["accepted"], false);
+    assert_eq!(answer, json!({"accepted": false}));
 }
 
 #[test]
