@@ -25,7 +25,8 @@ _SECTIONS = (
 )
 _JOURNAL_DAY = r"(?:none|[0-9]{4}-[0-9]{2}-[0-9]{2})"
 _JOURNAL_STATUS = (
-    r"(?:ok|journal_unavailable|journal_path_unsafe|journal_scan_limit|journal_entries_unreadable|invalid_entries_omitted)"
+    r"(?:ok|journal_unavailable|journal_path_unsafe|journal_scan_limit|"
+    r"journal_entries_unreadable|invalid_entries_omitted)"
 )
 _JOURNAL_LINE = re.compile(
     rf"Journal: {_JOURNAL_STATUS}; lifecycle records from {_JOURNAL_DAY}, recovery records from {_JOURNAL_DAY}"
