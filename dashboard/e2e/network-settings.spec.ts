@@ -1,66 +1,6 @@
 import { Buffer } from "node:buffer";
-import { expect, test, type Page } from "@playwright/test";
-import { defaultSettingsPayload, emptyInventoryPayload, emptyPoliciesPayload, emptyReceiptsPayload, freeStateSnapshot } from "./fixture-states";
-
-async function settingsFixture(page: Page, eligible: boolean, delayFirstSave = false) {
-  const writes: boolean[] = [];
-  let enabled = false;
-  let released = false;
-  let readsAfterRelease = 0;
-  let releaseFirstSave!: () => void;
-  const holdFirstSave = new Promise<void>((resolve) => { releaseFirstSave = resolve; });
-  const snapshot = () => ({
-    ...defaultSettingsPayload,
-    settings: {
-      ...defaultSettingsPayload.settings,
-      ...(eligible ? { network_alpha_eligible: true, experimental_agent_networks_enabled: enabled } : {}),
-    },
-  });
-  await page.route("**/v1/**", async (route) => {
-    const request = route.request();
-    const path = new URL(request.url()).pathname;
-    let json: unknown = {};
-    if (path.endsWith("/initialize")) json = { auth_token: "test-session" };
-    else if (path === "/v1/runtime") json = freeStateSnapshot;
-    else if (path === "/v1/requests") json = { items: [], next_cursor: null, total_pending_count: 0, total_count: 0 };
-    else if (path === "/v1/receipts") json = emptyReceiptsPayload;
-    else if (path === "/v1/policy") json = emptyPoliciesPayload;
-    else if (path === "/v1/inventory") json = emptyInventoryPayload;
-    else if (path === "/v1/agent-network/status") json = { enabled, networks: 0, local_networks: [] };
-    else if (path === "/v1/settings") {
-      if (request.method() === "POST") {
-        const draft = request.postDataJSON().settings;
-        expect(draft).not.toHaveProperty("network_alpha_eligible");
-        expect(typeof draft.experimental_agent_networks_enabled).toBe("boolean");
-        enabled = draft.experimental_agent_networks_enabled;
-        writes.push(enabled);
-        const response = snapshot();
-        if (delayFirstSave && writes.length === 1) await holdFirstSave;
-        return route.fulfill({ json: response });
-      }
-      if (released) readsAfterRelease += 1;
-      json = snapshot();
-    }
-    await route.fulfill({ json });
-  });
-  await page.goto("/settings?section=experimental&guardDaemon=http://127.0.0.1:4175");
-  return {
-    toggle: page.getByRole("switch", { name: "Enable Agent Networks" }),
-    save: page.getByRole("button", { name: "Save settings", exact: true }),
-    networks: page.locator('[data-navigation-item="networks"]'),
-    disableElsewhere: () => { enabled = false; },
-    release: () => { released = true; releaseFirstSave(); },
-    readsAfterRelease: () => readsAfterRelease,
-    writes,
-  };
-}
-
-async function openEnabledNetworks(page: Page) {
-  const { toggle, save, networks } = await settingsFixture(page, true);
-  await toggle.click();
-  await save.click();
-  await networks.first().click();
-}
+import { expect, test } from "@playwright/test";
+import { openEnabledNetworks, settingsFixture } from "./network-settings-fixture";
 
 test("alpha saves Network opt-in and updates the shell immediately", async ({ page }) => {
   const { toggle, save, networks, writes } = await settingsFixture(page, true);
@@ -466,6 +406,14 @@ test(`a completed join refreshes All Networks after ${viaDevice ? "a visit to Th
     mls_welcome: "welcome", mls_ratchet_tree: "tree", mls_material_signature: "test",
   }));
   await page.getByLabel("The full owner fingerprint matches.").check();
+  if (!viaDevice) {
+    await page.route("**/v1/agent-network/status", route => route.abort(), { times: 1 });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.getByText("Guard could not refresh local Networks.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Join Network", exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(page.getByLabel("The full owner fingerprint matches.")).toBeChecked();
+  }
   const pending = page.waitForRequest("**/v1/agent-network/join");
   await page.getByRole("button", { name: "Join Network", exact: true }).click();
   await pending;

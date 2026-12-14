@@ -252,13 +252,14 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
   ] as const;
   const creatingNetwork = route === "/networks/new";
   const setup = creatingNetwork || route === "/networks/join";
+  const setupTitle = creatingNetwork ? "Create a Network" : "Join a Network";
   const firstUse = route === "/networks" && activeTab === "activity" && status?.enabled &&
     !statusUnavailable && !status.recovery_required && status.networks === 0 && !localNetworks.length;
   const membership = <section className={setup ? "mx-auto max-w-2xl" : "rounded-2xl border border-brand-dark/10 bg-surface-1 p-6 sm:p-8"}>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           {setup ? <h1 className="text-3xl font-semibold tracking-tight text-brand-dark">
-            {creatingNetwork ? "Create a Network" : "Join a Network"}
+            {setupTitle}
           </h1> : <h2 className="text-xl font-semibold text-brand-dark">{selectedNetwork?.display_name ?? "Your Networks"}</h2>}
           {route === "/networks" ? (
             <p className="mt-2 text-sm text-brand-dark/80">Create a private space or connect to one you’ve been invited to.</p>
@@ -275,8 +276,11 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
         )}
       </div>
       {setup && !status && !statusUnavailable && <p role="status">Checking local access…</p>}
-      {route === "/networks/join" && status?.enabled && !statusUnavailable && !status.recovery_required &&
-        <NetworkJoinPanel onJoined={openNetwork} />}
+      {route === "/networks/join" && status?.enabled && !status.recovery_required && (
+        <div hidden={statusUnavailable} inert={statusUnavailable}>
+          <NetworkJoinPanel onJoined={openNetwork} />
+        </div>
+      )}
       {route === "/networks" && !statusUnavailable && !status?.recovery_required && localNetworks.length > 0 ? (
         <ul aria-label="Local Networks" className="mt-5 divide-y divide-brand-dark/15 border-y border-brand-dark/15">
           {localNetworks.map((network) => (

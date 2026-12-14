@@ -1,5 +1,5 @@
-import { ae as HiMiniCheckCircle, dA as HiMiniInformationCircle, aT as HiMiniExclamationTriangle, j as jsxRuntimeExports, A as ActionButton, R as SectionLabel, i as HiMiniArrowPath, eZ as HiMiniSignal, bi as HiMiniXCircle, cb as HiMiniClock, a1 as formatRelativeTime, B as Badge, T as Tag } from "../guard-dashboard.js";
-import { u as useSupplyChainBundle } from "./supply-chain-hub-workspace-DNfxQTes.js";
+import { ad as HiMiniCheckCircle, dA as HiMiniInformationCircle, aT as HiMiniExclamationTriangle, j as jsxRuntimeExports, A as ActionButton, Q as SectionLabel, i as HiMiniArrowPath, eZ as HiMiniSignal, bi as HiMiniXCircle, cb as HiMiniClock, a0 as formatRelativeTime, B as Badge, T as Tag } from "../guard-dashboard.js";
+import { u as useSupplyChainBundle } from "./supply-chain-hub-workspace-fv2icEou.js";
 function missingBundleMessage(cloudState) {
   if (cloudState === "local_only") {
     return "Guard has not synced a supply chain bundle yet. Connect to Guard Cloud for live advisory data.";
