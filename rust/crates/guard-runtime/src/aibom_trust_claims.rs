@@ -118,10 +118,28 @@ impl Scanner {
 }
 
 pub(crate) fn dispatch(args: &Value) -> KindResult {
+    dispatch_claims(args_object(args)?, None)
+}
+
+pub(crate) fn dispatch_instruction(args: &Value) -> KindResult {
     let args = args_object(args)?;
+    if !matches!(args.get("domain"), None | Some(Value::Null)) {
+        return Err(ERR_INVALID);
+    }
+    let instruction = args.get("instruction").ok_or(ERR_INVALID)?;
+    let native_domain = crate::aibom_instruction_trust::domain_request(instruction)?;
+    dispatch_claims(args, native_domain.as_ref())
+}
+
+fn dispatch_claims(args: &Fields, native_domain: Option<&Fields>) -> KindResult {
     let captured_at = args.get("captured_at").ok_or(ERR_INVALID)?;
     let mut layers = Vec::new();
     let mut resolution = Value::Null;
+    if let Some(domain) = native_domain {
+        let claims = domain_claims(domain, captured_at)?;
+        resolution = claims.0;
+        layers.push(claims.1);
+    }
     match args.get("domain") {
         None | Some(Value::Null) => {}
         Some(Value::Object(domain)) => {

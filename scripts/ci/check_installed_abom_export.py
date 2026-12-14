@@ -147,6 +147,7 @@ def _check(root: Path, wheel: Path) -> None:
 
     _check_stored_aibom(console, root)
     _check_stored_aibom(console, root, large=True)
+    _check_instruction_trust(root, capabilities.features)
 
 
 def _check_stored_aibom(console: Path, root: Path, *, large: bool = False) -> None:
@@ -247,6 +248,56 @@ def _check_stored_aibom(console: Path, root: Path, *, large: bool = False) -> No
         assert phases == ["prepare", "complete", "prepare", "complete"]
 
 
+def _check_instruction_trust(root: Path, features: tuple[str, ...]) -> None:
+    from codex_plugin_scanner.guard import aibom_trust_metadata as trust
+    from codex_plugin_scanner.guard.models import GuardArtifact
+
+    assert features.count("aibom-instruction-trust-claims-v2") == 1
+    source = root / "DESIGN.md"
+    source.write_text(
+        "# Design notes\n\u1c8ascope: summarize sample weather.\n"
+        "Review the public reference.\nThe maintainer owns this draft.\n",
+        encoding="utf-8",
+    )
+    artifact = GuardArtifact(
+        artifact_id="synthetic:instruction:design",
+        name="DESIGN.md",
+        harness="codex",
+        artifact_type="instruction",
+        source_scope="project",
+        config_path=str(source),
+    )
+
+    def evaluate() -> dict[str, object]:
+        return trust.apply_local_trust_metadata(
+            artifact,
+            captured_at="2026-12-01T12:00:00Z",
+            item_kind="overlay",
+            metadata={"instructionRole": "design_md"},
+            workspace_dir=root,
+        )
+
+    with patch.object(trust, "_supports_native_instruction_trust", return_value=False):
+        reference = evaluate()
+    assert isinstance(reference.get("trustResolution"), dict) and reference.get("trustLayers")
+
+    real_call = trust.native_runner_authority
+    calls: list[str] = []
+
+    def observe(kind: str, args: dict[str, object]) -> dict[str, object]:
+        assert str(root) not in json.dumps(args)
+        assert args.get("domain") is None and isinstance(args.get("instruction"), dict)
+        calls.append(kind)
+        return real_call(kind, args)
+
+    with (
+        patch.object(trust, "native_runner_authority", observe),
+        patch.object(trust, "legacy_instruction_domain", side_effect=AssertionError("legacy instruction scoring")),
+    ):
+        assert evaluate() == reference
+    assert calls == ["aibom_instruction_trust_claims"]
+
+
 def main() -> int:
     if not sys.flags.isolated or sys.prefix == sys.base_prefix:
         raise RuntimeError("use the installed virtual environment's Python -I")
@@ -263,6 +314,7 @@ def main() -> int:
     print(
         "Installed stored AIBOM: native Markdown and JSON, bounded evidence batches, and unchanged inventory verified."
     )
+    print("Installed instruction trust: matching native claim, evidence hash and one request verified.")
     return 0
 
 
