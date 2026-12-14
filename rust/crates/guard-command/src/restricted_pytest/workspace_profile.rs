@@ -363,9 +363,18 @@ pub(super) fn compose_with(
     ]));
     extra_reads.extend(input.exec_roots.iter().cloned());
     extra_reads.extend(input.read_only_roots.iter().cloned());
+    // The session's shared `$TMPDIR`, when the caller names one, must be the
+    // closed directory the session module made; anything else refuses.
+    let session_tmp = input
+        .session_tmp
+        .as_deref()
+        .map(|tmp| crate::contained_session_tmp::checked(tmp).ok_or_else(invalid))
+        .transpose()?;
     let mut writable = vec![workspace.clone(), input.private_root.clone()];
     writable.extend(grant.writes.iter().cloned());
+    writable.extend(session_tmp.clone());
     let mut roots = vec![workspace.clone(), input.private_root.clone()];
+    roots.extend(session_tmp);
     roots.extend(linked.map(|linked| linked.checkout().to_path_buf()));
     // The sibling checkouts the workspace's own manifests depend on by path,
     // read-only; the credential denials below still cover what they hold.

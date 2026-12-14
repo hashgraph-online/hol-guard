@@ -110,6 +110,8 @@ mod contributed_mcp_url;
 pub mod contained_path_classes;
 #[path = "../../guard-command/src/contained_prompt_reads.rs"]
 pub mod contained_prompt_reads;
+#[path = "../../guard-command/src/contained_session_tmp.rs"]
+pub mod contained_session_tmp;
 #[path = "../../guard-command/src/credential_patterns.rs"]
 pub mod credential_patterns;
 #[path = "../../guard-command/src/credential_store_names.rs"]

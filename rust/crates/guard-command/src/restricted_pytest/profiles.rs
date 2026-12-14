@@ -33,6 +33,9 @@ struct Input {
     /// Paths the user's own prompts named this session, read-only; each one
     /// is checked again before it reaches the profile.
     session_reads: Vec<PathBuf>,
+    /// The directory this session's contained runs share as `$TMPDIR`,
+    /// writable; refused unless it is one `contained_session_tmp` accepts.
+    session_tmp: Option<PathBuf>,
 }
 
 #[path = "collection_links.rs"]

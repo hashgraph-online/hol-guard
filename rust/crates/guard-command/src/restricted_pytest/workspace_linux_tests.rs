@@ -26,6 +26,7 @@ fn input(root: &Path, command: &[&str]) -> Input {
         _search_path: String::new(),
         home: None,
         session_reads: Vec::new(),
+        session_tmp: None,
     }
 }
 
@@ -389,4 +390,18 @@ fn a_path_the_users_prompt_named_is_bound_read_only_and_a_hidden_one_is_not() {
     assert!(after(&argv, "/dev/null", &key));
     let hidden = root.join(".settings").to_string_lossy().into_owned();
     assert!(!argv.contains(&hidden));
+}
+
+#[test]
+fn the_sessions_shared_temp_directory_is_bound_writable_and_a_foreign_one_refuses() {
+    let root = root("session-tmp");
+    let session = format!("linux-tmp-{}", std::process::id());
+    let tmp = crate::contained_session_tmp::create("claude-code", &session).unwrap();
+    let mut request = input(&root, &["/bin/sh", "-c", "echo ok > \"$TMPDIR/out\""]);
+    request.session_tmp = Some(tmp.clone());
+    let argv = workspace_argv(&request).unwrap();
+    assert!(after(&argv, "--bind", &tmp.to_string_lossy()));
+    request.session_tmp = Some(root.join("ws"));
+    assert!(workspace_argv(&request).is_err());
+    std::fs::remove_dir_all(tmp).unwrap();
 }

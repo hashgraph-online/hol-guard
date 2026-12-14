@@ -373,15 +373,24 @@ fn run_workspace_contained(
         &authority.arguments.harness,
     );
     // With contained entry on, what the user's own prompts named this session
-    // is readable in the box; the backends check each path again.
-    let session_reads = if entry {
-        crate::contained_prompt_grants::granted(
+    // is readable in the box; the backends check each path again. The
+    // session's runs also share one `$TMPDIR`, so a file one call leaves
+    // there is still there for the next.
+    let session_payload = Value::Object(payload.clone());
+    let (session_reads, session_tmp) = if entry {
+        let harness = &authority.arguments.harness;
+        let reads = crate::contained_prompt_grants::granted(
             &authority.arguments.guard_home,
-            &authority.arguments.harness,
-            &Value::Object(payload.clone()),
-        )
+            harness,
+            &session_payload,
+        );
+        let tmp = crate::contained_prompt_grants::session_of(harness, &session_payload)
+            .and_then(|session| guard_command::contained_session_tmp::create(harness, session))
+            .map(|tmp| path_text(&tmp))
+            .transpose()?;
+        (reads, tmp)
     } else {
-        Vec::new()
+        (Vec::new(), None)
     };
     let mut input = json!({
         "text": command,
@@ -441,6 +450,7 @@ fn run_workspace_contained(
         exec_roots: &exec_roots,
         write_denials: &write_denials,
         session_reads: &session_reads,
+        session_tmp: session_tmp.as_deref(),
         signals,
         loopback: grant::LoopbackNote::new(&store, decided.as_ref()),
     };

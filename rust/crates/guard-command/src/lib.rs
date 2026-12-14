@@ -617,6 +617,7 @@ mod contained_prefix;
 pub mod contained_prompt_reads;
 mod contained_run_prefix;
 pub mod contained_runner;
+pub mod contained_session_tmp;
 mod containment_compatibility;
 pub mod credential_patterns;
 pub mod data_flow_request_artifact;

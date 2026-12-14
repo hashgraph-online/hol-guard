@@ -69,6 +69,9 @@ struct Input {
     /// Paths the user's own prompts named this session, read-only.
     #[serde(default)]
     session_reads: Vec<PathBuf>,
+    /// The directory this session's contained runs share as `$TMPDIR`.
+    #[serde(default)]
+    session_tmp: Option<PathBuf>,
 }
 
 fn unavailable(message: &str) -> RestrictedPytestError {
@@ -418,6 +421,11 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     }
     let private = input.private_root.to_string_lossy().into_owned();
     argv.extend(["--bind".to_owned(), private.clone(), private]);
+    if let Some(tmp) = &input.session_tmp {
+        let tmp = crate::contained_session_tmp::checked(tmp).ok_or_else(invalid)?;
+        let tmp = tmp.to_string_lossy().into_owned();
+        argv.extend(["--bind".to_owned(), tmp.clone(), tmp]);
+    }
     if let Some((linked, upper, work)) = shared {
         // The main checkout is readable; only its shared `.git` takes writes,
         // which the overlay check confines to objects, refs and the entry.

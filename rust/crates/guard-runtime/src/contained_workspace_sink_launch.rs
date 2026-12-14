@@ -25,6 +25,8 @@ pub(super) struct Launch<'a> {
     pub(super) write_denials: &'a [String],
     /// What the user's own prompts named this session, read-only.
     pub(super) session_reads: &'a [String],
+    /// The directory this session's contained runs share as `$TMPDIR`.
+    pub(super) session_tmp: Option<&'a str>,
     pub(super) signals: &'a process::Signals,
     /// Kept when the run failed on a blocked connection to this machine.
     pub(super) loopback: grant::LoopbackNote<'a>,
@@ -56,6 +58,11 @@ impl Launch<'_> {
             format!("{private_root}/gitconfig"),
         );
         environment.insert("GIT_TERMINAL_PROMPT".into(), "0".into());
+        if let Some(tmp) = self.session_tmp {
+            for name in ["TMPDIR", "TMP", "TEMP"] {
+                environment.insert(name.into(), tmp.to_owned());
+            }
+        }
         if let Some(git) = trusted_git(self.workspace) {
             environment.extend(identity(self.workspace, &git, self.private));
         }
@@ -81,6 +88,7 @@ impl Launch<'_> {
                 "write_denials": self.write_denials,
                 "linked_git": self.plan.linked_git,
                 "session_reads": self.session_reads,
+                "session_tmp": self.session_tmp,
                 "command": argv,
                 "backend_executable": wire_path(Path::new(&self.plan.backend_executable)),
             }),
@@ -147,6 +155,7 @@ impl Launch<'_> {
             "command": argv,
             "home": self.home,
             "session_reads": self.session_reads,
+            "session_tmp": self.session_tmp,
         });
         if linked {
             request["linked_git"] = self.plan.linked_git.clone();
