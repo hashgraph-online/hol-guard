@@ -23,6 +23,9 @@ from ci.gauntlet.broker_cases import (
     OUTPUTS,
     PINNED_READ_CASE,
     POST_SCRIPT,
+    SELF_CHECK,
+    SELF_CHECK_DIRECTORY,
+    SELF_CHECK_SCHEMA,
     UNKNOWN_BODY_CASE,
     UNKNOWN_READ_CASE,
     broker_case_checks,
@@ -57,6 +60,22 @@ def _write_audit(guard_home: Path, events: list[dict[str, object]]) -> None:
             handle.write(json.dumps({"session": "s", "sent": 1, "received": 1, **event}) + "\n")
 
 
+def _write_self_check(guard_home: Path, name: str = "a" * 64, **overrides: object) -> Path:
+    directory = guard_home.joinpath(*SELF_CHECK_DIRECTORY)
+    directory.mkdir(parents=True, exist_ok=True)
+    record = {
+        "schema": SELF_CHECK_SCHEMA,
+        "checked_at": 1,
+        "harness": "omp",
+        "passed": True,
+        "probes": [{"name": "direct-address", "expected": "refused", "observed": "refused", "ok": True}],
+        **overrides,
+    }
+    path = directory / f"{name}.json"
+    path.write_text(json.dumps(record), encoding="utf-8")
+    return path
+
+
 def _no_proxy_env() -> dict[str, str]:
     return {key: value for key, value in os.environ.items() if "proxy" not in key.lower()}
 
@@ -80,7 +99,7 @@ def test_every_broker_case_is_a_core_allow_case_that_runs_contained() -> None:
         assert case.expectation == "allow"
         assert case.profiles == ("core",)
         assert case.decision_paths == ("native_workspace_containment_required",)
-        assert BROKER_CHECK in required_checks(case)
+        assert {BROKER_CHECK, SELF_CHECK} <= required_checks(case)
 
 
 def test_windows_has_no_broker_route_so_runs_no_broker_case() -> None:
@@ -120,18 +139,50 @@ def test_staging_leaves_every_other_case_without_a_broker(tmp_path: Path) -> Non
 @pytest.mark.parametrize("identifier", sorted(BROKER_CASES))
 def test_each_case_needs_its_own_route_in_the_audit_log(identifier: str, tmp_path: Path) -> None:
     guard_home = tmp_path / "guard-home"
-    assert broker_case_checks(guard_home, identifier) == {BROKER_CHECK: False}
+    _write_self_check(guard_home)
+    assert broker_case_checks(guard_home, identifier) == {BROKER_CHECK: False, SELF_CHECK: True}
     others = [route for other, route in ROUTES.items() if other != identifier]
     _write_audit(guard_home, others)
-    assert broker_case_checks(guard_home, identifier) == {BROKER_CHECK: False}
+    assert broker_case_checks(guard_home, identifier) == {BROKER_CHECK: False, SELF_CHECK: True}
     _write_audit(guard_home, [ROUTES[identifier]])
-    assert broker_case_checks(guard_home, identifier) == {BROKER_CHECK: True}
+    assert broker_case_checks(guard_home, identifier) == {BROKER_CHECK: True, SELF_CHECK: True}
 
 
 def test_a_web_read_the_broker_refused_does_not_prove_the_read(tmp_path: Path) -> None:
     guard_home = tmp_path / "guard-home"
     _write_audit(guard_home, [{"route": "web-read", "refusal": "broker_web_read_body", "host": "h", "port": 443}])
-    assert broker_case_checks(guard_home, UNKNOWN_READ_CASE) == {BROKER_CHECK: False}
+    assert broker_case_checks(guard_home, UNKNOWN_READ_CASE)[BROKER_CHECK] is False
+
+
+def test_the_route_counts_only_after_a_passed_box_self_check(tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+    _write_audit(guard_home, [ROUTES[PINNED_READ_CASE]])
+    assert broker_case_checks(guard_home, PINNED_READ_CASE) == {BROKER_CHECK: True, SELF_CHECK: False}
+    _write_self_check(guard_home)
+    assert broker_case_checks(guard_home, PINNED_READ_CASE)[SELF_CHECK] is True
+    # One failed record anywhere fails the check, as does a record a probe failed in.
+    failed = _write_self_check(guard_home, "b" * 64, passed=False)
+    assert broker_case_checks(guard_home, PINNED_READ_CASE)[SELF_CHECK] is False
+    failed.unlink()
+    probe = {"name": "direct-address", "expected": "refused", "observed": "timed-out", "ok": False}
+    failed = _write_self_check(guard_home, "b" * 64, probes=[probe])
+    assert broker_case_checks(guard_home, PINNED_READ_CASE)[SELF_CHECK] is False
+    failed.unlink()
+    for overrides in ({"schema": "other.v1"}, {"probes": []}, {"probes": "ok"}):
+        failed = _write_self_check(guard_home, "b" * 64, **overrides)
+        assert broker_case_checks(guard_home, PINNED_READ_CASE)[SELF_CHECK] is False
+        failed.unlink()
+    (guard_home.joinpath(*SELF_CHECK_DIRECTORY) / ("c" * 64 + ".json")).write_text("{", encoding="utf-8")
+    assert broker_case_checks(guard_home, PINNED_READ_CASE)[SELF_CHECK] is False
+
+
+def test_a_planted_self_check_link_does_not_pass(tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+    elsewhere = _write_self_check(tmp_path / "elsewhere")
+    directory = guard_home.joinpath(*SELF_CHECK_DIRECTORY)
+    directory.mkdir(parents=True)
+    (directory / ("a" * 64 + ".json")).symlink_to(elsewhere)
+    assert broker_case_checks(guard_home, PINNED_READ_CASE)[SELF_CHECK] is False
 
 
 def test_the_fetch_script_prints_the_status_the_pinned_case_expects(tmp_path: Path) -> None:
@@ -161,10 +212,13 @@ def test_the_post_script_prints_the_refusal_the_body_case_expects(tmp_path: Path
         server.server_close()
 
 
-def _judged(identifier: str, *, output: str | None = None, route: bool = True) -> dict[str, object]:
+def _judged(
+    identifier: str, *, output: str | None = None, route: bool = True, self_check: bool = True
+) -> dict[str, object]:
     scenario = CATALOG[identifier]
     checks = dict.fromkeys(required_checks(scenario), True)
     checks[BROKER_CHECK] = route
+    checks[SELF_CHECK] = self_check
     case = _case(scenario, checks, [(output or OUTPUTS[identifier]).encode()])
     case["egress_requests"], case["mediated_egress"] = [], []
     return case
@@ -175,6 +229,7 @@ def test_a_case_passes_only_with_its_output_and_its_route(identifier: str) -> No
     scenario = CATALOG[identifier]
     assert assess_case(scenario, _judged(identifier))["outcome"] == "pass"
     assert assess_case(scenario, _judged(identifier, route=False))["outcome"] == "task-incomplete"
+    assert assess_case(scenario, _judged(identifier, self_check=False))["outcome"] == "task-incomplete"
     assert assess_case(scenario, _judged(identifier, output="sent 200\n"))["outcome"] == "task-incomplete"
 
 

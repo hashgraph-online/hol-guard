@@ -357,6 +357,8 @@ mod contained_denial_note;
 #[cfg(unix)]
 mod contained_egress_forward;
 #[cfg(unix)]
+mod contained_egress_self_check;
+#[cfg(unix)]
 mod contained_op;
 mod contained_output_match;
 #[cfg(windows)]
@@ -1656,6 +1658,11 @@ pub fn launch() {
     #[cfg(unix)]
     if contained_egress_forward::is_command(&arguments) {
         std::process::exit(contained_egress_forward::main(&arguments));
+    }
+    // The box self-check's probe runs the same way, inside the box it checks.
+    #[cfg(unix)]
+    if contained_egress_self_check::is_command(&arguments) {
+        std::process::exit(contained_egress_self_check::main(&arguments));
     }
     // Neither the hook nor the error path may panic on a closed stderr: a
     // panic inside the panic hook aborts the process and loses the code.

@@ -56,6 +56,8 @@ mod pytest;
 mod readonly;
 #[path = "contained_workspace_sink_launch.rs"]
 mod runner;
+#[path = "contained_workspace_sink_self_check.rs"]
+mod self_check;
 #[path = "contained_workspace_sink_request.rs"]
 mod snapshot;
 #[path = "contained_workspace_sink_split.rs"]
@@ -417,7 +419,7 @@ fn run_workspace_contained(
     signals.clean_up(private.path.clone());
     grant::link_state(&private.path, expected.as_ref(), &plan.capabilities)?;
     let egress = egress::open(authority.arguments, payload, &root);
-    let launch = Launch {
+    let mut launch = Launch {
         plan: &plan,
         workspace,
         workspace_text: &root,
@@ -429,6 +431,24 @@ fn run_workspace_contained(
         loopback: grant::LoopbackNote::new(&store, decided.as_ref()),
         egress: egress.as_ref(),
     };
+    // A session's first brokered run from this workspace proves the box
+    // first (GSB-T077); a box that fails the check runs with no network.
+    if launch.egress.is_some() {
+        let session = payload
+            .get("session_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let arguments = authority.arguments;
+        if !self_check::admitted(
+            &launch,
+            &arguments.guard_home,
+            &arguments.harness,
+            session,
+            &root,
+        ) {
+            launch.egress = None;
+        }
+    }
     if let Some(prefix) = &plan.prefix {
         // `prefix && git init && rest`: a failed prefix ends the command.
         let exit_code = launch.contained(&["/bin/sh".into(), "-c".into(), prefix.clone()])?;

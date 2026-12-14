@@ -34,6 +34,18 @@ pub(super) struct Launch<'a> {
 
 impl Launch<'_> {
     pub(super) fn contained(&self, argv: &[String]) -> Outcome<i32> {
+        self.contained_with(argv, self.exec_roots)
+    }
+
+    /// Run one of the runtime's own probes in this run's box: the same box
+    /// and environment, with the runtime executable also allowed to run.
+    pub(super) fn probe(&self, argv: &[String], executable: &str) -> Outcome<i32> {
+        let mut exec_roots = self.exec_roots.to_vec();
+        exec_roots.push(executable.to_owned());
+        self.contained_with(argv, &exec_roots)
+    }
+
+    fn contained_with(&self, argv: &[String], exec_roots: &[String]) -> Outcome<i32> {
         let private_root = path_text(&self.private.path)?;
         let mut environment = restricted_environment(
             self.workspace_text,
@@ -50,7 +62,7 @@ impl Launch<'_> {
                 "The workspace sandbox directory is unavailable.",
             )
         })?;
-        link_private_caches(&format!("{private_root}/tmp"), self.exec_roots)?;
+        link_private_caches(&format!("{private_root}/tmp"), exec_roots)?;
         environment.insert("PATH".into(), self.plan.sandbox_path.clone());
         environment.insert("GIT_CONFIG_NOSYSTEM".into(), "1".into());
         environment.insert(
@@ -71,12 +83,17 @@ impl Launch<'_> {
                     )
                 })?;
         }
-        self.sandboxed(argv, &environment)
+        self.sandboxed(argv, &environment, exec_roots)
     }
 
     /// Run the command under this host's sandbox: a Seatbelt profile.
     #[cfg(not(target_os = "linux"))]
-    fn sandboxed(&self, argv: &[String], environment: &BTreeMap<String, String>) -> Outcome<i32> {
+    fn sandboxed(
+        &self,
+        argv: &[String],
+        environment: &BTreeMap<String, String>,
+        exec_roots: &[String],
+    ) -> Outcome<i32> {
         let profile = native(
             "macos_profile",
             json!({
@@ -89,7 +106,7 @@ impl Launch<'_> {
                 "allowed_executables": [],
                 "read_only_roots": self.plan.read_only_roots,
                 "output_roots": [],
-                "exec_roots": self.exec_roots,
+                "exec_roots": exec_roots,
                 "write_denials": self.write_denials,
                 "linked_git": self.plan.linked_git,
                 "command": argv,
@@ -128,7 +145,12 @@ impl Launch<'_> {
     /// sink reaches them in process rather than through a Python launcher,
     /// and a failed run copies nothing back.
     #[cfg(target_os = "linux")]
-    fn sandboxed(&self, argv: &[String], environment: &BTreeMap<String, String>) -> Outcome<i32> {
+    fn sandboxed(
+        &self,
+        argv: &[String],
+        environment: &BTreeMap<String, String>,
+        exec_roots: &[String],
+    ) -> Outcome<i32> {
         let workspace = std::fs::canonicalize(self.workspace).map_err(|_| {
             Failure::new(
                 SANDBOX_UNAVAILABLE,
@@ -154,13 +176,13 @@ impl Launch<'_> {
             "private_root": path_text(&self.private.path)?,
             "upper": upper,
             "work": path_text(&overlay.work())?,
-            "exec_roots": self.exec_roots,
+            "exec_roots": exec_roots,
             "read_files": plan_paths(&self.plan.read_only_roots)?,
             "command": argv,
         });
         if let Some(route) = self
             .egress
-            .and_then(|egress| super::egress::linux_route(&self.private.path, egress.port))
+            .and_then(|egress| egress.linux_route(&self.private.path))
         {
             request["broker"] = route;
         }

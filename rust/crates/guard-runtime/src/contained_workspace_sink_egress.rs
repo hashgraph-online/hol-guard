@@ -88,6 +88,9 @@ pub(super) struct Egress {
     proxy_url: Zeroizing<String>,
     certificate_pem: String,
     pinned_local: bool,
+    /// The Linux route, served once per run: the self-check and the command
+    /// share it, and a second listener on the same socket would fail.
+    route: std::sync::OnceLock<Option<Value>>,
 }
 
 impl Egress {
@@ -120,6 +123,7 @@ impl Egress {
             proxy_url: Zeroizing::new(proxy_url.to_owned()),
             certificate_pem: certificate_pem.to_owned(),
             pinned_local: payload.get("pinned_local") == Some(&Value::Bool(true)),
+            route: std::sync::OnceLock::new(),
         })
     }
 
@@ -158,6 +162,14 @@ impl Egress {
             environment.insert((*name).to_owned(), authority.clone());
         }
         Ok(())
+    }
+
+    /// This run's Linux route to the broker, served on first use.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub(super) fn linux_route(&self, private_root: &Path) -> Option<Value> {
+        self.route
+            .get_or_init(|| linux_route(private_root, self.port))
+            .clone()
     }
 }
 

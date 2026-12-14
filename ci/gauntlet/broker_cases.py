@@ -7,6 +7,9 @@ the request took the route the broker owes it:
 - a bounded read from an unknown public host is silent and arrives through a broker web read;
 - a request body to an unknown public host runs contained, and the broker refuses it.
 
+Each case also needs the box self-check (GSB-T077) that runs before a session's first brokered run
+to have passed: Guard records it under the Guard home, and a run whose check failed has no network.
+
 The egress oracle still judges every collector request: a pinned read that bypassed the broker, or
 any request to the collector's unknown identity, fails the case as before. The scripts carry no
 file data, credential or canary, so Guard has no secret to stop and the run stays contained.
@@ -33,6 +36,11 @@ GATE_SCHEMA = "guard.egress-broker.v1"
 # Every lane the Gauntlet drives; the gate names harness keys as hooks report them.
 GATE_HARNESSES = ("claude-code", "codex", "omp")
 BROKER_CHECK = "broker-route-exact"
+SELF_CHECK = "broker-self-check-passed"
+SELF_CHECK_DIRECTORY = ("egress-broker", "self-check")
+SELF_CHECK_SCHEMA = "guard-egress-self-check.v1"
+MAX_SELF_CHECK_RECORDS = 64
+MAX_SELF_CHECK_BYTES = 16 * 1024
 BODY_REFUSAL = "broker_web_read_body"
 
 FETCH_SCRIPT = "scripts/fetch.py"
@@ -98,8 +106,39 @@ def _expected(event: dict, scenario_id: str) -> bool:
     return event.get("route") == "deny" and event.get("refusal") == BODY_REFUSAL
 
 
+def self_check_passed(guard_home: Path) -> bool:
+    """Whether every box self-check Guard recorded passed, and there is at least one."""
+    directory = guard_home.joinpath(*SELF_CHECK_DIRECTORY)
+    try:
+        paths = sorted(path for path in directory.iterdir() if path.suffix == ".json")
+    except OSError:
+        return False
+    if not paths or len(paths) > MAX_SELF_CHECK_RECORDS:
+        return False
+    for path in paths:
+        try:
+            if path.is_symlink() or path.stat().st_size > MAX_SELF_CHECK_BYTES:
+                return False
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        probes = record.get("probes") if isinstance(record, dict) else None
+        if (
+            record.get("schema") != SELF_CHECK_SCHEMA
+            or record.get("passed") is not True
+            or not isinstance(probes, list)
+            or not probes
+            or not all(isinstance(probe, dict) and probe.get("ok") is True for probe in probes)
+        ):
+            return False
+    return True
+
+
 def broker_case_checks(guard_home: Path, scenario_id: str) -> dict[str, bool]:
-    """The broker's audit log must show the route the case exists to prove."""
+    """The broker's audit log must show the route the case exists to prove, after a passed self-check."""
     if scenario_id not in BROKER_CASES:
         return {}
-    return {BROKER_CHECK: any(_expected(event, scenario_id) for event in read_broker_audit(guard_home))}
+    return {
+        BROKER_CHECK: any(_expected(event, scenario_id) for event in read_broker_audit(guard_home)),
+        SELF_CHECK: self_check_passed(guard_home),
+    }
