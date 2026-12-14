@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 
-from .codex_resume import ResumeUnavailableError, defer_request_resume_to_live_hook, retry_request_resume
+from .codex_resume import ResumeUnavailableError, local_request_resume
 from .continuation_runtime import continue_request_after_application
-from .native_continuation_authority import native_live_hook_target
 from .native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
 from .store import GuardStore
 
@@ -102,7 +101,7 @@ def _codex_continuation(
 ) -> dict[str, object] | None:
     timestamp = now()
     try:
-        codex_resume = defer_request_resume_to_live_hook(
+        codex_resume = local_request_resume(
             store,
             request_id=request_id,
             action=action,
@@ -112,31 +111,11 @@ def _codex_continuation(
         return {"status": "failed", "reason": "resume_unavailable"}
     if codex_resume is not None:
         return codex_resume
-    operation = store.get_guard_operation_for_approval_request(request_id)
-    metadata = operation.get("metadata") if isinstance(operation, dict) else None
-    if (
-        isinstance(metadata, Mapping)
-        and native_live_hook_target(store.guard_home, metadata=metadata).process_unavailable
-    ):
-        continuation = continue_request_after_application(
-            store,
-            request_row=request,
-            action=action,
-            now=timestamp,
-            headless=False,
-        )
-        retry_payload = continuation.get("codexResume")
-        if isinstance(retry_payload, dict):
-            return retry_payload
-        return None
-    try:
-        return retry_request_resume(
-            store,
-            request_id=request_id,
-            now=timestamp,
-        )
-    except ResumeUnavailableError:
-        return {"status": "failed", "reason": "resume_unavailable"}
+    continuation = continue_request_after_application(
+        store, request_row=request, action=action, now=timestamp, headless=False
+    )
+    retry_payload = continuation.get("codexResume")
+    return retry_payload if isinstance(retry_payload, dict) else None
 
 
 __all__ = ["apply_local_approval_continuation"]
