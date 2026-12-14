@@ -126,6 +126,17 @@ fn import_functions_unshadowed(code: &str) -> bool {
     })
 }
 
+/// `__import__('sys')` used on the spot for one plain read, such as
+/// `print(x, file=__import__('sys').stderr)`: the same value `sys.stderr`
+/// gives after `import sys`, which the import path screen already accepts
+/// (`python_path_entries::plain_sys_use`). The module itself is never bound
+/// or passed on, so it cannot reach `sys.modules` or the import path; any
+/// other use (`s = __import__('sys')`, `.modules`, `.path`) stays dynamic.
+fn plain_sys_read(module: &str, rest: &str) -> bool {
+    module == "sys"
+        && super::python_path_entries::plain_sys_use(rest.split(['\n', ';']).next().unwrap_or(""))
+}
+
 const STAYS_DYNAMIC: &[&str] = &[
     "os",
     "posix",
@@ -190,7 +201,7 @@ pub(super) fn without_constant_imports(code: &str, unshadowed: bool) -> Cow<'_, 
         };
         let lead = &whole.as_str()[..call.start() - whole.start()];
         let module = module(captures);
-        let kept = if read_as_import(module) {
+        let kept = if read_as_import(module) || plain_sys_read(module, &code[whole.end()..]) {
             module
         } else {
             call.as_str()
@@ -236,6 +247,10 @@ mod tests {
             "b = __import__('builtins'); b.eval(text)",
             "i = importlib.import_module('importlib')",
             "s = __import__('sys')",
+            "m = __import__('sys').modules",
+            "__import__('sys').path.insert(0, 'lib')",
+            "f = __import__('sys').exit",
+            "c = __import__('sys').stderr.__class__",
             "n = __import__('posix')",
         ] {
             assert_eq!(as_statements(code), "", "{code}");
@@ -243,6 +258,32 @@ mod tests {
                 without_constant_imports(code, unshadowed(&[code])).contains("import"),
                 "{code}"
             );
+        }
+    }
+
+    #[test]
+    fn a_plain_read_of_an_imported_sys_is_read_as_sys() {
+        for (code, read) in [
+            (
+                "print('x', file=__import__('sys').stderr)",
+                "print('x', file=sys.stderr)",
+            ),
+            (
+                "__import__('sys').stdout.write('x'); go()",
+                "sys.stdout.write('x'); go()",
+            ),
+            (
+                "print(__import__('sys').argv)\nrun()",
+                "print(sys.argv)\nrun()",
+            ),
+            ("__import__(\"sys\").exit(1)", "sys.exit(1)"),
+        ] {
+            assert_eq!(
+                without_constant_imports(code, unshadowed(&[code])),
+                read,
+                "{code}"
+            );
+            assert_eq!(as_statements(code), "", "{code}");
         }
     }
 
