@@ -242,6 +242,9 @@ mod tests {
             "reports/api-token-usage.json",
             "notes/github-token-budget.md",
             "ops/session-token-count.txt",
+            "reports/token-usage.session",
+            "reports/password-tokens-usage/summary.md",
+            "notes/authorization-token-budget.md",
             // Usage must follow the marker directly.
             "notes/burn-token.txt",
         ] {

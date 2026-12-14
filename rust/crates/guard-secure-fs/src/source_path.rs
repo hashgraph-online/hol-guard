@@ -11,6 +11,7 @@ use super::{contains_symlink_component, resolve_candidate, SourcePathDecision};
 mod agent_notes;
 #[path = "token_words.rs"]
 mod token_words;
+use token_words::credential_qualified;
 pub(crate) use token_words::non_credential_token;
 #[path = "source_path_names.rs"]
 mod names;
@@ -86,7 +87,7 @@ pub fn sensitive_external_filename(path: &Path) -> bool {
     let joined = stem.replace(['-', '.'], "_");
     let words: Vec<&str> = joined.split('_').filter(|word| !word.is_empty()).collect();
     words.iter().enumerate().any(|(at, word)| match *word {
-        "token" | "tokens" => !non_credential_token(&words, at),
+        "token" | "tokens" => !non_credential_token(&words, at) || credential_qualified(&filename),
         "secret" | "secrets" if secret_scan_ignore_list(&words, at) => false,
         other => EXTERNAL_SENSITIVE_PARTS.contains(&other),
     })

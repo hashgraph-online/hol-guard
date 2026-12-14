@@ -9,6 +9,15 @@ pub(crate) fn non_credential_token(words: &[&str], at: usize) -> bool {
     design_system_token(words, at) || model_usage_token(words, at)
 }
 
+/// Whether any `-`, `.` or `_` separated word of `name` is a credential
+/// qualifier. Callers pass the whole file name so a qualifier in the
+/// extension (`token-usage.session`) keeps the review the stem alone would
+/// drop.
+pub(crate) fn credential_qualified(name: &str) -> bool {
+    name.split(['-', '.', '_'])
+        .any(|word| CREDENTIAL_TOKEN_QUALIFIERS.contains(&word))
+}
+
 /// Clear a token marker when the word right after it measures model usage:
 /// `guard-token-burn-takeaway`, `agent-token-usage`, `tokens-budget`. Those
 /// count the text units a language model reads and writes. A credential
@@ -70,6 +79,7 @@ const CREDENTIAL_TOKEN_QUALIFIERS: &[&str] = &[
     "access",
     "api",
     "auth",
+    "authorization",
     "aws",
     "bearer",
     "credential",
@@ -80,6 +90,8 @@ const CREDENTIAL_TOKEN_QUALIFIERS: &[&str] = &[
     "login",
     "npm",
     "oauth",
+    "passwd",
+    "password",
     "private",
     "refresh",
     "secret",
