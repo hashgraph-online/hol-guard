@@ -37,6 +37,7 @@ _EXAMPLES_FEATURE = "native-policy-authoring-examples-v1"
 _EXAMPLES_REQUEST_BYTES = 3 * 1024 * 1024
 # The general resident frame caps each JSON collection. The older typed
 # per-case route owns compatibility with larger row sets.
+_EXAMPLES_MAX_BATCH_ROW_CHECKS = 256 * 1024
 _EXAMPLES_MAX_ROWS = 4096
 TESTS_EXTENSION: Final = "x-hol.tests"
 BUSINESS_RULES_CODE: Final = "business_rules_not_evaluated_locally"
@@ -233,12 +234,18 @@ def _native_examples(
     cases: list[dict[str, object]],
     now: str,
 ) -> tuple[PolicyTestResult, ...] | None:
-    if not cases or len(rows) > _EXAMPLES_MAX_ROWS or not _native_examples_supported():
+    if not cases or len(rows) > _EXAMPLES_MAX_ROWS:
+        return None
+    wire_cases = [_wire_case(case) for case in cases]
+    valid_count = sum(case["event"] is not None for case in wire_cases)
+    if not valid_count or len(rows) * valid_count > _EXAMPLES_MAX_BATCH_ROW_CHECKS or not _native_examples_supported():
+        # No valid event requires a decision. The local parser can report the
+        # errors without discovering or contacting a resident.
         return None
     args: dict[str, object] = {
         "rows": [policy_decision_row_payload(row) for row in rows],
         "now": now,
-        "cases": [_wire_case(case) for case in cases],
+        "cases": wire_cases,
     }
     # A representation limit can use the earlier per-case native path. A
     # timeout or malformed answer from the selected batch path never retries.
@@ -255,6 +262,7 @@ def _native_examples(
             "native_runner_authority_request_too_large",
             "native_runner_authority_response_too_large",
             "native_runner_authority_policy_examples_response_too_large",
+            "native_runner_authority_policy_examples_work_limit",
         }:
             return None
         raise PolicyDocumentDecisionUnavailableError from error

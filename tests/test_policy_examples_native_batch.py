@@ -99,3 +99,22 @@ def test_wide_document_keeps_compatibility_before_selecting_a_batch(monkeypatch:
     # Row contents are intentionally irrelevant at this pre-serialization bound.
     row = CompiledPolicyRow(PolicyDecision(harness="codex", scope="harness", action="block"), "example", "{}")
     assert runner._native_examples((row,), [_case("catalog")], _NOW) is None
+
+
+def test_invalid_only_examples_do_not_discover_or_call_a_resident(monkeypatch: pytest.MonkeyPatch) -> None:
+    def forbidden(*_args: object, **_kwargs: object) -> bool:
+        pytest.fail("parse errors need no resident")
+
+    monkeypatch.setattr(runner, "_native_examples_supported", forbidden)
+    monkeypatch.setattr(runner, "native_runner_authority", forbidden)
+    assert runner._native_examples((), [_case("invalid", at="2026-02-31T12:00:00Z")], _NOW) is None
+
+
+def test_batch_work_budget_preserves_the_per_example_route(monkeypatch: pytest.MonkeyPatch) -> None:
+    def forbidden(*_args: object, **_kwargs: object) -> bool:
+        pytest.fail("an oversized batch must not monopolize a resident worker")
+
+    monkeypatch.setattr(runner, "_EXAMPLES_MAX_BATCH_ROW_CHECKS", 1)
+    monkeypatch.setattr(runner, "_native_examples_supported", forbidden)
+    row = CompiledPolicyRow(PolicyDecision(harness="codex", scope="harness", action="block"), "example", "{}")
+    assert runner._native_examples((row,), [_case("first"), _case("second")], _NOW) is None

@@ -4,14 +4,13 @@
 use std::collections::BTreeSet;
 
 use guard_contracts::{
-    canonical_policy_timestamp_nanos, PolicyDocumentDecisionRequestV1, PolicyDocumentEventV1,
-    PolicyDocumentRowV1, POLICY_DOCUMENT_DECISION_MAX_ROWS,
-    POLICY_DOCUMENT_DECISION_REQUEST_SCHEMA,
+    canonical_policy_timestamp_nanos, PolicyDocumentEventV1, PolicyDocumentRowV1,
+    POLICY_DOCUMENT_DECISION_MAX_ROWS,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::policy_document_decide_op;
+use crate::policy_document_decide_op::PreparedPolicyDocument;
 use crate::runner_authority_op::{KindResult, ERR_INVALID};
 
 #[path = "policy_example_results.rs"]
@@ -19,8 +18,10 @@ mod results;
 
 pub(crate) const FEATURE: &str = "native-policy-authoring-examples-v1";
 const MAX_CASES: usize = 256;
+const MAX_BATCH_ROW_CHECKS: usize = 256 * 1024;
 const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024 - 32 * 1024;
 const RESPONSE_LIMIT: &str = "native_runner_authority_policy_examples_response_too_large";
+const WORK_LIMIT: &str = "native_runner_authority_policy_examples_work_limit";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -84,14 +85,16 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
     if request.cases.len() > MAX_CASES || request.rows.len() > POLICY_DOCUMENT_DECISION_MAX_ROWS {
         return Err(ERR_INVALID);
     }
+    let valid_count = request
+        .cases
+        .iter()
+        .filter(|case| case.event.is_some())
+        .count();
+    if request.rows.len().saturating_mul(valid_count) > MAX_BATCH_ROW_CHECKS {
+        return Err(WORK_LIMIT);
+    }
     let mut seen = BTreeSet::new();
-    let mut evaluator = PolicyDocumentDecisionRequestV1 {
-        schema: POLICY_DOCUMENT_DECISION_REQUEST_SCHEMA.to_owned(),
-        request_id: String::new(),
-        rows: request.rows,
-        event: PolicyDocumentEventV1::default(),
-        now: request.now,
-    };
+    let mut evaluator = None;
     let mut outcomes = Vec::with_capacity(request.cases.len());
     let mut response_bytes = 0_usize;
     let mut passed = 0_usize;
@@ -117,13 +120,18 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
         let outcome = match (&case.event, &case.event_error) {
             (None, Some(message)) if bounded(message, 256) => example.invalid_event(message),
             (Some(event), None) if bounded_event(event) => {
-                if canonical_policy_timestamp_nanos(event.at.as_deref().unwrap_or(&evaluator.now))
+                if canonical_policy_timestamp_nanos(event.at.as_deref().unwrap_or(&request.now))
                     .is_none()
                 {
                     example.invalid_event("Evaluation time must be a UTC timestamp.")
                 } else {
-                    evaluator.event = event.clone();
-                    match policy_document_decide_op::evaluate(&evaluator) {
+                    let prepared =
+                        evaluator.get_or_insert_with(|| PreparedPolicyDocument::new(&request.rows));
+                    let decision = match prepared {
+                        Ok(evaluator) => evaluator.summary(event, &request.now),
+                        Err(code) => Err(code.clone()),
+                    };
+                    match decision {
                         Ok(decision) => example.compare_decision(&decision).ok_or(ERR_INVALID)?,
                         Err(code) => return Ok(json!({"decision_error": code})),
                     }
@@ -146,6 +154,38 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounded_batch_uses_the_shared_match_limit_without_explanations() {
+        let row =
+            json!({"harness":"codex","scope":"global","action":"allow","rule_id":"catalog-allow"});
+        let rows = vec![row; guard_contracts::POLICY_DOCUMENT_MATCH_LIMIT + 1];
+        let cases: Vec<Value> = (0..MAX_CASES).map(|i| json!({
+            "id": format!("catalog-{i}"), "expect": {"effect": "block"}, "event": {"harness":"codex"},
+        })).collect();
+        let result =
+            dispatch(&json!({"rows": rows, "now": "2026-12-01T12:00:00Z", "cases": cases}))
+                .unwrap();
+        assert_eq!(result["passed"], MAX_CASES);
+        assert!(result["results"][0].get("candidates").is_none());
+    }
+
+    #[test]
+    fn oversized_work_is_refused_before_evaluating_rows() {
+        let rows = vec![
+            json!({"harness":"codex","scope":"global","action":"allow","rule_id":"catalog-allow"});
+            1025
+        ];
+        let cases = vec![
+            json!({"id":"catalog", "expect":{"effect":"allow"}, "event":{"harness":"codex"}});
+            MAX_CASES
+        ];
+        assert_eq!(
+            dispatch(&json!({"rows": rows, "now":"2026-12-01T12:00:00Z", "cases": cases}))
+                .unwrap_err(),
+            WORK_LIMIT,
+        );
+    }
 
     #[test]
     fn authoring_run_decides_in_order_and_counts_only_passes() {
