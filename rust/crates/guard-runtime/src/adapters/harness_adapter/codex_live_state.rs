@@ -38,7 +38,7 @@ pub(super) use crate::codex_hook_manifest_refusal::UNAVAILABLE;
 /// Launch needs the authenticated live state. A registration that merely
 /// intercepts a shell event is insufficient proof of ownership.
 pub(super) fn authorize_shell_launch(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
-    let answer = live_hook_state(ctx, fields)?;
+    let answer = read_state(ctx, fields, true)?;
     let state: Value = serde_json::from_str(answer["state"].as_str().ok_or(Failure::Invalid)?)
         .map_err(|_| Failure::Invalid)?;
     if state["shell_protection_active"] != true {
@@ -57,6 +57,10 @@ pub(super) fn authorize_shell_launch(ctx: &Ctx, fields: &Map<String, Value>) -> 
 /// `budget_spent`. Doctor can send its base diagnostics to receive warnings
 /// and setup status from the same authenticated read.
 pub(super) fn live_hook_state(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
+    read_state(ctx, fields, false)
+}
+
+fn read_state(ctx: &Ctx, fields: &Map<String, Value>, launch: bool) -> Step<Value> {
     let doctor = fields
         .get("doctor")
         .map(|value| {
@@ -85,6 +89,14 @@ pub(super) fn live_hook_state(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Va
         json_hooks,
         tokens,
     } = LiveHooks::read(ctx);
+    if launch
+        && !super::codex_config_hooks::shell_ready(ctx, fields, &toml_hooks, &tokens, &config)?
+    {
+        return Err(Failure::Runtime(format!(
+            "{}: Codex shell hooks are disabled or untrusted. Check /hooks and run `hol-guard install codex`.",
+            super::codex::HOOK_UNAVAILABLE
+        )));
+    }
     let live = live_hooks(&toml_hooks, &json_hooks);
     let state = verified_live_state(ctx, spec, fields, &config, live, &tokens)?;
     let integrity = match pyjson::parse(&Value::Object(state).to_string()) {

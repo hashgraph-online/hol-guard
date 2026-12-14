@@ -53,7 +53,7 @@ def codex_doctor_result(
 
 def _require_authoritative_shell_hook(context: HarnessContext) -> None:
     answer = codex_harness_client.live_hook_ask("authorize_shell_launch", context)
-    if answer.get("authorized") is not True:
+    if set(answer) != {"authorized"} or answer["authorized"] is not True:
         raise RuntimeError("Invalid native Codex launch authorization")
 
 
