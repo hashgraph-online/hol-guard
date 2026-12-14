@@ -3,7 +3,7 @@
   "id": "mcp.obscrawl",
   "version": "1.0.0",
   "name": "ObsCrawl",
-  "description": "Reviews ObsCrawl's tools that fetch web pages through a local headless browser, run in-page JavaScript, or write crawl output, screenshots and PDFs to disk; pack only zips a local crawl folder and keeps Guard's usual handling. Off until you turn it on.",
+  "description": "Reviews ObsCrawl's tools that fetch web pages through a local headless browser, run in-page JavaScript, or write local files such as crawl output, screenshots, PDFs and ZIP archives. Off until you turn it on.",
   "trustClass": "external",
   "activation": "opt-in",
   "publisher": {
@@ -65,7 +65,7 @@
     },
     {
       "name": "pack",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "other",
@@ -81,6 +81,6 @@
     "act runs click, scroll and eval steps inside the fetched page; read eval steps before approving, since they execute JavaScript on that site.",
     "Give each crawl a fresh out_dir under a scratch folder: reusing a folder adds or rewrites page files in it. Paths with .. components are refused.",
     "crawl respects robots.txt unless ignore_robots is set; keep it unset, and keep limit and max_depth small.",
-    "pack only zips a local crawl folder and makes no network calls."
+    "Before approving pack, check the source directory and choose a new ZIP path in a scratch folder. The archive writer can overwrite an existing output file."
   ]
 }
