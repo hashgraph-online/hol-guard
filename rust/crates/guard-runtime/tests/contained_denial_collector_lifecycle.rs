@@ -9,8 +9,11 @@
 #![cfg(target_os = "macos")]
 
 use std::io::{BufRead, BufReader};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
+
+const STEP_TIMEOUT: Duration = Duration::from_secs(5);
 
 fn runtime_bin() -> &'static str {
     env!("CARGO_BIN_EXE_hol-guard-runtime")
@@ -63,6 +66,34 @@ fn wait_until_pid_gone(pid: u32, timeout: Duration) -> bool {
     false
 }
 
+fn read_line_bounded(
+    mut reader: BufReader<std::process::ChildStdout>,
+    timeout: Duration,
+) -> (String, BufReader<std::process::ChildStdout>) {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        let res = reader.read_line(&mut line).map(|_| (line, reader));
+        let _ = tx.send(res);
+    });
+    rx.recv_timeout(timeout)
+        .expect("timed out waiting for stdout line")
+        .expect("read stdout line")
+}
+
+fn wait_child_bounded(child: &mut Child, timeout: Duration) -> ExitStatus {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if let Some(status) = child.try_wait().expect("try_wait") {
+            return status;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    panic!("child {} did not exit within {:?}", child.id(), timeout);
+}
+
 fn spawn_relay() -> (Child, BufReader<std::process::ChildStdout>) {
     let mut child = Command::new(runtime_bin())
         .arg("__guard-denial-log-relay")
@@ -78,22 +109,21 @@ fn spawn_relay() -> (Child, BufReader<std::process::ChildStdout>) {
 #[test]
 fn normal_exit_and_repeated_cycles_leave_no_leaked_log_streams() {
     for _ in 0..3 {
-        let (mut relay, mut reader) = spawn_relay();
-        let mut header = String::new();
-        reader.read_line(&mut header).expect("read header");
+        let (mut relay, reader) = spawn_relay();
+        let (header, _reader) = read_line_bounded(reader, STEP_TIMEOUT);
         assert!(
             !header.is_empty(),
             "expected /usr/bin/log stream header line"
         );
-        let log_pid = wait_for_child_log_stream(relay.id(), Duration::from_secs(3))
+        let log_pid = wait_for_child_log_stream(relay.id(), STEP_TIMEOUT)
             .expect("expected child /usr/bin/log stream under relay");
 
         // Normal owner shutdown: close the liveness pipe.
         drop(relay.stdin.take());
-        let status = relay.wait().expect("reap relay");
+        let status = wait_child_bounded(&mut relay, STEP_TIMEOUT);
         assert!(status.success(), "relay exited with {status}");
         assert!(
-            wait_until_pid_gone(log_pid, Duration::from_secs(3)),
+            wait_until_pid_gone(log_pid, STEP_TIMEOUT),
             "owned /usr/bin/log stream {log_pid} leaked after normal shutdown"
         );
     }
@@ -102,12 +132,9 @@ fn normal_exit_and_repeated_cycles_leave_no_leaked_log_streams() {
 #[test]
 fn abrupt_owner_sigkill_reaps_owned_log_stream_while_concurrent_monitor_survives() {
     // Monitor B: surviving concurrent monitor owned directly by this test.
-    let (mut survivor_relay, mut survivor_reader) = spawn_relay();
-    let mut survivor_header = String::new();
-    survivor_reader
-        .read_line(&mut survivor_header)
-        .expect("survivor header");
-    let survivor_log_pid = wait_for_child_log_stream(survivor_relay.id(), Duration::from_secs(3))
+    let (mut survivor_relay, survivor_reader) = spawn_relay();
+    let (_survivor_header, _survivor_reader) = read_line_bounded(survivor_reader, STEP_TIMEOUT);
+    let survivor_log_pid = wait_for_child_log_stream(survivor_relay.id(), STEP_TIMEOUT)
         .expect("survivor /usr/bin/log stream");
 
     // Monitor A: separate owner process that holds the liveness pipe open to its
@@ -126,22 +153,19 @@ fn abrupt_owner_sigkill_reaps_owned_log_stream_while_concurrent_monitor_survives
         .stderr(Stdio::null())
         .spawn()
         .expect("spawn owner A");
-    let mut owner_a_out = BufReader::new(owner_a.stdout.take().expect("owner A stdout"));
-    let mut relay_a_pid_line = String::new();
-    owner_a_out
-        .read_line(&mut relay_a_pid_line)
-        .expect("relay A pid");
+    let owner_a_out = BufReader::new(owner_a.stdout.take().expect("owner A stdout"));
+    let (relay_a_pid_line, _owner_a_out) = read_line_bounded(owner_a_out, STEP_TIMEOUT);
     let relay_a_pid: u32 = relay_a_pid_line.trim().parse().expect("parse relay A pid");
-    let log_a_pid = wait_for_child_log_stream(relay_a_pid, Duration::from_secs(3))
-        .expect("owner A /usr/bin/log stream");
+    let log_a_pid =
+        wait_for_child_log_stream(relay_a_pid, STEP_TIMEOUT).expect("owner A /usr/bin/log stream");
 
     // Abruptly SIGKILL Owner A (simulates crash / OOM / forced termination).
     owner_a.kill().expect("SIGKILL owner A");
-    let _ = owner_a.wait();
+    let _ = wait_child_bounded(&mut owner_a, STEP_TIMEOUT);
 
     // Owner A's /usr/bin/log stream MUST exit promptly without leaking to PPID 1.
     assert!(
-        wait_until_pid_gone(log_a_pid, Duration::from_secs(3)),
+        wait_until_pid_gone(log_a_pid, STEP_TIMEOUT),
         "owner A /usr/bin/log stream {log_a_pid} leaked after owner SIGKILL"
     );
 
@@ -156,10 +180,10 @@ fn abrupt_owner_sigkill_reaps_owned_log_stream_while_concurrent_monitor_survives
 
     // Cleanly shut down Monitor B and confirm return to baseline.
     drop(survivor_relay.stdin.take());
-    let status = survivor_relay.wait().expect("reap survivor relay");
+    let status = wait_child_bounded(&mut survivor_relay, STEP_TIMEOUT);
     assert!(status.success(), "survivor relay exited with {status}");
     assert!(
-        wait_until_pid_gone(survivor_log_pid, Duration::from_secs(3)),
+        wait_until_pid_gone(survivor_log_pid, STEP_TIMEOUT),
         "survivor /usr/bin/log stream {survivor_log_pid} leaked after shutdown"
     );
 }

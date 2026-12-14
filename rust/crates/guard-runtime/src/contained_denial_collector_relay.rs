@@ -7,25 +7,28 @@
 //! by `launchd` (`PPID 1`) and stays alive indefinitely.
 //!
 //! This internal subcommand ties one `/usr/bin/log stream` child to its owner
-//! through a stdin liveness pipe:
+//! through a stdin liveness pipe using a single-threaded `kqueue` wait:
 //! - `/usr/bin/log` inherits stdout directly (zero-copy event delivery).
-//! - The relay blocks on `stdin.read()` at zero CPU until the owner closes the
-//!   liveness pipe or exits for any reason (including `SIGKILL`).
-//! - On EOF, the relay sends `SIGTERM` to its own `/usr/bin/log` child, waits
-//!   for a bounded grace period, escalates to `SIGKILL` if needed, reaps it,
-//!   and exits.
+//! - `kqueue` waits at zero CPU for either `EVFILT_READ` (EOF on stdin) or
+//!   `EVFILT_PROC` (`NOTE_EXIT` on the `/usr/bin/log` child).
+//! - Because this thread exclusively owns `Child`, it never signals a reaped
+//!   or reused PID. On owner EOF it sends `SIGTERM`, waits up to `TERM_GRACE`,
+//!   escalates to `SIGKILL` if needed, reaps the child, and exits.
 
 #![cfg(target_os = "macos")]
 
 use std::io::Read;
-use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::os::fd::AsRawFd;
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
+
+use nix::sys::event::{EventFilter, EventFlag, FilterFlag, KEvent, Kqueue};
+use nix::sys::signal::{kill, Signal};
+use nix::unistd::Pid;
 
 pub(crate) const COMMAND: &str = "__guard-denial-log-relay";
 const TERM_GRACE: Duration = Duration::from_millis(250);
-const KILL_GRACE: Duration = Duration::from_millis(250);
+const POLL_STEP: Duration = Duration::from_millis(15);
 
 /// Run the owner-bound `/usr/bin/log stream` relay until stdin closes or the
 /// child exits on its own.
@@ -50,78 +53,101 @@ pub(crate) fn run(args: &[String]) -> i32 {
         Err(_) => return 1,
     };
 
-    let child_pid = Arc::new(AtomicI32::new(i32::try_from(child.id()).unwrap_or(0)));
-    let owner_closing = Arc::new(AtomicBool::new(false));
-    let exited = Arc::new((Mutex::new(false), Condvar::new()));
+    let Ok(kq) = Kqueue::new() else {
+        terminate_and_reap(&mut child);
+        return 1;
+    };
+    let stdin_fd = std::io::stdin().as_raw_fd() as usize;
+    let child_ident = child.id() as usize;
+    let changes = [
+        KEvent::new(
+            stdin_fd,
+            EventFilter::EVFILT_READ,
+            EventFlag::EV_ADD | EventFlag::EV_ENABLE,
+            FilterFlag::empty(),
+            0,
+            0,
+        ),
+        KEvent::new(
+            child_ident,
+            EventFilter::EVFILT_PROC,
+            EventFlag::EV_ADD | EventFlag::EV_ENABLE | EventFlag::EV_ONESHOT,
+            FilterFlag::NOTE_EXIT,
+            0,
+            0,
+        ),
+    ];
+    if kq.kevent(&changes, &mut [], None).is_err() {
+        terminate_and_reap(&mut child);
+        return 1;
+    }
 
-    let reaper_pid = Arc::clone(&child_pid);
-    let reaper_closing = Arc::clone(&owner_closing);
-    let reaper_exited = Arc::clone(&exited);
-    let _ = std::thread::Builder::new()
-        .name("guard-denial-log-reaper".to_owned())
-        .spawn(move || {
-            let status = child.wait();
-            reaper_pid.store(0, Ordering::SeqCst);
-            let (lock, cvar) = &*reaper_exited;
-            *lock.lock().unwrap_or_else(|e| e.into_inner()) = true;
-            cvar.notify_all();
-            if !reaper_closing.load(Ordering::SeqCst) {
-                let code = status.ok().and_then(|s| s.code()).unwrap_or(1);
-                std::process::exit(code);
-            }
-        });
-
-    // Block in the kernel until the owner closes the liveness pipe or dies.
-    let mut stdin = std::io::stdin().lock();
+    let mut events = [KEvent::new(
+        0,
+        EventFilter::EVFILT_READ,
+        EventFlag::empty(),
+        FilterFlag::empty(),
+        0,
+        0,
+    ); 4];
     let mut buf = [0u8; 64];
+    let mut stdin = std::io::stdin().lock();
+
     loop {
-        match stdin.read(&mut buf) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => continue,
+        let count = match kq.kevent(&[], &mut events, None) {
+            Ok(n) => n,
+            Err(nix::errno::Errno::EINTR) => continue,
+            Err(_) => {
+                terminate_and_reap(&mut child);
+                return 1;
+            }
+        };
+        for event in &events[..count] {
+            match event.filter() {
+                Ok(EventFilter::EVFILT_PROC) => {
+                    let code = child
+                        .wait()
+                        .ok()
+                        .and_then(|status| status.code())
+                        .unwrap_or(1);
+                    return code;
+                }
+                Ok(EventFilter::EVFILT_READ) => {
+                    if event.flags().contains(EventFlag::EV_EOF) && event.data() == 0 {
+                        terminate_and_reap(&mut child);
+                        return 0;
+                    }
+                    match stdin.read(&mut buf) {
+                        Ok(0) | Err(_) => {
+                            terminate_and_reap(&mut child);
+                            return 0;
+                        }
+                        Ok(_) => {}
+                    }
+                }
+                _ => {}
+            }
         }
     }
-
-    owner_closing.store(true, Ordering::SeqCst);
-    terminate_and_reap(&child_pid, &exited);
-    0
 }
 
-fn terminate_and_reap(child_pid: &AtomicI32, exited: &(Mutex<bool>, Condvar)) {
-    let pid = child_pid.load(Ordering::SeqCst);
-    if pid > 0 {
-        let _ = nix::sys::signal::kill(
-            nix::unistd::Pid::from_raw(pid),
-            nix::sys::signal::Signal::SIGTERM,
-        );
-    }
-    if wait_for_exit(exited, TERM_GRACE) {
+fn terminate_and_reap(child: &mut Child) {
+    if matches!(child.try_wait(), Ok(Some(_))) {
         return;
     }
-    let pid = child_pid.load(Ordering::SeqCst);
-    if pid > 0 {
-        let _ = nix::sys::signal::kill(
-            nix::unistd::Pid::from_raw(pid),
-            nix::sys::signal::Signal::SIGKILL,
-        );
-    }
-    let _ = wait_for_exit(exited, KILL_GRACE);
-}
-
-fn wait_for_exit(exited: &(Mutex<bool>, Condvar), budget: Duration) -> bool {
-    let (lock, cvar) = exited;
-    let deadline = Instant::now() + budget;
-    let mut done = lock.lock().unwrap_or_else(|e| e.into_inner());
-    while !*done {
-        let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
-            return false;
-        };
-        let (guard, result) = cvar
-            .wait_timeout(done, remaining)
-            .unwrap_or_else(|e| e.into_inner());
-        done = guard;
-        if result.timed_out() && !*done {
-            return false;
+    if let Ok(pid) = i32::try_from(child.id()) {
+        if pid > 0 {
+            let _ = kill(Pid::from_raw(pid), Signal::SIGTERM);
         }
     }
-    true
+    let deadline = Instant::now() + TERM_GRACE;
+    while Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(Some(_)) => return,
+            Ok(None) => std::thread::sleep(POLL_STEP),
+            Err(_) => break,
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
