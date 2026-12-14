@@ -197,6 +197,7 @@ def write_dashboard_update_outcome(
         latest_version = candidate if isinstance(candidate, str) else None
     current_version = update_payload.get("resulting_version") or update_payload.get("current_version")
     retry_command = update_payload.get("retry_command")
+    started_at: object = None
     if planner_unverified:
         # A detached worker may persist only its own scheduled attempt.
         reservation = read_dashboard_update_lock(guard_home)
@@ -207,7 +208,9 @@ def write_dashboard_update_outcome(
             or reservation.get("runner_pid") != os.getpid()
         ):
             return
-        latest_version = reservation.get("target_version")
+        attempted = version_check.get("attempted_latest_version") if isinstance(version_check, dict) else None
+        latest_version = attempted if isinstance(attempted, str) and attempted else reservation.get("target_version")
+        started_at = reservation.get("started_at")
         current_version = current_version or reservation.get("previous_version")
         if not isinstance(latest_version, str) or not latest_version or not isinstance(current_version, str):
             return
@@ -215,6 +218,7 @@ def write_dashboard_update_outcome(
     outcome = {
         "status": status,
         "attempted_at": datetime.now(timezone.utc).isoformat(),
+        **({"started_at": started_at} if isinstance(started_at, str) else {}),
         "current_version": current_version,
         "target_version": latest_version,
         "retry_command": retry_command if isinstance(retry_command, str) else None,
@@ -254,6 +258,9 @@ def merge_dashboard_update_outcome(
             message = outcome.get("message")
             if isinstance(message, str) and message.strip():
                 payload["update_attempt_message"] = message.strip()
+                started_at = outcome.get("started_at")
+                if isinstance(started_at, str) and started_at:
+                    payload["update_attempt_started_at"] = started_at
             return payload  # Keep an explicit retry available.
         clear_dashboard_update_outcome(guard_home)
         return payload
@@ -529,6 +536,7 @@ def schedule_guard_dashboard_update(
         "scheduled": True,
         "message": "Guard will update, restart briefly, and reload this dashboard.",
         "runner_pid": process.pid,
+        "started_at": reservation["started_at"],
         "previous_version": status_payload.get("current_version"),
         "target_version": status_payload.get("latest_version"),
     }

@@ -392,6 +392,31 @@ assert(
   "the planner refusal should be visible even when a retry is available",
 );
 
+const attemptedAt = "2026-12-14T12:00:00+00:00";
+const completedPlannerAttempt = normalizeGuardUpdateStatus({
+  ...plannerRetry,
+  update_attempt_started_at: attemptedAt,
+  update_in_progress: false,
+});
+const plannerReconnect = {
+  expectedPreviousVersion: "2.0.741",
+  expectedLatestVersion: "2.0.743",
+  sawUpdateInProgress: false,
+  scheduledStartedAt: attemptedAt,
+};
+assert(
+  updateReconnectSucceeded(completedPlannerAttempt, plannerReconnect),
+  "reconnect should finish when the authenticated daemon reports this completed attempt",
+);
+assert(
+  !updateReconnectSucceeded(completedPlannerAttempt, { ...plannerReconnect, scheduledStartedAt: "older" }),
+  "an older attempt cannot complete the reconnect",
+);
+assert(
+  !updateReconnectSucceeded({ ...completedPlannerAttempt, update_in_progress: true }, plannerReconnect),
+  "a running attempt must not complete the reconnect",
+);
+
 const currentSeriesMarkup = renderToStaticMarkup(
   createElement(GuardUpdatePanel, {
     updateStatus: normalizeGuardUpdateStatus({

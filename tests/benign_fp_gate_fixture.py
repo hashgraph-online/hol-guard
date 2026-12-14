@@ -212,6 +212,8 @@ class BenignFixture:
             "ci_checkout": self.home / "ci-checkout",
             "home_project": self.home / "project",
             "home_sibling": self.home / "other-project",
+            # A folder that only holds checkouts: no project marker of its own.
+            "code_folder": self.home / "Code",
             "org_app": self.org / "app-portal",
             # The docs folder of a sibling checkout whose design folder commits a design tool's dot-folder.
             "docs_site_docs": self.org / "docs-site" / "docs",

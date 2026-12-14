@@ -20627,6 +20627,9 @@ function updateReconnectSucceeded(status, options) {
   if (status.current_version !== options.expectedPreviousVersion) {
     return true;
   }
+  if (options.scheduledStartedAt && status.update_attempt_started_at === options.scheduledStartedAt && status.update_attempt_message?.trim()) {
+    return true;
+  }
   return options.sawUpdateInProgress === true;
 }
 function isHexDigest(value) {
@@ -23076,6 +23079,7 @@ function normalizeGuardUpdateStatus(raw, fallbackReleaseChannel = null) {
     update_suppressed: value.update_suppressed === true ? true : void 0,
     retry_command: typeof value.retry_command === "string" ? value.retry_command : void 0,
     update_attempt_message: typeof value.update_attempt_message === "string" ? value.update_attempt_message : void 0,
+    update_attempt_started_at: stringValue$1(value.update_attempt_started_at) ?? void 0,
     release_channel: isGuardUpdateChannel(value.release_channel) ? value.release_channel : fallbackReleaseChannel ?? "stable",
     update_mode: value.update_mode === "ask" || value.update_mode === "off" ? value.update_mode : "automatic"
   };
@@ -23126,6 +23130,7 @@ async function scheduleGuardUpdate(options) {
   }
   return {
     scheduled: booleanValue$1(payload.scheduled),
+    started_at: stringValue$1(payload.started_at) ?? void 0,
     message: stringValue$1(payload.message) ?? void 0,
     error: stringValue$1(payload.error) ?? void 0
   };
@@ -25659,7 +25664,7 @@ function useGuardUpdate(options) {
     };
   }, [enabled, refreshUpdateStatus]);
   const waitForReconnect = reactExports.useCallback(
-    async (expectedPreviousVersion, expectedLatestVersion, authorization) => {
+    async (expectedPreviousVersion, expectedLatestVersion, authorization, scheduledStartedAt) => {
       reconnectStartedAt.current = Date.now();
       let sawUpdateInProgress = false;
       while (Date.now() - (reconnectStartedAt.current ?? Date.now()) < RECONNECT_TIMEOUT_MS) {
@@ -25668,7 +25673,8 @@ function useGuardUpdate(options) {
             expectedPreviousVersion,
             expectedLatestVersion,
             sawUpdateInProgress,
-            authorization
+            authorization,
+            scheduledStartedAt
           });
           if (!reconnectResult) {
             throw new Error("Guard daemon not found");
@@ -25726,7 +25732,8 @@ function useGuardUpdate(options) {
         const redirected = await waitForReconnect(
           params.expectedPreviousVersion,
           params.expectedLatestVersion,
-          reconnectAuthorization
+          reconnectAuthorization,
+          scheduleResult.started_at
         );
         if (!redirected) {
           window.location.reload();

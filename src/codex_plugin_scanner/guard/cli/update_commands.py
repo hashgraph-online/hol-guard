@@ -18,7 +18,7 @@ import sysconfig
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from contextvars import ContextVar
 from pathlib import Path
 from urllib.parse import ParseResult, urlparse
@@ -91,6 +91,21 @@ from .update_native_wheel import (
     failure_payload as native_wheel_failure_payload,
 )
 from .update_opencode import _refresh_opencode_pretool_plugin
+from .update_outcome_copy import (
+    _is_newer_version as _is_newer_version,
+)
+from .update_outcome_copy import (
+    _merge_version_checks as _merge_version_checks,
+)
+from .update_outcome_copy import (
+    _planned_update_message as _planned_update_message,
+)
+from .update_outcome_copy import (
+    _success_message as _success_message,
+)
+from .update_outcome_copy import (
+    already_current_update_message as already_current_update_message,
+)
 from .update_release_candidates import (
     PLAN_UNAVAILABLE_MESSAGE,
     PLAN_UNAVAILABLE_REASON,
@@ -1706,42 +1721,6 @@ def _version_changed(current_version: str, resulting_version: str) -> bool:
     )
 
 
-def _merge_version_checks(
-    initial_version_check: object,
-    post_version_check: object,
-    resulting_version: str,
-) -> dict[str, object]:
-    if isinstance(post_version_check, dict) and candidate_plan_unavailable(post_version_check):
-        if isinstance(initial_version_check, dict) and initial_version_check.get("update_available") is True:
-            intended = initial_version_check.get("latest_version")
-            if isinstance(intended, str) and intended:
-                return {**post_version_check, "attempted_latest_version": intended}
-        return post_version_check
-    if isinstance(post_version_check, dict) and post_version_check.get("update_available") is not None:
-        return post_version_check
-    if isinstance(initial_version_check, dict):
-        merged = dict(initial_version_check)
-        latest_version = merged.get("latest_version")
-        if isinstance(latest_version, str) and latest_version.strip() and resulting_version not in {"", "unknown"}:
-            try:
-                if Version(resulting_version) >= Version(latest_version.strip()):
-                    merged["update_available"] = False
-                    merged["status"] = "current"
-                    merged["current_version"] = resulting_version
-            except InvalidVersion:
-                pass
-        return merged
-    if isinstance(post_version_check, dict):
-        return post_version_check
-    return {
-        "source": "pypi",
-        "status": "unavailable",
-        "current_version": None,
-        "latest_version": None,
-        "update_available": None,
-    }
-
-
 def _stale_retry_command(payload: dict[str, object]) -> str:
     if str(payload.get("upgrade_source") or "") == "local_wheel":
         return ""
@@ -1764,69 +1743,6 @@ def _safe_update_retry_command(wheel_path: Path | None, *, include_alpha: bool =
     if wheel_path is not None:
         command.extend(["--wheel", str(wheel_path)])
     return _shell_command(command)
-
-
-def _success_message(
-    *,
-    status: str,
-    current_version: str,
-    resulting_version: str,
-    version_check: object = None,
-    retry_command: str = "",
-) -> str:
-    if status == "blocked":
-        return "HOL Guard update is blocked by incompatible package dependencies."
-    if status == "stale":
-        if candidate_plan_unavailable(version_check) and isinstance(version_check, dict):
-            attempted_version = version_check.get("attempted_latest_version")
-            if isinstance(attempted_version, str):
-                return (
-                    f"HOL Guard is still at {resulting_version}; the attempted update to {attempted_version} "
-                    "did not change it, and the latest release could not be rechecked."
-                )
-        latest_version = None
-        if isinstance(version_check, dict):
-            latest = version_check.get("latest_version")
-            if isinstance(latest, str) and latest.strip():
-                latest_version = latest.strip()
-        installed_version = resulting_version or current_version
-        if latest_version and installed_version not in {"", "unknown"}:
-            message = f"HOL Guard {installed_version} is behind PyPI {latest_version} after the update attempt."
-        else:
-            message = "HOL Guard is behind the latest PyPI release."
-        if retry_command:
-            return f"{message} Run: {retry_command}"
-        return message
-    if status == "current":
-        return already_current_update_message(version_check if isinstance(version_check, dict) else None)
-    if status == "updated" and current_version == resulting_version:
-        return "HOL Guard source was repaired successfully."
-    if (
-        current_version
-        and resulting_version
-        and current_version != "unknown"
-        and resulting_version != "unknown"
-        and current_version != resulting_version
-    ):
-        return f"Updated HOL Guard from {current_version} to {resulting_version}."
-    return "HOL Guard update completed successfully."
-
-
-def _planned_update_message(
-    *,
-    version_check: dict[str, object],
-    use_pypi: bool,
-    wheel_path: Path | None = None,
-) -> str:
-    if wheel_path is not None:
-        return "Review the planned local wheel install command before updating."
-    if use_pypi:
-        if version_check.get("update_available") is True:
-            latest_version = version_check.get("latest_version")
-            if isinstance(latest_version, str) and latest_version.strip():
-                return f"Review the planned PyPI install command to update to {latest_version.strip()}."
-        return "Review the planned PyPI install command to repair the install source."
-    return "Review the planned installer command before updating."
 
 
 def _success_notes(payload: dict[str, object]) -> list[str]:
@@ -2045,25 +1961,6 @@ def _alpha_liveness_checker(network_policy: ManagedNetworkPolicy | None = None) 
     )
 
 
-def already_current_update_message(version_check: Mapping[str, object] | None) -> str:
-    if not version_check:
-        return "HOL Guard is already current."
-    latest = version_check.get("latest_version")
-    reserved = version_check.get("reserved_alpha_version")
-    if (
-        isinstance(latest, str)
-        and latest.strip()
-        and isinstance(reserved, str)
-        and reserved.strip()
-        and _is_newer_version(reserved.strip(), latest.strip()) is True
-    ):
-        return (
-            f"HOL Guard is already current on PyPI ({latest.strip()}). "
-            f"GitHub reserved {reserved.strip()}, but that alpha is not published yet."
-        )
-    return "HOL Guard is already current."
-
-
 def select_reserved_alpha_version(refs: object, *, latest_pypi: str | None) -> str | None:
     """Return the newest reserved alpha on the same series as the live PyPI alpha."""
 
@@ -2280,15 +2177,6 @@ def _python_runtime_block_message(version_check: object) -> str:
         f"{runtime_label}. Reinstall HOL Guard with Python {requirement_label} (for example, Python 3.13 when "
         "the latest release requires <3.14), then rerun hol-guard update."
     )
-
-
-def _is_newer_version(latest_version: str, current_version: str) -> bool | None:
-    try:
-        latest = Version(latest_version)
-        current = Version(current_version)
-    except InvalidVersion:
-        return None
-    return latest > current
 
 
 def _current_version() -> str:

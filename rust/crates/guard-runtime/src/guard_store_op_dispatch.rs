@@ -391,6 +391,9 @@ pub(crate) fn dispatch(
         "settle_claimed_native_review" => {
             crate::guard_store_claimed_native_allow::settle_review(connection, guard_home, args)
         }
+        "select_claimed_native_review" => {
+            crate::guard_store_claimed_native_allow::select_review(connection, guard_home, args)
+        }
         "finish_claimed_native_review" => {
             crate::guard_store_claimed_native_allow::finish_review(connection, guard_home, args)
         }
