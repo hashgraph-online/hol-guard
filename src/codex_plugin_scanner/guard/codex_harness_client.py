@@ -24,6 +24,7 @@ from .codex_hook_manifest import CodexHookManifestSpec
 from .config import MAX_APPROVAL_WAIT_TIMEOUT_SECONDS, load_guard_config, resolve_guard_home
 from .harness_context import HarnessContext
 from .native_harness_client import ask
+from .native_runtime import _installed_package_root
 
 if TYPE_CHECKING:
     from .runtime_transition import TransitionFile
@@ -177,11 +178,9 @@ def raise_untrusted(untrusted: object) -> None:
 
 def codex_install_facts(context: HarnessContext) -> dict[str, object]:
     """What the runtime's Codex install and uninstall cannot read: this launch and the installed package's root."""
-    from . import codex_hook_self_binding
-
     return {
         "launch": _launch_facts(context),
-        "package_root": str(codex_hook_self_binding.install_package_root()),
+        "package_root": str(_installed_package_root()),
     }
 
 
