@@ -43,10 +43,10 @@ const OAUTH_ACCESS_TOKEN_REFRESH_SKEW_SECONDS: i64 = 60;
 /// `_ALLOWED_STAGING`, `_LOOPBACK`, `_DOCKER_LAB`) — bounds which hosts a
 /// `sync_url` may point at. HTTPS is required except for loopback and
 /// docker-lab hosts (local dev environments).
-const PRODUCTION_GUARD_ORIGINS: &[&str] = &["https://hol.org"];
-const STAGING_GUARD_ORIGINS: &[&str] = &["https://staging.hol.org"];
-const LOOPBACK_GUARD_HOSTS: &[&str] = &["127.0.0.1", "localhost", "::1"];
-const DOCKER_LAB_GUARD_HOSTS: &[&str] = &["host.docker.internal"];
+pub(crate) const PRODUCTION_GUARD_ORIGINS: &[&str] = &["https://hol.org"];
+pub(crate) const STAGING_GUARD_ORIGINS: &[&str] = &["https://staging.hol.org"];
+pub(crate) const LOOPBACK_GUARD_HOSTS: &[&str] = &["127.0.0.1", "localhost", "::1"];
+pub(crate) const DOCKER_LAB_GUARD_HOSTS: &[&str] = &["host.docker.internal"];
 
 /// `runner.py:_OAUTH_REFRESH_CIRCUIT_*` bounds apply to the retry state
 /// machine: the nonce fast-path, bounded 429 waits, gateway retries, the

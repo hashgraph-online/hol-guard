@@ -124,10 +124,9 @@ pub(crate) fn dispatch_offer_target(args: &Value, guard_home: &str) -> KindResul
                 .ok_or(ERR_INVALID)
         })
         .transpose()?;
-    let opaque_target_id = target.as_deref().map(|target| {
-        let hash = format!("{:x}", Sha256::digest(format!("{harness}:{target}")));
-        format!("target-{}", &hash[..32])
-    });
+    let opaque_target_id = target
+        .as_deref()
+        .map(|target| opaque_target(&harness, target));
     Ok(json!({
         "harness": harness,
         "original_hook_attached": attached,
@@ -135,6 +134,11 @@ pub(crate) fn dispatch_offer_target(args: &Value, guard_home: &str) -> KindResul
         "opaque_target_id": opaque_target_id,
         "probe_session": harness == "codex" && !attached && !unavailable && target.is_some(),
     }))
+}
+
+pub(crate) fn opaque_target(harness: &str, target: &str) -> String {
+    let hash = format!("{:x}", Sha256::digest(format!("{harness}:{target}")));
+    format!("target-{}", &hash[..32])
 }
 
 /// `defer_request_resume_to_live_hook`'s precondition: the approval's Codex
@@ -177,7 +181,7 @@ pub(crate) fn defer_live(
 /// Keep the recovery gate and bounded transport pool aligned on every
 /// operation that might wait on a Codex socket.
 pub(crate) fn may_send(call: &str) -> bool {
-    matches!(call, "retry" | "local")
+    matches!(call, "retry" | "local" | "worker")
 }
 
 /// Route a saved local decision using one operation snapshot. An exited

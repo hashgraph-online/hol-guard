@@ -129,15 +129,20 @@ fn double_quoted_end(chars: &[char], mut index: usize) -> Option<usize> {
 }
 
 /// The index after a `$` expansion: `$NAME`, `${NAME}`, a special parameter
-/// or a lone `$`. Command and arithmetic substitution, ANSI-C and locale
-/// quoting, and any other `${...}` form are refused.
+/// or a lone `$`, and the trims and integer arithmetic [`super::expand`]
+/// reads. Command substitution, ANSI-C and locale quoting, and any other
+/// `${...}` or `$((...))` form are refused.
 fn expansion_end(chars: &[char], index: usize) -> Option<usize> {
     match chars.get(index + 1) {
-        Some('(' | '\'' | '"' | '[') => None,
+        Some('(') => super::expand::shape_end(chars, index),
+        Some('\'' | '"' | '[') => None,
         Some('{') => {
             let close = chars[index + 2..].iter().position(|&c| c == '}')? + index + 2;
             let name: String = chars[index + 2..close].iter().collect();
-            identifier(&name).then_some(close + 1)
+            if identifier(&name) {
+                return Some(close + 1);
+            }
+            super::expand::shape_end(chars, index)
         }
         _ => Some(index + 1),
     }

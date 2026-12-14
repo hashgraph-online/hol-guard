@@ -484,6 +484,10 @@ pub(crate) mod temp_cd;
 mod tests;
 
 #[cfg(test)]
+#[path = "chain_literals_display_whole_tests.rs"]
+mod display_whole_tests;
+
+#[cfg(test)]
 #[path = "chain_literals_gh_text_tests.rs"]
 mod gh_text_tests;
 
