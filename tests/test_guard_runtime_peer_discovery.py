@@ -14,7 +14,6 @@ import pytest
 from codex_plugin_scanner.guard import native_daemon_manage as manager
 from codex_plugin_scanner.guard.cli import (
     commands_dispatch_trust,
-    commands_support_service,
     extension_controls_commands,
 )
 from codex_plugin_scanner.guard.cli import product as product_module
@@ -147,25 +146,23 @@ def test_trust_doctor_uses_verified_desktop_endpoint_without_fresh_locator(
     assert payload["snapshot_fresh"] is False
 
 
-def test_daemon_status_uses_verified_desktop_endpoint_after_running_check(
+def test_legacy_daemon_status_keeps_verified_desktop_endpoint_after_running_check(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
+    from codex_plugin_scanner.guard.cli import daemon_status_legacy
+
     guard_home = tmp_path / "guard-home"
     monkeypatch.setattr(manager, "__version__", "3.0.88")
-    monkeypatch.setattr(commands_support_service, "_guard_daemon_pid_is_running", lambda _pid: True)
+    monkeypatch.setattr(daemon_status_legacy, "_guard_daemon_pid_is_running", lambda _pid: True)
     monkeypatch.setattr(
-        commands_support_service,
+        daemon_status_legacy,
         "_guard_daemon_pid_matches_command",
         lambda _pid, expected_guard_home=None: True,
     )
 
     with _signed_desktop_daemon(guard_home) as (daemon_url, _token):
-        result = commands_support_service._handle_daemon_status(guard_home, as_json=True)
-
-    output = json.loads(capsys.readouterr().out)
-    assert result == 0
+        output = daemon_status_legacy.legacy_daemon_status(guard_home, "3.0.88")
     assert output["running"] is True
     assert output["version"] == _DESKTOP_CORE_VERSION
     assert output["url"] == daemon_url

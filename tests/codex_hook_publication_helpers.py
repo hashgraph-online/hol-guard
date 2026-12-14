@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from codex_plugin_scanner.guard import codex_harness_client as adapter
-from codex_plugin_scanner.guard.codex_config import _Wire
 from codex_plugin_scanner.guard.codex_hook_file_integrity import (
     CodexHookIntegrityError,
     check_hook_validation_deadline,
@@ -28,6 +27,7 @@ from tests import codex_install_flow_support as flow
 from tests.codex_hook_paths_support import canonical_manifest_bytes, hook_secret_path
 from tests.codex_hook_registration_support import ask_hook_owners, install_fields
 from tests.codex_toml_support import dump_toml
+from tests.codex_wire_fixture import CodexFixtureWire
 
 if TYPE_CHECKING:
     from codex_plugin_scanner.guard.runtime_transition import TransitionFile
@@ -200,7 +200,7 @@ def install_config_hooks(
     # Codex skips a hook it has no trusted hash for, so an install that
     # cannot record trust refuses.
     owned = list(owned_bindings)
-    wire = _Wire(payload, owned)
+    wire = CodexFixtureWire(payload, owned)
     request: dict[str, object] = {
         "payload": wire.text(payload),
         "tokens": wire.meanings,
@@ -310,7 +310,7 @@ def remove_unlaunchable_guard_hook_events(
 ) -> tuple[dict[str, object], bool]:
     """Ask the native owner check to drop legacy Guard handlers whose program is gone."""
 
-    wire = _Wire(hooks)
+    wire = CodexFixtureWire(hooks)
     answer = ask_hook_owners(
         "unlaunchable", windows=windows, hooks=wire.text(hooks), statuses=sorted(legacy_status_messages)
     )

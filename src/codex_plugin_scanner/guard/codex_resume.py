@@ -89,24 +89,35 @@ def retry_request_resume(
     return resume
 
 
-def retry_worker_result(store: GuardStore, *, request_id: str, now: str, timeout_seconds: float) -> tuple[str, str]:
-    """Read the bounded result of a single retry without exposing the resume record."""
-    failure = ("failed", "codex_app_server_failed")
+def resume_worker(
+    store: GuardStore, *, request_id: str, now: str, timeout_seconds: float, offer: dict[str, object], action: str
+) -> object:
+    """Return only bound native evidence. Never retry an unanswered worker request."""
     try:
-        payload = _resume_call(store, call="retry", request_id=request_id, now=now, timeout_seconds=timeout_seconds)
+        payload = _resume_call(
+            store,
+            call="worker",
+            request_id=request_id,
+            now=now,
+            timeout_seconds=timeout_seconds,
+            worker_offer=offer,
+            action=action,
+        )
     except ValueError:
-        return failure
-    if payload is None or "error" in payload or not isinstance(payload.get("resume"), dict):
-        return failure
-    result = payload.get("worker_result")
-    if not isinstance(result, dict):
-        return failure
-    status, reason = result.get("status"), result.get("reason")
-    if not isinstance(status, str) or status not in {"resumed", "already_resumed", "manual_retry_required", "failed"}:
-        return failure
-    if not isinstance(reason, str) or not 1 <= len(reason) <= 128:
-        return failure
-    return status, reason
+        return None
+    if payload is None or set(payload) != {"result"} or not isinstance(result := payload["result"], dict):
+        return None
+    reason = result.get("reason")
+    if (
+        result.get("correlation_id") != offer["correlation_id"]
+        or result.get("capability") != offer["capability"]
+        or result.get("completed_at") != now
+        or result.get("status") not in ("resumed", "already_resumed", "manual_retry_required", "failed")
+        or not isinstance(reason, str)
+        or not 1 <= len(reason) <= 128
+    ):
+        return None
+    return result
 
 
 def local_request_resume(
@@ -168,6 +179,7 @@ def _resume_call(
     request_id: str,
     now: str,
     action: str | None = None,
+    worker_offer: dict[str, object] | None = None,
     force: bool = False,
     timeout_seconds: float | None = None,
 ) -> dict[str, object] | None:
@@ -197,6 +209,8 @@ def _resume_call(
         "codex_home": os.environ.get("CODEX_HOME", "").strip() or None,
         "timeout_ms": timeout_ms,
     }
+    if worker_offer is not None:
+        wire["worker_offer"] = worker_offer
     if not ensure_resident_prerequisite(home):
         return None
     try:

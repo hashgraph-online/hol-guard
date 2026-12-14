@@ -35,7 +35,9 @@ from .github_reporting import (
 from .guard_coverage_bridge import build_guard_coverage_bridge, guard_coverage_markdown_lines
 from .hol_ci_report import publish_ci_report, report_folder
 from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, max_severity
+from .pr_comment_projection import NativePrCommentProjectionError
 from .quality_artifact import build_quality_artifact, write_quality_artifact
+from .quality_artifact_verification import QualityArtifactProjectionError
 from .reporting import should_fail_for_severity
 from .safe_output import write_text_atomic_no_follow
 from .scanner_analyzer_availability import NativeAnalyzerAvailabilityError
@@ -687,6 +689,9 @@ def main() -> int:
                 )
             except (NativeScoreDimensionsUnavailableError, NativeAnalyzerAvailabilityError) as error:
                 return fail_score_report(error)
+            except QualityArtifactProjectionError as error:
+                print(str(error), file=sys.stderr)
+                return finish(2)
             write_quality_artifact(Path(artifact_path), artifact)
             rendered = json.dumps(artifact, indent=2)
             print(f"Submission artifact written to {artifact_path}")
@@ -706,6 +711,9 @@ def main() -> int:
                     source_revision=github_sha or None,
                     now=scan_now,
                 )
+            except NativePrCommentProjectionError as error:
+                print(str(error), file=sys.stderr)
+                return 2
             except (NativeScoreDimensionsUnavailableError, NativeAnalyzerAvailabilityError) as error:
                 return fail_score_report(error)
 
@@ -882,12 +890,17 @@ def main() -> int:
             local_plugin_count = len(verification.plugin_results)
             skipped_target_count = len(verification.skipped_targets)
         verification_payload = build_verification_payload(verification)
-        pr_comment_body = build_verify_pr_comment_body(
-            verification_payload=verification_payload,
-            style=pr_comment_style,
-            max_findings_to_render=pr_comment_max_findings,
-            listing_hint_repository=pr_comment_listing_repository,
-        )
+        if manage_pr_comment and github_api_url_error is None and github_repository and github_token:
+            try:
+                pr_comment_body = build_verify_pr_comment_body(
+                    verification_payload=verification_payload,
+                    style=pr_comment_style,
+                    max_findings_to_render=pr_comment_max_findings,
+                    listing_hint_repository=pr_comment_listing_repository,
+                )
+            except NativePrCommentProjectionError as error:
+                print(str(error), file=sys.stderr)
+                return 2
         rendered = _render_verify_output(verification, output_format=output_format)
         verify_pass_for_summary = verification.verify_pass
         if output_path:
