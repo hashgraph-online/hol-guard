@@ -287,7 +287,11 @@ pub(super) fn cargo_caches(home: &Path) -> Vec<(&'static str, PathBuf)> {
         .iter()
         .filter_map(|relative| {
             let name = relative.rsplit('/').next()?;
-            Some((name, sealed_cache(home, relative)?))
+            let cache = sealed_cache(home, relative)?;
+            // A cache that resolves to `~/.cargo` itself (`registry -> .`)
+            // would grant `credentials.toml` beside it.
+            let cargo = home.join(".cargo").canonicalize().ok()?;
+            (cache != cargo).then_some((name, cache))
         })
         .collect()
 }

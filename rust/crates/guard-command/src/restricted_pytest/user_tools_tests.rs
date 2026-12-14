@@ -230,6 +230,12 @@ fn the_cargo_caches_and_rustup_are_granted_only_when_sealed() {
         .iter()
         .all(|(name, _)| *name == "registry" || *name == "git"));
 
+    // A cache that links back to `.cargo` itself would bring credentials.
+    let aliased = tree.dir("aliased", 0o755);
+    tree.dir("aliased/.cargo", 0o755);
+    symlink(".", aliased.join(".cargo/registry")).unwrap();
+    assert!(cargo_caches(&aliased).is_empty());
+
     // A writable `.cargo` lets anything be dropped into the granted trees.
     fs::set_permissions(home.join(".cargo"), fs::Permissions::from_mode(0o777)).unwrap();
     assert!(cargo_caches(&home).is_empty());
@@ -358,6 +364,13 @@ fn an_inherited_rustup_and_cargo_home_outside_home_is_granted_only_when_sealed()
     for state in [".hol-guard/rustup", ".ssh/rustup", ".claude/rustup"] {
         let inside = tree.dir(&format!("home/{state}/toolchains"), 0o755);
         assert_eq!(rustup_for(inside.parent().unwrap()), None, "{state}");
+    }
+
+    // A cache that links back to the home itself would bring credentials.
+    for alias in ["registry", "git"] {
+        let aliased = tree.dir(&format!("opt/cargo-{alias}"), 0o755);
+        symlink(".", aliased.join(alias)).unwrap();
+        assert!(cargo_for(&aliased).is_empty(), "{alias}");
     }
 
     // A home anyone can write could swap the toolchain the run executes.

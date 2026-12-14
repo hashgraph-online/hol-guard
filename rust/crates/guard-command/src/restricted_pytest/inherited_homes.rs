@@ -34,7 +34,9 @@ pub(super) fn cargo_caches(home: &Path, named: Option<&OsStr>) -> Vec<(&'static 
         .filter_map(|relative| {
             let name = relative.rsplit('/').next()?;
             let cache = root.join(name).canonicalize().ok()?;
-            (cache.starts_with(&root) && cache.is_dir() && sealed_ancestry(&cache))
+            // A cache that resolves to the home itself (`registry -> .`) would
+            // grant `credentials.toml` beside it.
+            (cache != root && cache.starts_with(&root) && cache.is_dir() && sealed_ancestry(&cache))
                 .then_some((name, cache))
         })
         .collect()
