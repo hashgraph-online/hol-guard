@@ -132,10 +132,10 @@ fn required(object: Option<&JsonObject>) -> Check {
     let missing: Vec<_> = ["name", "version", "description"]
         .into_iter()
         .filter(|field| {
-            !object
+            object
                 .get(*field)
                 .and_then(Value::as_str)
-                .is_some_and(|s| !s.is_empty())
+                .is_none_or(str::is_empty)
         })
         .collect();
     if missing.is_empty() {

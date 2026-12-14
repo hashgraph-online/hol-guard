@@ -134,6 +134,23 @@ mod tests {
     }
 
     #[test]
+    fn required_fields_distinguish_nonempty_strings_from_missing_or_nontext_values() {
+        for field in ["name", "version", "description"] {
+            for value in [Value::Null, serde_json::json!(false), serde_json::json!("")] {
+                let mut input = request();
+                input["object"][field] = value;
+                let rows = evaluate(&input).unwrap();
+                assert_eq!(rows["checks"][2]["points"], 0, "{field}");
+            }
+            let mut input = request();
+            input["object"].as_object_mut().unwrap().remove(field);
+            let rows = evaluate(&input).unwrap();
+            assert_eq!(rows["checks"][2]["points"], 0, "{field}");
+        }
+        assert_eq!(evaluate(&request()).unwrap()["checks"][2]["points"], 5);
+    }
+
+    #[test]
     fn manifest_refuses_missing_or_duplicate_path_facts_and_oversized_input() {
         let mut value = request();
         value["path_facts"] = serde_json::json!([]);
