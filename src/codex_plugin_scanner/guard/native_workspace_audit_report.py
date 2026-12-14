@@ -8,7 +8,7 @@ from typing import Any, cast
 
 from .native_context import _resolve_digest_home
 from .native_package_approval_hash import _transport
-from .native_workspace_inventory import NativeWorkspaceInventoryError, check_audit_deadline
+from .native_workspace_inventory import NativeWorkspaceInventoryError, audit_transport_deadline, check_audit_deadline
 
 _FEATURE = "workspace-audit-batch-metadata-v1"
 _MAX_METADATA_BYTES = 512 * 1024
@@ -38,13 +38,15 @@ def native_merge_workspace_evaluations(evaluations: list[dict[str, object]], sto
         envelopes.append(envelope)
         encoded.append(document)
 
-    response = _transport(
-        {"query": {"query": "batch_metadata", "evaluations_json": encoded}},
-        _resolve_digest_home(Path(store.guard_home)),
-        operation="package_audit_projection",
-        feature=_FEATURE,
-        error=NativeWorkspaceInventoryError,
-    )
+    with audit_transport_deadline() as deadline:
+        response = _transport(
+            {"query": {"query": "batch_metadata", "evaluations_json": encoded}},
+            _resolve_digest_home(Path(store.guard_home)),
+            operation="package_audit_projection",
+            feature=_FEATURE,
+            error=NativeWorkspaceInventoryError,
+            deadline_monotonic=deadline,
+        )
     winner = response.get("winner")
     metadata = response.get("metadata")
     if (

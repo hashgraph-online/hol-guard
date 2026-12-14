@@ -228,45 +228,14 @@ fn page_values(items: &[Value], offset: usize) -> Result<(Vec<Value>, Option<usi
     Ok((page, (index < total).then_some(index)))
 }
 
-/// The existing audit artifact budget counts compact CPython ASCII JSON for
-/// each complete target, without an extra comma between those measured rows.
-const AUDIT_TARGET_PAGE_BYTES: usize = 512 * 1024;
-const TARGET_EXCEEDS_AUDIT_BOUND: &str = "workspace_inventory_target_exceeds_request_bound";
-
-fn audit_target_values(
-    items: &[Value],
-    offset: usize,
-    limit: usize,
-    project: impl Fn(&Value) -> Result<Value, String>,
-) -> Result<(Vec<Value>, Option<usize>), String> {
-    if offset > items.len() || (offset == items.len() && offset != 0) {
-        return Err(invalid());
-    }
-    let mut encoded = Vec::new();
-    let mut page = Vec::new();
-    let mut end = offset;
-    let mut bytes = 0;
-    for item in items.iter().skip(offset) {
-        let target = project(item)?;
-        encoded.clear();
-        guard_contracts::write_canonical_json_with_limit(
-            &target,
-            &mut encoded,
-            limit,
-            TARGET_EXCEEDS_AUDIT_BOUND,
-        )?;
-        if encoded.len() > limit {
-            return Err(TARGET_EXCEEDS_AUDIT_BOUND.to_owned());
-        }
-        if end != offset && encoded.len() > limit - bytes {
-            break;
-        }
-        bytes += encoded.len();
-        page.push(target);
-        end += 1;
-    }
-    Ok((page, (end < items.len()).then_some(end)))
-}
+#[path = "workspace_audit_target_page.rs"]
+mod audit_target_page;
+#[cfg(test)]
+use audit_target_page::AuditTargetPage;
+use audit_target_page::{
+    audit_target_values, AUDIT_TARGET_PAGE_BYTES, AUDIT_TARGET_TRANSPORT_BYTES,
+    TARGET_EXCEEDS_AUDIT_BOUND,
+};
 
 /// Largest explicit package target a reply carries. The target repeats the
 /// spec several times, so an oversized spec is refused before the reply is built
@@ -404,31 +373,38 @@ fn inventory_payload(
     {
         return Err(invalid());
     }
-    let (inventory, targets, next_offset) = if request.targets_only {
-        let result = if audit_chunk {
-            audit_target_values(
+    let (inventory, targets, next_offset, audit_chunk_ends) = if request.targets_only {
+        if audit_chunk {
+            match audit_target_values(
                 &items,
                 request.inventory_offset,
                 AUDIT_TARGET_PAGE_BYTES,
+                AUDIT_TARGET_TRANSPORT_BYTES,
                 scan_target,
-            )
-        } else {
-            page_values(&scan_targets(&items)?, request.inventory_offset)
-        };
-        let (targets, next_offset) = match result {
-            Err(error) if audit_chunk && error == TARGET_EXCEEDS_AUDIT_BOUND => {
-                // Carry the exact old public refusal across the authenticated
-                // envelope without sending any part of the refused target.
-                return Ok(json!({"target_bound_exceeded": true}));
+            ) {
+                Ok(page) => (
+                    Vec::new(),
+                    page.targets,
+                    page.next_offset,
+                    Some(page.chunk_ends),
+                ),
+                Err(error) if error == TARGET_EXCEEDS_AUDIT_BOUND => {
+                    // Carry the exact old public refusal across the authenticated
+                    // envelope without sending any part of the refused target.
+                    return Ok(json!({"target_bound_exceeded": true}));
+                }
+                Err(error) => return Err(error),
             }
-            other => other?,
-        };
-        (Vec::new(), targets, next_offset)
+        } else {
+            let (targets, next_offset) =
+                page_values(&scan_targets(&items)?, request.inventory_offset)?;
+            (Vec::new(), targets, next_offset, None)
+        }
     } else {
         let (page, next_offset) = page_values(&items, request.inventory_offset)?;
-        (page, Vec::new(), next_offset)
+        (page, Vec::new(), next_offset, None)
     };
-    Ok(json!({
+    let mut payload = json!({
         "manifest_paths": manifest_paths,
         "lockfile_paths": lockfile_paths,
         "sbom_paths": sbom_paths,
@@ -439,7 +415,11 @@ fn inventory_payload(
         "lockfile_warnings": warnings,
         "scan_targets": targets,
         "package_target": package_target,
-    }))
+    });
+    if let Some(ends) = audit_chunk_ends {
+        payload["audit_chunk_ends"] = json!(ends);
+    }
+    Ok(payload)
 }
 
 pub(crate) fn evaluate_workspace_inventory(

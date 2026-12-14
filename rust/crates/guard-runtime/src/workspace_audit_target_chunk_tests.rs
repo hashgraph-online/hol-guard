@@ -11,20 +11,52 @@ fn audit_target_pages_match_the_cpython_ascii_batch_boundary() {
     let second = r#"{"label":"\ud83e\udded"}"#.len();
     let bound = first + second;
     let identity = |value: &Value| Ok(value.clone());
-    let (page, after) = audit_target_values(&input, 0, bound, identity).unwrap();
-    assert_eq!(page, input[..2]);
-    assert_eq!(after, Some(2));
-    let (page, after) = audit_target_values(&input, after.unwrap(), bound, identity).unwrap();
-    assert_eq!(page, input[2..]);
-    assert_eq!(after, None);
+    let one = audit_target_values(&input, 0, bound, 512, identity).unwrap();
+    assert_eq!(one.targets, input);
+    assert_eq!(one.chunk_ends, [2, 3]);
+    assert_eq!(one.next_offset, None);
+    let transport_bound = serde_json::to_vec(&input[0]).unwrap().len()
+        + serde_json::to_vec(&input[1]).unwrap().len()
+        + 2;
+    let first_page = audit_target_values(&input, 0, bound, transport_bound, identity).unwrap();
+    assert_eq!(first_page.targets, input[..2]);
+    assert_eq!(first_page.chunk_ends, [2]);
+    assert_eq!(first_page.next_offset, Some(2));
+    let later = audit_target_values(&input, 2, bound, 512, identity).unwrap();
+    assert_eq!(later.targets, input[2..]);
+    assert_eq!(later.chunk_ends, [1]);
+    assert_eq!(later.next_offset, None);
     assert_eq!(
-        audit_target_values(&input, 0, first - 1, identity).unwrap_err(),
+        audit_target_values(&input, 0, first - 1, 512, identity).unwrap_err(),
         TARGET_EXCEEDS_AUDIT_BOUND
     );
     assert_eq!(
-        audit_target_values(&[], 0, bound, identity).unwrap(),
-        (Vec::new(), None)
+        audit_target_values(&[], 0, bound, 512, identity).unwrap(),
+        AuditTargetPage {
+            targets: vec![],
+            chunk_ends: vec![],
+            next_offset: None
+        }
     );
+}
+
+#[test]
+fn transport_page_never_returns_half_of_the_next_intent() {
+    let rows = [
+        json!("first"),
+        json!("next"),
+        json!("second"),
+        json!("last"),
+    ];
+    let project = |value: &Value| Ok(value.clone());
+    let first = audit_target_values(&rows, 0, 14, 18, project).unwrap();
+    assert_eq!(first.targets, rows[..1]);
+    assert_eq!(first.chunk_ends, [1]);
+    assert_eq!(first.next_offset, Some(1));
+    let following = audit_target_values(&rows, 1, 14, 18, project).unwrap();
+    assert_eq!(following.targets, rows[1..3]);
+    assert_eq!(following.chunk_ends, [2]);
+    assert_eq!(following.next_offset, Some(3));
 }
 
 #[test]
@@ -33,7 +65,7 @@ fn native_audit_pages_conserve_snapshot_and_stable_target_order() {
     let workspace = scratch.0.join("workspace");
     fs::create_dir_all(&workspace).unwrap();
     let sbom = workspace.join("fixture.cdx.json");
-    let components = (0..2_000)
+    let components = (0..5_000)
         .map(|index| {
             let name = format!("example-audit-component-{index:04}");
             json!({"name": name, "version": "1.0.0", "purl": format!("pkg:npm/{name}@1.0.0")})
@@ -64,7 +96,7 @@ fn native_audit_pages_conserve_snapshot_and_stable_target_order() {
         }
     }
     let legacy_elapsed = legacy_started.elapsed();
-    assert_eq!(expected.len(), 2_000);
+    assert_eq!(expected.len(), 5_000);
     let mut audit = request(
         &workspace,
         None,
@@ -75,6 +107,7 @@ fn native_audit_pages_conserve_snapshot_and_stable_target_order() {
     let chunked_started = std::time::Instant::now();
     let mut seen = Vec::new();
     let mut pages = 0;
+    let mut intents = 0;
     let mut second_page = None;
     loop {
         let bytes = evaluate_workspace_audit_target_chunk(&audit).unwrap();
@@ -82,20 +115,29 @@ fn native_audit_pages_conserve_snapshot_and_stable_target_order() {
         let envelope: Value = serde_json::from_slice(&bytes).unwrap();
         let payload = &envelope["payload"];
         let rows = payload["scan_targets"].as_array().unwrap();
-        let mut cost = 0;
-        let mut encoded = Vec::new();
-        for row in rows {
-            encoded.clear();
-            guard_contracts::write_canonical_json_with_limit(
-                row,
-                &mut encoded,
-                AUDIT_TARGET_PAGE_BYTES,
-                "bad_fixture",
-            )
-            .unwrap();
-            cost += encoded.len();
+        let ends = payload["audit_chunk_ends"].as_array().unwrap();
+        intents += ends.len();
+        let mut start = 0;
+        for end in ends {
+            let end = end.as_u64().unwrap() as usize;
+            assert!(start < end && end <= rows.len());
+            let mut cost = 0;
+            let mut encoded = Vec::new();
+            for row in &rows[start..end] {
+                encoded.clear();
+                guard_contracts::write_canonical_json_with_limit(
+                    row,
+                    &mut encoded,
+                    AUDIT_TARGET_PAGE_BYTES,
+                    "bad_fixture",
+                )
+                .unwrap();
+                cost += encoded.len();
+            }
+            assert!(cost <= AUDIT_TARGET_PAGE_BYTES);
+            start = end;
         }
-        assert!(cost <= AUDIT_TARGET_PAGE_BYTES);
+        assert_eq!(start, rows.len());
         seen.extend(rows.iter().cloned());
         pages += 1;
         if let Some(offset) = payload["next_offset"].as_u64() {
@@ -108,9 +150,13 @@ fn native_audit_pages_conserve_snapshot_and_stable_target_order() {
         }
     }
     assert!(pages > 1);
+    assert!(
+        pages < intents,
+        "multiple complete audit intents must fit a transport page"
+    );
     assert_eq!(seen, expected);
     eprintln!(
-        "2000-component audit fixture: inventory pages={legacy_pages}, elapsed={legacy_elapsed:?}; intent pages={pages}, elapsed={:?}",
+        "5000-component audit fixture: inventory pages={legacy_pages}, elapsed={legacy_elapsed:?}; packed audit pages={pages} intents={intents}, elapsed={:?}",
         chunked_started.elapsed()
     );
 

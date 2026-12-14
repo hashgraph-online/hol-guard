@@ -23,7 +23,7 @@ from .native_runtime import native_runtime_status
 from .runtime.package_intent_common import PackageIntentTarget
 
 _INVENTORY_FEATURE = "workspace-inventory-v1"
-_AUDIT_TARGET_CHUNK_FEATURE = "workspace-inventory-audit-chunk-v1"
+_AUDIT_TARGET_CHUNK_FEATURE = "workspace-inventory-audit-chunk-v2"
 _PAYLOAD_KEYS = frozenset(
     {
         "manifest_paths",
@@ -88,6 +88,16 @@ def check_audit_deadline() -> None:
     deadline = _AUDIT_DEADLINE.get()
     if deadline is not None and time.monotonic() >= deadline:
         raise AuditDeadlineError("Workspace audit passed its stage deadline")
+
+
+@contextmanager
+def audit_transport_deadline() -> Iterator[float | None]:
+    """Bind one resident request to the stage and classify any elapsed deadline."""
+    check_audit_deadline()
+    try:
+        yield _AUDIT_DEADLINE.get()
+    finally:
+        check_audit_deadline()
 
 
 @dataclass(frozen=True)
@@ -214,16 +224,19 @@ def native_workspace_inventory(
         page_request = {**request, "inventory_offset": offset}
         if digest is not None:
             page_request["inventory_digest"] = digest
-        payload = _transport(
-            page_request,
-            guard_home,
-            operation="workspace_audit_target_chunk" if audit_chunked else "workspace_inventory",
-            feature=_AUDIT_TARGET_CHUNK_FEATURE if audit_chunked else _INVENTORY_FEATURE,
-            error=NativeWorkspaceInventoryError,
-        )
+        with audit_transport_deadline() as deadline:
+            payload = _transport(
+                page_request,
+                guard_home,
+                operation="workspace_audit_target_chunk" if audit_chunked else "workspace_inventory",
+                feature=_AUDIT_TARGET_CHUNK_FEATURE if audit_chunked else _INVENTORY_FEATURE,
+                error=NativeWorkspaceInventoryError,
+                deadline_monotonic=deadline,
+            )
         if audit_chunked and set(payload) == {"target_bound_exceeded"} and payload["target_bound_exceeded"] is True:
             raise NativeWorkspaceInventoryError("Native workspace_inventory target exceeds the request bound")
-        if set(payload) != _PAYLOAD_KEYS:
+        expected_keys = _PAYLOAD_KEYS | {"audit_chunk_ends"} if audit_chunked else _PAYLOAD_KEYS
+        if set(payload) != expected_keys:
             raise _invalid()
         page = payload["inventory"]
         page_targets = payload["scan_targets"]
@@ -251,7 +264,19 @@ def native_workspace_inventory(
                 or (offset and not page_targets)
             ):
                 raise _invalid()
-            chunks.append(tuple(_target(item) for item in page_targets))
+            ends = payload["audit_chunk_ends"]
+            if not isinstance(ends, list):
+                raise _invalid()
+            start = 0
+            for end in ends:
+                if type(end) is not int or not start < end <= len(page_targets):
+                    raise _invalid()
+                chunks.append(tuple(_target(item) for item in page_targets[start:end]))
+                start = end
+            if start != len(page_targets):
+                raise _invalid()
+            if not page_targets:
+                chunks.append(())
         else:
             target_items.extend(page_targets)
         if next_offset is None:

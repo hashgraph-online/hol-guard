@@ -61,7 +61,7 @@ def test_audit_does_not_retry_an_unavailable_or_refusing_resident_as_legacy(
     monkeypatch.setattr(
         inventory,
         "native_runtime_status",
-        lambda **_kwargs: _status("workspace-inventory-v1", "workspace-inventory-audit-chunk-v1", available=available),
+        lambda **_kwargs: _status("workspace-inventory-v1", "workspace-inventory-audit-chunk-v2", available=available),
     )
     operations: list[str] = []
 
@@ -83,7 +83,7 @@ def test_authenticated_audit_bound_marker_keeps_the_original_refusal(
     monkeypatch.setattr(
         inventory,
         "native_runtime_status",
-        lambda **_kwargs: _status("workspace-inventory-v1", "workspace-inventory-audit-chunk-v1"),
+        lambda **_kwargs: _status("workspace-inventory-v1", "workspace-inventory-audit-chunk-v2"),
     )
 
     def transport(_request: object, _home: object, *, operation: str, **_options: object) -> dict[str, bool]:
@@ -133,3 +133,64 @@ def test_local_failure_after_cloud_timeout_is_not_retried_as_cloud_auth(
             now="2026-12-14T00:00:00Z", command_name="audit", sbom_paths=(),
         )
     assert calls == 1
+
+
+@pytest.mark.parametrize("elapsed", [0.1, 0.3])
+def test_workspace_reducer_uses_stage_deadline_and_classifies_expiry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, elapsed: float,
+) -> None:
+    from codex_plugin_scanner.guard import native_workspace_audit_report as report
+
+    clock = [10.0]
+    monkeypatch.setattr(inventory, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+
+    def transport(_request: object, _home: Path, **options: object) -> None:
+        assert options["deadline_monotonic"] == pytest.approx(10.2)
+        clock[0] += elapsed
+        raise inventory.NativeWorkspaceInventoryError("sample resident refusal")
+
+    monkeypatch.setattr(report, "_transport", transport)
+    expected = inventory.AuditDeadlineError if elapsed > 0.2 else inventory.NativeWorkspaceInventoryError
+    with inventory.audit_deadline(0.2), pytest.raises(expected) as error:
+        report.native_merge_workspace_evaluations([{"decision": "monitor"}], SimpleNamespace(guard_home=tmp_path))
+    assert type(error.value) is expected
+
+
+@pytest.mark.parametrize("ends", [[1, 2], [2, 1], [1], [True, 2]])
+def test_audit_inventory_page_carries_distinct_native_intents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ends: list[int],
+) -> None:
+    monkeypatch.setattr(
+        inventory, "native_runtime_status",
+        lambda **_k: _status("workspace-inventory-v1", "workspace-inventory-audit-chunk-v2"),
+    )
+    names = ["sample-weather", "sample-books"]
+    calls: list[str] = []
+
+    def transport(_request: dict[str, object], _home: Path, *, operation: str, **_options: object) -> dict[str, object]:
+        calls.append(operation)
+        return {
+            "manifest_paths": [], "lockfile_paths": [], "sbom_paths": [], "inventory": [],
+            "inventory_digest": "sha256:example", "next_offset": None, "diff": None,
+            "lockfile_warnings": [], "package_target": None, "audit_chunk_ends": ends,
+            "scan_targets": [
+                {
+                    **dict.fromkeys(inventory._TARGET_OPTIONAL_STRINGS),
+                    "ecosystem": "npm", "raw_spec": name, "package_name": name,
+                    "extras": [], "editable": False,
+                }
+                for name in names
+            ],
+        }
+
+    monkeypatch.setattr(inventory, "_transport", transport)
+    store = SimpleNamespace(guard_home=tmp_path)
+    if ends[0] is not True and ends == [1, 2]:
+        scanned = inventory.native_workspace_inventory(store, tmp_path, targets_only=True, audit_chunked=True)
+        assert scanned.audit_target_chunks is not None
+        actual = [[item.package_name for item in chunk] for chunk in scanned.audit_target_chunks]
+        assert actual == [[name] for name in names]
+    else:
+        with pytest.raises(inventory.NativeWorkspaceInventoryError, match="payload invalid"):
+            inventory.native_workspace_inventory(store, tmp_path, targets_only=True, audit_chunked=True)
+    assert calls == ["workspace_audit_target_chunk"]
