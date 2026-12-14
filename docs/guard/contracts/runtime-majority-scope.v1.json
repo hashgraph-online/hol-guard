@@ -503,10 +503,6 @@
         "reason": "Count bounded request delivery and cancellation polling for the existing contained runtime launch. The bridge does not select native commands or change containment rules."
       },
       {
-        "path": "src/codex_plugin_scanner/pr_comment_projection.py",
-        "reason": "Count offline pull-request report fact encoding and native reply validation. This compatibility bridge cannot change a scan verdict, verification outcome, or GitHub publication policy."
-      },
-      {
         "path": "src/codex_plugin_scanner/scanner_analyzer_availability.py",
         "reason": "Reviewed analyzer-availability adapter: Python extracts bounded status facts, checks native gap replies and restores report labels used in coverage fingerprints and score confidence. Count the complete module, including the retained standalone and older-runtime gap projection, in runtime scope."
       },
