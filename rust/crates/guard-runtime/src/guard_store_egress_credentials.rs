@@ -20,6 +20,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use guard_contracts::CredentialFamilyV1;
+use guard_egress_broker::code_host::Scope;
 use guard_egress_broker::{Credentials, Host, Lent};
 use zeroize::Zeroizing;
 
@@ -52,7 +53,7 @@ const GIT_CANDIDATES: &[&str] = &[
 #[cfg(not(target_os = "macos"))]
 const GIT_CANDIDATES: &[&str] = &["/usr/bin/git", "/usr/local/bin/git"];
 
-type Answer = Option<(Zeroizing<String>, Zeroizing<String>)>;
+pub(crate) type Answer = Option<(Zeroizing<String>, Zeroizing<String>)>;
 
 static CACHE: OnceLock<Mutex<HashMap<String, (Instant, Answer)>>> = OnceLock::new();
 
@@ -66,12 +67,27 @@ pub(crate) fn lend(
     home: &Path,
     workspace: &Path,
 ) -> Credentials {
-    if !families.contains(&CredentialFamilyV1::GitHttps) || box_writes_home(home, workspace) {
+    let lends_git = families.contains(&CredentialFamilyV1::GitHttps);
+    let lends_api = families.contains(&CredentialFamilyV1::CodeHostApi);
+    if !(lends_git || lends_api) || box_writes_home(home, workspace) {
         return Credentials::default();
     }
     let Some(git) = system_git() else {
         return Credentials::default();
     };
+    let mut lent = BTreeMap::new();
+    if lends_git {
+        lend_git(&git, remotes, home, &mut lent);
+    }
+    let mut scope = Scope::default();
+    if lends_api {
+        scope = crate::guard_store_egress_code_host::scope(remotes);
+        crate::guard_store_egress_code_host::lend(&git, remotes, home, &scope, &mut lent);
+    }
+    Credentials::new(lent).with_scope(scope)
+}
+
+fn lend_git(git: &Path, remotes: &[String], home: &Path, lent: &mut BTreeMap<Host, Lent>) {
     let mut hosts = https_hosts(remotes);
     // An SSH remote the box's git reaches over HTTPS needs the same lent
     // credential as an HTTPS remote of the host would.
@@ -80,12 +96,11 @@ pub(crate) fn lend(
             hosts.push((host, None));
         }
     }
-    let mut lent = BTreeMap::new();
     for (host, username) in hosts {
         let Some(parsed) = Host::parse(&host) else {
             continue;
         };
-        let Some((user, secret)) = cached_fill(&git, &host, username.as_deref(), home) else {
+        let Some((user, secret)) = cached_fill(git, &host, username.as_deref(), home) else {
             continue;
         };
         if let Some(credential) = Lent::new(
@@ -96,7 +111,6 @@ pub(crate) fn lend(
             lent.insert(parsed, credential);
         }
     }
-    Credentials::new(lent)
 }
 
 /// The distinct hosts of `https://` remotes on the default port, each with
@@ -204,7 +218,7 @@ fn writable_by_others(_meta: &std::fs::Metadata) -> bool {
     false
 }
 
-fn cached_fill(git: &Path, host: &str, username: Option<&str>, home: &Path) -> Answer {
+pub(crate) fn cached_fill(git: &Path, host: &str, username: Option<&str>, home: &Path) -> Answer {
     let key = format!(
         "{}\n{host}\n{}",
         home.display(),

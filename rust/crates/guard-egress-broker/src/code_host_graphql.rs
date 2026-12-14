@@ -352,6 +352,56 @@ pub(crate) fn validate(
     })
 }
 
+/// The one repository a query reads, when its response names the
+/// repository's node id plainly: a single query whose only root field is an
+/// unaliased `repository`, with no fragment and no alias anywhere, so
+/// `data.repository.id` can only be that repository's own id. Call it only
+/// on a document `validate` admitted.
+pub(crate) fn sole_repository(
+    query: &str,
+    variables: &[(String, Value)],
+) -> Option<(String, String)> {
+    let (operations, fragments) = read(query).ok()?;
+    let [operation] = operations.as_slice() else {
+        return None;
+    };
+    if operation.kind != "query" || !fragments.is_empty() {
+        return None;
+    }
+    let [Selection::Field(root)] = operation.selections.as_slice() else {
+        return None;
+    };
+    if root.name != "repository" || aliased(&operation.selections) {
+        return None;
+    }
+    let mut merged: Vec<(String, Value)> = operation
+        .defaults
+        .iter()
+        .map(|(key, value)| (key.clone(), resolve(value, &[])))
+        .collect();
+    for (key, value) in variables {
+        Value::insert(&mut merged, key.clone(), value.clone());
+    }
+    let argument = |key: &str| {
+        root.args
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| resolve(value, &merged))
+            .and_then(|value| value.as_str().map(str::to_owned))
+    };
+    Some((argument("owner")?, argument("name")?))
+}
+
+fn aliased(selections: &[Selection]) -> bool {
+    selections.iter().any(|selection| match selection {
+        Selection::Field(field) => {
+            field.aliased || field.selections.as_deref().is_some_and(aliased)
+        }
+        Selection::Inline(_, inner) => aliased(inner),
+        Selection::Spread(_) => true,
+    })
+}
+
 #[cfg(test)]
 #[path = "code_host_graphql_tests.rs"]
 mod tests;

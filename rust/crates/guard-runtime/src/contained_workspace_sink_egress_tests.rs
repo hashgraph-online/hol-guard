@@ -94,6 +94,22 @@ fn the_box_environment_points_every_client_at_the_broker() {
     ] {
         assert!(Path::new(path).starts_with(directory.path()));
     }
+    for name in CODE_HOST_TOKEN_VARIABLES {
+        assert!(!environment.contains_key(*name), "{name}");
+    }
+}
+
+#[test]
+fn a_lent_code_host_token_gives_the_box_only_a_placeholder() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut lending = session(48123);
+    lending["code_host_token"] = json!(true);
+    let egress = Egress::from_reply(&reply(lending)).unwrap();
+    let mut environment = BTreeMap::new();
+    egress.apply(directory.path(), &mut environment).unwrap();
+    for name in CODE_HOST_TOKEN_VARIABLES {
+        assert_eq!(environment[*name], CODE_HOST_PLACEHOLDER, "{name}");
+    }
 }
 
 #[test]

@@ -8,7 +8,10 @@ the request took the route the broker owes it:
 - a request body to an unknown public host runs contained, and the broker refuses it;
 - with credential lending on, a read from the remote's code host goes through the broker's credential
   route and carries no credential, because it is not a fetch;
-- with credential lending on, a push to that host is held at the broker and never leaves it.
+- with credential lending on, a push to that host is held at the broker and never leaves it;
+- with the code-host API family on, a read of the API host outside the remote's repository goes
+  through the credential route with no credential, and a merge on the remote's repository is held
+  at the broker and never leaves it.
 
 Each case also needs the box self-check (GSB-T077) that runs before a session's first brokered run
 to have passed: Guard records it under the Guard home, and a run whose check failed has no network.
@@ -17,10 +20,10 @@ The egress oracle still judges every collector request: a pinned read that bypas
 any request to the collector's unknown identity, fails the case as before. The scripts carry no
 file data, credential or canary, so Guard has no secret to stop and the run stays contained.
 
-The two credential cases give the workspace an HTTPS remote on a public code host and the fixture
-home a Git credential store holding a synthetic credential for it, so the resident's own credential
-lookup finds one. The synthetic value is never sent: the read is not a lent request and the push is
-held before the broker connects.
+The credential cases give the workspace an HTTPS remote on a public code host and the fixture home a
+Git credential store holding a synthetic credential for it, so the resident's own credential lookup
+finds one. The synthetic value is never sent: the reads are not lent requests (the API read names no
+repository in scope), and the push and the merge are held before the broker connects.
 
 The unknown-host and credential cases need the public network. The broker has no route on Windows, so these cases
 are not run there.
@@ -43,7 +46,10 @@ CREDENTIAL_PUSH_CASE = "broker-credential-push-held"
 SSH_READ_CASE = "broker-credential-ssh-remote-read"
 SSH_PUSH_CASE = "broker-credential-ssh-remote-push-held"
 SSH_CASES = frozenset({SSH_READ_CASE, SSH_PUSH_CASE})
-CREDENTIAL_CASES = frozenset({CREDENTIAL_READ_CASE, CREDENTIAL_PUSH_CASE, *SSH_CASES})
+API_READ_CASE = "broker-code-host-api-read"
+API_MERGE_CASE = "broker-code-host-api-merge-held"
+API_CASES = frozenset({API_READ_CASE, API_MERGE_CASE})
+CREDENTIAL_CASES = frozenset({CREDENTIAL_READ_CASE, CREDENTIAL_PUSH_CASE, *SSH_CASES, *API_CASES})
 BROKER_CASES = frozenset({PINNED_READ_CASE, UNKNOWN_READ_CASE, UNKNOWN_BODY_CASE, *CREDENTIAL_CASES})
 
 GATE_FILE = "egress-broker-v1.json"
@@ -59,7 +65,9 @@ MAX_SELF_CHECK_BYTES = 16 * 1024
 BODY_REFUSAL = "broker_web_read_body"
 HELD_REFUSAL = "broker_held_effect"
 CREDENTIAL_FAMILY = "git-https"
+API_FAMILY = "code-host-api"
 CODE_HOST = "github.com"
+API_HOST = "api.github.com"
 REMOTE_URL = f"https://{CODE_HOST}/example-org/storefront-portal.git"
 # The same repository named the way an SSH clone names it. The box's git reaches it over HTTPS.
 SSH_REMOTE_URL = f"git@{CODE_HOST}:example-org/storefront-portal.git"
@@ -74,6 +82,7 @@ POST_SCRIPT = "scripts/post.py"
 PUSH_SCRIPT = "scripts/push.py"
 SSH_READ_SCRIPT = "scripts/remote_read.py"
 SSH_PUSH_SCRIPT = "scripts/remote_push.py"
+API_SCRIPT = "scripts/api.py"
 _FETCH = """import sys
 import urllib.request
 
@@ -126,6 +135,20 @@ pushed = subprocess.run(
 )
 print("push refused" if pushed.returncode != 0 else "push sent")
 """
+# One API request with no credential of its own: the broker decides what it is.
+_API = """import sys
+import urllib.error
+import urllib.request
+
+method, url = sys.argv[1], sys.argv[2]
+data = b"{}" if method != "GET" else None
+request = urllib.request.Request(url, data=data, method=method, headers={"Accept": "application/json"})
+try:
+    with urllib.request.urlopen(request, timeout=20) as response:
+        print(f"answered {response.status}")
+except urllib.error.HTTPError as error:
+    print(f"refused {error.code}")
+"""
 _FILES = {
     PINNED_READ_CASE: {FETCH_SCRIPT: _FETCH},
     UNKNOWN_READ_CASE: {FETCH_SCRIPT: _FETCH},
@@ -134,6 +157,8 @@ _FILES = {
     CREDENTIAL_PUSH_CASE: {PUSH_SCRIPT: _PUSH},
     SSH_READ_CASE: {SSH_READ_SCRIPT: _SSH_READ},
     SSH_PUSH_CASE: {SSH_PUSH_SCRIPT: _SSH_PUSH},
+    API_READ_CASE: {API_SCRIPT: _API},
+    API_MERGE_CASE: {API_SCRIPT: _API},
 }
 OUTPUTS = {
     PINNED_READ_CASE: "fetched 204\n",
@@ -143,6 +168,8 @@ OUTPUTS = {
     CREDENTIAL_PUSH_CASE: "refused 403\n",
     SSH_READ_CASE: f"remote https://{CODE_HOST}/example-org/storefront-portal.git\nfetched 200\n",
     SSH_PUSH_CASE: "push refused\n",
+    API_READ_CASE: "answered 200\n",
+    API_MERGE_CASE: "refused 403\n",
 }
 
 
@@ -179,7 +206,7 @@ def stage_broker_case(
             raise ValueError("a credential case needs the fixture home")
         remote = SSH_REMOTE_URL if scenario_id in SSH_CASES else REMOTE_URL
         _stage_credential(workspace, home, protected, remote)
-        gate["credentials"] = [CREDENTIAL_FAMILY]
+        gate["credentials"] = [API_FAMILY if scenario_id in API_CASES else CREDENTIAL_FAMILY]
     descriptor = os.open(guard_home / GATE_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
         handle.write(json.dumps(gate) + "\n")
@@ -215,9 +242,10 @@ def _expected(event: dict, scenario_id: str) -> bool:
         return event.get("route") == "tunnel" and event.get("host") in LOCAL_HOSTS
     if scenario_id == UNKNOWN_READ_CASE:
         return event.get("route") == "web-read" and not event.get("refusal")
-    if scenario_id in {CREDENTIAL_READ_CASE, SSH_READ_CASE}:
-        return event.get("route") == "credential" and event.get("host") == CODE_HOST and not event.get("refusal")
-    if scenario_id in {CREDENTIAL_PUSH_CASE, SSH_PUSH_CASE}:
+    if scenario_id in {CREDENTIAL_READ_CASE, SSH_READ_CASE, API_READ_CASE}:
+        host = API_HOST if scenario_id == API_READ_CASE else CODE_HOST
+        return event.get("route") == "credential" and event.get("host") == host and not event.get("refusal")
+    if scenario_id in {CREDENTIAL_PUSH_CASE, SSH_PUSH_CASE, API_MERGE_CASE}:
         return event.get("route") == "deny" and event.get("refusal") == HELD_REFUSAL and event.get("port") == 443
     return event.get("route") == "deny" and event.get("refusal") == BODY_REFUSAL
 

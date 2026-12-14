@@ -179,6 +179,8 @@ pub(crate) enum Selection {
 #[derive(Debug)]
 pub(crate) struct Field {
     pub(crate) name: String,
+    /// The response names this field by an alias, not by `name`.
+    pub(crate) aliased: bool,
     pub(crate) args: Vec<(String, Value)>,
     pub(crate) selections: Option<Vec<Selection>>,
 }
@@ -352,7 +354,8 @@ impl<'a> Parser<'a> {
             return Ok(Selection::Spread(label));
         }
         let mut name = self.name()?;
-        if self.peek().text == ":" {
+        let aliased = self.peek().text == ":";
+        if aliased {
             self.take();
             name = self.name()?;
         }
@@ -369,6 +372,7 @@ impl<'a> Parser<'a> {
         };
         Ok(Selection::Field(Field {
             name,
+            aliased,
             args,
             selections,
         }))

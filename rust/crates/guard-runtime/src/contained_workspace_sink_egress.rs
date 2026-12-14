@@ -80,6 +80,12 @@ const EXTRA_VARIABLES: &[&str] = &["NODE_EXTRA_CA_CERTS"];
 /// Switches a client needs before it reads the proxy variables at all:
 /// Node's built-in `fetch` and `http` ignore them unless this is set.
 const SWITCH_VARIABLES: &[(&str, &str)] = &[("NODE_USE_ENV_PROXY", "1")];
+/// The variables the code host's CLI reads its token from. While the broker
+/// lends the code-host API token, the box gets a placeholder here so the CLI
+/// runs unmodified; the broker removes it from every request (GSB-T083).
+pub(super) const CODE_HOST_TOKEN_VARIABLES: &[&str] = &["GH_TOKEN", "GITHUB_TOKEN"];
+/// Grants nothing anywhere: it is not a credential the code host issued.
+pub(super) const CODE_HOST_PLACEHOLDER: &str = "hol-guard-broker-lends-this-token";
 /// At most this many SSH remote hosts are rewritten for one run.
 const MAX_GIT_SSH_HOSTS: usize = 8;
 /// The box's own listeners are reached directly, never through the broker.
@@ -98,6 +104,9 @@ pub(super) struct Egress {
     /// Pinned code hosts whose SSH remotes the box's git fetches over
     /// HTTPS through the broker instead (GSB-T082).
     git_ssh_hosts: Vec<String>,
+    /// The broker lends the code-host API token, so the box's CLI gets the
+    /// placeholder.
+    code_host_token: bool,
     /// The Linux route, served once per run: the self-check and the command
     /// share it, and a second listener on the same socket would fail.
     route: std::sync::OnceLock<Option<Value>>,
@@ -134,6 +143,7 @@ impl Egress {
             certificate_pem: certificate_pem.to_owned(),
             pinned_local: payload.get("pinned_local") == Some(&Value::Bool(true)),
             git_ssh_hosts: git_ssh_hosts(payload),
+            code_host_token: payload.get("code_host_token") == Some(&Value::Bool(true)),
             route: std::sync::OnceLock::new(),
         })
     }
@@ -174,6 +184,11 @@ impl Egress {
         }
         for (name, value) in SWITCH_VARIABLES {
             environment.insert((*name).to_owned(), (*value).to_owned());
+        }
+        if self.code_host_token {
+            for name in CODE_HOST_TOKEN_VARIABLES {
+                environment.insert((*name).to_owned(), CODE_HOST_PLACEHOLDER.to_owned());
+            }
         }
         Ok(())
     }

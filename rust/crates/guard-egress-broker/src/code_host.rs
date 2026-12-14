@@ -134,6 +134,15 @@ impl Scope {
         self.repos.is_empty()
     }
 
+    /// The node id the code host gave for a repository in scope.
+    pub fn node(&self, owner: &str, name: &str) -> Option<&str> {
+        let name = name.to_lowercase();
+        let name = name.strip_suffix(".git").unwrap_or(&name);
+        self.repos
+            .get(&(owner.to_lowercase(), name.to_owned()))?
+            .as_deref()
+    }
+
     fn owns_owner(&self, owner: &str) -> bool {
         self.owners.contains(&owner.to_lowercase())
     }

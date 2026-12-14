@@ -4,7 +4,7 @@ use super::*;
 fn every_family_has_exactly_one_adapter() {
     // A new family must be added here and in the table.
     let families = |family: CredentialFamilyV1| match family {
-        CredentialFamilyV1::GitHttps => (),
+        CredentialFamilyV1::GitHttps | CredentialFamilyV1::CodeHostApi => (),
     };
     for adapter in CREDENTIAL_ADAPTERS_V1 {
         families(adapter.family);
@@ -19,6 +19,7 @@ fn every_family_has_exactly_one_adapter() {
         );
     }
     assert!(credential_adapter_v1(CredentialFamilyV1::GitHttps).is_some());
+    assert!(credential_adapter_v1(CredentialFamilyV1::CodeHostApi).is_some());
 }
 
 #[test]
@@ -53,4 +54,20 @@ fn git_ssh_remotes_fetch_over_https_through_the_broker() {
         serde_json::to_string(&adapter.ssh_remotes).unwrap(),
         "\"fetch-over-https\""
     );
+}
+
+#[test]
+fn the_code_host_api_family_lends_a_bearer_token_behind_a_placeholder() {
+    let adapter = credential_adapter_v1(CredentialFamilyV1::CodeHostApi).unwrap();
+    assert_eq!(
+        serde_json::to_string(&CredentialFamilyV1::CodeHostApi).unwrap(),
+        "\"code-host-api\""
+    );
+    assert_eq!(adapter.box_view, BoxViewV1::PlaceholderToken);
+    assert_eq!(
+        adapter.application,
+        CredentialApplicationV1::BearerAuthorization
+    );
+    assert_eq!(adapter.lent_routes, LentRoutesV1::CodeHostPolicy);
+    assert_eq!(adapter.ssh_remotes, SshRemotesV1::Unchanged);
 }

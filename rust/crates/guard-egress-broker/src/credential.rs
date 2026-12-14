@@ -8,12 +8,13 @@
 //! carries one anywhere else is refused.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use base64::Engine;
 use guard_contracts::CredentialFamilyV1;
 use zeroize::Zeroizing;
 
+use crate::code_host::Scope;
 use crate::host::Host;
 use crate::known_secret::KnownSecrets;
 
@@ -53,6 +54,9 @@ impl Lent {
 
     /// The `Authorization` header value the broker adds.
     pub(crate) fn authorization(&self) -> Zeroizing<String> {
+        if self.family == CredentialFamilyV1::CodeHostApi {
+            return Zeroizing::new(format!("Bearer {}", *self.secret));
+        }
         let pair = Zeroizing::new(format!("{}:{}", *self.username, *self.secret));
         Zeroizing::new(format!(
             "Basic {}",
@@ -61,12 +65,13 @@ impl Lent {
     }
 }
 
-/// Every credential one session may lend, by host, and the filter built from
-/// their values.
+/// Every credential one session may lend, by host, the filter built from
+/// their values, and the code-host repositories the API family may touch.
 #[derive(Clone, Default)]
 pub struct Credentials {
     lent: BTreeMap<Host, Arc<Lent>>,
     known: Arc<KnownSecrets>,
+    scope: Arc<Mutex<Scope>>,
 }
 
 impl std::fmt::Debug for Credentials {
@@ -91,7 +96,19 @@ impl Credentials {
         Credentials {
             lent,
             known: Arc::new(known),
+            scope: Arc::default(),
         }
+    }
+
+    /// The repositories the code-host API family may touch. The broker adds
+    /// each one's node id once the code host has named it.
+    pub fn with_scope(mut self, scope: Scope) -> Self {
+        self.scope = Arc::new(Mutex::new(scope));
+        self
+    }
+
+    pub(crate) fn scope(&self) -> &Mutex<Scope> {
+        &self.scope
     }
 
     pub fn lends_for(&self, host: &Host) -> bool {
@@ -142,10 +159,12 @@ pub fn git_use(method: &str, target: &str) -> Use {
     Use::Pass
 }
 
-/// The rule for `family`.
-pub fn family_use(family: CredentialFamilyV1, method: &str, target: &str) -> Use {
+/// The rule for `family` on the request head alone, or `None` for a family
+/// that decides only once it has read the body (`code_host_lend.rs`).
+pub fn family_use(family: CredentialFamilyV1, method: &str, target: &str) -> Option<Use> {
     match family {
-        CredentialFamilyV1::GitHttps => git_use(method, target),
+        CredentialFamilyV1::GitHttps => Some(git_use(method, target)),
+        CredentialFamilyV1::CodeHostApi => None,
     }
 }
 

@@ -25,8 +25,8 @@ use std::time::{Duration, Instant};
 
 use guard_contracts::CredentialFamilyV1;
 use guard_egress_broker::{
-    custody, discover, gate, Broker, Config, Context, FileAudit, NoAudit, Parts, Pins, Profile,
-    Session, SystemResolver,
+    code_host, custody, discover, gate, Broker, Config, Context, FileAudit, Host, NoAudit, Parts,
+    Pins, Profile, Session, SystemResolver,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -134,7 +134,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
         if let Some(stale) = hub.sessions.remove(&key) {
             hub.broker.close(&stale.session);
         }
-        let inputs = discover::pin_inputs(
+        let mut inputs = discover::pin_inputs(
             Path::new(workspace),
             Path::new(home),
             harness,
@@ -151,6 +151,14 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
         } else {
             Vec::new()
         };
+        // The API host is pinned only while its token is lent: the
+        // credential route runs on a pinned host alone.
+        let api = Host::parse(code_host::API_HOST);
+        if api.as_ref().is_some_and(|api| credentials.lends_for(api)) {
+            inputs
+                .remotes
+                .push(format!("https://{}/", code_host::API_HOST));
+        }
         let context = Context {
             profile,
             pins: Pins::derive(&inputs),
@@ -183,6 +191,8 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
         "pinned_local": pinned_local,
         "lent": entry.session.context.credentials.hosts().count(),
         "git_ssh_hosts": entry.git_ssh_hosts,
+        "code_host_token": Host::parse(code_host::API_HOST)
+            .is_some_and(|api| entry.session.context.credentials.lends_for(&api)),
     }))
 }
 

@@ -51,7 +51,7 @@ impl Value {
         match self {
             Value::Null => false,
             Value::Bool(value) => *value,
-            Value::Number(text) => text.parse::<f64>().map_or(true, |value| value != 0.0),
+            Value::Number(text) => text.parse::<f64>().ok().is_none_or(|value| value != 0.0),
             Value::Str(text) => !text.is_empty(),
             Value::List(items) => !items.is_empty(),
             Value::Map(entries) => !entries.is_empty(),
