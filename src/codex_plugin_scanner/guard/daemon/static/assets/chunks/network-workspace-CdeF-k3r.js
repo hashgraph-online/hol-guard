@@ -2478,10 +2478,11 @@ function NetworkSwarm({ agents, loading, unavailable }) {
     ] }, current.agent_id)
   ] });
 }
-function NetworkProfiles({ workName }) {
+function NetworkProfiles({ cloudProfile }) {
   const [open, setOpen] = reactExports.useState(false);
   const [page, setPage] = reactExports.useState();
-  const [name, setName] = reactExports.useState("");
+  const [draft, setName] = reactExports.useState();
+  const account = reactExports.useRef(cloudProfile?.email);
   const [extra, setExtra] = reactExports.useState("");
   const [pending, setPending] = reactExports.useState(false);
   const [error, setError] = reactExports.useState("");
@@ -2491,6 +2492,8 @@ function NetworkProfiles({ workName }) {
   const active = reactExports.useRef(false);
   const editor = reactExports.useRef(null);
   const current = page?.profiles[0];
+  const suggestion = cloudProfile?.display_name?.trim() ?? "";
+  const name = draft ?? (!current && !extra && suggestion.length <= 80 && !suggestion.includes("@") ? suggestion : "");
   const duplicate = page?.profiles.some((profile) => profile.name.normalize("NFC") === name.trim().normalize("NFC"));
   reactExports.useEffect(() => {
     const form = editor.current;
@@ -2503,13 +2506,17 @@ function NetworkProfiles({ workName }) {
     active.current = false;
     setOpen(false);
     setPage(void 0);
-    setName("");
+    setName(void 0);
     setExtra("");
     setConsent(false);
     setPending(false);
     setNotice("");
     setError("");
   }
+  reactExports.useLayoutEffect(() => {
+    if (account.current && account.current !== cloudProfile?.email) close();
+    account.current = cloudProfile?.email;
+  }, [cloudProfile?.email]);
   reactExports.useEffect(() => () => {
     generation.current++;
   }, []);
@@ -2535,8 +2542,7 @@ function NetworkProfiles({ workName }) {
       if (ticket !== generation.current) return;
       setPage(result);
       setExtra("");
-      const suggestion = workName?.trim() ?? "";
-      setName(!result.profiles.length && suggestion.length <= 80 && !suggestion.includes("@") ? suggestion : "");
+      setName(void 0);
       if (input.action === "setup") setNotice("Device connected. Choose a Network to join or create your own.");
       if (input.action === "create") setNotice("Profile added. Your default is unchanged.");
       if (input.action === "default") setNotice("Default updated. Existing work stays with its original profile.");
@@ -2544,7 +2550,7 @@ function NetworkProfiles({ workName }) {
       if (ticket !== generation.current) return;
       setPage(void 0);
       setExtra("");
-      setName("");
+      setName(void 0);
       if (reason instanceof NetworkConsentRequired) setConsent(true);
       else if (reason instanceof NetworkAlphaAccessRequired) setError("Device profiles need a verified alpha build.");
       else setError("We couldn’t confirm your profiles. Check your account and refresh before making changes.");
@@ -3066,7 +3072,7 @@ function NetworkWorkspace(props) {
         ] })
       }
     ),
-    !routeNetworkId && !statusUnavailable && status?.enabled && !status.recovery_required && status.enrollment_auth === "cloud_dpop_v1" && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkProfiles, { workName: props.workName }, props.workName),
+    !routeNetworkId && !statusUnavailable && status?.enabled && !status.recovery_required && status.enrollment_auth === "cloud_dpop_v1" && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkProfiles, { cloudProfile: props.cloudProfile }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { className: "flex flex-wrap gap-1 sm:gap-2 border-b border-slate-200", "aria-label": "Network sections", children: tabs.map(([value, label2]) => /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => {
       setSection({ route, tab: value });
       if (value === "context") refreshNetworkStatus();

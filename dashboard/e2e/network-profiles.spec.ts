@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { openNetwork } from "./network-enrollment-fixtures";
+import { freeStateSnapshot } from "./fixture-states";
 
 const scope = "a".repeat(64);
 const account = { account_suffix: "11223344", workspace_suffix: "55667788" };
@@ -88,6 +89,36 @@ test("leaving for Cloud consent resumes the preview without creating a profile",
   await panel.getByRole("button", { name: "Continue with Guard Cloud" }).click();
   await expect(panel.getByLabel("Work name")).toBeVisible();
   expect(actions).toEqual(["list", "list"]);
+});
+
+test("late sign-in suggests a name only until edited and changing accounts clears the draft", async ({ page }) => {
+  await page.clock.install();
+  await openNetwork(page, "manual");
+  let display = "";
+  let accountKey = "first";
+  await page.route("**/v1/runtime**", route => route.fulfill({ json: {
+    ...freeStateSnapshot, cloud_user_profile: display ? { display_name: display, email: accountKey, avatar_url: "" } : null,
+  } }));
+  await page.route("**/broker/pair", route => route.fulfill({ json: { account, scope, profiles: [] } }));
+  const panel = page.getByRole("region", { name: "Device profiles" });
+  await panel.getByRole("button", { name: "Set up or manage profiles" }).click();
+  const name = panel.getByLabel("Work name");
+  await expect(name).toHaveValue("");
+  const refresh = async () => {
+    const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === "/v1/runtime");
+    await page.clock.fastForward(12_100);
+    await refreshed;
+  };
+  display = "River";
+  await refresh();
+  await expect(name).toHaveValue("River");
+  await name.fill("My work name");
+  display = "New suggestion";
+  await refresh();
+  await expect(name).toHaveValue("My work name");
+  accountKey = "second";
+  await refresh();
+  await expect(name).toHaveCount(0);
 });
 
 test("a profile on a different device cannot be silently adopted", async ({ page }) => {

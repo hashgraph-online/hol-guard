@@ -1,14 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { GuardCloudUserProfile } from "./guard-types";
 import { HiMiniComputerDesktop } from "react-icons/hi2";
 import { ActionButton } from "./approval-center-primitives";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
 import { deviceProfiles, NetworkAlphaAccessRequired, NetworkConsentRequired,
   type DeviceProfilePage, type ProfileAction } from "./network-enrollment-api";
 
-export function NetworkProfiles({ workName }: { workName?: string }) {
+export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUserProfile | null }) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState<DeviceProfilePage>();
-  const [name, setName] = useState("");
+  const [draft, setName] = useState<string>();
+  const account = useRef(cloudProfile?.email);
   const [extra, setExtra] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -18,6 +20,8 @@ export function NetworkProfiles({ workName }: { workName?: string }) {
   const active = useRef(false);
   const editor = useRef<HTMLFormElement>(null);
   const current = page?.profiles[0];
+  const suggestion = cloudProfile?.display_name?.trim() ?? "";
+  const name = draft ?? (!current && !extra && suggestion.length <= 80 && !suggestion.includes("@") ? suggestion : "");
   const duplicate = page?.profiles.some(profile => profile.name.normalize("NFC") === name.trim().normalize("NFC"));
 
   useEffect(() => {
@@ -32,13 +36,18 @@ export function NetworkProfiles({ workName }: { workName?: string }) {
     active.current = false;
     setOpen(false);
     setPage(undefined);
-    setName("");
+    setName(undefined);
     setExtra("");
     setConsent(false);
     setPending(false);
     setNotice("");
     setError("");
   }
+
+  useLayoutEffect(() => {
+    if (account.current && account.current !== cloudProfile?.email) close();
+    account.current = cloudProfile?.email;
+  }, [cloudProfile?.email]);
 
   useEffect(() => () => { generation.current++; }, []);
   useEffect(() => {
@@ -63,8 +72,7 @@ export function NetworkProfiles({ workName }: { workName?: string }) {
       if (ticket !== generation.current) return;
       setPage(result);
       setExtra("");
-      const suggestion = workName?.trim() ?? "";
-      setName(!result.profiles.length && suggestion.length <= 80 && !suggestion.includes("@") ? suggestion : "");
+      setName(undefined);
       if (input.action === "setup") setNotice("Device connected. Choose a Network to join or create your own.");
       if (input.action === "create") setNotice("Profile added. Your default is unchanged.");
       if (input.action === "default") setNotice("Default updated. Existing work stays with its original profile.");
@@ -72,7 +80,7 @@ export function NetworkProfiles({ workName }: { workName?: string }) {
       if (ticket !== generation.current) return;
       setPage(undefined);
       setExtra("");
-      setName("");
+      setName(undefined);
       if (reason instanceof NetworkConsentRequired) setConsent(true);
       else if (reason instanceof NetworkAlphaAccessRequired) setError("Device profiles need a verified alpha build.");
       else setError("We couldn’t confirm your profiles. Check your account and refresh before making changes.");
