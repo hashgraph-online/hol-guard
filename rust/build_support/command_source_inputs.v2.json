@@ -1221,6 +1221,7 @@
       "src/supply_chain_package_eval/cloud_packages.rs",
       "src/supply_chain_package_eval/cloud_rule_ids.rs",
       "src/supply_chain_package_eval/cloud_transport.rs",
+      "src/supply_chain_package_eval/connected_driver.rs",
       "src/supply_chain_package_eval/contracts.rs",
       "src/supply_chain_package_eval/decisions.rs",
       "src/supply_chain_package_eval/draft_conversion.rs",

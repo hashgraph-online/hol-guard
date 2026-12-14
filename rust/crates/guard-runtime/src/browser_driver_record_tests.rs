@@ -49,7 +49,10 @@ fn a_second_driver_is_added_and_a_reconnect_replaces_its_own_record() {
     }
     let playwright = driver("browser.playwright-mcp").expect("driver");
     assert!(record(home.path(), playwright, "2026-12-15T00:00:00.000000Z").expect("recorded"));
-    let drivers = saved(home.path())["drivers"].as_array().cloned().expect("drivers");
+    let drivers = saved(home.path())["drivers"]
+        .as_array()
+        .cloned()
+        .expect("drivers");
     let packages: Vec<&str> = drivers
         .iter()
         .filter_map(|saved| saved["package"].as_str())
@@ -68,7 +71,12 @@ fn without_a_guard_store_nothing_is_created() {
 #[test]
 fn a_malformed_saved_value_starts_over() {
     let playwright = driver("browser.playwright-mcp").expect("driver");
-    for raw in ["not json", "[]", r#"{"drivers": "x"}"#, r#"{"drivers": [1, "a"]}"#] {
+    for raw in [
+        "not json",
+        "[]",
+        r#"{"drivers": "x"}"#,
+        r#"{"drivers": [1, "a"]}"#,
+    ] {
         let merged = merged(Some(raw), playwright, NOW);
         assert_eq!(merged["drivers"].as_array().map(Vec::len), Some(1), "{raw}");
     }
@@ -93,5 +101,8 @@ fn every_pin_matches_its_driver_profile_reference_version() {
         );
         assert!(driver.integrity().starts_with("sha512-"), "{}", driver.id);
     }
-    assert_eq!(DRIVER_VERSION_MISMATCH_CODE, "browser_driver_version_mismatch");
+    assert_eq!(
+        DRIVER_VERSION_MISMATCH_CODE,
+        "browser_driver_version_mismatch"
+    );
 }

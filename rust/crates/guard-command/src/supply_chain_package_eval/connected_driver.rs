@@ -108,7 +108,10 @@ pub(crate) fn settle_connected_drivers(
     if !connected {
         note_first(&mut result.reasons, mismatch_reason());
         for package in &mut result.packages {
-            if named.iter().any(|(target, _)| same_package(target, package)) {
+            if named
+                .iter()
+                .any(|(target, _)| same_package(target, package))
+            {
                 let mut reasons = dict_items(package.get("reasons"));
                 note_first(&mut reasons, mismatch_reason());
                 package.insert("reasons".to_owned(), reasons_value(reasons));
@@ -207,7 +210,11 @@ fn note_first(reasons: &mut Vec<Map<String, Value>>, reason: Map<String, Value>)
 }
 
 fn mismatch_reason() -> Map<String, Value> {
-    guard_local_reason(DRIVER_VERSION_MISMATCH_CODE, DRIVER_VERSION_MISMATCH_MESSAGE, "medium")
+    guard_local_reason(
+        DRIVER_VERSION_MISMATCH_CODE,
+        DRIVER_VERSION_MISMATCH_MESSAGE,
+        "medium",
+    )
 }
 
 fn connected_reason() -> Map<String, Value> {

@@ -78,7 +78,10 @@ fn settle(command: &str, drivers: &[ConnectedDriver]) -> (Option<String>, Packag
 }
 
 fn first_code(reasons: &[Map<String, Value>]) -> Option<&str> {
-    reasons.first().and_then(|reason| reason.get("code")).and_then(Value::as_str)
+    reasons
+        .first()
+        .and_then(|reason| reason.get("code"))
+        .and_then(Value::as_str)
 }
 
 fn has_code(reasons: &[Map<String, Value>], code: &str) -> bool {
@@ -160,7 +163,10 @@ fn a_look_alike_package_keeps_its_review_without_the_driver_reason() {
         let (decision, result) = settle(command, &drivers());
         assert_eq!(decision, None, "{command}");
         assert_eq!(result.decision, "ask", "{command}");
-        assert!(!has_code(&result.reasons, DRIVER_VERSION_MISMATCH_CODE), "{command}");
+        assert!(
+            !has_code(&result.reasons, DRIVER_VERSION_MISMATCH_CODE),
+            "{command}"
+        );
     }
 }
 

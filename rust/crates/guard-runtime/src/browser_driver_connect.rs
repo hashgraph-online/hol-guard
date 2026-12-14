@@ -442,8 +442,8 @@ pub(crate) fn connect(
     // A store that is missing or busy leaves the launch reviewed as before,
     // which the answer reports rather than failing the connect.
     let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
-    let recorded = crate::browser_driver_record::record(guard_home, plan.driver, &now)
-        .unwrap_or(false);
+    let recorded =
+        crate::browser_driver_record::record(guard_home, plan.driver, &now).unwrap_or(false);
     let mut answer = plan.to_json();
     answer["connected"] = json!(true);
     answer["written"] = json!(plan.writes());

@@ -152,8 +152,15 @@ fn a_connected_entry_without_the_exact_pin_is_reported_as_floating() {
         let plan = plan("playwright", "cursor", &environment).unwrap();
         assert_eq!(plan.server.action, "already_connected", "{entry}");
         let json = plan.to_json();
-        assert_eq!(json["floating_entries"].as_array().unwrap().len(), plan.floating.len());
-        assert_eq!(json["pin_note"].is_string(), !plan.floating.is_empty(), "{entry}");
+        assert_eq!(
+            json["floating_entries"].as_array().unwrap().len(),
+            plan.floating.len()
+        );
+        assert_eq!(
+            json["pin_note"].is_string(),
+            !plan.floating.is_empty(),
+            "{entry}"
+        );
         plan.floating
     };
 
