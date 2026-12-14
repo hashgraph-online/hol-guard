@@ -513,6 +513,11 @@ pub(super) fn run() -> Result<(), String> {
             let response = local_risk_report::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
+        [command, flag] if command == scanner_manifest_validation::COMMAND && flag == "--stdin" => {
+            let response = scanner_manifest_validation::run(io::stdin().lock())
+                .map_err(|error| error.to_string())?;
+            write_bytes_response(&response)
+        }
         [command, flag] if storage_retention::is_command(command) && flag == "--stdin" => {
             let response = storage_retention::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
