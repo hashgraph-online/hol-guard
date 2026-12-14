@@ -14,9 +14,7 @@ _FEATURE = "workspace-audit-batch-metadata-v1"
 _MAX_METADATA_BYTES = 512 * 1024
 
 
-def native_merge_workspace_evaluations(
-    evaluations: list[dict[str, object]], store: Any
-) -> dict[str, object] | None:
+def native_merge_workspace_evaluations(evaluations: list[dict[str, object]], store: Any) -> dict[str, object] | None:
     """Assemble the Rust plan using the original opaque package rows.
 
     None is a pre-dispatch compatibility result for a report whose metadata

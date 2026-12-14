@@ -242,9 +242,14 @@ def native_workspace_inventory(
             raise _invalid()
         items.extend(page)
         if audit_chunked:
-            if (next_offset is not None and not page_targets) or (
-                next_offset is not None and (type(next_offset) is not int or next_offset != offset + len(page_targets))
-            ) or (offset and not page_targets):
+            if (
+                (next_offset is not None and not page_targets)
+                or (
+                    next_offset is not None
+                    and (type(next_offset) is not int or next_offset != offset + len(page_targets))
+                )
+                or (offset and not page_targets)
+            ):
                 raise _invalid()
             chunks.append(tuple(_target(item) for item in page_targets))
         else:
