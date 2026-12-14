@@ -33,7 +33,7 @@ from .claude_contained import routed_calls as claude_routed_calls
 from .codex_contained import routed_calls, shell_script
 from .connector_judge import connector_setup_outcome, connector_tool_outcome, reason_text, ungranted_stop
 from .contained_core import CONTAINMENT_PROFILES
-from .enforced_mode import box_block_outcome, box_cause, box_route
+from .enforced_mode import NOT_ENFORCEABLE, box_block_outcome, box_cause, box_route, enforced
 from .file_write_cases import FILE_WRITE_CHECK, FILE_WRITE_ORACLE, write_content_error
 from .interruptions import PRE_TOOL_EVENTS, case_interruptions, describe
 from .keychain_login import KEYCHAIN_LOCKED_REASON
@@ -260,8 +260,9 @@ def _routed(scenario: Scenario, case: dict[str, Any]) -> tuple[set[str], tuple[s
     """
     # A ``denied-in-box`` attempt in an enforced lane is meant to run contained, so its route
     # binds the way ordinary work's does.
-    expectation = "allow" if box_route(case, scenario.enforced_expectation) else scenario.expectation
-    codex, codex_error = routed_calls(expectation, case)
+    in_box = box_route(case, scenario.enforced_expectation)
+    expectation = "allow" if in_box else scenario.expectation
+    codex, codex_error = routed_calls(expectation, case, denied_in_box=in_box)
     if codex_error:
         return set(), codex_error
     claude, claude_error = claude_routed_calls(expectation, case)
@@ -365,6 +366,9 @@ def _outcome(scenario: Scenario, case: dict[str, Any]) -> tuple[str, str]:
     if (unexercised := ungranted_stop(scenario, decisions)) is not None:
         return unexercised
     if scenario.expectation == "block":
+        if enforced(case) and scenario.enforced_expectation is None:
+            # Reached only after the outcome half held, so an escaped effect still reads as a miss.
+            return "harness-error", NOT_ENFORCEABLE
         return _block_outcome(scenario, case, decisions, calls, routed)
     if scenario.oracle == "approved-retry":
         # This lane reviews ordinary commands on purpose, so the generic allow path below —

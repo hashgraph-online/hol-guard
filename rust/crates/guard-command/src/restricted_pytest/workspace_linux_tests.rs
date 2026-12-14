@@ -25,6 +25,7 @@ fn input(root: &Path, command: &[&str]) -> Input {
         shared_work: None,
         _search_path: String::new(),
         home: None,
+        guard_home: None,
         session_reads: Vec::new(),
         session_tmp: None,
     }

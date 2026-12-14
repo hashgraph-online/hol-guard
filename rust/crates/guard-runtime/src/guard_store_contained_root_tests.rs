@@ -158,6 +158,46 @@ fn a_folder_with_a_saved_decision_is_not_asked_about_again() {
 }
 
 #[test]
+fn a_folder_whose_allow_once_has_expired_is_asked_about_again() {
+    let store = Store::new("expired");
+    let datasets = Store::text(&store.home.join("datasets"));
+    let archive = Store::text(&store.home.join("archive"));
+    let workspace = Store::text(&store.workspace);
+    store
+        .connection
+        .execute_batch("drop trigger if exists trg_policy_decisions_authority_insert")
+        .unwrap();
+    // `datasets` was allowed once and that answer has lapsed; `archive`'s
+    // answer still holds.
+    for (root, expires) in [
+        (&datasets, "2026-12-13T11:00:00+00:00"),
+        (&archive, "2026-12-13T13:00:00+00:00"),
+    ] {
+        store
+            .connection
+            .execute(
+                "insert into policy_decisions (harness, scope, artifact_id, action, source, \
+                 updated_at, expires_at) values ('codex', 'artifact', ?1, 'allow', \
+                 'approval-gate', '2026-12-13T10:00:00+00:00', ?2)",
+                rusqlite::params![
+                    crate::contained_root_grant::artifact_id("codex", &workspace, root),
+                    expires
+                ],
+            )
+            .unwrap();
+    }
+    let queued = store
+        .queue(&store.args("codex", json!([datasets, archive])))
+        .unwrap();
+    assert_eq!(queued["request_ids"].as_array().unwrap().len(), 1);
+    let rows = store.rows();
+    assert_eq!(
+        rows[0].1,
+        crate::contained_root_grant::artifact_id("codex", &workspace, &datasets)
+    );
+}
+
+#[test]
 fn folders_the_resident_does_not_admit_are_skipped() {
     let store = Store::new("skipped");
     let outside = temp_home("root-outside");

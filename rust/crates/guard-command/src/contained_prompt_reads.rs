@@ -125,10 +125,15 @@ fn secret_class(path: &str) -> bool {
 /// The recorded grants that still pass [`admissible`] when a backend
 /// compiles a profile, by their canonical form. The rest are dropped, so the
 /// run meets an ordinary error there instead of failing whole.
-pub fn rechecked(granted: &[PathBuf], workspace: &Path, home: Option<&Path>) -> Vec<PathBuf> {
+pub fn rechecked(
+    granted: &[PathBuf],
+    workspace: &Path,
+    home: Option<&Path>,
+    guard_home: Option<&Path>,
+) -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = Vec::new();
     for root in granted.iter().take(MAX_ROOTS) {
-        if let Some(root) = admissible(root, workspace, home, None) {
+        if let Some(root) = admissible(root, workspace, home, guard_home) {
             if !roots.contains(&root) {
                 roots.push(root);
             }

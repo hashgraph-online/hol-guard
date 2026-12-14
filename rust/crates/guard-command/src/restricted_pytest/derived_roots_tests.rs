@@ -53,7 +53,7 @@ shim = { path = "../shim" }
 "#,
     )
     .unwrap();
-    let mut roots = declared(&workspace, None);
+    let mut roots = declared(&workspace, None, None);
     roots.sort();
     let mut expected: Vec<PathBuf> = ["core", "macros", "shim", "sys", "tools"]
         .iter()
@@ -92,7 +92,7 @@ fn node_python_and_go_manifests_name_their_local_paths() {
         "go 1.22\n\nuse (\n\t.\n\t../go-work\n)\n",
     )
     .unwrap();
-    let roots = declared(&workspace, None);
+    let roots = declared(&workspace, None, None);
     for name in ["ui", "lib", "py", "poetry", "go-mod", "go-work"] {
         assert!(roots.contains(&sibling(&workspace, name)), "{name} missing");
     }
@@ -129,7 +129,10 @@ fn a_named_path_that_is_not_a_safe_sibling_directory_is_never_a_root() {
         format!("[dependencies]\n{}\n", dependencies.join("\n")),
     )
     .unwrap();
-    assert_eq!(declared(&workspace, Some(&home)), Vec::<PathBuf>::new());
+    assert_eq!(
+        declared(&workspace, Some(&home), None),
+        Vec::<PathBuf>::new()
+    );
 }
 
 #[test]
@@ -141,7 +144,7 @@ fn a_manifest_that_is_a_link_or_unreadable_grants_nothing() {
     std::os::unix::fs::symlink(&outside, workspace.join("Cargo.toml")).unwrap();
     fs::write(workspace.join("package.json"), "{not json").unwrap();
     fs::write(workspace.join("pyproject.toml"), "[tool.uv.sources\n").unwrap();
-    assert!(declared(&workspace, None).is_empty());
+    assert!(declared(&workspace, None, None).is_empty());
 }
 
 #[test]
@@ -161,7 +164,7 @@ fn the_roots_are_capped() {
         format!("[dependencies]\n{}\n", dependencies.join("\n")),
     )
     .unwrap();
-    assert_eq!(declared(&workspace, None).len(), ROOT_LIMIT);
+    assert_eq!(declared(&workspace, None, None).len(), ROOT_LIMIT);
 }
 
 #[test]
@@ -191,7 +194,42 @@ fn a_named_directory_that_is_not_a_project_of_its_kind_is_never_a_root() {
     .unwrap();
     let home = parent.path().canonicalize().unwrap();
     assert_eq!(
-        declared(&workspace, Some(&home)),
+        declared(&workspace, Some(&home), None),
         vec![sibling(&workspace, "real")]
+    );
+}
+
+#[test]
+fn the_guard_home_and_any_project_that_holds_it_are_never_roots() {
+    // A Guard home outside the default name, beside the workspace, carrying
+    // a manifest of the right kind, grants nothing; nor does a project that
+    // contains it or one inside it.
+    let (_parent, workspace) = layout(&["guard-state/inner", "outer/guard-home", "lib"]);
+    mark(
+        &workspace,
+        &["guard-state", "guard-state/inner", "outer", "lib"],
+        "Cargo.toml",
+    );
+    fs::write(
+        workspace.join("Cargo.toml"),
+        "[dependencies]\nstate = { path = \"../guard-state\" }\n\
+         inner = { path = \"../guard-state/inner\" }\n\
+         outer = { path = \"../outer\" }\n\
+         lib = { path = \"../lib\" }\n",
+    )
+    .unwrap();
+    let state = sibling(&workspace, "guard-state");
+    let outer_home = sibling(&workspace, "outer/guard-home");
+    assert_eq!(
+        declared(&workspace, None, Some(&state)),
+        vec![sibling(&workspace, "outer"), sibling(&workspace, "lib")]
+    );
+    assert_eq!(
+        declared(&workspace, None, Some(&outer_home)),
+        vec![
+            sibling(&workspace, "guard-state"),
+            sibling(&workspace, "guard-state/inner"),
+            sibling(&workspace, "lib")
+        ]
     );
 }

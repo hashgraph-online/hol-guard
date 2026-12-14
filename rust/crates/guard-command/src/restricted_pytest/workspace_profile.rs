@@ -373,6 +373,7 @@ pub(super) fn compose_with(
     let mut writable = vec![workspace.clone(), input.private_root.clone()];
     writable.extend(grant.writes.iter().cloned());
     writable.extend(session_tmp.clone());
+    let session_tmp_exec = session_tmp.clone();
     let mut roots = vec![workspace.clone(), input.private_root.clone()];
     roots.extend(session_tmp);
     roots.extend(linked.map(|linked| linked.checkout().to_path_buf()));
@@ -381,6 +382,7 @@ pub(super) fn compose_with(
     roots.extend(super::super::derived_roots::declared(
         workspace,
         input.home.as_deref(),
+        input.guard_home.as_deref(),
     ));
     // What the user's own prompts named this session, read-only, under the
     // same credential denials.
@@ -388,6 +390,7 @@ pub(super) fn compose_with(
         &input.session_reads,
         workspace,
         input.home.as_deref(),
+        input.guard_home.as_deref(),
     ));
     roots.extend_from_slice(system_roots);
     roots.extend(extra_reads.iter().cloned());
@@ -413,8 +416,11 @@ pub(super) fn compose_with(
     // the plan gives the run for temporary files. That directory is the run's
     // own and already writable, as the workspace is, and the workspace is
     // executable too, so running what this command itself just built reaches
-    // nothing the command could not already run.
+    // nothing the command could not already run. With contained entry on,
+    // `$TMPDIR` is the session's shared directory instead, writable for the
+    // same reason, so a program built there runs too.
     let mut executable = vec![workspace.clone(), input.private_root.clone()];
+    executable.extend(session_tmp_exec);
     executable.extend(linked.map(|linked| linked.checkout().to_path_buf()));
     // The same sealed directories the reachability check names, so a command
     // judged containable is one the profile can actually run. The tools that

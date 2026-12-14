@@ -20,6 +20,8 @@ pub(super) struct Launch<'a> {
     /// Read by the Seatbelt profile, and on Linux only to keep a derived root
     /// from being the home or above it: no part of the home is mounted there.
     pub(super) home: &'a str,
+    /// The Guard home: no derived root or prompted read may reach it.
+    pub(super) guard_home: &'a Path,
     pub(super) private: &'a PrivateRoot,
     pub(super) exec_roots: &'a [String],
     pub(super) write_denials: &'a [String],
@@ -80,6 +82,7 @@ impl Launch<'_> {
                 "profile_version": self.plan.profile_version,
                 "capabilities": self.plan.capabilities,
                 "home": self.home,
+                "guard_home": path_text(self.guard_home)?,
                 "workspace": self.workspace_text,
                 "cwd": self.workspace_text,
                 "private_root": path_text(&self.private.path)?,
@@ -161,6 +164,7 @@ impl Launch<'_> {
             "read_files": plan_paths(&self.plan.read_only_roots)?,
             "command": argv,
             "home": self.home,
+            "guard_home": path_text(self.guard_home)?,
             "session_reads": self.session_reads,
             "session_tmp": self.session_tmp,
         });

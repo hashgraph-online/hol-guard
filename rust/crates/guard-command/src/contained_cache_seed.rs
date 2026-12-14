@@ -87,12 +87,37 @@ fn seed_from(session_tmp: &Path, home: &Path, seeds: &[(&'static str, &str)]) ->
     seeds
         .iter()
         .filter(|(relative, host)| {
+            // A cache the session already has is skipped before the host
+            // cache is walked, so later runs never pay for that walk.
             let host = home.join(host);
-            source(&host, device, home)
+            !present(&cache_fd, Path::new(relative))
+                && source(&host, device, home)
                 && place(&parent_fd, parent, &cache_fd, Path::new(relative), &host)
         })
         .map(|(relative, _)| *relative)
         .collect()
+}
+
+/// Whether the session's cache already holds `relative`, judged without
+/// following a link or creating anything. [`place`] checks again under its
+/// own descriptors, so this only saves the walk.
+#[cfg(target_os = "macos")]
+fn present(cache_fd: &std::os::fd::OwnedFd, relative: &Path) -> bool {
+    let Some(leaf) = relative.file_name() else {
+        return false;
+    };
+    let mut at = None;
+    if let Some(middle) = relative.parent() {
+        for part in middle.iter() {
+            let from = at.as_ref().unwrap_or(cache_fd);
+            let Some(next) = directory(Some(from), Path::new(part)) else {
+                return false;
+            };
+            at = Some(next);
+        }
+    }
+    let at = at.as_ref().unwrap_or(cache_fd);
+    nix::sys::stat::fstatat(at, leaf, nix::fcntl::AtFlags::AT_SYMLINK_NOFOLLOW).is_ok()
 }
 
 /// A directory opened without following a link, relative to `at` when given.

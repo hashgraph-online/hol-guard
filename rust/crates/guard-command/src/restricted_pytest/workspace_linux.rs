@@ -66,6 +66,9 @@ struct Input {
     /// The caller's home, which no derived root may be or sit above.
     #[serde(default)]
     home: Option<PathBuf>,
+    /// The Guard home, which no derived root or prompted read may reach.
+    #[serde(default)]
+    guard_home: Option<PathBuf>,
     /// Paths the user's own prompts named this session, read-only.
     #[serde(default)]
     session_reads: Vec<PathBuf>,
@@ -357,7 +360,11 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     }
     // The sibling checkouts the workspace's manifests depend on by path are
     // bound read-only, with any credential file inside them hidden.
-    let derived = super::derived_roots::declared(&input.workspace, input.home.as_deref());
+    let derived = super::derived_roots::declared(
+        &input.workspace,
+        input.home.as_deref(),
+        input.guard_home.as_deref(),
+    );
     for root in &derived {
         masks.extend(credential_masks(root, Unreadable::Hide).ok_or_else(|| {
             unavailable("A derived root is too large for the workspace sandbox.")
@@ -371,6 +378,7 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
         &input.session_reads,
         &input.workspace,
         input.home.as_deref(),
+        input.guard_home.as_deref(),
     ) {
         if root.is_dir() {
             let Some(hidden) = credential_masks(&root, Unreadable::Hide) else {

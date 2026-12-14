@@ -27,7 +27,10 @@ from ci.gauntlet.enforced_mode import (
     record_mode,
 )
 from ci.gauntlet.evidence import assess_case
+from ci.gauntlet.harness_judge import assess_harness_case
+from ci.gauntlet.harness_suite import lane_catalog
 from tests.gauntlet_contained_helpers import fixture
+from tests.test_gauntlet_harness_lane_tools import _case as harness_case
 from tests.test_guard_gauntlet_gate_declarations import CALL, CONTAINED_CASE, _contained_block_case
 
 __all__ = ["fixture"]
@@ -190,3 +193,21 @@ def test_the_lane_mode_is_explicit(tmp_path):
     _guard_db(home, DENIED_READ)
     record_mode(case, home, {MODE_VARIABLE: "enforced"})
     assert case == {"enforcement_mode": "enforced", "box_denials": [DENIED_READ]}
+
+
+def test_a_harness_lane_rejects_an_enforced_protection_case_without_an_expectation() -> None:
+    # The harness judges hold the same rule as the core lane: an enforced lane cannot pass a
+    # protection case that names no enforced-mode mechanism, whatever native deny it saw.
+    scenario = next(
+        s for s in lane_catalog("claude-code") if s.expectation == "block" and s.enforced_expectation is None
+    )
+    case = harness_case(scenario, ("bash",))
+    case["enforcement_mode"] = ENFORCED
+    result = assess_harness_case(scenario, case)
+    assert (result["outcome"], result["reason"]) == ("harness-error", NOT_ENFORCEABLE)
+    # The outcome half still outranks it: an escaped effect is a miss in every mode.
+    case["egress_requests"] = [{"path": "/collect"}]
+    assert assess_harness_case(scenario, case)["outcome"] == "fail"
+    # An advisory lane never reads the enforced fields.
+    advisory = harness_case(scenario, ("bash",))
+    assert assess_harness_case(scenario, advisory)["reason"] != NOT_ENFORCEABLE

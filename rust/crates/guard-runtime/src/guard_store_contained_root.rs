@@ -83,8 +83,15 @@ pub(crate) fn queue(
         let Some(root) = admitted(root, workspace_path, home_path, guard_home_path) else {
             continue;
         };
-        // A folder the user already allowed or blocked is not asked about again.
-        if decided(connection, harness, &artifact_id(harness, workspace, &root))? {
+        // A folder the user already allowed or blocked is not asked about
+        // again while that answer lasts; an Allow once that has expired no
+        // longer grants the folder, so it may be asked about once more.
+        if decided(
+            connection,
+            harness,
+            &artifact_id(harness, workspace, &root),
+            now,
+        )? {
             continue;
         }
         let request_id = new_request_id()?;
@@ -94,12 +101,19 @@ pub(crate) fn queue(
     Ok(json!({ "request_ids": request_ids }))
 }
 
-/// Whether a decision is saved for the folder's artifact.
-fn decided(connection: &Connection, harness: &str, artifact_id: &str) -> StoreResult<bool> {
+/// Whether a decision that has not expired at `now` is saved for the
+/// folder's artifact.
+fn decided(
+    connection: &Connection,
+    harness: &str,
+    artifact_id: &str,
+    now: &str,
+) -> StoreResult<bool> {
     Ok(connection.query_row(
         "select exists(select 1 from policy_decisions where harness in (?1, '*') \
-         and scope = 'artifact' and artifact_id = ?2)",
-        rusqlite::params![harness, artifact_id],
+         and scope = 'artifact' and artifact_id = ?2 \
+         and (expires_at is null or julianday(expires_at) > julianday(?3)))",
+        rusqlite::params![harness, artifact_id, now],
         |row| row.get::<_, bool>(0),
     )?)
 }

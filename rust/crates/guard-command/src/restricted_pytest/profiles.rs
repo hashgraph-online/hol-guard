@@ -30,6 +30,8 @@ struct Input {
     /// `workspace-contained-grant-v1` only: the home a state directory must
     /// sit in; without it no state capability composes.
     home: Option<PathBuf>,
+    /// The Guard home, which no derived root or prompted read may reach.
+    guard_home: Option<PathBuf>,
     /// Paths the user's own prompts named this session, read-only; each one
     /// is checked again before it reaches the profile.
     session_reads: Vec<PathBuf>,
@@ -57,6 +59,9 @@ mod workspace_profile_ipc_tests;
 #[cfg(test)]
 #[path = "workspace_profile_loopback_tests.rs"]
 mod workspace_profile_loopback_tests;
+#[cfg(test)]
+#[path = "workspace_profile_session_tests.rs"]
+mod workspace_profile_session_tests;
 #[cfg(test)]
 #[path = "workspace_profile_tests.rs"]
 mod workspace_profile_tests;

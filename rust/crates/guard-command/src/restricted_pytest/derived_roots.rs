@@ -36,7 +36,11 @@ const GO_PROJECT: &[&str] = &["go.mod"];
 
 /// The directories outside `workspace` that its manifests declare as path
 /// dependencies, each canonical, existing and admissible as a read root.
-pub(crate) fn declared(workspace: &Path, home: Option<&Path>) -> Vec<PathBuf> {
+pub(crate) fn declared(
+    workspace: &Path,
+    home: Option<&Path>,
+    guard_home: Option<&Path>,
+) -> Vec<PathBuf> {
     let mut named: Vec<(String, &[&str])> = Vec::new();
     let mut add = |paths: Vec<String>, markers: &'static [&'static str]| {
         named.extend(paths.into_iter().map(|path| (path, markers)));
@@ -61,7 +65,7 @@ pub(crate) fn declared(workspace: &Path, home: Option<&Path>) -> Vec<PathBuf> {
         if roots.len() == ROOT_LIMIT {
             break;
         }
-        if let Some(root) = admissible(workspace, &relative, markers, home) {
+        if let Some(root) = admissible(workspace, &relative, markers, home, guard_home) {
             if !roots.contains(&root) {
                 roots.push(root);
             }
@@ -81,13 +85,15 @@ fn manifest(workspace: &Path, name: &str) -> Option<String> {
 
 /// A named path that is a project directory outside the workspace and safe
 /// to grant: relative, without a home shorthand, holding one of `markers`,
-/// not broad or sensitive, not hidden, not an ancestor of the workspace and
-/// not a credential location.
+/// not broad or sensitive, not hidden, not an ancestor of the workspace, not
+/// the Guard home or anything that holds or sits in it, and not a credential
+/// location.
 fn admissible(
     workspace: &Path,
     named: &str,
     markers: &[&str],
     home: Option<&Path>,
+    guard_home: Option<&Path>,
 ) -> Option<PathBuf> {
     let relative = Path::new(named);
     if named.is_empty()
@@ -105,7 +111,11 @@ fn admissible(
     }
     let root = workspace.join(relative).canonicalize().ok()?;
     let text = root.to_str()?;
+    let in_guard_home = guard_home
+        .and_then(|guard| guard.canonicalize().ok())
+        .is_some_and(|guard| root.starts_with(&guard) || guard.starts_with(&root));
     (root.is_dir()
+        && !in_guard_home
         && !root.starts_with(workspace)
         && !workspace.starts_with(&root)
         && !hidden(&root, workspace)

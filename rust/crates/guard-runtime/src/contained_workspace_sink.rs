@@ -447,6 +447,7 @@ fn run_workspace_contained(
         workspace,
         workspace_text: &root,
         home: &home,
+        guard_home: &authority.arguments.guard_home,
         private: &private,
         exec_roots: &exec_roots,
         write_denials: &write_denials,

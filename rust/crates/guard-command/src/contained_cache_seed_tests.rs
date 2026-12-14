@@ -31,7 +31,7 @@ mod clones {
     use std::os::unix::fs::symlink;
     use std::path::{Path, PathBuf};
 
-    use super::super::{seed_from, within_entries, CACHE_DIRECTORY};
+    use super::super::{directory, present, seed_from, within_entries, CACHE_DIRECTORY};
 
     const SEEDS: &[(&str, &str)] = &[("npm/_cacache", "npm-cache"), ("pip", "pip-cache")];
 
@@ -100,6 +100,22 @@ mod clones {
         symlink(&target, tmp.join(CACHE_DIRECTORY)).unwrap();
         assert!(seed_from(&tmp, &home, SEEDS).is_empty());
         assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+        fs::remove_dir_all(tmp).unwrap();
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn a_cache_the_session_has_is_seen_before_the_host_cache_is_walked() {
+        let home = home("present");
+        let tmp = session("present");
+        let cache = tmp.join(CACHE_DIRECTORY);
+        fs::create_dir_all(&cache).unwrap();
+        let cache_fd = directory(None, &cache).unwrap();
+        assert!(!present(&cache_fd, Path::new("npm/_cacache")));
+        assert!(!present(&cache_fd, Path::new("pip")));
+        assert_eq!(seed_from(&tmp, &home, SEEDS), ["npm/_cacache", "pip"]);
+        assert!(present(&cache_fd, Path::new("npm/_cacache")));
+        assert!(present(&cache_fd, Path::new("pip")));
         fs::remove_dir_all(tmp).unwrap();
         fs::remove_dir_all(home).unwrap();
     }
