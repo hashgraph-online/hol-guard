@@ -77,9 +77,9 @@
     "https://github.com/Chelik22/ObsCrawl/blob/main/docs/GUIDE.md"
   ],
   "saferAlternatives": [
-    "Review every URL in fetch, scrape, crawl, map, screenshot, act, pdf and llms before approving; all network traffic goes through the local Obscura engine, and a proxy argument reroutes it.",
+    "Review every URL in fetch, scrape, crawl, map, screenshot, act, pdf and llms before approving; all network traffic goes through the local Obscura engine. The proxy argument reroutes every tool except map, which does not take one.",
     "act runs click, scroll and eval steps inside the fetched page; read eval steps before approving, since they execute JavaScript on that site.",
-    "Give crawl an out_dir under a scratch folder: a re-crawl into the same folder rewrites pages that changed. Paths with .. components are refused.",
+    "Give each crawl a fresh out_dir under a scratch folder: reusing a folder adds or rewrites page files in it. Paths with .. components are refused.",
     "crawl respects robots.txt unless ignore_robots is set; keep it unset, and keep limit and max_depth small.",
     "pack only zips a local crawl folder and makes no network calls."
   ]
