@@ -51,9 +51,12 @@ data in one table (`contained_path_classes.rs`), which each backend compiles int
 - **Toolchain class, read-only.** Vetted toolchain installs and version-manager directories.
 - **Declared siblings, read-only.** Checkouts the workspace names as local path dependencies:
   Cargo `path` dependencies and workspace members, uv and Poetry path sources, npm `file:` and
-  `link:` dependencies, `go.mod` `replace` targets and `go.work` `use` entries. A path that is
-  absolute, under the home folder by `~`, inside or above the workspace, broad, or secret-classed
-  is never a root, and credential files inside a sibling stay withheld.
+  `link:` dependencies, `go.mod` `replace` targets and `go.work` `use` entries. A root must sit
+  beside the workspace or inside the Git repository that holds it; a path that climbs further
+  waits for the folder review below. A path that is absolute, under the home folder by `~`,
+  inside or above the workspace, broad, or secret-classed is never a root, and credential files
+  inside a sibling stay withheld. A glob in Cargo `members` names no single folder and grants
+  nothing.
 - **Paths your prompt names, read-only.** When Guard lets a prompt through and contained entry is
   on, an absolute or `~/` path the prompt names becomes a read grant for that session's contained
   runs. Guard records at most 16 grants per session, drops them after 12 hours, and checks each

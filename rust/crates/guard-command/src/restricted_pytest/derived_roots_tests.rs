@@ -289,3 +289,79 @@ fn the_guard_home_and_any_project_that_holds_it_are_never_roots() {
         ]
     );
 }
+
+#[test]
+fn a_path_that_climbs_past_the_workspace_parent_needs_a_shared_repository() {
+    let top = tempfile::tempdir().unwrap();
+    let top_path = top.path().canonicalize().unwrap();
+    for project in ["group/app", "group/lib", "other"] {
+        fs::create_dir_all(top_path.join(project)).unwrap();
+        fs::write(top_path.join(project).join("Cargo.toml"), "").unwrap();
+    }
+    let workspace = top_path.join("group/app");
+    fs::write(
+        workspace.join("Cargo.toml"),
+        "[dependencies]\nlib = { path = \"../lib\" }\nother = { path = \"../../other\" }\n",
+    )
+    .unwrap();
+    assert_eq!(
+        declared(&workspace, None, None),
+        vec![top_path.join("group/lib")]
+    );
+    // Inside one repository, a package elsewhere in it is the repository's own.
+    fs::create_dir(top_path.join(".git")).unwrap();
+    assert_eq!(
+        declared(&workspace, None, None),
+        vec![top_path.join("group/lib"), top_path.join("other")]
+    );
+    // A repository that is the home folder claims nothing beyond the parent.
+    assert_eq!(
+        declared(&workspace, Some(&top_path), None),
+        vec![top_path.join("group/lib")]
+    );
+}
+
+#[test]
+fn cargo_members_and_poetry_constraint_arrays_name_roots() {
+    let (_parent, workspace) = layout(&["member", "tool", "linux-lib"]);
+    mark(&workspace, &["member"], "Cargo.toml");
+    mark(&workspace, &["tool", "linux-lib"], "pyproject.toml");
+    fs::write(
+        workspace.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"../member\", \"../crates/*\", \"inner\"]\n",
+    )
+    .unwrap();
+    fs::write(
+        workspace.join("pyproject.toml"),
+        r#"
+[tool.poetry.dependencies]
+tool = { path = "../tool" }
+lib = [
+    { path = "../linux-lib", platform = "linux" },
+    { version = "^1.0", platform = "darwin" },
+]
+"#,
+    )
+    .unwrap();
+    let mut roots = declared(&workspace, None, None);
+    roots.sort();
+    let mut expected: Vec<PathBuf> = ["linux-lib", "member", "tool"]
+        .iter()
+        .map(|name| sibling(&workspace, name))
+        .collect();
+    expected.sort();
+    assert_eq!(roots, expected);
+}
+
+#[test]
+fn an_oversized_manifest_grants_nothing() {
+    let (_parent, workspace) = layout(&["lib"]);
+    mark(&workspace, &["lib"], "Cargo.toml");
+    let padding = "# padding\n".repeat(60 * 1024);
+    fs::write(
+        workspace.join("Cargo.toml"),
+        format!("[dependencies]\nlib = {{ path = \"../lib\" }}\n{padding}"),
+    )
+    .unwrap();
+    assert!(declared(&workspace, None, None).is_empty());
+}

@@ -480,3 +480,21 @@ fn a_credential_named_link_hides_the_file_it_reads_through_to() {
     let private = root.join("private").to_string_lossy().into_owned();
     assert!(!after(&argv, "--tmpfs", &private));
 }
+
+#[test]
+fn a_directory_mask_replaces_the_file_masks_below_it_before_the_budget() {
+    // A link that hides the full directory whole replaces its file masks.
+    let root = root("cred-dir-budget");
+    let ws = root.join("ws");
+    let store = ws.join("store");
+    std::fs::create_dir_all(&store).unwrap();
+    for index in 0..MAX_MASKS {
+        std::fs::write(store.join(format!("item-{index}.key")), "x").unwrap();
+    }
+    std::os::unix::fs::symlink(&store, store.join(".aws")).unwrap();
+    std::fs::create_dir_all(ws.join("tools")).unwrap();
+    std::os::unix::fs::symlink(&store, ws.join("tools/.aws")).unwrap();
+    let masks = credential_masks(&ws, Unreadable::Refuse).unwrap();
+    assert_eq!(masks, vec![(store, true)]);
+    let _ = std::fs::remove_dir_all(&root);
+}

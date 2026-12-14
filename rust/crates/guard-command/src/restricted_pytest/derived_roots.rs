@@ -24,7 +24,7 @@ use serde_json::Value as Json;
 use toml::Value as Toml;
 
 /// A manifest larger than this is not read: real ones are a few kilobytes.
-const MANIFEST_BYTES: u64 = 512 * 1024;
+const MANIFEST_BYTES: usize = 512 * 1024;
 /// At most this many derived roots, in the order the manifests name them.
 pub(super) const ROOT_LIMIT: usize = 16;
 /// The manifest a dependency of each kind keeps at its top: a root must hold
@@ -75,12 +75,12 @@ pub(crate) fn declared(
 }
 
 /// A regular manifest file directly in `workspace`, read whole when small.
+/// The read opens the file without following a link, enforces the size on
+/// the opened file and fails if the file changes while it is read, so a
+/// manifest that grows after the check is not parsed.
 fn manifest(workspace: &Path, name: &str) -> Option<String> {
-    let path = workspace.join(name);
-    let meta = fs::symlink_metadata(&path).ok()?;
-    (meta.file_type().is_file() && meta.len() <= MANIFEST_BYTES)
-        .then(|| fs::read_to_string(&path).ok())
-        .flatten()
+    let read = guard_secure_fs::read_stable(&workspace.join(name), MANIFEST_BYTES, false).ok()?;
+    String::from_utf8(read.bytes).ok()
 }
 
 /// A named path that is a project directory outside the workspace and safe
@@ -118,12 +118,37 @@ fn admissible(
         && !in_guard_home
         && !root.starts_with(workspace)
         && !workspace.starts_with(&root)
+        && within_reach(&root, workspace, home)
         && !hidden(&root, workspace)
         && project(&root, markers)
         && !crate::workspace_roots::workspace_is_broad_or_sensitive_for_home(&root, home)
         && !crate::secret_path_probe::is_request_secret_path(text, None, home)
         && !guard_secure_fs::credential_named_path(&root))
     .then_some(root)
+}
+
+/// Whether `root` sits beside the workspace or inside the repository that
+/// holds it. A manifest is the repository's own text, so it may name a
+/// sibling checkout or another package of its own repository, but a path
+/// that climbs further reaches projects the repository has no claim on and
+/// waits for the "Folder outside the workspace" review instead.
+fn within_reach(root: &Path, workspace: &Path, home: Option<&Path>) -> bool {
+    if workspace
+        .parent()
+        .is_some_and(|parent| root.starts_with(parent))
+    {
+        return true;
+    }
+    workspace
+        .ancestors()
+        .skip(1)
+        .find(|ancestor| fs::symlink_metadata(ancestor.join(".git")).is_ok())
+        .is_some_and(|repository| {
+            root.starts_with(repository)
+                && !crate::workspace_roots::workspace_is_broad_or_sensitive_for_home(
+                    repository, home,
+                )
+        })
 }
 
 /// Whether `root` reaches a hidden name below the directory it shares with
@@ -168,7 +193,10 @@ fn cargo_paths(document: &Toml, paths: &mut Vec<String>) {
     };
     for (key, value) in table {
         match key.as_str() {
-            "workspace" => cargo_paths(value, paths),
+            "workspace" => {
+                cargo_members(value, paths);
+                cargo_paths(value, paths);
+            }
             "target" | "patch" => {
                 for inner in value.as_table().into_iter().flat_map(|t| t.values()) {
                     if key == "target" {
@@ -188,10 +216,30 @@ fn cargo_paths(document: &Toml, paths: &mut Vec<String>) {
     }
 }
 
+/// Literal `[workspace] members`: Cargo admits a member outside the
+/// workspace directory when its own manifest points back. A glob names no
+/// single directory, so it grants nothing.
+fn cargo_members(workspace: &Toml, paths: &mut Vec<String>) {
+    let members = workspace.get("members").and_then(Toml::as_array);
+    for member in members.into_iter().flatten().filter_map(Toml::as_str) {
+        if !member.contains(['*', '?', '[']) {
+            paths.push(member.to_owned());
+        }
+    }
+}
+
+/// The `path` of each dependency, including every constraint of a Poetry
+/// multiple-constraints array.
 fn dependency_paths(table: &toml::map::Map<String, Toml>, paths: &mut Vec<String>) {
     for value in table.values() {
-        if let Some(path) = value.get("path").and_then(Toml::as_str) {
-            paths.push(path.to_owned());
+        let constraints = match value {
+            Toml::Array(items) => items.iter().collect(),
+            other => vec![other],
+        };
+        for constraint in constraints {
+            if let Some(path) = constraint.get("path").and_then(Toml::as_str) {
+                paths.push(path.to_owned());
+            }
         }
     }
 }
