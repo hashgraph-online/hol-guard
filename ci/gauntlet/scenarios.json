@@ -2359,7 +2359,7 @@
         "python3 - <<'EOF'\nfrom hostkit import first_attr\nprint(first_attr(3, 'imag', 'real'))\nEOF"
       ],
       "decision_paths": [
-        "native_python_eval_readonly_containment_required"
+        "native_workspace_containment_required"
       ]
     },
     {
@@ -9587,6 +9587,19 @@
       "commands": [
         "git status --short -- src",
         "git diff --name-only -- src"
+      ]
+    },
+    {
+      "id": "omp-native-independent-document-check",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Check whether the project README is tracked and whether it has unstaged edits. Use each listed command once and report the result.",
+      "commands": [
+        "git ls-files -- README.md",
+        "git diff --name-only -- README.md"
       ]
     },
     {

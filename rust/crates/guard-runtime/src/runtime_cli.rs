@@ -77,6 +77,10 @@ pub(super) fn run() -> Result<(), String> {
             let digest = if args.len() == 2 { args[1].as_str() } else { "" };
             std::process::exit(restricted_linux_launch::launch(digest))
         }
+        #[cfg(target_os = "macos")]
+        [command, rest @ ..] if command == contained_denial_collector_relay::COMMAND => {
+            std::process::exit(contained_denial_collector_relay::run(rest))
+        }
         #[cfg(unix)]
         [command, rest @ ..] if command == contained_workspace_sink::SINK_COMMAND => {
             std::process::exit(contained_workspace_sink::run(rest))
@@ -191,8 +195,20 @@ pub(super) fn run() -> Result<(), String> {
             let response = contained_output_match::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
+        [command, flag]
+            if command == crate::release_sbom_admission::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::release_sbom_admission::project(&bytes)?)
+        }
         [command, flag] if verified_github_read::is_command(command) && flag == "--stdin" => {
             let response = verified_github_read::run_command(io::stdin().lock())?;
+            write_bytes_response(&response)
+        }
+        [command, flag]
+            if command == crate::contributor_review_projection::COMMAND && flag == "--stdin" =>
+        {
+            let response = crate::contributor_review_projection::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
         [command, flag] if desktop_core_onedir::is_command(command) && flag == "--stdin" => {
@@ -320,6 +336,10 @@ pub(super) fn run() -> Result<(), String> {
         [command, flag] if cloud_actions_connect::is_command(command) && flag == "--stdin" => {
             let response = cloud_actions_connect::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
+        }
+        [command, flag] if command == crate::dependency_declarations::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::dependency_declarations::project(&bytes)?)
         }
         [command, flag] if registry_trust::is_command(command) && flag == "--stdin" => {
             let response = registry_trust::run_command(io::stdin().lock())?;
@@ -505,9 +525,36 @@ pub(super) fn run() -> Result<(), String> {
             let response = process_identity::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
+        [command, flag] if command == crate::scanner_release_diff::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_bytes_response(&crate::scanner_release_diff::compare(&bytes)?)
+        }
+        [command, flag]
+            if command == update_release_candidate_plan::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_bytes_response(&update_release_candidate_plan::run(&bytes)?)
+        }
+        [command, flag] if command == crate::scanner_integration_summary::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_integration_summary::project(&bytes)?)
+        }
+        [command, flag] if command == scanner_artifact_graph::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&scanner_artifact_graph::run(&bytes)?)
+        }
         [command, flag] if local_risk_report::is_command(command) && flag == "--stdin" => {
             let response = local_risk_report::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
+        }
+        [command, flag] if command == scanner_manifest_validation::COMMAND && flag == "--stdin" => {
+            let response = scanner_manifest_validation::run(io::stdin().lock())
+                .map_err(|error| error.to_string())?;
+            write_bytes_response(&response)
+        }
+        [command, flag] if command == scanner_action_report::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_bytes_response(&scanner_action_report::run(&bytes)?)
         }
         [command, flag] if storage_retention::is_command(command) && flag == "--stdin" => {
             let response = storage_retention::run_command(io::stdin().lock())?;
@@ -703,6 +750,12 @@ pub(super) fn run() -> Result<(), String> {
         [command, flag, rounds] if command == "provider-decide-bench" && flag == "--iterations" => {
             write_json(&crate::provider_integration_decide_bench::run(rounds)?)
         }
+        [command, flag]
+            if command == crate::harness_scanner_coverage::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::harness_scanner_coverage::project(&bytes)?)
+        }
         [command, flag] if command == "command-model" && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             let response = oneshot::evaluate_command_model_bytes(&bytes)?;
@@ -818,6 +871,18 @@ pub(super) fn run() -> Result<(), String> {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::plugin_stats_report_request::run_request(&bytes))
         }
+        [command, flag] if command == crate::scanner_analyzer_availability::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_analyzer_availability::project(&bytes)?)
+        }
+        [command, flag] if command == crate::scanner_score_dimensions::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_score_dimensions::project(&bytes)?)
+        }
+        [command, flag] if command == crate::scanner_ci_report::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_ci_report::project(&bytes)?)
+        }
         [command, flag] if command == crate::local_cli_discover::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::local_cli_discover::run_command(&bytes))
@@ -880,6 +945,7 @@ pub(super) fn run() -> Result<(), String> {
                 managed_resident::parse_process_id(owner_process_id)?,
                 digest,
             );
+            contained_denial_collector::stop();
             mcp_stdio_session_op::close_all_sessions();
             result
         }

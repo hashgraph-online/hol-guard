@@ -13,6 +13,8 @@ if TYPE_CHECKING:
 
 LAUNCHER_ENV_FEATURE = "daemon-manage-launcher-env-facts-v1"
 DESKTOP_ENV_KEYS = ("HOL_GUARD_DESKTOP", "HOL_GUARD_DESKTOP_RUNTIME_OWNER", "HOL_GUARD_DESKTOP_VERSION")
+# The native launcher keeps these only when absolute; see TOOLCHAIN_HOME_KEYS.
+TOOLCHAIN_HOME_ENV_KEYS = ("CARGO_HOME", "RUSTUP_HOME")
 SOURCE_COMPILER_ENV_KEYS = ("HOL_GUARD_NATIVE_SOURCE_COMPILER", "HOL_GUARD_NATIVE_TEST_SOURCE_COMPILER")
 LAUNCHER_ENV_KEYS = frozenset(
     {
@@ -86,7 +88,7 @@ def launch_environment_fields(
         if op in {"schedule_ensure", "schedule_recovery"}:
             fields["worker_env"] = env
         return fields
-    passed = LAUNCHER_ENV_KEYS.union(SOURCE_COMPILER_ENV_KEYS, {"HOL_GUARD_NATIVE_BINARY"})
+    passed = LAUNCHER_ENV_KEYS.union(SOURCE_COMPILER_ENV_KEYS, TOOLCHAIN_HOME_ENV_KEYS, {"HOL_GUARD_NATIVE_BINARY"})
     return {
         "launcher_environment": {
             "frozen_launcher": getattr(sys, "frozen", False) is True or executable is not None,

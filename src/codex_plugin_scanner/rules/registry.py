@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from codex_plugin_scanner.models import Severity
 from codex_plugin_scanner.rules.analyzer_guidance import ANALYZER_GUIDANCE
+from codex_plugin_scanner.rules.package_guidance import PACKAGE_GUIDANCE
 from codex_plugin_scanner.rules.specs import RuleSpec
 
 CATEGORY_WEIGHTS: dict[str, int] = {
@@ -254,7 +255,7 @@ def get_rule_spec(rule_id: str) -> RuleSpec | None:
 
 
 def get_rule_safe_example(rule_id: str) -> str | None:
-    if guide := ANALYZER_GUIDANCE.get(rule_id):
+    if guide := PACKAGE_GUIDANCE.get(rule_id) or ANALYZER_GUIDANCE.get(rule_id):
         return guide.safe_example
     return _SAFE_EXAMPLES.get(rule_id)
 
@@ -268,6 +269,8 @@ def get_rule_docs_url(rule_id: str) -> str:
     published_slug = _PUBLISHED_RULE_LINKS_BY_ID.get(rule_id)
     if published_slug is not None:
         return f"{_DOC_ROOT}/{published_slug}.md"
+    if guide := PACKAGE_GUIDANCE.get(rule_id):
+        return f"{_DOC_ROOT}/README.md#{guide.section}"
     if rule_id in ANALYZER_GUIDANCE:
         return f"{_DOC_ROOT}/README.md#analyzer-findings"
     return f"{_DOC_ROOT}/README.md#external-rule"

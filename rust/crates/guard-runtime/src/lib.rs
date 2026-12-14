@@ -22,6 +22,7 @@ mod agent_safety_guidance;
 mod aibom_artifact;
 mod aibom_discovery;
 mod aibom_extend;
+mod aibom_instruction_trust;
 mod aibom_marketplace;
 mod aibom_mcp_metadata;
 mod aibom_op;
@@ -357,6 +358,8 @@ mod consumer_outcome;
 mod consumer_result;
 mod consumer_url;
 mod contained_denial_collector;
+#[cfg(target_os = "macos")]
+mod contained_denial_collector_relay;
 mod contained_denial_note;
 #[cfg(unix)]
 mod contained_egress_forward;
@@ -412,6 +415,7 @@ mod continuation_store;
 #[cfg(test)]
 mod contributed_mcp_catalog_test_support;
 mod contributed_mcp_decision_op;
+mod contributor_review_projection;
 #[path = "adapters/detection/copilot_detect.rs"]
 mod copilot_detect;
 mod copilot_hook_commands;
@@ -825,6 +829,7 @@ mod harness_mcp_discovery;
 #[path = "adapters/harness_mcp_discovery_tests.rs"]
 mod harness_mcp_discovery_tests;
 mod harness_protection_contract;
+mod harness_scanner_coverage;
 #[path = "adapters/harness_settings_file.rs"]
 mod harness_settings_file;
 mod harness_setup_contract;
@@ -979,6 +984,7 @@ mod cloud_receipt_upload_rows;
 mod cloud_runtime_session_sync;
 mod codex_hook_identity_op;
 mod command_pack_record_op;
+mod dependency_declarations;
 mod hook_connector_facts_op;
 #[allow(dead_code)]
 mod hook_evidence_activity;
@@ -1252,6 +1258,11 @@ mod pi_hook_bridge;
 mod pi_vectors_tests;
 mod relay_approved_call;
 mod relay_session_handoff;
+mod scanner_action_report;
+mod scanner_artifact_graph;
+mod scanner_integration_summary;
+mod scanner_release_diff;
+mod update_release_candidate_plan;
 #[cfg(test)]
 use guard_policy_bundle::delivery as policy_bundle_delivery;
 use guard_policy_bundle::{
@@ -1275,6 +1286,7 @@ mod policy_document_decide_op;
 mod policy_document_op;
 mod policy_effective;
 mod policy_enforcement;
+mod policy_examples_op;
 mod policy_file_io;
 mod policy_integrity_generation;
 mod policy_integrity_resolver;
@@ -1326,6 +1338,7 @@ mod provider_noise_session;
 pub mod provider_script_set;
 mod proxy_credentials;
 mod publication_inverse_claims;
+mod scanner_ci_report;
 mod supply_chain_bundle_cache_op;
 use guard_runtime_pyjson as pyjson;
 #[path = "adapters/detection/qoder_detect.rs"]
@@ -1341,6 +1354,7 @@ mod registry_vectors_tests;
 mod release_feed_op;
 mod release_manifest_verify;
 mod release_manifest_verify_command;
+mod release_sbom_admission;
 mod remote_mcp_origins;
 mod removal_evidence;
 mod request_context_op;
@@ -1404,6 +1418,9 @@ mod runtime_known_vulnerable;
 mod runtime_known_vulnerable_source;
 mod runtime_transition_record;
 mod runtime_upgrade_advice;
+mod scanner_analyzer_availability;
+mod scanner_manifest_validation;
+mod scanner_score_dimensions;
 mod secrets_cli;
 mod secrets_reference_cli;
 mod sensitive_request_op;
@@ -1489,6 +1506,7 @@ mod windows_workspace_python;
 #[cfg(any(windows, test))]
 mod windows_workspace_read;
 mod workspace_assessment_sync;
+mod workspace_audit_batch_metadata;
 mod workspace_audit_sync;
 mod workspace_findings_carry;
 mod workspace_fix;

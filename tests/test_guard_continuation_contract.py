@@ -184,6 +184,29 @@ def test_coordinator_proves_live_hook_and_rejects_invalid_opaque_target() -> Non
         )
 
 
+def test_failure_evidence_needs_no_second_runtime_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    offer = ContinuationOffer(CORRELATION_ID, "codex", "session-resume", False, opaque_target_id="target-1")
+    attempts: list[ContinuationResult] = []
+    coordinator = ContinuationCoordinator(
+        record_attempt=lambda _offer, _action, result: attempts.append(result),
+        notify_manual_retry=lambda _offer, _result: None,
+        now=lambda: NOW,
+    )
+
+    def unavailable(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("no validation call after adapter failure")
+
+    def cancel_probe() -> bool:
+        monkeypatch.setattr("codex_plugin_scanner.guard.continuation_contract.application_projection", unavailable)
+        return False
+
+    result = coordinator.continue_after_application(
+        offer, action="allow_once", timeout_seconds=1, cancelled=cancel_probe
+    )
+    assert attempts == [result]
+    assert result.reason == "continuation_adapter_isolation_unavailable"
+
+
 def test_bounded_adapter_cancels_a_hung_worker_and_records_timeout() -> None:
     adapter = HangingAdapter()
     attempts: list[ContinuationResult] = []
