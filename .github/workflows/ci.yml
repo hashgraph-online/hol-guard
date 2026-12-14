@@ -707,6 +707,12 @@ jobs:
   native-offline-upgrade:
     name: native-offline-upgrade
     needs: [native-command-evaluators, native-offline-previous]
+    # The PR-only plan is a transitive dependency and is skipped on pushes.
+    # Do not inherit the implicit success() check on that skipped ancestor.
+    if: >-
+      ${{ !cancelled() &&
+          needs.native-command-evaluators.result == 'success' &&
+          needs.native-offline-previous.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
