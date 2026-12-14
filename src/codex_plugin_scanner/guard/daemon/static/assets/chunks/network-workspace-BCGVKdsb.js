@@ -73,12 +73,13 @@ function remaining(work, now) {
   const elapsed = now - Date.parse(since);
   return Number.isFinite(elapsed) && elapsed >= 0 ? Math.max(0, receiptWindow - elapsed) : 0;
 }
-function NetworkWorkRow({ work, busy, onAction, onReview, now = Date.now() }) {
+function NetworkWorkRow({ work, busy, onAction, onReview, now = Date.now(), position = 1 }) {
   const deadline = Date.parse(work.deadline_at);
   const available = controls[work.state] ?? [];
   const overdue = available.length > 0 && deadline <= now;
   const pending = work.pending_control;
   const waiting = remaining(work, now) > 0;
+  const reference = work.work_id.length <= 20 ? work.work_id : "work item " + position + " ending in " + work.work_id.slice(-6);
   let actions = overdue ? [...available, "expire"] : available;
   if (pending) actions = pending.action === "pause" ? actions.filter((action) => action !== "pause") : [];
   let tone = "info";
@@ -92,7 +93,8 @@ function NetworkWorkRow({ work, busy, onAction, onReview, now = Date.now() }) {
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "break-all text-brand-dark", children: work.origin ? "From " + work.origin.sender_key_id : work.work_id }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", "aria-atomic": "true", className: "text-sm text-slate-700", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Tag, { tone, children: stateLabel }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sr-only", children: reference + ". " + stateLabel }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": "true", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Tag, { tone, children: stateLabel }) }),
           !pending && work.state === "dispatching" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1", children: waiting ? "Waiting for the local agent to confirm." : "Refresh work to check the original request. Guard won’t start a second run." }),
           pending && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1", children: waiting ? "Waiting for the executor to confirm." : requested[pending.action] + " hasn’t been confirmed. Refresh work to check again." })
         ] })
@@ -131,13 +133,19 @@ function NetworkWorkRow({ work, busy, onAction, onReview, now = Date.now() }) {
       ] })
     ] }),
     actions.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-2 sm:max-w-[55%] sm:justify-end", children: [
-      onReview && (work.mode === "run" || work.mode === "plan") && work.origin?.scope_id && work.state === "awaiting_approval" && !pending && deadline > now && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: busy, onClick: onReview, children: work.mode === "plan" ? "Set up plan" : "Set up run" }),
+      onReview && (work.mode === "run" || work.mode === "plan") && work.origin?.scope_id && work.state === "awaiting_approval" && !pending && deadline > now && /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { disabled: busy, onClick: onReview, children: [
+        work.mode === "plan" ? "Set up plan" : "Set up run",
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "sr-only", children: [
+          " for ",
+          reference
+        ] })
+      ] }),
       actions.map((action) => /* @__PURE__ */ jsxRuntimeExports.jsx(
         ActionButton,
         {
           disabled: busy,
           variant: "outline",
-          "aria-label": labels[action] + " " + work.work_id,
+          "aria-label": labels[action] + " " + reference,
           onClick: () => onAction(action),
           children: labels[action]
         },
@@ -248,10 +256,11 @@ function NetworkWorkPanel({ active, networkId, onNavigate }) {
       },
       review.work_id
     ) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "divide-y divide-slate-200", children: items?.map((work) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+    /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "divide-y divide-slate-200", children: items?.map((work, index) => /* @__PURE__ */ jsxRuntimeExports.jsx(
       NetworkWorkRow,
       {
         work,
+        position: index + 1,
         busy: pending || loadFailed,
         now,
         onReview: onNavigate && !unknown ? () => setSelected(work.work_id) : void 0,

@@ -40,8 +40,8 @@ for (const mode of ["plan", "run"]) test("peer work uses a local draft without r
       work_id: "peer-job", state: submissions && !plan ? "dispatching" : "awaiting_approval", mode, budget_units: 30,
       deadline_at: "2099-01-01T00:00:00Z", updated_at: new Date().toISOString(), capability_pack_digest: pack,
       origin: { network_id: "alpha", sender_key_id: "e".repeat(64), epoch: 2, package_id: "p1", scope_id: "admitted" },
-    }, { work_id: "other", state: "running", mode: "run", budget_units: 60,
-      deadline_at: "2099-01-01T00:00:00Z", origin: { network_id: "alpha", sender_key_id: "other" } }] } });
+    }, { work_id: "peer-" + "a".repeat(64), state: "running", mode: "run", budget_units: 60,
+      deadline_at: "2099-01-01T00:00:00Z", origin: { network_id: "alpha", sender_key_id: "e".repeat(64) } }] } });
   });
   await page.route("**/v1/swarm", route => route.fulfill({ json: {
     schema: "guard-swarm-snapshot.v1", epoch: "local", observed_at_ms: 1, agents: [],
@@ -78,6 +78,9 @@ for (const mode of ["plan", "run"]) test("peer work uses a local draft without r
     return route.abort();
   });
   await openTab("Work");
+  await expect(page.getByRole("status").filter({ hasText: "peer-job. Awaiting approval" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "work item 2 ending in aaaaaa. Running" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop work item 2 ending in aaaaaa" })).toBeVisible();
   await page.getByRole("button", { name: "Set up " + mode }).click();
   const unavailable = page.getByRole("dialog", { name: "Local run setup" });
   await expect(unavailable.getByText(/hasn’t verified local execution/)).toBeVisible();
@@ -138,7 +141,7 @@ test("a lost dispatch cancellation keeps its pending receipt until refresh", asy
   await openTab("Work");
   await page.getByRole("button", { name: "Cancel job" }).click();
   await expect(page.getByText(/Guard could not load work/)).toBeVisible();
-  await expect(page.getByText("Cancellation requested")).toBeVisible();
+  await expect(page.getByText("Cancellation requested", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Cancel job" })).toHaveCount(0);
 });
 
@@ -154,7 +157,7 @@ test("a missing launch receipt only refreshes the original request", async ({ pa
     }] } });
   });
   await openTab("Work");
-  await expect(page.getByText("Start unconfirmed")).toBeVisible();
+  await expect(page.getByText("Start unconfirmed", { exact: true })).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "Start unconfirmed" })).toContainText("Refresh work to check the original request");
   await expect(page.getByRole("button", { name: "Cancel job-1" })).toBeEnabled();
   state = "failed";
@@ -256,7 +259,7 @@ test("a lost stop reply stays uncertain until a receipt arrives and never resend
   });
   await openTab("Work");
   const status = page.getByRole("listitem").filter({ hasText: "job-1" }).getByRole("status");
-  await expect(status).toHaveText("Running");
+  await expect(status).toContainText("job-1. Running");
   const original = await status.elementHandle();
   await page.getByRole("button", { name: "Stop job-1" }).click();
   await expect(status).toContainText("Stop requested");
@@ -275,8 +278,8 @@ test("a lost stop reply stays uncertain until a receipt arrives and never resend
   await expect(page.getByRole("button", { name: "Refresh work" })).toBeEnabled();
   confirmed = true;
   await page.getByRole("button", { name: "Refresh work" }).click();
-  await expect(status).toHaveText("Stopped");
-  expect(await original.evaluate(node => node.isConnected && node.textContent === "Stopped")).toBe(true);
+  await expect(status).toContainText("job-1. Stopped");
+  expect(await original.evaluate(node => node.isConnected && node.textContent?.includes("job-1. Stopped"))).toBe(true);
   expect(sent).toBe(1);
 });
 
