@@ -12,7 +12,7 @@
     "A maintainer profile is not a security certification or an official upstream endorsement."
   ],
   "documentationUrl": "https://github.com/lucascarvalhal/aparta#readme",
-  "tags": ["aparta", "identity", "git", "gcloud", "github", "aws", "azure", "ai-agents", "cli"],
+  "tags": ["aparta", "identity", "git", "gcloud", "github", "aws", "azure", "ai-agents"],
   "contributors": [
     {"githubId": "97261310", "githubLogin": "lucascarvalhal", "roles": ["author"]}
   ],
