@@ -167,6 +167,14 @@ pub(super) fn route(
             )?;
             body.is_object().then_some((200, body))
         }
+        "/v1/presence/devices" => {
+            let body = reads.store_call(
+                config,
+                crate::guard_store_presence_ops::DEVICES_METHOD,
+                json!({}),
+            )?;
+            body.is_object().then_some((200, body))
+        }
         "/v1/supply-chain/bundle" => {
             let bundle = reads.store_call(config, "cached_supply_chain_bundle", json!({}))?;
             Some((200, json!({ "bundle": bundle })))

@@ -2,8 +2,13 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { ApprovalProofFieldInputs, buildApprovalProofCredentials, isApprovalProofSubmitDisabled } from "./approval-proof-inline";
 import type { EffectChoice, EffectReview } from "./effect-review-api";
-import { answerEffectReview, fetchEffectReviews } from "./effect-review-api";
+import { answerEffectReview, fetchEffectReviews, openEffectChallenge } from "./effect-review-api";
+import type { PresenceSigner } from "./presence-bridge";
+import { presenceSigner } from "./presence-bridge";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
+
+const DESKTOP_ONLY =
+  "Held effects are answered in HOL Guard Desktop, which checks it is you before Guard releases anything. Open Desktop to answer this one.";
 
 const CHOICE_COPY: Record<EffectChoice, { label: string; detail: string }> = {
   "allow-once": {
@@ -34,9 +39,13 @@ export function EffectReviewCard(props: {
   review: EffectReview;
   approvalGate?: GuardApprovalGatePublicConfig | null;
   answer?: typeof answerEffectReview;
+  challenge?: typeof openEffectChallenge;
+  signer?: PresenceSigner | null;
   onAnswered?: (reviewId: string) => void;
 }) {
   const { review } = props;
+  const signer = props.signer === undefined ? presenceSigner() : props.signer;
+  const unsignable = review.presenceRequired && signer == null;
   const id = useId();
   const [choice, setChoice] = useState<EffectChoice>(review.preselected);
   const [password, setPassword] = useState("");
@@ -46,14 +55,19 @@ export function EffectReviewCard(props: {
   const [answered, setAnswered] = useState(false);
   const gate = props.approvalGate ?? null;
   async function submit() {
-    if (busy || answered) return;
+    if (busy || answered || unsignable) return;
     const proof = buildApprovalProofCredentials(gate, { approvalPassword: password, approvalTotpCode: totp }, review.presenceRequired);
     setPassword("");
     setTotp("");
     setBusy(true);
     setMessage(null);
     try {
-      const result = await (props.answer ?? answerEffectReview)({ reviewId: review.reviewId, choice, ...proof });
+      let presence: unknown;
+      if (review.presenceRequired && signer != null) {
+        const challenge = await (props.challenge ?? openEffectChallenge)({ reviewId: review.reviewId, choice });
+        presence = await signer(challenge);
+      }
+      const result = await (props.answer ?? answerEffectReview)({ reviewId: review.reviewId, choice, ...proof, presence });
       setAnswered(true);
       if (review.kind === "proposal") setMessage("Saved. The next attempt goes through.");
       else if (result.released) setMessage("Saved and released.");
@@ -65,7 +79,7 @@ export function EffectReviewCard(props: {
       setBusy(false);
     }
   }
-  const disabled = answered || isApprovalProofSubmitDisabled(gate, { approvalPassword: password, approvalTotpCode: totp },
+  const disabled = answered || unsignable || isApprovalProofSubmitDisabled(gate, { approvalPassword: password, approvalTotpCode: totp },
     busy, review.presenceRequired, true);
   return (
     <article className="space-y-4 rounded-xl border border-slate-200 bg-white p-5" aria-labelledby={`${id}-title`} aria-busy={busy}>
@@ -106,7 +120,7 @@ export function EffectReviewCard(props: {
           </label>
         ))}
       </fieldset>
-      {answered ? null : <>
+      {answered ? null : unsignable ? <p className="max-w-prose text-sm leading-6 text-brand-dark">{DESKTOP_ONLY}</p> : <>
         <ApprovalProofFieldInputs
           approvalGate={gate}
           approvalPassword={password}
@@ -130,6 +144,8 @@ export function EffectReviewsPanel(props: {
   approvalGate?: GuardApprovalGatePublicConfig | null;
   load?: typeof fetchEffectReviews;
   answer?: typeof answerEffectReview;
+  challenge?: typeof openEffectChallenge;
+  signer?: PresenceSigner | null;
   initial?: EffectReview[];
 }) {
   const [reviews, setReviews] = useState<EffectReview[]>(props.initial ?? []);
@@ -157,6 +173,8 @@ export function EffectReviewsPanel(props: {
           review={review}
           approvalGate={props.approvalGate}
           answer={props.answer}
+          challenge={props.challenge}
+          signer={props.signer}
         />
       ))}
     </section>

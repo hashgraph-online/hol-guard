@@ -48,6 +48,8 @@ mod gate_config;
 pub(super) mod headless;
 #[path = "daemon_edge_policy_write.rs"]
 pub(super) mod policy_write;
+#[path = "daemon_edge_presence.rs"]
+mod presence;
 #[path = "daemon_edge_protection_repair.rs"]
 mod protection_repair;
 pub(in crate::daemon_edge) use protection_repair::record_diagnostic;
@@ -303,6 +305,15 @@ pub(super) fn respond(
         // The gate may have run, so the edge answers and never relays.
         let (status, body) =
             effects::post(request.path, &payload, config, reads).unwrap_or((DROPPED, Value::Null));
+        return Some((status, body, caller.cors_origin, true));
+    }
+    if request.method == "POST" && presence::writes(request.path) {
+        let caller = authorize_write(request, &config.token)?;
+        let payload = read_body!(json_payload(request, body), caller.cors_origin.clone());
+        reads.report_activity();
+        // The gate may have run, so the edge answers and never relays.
+        let (status, body) =
+            presence::post(request.path, &payload, config, reads).unwrap_or((DROPPED, Value::Null));
         return Some((status, body, caller.cors_origin, true));
     }
     if request.method == "POST" && context_assistance::writes(request.path) {

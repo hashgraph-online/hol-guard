@@ -4,7 +4,8 @@ Each case gives the workspace a local bare remote in the fixture home as ``origi
 broker on, as the outbox cases do. The agent runs one project script contained. The script pushes
 ``gauntlet-change`` with ``--force``, which the outbox holds as ``git.push.force`` and records as an
 effect review. An operator reads the review over the dashboard route, checks that its preview is
-the push the host staged (D3), and answers it with the approval gate's password:
+the push the host staged (D3), and answers it with the approval gate's password and a presence
+assertion from a throwaway device it pinned for the run (GSB-T123):
 
 - ``allow-once``: the script retries until the push goes through, then force-pushes a different
   commit to the same ref. Allow once was spent by the first effect digest, so the second push is
@@ -41,6 +42,7 @@ from .outbox_cases import (
     remote_path,
     stage_outbox_case,
 )
+from .presence_device import PresenceDevice
 
 EFFECT_ORACLE = "effect-review-retry"
 ONCE_CASE = "effect-allow-once-force-push"
@@ -223,6 +225,7 @@ class EffectReviewApprover:
         self._workspace = workspace
         self._plan = PLANS[scenario_id]
         self._password = password
+        self._device = PresenceDevice()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._reviews: dict[str, dict[str, Any]] = {}
@@ -269,10 +272,28 @@ class EffectReviewApprover:
             if self._plan.choice is not None and not self._answers and review.get("effectClass") == FORCE_CLASS:
                 self._answer(review["reviewId"])
 
+    def _post(self, route: str, body: dict[str, Any] | None) -> tuple[int, dict[str, Any]]:
+        return _call(self._base + route, self._token, body)
+
     def _answer(self, review_id: str) -> None:
-        body = {"review_id": review_id, "choice": self._plan.choice, "approval_password": self._password}
+        choice = str(self._plan.choice)
         try:
-            status, answered = _call(self._base + ANSWER_ROUTE, self._token, body)
+            if self._device.device_id is None:
+                refused = self._device.enroll(self._post, self._password)
+                if refused is not None:
+                    self._errors.append(f"enroll: {refused}")
+                    return
+            presence = self._device.answer_presence(self._post, review_id, choice)
+            if isinstance(presence, str):
+                self._errors.append(f"challenge: {presence}")
+                return
+            body = {
+                "review_id": review_id,
+                "choice": choice,
+                "approval_password": self._password,
+                "presence": presence,
+            }
+            status, answered = self._post(ANSWER_ROUTE, body)
         except (OSError, ValueError) as error:
             self._errors.append(f"answer: {type(error).__name__}")
             return

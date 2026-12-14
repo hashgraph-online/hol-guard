@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use guard_command::local_supply_chain::Timestamp;
-use guard_contracts::EffectChoiceV1;
 use guard_egress_broker::{EffectRelease, HeldEffect, Release};
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -19,6 +18,7 @@ use serde_json::{json, Value};
 use crate::encrypted_secret_store::EncryptedFileSecretStore;
 use crate::guard_store_args::Args;
 use crate::guard_store_db::{StoreError, StoreResult};
+use crate::guard_store_effect_presence as presence;
 use crate::guard_store_effect_reviews as reviews;
 use crate::policy_integrity_resolver::{resolve_integrity_state, PolicyIntegrityMaterial};
 
@@ -99,18 +99,33 @@ pub(crate) fn remove(connection: &Connection, args: &Args) -> StoreResult<Value>
     Ok(json!({ "removed": reviews::remove(connection, id)? }))
 }
 
-/// `answer_effect_review`: save the answer. Proof of presence is checked at
-/// the edge before this runs, and the edge replays a held effect after it.
+/// `answer_effect_review`: save the answer. A held review needs the proof of
+/// presence `args` carries, checked and spent in the same transaction; a
+/// refusal saves nothing. The edge replays a held effect after this.
 pub(crate) fn answer(connection: &Connection, guard_home: &str, args: &Args) -> StoreResult<Value> {
-    let id = args.str("review_id")?;
-    let choice: EffectChoiceV1 =
-        serde_json::from_value(Value::String(args.str("choice")?.to_owned()))
-            .map_err(|_| INVALID)?;
-    let now = args.str("now")?;
+    presence::choice(args)?;
     let material = material(Path::new(guard_home)).ok_or(UNSIGNED)?;
+    answer_signed(connection, &material, args)
+}
+
+/// [`answer`] with the integrity key already resolved.
+pub(crate) fn answer_signed(
+    connection: &Connection,
+    material: &PolicyIntegrityMaterial,
+    args: &Args,
+) -> StoreResult<Value> {
+    let id = args.str("review_id")?;
+    let choice = presence::choice(args)?;
+    let now = args.str("now")?;
     let transaction =
         rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)?;
-    let Some(review) = reviews::answer(&transaction, &material, id, choice, now)? else {
+    let Some(pending) = reviews::open(&transaction, id)? else {
+        return Ok(json!({ "answered": false }));
+    };
+    if let Err(code) = presence::check(&transaction, args, &pending, choice, now)? {
+        return Ok(json!({ "answered": false, "error": code }));
+    }
+    let Some(review) = reviews::answer(&transaction, material, id, choice, now)? else {
         return Ok(json!({ "answered": false }));
     };
     transaction.commit()?;

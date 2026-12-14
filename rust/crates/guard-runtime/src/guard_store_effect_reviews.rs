@@ -369,16 +369,8 @@ pub(crate) fn pending(connection: &Connection) -> StoreResult<Vec<EffectReviewV1
     Ok(reviews)
 }
 
-/// Answer the pending review `id` with `choice`: save the answer under the
-/// effect key, close the review, and end a migration it carried. The
-/// answered review, or `None` when nothing is pending under that id.
-pub(crate) fn answer(
-    connection: &Connection,
-    material: &PolicyIntegrityMaterial,
-    id: &str,
-    choice: EffectChoiceV1,
-    now: &str,
-) -> StoreResult<Option<EffectReviewV1>> {
+/// The review pending under `id`, if any.
+pub(crate) fn open(connection: &Connection, id: &str) -> StoreResult<Option<EffectReviewV1>> {
     ensure(connection)?;
     let found = connection
         .query_row(
@@ -390,10 +382,24 @@ pub(crate) fn answer(
             |row| Ok((review(row)?, row.get::<_, bool>(7)?)),
         )
         .optional()?;
-    let Some((fields, migrated)) = found else {
+    found
+        .map(|(fields, migrated)| build(fields, migrated))
+        .transpose()
+}
+
+/// Answer the pending review `id` with `choice`: save the answer under the
+/// effect key, close the review, and end a migration it carried. The
+/// answered review, or `None` when nothing is pending under that id.
+pub(crate) fn answer(
+    connection: &Connection,
+    material: &PolicyIntegrityMaterial,
+    id: &str,
+    choice: EffectChoiceV1,
+    now: &str,
+) -> StoreResult<Option<EffectReviewV1>> {
+    let Some(review) = open(connection, id)? else {
         return Ok(None);
     };
-    let review = build(fields, migrated)?;
     let decision = EffectDecisionV1 {
         choice,
         class: review.effect_class.clone(),

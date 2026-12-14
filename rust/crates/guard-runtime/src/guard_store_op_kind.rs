@@ -27,6 +27,9 @@ pub(crate) const SELF_COMMITTING_READS: &[&str] = &[
     // Commits the answer itself, then replays the held effect outside the
     // transaction.
     crate::guard_store_effect_ops::ANSWER_METHOD,
+    // Checks the presence assertion and pins the key in one transaction of
+    // its own.
+    crate::guard_store_presence_ops::ENROLL_METHOD,
 ];
 
 /// Whether a call can run inside a transaction that is always rolled back
@@ -141,9 +144,14 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         crate::guard_store_egress_session::METHOD => Kind::Read,
         crate::guard_store_effect_ops::ANSWER_METHOD => Kind::Read,
         crate::guard_store_effect_ops::LIST_METHOD
-        | crate::guard_store_effect_ops::DECISIONS_METHOD => Kind::Read,
+        | crate::guard_store_effect_ops::DECISIONS_METHOD
+        | crate::guard_store_presence_ops::DEVICES_METHOD
+        | crate::guard_store_presence_ops::ENROLL_METHOD => Kind::Read,
         crate::guard_store_effect_ops::REMOVE_METHOD
-        | crate::guard_store_effect_ops::SPEND_METHOD => Kind::Write,
+        | crate::guard_store_effect_ops::SPEND_METHOD
+        | crate::guard_store_effect_presence::CHALLENGE_METHOD
+        | crate::guard_store_presence_ops::ENROLL_CHALLENGE_METHOD
+        | crate::guard_store_presence_ops::REVOKE_METHOD => Kind::Write,
         // The same, followed by an approve-once spend that takes the write
         // lock itself once the claim has committed.
         "settle_claimed_native_review" | "finish_claimed_native_review" => Kind::Read,

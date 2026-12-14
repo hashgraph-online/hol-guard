@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
-import { answerEffectReview, fetchEffectReviews, readEffectReview } from "./effect-review-api";
+import { answerEffectReview, fetchEffectReviews, openEffectChallenge, readEffectReview } from "./effect-review-api";
 import { EffectReviewCard, EffectReviewsPanel } from "./effect-review-card";
+import { presenceSigner } from "./presence-bridge";
 
 const storage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 Object.defineProperty(globalThis, "window", { configurable: true, value: {
@@ -39,7 +40,8 @@ const gate = { enabled: true, configured: true, cooldown_seconds: 0, cooldown_ac
 // The card shows the concrete effect from the staged data and both choices,
 // with the narrowest one preselected.
 const review = present(readEffectReview(wire));
-const markup = renderToStaticMarkup(<EffectReviewCard review={review} approvalGate={gate} />);
+const signer = async () => ({ signed: true });
+const markup = renderToStaticMarkup(<EffectReviewCard review={review} approvalGate={gate} signer={signer} />);
 assert.match(markup, /git\.example\.test\/example-org\/storefront-portal/);
 assert.match(markup, /refs\/heads\/feature\/synthetic 1111111\.\.2222222/);
 assert.match(markup, /Allow once/);
@@ -51,6 +53,19 @@ assert.deepEqual(
 );
 assert.match(markup, /Nothing has left this machine/);
 assert.match(markup, /Save: Allow once/);
+
+// Without Desktop's signer a held review still shows both choices, but sends
+// the person to Desktop instead of offering a save that Guard would refuse.
+const browserMarkup = renderToStaticMarkup(<EffectReviewCard review={review} approvalGate={gate} signer={null} />);
+assert.match(browserMarkup, /Allow once/);
+assert.match(browserMarkup, /Always allow/);
+assert.match(browserMarkup, /answered in HOL Guard Desktop/);
+assert.doesNotMatch(browserMarkup, /Save:/);
+assert.equal(presenceSigner({}), null);
+assert.equal(presenceSigner({ holGuardPresence: { sign: "not-a-function" } }), null);
+const bridged = presenceSigner({ holGuardPresence: { sign: (value: unknown) => ({ echoed: value }) } });
+assert.deepEqual(await bridged?.({ schema: "s", requestId: "r", purpose: "p", subject: "x", nonce: "n", expiresAt: 1 }),
+  { echoed: { schema: "s", requestId: "r", purpose: "p", subject: "x", nonce: "n", expiresAt: 1 } });
 
 const migrated = present(readEffectReview({ ...wire, migrated: true }));
 assert.match(renderToStaticMarkup(<EffectReviewCard review={migrated} approvalGate={gate} />), /Answer once more/);
@@ -79,11 +94,30 @@ try {
     submitted = JSON.parse(String(init?.body));
     return new Response(JSON.stringify({ answered: true, released: true, review: wire }), { status: 200 });
   };
-  const answer = await answerEffectReview({ reviewId: wire.reviewId, choice: "always-allow", approval_password: "synthetic-proof" });
+  const answer = await answerEffectReview({ reviewId: wire.reviewId, choice: "always-allow",
+    approval_password: "synthetic-proof", presence: { synthetic: "assertion" } });
   assert.equal(answer.released, true);
   assert.match(path, /\/v1\/effects\/reviews\/decision/);
   assert.equal(submitted?.["review_id"], wire.reviewId);
   assert.equal(submitted?.["choice"], "always-allow");
+  assert.deepEqual(submitted?.["presence"], { synthetic: "assertion" });
+
+  const issued = { schema: "guard.presence-challenge.v1", requestId: wire.reviewId, purpose: "effect-answer",
+    subject: "c".repeat(64), nonce: "d".repeat(64), expiresAt: 1_900_000_000 };
+  globalThis.fetch = async (url, init) => {
+    path = String(url);
+    submitted = JSON.parse(String(init?.body));
+    return new Response(JSON.stringify({ challenge: issued, presenceRequired: true }), { status: 200 });
+  };
+  assert.deepEqual(await openEffectChallenge({ reviewId: wire.reviewId, choice: "allow-once" }), issued);
+  assert.match(path, /\/v1\/effects\/reviews\/challenge/);
+  assert.deepEqual(submitted, { review_id: wire.reviewId, choice: "allow-once" });
+  globalThis.fetch = async () => new Response(JSON.stringify({ challenge: { ...issued, requestId: "effect-other" } }), { status: 200 });
+  await assert.rejects(openEffectChallenge({ reviewId: wire.reviewId, choice: "allow-once" }), /did not issue/);
+  globalThis.fetch = async () => new Response(JSON.stringify({ error: "presence_device_missing" }), { status: 403 });
+  await assert.rejects(openEffectChallenge({ reviewId: wire.reviewId, choice: "allow-once" }), /Pair HOL Guard Desktop/);
+  globalThis.fetch = async () => new Response(JSON.stringify({ answered: false, error: "presence_required" }), { status: 403 });
+  await assert.rejects(answerEffectReview({ reviewId: wire.reviewId, choice: "allow-once" }), /Confirm this answer/);
 
   for (const payload of [
     { answered: false },

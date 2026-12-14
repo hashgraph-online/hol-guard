@@ -17,13 +17,15 @@ fn config(home: &Path) -> ReadConfig {
 }
 
 #[test]
-fn only_the_two_effect_answers_are_routed() {
+fn only_the_effect_answers_and_their_challenge_are_routed() {
     assert!(writes(ANSWER));
     assert!(writes(REMOVE));
+    assert!(writes(CHALLENGE));
     for other in [
         "/v1/effects/reviews",
         "/v1/effects/decisions",
         "/v1/effects/reviews/decision/extra",
+        "/v1/effects/reviews/challenge/extra",
     ] {
         assert!(!writes(other), "{other}");
     }
@@ -53,5 +55,12 @@ fn a_malformed_answer_is_refused_before_the_gate_or_the_store() {
     }
     let empty = Map::new();
     assert_eq!(post(REMOVE, &empty, &config, &reads), Some(invalid()));
+    for body in [
+        json!({}),
+        json!({"review_id": "effect-0123", "choice": "deny"}),
+    ] {
+        let payload = body.as_object().unwrap();
+        assert_eq!(post(CHALLENGE, payload, &config, &reads), Some(invalid()));
+    }
     assert!(!home.join("guard.db").exists(), "nothing reached the store");
 }

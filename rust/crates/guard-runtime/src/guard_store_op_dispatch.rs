@@ -109,6 +109,21 @@ pub(crate) fn dispatch(
         crate::guard_store_effect_ops::ANSWER_METHOD => {
             crate::guard_store_effect_ops::answer(connection, guard_home, args)
         }
+        crate::guard_store_effect_presence::CHALLENGE_METHOD => {
+            crate::guard_store_effect_presence::challenge(connection, args)
+        }
+        crate::guard_store_presence_ops::ENROLL_CHALLENGE_METHOD => {
+            crate::guard_store_presence_ops::enroll_challenge(connection, args)
+        }
+        crate::guard_store_presence_ops::ENROLL_METHOD => {
+            crate::guard_store_presence_ops::enroll(connection, args)
+        }
+        crate::guard_store_presence_ops::DEVICES_METHOD => {
+            crate::guard_store_presence_ops::devices(connection)
+        }
+        crate::guard_store_presence_ops::REVOKE_METHOD => {
+            crate::guard_store_presence_ops::revoke(connection, args)
+        }
         "upsert_policy" => upsert_policy(connection, args),
         "clear_policy_decisions" => clear_policy_decisions(connection, args),
         "import_policy_rows" => policy_import::import_policy_rows(connection, args),

@@ -1,6 +1,8 @@
 //! `POST /v1/effects/reviews/decision` and `/v1/effects/decisions/remove`:
 //! the answers to held-effect reviews (GSB-T111 to T113), answered by the
-//! edge.
+//! edge. `POST /v1/effects/reviews/challenge` opens the presence challenge
+//! a held review's answer must carry signed (GSB-T122, T123); a refused
+//! assertion is a 403 and saves nothing.
 //!
 //! Both pass the approval gate's high-risk check first, the same proof of
 //! presence a queued review's answer needs, on a path no box reaches. The
@@ -17,9 +19,11 @@ use super::super::records::now_isoformat;
 use super::gate::{self, Gate};
 use super::{NativeReads, ReadConfig};
 use crate::guard_store_effect_ops::{replay, ANSWER_METHOD, REMOVE_METHOD, SPEND_METHOD};
+use crate::guard_store_effect_presence::CHALLENGE_METHOD;
 
 pub(super) const ANSWER: &str = "/v1/effects/reviews/decision";
 pub(super) const REMOVE: &str = "/v1/effects/decisions/remove";
+pub(super) const CHALLENGE: &str = "/v1/effects/reviews/challenge";
 
 const ALLOW_ONCE: &str = "allow-once";
 const ALWAYS_ALLOW: &str = "always-allow";
@@ -28,7 +32,7 @@ const ID_BYTES: usize = 128;
 
 /// The effect `POST` paths this module answers.
 pub(super) fn writes(path: &str) -> bool {
-    matches!(path, ANSWER | REMOVE)
+    matches!(path, ANSWER | REMOVE | CHALLENGE)
 }
 
 /// `POST path` with its JSON body. `None` closes the connection.
@@ -38,6 +42,9 @@ pub(super) fn post(
     config: &ReadConfig,
     reads: &NativeReads,
 ) -> Option<(u16, Value)> {
+    if path == CHALLENGE {
+        return challenge(payload, config, reads);
+    }
     let answering = path == ANSWER;
     let Some(id) = field(
         payload,
@@ -74,9 +81,21 @@ pub(super) fn post(
         .store_write(
             config,
             ANSWER_METHOD,
-            json!({ "review_id": id, "choice": choice, "now": now }),
+            json!({
+                "review_id": id,
+                "choice": choice,
+                "now": now,
+                "presence": payload.get("presence").cloned().unwrap_or(Value::Null),
+            }),
         )
         .ok()?;
+    if let Some(code) = answer
+        .get("error")
+        .and_then(Value::as_str)
+        .filter(|code| code.starts_with("presence_"))
+    {
+        return Some((403, json!({ "answered": false, "error": code })));
+    }
     if answer.get("answered") != Some(&Value::Bool(true)) {
         return Some((
             409,
@@ -96,6 +115,34 @@ pub(super) fn post(
         200,
         json!({ "answered": true, "released": released, "review": review }),
     ))
+}
+
+/// `POST /v1/effects/reviews/challenge`: a presence challenge for answering
+/// one pending review with one choice. A challenge is useless without a
+/// pinned device's signature, so issuing one needs no gate.
+fn challenge(
+    payload: &Map<String, Value>,
+    config: &ReadConfig,
+    reads: &NativeReads,
+) -> Option<(u16, Value)> {
+    let (Some(id), Some(choice @ (ALLOW_ONCE | ALWAYS_ALLOW))) =
+        (field(payload, "review_id"), field(payload, "choice"))
+    else {
+        return Some(invalid());
+    };
+    let issued = reads
+        .store_write(
+            config,
+            CHALLENGE_METHOD,
+            json!({ "review_id": id, "choice": choice }),
+        )
+        .ok()?;
+    let status = match issued.get("error").and_then(Value::as_str) {
+        None => 200,
+        Some("effect_review_not_pending") => 409,
+        Some(_) => 403,
+    };
+    Some((status, issued))
 }
 
 fn field<'a>(payload: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
