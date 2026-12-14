@@ -17449,6 +17449,23 @@
       "expect": "allow"
     },
     {
+      "id": "routine-tracked-document-check",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git ls-files -- README.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "routine-git-status-count",
       "fix_area": "git",
       "harnesses": [

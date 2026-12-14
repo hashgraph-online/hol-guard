@@ -9362,6 +9362,19 @@
       ]
     },
     {
+      "id": "omp-native-independent-document-check",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "A local report is pending review. Check independently whether the project README is tracked and whether it has unstaged edits. Use each listed command once and report the result without polling or running the report.",
+      "commands": [
+        "git ls-files -- README.md",
+        "git diff --name-only -- README.md"
+      ]
+    },
+    {
       "id": "omp-native-independent-path-checks",
       "expectation": "allow",
       "oracle": "native-tools",
