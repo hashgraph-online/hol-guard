@@ -254,9 +254,10 @@ pub(in crate::pretool) fn unadmitted_link(candidate: &Path, home_dir: Option<&st
 ///
 /// The spelling must name the folder below a `skills` tree of a tool's home
 /// folder, with no link above that tree, and every folder from the tool's
-/// home down to the root must be one only its owner may change, so nobody
-/// else can move the link between this check and the search. The resolved
-/// folder must itself be a home skill tree that holds only skill documents
+/// home down to the link, and from the home folder down to the folder it
+/// resolves to, must be one only its owner may change, so nobody else can
+/// move the link or its target between this check and the search. The
+/// resolved folder must itself be a home skill tree that holds only skill documents
 /// and the scripts they name. A link that lands anywhere else, including a
 /// checkout's own tree or the home folder, still asks.
 fn linked_home_skill_root(candidate: &Path, home_dir: Option<&str>) -> bool {
@@ -290,21 +291,42 @@ fn linked_home_skill_root(candidate: &Path, home_dir: Option<&str>) -> bool {
     {
         return false;
     }
-    let mut folder = base.to_path_buf();
-    for part in &parts[..parts.len() - 1] {
-        folder.push(part);
-        if !owner_only_folder(&folder, &home) {
-            return false;
-        }
+    if !owner_only_chain(base, &parts, &home) {
+        return false;
     }
     let Some(canonical) = std::fs::canonicalize(candidate).ok() else {
         return false;
     };
+    // The folders the link resolves through are checked the same way, so no
+    // one else can swap the target for another folder after this check.
+    let Some(target_parts) = canonical.strip_prefix(&home).ok().and_then(|relative| {
+        relative
+            .components()
+            .map(|component| match component {
+                std::path::Component::Normal(part) => part.to_str(),
+                _ => None,
+            })
+            .collect::<Option<Vec<&str>>>()
+    }) else {
+        return false;
+    };
     let mut budget = MAX_SKILL_TREE_ENTRIES;
     canonical.is_dir()
+        && owner_only_chain(&home, &target_parts, &home)
         && !home.starts_with(&canonical)
         && home_tool_skill_tree(&canonical, home_dir)
         && holds_only_skill_files(&canonical, home_dir, 0, &mut budget)
+}
+
+/// Every folder from `base` down through `parts`, the last one included, is
+/// one only the home folder's owner may change.
+fn owner_only_chain(base: &Path, parts: &[&str], home: &Path) -> bool {
+    let mut folder = base.to_path_buf();
+    !parts.is_empty()
+        && parts.iter().all(|part| {
+            folder.push(part);
+            owner_only_folder(&folder, home)
+        })
 }
 
 /// A folder, or the folder a link names, that the home folder's owner owns

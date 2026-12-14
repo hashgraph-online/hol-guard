@@ -11,8 +11,9 @@
 //!
 //! Each shape is admitted by what it is, never by its extension alone:
 //! a `.pyc` only beside the `.py` it was compiled from, a YAML file only at
-//! the one path Codex reads, an extensionless file only inside `scripts/` and
-//! only when it opens with an interpreter line. A `config.json`, a `.env`, a
+//! the one path Codex reads beside the skill's `SKILL.md`, an extensionless
+//! file only inside that skill's own `scripts/` and only when it opens with
+//! an interpreter line. A `config.json`, a `.env`, a
 //! key or an archive in the same folder keeps its review, and every caller
 //! still runs its credential-name and sensitive-family screens first.
 
@@ -45,17 +46,27 @@ pub(super) fn agent_skill_companion(canonical: &Path, home_dir: Option<&str>) ->
             folder_name == Some("agents")
                 && folder
                     .parent()
-                    .is_some_and(|skill| super::skill_folder(skill, &home))
+                    .is_some_and(|skill| skill_root(skill, &home))
         }
         _ if folder_name == Some("__pycache__") => compiled_helper(name, folder, home_dir),
         _ if folder_name == Some("scripts") => {
             !name.starts_with('.')
                 && !name.contains('.')
-                && super::skill_folder(folder, &home)
+                && folder
+                    .parent()
+                    .is_some_and(|skill| skill_root(skill, &home))
                 && interpreter_line(canonical)
         }
         _ => false,
     }
+}
+
+/// A skill's own folder in a home skill tree: the one that holds its
+/// `SKILL.md`, not the tree's root or a folder further down.
+fn skill_root(folder: &Path, home: &Path) -> bool {
+    super::skill_folder(folder, home)
+        && std::fs::symlink_metadata(folder.join("SKILL.md"))
+            .is_ok_and(|metadata| metadata.is_file())
 }
 
 /// `__pycache__/<stem>.<tag>.pyc`, compiled from a `<stem>.py` the script

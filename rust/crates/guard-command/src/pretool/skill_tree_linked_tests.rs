@@ -126,6 +126,27 @@ fn a_linked_skill_folder_others_may_move_still_asks() {
 }
 
 #[test]
+fn a_linked_skill_folder_whose_target_others_may_move_still_asks() {
+    use std::os::unix::fs::PermissionsExt;
+    for writable in [".agents/skills", ".agents/skills/release-notes"] {
+        let fixture = Fixture::new("shared-target");
+        link(
+            &fixture,
+            &fixture.home.join(".agents/skills/release-notes"),
+            "shared-notes",
+        );
+        let folder = fixture.home.join(writable);
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o777)).unwrap();
+        for (call, (action, _)) in search_calls(&fixture, ".claude/skills/shared-notes") {
+            if !prints_contents(&call) {
+                continue;
+            }
+            assert_ne!(action, "allow", "{writable}: {call}");
+        }
+    }
+}
+
+#[test]
 fn a_secret_behind_a_linked_skill_folder_still_asks() {
     let fixture = Fixture::new("linked-secret");
     let target = fixture.home.join(".agents/skills/release-notes");
@@ -196,7 +217,14 @@ fn a_skill_folder_holding_its_tooling_files_is_searched() {
 /// or the same place without the shape, keep their review.
 #[test]
 fn a_skill_folder_file_outside_the_tooling_shapes_still_asks() {
-    let planted: [(&str, &[u8]); 5] = [
+    let planted: [(&str, &[u8]); 7] = [
+        // The metadata and helper shapes hold only beside the skill's own
+        // `SKILL.md`, not in a folder further down.
+        (
+            "references/agents/openai.yaml",
+            b"draft: fixture-value-not-a-real-one\n",
+        ),
+        ("references/scripts/helper", b"#!/bin/sh\necho draft\n"),
         (
             "scripts/__pycache__/orphan.cpython-314.pyc",
             b"\xcb\r\r\ndraft",
