@@ -355,6 +355,8 @@ mod consumer_result;
 mod consumer_url;
 mod contained_denial_note;
 #[cfg(unix)]
+mod contained_egress_forward;
+#[cfg(unix)]
 mod contained_op;
 mod contained_output_match;
 #[cfg(windows)]
@@ -1638,6 +1640,12 @@ pub fn launch() {
     // local context needs no Python and no second binary.
     if guard_cigar_native::is_command(&arguments) {
         std::process::exit(guard_cigar_native::main(&arguments));
+    }
+    // A Linux box's relay to the egress broker runs as a private mode of this
+    // executable, bound read-only into the box.
+    #[cfg(unix)]
+    if contained_egress_forward::is_command(&arguments) {
+        std::process::exit(contained_egress_forward::main(&arguments));
     }
     // Neither the hook nor the error path may panic on a closed stderr: a
     // panic inside the panic hook aborts the process and loses the code.

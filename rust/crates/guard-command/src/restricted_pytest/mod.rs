@@ -262,6 +262,9 @@ pub(crate) use workspace_linux::available as linux_workspace_sandbox_available;
 /// them, so it removes them the way the Linux backend's own probe does
 /// rather than keeping a second copy of the kernel's work-directory rule.
 pub use workspace_linux::remove_overlay_root as remove_workspace_overlay_root;
+/// The runtime runs the Linux box's relay to the egress broker under this
+/// mode, at the path the box sees it.
+pub use workspace_linux::{EGRESS_FORWARDER_IN_BOX, EGRESS_FORWARD_VERB};
 #[cfg(test)]
 mod parity_tests;
 use executables::*;

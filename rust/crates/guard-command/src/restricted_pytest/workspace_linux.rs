@@ -39,6 +39,21 @@ pub(crate) const OVERLAY_PARENT: &str = "/tmp";
 const MAX_ENTRIES: usize = 500_000;
 const MAX_MASKS: usize = 256;
 const PROBE_SECONDS: u64 = 5;
+/// The runtime mode that relays the box's loopback port to the broker.
+pub const EGRESS_FORWARD_VERB: &str = "egress-forward";
+/// Where the box sees that relay, bound read-only over an empty name.
+pub const EGRESS_FORWARDER_IN_BOX: &str = "/run/guard-egress/forward";
+
+/// The box's route to the egress broker (GSB-T066): the runtime executable
+/// bound read-only into the box, the broker's port it listens on inside the
+/// box, and the socket in the private directory it relays to.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Broker {
+    port: u16,
+    socket: PathBuf,
+    forwarder: PathBuf,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -60,6 +75,10 @@ struct Input {
     shared_upper: Option<PathBuf>,
     #[serde(default)]
     shared_work: Option<PathBuf>,
+    /// The broker route, when the run has an egress session. Without it
+    /// the box's network namespace holds only its own loopback.
+    #[serde(default)]
+    broker: Option<Broker>,
     /// Added to every request by the Python bridge; unused here.
     #[serde(default, rename = "search_path")]
     _search_path: String,
@@ -409,9 +428,42 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
         let document = document.to_string_lossy().into_owned();
         argv.extend(["--ro-bind".to_owned(), document.clone(), document]);
     }
+    if let Some(broker) = &input.broker {
+        argv.extend(broker_argv(broker, &input.private_root)?);
+    }
     argv.extend(["--chdir".to_owned(), workspace, "--".to_owned()]);
+    if let Some(broker) = &input.broker {
+        argv.extend([
+            EGRESS_FORWARDER_IN_BOX.to_owned(),
+            EGRESS_FORWARD_VERB.to_owned(),
+            broker.port.to_string(),
+            broker.socket.to_string_lossy().into_owned(),
+            "--".to_owned(),
+        ]);
+    }
     argv.extend(input.command.iter().cloned());
     Ok(argv)
+}
+
+/// The relay bound into the box. The socket must sit directly in the
+/// private directory, which the box already has, and the relay must be a
+/// regular file named by its canonical path.
+fn broker_argv(broker: &Broker, private_root: &Path) -> Result<Vec<String>, RestrictedPytestError> {
+    let regular = std::fs::symlink_metadata(&broker.forwarder)
+        .is_ok_and(|metadata| metadata.file_type().is_file());
+    if broker.port == 0
+        || broker.socket.parent() != Some(private_root)
+        || !broker.forwarder.is_absolute()
+        || !regular
+        || broker.forwarder.canonicalize().ok().as_deref() != Some(broker.forwarder.as_path())
+    {
+        return Err(invalid());
+    }
+    Ok(vec![
+        "--ro-bind".to_owned(),
+        broker.forwarder.to_string_lossy().into_owned(),
+        EGRESS_FORWARDER_IN_BOX.to_owned(),
+    ])
 }
 
 /// The linked worktree's shared directory and its overlay layers, when the

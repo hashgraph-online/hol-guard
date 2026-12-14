@@ -23,6 +23,7 @@ fn input(root: &Path, command: &[&str]) -> Input {
         linked_git: None,
         shared_upper: None,
         shared_work: None,
+        broker: None,
         _search_path: String::new(),
     }
 }
@@ -335,5 +336,58 @@ fn a_committed_key_named_page_is_bound_over_itself_read_only() {
         2,
         "only the page's own bind names it"
     );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_broker_session_runs_the_command_under_the_relay() {
+    let root = root("broker");
+    let forwarder = root.join("runtime");
+    std::fs::write(&forwarder, b"").unwrap();
+    let mut value = input(&root, &["/bin/sh", "-c", "npm ci"]);
+    let socket = root.join("private").join("egress.sock");
+    value.broker = Some(Broker {
+        port: 48123,
+        socket: socket.clone(),
+        forwarder: forwarder.clone(),
+    });
+    let argv = workspace_argv(&value).unwrap();
+    let forwarder_text = forwarder.to_string_lossy().into_owned();
+    assert!(after(&argv, "--ro-bind", &forwarder_text));
+    assert!(after(&argv, &forwarder_text, EGRESS_FORWARDER_IN_BOX));
+    assert!(argv.iter().any(|value| value == "--unshare-all"));
+    assert!(!argv.iter().any(|value| value == "--share-net"));
+    let socket_text = socket.to_string_lossy().into_owned();
+    assert_eq!(
+        &argv[argv.len() - 9..],
+        [
+            "--",
+            EGRESS_FORWARDER_IN_BOX,
+            EGRESS_FORWARD_VERB,
+            "48123",
+            socket_text.as_str(),
+            "--",
+            "/bin/sh",
+            "-c",
+            "npm ci"
+        ]
+    );
+    // A socket outside the private directory, a linked or missing relay,
+    // and port zero are each refused.
+    let link = root.join("runtime-link");
+    std::os::unix::fs::symlink(&forwarder, &link).unwrap();
+    for (port, socket, forwarder) in [
+        (48123, root.join("ws/egress.sock"), forwarder.clone()),
+        (48123, socket.clone(), link),
+        (48123, socket.clone(), root.join("missing")),
+        (0, socket.clone(), forwarder.clone()),
+    ] {
+        value.broker = Some(Broker {
+            port,
+            socket,
+            forwarder,
+        });
+        assert!(workspace_argv(&value).is_err());
+    }
     let _ = std::fs::remove_dir_all(&root);
 }

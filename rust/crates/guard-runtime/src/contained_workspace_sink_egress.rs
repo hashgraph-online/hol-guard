@@ -171,6 +171,27 @@ fn system_bundle() -> Option<Vec<u8>> {
     })
 }
 
+/// The Linux box's route to the broker: the sink relays a socket in the
+/// box's private directory to the broker's port, and the box runs its
+/// command under the runtime's in-box relay. `None` when the socket cannot
+/// be served; the box then has no route at all.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(super) fn linux_route(private_root: &Path, port: u16) -> Option<Value> {
+    use crate::contained_egress_forward::{serve_host, SOCKET_NAME};
+    let socket = private_root.join(SOCKET_NAME);
+    // A Unix socket path is bounded by `sockaddr_un`.
+    if socket.as_os_str().len() >= 104 {
+        return None;
+    }
+    let forwarder = std::env::current_exe().ok()?.canonicalize().ok()?;
+    serve_host(&socket, port).ok()?;
+    Some(json!({
+        "port": port,
+        "socket": socket.to_str()?,
+        "forwarder": forwarder.to_str()?,
+    }))
+}
+
 /// The session for this run, or `None` for no network.
 pub(super) fn open(
     arguments: &Arguments,

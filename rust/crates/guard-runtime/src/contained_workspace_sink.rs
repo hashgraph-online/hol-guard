@@ -416,7 +416,7 @@ fn run_workspace_contained(
     })?;
     signals.clean_up(private.path.clone());
     grant::link_state(&private.path, expected.as_ref(), &plan.capabilities)?;
-    let egress = egress::open(&authority.arguments, payload, &root);
+    let egress = egress::open(authority.arguments, payload, &root);
     let launch = Launch {
         plan: &plan,
         workspace,

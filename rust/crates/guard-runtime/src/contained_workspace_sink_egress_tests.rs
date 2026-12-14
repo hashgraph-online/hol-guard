@@ -122,3 +122,17 @@ fn with_the_gate_off_the_resident_is_not_asked() {
     assert!(open(&arguments, &Map::new(), "/w/project").is_none());
     assert!(started.elapsed() < Duration::from_millis(SESSION_BUDGET_MS));
 }
+
+#[test]
+fn the_linux_route_relays_a_private_socket_to_the_broker() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    let route = linux_route(&root, 48123).unwrap();
+    let socket = root.join(crate::contained_egress_forward::SOCKET_NAME);
+    assert_eq!(route["port"], 48123);
+    assert_eq!(route["socket"], socket.to_str().unwrap());
+    assert!(Path::new(route["forwarder"].as_str().unwrap()).is_absolute());
+    assert!(socket.exists());
+    // The socket is served once; a second route for the same run fails.
+    assert!(linux_route(&root, 48123).is_none());
+}

@@ -158,6 +158,12 @@ impl Launch<'_> {
             "read_files": plan_paths(&self.plan.read_only_roots)?,
             "command": argv,
         });
+        if let Some(route) = self
+            .egress
+            .and_then(|egress| super::egress::linux_route(&self.private.path, egress.port))
+        {
+            request["broker"] = route;
+        }
         if linked {
             request["linked_git"] = self.plan.linked_git.clone();
             request["shared_upper"] = Value::String(path_text(&overlay.shared_upper())?);
