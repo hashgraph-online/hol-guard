@@ -260,7 +260,7 @@ fn a_named_directory_that_is_not_a_project_of_its_kind_is_never_a_root() {
     // A repository's manifest is its own text: naming a documents folder, a
     // hidden data directory, a project of another kind or a project behind a
     // linked manifest grants nothing.
-    let (parent, workspace) = layout(&["Documents", "share/.store", "node-lib", "linked", "real"]);
+    let (_parent, workspace) = layout(&["Documents", "share/.store", "node-lib", "linked", "real"]);
     fs::write(sibling(&workspace, "Documents/notes.txt"), "x").unwrap();
     fs::write(sibling(&workspace, "share/.store/Cargo.toml"), "").unwrap();
     mark(&workspace, &["node-lib"], "package.json");
