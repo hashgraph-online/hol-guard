@@ -205,7 +205,7 @@ pub(crate) fn suggest_next_step(
         }
         "native_git_execution_context_review" | "native_git_helper_context_review" => {
             "Keep the entire Git command pending, including any writes. For commit metadata, \
-             use `git log -1 --format=%H` and `git diff --cached --stat` in the target checkout. \
+             use `git rev-parse HEAD` and `git diff --cached --stat` in the target checkout. \
              Verify a published signature separately through the hosting service."
         }
         _ => return false,

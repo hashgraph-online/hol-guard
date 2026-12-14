@@ -21,6 +21,9 @@ fn pinned_openpgp_commit_leaves_the_repository_wrapper_unused() {
     };
     let pin = format!("-c gpg.format=openpgp -c gpg.program={program}");
     let evaluate = |command: &str| s.evaluate_at(command, &s.worktree);
+    s.config(&["log.showSignature", "true"]);
+    assert_ne!(evaluate("git log -1 --format=%H").minimum_action, "allow");
+    assert_eq!(evaluate("git rev-parse HEAD").minimum_action, "allow");
     for command in [
         format!("git {pin} commit -S -m update"),
         format!("git -c gpg.openpgp.program={program} -c user.name=Agent -c gpg.format=openpgp commit -m update -S"),

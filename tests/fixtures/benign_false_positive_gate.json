@@ -40306,6 +40306,42 @@
       "expect": "allow"
     },
     {
+      "id": "git-head-revision-only",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git rev-parse HEAD"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "git-staged-diff-stat-only",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff --cached --stat"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
       "id": "git-head-identity-without-signature-helper",
       "fix_area": "git",
       "harnesses": [
@@ -40318,7 +40354,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "git log -1 --format=%H && git diff --cached --stat"
+        "command": "git rev-parse HEAD && git diff --cached --stat"
       },
       "cwd": "org_app",
       "expect": "allow"
