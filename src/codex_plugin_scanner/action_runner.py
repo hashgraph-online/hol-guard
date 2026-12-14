@@ -21,7 +21,7 @@ from .action_report_native import NativeActionReportError
 from .action_scan_reports import action_report_findings, prepare_action_scan_reports
 from .cli_ui import build_verification_text
 from .config import ConfigError, load_scanner_config
-from .contributor_review import contributor_review_lines
+from .contributor_review import NativeContributorReviewUnavailableError, contributor_review_lines
 from .github_reporting import (
     ScanQualitySignals,
     build_scan_pr_comment_body,
@@ -653,7 +653,7 @@ def main() -> int:
                     universal_output=universal_output,
                     stage_sidecar=stage_sidecar,
                 )
-            except NativeActionReportError as error:
+            except (NativeActionReportError, NativeContributorReviewUnavailableError) as error:
                 print(str(error), file=sys.stderr)
                 return finish(2)
             except NativeScoreDimensionsUnavailableError:

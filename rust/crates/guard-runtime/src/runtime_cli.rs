@@ -201,6 +201,12 @@ pub(super) fn run() -> Result<(), String> {
             let response = verified_github_read::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
+        [command, flag]
+            if command == crate::contributor_review_projection::COMMAND && flag == "--stdin" =>
+        {
+            let response = crate::contributor_review_projection::run_command(io::stdin().lock())?;
+            write_bytes_response(&response)
+        }
         [command, flag] if desktop_core_onedir::is_command(command) && flag == "--stdin" => {
             let response = desktop_core_onedir::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
