@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from typing import Final, cast
+from typing import Final, TypedDict, cast
 
 from .checks.operational_security import DEPENDENCY_LOCKFILE_CHECK
-from .models import ScanResult
+from .models import ScanResult, Severity
 
 SECURITY_SCORE_VERSION: Final = "security-score.v4"
 SCORE_DIMENSION_WEIGHTS: Final[dict[str, int]] = {
@@ -60,6 +60,162 @@ def collect_provenance_signals(
         )
         if observed
     )
+
+
+class ScoreCoverage(TypedDict):
+    """Counts and evidence collected before scoring."""
+
+    applicableCheckCount: int
+    completedCheckCount: int
+    integrationCount: int
+    incompleteIntegrationCount: int
+    pointsCovered: int
+    pointsAvailable: int
+    coveragePercent: int
+    checkCoveragePercent: int
+    coverageFingerprint: str
+    analyzerGapCount: int
+    analyzerGaps: list[dict[str, object]]
+
+
+def _score_dimensions(
+    *,
+    effective_score: int,
+    coverage: ScoreCoverage,
+    has_identity: bool,
+    provenance_signals: tuple[str, ...],
+    runtime_verified: bool,
+    critical_findings: int,
+    high_findings: int,
+    policy_pass: bool,
+) -> tuple[dict[str, dict[str, int | str]], int, list[str]]:
+    values = {
+        "securityBehavior": max(0, min(100, effective_score)),
+        "packageProtocolConformance": coverage["coveragePercent"],
+        "sourceDependencyProvenance": len(provenance_signals) * 25,
+        "runtimeBehavior": 100 if runtime_verified else 0,
+        # Integration completion belongs to coverage. Maintenance needs its own evidence.
+        "maintenanceReliability": 0,
+        "transparency": 100 if has_identity else 50,
+    }
+    evidence = {
+        "securityBehavior": "static-findings",
+        "packageProtocolConformance": "coverage",
+        "sourceDependencyProvenance": "+".join(provenance_signals) or "no-provenance-evidence",
+        "runtimeBehavior": "behavior-receipt" if runtime_verified else "no-behavior-receipt",
+        "maintenanceReliability": "no-maintenance-evidence",
+        "transparency": "redacted-evidence",
+    }
+    weighted_score = round(sum(values[name] * weight for name, weight in SCORE_DIMENSION_WEIGHTS.items()) / 100)
+    reason_codes: list[str] = []
+    if critical_findings or not policy_pass:
+        weighted_score = 0
+        reason_codes.append("score_capped_blocked")
+    elif high_findings:
+        weighted_score = min(weighted_score, 69)
+        reason_codes.append("score_capped_high_risk")
+    dimensions = {
+        name: {"score": values[name], "weight": weight, "evidence": evidence[name]}
+        for name, weight in SCORE_DIMENSION_WEIGHTS.items()
+    }
+    return dimensions, weighted_score, reason_codes
+
+
+def evaluate_security_score(
+    result: ScanResult,
+    *,
+    security_result: ScanResult | None,
+    coverage: ScoreCoverage,
+    source_revision: str | None,
+    package_digest: str | None,
+    raw_score: int,
+    effective_score: int,
+    policy_pass: bool,
+    verify_pass: bool,
+    runtime_verified: bool,
+    freshness: str,
+) -> dict[str, object]:
+    """Apply the versioned scoring rules to collected evidence, independent of eligibility."""
+    decision_result = security_result or result
+    incomplete_integrations = coverage["incompleteIntegrationCount"] > 0
+    critical_findings = sum(1 for finding in decision_result.findings if finding.severity is Severity.CRITICAL)
+    high_findings = sum(1 for finding in decision_result.findings if finding.severity is Severity.HIGH)
+    provenance_signals = collect_provenance_signals(decision_result, source_revision, package_digest)
+    has_revision = SOURCE_REVISION_ASSERTED in provenance_signals
+    has_digest = PACKAGE_DIGEST_ASSERTED in provenance_signals
+    has_identity = has_revision or has_digest
+    checks_complete = coverage["completedCheckCount"] == coverage["applicableCheckCount"]
+    coverage_complete = checks_complete and not incomplete_integrations and coverage["analyzerGapCount"] == 0
+    confidence = "medium" if has_identity else "low"
+    if has_revision and has_digest and runtime_verified and coverage_complete and freshness == "fresh":
+        confidence = "high"
+    score_dimensions, security_score, score_reason_codes = _score_dimensions(
+        effective_score=effective_score,
+        coverage=coverage,
+        has_identity=has_identity,
+        provenance_signals=provenance_signals,
+        runtime_verified=runtime_verified,
+        critical_findings=critical_findings,
+        high_findings=high_findings,
+        policy_pass=policy_pass,
+    )
+
+    if critical_findings > 0 or not policy_pass:
+        safety_gate = "blocked"
+        tier = "blocked"
+    elif freshness == "stale" or high_findings > 0 or not coverage_complete or not verify_pass:
+        safety_gate = "review"
+        tier = "reviewed"
+    elif confidence == "high" and min(effective_score, coverage["coveragePercent"]) >= 90:
+        safety_gate = "pass"
+        tier = "verified"
+    else:
+        safety_gate = "pass"
+        tier = "reviewed"
+
+    reason_codes: list[str] = []
+    if critical_findings:
+        reason_codes.append("critical_finding")
+    if not policy_pass:
+        reason_codes.append("policy_failed")
+    if high_findings:
+        reason_codes.append("high_finding")
+    if incomplete_integrations:
+        reason_codes.append("incomplete_integration")
+    elif coverage["analyzerGapCount"] > 0:
+        reason_codes.append("analyzer_coverage_incomplete")
+    if not checks_complete:
+        reason_codes.append("check_coverage_incomplete")
+    if not has_identity:
+        reason_codes.append("source_identity_missing")
+    elif not incomplete_integrations:
+        reason_codes.append("source_identity_asserted")
+    if not verify_pass:
+        reason_codes.append("verification_failed")
+    if runtime_verified:
+        reason_codes.append("behavior_evidence_verified")
+    if freshness == "stale":
+        reason_codes.append("evidence_stale")
+    elif freshness == "unknown":
+        reason_codes.append("evidence_freshness_unknown")
+    reason_codes.extend(score_reason_codes)
+    if security_result is not None and security_result.findings != result.findings:
+        reason_codes.append("repository_policy_applied")
+    if not reason_codes:
+        reason_codes.append("static_checks_complete")
+
+    return {
+        "safetyGate": safety_gate,
+        "securityScore": effective_score,
+        "weightedScore": security_score,
+        "rawSecurityScore": raw_score,
+        "scoreVersion": SECURITY_SCORE_VERSION,
+        "scoreDimensions": score_dimensions,
+        "confidence": confidence,
+        "freshness": freshness,
+        "tier": tier,
+        "reasonCodes": reason_codes,
+    }
 
 
 def validate_score_dimensions(
@@ -114,5 +270,7 @@ __all__ = [
     "SCORE_DIMENSION_KEYS",
     "SCORE_DIMENSION_WEIGHTS",
     "SECURITY_SCORE_VERSION",
+    "ScoreCoverage",
+    "evaluate_security_score",
     "validate_score_dimensions",
 ]

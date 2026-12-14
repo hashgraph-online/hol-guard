@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from codex_plugin_scanner import universal_result
+from codex_plugin_scanner import score_registry
 from codex_plugin_scanner.models import (
     CategoryResult,
     CheckResult,
@@ -178,9 +178,9 @@ def test_universal_gate_uses_unsuppressed_findings(
     missing_analyzer: bool, score_version: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     if score_version != SECURITY_SCORE_VERSION:
-        monkeypatch.setattr(universal_result, "SECURITY_SCORE_VERSION", score_version)
+        monkeypatch.setattr(score_registry, "SECURITY_SCORE_VERSION", score_version)
         monkeypatch.setattr(
-            universal_result,
+            score_registry,
             "SCORE_DIMENSION_WEIGHTS",
             {name: 100 if name == "packageProtocolConformance" else 0 for name in SCORE_DIMENSION_WEIGHTS},
         )
@@ -226,6 +226,7 @@ def test_universal_gate_uses_unsuppressed_findings(
     )["universal"]
     decision = universal["decision"]
     assert decision["scoreVersion"] == score_version
+    assert {item["rulesetVersion"] for item in universal["evidence"]} == {score_version}
     assert decision["weightedScore"] == 0
     assert decision["safetyGate"] == decision["tier"] == "blocked"
     assert {"critical_finding", "repository_policy_applied"} <= set(decision["reasonCodes"])

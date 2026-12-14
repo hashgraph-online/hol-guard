@@ -408,3 +408,44 @@ fn a_known_page_or_a_call_in_flight_is_never_probed() {
     busy.forwarding();
     assert!(!busy.may_probe());
 }
+
+#[test]
+fn the_opening_site_is_never_a_mid_task_visit() {
+    let mut page = BrowserPage::default();
+    answered(&mut page, &state("https://shop.example.test/"));
+    answered(&mut page, &state("https://shop.example.test/cart"));
+    assert!(!page.for_decide().expect("known").reached_mid_task);
+}
+
+#[test]
+fn a_new_site_reached_mid_task_is_flagged_until_the_session_leaves_it() {
+    let mut page = BrowserPage::default();
+    answered(&mut page, &state("https://shop.example.test/"));
+    answered(&mut page, &state("https://sign-in.example.invalid/login"));
+    assert!(page.for_decide().expect("known").reached_mid_task);
+    // Further pages on the same new site keep the flag.
+    answered(
+        &mut page,
+        &state("https://sign-in.example.invalid/password"),
+    );
+    assert!(page.reached_mid_task());
+    // Going back to a site the session already knew clears it, and so does returning later.
+    answered(&mut page, &state("https://shop.example.test/cart"));
+    assert!(!page.reached_mid_task());
+    answered(&mut page, &state("https://sign-in.example.invalid/login"));
+    assert!(!page.reached_mid_task());
+}
+
+#[test]
+fn a_grant_on_the_new_site_or_an_unknown_page_clears_the_flag() {
+    let mut page = BrowserPage::default();
+    answered(&mut page, &state("https://shop.example.test/"));
+    answered(&mut page, "clicked");
+    assert!(!page.reached_mid_task(), "an unknown page is never flagged");
+    granted_then(
+        &mut page,
+        "https://docs.example.test/start",
+        "https://docs.example.test/next",
+    );
+    assert!(!page.reached_mid_task(), "the user allowed this site");
+}

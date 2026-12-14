@@ -12,6 +12,14 @@
     "qoder": "render_failure",
     "zcode": "render_failure"
   },
+  "cli_document_pause_status": {
+    "*": {"*": 1},
+    "claude-code": {"*": 0},
+    "cursor": {"*": 2},
+    "codex": {"*": 1, "PreToolUse": 0, "UserPromptSubmit": 0, "PermissionRequest": 0},
+    "omp": {"*": 1, "PreToolUse": 0, "UserPromptSubmit": 0, "PermissionRequest": 0},
+    "pi": {"*": 1, "PreToolUse": 0, "UserPromptSubmit": 0, "PermissionRequest": 0}
+  },
   "defaults": {
     "reason": "HOL Guard could not complete native review safely.",
     "reason_code": "native_hook_render_unavailable",
