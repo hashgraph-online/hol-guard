@@ -20,6 +20,7 @@ from .lint_fixes import apply_safe_autofixes
 from .models import ScanOptions, get_grade
 from .policy import POLICY_PROFILES, build_rule_inventory, evaluate_policy, resolve_profile
 from .quality_artifact import build_quality_artifact, write_quality_artifact
+from .quality_artifact_verification import QualityArtifactProjectionError
 from .reporting import format_json as _format_scan_json
 from .reporting import format_markdown, format_sarif, should_fail_for_severity
 from .rules import get_rule_spec, list_rule_specs
@@ -328,14 +329,18 @@ def run_submit(args: argparse.Namespace) -> int:
     if result.score < min_score or not policy_eval.policy_pass or not verification.verify_pass:
         print("Submission blocked: scan/policy/verify gates did not all pass.", file=sys.stderr)
         return 1
-    artifact = build_quality_artifact(
-        resolved,
-        result,
-        verification,
-        policy_eval,
-        profile,
-        raw_score=raw_result.score,
-    )
+    try:
+        artifact = build_quality_artifact(
+            resolved,
+            result,
+            verification,
+            policy_eval,
+            profile,
+            raw_score=raw_result.score,
+        )
+    except QualityArtifactProjectionError as error:
+        print(str(error), file=sys.stderr)
+        return 2
     write_quality_artifact(Path(args.attest), artifact)
     print(f"Submission artifact written to {args.attest}")
     return 0

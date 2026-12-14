@@ -15,62 +15,8 @@ from codex_plugin_scanner.reporting import build_json_payload
 from codex_plugin_scanner.verification import VerificationResult
 from codex_plugin_scanner.version import __version__
 
+from .quality_artifact_verification import shareable_verification
 from .safe_output import write_text_atomic_no_follow
-
-_PUBLIC_CHECK_NAMES = frozenset(
-    {
-        ".app.json parses",
-        ".app.json shape",
-        ".mcp.json optional",
-        ".mcp.json parses",
-        ".mcp.json shape",
-        "apps optional",
-        "apps registry",
-        "asset size",
-        "assets optional",
-        "authorization server metadata",
-        "bundle patch path",
-        "capability enumeration",
-        "Cordis apply(ctx) export",
-        "discovery simulation",
-        "dsh.bundle declaration",
-        "interface assets",
-        "interface metadata",
-        "marketplace manifest parses",
-        "marketplace manifest shape",
-        "marketplace name",
-        "marketplace optional",
-        "mcp config",
-        "package.json metadata",
-        "plugin.json exists",
-        "plugin.json parses",
-        "plugin.json shape",
-        "plugins listed",
-        "policy metadata",
-        "remote auth",
-        "remote auth metadata",
-        "remote destination",
-        "remote list",
-        "remote reachability",
-        "required fields",
-        "server registry",
-        "skill frontmatter",
-        "skill manifests",
-        "skill references",
-        "skills directory",
-        "skills optional",
-    }
-)
-_PUBLIC_STDIO_CHECKS = frozenset(
-    {
-        "stdio discovery",
-        "stdio execution",
-        "stdio initialize",
-        "stdio launch",
-        "stdio protocol",
-        "stdio side effects",
-    }
-)
 
 DEFAULT_EXCLUSIONS = (".git/*", "*.pyc", "__pycache__/*", ".venv/*", "dist/*", "build/*")
 DEFAULT_EXCLUDED_DIRECTORIES = frozenset({".git", "__pycache__", ".venv", "build", "dist"})
@@ -102,41 +48,6 @@ def _digest_plugin(plugin_dir: Path, exclusions: tuple[str, ...] = DEFAULT_EXCLU
         "included_files": included,
         "exclusions": list(exclusions),
     }
-
-
-def _shareable_verification(verification: VerificationResult) -> dict[str, object]:
-    """Project outcomes without embedding a local verification transcript."""
-
-    return {
-        "verify_pass": verification.verify_pass,
-        "workspace": ".",
-        "cases": [
-            {
-                "component": case.component,
-                "name": _shareable_check_name(case.name, f"{case.component} {case.classification}"),
-                "passed": case.passed,
-                "message": "",
-                "classification": case.classification,
-            }
-            for case in verification.cases
-        ],
-        "traces": [
-            {
-                "component": trace.component,
-                "transport": trace.transport if trace.transport in {"stdio", "streamable-http"} else None,
-                "returncode": trace.returncode,
-                "timed_out": trace.timed_out,
-            }
-            for trace in verification.traces
-        ],
-    }
-
-
-def _shareable_check_name(name: str, fallback: str) -> str:
-    if name in _PUBLIC_CHECK_NAMES:
-        return name
-    category, separator, _ = name.partition(":")
-    return category if separator and category in _PUBLIC_STDIO_CHECKS else fallback
 
 
 def build_quality_artifact(
@@ -172,7 +83,7 @@ def build_quality_artifact(
             "trust": scan_payload["trust"],
             "universal": scan_payload["universal"],
         },
-        "verify": _shareable_verification(verification),
+        "verify": shareable_verification(verification),
         "policy": {
             "policy_pass": policy.policy_pass,
             "severity_failures": list(policy.severity_failures),

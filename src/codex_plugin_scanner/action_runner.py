@@ -35,6 +35,7 @@ from .guard_coverage_bridge import build_guard_coverage_bridge, guard_coverage_m
 from .hol_ci_report import build_ci_report_body, report_folder, send_ci_report
 from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, max_severity
 from .quality_artifact import build_quality_artifact, write_quality_artifact
+from .quality_artifact_verification import QualityArtifactProjectionError
 from .reporting import should_fail_for_severity
 from .safe_output import write_text_atomic_no_follow
 from .submission import (
@@ -651,14 +652,18 @@ def main() -> int:
                 return finish(1)
             verification = verify_plugin(Path(plugin_dir).resolve(), online=online)
             artifact_path = output_path or "plugin-quality.json"
-            artifact = build_quality_artifact(
-                Path(plugin_dir).resolve(),
-                result,
-                verification,
-                policy_eval,
-                resolved_profile,
-                raw_score=raw_result.score,
-            )
+            try:
+                artifact = build_quality_artifact(
+                    Path(plugin_dir).resolve(),
+                    result,
+                    verification,
+                    policy_eval,
+                    resolved_profile,
+                    raw_score=raw_result.score,
+                )
+            except QualityArtifactProjectionError as error:
+                print(str(error), file=sys.stderr)
+                return finish(2)
             write_quality_artifact(Path(artifact_path), artifact)
             rendered = json.dumps(artifact, indent=2)
             print(f"Submission artifact written to {artifact_path}")
