@@ -396,7 +396,9 @@ pub(crate) fn exact_action_allow_persistence_eligible(view: &View<'_>) -> bool {
         }
         // A folder a contained run named: the review the resident queued
         // binds the workspace and the folder in its id and hash. Every other
-        // file read review stays closed to persistence.
+        // file read review stays closed to persistence. Contained runs are
+        // Unix only, so elsewhere no file read review persists.
+        #[cfg(unix)]
         Some("file_read_request") => {
             match (text(item.harness.as_ref()), artifact_id, artifact_hash) {
                 (Some(harness), Some(id), Some(hash)) => {

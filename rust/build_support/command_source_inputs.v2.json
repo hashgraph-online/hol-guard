@@ -1116,6 +1116,7 @@
       "src/restricted_pytest/workspace_grant_launch.rs",
       "src/restricted_pytest/workspace_linked.rs",
       "src/restricted_pytest/workspace_linux.rs",
+      "src/restricted_pytest/workspace_linux_masks.rs",
       "src/restricted_pytest/workspace_overlay.rs",
       "src/restricted_pytest/workspace_profile.rs",
       "src/runtime_read_paths.rs",
