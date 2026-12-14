@@ -14,6 +14,9 @@
 
 use serde_json::Value;
 
+mod string_fields;
+pub use string_fields::{read_string_fields, StringFields};
+
 const MAX_DEPTH: usize = 900;
 const MAX_INT_DIGITS: usize = 4300;
 
@@ -333,6 +336,7 @@ fn parse_parser(mut parser: Parser<'_>) -> Result<(PyVal, (bool, bool)), JsonFai
 struct Parser<'a> {
     text: &'a [u8],
     position: usize,
+    max_int_digits: usize,
     unique: bool,
     saw_lone_surrogate: bool,
     /// What a lone surrogate escape in a value decodes to.
@@ -351,6 +355,7 @@ impl<'a> Parser<'a> {
         Parser {
             text: text.as_bytes(),
             position: 0,
+            max_int_digits: MAX_INT_DIGITS,
             unique,
             saw_lone_surrogate: false,
             lone_surrogate,
@@ -452,7 +457,7 @@ impl<'a> Parser<'a> {
         }
         let integer = &literal[..integer_end - start];
         let magnitude = integer.trim_start_matches('-');
-        if magnitude.len() > MAX_INT_DIGITS {
+        if self.max_int_digits != 0 && magnitude.len() > self.max_int_digits {
             return Err(JsonFailure::IntegerLimit);
         }
         Ok(PyVal::Int(if magnitude == "0" {
