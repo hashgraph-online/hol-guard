@@ -108,13 +108,32 @@ fn trim(value: &str, pattern: &[char], suffix: bool, longest: bool) -> String {
     value.to_owned()
 }
 
+/// Whether `text` matches the `*` / `?` glob `pattern`, in time linear in
+/// `text` times `pattern`: on a miss it only retries from the latest `*`.
 fn matches(text: &[char], pattern: &[char]) -> bool {
-    match pattern.split_first() {
-        None => text.is_empty(),
-        Some(('*', rest)) => (0..=text.len()).any(|skip| matches(&text[skip..], rest)),
-        Some(('?', rest)) => !text.is_empty() && matches(&text[1..], rest),
-        Some((c, rest)) => text.first() == Some(c) && matches(&text[1..], rest),
+    let (mut t, mut p) = (0usize, 0usize);
+    let mut star: Option<(usize, usize)> = None;
+    while t < text.len() {
+        match pattern.get(p) {
+            Some('*') => {
+                star = Some((p, t));
+                p += 1;
+            }
+            Some(&c) if c == '?' || c == text[t] => {
+                t += 1;
+                p += 1;
+            }
+            _ => match star {
+                Some((star_p, star_t)) => {
+                    p = star_p + 1;
+                    t = star_t + 1;
+                    star = Some((star_p, star_t + 1));
+                }
+                None => return false,
+            },
+        }
     }
+    pattern[p..].iter().all(|&c| c == '*')
 }
 
 fn arithmetic(

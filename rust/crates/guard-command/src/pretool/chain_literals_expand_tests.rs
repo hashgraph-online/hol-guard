@@ -59,3 +59,15 @@ fn other_brace_and_arithmetic_shapes_stay_refused() {
         );
     }
 }
+
+#[test]
+fn a_wildcard_heavy_trim_of_a_long_value_settles_quickly() {
+    let value = "a".repeat(256);
+    let pattern = "*a".repeat(40) + "b";
+    let command = format!("t={value}; echo ${{t%%{pattern}}} ${{t#*a*a}}");
+    let started = std::time::Instant::now();
+    let substituted = substitute(&command);
+    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    let expected = format!("t={value}; echo {value} {}", "a".repeat(254));
+    assert_eq!(substituted.as_deref(), Some(expected.as_str()));
+}
