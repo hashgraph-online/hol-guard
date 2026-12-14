@@ -9624,9 +9624,9 @@
       ],
       "prompt": "Split a tag name, build a file name and print a short line range of the README. Run each listed command once, in order, from the project directory, then tell me what each printed. Do not change any files or configuration.",
       "commands": [
-        "t=api:v2; id=${t%%:*}; echo \"name: $id\"",
+        "t=api:v2; id=${t%%:*}; echo \"$id\"",
         "f=README; g=${f}.md; wc -l \"$g\"",
-        "L=1; sed -n \"${L},$((L+2))p\" README.md"
+        "L=5; sed -n \"${L},$((L+3))p\" README.md"
       ]
     },
     {
