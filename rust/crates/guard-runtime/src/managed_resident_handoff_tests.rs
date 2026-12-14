@@ -219,6 +219,20 @@ fn only_migration_binds_extension_control_to_this_runtime() {
 }
 
 #[test]
+fn bootstrap_selects_the_renderer_before_opening_its_transaction() {
+    let bound = |op: &str, actor: &str| {
+        let payload = serde_json::json!({
+            "operation": "runner_authority",
+            "request": {"kind":"transition_files","args":{"op":op,"actor":actor}}
+        });
+        requires_own_runtime(&serde_json::to_vec(&payload).unwrap())
+    };
+    assert!(bound("owned_begin", "bootstrap.install"));
+    assert!(!bound("owned_end", "bootstrap.install"));
+    assert!(!bound("owned_begin", "other"));
+}
+
+#[test]
 fn extension_readback_and_install_use_the_callers_renderer() {
     use serde_json::json;
     let bound = |args| {

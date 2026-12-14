@@ -182,6 +182,12 @@ pub(super) fn requires_own_runtime(payload: &[u8]) -> bool {
         let request = &envelope["request"];
         match envelope["operation"].as_str() {
             Some("extension_control_authority") => request["op"] == "migrate",
+            // Bootstrap chooses the harness inside a resident-owned transaction.
+            // Select its runtime before acquiring an owner that cannot move.
+            Some("runner_authority") if request["kind"] == "transition_files" => {
+                let args = &request["args"];
+                args["op"] == "owned_begin" && args["actor"] == "bootstrap.install"
+            }
             Some("runner_authority") if request["kind"] == "harness_adapter" => {
                 renders_pi_extension(&request["args"])
             }
