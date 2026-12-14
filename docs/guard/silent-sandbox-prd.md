@@ -587,6 +587,9 @@ Consequences for this program:
 
 ### 19.3 Coverage map
 
+The tables below are the hand-written first reading. The current map is generated from the threat tags on
+every catalog entry, in [Gauntlet threat coverage](gauntlet-threat-coverage.md) (GSB-T028).
+
 By catastrophe class (section 5):
 
 | Class | Covered today | Not covered |

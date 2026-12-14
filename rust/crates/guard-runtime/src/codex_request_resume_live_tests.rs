@@ -56,7 +56,10 @@ fn waiting(connection: &Connection, now: &str, guard_home: &Path) -> bool {
         request_id: "req-1",
         now,
     };
-    hook_is_waiting(connection, &call, guard_home).unwrap()
+    super::store::operation(connection, call.request_id)
+        .unwrap()
+        .as_ref()
+        .is_some_and(|op| hook_is_waiting(op, &call, guard_home))
 }
 
 fn pretool(extra: Value) -> Value {

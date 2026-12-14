@@ -499,6 +499,10 @@
     ],
     "reviewed_runtime": [
       {
+        "path": "src/codex_plugin_scanner/score_registry.py",
+        "reason": "Reviewed scanner score facts, policy gates, native reply validation, and standalone compatibility projection. Count the complete module, including retained Python scoring, in runtime scope."
+      },
+      {
         "path": [
           "src/codex_plugin_scanner/guard/resident_evidence_client.py",
           "src/codex_plugin_scanner/guard/resident_evidence_contained.py",
@@ -614,11 +618,8 @@
         "reason": "Reviewed: adapters: harness registry targets (codex, the Grok approval resume, the thin MCP server client, cursor native approval, attestation and path helpers). guard/contained_sink_command.py builds the contained test sink command hook routes hand to the native runtime. Loaded through the dynamic adapter registry and reached from approvals.py, cursor_hooks, hook workers and launch_command for run/protect. Install/diagnostics methods share the classes with the launch and approval paths, so the files stay whole in scope. guard/windows_paths.py is the trusted Windows profile lookup the native lifecycle lock uses to place its lock."
       },
       {
-        "path": [
-          "src/codex_plugin_scanner/guard/codex_hook_runtime_trust.py",
-          "src/codex_plugin_scanner/guard/codex_hook_self_binding.py"
-        ],
-        "reason": "Reviewed: Codex runtime trust and self-binding. The frozen runtime uses the launch trust client, and the Codex adapter uses the self-binding client to ask the native runtime about the installed hooks."
+        "path": "src/codex_plugin_scanner/guard/codex_hook_runtime_trust.py",
+        "reason": "Reviewed: The frozen runtime uses the Codex launch trust client. Rust owns handler binding and shell launch authorization."
       },
       {
         "path": "src/codex_plugin_scanner/guard/store_policy_decision.py",
@@ -785,12 +786,6 @@
           "src/codex_plugin_scanner/guard/secret_redaction.py"
         ],
         "reason": "Reviewed and retained in runtime scope: catalog_delivery/discovery reaches this lazily when it records a failing catalog preparation or publication refresh in daemon.log. It only strips token, password and bearer shapes from a bounded diagnostic line; it decides nothing about what Guard allows."
-      },
-      {
-        "path": [
-          "src/codex_plugin_scanner/guard/cli/native_hook_exit_code.py"
-        ],
-        "reason": "Reviewed and retained in runtime scope: the per-harness verdict exit-status table. The JSON document now carries the status the resident's directive decided, so commands_support_hook_payload no longer imports this table at load; commands_hook_native_authority uses it to give every hook answer, the fail-safe one included, the harness's own exit contract, so the table stays counted as runtime."
       },
       {
         "path": [

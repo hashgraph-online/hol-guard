@@ -17,7 +17,7 @@ from .checks.cursor import run_cursor_checks
 from .checks.deepseek_harness import run_deepseek_harness_checks
 from .checks.gemini import run_gemini_checks
 from .checks.kimi import run_kimi_checks
-from .checks.manifest import run_manifest_checks
+from .checks.manifest_native import run_manifest_checks
 from .checks.marketplace import run_marketplace_checks
 from .checks.mcp_security import resolve_mcp_security_context, run_mcp_security_checks
 from .checks.npm_dependency_scripts import NPM_DEPENDENCY_SCRIPT_CHECK

@@ -8,8 +8,58 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.mcp_stdio_protocol import _complete_list_result
+from codex_plugin_scanner.mcp_stdio_protocol import _complete_list_result, _tool_inventory
 from codex_plugin_scanner.mcp_stdio_verification import probe_mcp_stdio_server
+from codex_plugin_scanner.verification import _prefixed_traces
+from codex_plugin_scanner.verification_case import RuntimeTrace
+
+
+def test_repository_detects_tool_swaps_even_with_duplicate_display_names():
+    def bound(path, digest):
+        trace = RuntimeTrace("mcp", "local", (), 0, "", "", tool_inventory_sha256=digest * 64)
+        return _prefixed_traces("same", (trace,), path)[0].tool_inventory_sha256
+
+    before = {bound("first", "a"), bound("second", "b")}
+    assert before.isdisjoint({bound("first", "b"), bound("second", "a")})
+    assert bound("first", "a") in before
+
+
+def test_contract_digest_ignores_order_and_page_boundaries_but_tracks_same_count_changes():
+    first = {"name": "fixture-one", "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": True}}
+    second = {"name": "fixture-two", "inputSchema": {"type": "object"}}
+
+    def inventory(*pages):
+        replies = {index: {"result": {"tools": tools}} for index, tools in enumerate(pages)}
+        return _tool_inventory(replies, list(replies))
+
+    baseline = inventory([first, second])
+    assert inventory([second], [dict(reversed(first.items()))]) == baseline
+    assert baseline[1] == {"readOnly": 1, "unknown": 1}
+    for change in (
+        {"name": "fixture-replacement"},
+        {"inputSchema": {"type": "object", "required": ["value"]}},
+        {"outputSchema": {"type": "object"}},
+        {"description": "Updated fixture description"},
+        {"annotations": {"destructiveHint": True}},
+    ):
+        assert inventory([first | change, second])[0] != baseline[0]
+
+
+def test_hints_never_infer_read_only_from_missing_invalid_or_conflicting_metadata():
+    tools = [
+        {"name": "fixture", "inputSchema": {"type": "object"}, "annotations": hints}
+        for hints in (
+            None,
+            {},
+            {"idempotentHint": True},
+            {"readOnlyHint": 1},
+            {"readOnlyHint": True, "destructiveHint": "false"},
+            {"readOnlyHint": True, "destructiveHint": True},
+            {"readOnlyHint": False, "destructiveHint": False},
+        )
+    ]
+    _, counts = _tool_inventory({2: {"result": {"tools": tools}}}, [2])
+    assert counts == {"unknown": 5, "destructive": 1, "write": 1}
 
 
 @pytest.mark.parametrize("protocol", ["2026-07-28", "2025-11-25"])
@@ -83,6 +133,7 @@ def test_stdio_follows_bounded_pages_in_the_same_process(tmp_path: Path, protoco
                 output_type = "array" if protocol == "2026-07-28" else "object"
                 result["tools"] = [{
                     "name": "fixture-reader",
+                    "annotations": {"readOnlyHint": page == 1, "destructiveHint": page != 1},
                     "inputSchema": {"type": schema_type},
                     "outputSchema": {"type": output_type},
                 }]
@@ -111,3 +162,14 @@ def test_stdio_follows_bounded_pages_in_the_same_process(tmp_path: Path, protoco
     assert "private-fixture-" not in trace.stdout
     assert "x" * 1024 not in trace.stdout
     assert sum("toolsCount" in response for response in json.loads(trace.stdout)) == expected_pages
+    inventories = [response["toolInventory"] for response in json.loads(trace.stdout) if "toolInventory" in response]
+    if discovery.passed:
+        assert len(inventories) == 1
+        assert inventories[0]["declaredEffects"] == {"readOnly": 1, "destructive": 1}
+        assert len(inventories[0]["sha256"]) == 64
+        assert trace.tool_inventory_sha256 and len(trace.tool_inventory_sha256) == 64
+        assert "fixture-reader" not in trace.stdout
+        assert "destructive: 1" in next(case.message for case in cases if case.name == "stdio side effects:sample")
+    else:
+        assert not inventories
+        assert trace.tool_inventory_sha256 is None

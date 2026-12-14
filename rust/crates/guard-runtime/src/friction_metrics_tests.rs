@@ -1,7 +1,7 @@
 use chrono::{TimeZone, Utc};
 use rusqlite::{params, Connection};
 
-use super::query::{collect, collect_from, family, FAMILIES};
+use super::query::{collect, collect_from, family, percentile, FAMILIES};
 use super::{parse, render, report, window, Options, Window};
 
 const SECRET_MARKER: &str = "synthetic-private-marker";
@@ -21,7 +21,9 @@ fn store() -> Connection {
              create table command_activity (
                 activity_id text primary key, occurred_at text not null,
                 execution_status text not null, policy_action text,
-                approval_reuse_status text not null);
+                approval_reuse_status text not null,
+                harness text not null default 'harness-a',
+                hook_phase text not null default 'pre');
              create table guard_events (
                 event_id integer primary key autoincrement, event_name text not null,
                 payload_json text not null, occurred_at text not null);",
@@ -81,7 +83,8 @@ fn activity(
     at: &str,
 ) {
     c.execute(
-        "insert into command_activity values (?1, ?2, ?3, ?4, ?5)",
+        "insert into command_activity (activity_id, occurred_at, execution_status,
+            policy_action, approval_reuse_status) values (?1, ?2, ?3, ?4, ?5)",
         params![id, at, execution, action, reuse],
     )
     .expect("activity");
@@ -557,4 +560,296 @@ fn events_count_toward_retention_unless_a_workflow_record_keeps_them() {
         "2026-01-05T00:00:00.000000+00:00"
     );
     assert_eq!(value["retention"]["windowFullyRetained"], false);
+}
+
+fn finished(c: &Connection, run: &str, class: &str, duration_ms: u64, at: &str) {
+    let payload = serde_json::json!({
+        "run_id": run,
+        "harness": "harness-a",
+        "kind": "workspace-contained-v1",
+        "exit_code": 0,
+        "exit_class": class,
+        "duration_ms": duration_ms,
+    });
+    c.execute(
+        "insert into guard_events (event_name, payload_json, occurred_at) values ('contained_run_finished', ?1, ?2)",
+        params![payload.to_string(), at],
+    )
+    .expect("finished run");
+}
+
+#[test]
+fn finished_runs_are_counted_by_exit_class_with_duration_percentiles() {
+    let c = seeded();
+    let inside = "2026-01-03T00:00:00+00:00";
+    for (index, duration) in [10, 20, 30, 40, 1000].into_iter().enumerate() {
+        finished(&c, &format!("r{index}"), "success", duration, inside);
+    }
+    finished(&c, "r5", "failure", 50, inside);
+    finished(&c, "r6", "not_runnable", 60, inside);
+    finished(&c, "r7", "an-unknown-class", 70, inside);
+    finished(&c, "r8", "success", 5, "2025-12-01T00:00:00+00:00");
+
+    let counts = collect_from(&c, &test_window()).expect("counts");
+    let value = report(&counts, &test_window(), &[]);
+    let runs = &value["inWindow"]["containedRuns"];
+    assert_eq!(runs["finished"], 8);
+    assert_eq!(
+        runs["byExitClass"],
+        serde_json::json!({"success": 5, "failure": 2, "not_runnable": 1, "signal": 0})
+    );
+    assert_eq!(runs["durationMs"]["p50"], 40);
+    assert_eq!(runs["durationMs"]["p95"], 1000);
+    let text = render(&value);
+    assert!(text
+        .contains("Finished contained runs: 8 (5 success, 2 failure, 1 not runnable, 0 signal)"));
+    // Runs recorded before denial capture existed are never counted as captured.
+    assert_eq!(runs["denials"]["capturedRuns"], 0);
+    assert!(runs["denials"]["boxInducedFailureRate"].is_null());
+    assert!(!text.contains("r5"), "a run id never reaches the report");
+}
+
+#[test]
+fn no_finished_runs_leave_percentiles_unknown() {
+    let counts = collect_from(&store(), &test_window()).expect("counts");
+    let value = report(&counts, &test_window(), &[]);
+    assert_eq!(value["inWindow"]["containedRuns"]["finished"], 0);
+    assert!(value["inWindow"]["containedRuns"]["durationMs"]["p50"].is_null());
+    assert_eq!(percentile(&[], 50), None);
+    assert_eq!(percentile(&[7], 95), Some(7));
+    assert_eq!(percentile(&[1, 2, 3, 4], 50), Some(2));
+    assert_eq!(percentile(&[1, 2, 3, 4], 95), Some(4));
+}
+
+fn captured(c: &Connection, run: &str, class: &str, capture: &str, denials: Option<u64>) {
+    let mut payload = serde_json::json!({
+        "run_id": run,
+        "harness": "harness-a",
+        "kind": "workspace-contained-v1",
+        "exit_code": if class == "success" { 0 } else { 1 },
+        "exit_class": class,
+        "duration_ms": 10,
+        "denial_capture": capture,
+        "denial_count": denials,
+    });
+    if let Some(count) = denials.filter(|count| *count > 0) {
+        payload["denials_by_operation"] = serde_json::json!({"file-write": count});
+        payload["denials_by_path"] = serde_json::json!({"home": count - 1, "temp": 1});
+    }
+    c.execute(
+        "insert into guard_events (event_name, payload_json, occurred_at) values ('contained_run_finished', ?1, ?2)",
+        params![payload.to_string(), "2026-01-03T00:00:00+00:00"],
+    )
+    .expect("captured run");
+}
+
+#[test]
+fn a_failure_with_a_denial_in_the_same_run_is_box_induced() {
+    let c = seeded();
+    captured(&c, "a", "failure", "macos_sandbox_log", Some(2));
+    captured(&c, "b", "not_runnable", "macos_sandbox_log", Some(1));
+    captured(&c, "c", "failure", "macos_sandbox_log", Some(0));
+    captured(&c, "d", "success", "macos_sandbox_log", Some(4));
+    captured(&c, "e", "success", "macos_sandbox_log", Some(0));
+    // Not captured: never in the rate, whatever its exit.
+    captured(&c, "f", "failure", "unavailable", None);
+    captured(&c, "g", "unfinished", "unavailable", None);
+
+    let counts = collect_from(&c, &test_window()).expect("counts");
+    let value = report(&counts, &test_window(), &[]);
+    let runs = &value["inWindow"]["containedRuns"];
+    assert_eq!(runs["finished"], 6);
+    assert_eq!(runs["unfinished"], 1);
+    assert_eq!(
+        runs["denials"],
+        serde_json::json!({
+            "capturedRuns": 5,
+            "runsWithDenials": 3,
+            "boxInducedFailures": 2,
+            "boxInducedFailureRate": 0.4,
+            "byOperation": {"file-write": 7},
+            "byPath": {"home": 4, "temp": 3},
+        })
+    );
+    let text = render(&value);
+    assert!(
+        text.contains("Captured denials by operation: file-write 7\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Captured denials by path: home 4, temp 3\n"),
+        "{text}"
+    );
+    assert!(text.contains("1 never reported an exit"), "{text}");
+    assert!(
+        text.contains("Box-induced failures: 2 of 5 runs with captured denials (rate 0.4)"),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_health_details_carry_the_last_week_of_contained_runs() {
+    let c = store();
+    captured(&c, "a", "failure", "macos_sandbox_log", Some(1));
+    captured(&c, "b", "success", "macos_sandbox_log", Some(0));
+    captured(&c, "c", "unfinished", "unavailable", None);
+    let now = Utc.with_ymd_and_hms(2026, 1, 5, 0, 0, 0).unwrap();
+    let health = super::health::from_connection(&c, now).expect("health");
+    assert_eq!(
+        health,
+        serde_json::json!({
+            "window_days": 7,
+            "finished": 2,
+            "unfinished": 1,
+            "by_exit_class": {"success": 1, "failure": 1, "not_runnable": 0, "signal": 0},
+            "duration_p50_ms": 10,
+            "duration_p95_ms": 10,
+            "captured_runs": 2,
+            "box_induced_failures": 1,
+            "box_induced_failure_rate": 0.5,
+            "denials_by_operation": {"file-write": 1},
+            "denials_by_path": {"home": 0, "temp": 1},
+        })
+    );
+    // A week later the same runs fall out of the window.
+    let later = Utc.with_ymd_and_hms(2026, 1, 20, 0, 0, 0).unwrap();
+    let health = super::health::from_connection(&c, later).expect("health");
+    assert_eq!(health["finished"], 0);
+    assert!(health["box_induced_failure_rate"].is_null());
+}
+
+#[test]
+fn the_health_details_report_null_without_a_store() {
+    let home = tempfile::tempdir().expect("home");
+    let value = super::contained_run_health(
+        home.path(),
+        Utc::now(),
+        std::time::Duration::from_millis(10),
+    );
+    assert!(value.is_null());
+}
+
+#[test]
+fn the_dashboard_reads_the_same_report_from_the_store_file() {
+    let c = store();
+    captured(&c, "a", "failure", "macos_sandbox_log", Some(1));
+    let home = tempfile::tempdir().expect("home");
+    let path = home.path().join(super::STORE_FILE);
+    c.execute("vacuum into ?1", params![path.to_string_lossy()])
+        .expect("copy");
+    let now = Utc.with_ymd_and_hms(2026, 1, 5, 0, 0, 0).unwrap();
+    let busy = std::time::Duration::from_millis(10);
+    let report = super::friction_report(home.path(), now, 7, busy).expect("report");
+    assert_eq!(report["status"], "ok");
+    assert_eq!(report["window"]["days"], 7);
+    assert_eq!(report["inWindow"]["containedRuns"]["finished"], 1);
+    assert_eq!(
+        report["inWindow"]["summary"]["excludedHarnesses"],
+        serde_json::json!([])
+    );
+    let empty = tempfile::tempdir().expect("empty home");
+    assert!(super::friction_report(empty.path(), now, 7, busy).is_none());
+}
+
+#[test]
+fn containment_receipts_count_as_reissues_unless_the_extension_runs_them() {
+    let c = store();
+    let inside = "2026-01-05T10:00:00.000001+00:00";
+    let receipt =
+        |id: &str, harness: &str, phase: &str, execution: &str, action: &str, at: &str| {
+            c.execute(
+                "insert into command_activity (activity_id, occurred_at, execution_status,
+                policy_action, approval_reuse_status, harness, hook_phase)
+             values (?1, ?2, ?3, ?4, 'not-applicable', ?5, ?6)",
+                params![id, at, execution, action, harness, phase],
+            )
+            .expect("activity");
+        };
+    receipt(
+        "a1",
+        "harness-a",
+        "pre",
+        "prevented",
+        "sandbox-required",
+        inside,
+    );
+    receipt(
+        "a2",
+        "harness-a",
+        "pre",
+        "prevented",
+        "sandbox-required",
+        inside,
+    );
+    // A call the hook rewrote into the sink is recorded as the allow it was.
+    receipt(
+        "a3",
+        "harness-a",
+        "pre",
+        "allowed_unconfirmed",
+        "allow",
+        inside,
+    );
+    receipt("a4", "harness-a", "pre", "prevented", "block", inside);
+    receipt(
+        "a5",
+        "harness-a",
+        "post",
+        "prevented",
+        "sandbox-required",
+        inside,
+    );
+    receipt(
+        "a6",
+        "harness-a",
+        "pre",
+        "prevented",
+        "sandbox-required",
+        "2025-12-01T00:00:00+00:00",
+    );
+    // The extension runs the receipt in place, so the agent never sees it.
+    receipt("o1", "omp", "pre", "prevented", "sandbox-required", inside);
+    receipt(
+        "b1",
+        "harness-b",
+        "pre",
+        "prevented",
+        "sandbox-required",
+        inside,
+    );
+
+    let counts = collect_from(&c, &test_window()).expect("counts");
+    let value = report(&counts, &test_window(), &["harness-b".to_string()]);
+    let rows = value["inWindow"]["harnesses"].as_array().expect("rows");
+    let row = |name: &str| {
+        rows.iter()
+            .find(|row| row["harness"] == name)
+            .unwrap_or_else(|| panic!("{name} row"))
+            .clone()
+    };
+    assert_eq!(row("harness-a")["containmentReceipts"], 2);
+    assert_eq!(row("harness-a")["reissueRoundTrips"], 2);
+    assert_eq!(row("omp")["containmentReceipts"], 1);
+    assert_eq!(row("omp")["reissueRoundTrips"], 0);
+    assert_eq!(row("harness-b")["reissueRoundTrips"], 1);
+    assert_eq!(value["inWindow"]["summary"]["reissueRoundTrips"], 2);
+    let text = render(&value);
+    assert!(text.contains("2 re-issue round trips"), "{text}");
+}
+
+/// A breakdown the collector could not have written is skipped, never
+/// counted under a name it chose.
+#[test]
+fn a_malformed_denial_breakdown_is_skipped() {
+    let mut classes = std::collections::BTreeMap::new();
+    super::query::add_classes_for_test(
+        &mut classes,
+        Some(r#"{"file-write": 2, "Not A Class": 5, "network": -1, "x": "3"}"#.to_owned()),
+    );
+    super::query::add_classes_for_test(&mut classes, Some("not json".to_owned()));
+    super::query::add_classes_for_test(&mut classes, None);
+    assert_eq!(
+        classes,
+        [("file-write".to_owned(), 2)].into_iter().collect()
+    );
 }

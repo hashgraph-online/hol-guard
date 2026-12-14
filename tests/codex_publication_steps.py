@@ -185,7 +185,6 @@ def _wire_artifact(artifact: Any) -> dict[str, object]:
 def plan_install(context: HarnessContext, *, enroll: bool) -> _Plan:
     """The runtime's ``install_plan`` over freshly captured sources, as the install op asks it."""
     from codex_plugin_scanner.guard import codex_harness_client as codex
-    from codex_plugin_scanner.guard import codex_hook_self_binding
     from codex_plugin_scanner.guard.codex_hook_recovery import _snapshot
     from codex_plugin_scanner.guard.shims import shim_interpreter
 
@@ -208,7 +207,7 @@ def plan_install(context: HarnessContext, *, enroll: bool) -> _Plan:
             "create_key": enroll,
         },
         "interpreter": shim_interpreter(),
-        "package_root": str(codex_hook_self_binding.install_package_root()),
+        "package_root": str(codex._installed_package_root()),
     }
     answer = _ask_plan(context, request, spec.guard_home if enroll else None)
     files = tuple(codex._plan_file(item) for item in answer["files"])

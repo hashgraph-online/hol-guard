@@ -14,8 +14,17 @@ use std::path::PathBuf;
 use chrono::{DateTime, Duration, NaiveDate, SecondsFormat, Utc};
 use serde_json::{json, Value};
 
+#[path = "friction_metrics_health.rs"]
+mod health;
 #[path = "friction_metrics_query.rs"]
 mod query;
+
+pub(crate) use health::contained_runs as contained_run_health;
+pub(crate) use health::friction_report;
+
+/// The longest window the dashboard's friction read accepts, in days.
+pub(crate) const DASHBOARD_MAX_DAYS: i64 = 90;
+pub(crate) const DASHBOARD_DEFAULT_DAYS: i64 = DEFAULT_DAYS;
 #[cfg(test)]
 #[path = "friction_metrics_tests.rs"]
 mod tests;
@@ -223,17 +232,26 @@ fn share(part: u64, whole: u64) -> Value {
 fn report(counts: &query::Counts, window: &Window, exclude: &[String]) -> Value {
     let mut harnesses = Vec::new();
     let (mut summary_asks, mut summary_calls) = (0_u64, 0_u64);
+    let mut summary_reissues = 0_u64;
     for (harness, row) in &counts.harnesses {
         let excluded = exclude.iter().any(|name| name == harness);
+        let reissues = if query::RECEIPT_RUN_IN_PLACE.contains(&harness.as_str()) {
+            0
+        } else {
+            row.containment_receipts
+        };
         if !excluded {
             summary_asks += row.asks;
             summary_calls += row.tool_calls;
+            summary_reissues += reissues;
         }
         harnesses.push(json!({
             "harness": harness,
             "toolCalls": row.tool_calls,
             "asks": row.asks,
             "asksPerThousandToolCalls": per_thousand(row.asks, row.tool_calls),
+            "containmentReceipts": row.containment_receipts,
+            "reissueRoundTrips": reissues,
             "excludedFromSummary": excluded,
         }));
     }
@@ -283,6 +301,7 @@ fn report(counts: &query::Counts, window: &Window, exclude: &[String]) -> Value 
                 "asks": summary_asks,
                 "toolCalls": summary_calls,
                 "asksPerThousandToolCalls": per_thousand(summary_asks, summary_calls),
+                "reissueRoundTrips": summary_reissues,
                 "excludedHarnesses": exclude,
             },
             "harnesses": harnesses,
@@ -297,9 +316,50 @@ fn report(counts: &query::Counts, window: &Window, exclude: &[String]) -> Value 
                 "other": counts.prevented_other,
             },
             "containedRunFailures": counts.contained_failures,
+            "containedRuns": {
+                "finished": counts.contained_runs.by_class.iter().map(|(_, n)| n).sum::<u64>(),
+                "byExitClass": counts
+                    .contained_runs
+                    .by_class
+                    .iter()
+                    .map(|(class, n)| ((*class).to_string(), json!(n)))
+                    .collect::<serde_json::Map<String, Value>>(),
+                "durationMs": {
+                    "p50": counts.contained_runs.duration_p50_ms,
+                    "p95": counts.contained_runs.duration_p95_ms,
+                },
+                "unfinished": counts.contained_runs.unfinished,
+                "denials": {
+                    "capturedRuns": counts.contained_runs.captured,
+                    "runsWithDenials": counts.contained_runs.with_denials,
+                    "boxInducedFailures": counts.contained_runs.box_induced,
+                    "boxInducedFailureRate": share(
+                        counts.contained_runs.box_induced,
+                        counts.contained_runs.captured,
+                    ),
+                    "byOperation": counts.contained_runs.denials_by_operation,
+                    "byPath": counts.contained_runs.denials_by_path,
+                },
+            },
             "askFamilies": families,
         },
     })
+}
+
+/// `class count, …` for a breakdown object, largest first.
+fn breakdown(value: &Value) -> String {
+    let mut classes: Vec<(&String, u64)> = value
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(class, count)| Some((class, count.as_u64()?)))
+        .collect();
+    classes.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    classes
+        .iter()
+        .map(|(class, count)| format!("{class} {count}"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn number(value: &Value) -> String {
@@ -337,8 +397,9 @@ and rates are not complete history.\n\n",
         win["asks"], win["distinctArtifactHashes"], win["distinctArtifactIds"], win["toolCalls"],
     ));
     text.push_str(&format!(
-        "Summary rate: {} asks per 1,000 tool calls\n\nPer harness:\n",
+        "Summary rate: {} asks per 1,000 tool calls, {} re-issue round trips\n\nPer harness:\n",
         number(&win["summary"]["asksPerThousandToolCalls"]),
+        win["summary"]["reissueRoundTrips"],
     ));
     for row in win["harnesses"].as_array().into_iter().flatten() {
         let mark = if row["excludedFromSummary"].as_bool() == Some(true) {
@@ -347,11 +408,12 @@ and rates are not complete history.\n\n",
             ""
         };
         text.push_str(&format!(
-            "  {:<14} {:>8} calls {:>6} asks {:>8} per 1,000{mark}\n",
+            "  {:<14} {:>8} calls {:>6} asks {:>8} per 1,000 {:>6} re-issues{mark}\n",
             row["harness"].as_str().unwrap_or(""),
             row["toolCalls"],
             row["asks"],
             number(&row["asksPerThousandToolCalls"]),
+            row["reissueRoundTrips"],
         ));
     }
     let reuse = &win["approvalReuse"];
@@ -359,13 +421,38 @@ and rates are not complete history.\n\n",
     text.push_str(&format!(
         "\nSaved-approval reuse: {} accepted, {} not applicable\n\
 Prevented: {} by block, {} sandbox required\n\
-Recorded contained-run failures: {}\n\nAsk families:\n",
+Recorded contained-run failures: {}\n",
         reuse["accepted"],
         reuse["notApplicable"],
         prevented["block"],
         prevented["sandboxRequired"],
         win["containedRunFailures"],
     ));
+    let runs = &win["containedRuns"];
+    let class = |name: &str| runs["byExitClass"][name].clone();
+    text.push_str(&format!(
+        "Finished contained runs: {} ({} success, {} failure, {} not runnable, {} signal), \
+duration p50 {} ms, p95 {} ms; {} never reported an exit\n\
+Box-induced failures: {} of {} runs with captured denials (rate {})\n",
+        runs["finished"],
+        class("success"),
+        class("failure"),
+        class("not_runnable"),
+        class("signal"),
+        number(&runs["durationMs"]["p50"]),
+        number(&runs["durationMs"]["p95"]),
+        runs["unfinished"],
+        runs["denials"]["boxInducedFailures"],
+        runs["denials"]["capturedRuns"],
+        number(&runs["denials"]["boxInducedFailureRate"]),
+    ));
+    for (label, key) in [("operation", "byOperation"), ("path", "byPath")] {
+        let classes = breakdown(&runs["denials"][key]);
+        if !classes.is_empty() {
+            text.push_str(&format!("Captured denials by {label}: {classes}\n"));
+        }
+    }
+    text.push_str("\nAsk families:\n");
     for row in win["askFamilies"].as_array().into_iter().flatten() {
         text.push_str(&format!(
             "  {:<20} {}\n",

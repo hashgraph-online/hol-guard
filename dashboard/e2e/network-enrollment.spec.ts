@@ -1,6 +1,53 @@
 import { expect, test } from "@playwright/test";
 import { openNetwork, enrollFixture, intent_id, selection, runtimeId, storageKey, confirmation } from "./network-enrollment-fixtures";
 
+test("opening Agents from a Network keeps both registration paths scoped without a charge", async ({ page }) => {
+  const { calls, openTab } = await openNetwork(page);
+  await page.getByRole("button", { name: "Labs", exact: true }).click();
+  await openTab("Agents");
+  const destination = page.getByLabel("Network for registration");
+  await expect(destination).toHaveValue("alpha");
+  await expect(destination).toBeDisabled();
+  await expect(page.getByLabel("Public key", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Pair manually" }).click();
+  const manual = page.getByLabel("Destination Network");
+  await expect(manual).toHaveValue("alpha");
+  await expect(manual).toBeDisabled();
+  await page.evaluate(() => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = ms => {
+      if (ms !== 20_000) return timeout(ms);
+      const deadline = new AbortController();
+      window.addEventListener("expire-registration", () => deadline.abort(), { once: true });
+      return deadline.signal;
+    };
+  });
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  await page.route("**/v1/agent-network/agents", async route => {
+    if (route.request().method() === "POST") {
+      await held;
+      return route.abort();
+    }
+    return route.fulfill({ json: { items: [] } });
+  });
+  for (const field of ["Agent id", "Display name", "Fingerprint sha256", "Capability digest", "Public key"]) {
+    await page.getByRole("textbox", { name: field, exact: true }).fill("a".repeat(64));
+  }
+  const post = page.waitForRequest(req => req.url().endsWith("/agent-network/agents") && req.method() === "POST");
+  await page.getByRole("button", { name: "Register securely" }).click();
+  expect((await post).postDataJSON().network_id).toBe("alpha");
+  const key = page.getByLabel("Public key", { exact: true });
+  await expect(key).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Registering…", exact: true })).toBeDisabled();
+  await page.evaluate(() => window.dispatchEvent(new Event("expire-registration")));
+  await expect(key).toBeEnabled();
+  finish();
+  await expect(page.getByText(/Guard could not confirm registration/)).toBeVisible();
+  await expect(key).toHaveValue("a".repeat(64));
+  expect(calls).toEqual([]);
+});
+
 test("Swarm rechecks the run epoch before enrollment even when the name and ID match", async ({ page }) => {
   const { calls, restart } = await openNetwork(page);
   await page.goto("/swarm?agent=managed&guardDaemon=http://127.0.0.1:4175");

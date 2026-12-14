@@ -2,6 +2,8 @@
 mod evaluate;
 use evaluate::evaluate_signals;
 
+#[path = "generic_blank_command.rs"]
+mod blank_command;
 #[path = "chain_literals.rs"]
 pub(crate) mod chain_literals;
 #[path = "generic_command_rewrite.rs"]
@@ -516,6 +518,24 @@ fn evaluate_envelope(
     let yield_payload = (harness == "omp")
         .then(|| omp::yield_signal_payload(payload))
         .flatten();
+    if event == "PreToolUse"
+        && yield_payload.is_none()
+        && blank_command::blank_shell_command(payload)
+    {
+        return generic_result(
+            generic_action(
+                harness,
+                event,
+                PreToolActionTypeV1::Command,
+                PreToolOperationV1::Execute,
+                true,
+                false,
+            ),
+            "allow",
+            "native_empty_command",
+            "HOL Guard allowed this shell call because its command is empty and runs nothing.",
+        );
+    }
     let mut signals = match extract_generic_signals(yield_payload.as_ref().unwrap_or(payload)) {
         Ok(value) => value,
         Err(error) => return generic_error_result(harness, event, error),
@@ -1544,6 +1564,14 @@ fn evaluate_envelope(
                     })
         })
         && contained_test_reason.is_some()
+        // A directory the sink's planner refuses would end the run before it
+        // starts, with nothing the user could approve.
+        && super::contained_workspace_root::sink_plans_from(
+            contained_test_reason,
+            signals.command.as_deref(),
+            cwd,
+            home_dir,
+        )
         // Inline source that needs the network would only fail in a sandbox
         // that withholds it; it keeps its review.
         && command_model.is_none_or(|model| {

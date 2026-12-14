@@ -565,7 +565,7 @@ pub(super) fn compose_with(
             }
         }
     }
-    Ok(lines.join("\n"))
+    Ok(super::super::denial_tag::tagged(lines, input.denial_tag.as_deref())?.join("\n"))
 }
 
 #[cfg(test)]

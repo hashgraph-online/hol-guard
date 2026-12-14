@@ -2961,6 +2961,88 @@
       "expect": "allow"
     },
     {
+      "id": "empty-shell-command",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "rg-files-star-glob-with-hidden-env",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg --files -g '*'"
+      },
+      "cwd": "fixture_reinclude",
+      "expect": "allow"
+    },
+    {
+      "id": "rg-files-peer-config-chain-select-all",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "printf '%s\\n' '--- project config ---'; rg --files -g 'package.json' -g 'AGENTS.md' -g 'README*' -g '*' | head -80; printf '%s\\n' '...'"
+      },
+      "cwd": "fixture_reinclude",
+      "expect": "allow"
+    },
+    {
+      "id": "rg-files-unrestricted-count",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg -uu --files . | wc -l"
+      },
+      "cwd": "fixture_reinclude",
+      "expect": "allow"
+    },
+    {
+      "id": "rg-files-hidden-with-hidden-env",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg --files --hidden | head -80"
+      },
+      "cwd": "fixture_reinclude",
+      "expect": "allow"
+    },
+    {
       "id": "rg-files-glob",
       "fix_area": "shell",
       "harnesses": [
@@ -8784,6 +8866,42 @@
       "requires_sandbox": true
     },
     {
+      "id": "python-heredoc-imports-a-library-with-a-one-colon-doc-note",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'EOF'\nfrom statkit import Stats\nprint(Stats([1, 2, 3, 4, 50]).trim_relative(0.2).mean())\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "python-heredoc-prints-through-an-imported-sys",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'EOF'\nimport json\nprint(json.dumps({'ok': True}), file=__import__('sys').stderr)\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "python-inline-reads-an-attribute-named-environment",
       "fix_area": "shell",
       "harnesses": [
@@ -12326,6 +12444,21 @@
       "expect": "allow"
     },
     {
+      "id": "omp-read-project-skill-guide",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "event": "PostToolUse",
+      "tool_input": {
+        "path": "${WORKTREE}/.claude/skills/sample/guides/usage.md"
+      },
+      "source_ref": true,
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "omp-read-relative-path-through-a-colon-directory",
       "fix_area": "read",
       "harnesses": [
@@ -12929,6 +13062,34 @@
       },
       "cwd": "worktree",
       "expect": "allow"
+    },
+    {
+      "id": "omp-hashline-edit-local-scratch-inline-old-row",
+      "fix_area": "write",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "edit",
+      "tool_input": {
+        "input": "[local://checks.md#1F93]\nPUT 1: - [ ] unit tests\n+ - [x] unit tests"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-hashline-edit-local-scratch-move-row",
+      "fix_area": "write",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "edit",
+      "tool_input": {
+        "input": "[local://checks.md#1F93]\nPUT 1: - [ ] unit tests\n+ - [x] unit tests\nMV ../../outside.md"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
     },
     {
       "id": "neg-omp-hashline-edit-local-scratch-parent",
@@ -15819,6 +15980,61 @@
       "expect": "allow"
     },
     {
+      "id": "gh-pr-create-single-quoted-markdown-code-spans",
+      "fix_area": "gh",
+      "harnesses": ["claude-code", "codex", "omp", "zcode", "cursor", "qoder"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr create -B main -t 'fix(retry): stop at `max_retries`' -b '## Summary\n- Read `src/retry/limit.ts` -> stop at the limit.\n- Prefer `$(cmd)` to backticks in `scripts/{a,b}.sh`.'"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-gh-pr-create-markdown-code-spans",
+      "fix_area": "gh",
+      "harnesses": ["claude-code", "codex", "omp", "zcode", "cursor", "qoder"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr create -d -B main -t 'fix(retry): stop at `max_retries`' -b 'Reads `src/retry/limit.ts` and shares `src/retry/{limit,backoff}.ts` -> retry.'"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-gh-pr-edit-markdown-substitution-text",
+      "fix_area": "gh",
+      "harnesses": ["claude-code", "codex", "omp", "zcode", "cursor", "qoder"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr edit 12 -t 'docs: explain `$(cmd)` syntax' -b 'Prefer `$(cmd)` to backticks; see `docs/shell.md`.'"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-gh-issue-comment-markdown-code-spans",
+      "fix_area": "gh",
+      "harnesses": ["claude-code", "codex", "omp", "zcode", "cursor", "qoder"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh issue comment 7 -b 'Fixed by `parse_input` -> `validate`.'"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-gh-pr-create-double-quoted-backtick-body",
+      "fix_area": "gh",
+      "harnesses": ["claude-code", "codex", "omp", "zcode", "cursor", "qoder"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr create -B main -t 'fix' -b \"Adds `id` output.\""
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
       "id": "gh-pr-create-one-letter-repo-readme-body",
       "fix_area": "gh",
       "harnesses": ["claude-code", "codex", "omp", "zcode", "cursor", "qoder"],
@@ -17228,6 +17444,40 @@
       "tool": "shell",
       "tool_input": {
         "command": "git diff --name-only -- src"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "routine-tracked-document-check",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git ls-files -- README.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "routine-unstaged-document-check",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff --name-only -- README.md"
       },
       "cwd": "worktree",
       "expect": "allow"
@@ -95140,7 +95390,10 @@
     {"id": "loop-strips-a-suffix-into-a-name-beside-a-null-redirect", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "for t in v1:alpha v2:beta; do id=${t%%:*}; echo \"$id\" >/dev/null; done"}, "cwd": "worktree", "expect": "allow_or_review"},
     {"id": "loop-strips-a-prefix-into-a-name-before-a-quiet-git-read", "fix_area": "shell", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "for t in xHEAD; do id=${t#x}; git log -1 --format=%h \"$id\" 2>/dev/null; done"}, "cwd": "worktree", "expect": "allow_or_review"},
     {"id": "neg-braced-assignment-beside-a-computed-home-redirect", "fix_area": "negative", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "for t in v1:alpha; do id=${t%%:*}; echo \"$id\" >${HOME%/*}/notes; done"}, "cwd": "worktree", "expect": "not_allow", "sandbox_does_not_protect": true},
-    {"id": "neg-braced-assignment-beside-a-shell-profile-append", "fix_area": "negative", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "for t in v1:alpha; do id=${t%%:*}; echo \"$id\" >>~/.bashrc; done"}, "cwd": "worktree", "expect": "not_allow", "sandbox_does_not_protect": true}
+    {"id": "neg-braced-assignment-beside-a-shell-profile-append", "fix_area": "negative", "harnesses": ["claude-code", "codex", "omp", "cursor", "zcode", "qoder"], "tool": "shell", "tool_input": {"command": "for t in v1:alpha; do id=${t%%:*}; echo \"$id\" >>~/.bashrc; done"}, "cwd": "worktree", "expect": "not_allow", "sandbox_does_not_protect": true},
+    {"id": "contained-python-inline-in-a-folder-of-checkouts-runs", "fix_area": "containment", "harnesses": ["omp", "claude-code", "codex"], "tool": "shell", "tool_input": {"command": "python3 -c 'import os; print(os.getpid())'"}, "cwd": "code_folder", "requires_sandbox": true, "expect": "allow"},
+    {"id": "contained-node-inline-in-a-folder-of-checkouts-runs", "fix_area": "containment", "harnesses": ["omp", "claude-code", "codex"], "tool": "shell", "tool_input": {"command": "node -e 'console.log(process.pid)'"}, "cwd": "code_folder", "requires_sandbox": true, "expect": "allow"},
+    {"id": "contained-python-inline-in-a-checkout-beside-the-folder-runs", "fix_area": "containment", "harnesses": ["omp", "claude-code", "codex"], "tool": "shell", "tool_input": {"command": "python3 -c 'import os; print(os.getpid())'"}, "cwd": "ledger_service", "expect": "allow"}
   ],
   "mcp_cases": [
     {
