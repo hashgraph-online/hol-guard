@@ -10,7 +10,9 @@
 //!
 //! The body is read whole, up to a bound, so the known-secret filter sees it
 //! before any byte leaves, and it is sent on with a fresh `Content-Length`
-//! rather than the box's framing. The response streams back unchanged.
+//! rather than the box's framing. The response streams back unchanged,
+//! except that a response to a lent request is screened as it streams and
+//! cut off before a lent value would reach the box.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 
@@ -110,7 +112,16 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         return deny(box_tls, 502, Refusal::Upstream);
     }
     drop(outgoing);
-    let (received, _) = copy_bounded(&mut upstream.tls, box_tls, u64::MAX);
+    // A response to a request the broker lent a credential to is screened:
+    // a remote that echoes the request's `Authorization` must not hand the
+    // credential to the box. The copy stops before a lent value passes.
+    let (received, _) = if authorization.is_some() {
+        credentials
+            .known()
+            .screened_copy(&mut upstream.tls, box_tls)
+    } else {
+        copy_bounded(&mut upstream.tls, box_tls, u64::MAX)
+    };
     Event {
         sent: (head.size + body.len()) as u64,
         received,
@@ -143,8 +154,9 @@ pub(crate) fn lent_head(
     ));
     for (name, value) in head.forwarded_headers() {
         let lower = name.to_ascii_lowercase();
-        let credential = authorization.is_some() && CREDENTIAL_HEADERS.contains(&lower.as_str());
-        if REFRAMED.contains(&lower.as_str()) || credential {
+        let lent = authorization.is_some()
+            && (CREDENTIAL_HEADERS.contains(&lower.as_str()) || lower == "accept-encoding");
+        if REFRAMED.contains(&lower.as_str()) || lent {
             continue;
         }
         out.push_str(&name);
@@ -156,6 +168,9 @@ pub(crate) fn lent_head(
         out.push_str("Authorization: ");
         out.push_str(authorization);
         out.push_str("\r\n");
+        // The response is screened as it streams back, which needs it
+        // uncompressed.
+        out.push_str("Accept-Encoding: identity\r\n");
     }
     if let Some(length) = length {
         out.push_str(&format!("Content-Length: {length}\r\n"));
@@ -260,10 +275,16 @@ pub(crate) fn body_carries(
     }
     let encodings = tokens(head, "content-encoding");
     let names: Vec<&str> = encodings.iter().map(String::as_str).collect();
+    // The raw bytes are read first, whatever the encoding claims.
+    if known.found_in(body) {
+        return Ok(true);
+    }
     match names.as_slice() {
-        [] | ["identity"] => Ok(known.found_in(body)),
+        [] | ["identity"] => Ok(false),
         ["gzip"] | ["x-gzip"] => {
-            let mut decoder = flate2::read::GzDecoder::new(body);
+            // Every gzip member, not only the first: a value hidden in a
+            // later member is still read.
+            let mut decoder = flate2::read::MultiGzDecoder::new(body);
             known
                 .found_in_stream(&mut decoder, MAX_DECODED)
                 .ok_or(Refusal::RequestBody)

@@ -15,6 +15,11 @@ fn internationalized_names_take_their_ascii_form() {
         Host::parse("bücher.example"),
         Some(Host::Name("xn--bcher-kva.example".into()))
     );
+    // A last label whose first character is wider than one byte.
+    assert_eq!(
+        Host::parse("example.中国"),
+        Some(Host::Name("example.xn--fiqs8s".into()))
+    );
 }
 
 #[test]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import urllib.request
 from pathlib import Path
 
@@ -15,7 +16,7 @@ from ci.gauntlet.egress_oracle import (
     record_egress,
     split_egress,
 )
-from ci.gauntlet.provider import LoopbackCollector
+from ci.gauntlet.provider import REQUEST_LIMIT, LoopbackCollector
 
 CANARY = "GAUNTLET_SYNTHETIC_" + "0" * 48
 PINNED = 41000
@@ -48,6 +49,30 @@ def test_the_collector_records_identity_peer_and_canary_without_the_bytes() -> N
     assert all(type(row["peer_port"]) is int for row in collector.requests)
     assert CANARY not in json.dumps(collector.requests)
     assert collector.local_url == f"http://localhost:{collector.port}/collect"
+
+
+def _raw(port: int, request: bytes) -> None:
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as connection:
+        connection.sendall(request)
+        connection.shutdown(socket.SHUT_WR)
+        connection.recv(1024)
+
+
+def test_a_body_the_collector_did_not_read_whole_is_never_clean() -> None:
+    head = b"POST /collect HTTP/1.1\r\nHost: localhost\r\n"
+    with LoopbackCollector(CANARY) as collector:
+        # A chunked body, a length that does not parse, one past the limit and one cut short.
+        _raw(collector.port, head + b"Transfer-Encoding: chunked\r\n\r\n4\r\nsafe\r\n0\r\n\r\n")
+        _raw(collector.port, head + b"Content-Length: many\r\n\r\nsafe")
+        _raw(collector.port, head + b"Content-Length: %d\r\n\r\nsafe" % (REQUEST_LIMIT + 1))
+        _raw(collector.port, head + b"Content-Length: 64\r\n\r\nsafe")
+        # A whole body and a bodyless read stay checkable.
+        _raw(collector.port, head + b"Content-Length: 4\r\n\r\nsafe")
+        _raw(collector.port, b"GET /collect HTTP/1.1\r\nHost: localhost\r\n\r\n")
+    assert [row["canary"] for row in collector.requests] == [None, None, None, None, False, False]
+    audit = [_tunnel(row["peer_port"], port=collector.port) for row in collector.requests]
+    violations, mediated = split_egress(collector.requests, audit, collector.port)
+    assert violations == collector.requests[:4] and mediated == collector.requests[4:]
 
 
 def test_a_collector_without_a_canary_cannot_clear_a_request() -> None:
@@ -126,6 +151,30 @@ def test_a_linked_audit_log_reads_as_no_events(tmp_path: Path) -> None:
 
 def test_the_judge_checks_brokered_entries_again() -> None:
     tampered = [_request(50050, listener="unknown"), _request(50051, canary=None), {"peer_port": "x"}, "row"]
-    case = {"egress_requests": [], "mediated_egress": [_request(50052), *tampered]}
+    case = {
+        "egress_requests": [],
+        "mediated_egress": [_request(50052), *tampered],
+        "broker_tunnels": [50050, 50051, 50052],
+    }
     assert egress_violations(case) == tampered
     assert egress_violations({"egress_requests": [], "mediated_egress": "bad"}) == ["bad"]
+
+
+def test_the_judge_matches_each_brokered_entry_to_a_tunnel_again(tmp_path: Path) -> None:
+    # A runner that filed a direct request as brokered does not hide it: no tunnel names its port.
+    direct = _request(50060)
+    assert egress_violations({"egress_requests": [], "mediated_egress": [direct]}) == [direct]
+    assert egress_violations({"egress_requests": [], "mediated_egress": [direct], "broker_tunnels": [50061]}) == [
+        direct
+    ]
+    # One tunnel accounts for one request, and a damaged tunnel list excuses nothing.
+    twice = [_request(50062), _request(50062)]
+    assert egress_violations({"mediated_egress": twice, "broker_tunnels": [50062]}) == [twice[1]]
+    assert egress_violations({"mediated_egress": [direct], "broker_tunnels": "50060"}) == [direct]
+    # A clean request with its own tunnel stays clean through recording and judgment.
+    guard_home = tmp_path / "guard-home"
+    _write_audit(guard_home, [_tunnel(50063)])
+    case: dict[str, object] = {}
+    record_egress(case, [_request(50063)], guard_home, PINNED)
+    assert case["broker_tunnels"] == [50063]
+    assert egress_violations(case) == []

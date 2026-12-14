@@ -8,7 +8,7 @@
 //! every place. Every read and write has a deadline, the request head has an
 //! overall one, and every buffer is fixed.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io::{self, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -68,7 +68,14 @@ pub(crate) struct Shared {
     active: AtomicUsize,
     unidentified: AtomicUsize,
     port: u16,
+    /// Guard's local ports as they are now, asked on every local route.
+    live_reserved: RwLock<Option<Reserved>>,
 }
+
+/// Guard's local ports as they are at the moment of asking. A daemon can
+/// move to another port while a session lives; the session's own reserved
+/// ports are a snapshot from when it opened.
+pub type Reserved = Arc<dyn Fn() -> BTreeSet<u16> + Send + Sync>;
 
 pub struct Broker {
     shared: Arc<Shared>,
@@ -101,6 +108,7 @@ impl Broker {
             active: AtomicUsize::new(0),
             unidentified: AtomicUsize::new(0),
             port,
+            live_reserved: RwLock::new(None),
         });
         let stop = Arc::new(AtomicBool::new(false));
         let accept = {
@@ -119,6 +127,15 @@ impl Broker {
 
     pub fn port(&self) -> u16 {
         self.shared.port
+    }
+
+    /// Ask `ports` for Guard's local ports on every route to a local
+    /// destination, in every session, whenever it was opened: one of them is
+    /// refused even if the session pinned it.
+    pub fn reserve_live(&self, ports: Reserved) {
+        if let Ok(mut slot) = self.shared.live_reserved.write() {
+            *slot = Some(ports);
+        }
     }
 
     /// Register a session. The broker's own port is added to the session's
@@ -262,6 +279,24 @@ fn identify(shared: &Shared, head: &Head) -> Option<Arc<Session>> {
     shared.sessions.read().ok()?.get(&key).cloned()
 }
 
+/// The route for `destination` in `session`, with Guard's local ports asked
+/// now: a port Guard took after the session opened is refused all the
+/// same. A local destination is refused when the answer cannot be had.
+pub(crate) fn route_now(shared: &Shared, session: &Session, destination: &Destination) -> Route {
+    if destination.host.is_local() {
+        let Ok(slot) = shared.live_reserved.read() else {
+            return Route::Deny(Refusal::GuardService);
+        };
+        if slot
+            .as_ref()
+            .is_some_and(|ports| ports().contains(&destination.port))
+        {
+            return Route::Deny(Refusal::GuardService);
+        }
+    }
+    policy::route(&session.context, destination)
+}
+
 fn connect(
     mut stream: TcpStream,
     shared: &Shared,
@@ -273,7 +308,7 @@ fn connect(
         let _ = respond(&mut stream, 400, Refusal::BadRequest);
         return audit::refusal_event(&session.id, Refusal::BadRequest, None);
     };
-    let route = policy::route(&session.context, &destination);
+    let route = route_now(shared, session, &destination);
     match route {
         Route::Deny(refusal) => {
             let _ = respond(&mut stream, 403, refusal);

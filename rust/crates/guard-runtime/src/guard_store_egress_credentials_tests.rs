@@ -60,13 +60,46 @@ fn nothing_is_lent_unless_the_gate_names_the_family() {
 
 #[test]
 fn a_home_the_box_can_write_is_never_asked() {
-    let work = Path::new("/synthetic/work");
+    // An absolute path on every platform, which need not exist.
+    let root = std::env::temp_dir().join("synthetic-egress-root");
+    let work = root.join("work");
+    let work = work.as_path();
     assert!(box_writes_home(work, work));
     assert!(box_writes_home(&work.join("home"), work));
     assert!(box_writes_home(Path::new("relative-home"), work));
-    assert!(!box_writes_home(Path::new("/synthetic/home"), work));
+    assert!(!box_writes_home(&root.join("home"), work));
     // A workspace under the home folder is the usual layout.
-    assert!(!box_writes_home(Path::new("/synthetic"), work));
+    assert!(!box_writes_home(&root, work));
+}
+
+#[test]
+fn nothing_the_box_can_write_reaches_the_helper() {
+    let root = std::env::temp_dir().join("synthetic-egress-root");
+    let work = root.join("work");
+    let outside = root.join("config");
+    for name in ["XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "TMPDIR"] {
+        assert!(forwarded(name, work.join("config").as_os_str(), &work).is_none());
+        assert!(forwarded(name, std::ffi::OsStr::new("relative"), &work).is_none());
+        assert_eq!(
+            forwarded(name, outside.as_os_str(), &work).as_deref(),
+            Some(outside.as_os_str())
+        );
+    }
+    let bin = root.join("bin");
+    let path = std::env::join_paths([
+        work.join("node_modules").join(".bin"),
+        bin.clone(),
+        PathBuf::from("relative-bin"),
+    ])
+    .unwrap();
+    let kept = forwarded("PATH", &path, &work).unwrap();
+    assert_eq!(std::env::split_paths(&kept).collect::<Vec<_>>(), vec![bin]);
+    let only_inside = std::env::join_paths([work.join("bin")]).unwrap();
+    assert!(forwarded("PATH", &only_inside, &work).is_none());
+    assert_eq!(
+        forwarded("LANG", std::ffi::OsStr::new("C.UTF-8"), &work).as_deref(),
+        Some(std::ffi::OsStr::new("C.UTF-8"))
+    );
 }
 
 #[cfg(unix)]
@@ -99,6 +132,7 @@ printf 'protocol=https\nhost=%s\nusername=%s\npassword=cwd%s-dir%s-prompt%s-home
             "code.example.test",
             Some("example-user"),
             Path::new("/synthetic-home"),
+            Path::new("/synthetic-work"),
         )
         .unwrap();
         assert_eq!(user.as_str(), "example-user");
@@ -109,7 +143,8 @@ printf 'protocol=https\nhost=%s\nusername=%s\npassword=cwd%s-dir%s-prompt%s-home
     fn a_failed_or_slow_helper_lends_nothing() {
         let directory = tempfile::tempdir().unwrap();
         let failing = fake_git(directory.path(), "exit 1");
-        assert!(fill(&failing, "code.example.test", None, Path::new("/h")).is_none());
+        let (home, work) = (Path::new("/h"), Path::new("/w"));
+        assert!(fill(&failing, "code.example.test", None, home, work).is_none());
         let slow_directory = tempfile::tempdir().unwrap();
         let slow = fake_git(slow_directory.path(), "sleep 30");
         let started = Instant::now();
@@ -117,7 +152,8 @@ printf 'protocol=https\nhost=%s\nusername=%s\npassword=cwd%s-dir%s-prompt%s-home
             &slow,
             "code.example.test",
             None,
-            Path::new("/h"),
+            home,
+            work,
             Duration::from_millis(300)
         )
         .is_none());
@@ -130,7 +166,8 @@ printf 'protocol=https\nhost=%s\nusername=%s\npassword=cwd%s-dir%s-prompt%s-home
             &lingering,
             "code.example.test",
             None,
-            Path::new("/h"),
+            home,
+            work,
             Duration::from_millis(300)
         )
         .is_none());

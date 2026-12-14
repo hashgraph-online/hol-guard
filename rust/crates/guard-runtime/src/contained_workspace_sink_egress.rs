@@ -80,6 +80,8 @@ const EXTRA_VARIABLES: &[&str] = &["NODE_EXTRA_CA_CERTS"];
 /// Switches a client needs before it reads the proxy variables at all:
 /// Node's built-in `fetch` and `http` ignore them unless this is set.
 const SWITCH_VARIABLES: &[(&str, &str)] = &[("NODE_USE_ENV_PROXY", "1")];
+/// The URL schemes Git reads as SSH, as the resident accepts them.
+const SSH_SCHEMES: &[&str] = &["ssh", "git+ssh", "ssh+git"];
 /// At most this many SSH remote hosts are rewritten for one run.
 const MAX_GIT_SSH_HOSTS: usize = 8;
 /// The box's own listeners are reached directly, never through the broker.
@@ -147,13 +149,13 @@ impl Egress {
     ) -> std::io::Result<()> {
         let authority = private_tmp.join(AUTHORITY_FILE);
         let bundle = private_tmp.join(BUNDLE_FILE);
-        std::fs::write(&authority, self.certificate_pem.as_bytes())?;
+        write_box_file(private_tmp, AUTHORITY_FILE, self.certificate_pem.as_bytes())?;
         let mut roots = system_bundle().unwrap_or_default();
         if !roots.is_empty() && !roots.ends_with(b"\n") {
             roots.push(b'\n');
         }
         roots.extend_from_slice(self.certificate_pem.as_bytes());
-        std::fs::write(&bundle, roots)?;
+        write_box_file(private_tmp, BUNDLE_FILE, &roots)?;
         let (authority, bundle) = (text(&authority)?, text(&bundle)?);
         for name in PROXY_VARIABLES {
             environment.insert((*name).to_owned(), self.proxy_url.as_str().to_owned());
@@ -186,8 +188,15 @@ impl Egress {
         let mut config = String::new();
         for host in &self.git_ssh_hosts {
             config.push_str(&format!(
-                "[url \"https://{host}/\"]\n\tinsteadOf = git@{host}:\n\tinsteadOf = ssh://git@{host}/\n"
+                "[url \"https://{host}/\"]\n\tinsteadOf = git@{host}:\n"
             ));
+            // Every URL spelling the resident takes as this host's SSH
+            // remote, so none of them is left on a transport with no route.
+            for scheme in SSH_SCHEMES {
+                for port in ["", ":22"] {
+                    config.push_str(&format!("\tinsteadOf = {scheme}://git@{host}{port}/\n"));
+                }
+            }
         }
         config
     }
@@ -214,6 +223,46 @@ fn git_ssh_hosts(payload: &Value) -> Vec<String> {
         .take(MAX_GIT_SSH_HOSTS)
         .map(str::to_owned)
         .collect()
+}
+
+/// Write the box's own Git configuration into its private root, which the
+/// box can write: never through a link the box left there.
+pub(super) fn write_git_config(
+    private_root: &Path,
+    egress: Option<&Egress>,
+) -> std::io::Result<()> {
+    let config = egress.map(Egress::git_config).unwrap_or_default();
+    write_box_file(private_root, "gitconfig", config.as_bytes())
+}
+
+/// Write `bytes` as a new file `name` in `directory`, a directory the box can
+/// write to. The host writes it, so it must never follow a link the box left
+/// there: the directory is opened without following a link, anything
+/// already at `name` is removed, and the file is created new, again without
+/// following a link. A run whose directory was swapped for a link fails.
+pub(super) fn write_box_file(directory: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
+    use nix::fcntl::{open, openat, OFlag};
+    use nix::sys::stat::Mode;
+    use nix::unistd::{unlinkat, UnlinkatFlags};
+    use std::io::Write;
+    let directory = open(
+        directory,
+        OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
+        Mode::empty(),
+    )?;
+    match unlinkat(&directory, name, UnlinkatFlags::NoRemoveDir) {
+        Ok(()) | Err(nix::errno::Errno::ENOENT) => {}
+        Err(error) => return Err(error.into()),
+    }
+    let file = openat(
+        &directory,
+        name,
+        OFlag::O_WRONLY | OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
+        Mode::from_bits_truncate(0o600),
+    )?;
+    let mut file = std::fs::File::from(file);
+    file.write_all(bytes)?;
+    file.flush()
 }
 
 fn text(path: &Path) -> std::io::Result<String> {

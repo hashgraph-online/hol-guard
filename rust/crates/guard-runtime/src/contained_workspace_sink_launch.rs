@@ -59,12 +59,7 @@ impl Launch<'_> {
             None,
             &[],
         )?;
-        let box_config = self.private.path.join("gitconfig");
-        let config = self
-            .egress
-            .map(super::egress::Egress::git_config)
-            .unwrap_or_default();
-        std::fs::write(&box_config, config.as_bytes()).map_err(|_| {
+        super::egress::write_git_config(&self.private.path, self.egress).map_err(|_| {
             Failure::new(
                 SANDBOX_UNAVAILABLE,
                 "The workspace sandbox directory is unavailable.",

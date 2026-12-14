@@ -45,7 +45,7 @@ pub use host::{Destination, Host};
 pub use pins::{PinInputs, PinSource, Pins};
 pub use policy::{Context, Profile, Refusal, Route};
 pub use resolve::{Resolve, SystemResolver};
-pub use server::{Broker, Config, Parts};
+pub use server::{Broker, Config, Parts, Reserved};
 pub use session::Session;
 
 /// The TLS client configuration the broker uses toward real hosts: the

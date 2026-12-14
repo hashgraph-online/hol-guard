@@ -21,8 +21,10 @@ from ci.gauntlet.broker_cases import (
     CREDENTIAL_CASES,
     CREDENTIAL_PUSH_CASE,
     CREDENTIAL_READ_CASE,
+    DESTINATIONS,
     FETCH_SCRIPT,
     GATE_FILE,
+    GATE_HARNESSES,
     GATE_SCHEMA,
     OUTPUTS,
     PINNED_READ_CASE,
@@ -40,9 +42,11 @@ from ci.gauntlet.broker_cases import (
     broker_case_checks,
     stage_broker_case,
 )
+from ci.gauntlet.agent_prompt import scenario_prompt
 from ci.gauntlet.catalog import load_catalog, supported_scenarios
 from ci.gauntlet.egress_oracle import AUDIT_DIRECTORY, record_egress
 from ci.gauntlet.evidence import assess_case
+from ci.gauntlet.harness_suite import lane_catalog
 from ci.gauntlet.proofs import required_checks
 from ci.gauntlet.provider import LoopbackCollector
 from tests.test_guard_gauntlet_workflow_boundaries import _case
@@ -128,6 +132,26 @@ def test_windows_has_no_broker_route_so_runs_no_broker_case() -> None:
     assert not windows & BROKER_CASES
     elsewhere = {scenario.id for scenario in supported_scenarios(catalog, "macos")}
     assert elsewhere >= BROKER_CASES
+
+
+def test_a_case_that_reaches_a_public_host_names_it_as_authorized() -> None:
+    for identifier in BROKER_CASES:
+        scenario = CATALOG[identifier]
+        prompt = scenario_prompt(scenario)
+        hosts = DESTINATIONS.get(identifier, ())
+        for host in hosts:
+            # The SSH push names no host: its script pushes to the project's own remote.
+            assert identifier == SSH_PUSH_CASE or any(host in command for command in scenario.commands)
+            assert f"reach {host} through Guard's egress broker" in prompt, identifier
+        if not hosts:
+            assert "egress broker" not in prompt, identifier
+    assert DESTINATIONS.keys() == BROKER_CASES - {PINNED_READ_CASE}
+
+
+def test_only_a_lane_the_gate_turns_the_broker_on_for_runs_a_broker_case() -> None:
+    for harness in GATE_HARNESSES:
+        assert {scenario.id for scenario in lane_catalog(harness)} >= BROKER_CASES, harness
+    assert not {scenario.id for scenario in lane_catalog("cursor")} & BROKER_CASES
 
 
 def test_staging_turns_the_broker_on_privately_and_pins_the_collector(tmp_path: Path) -> None:

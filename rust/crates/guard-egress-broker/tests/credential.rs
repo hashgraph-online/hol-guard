@@ -7,7 +7,7 @@ mod rig;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 use base64::Engine;
@@ -20,9 +20,19 @@ const GIT: &str = "git.example.test";
 const USER: &str = "example-user";
 const SECRET: &str = "synthetic-lent-secret-value";
 
-/// An HTTPS stand-in that answers `200` with the request head and body it
-/// received, and counts the connections that reached it.
-fn recording_server(public: &Authority, name: &str, hits: Arc<AtomicUsize>) -> SocketAddr {
+/// Every request head and body the stand-in received, in order.
+type Seen = Arc<Mutex<Vec<String>>>;
+
+/// An HTTPS stand-in that records the request head and body it received,
+/// answers `200` echoing them, and counts the connections that reached it.
+/// The echo is what a careless remote does: the broker must not let a lent
+/// credential come back through it.
+fn recording_server(
+    public: &Authority,
+    name: &str,
+    hits: Arc<AtomicUsize>,
+    record: Seen,
+) -> SocketAddr {
     let leaf = public.leaf(&Host::parse(name).unwrap()).unwrap();
     let config = Arc::new(
         ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
@@ -39,6 +49,7 @@ fn recording_server(public: &Authority, name: &str, hits: Arc<AtomicUsize>) -> S
             let Ok(stream) = stream else { return };
             hits.fetch_add(1, Ordering::SeqCst);
             let config = config.clone();
+            let record = record.clone();
             thread::spawn(move || {
                 let mut tls = StreamOwned::new(ServerConnection::new(config).unwrap(), stream);
                 let mut seen = Vec::new();
@@ -59,6 +70,10 @@ fn recording_server(public: &Authority, name: &str, hits: Arc<AtomicUsize>) -> S
                     return;
                 }
                 seen.extend_from_slice(&body);
+                record
+                    .lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(&seen).into_owned());
                 let _ = write!(
                     tls,
                     "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -77,13 +92,18 @@ struct Lending {
     rig: Rig,
     session: Arc<Session>,
     hits: Arc<AtomicUsize>,
+    seen: Seen,
 }
 
 fn lending() -> Lending {
     let hits = Arc::new(AtomicUsize::new(0));
-    let counter = hits.clone();
+    let seen = Seen::default();
+    let (counter, record) = (hits.clone(), seen.clone());
     let rig = rig_with(Config::default(), move |public| {
-        vec![(GIT.to_owned(), recording_server(public, GIT, counter))]
+        vec![(
+            GIT.to_owned(),
+            recording_server(public, GIT, counter, record),
+        )]
     });
     let mut context = rig.context(
         Profile::Standard,
@@ -95,7 +115,12 @@ fn lending() -> Lending {
     context.credentials =
         Credentials::new([(Host::parse(GIT).unwrap(), lent)].into_iter().collect());
     let session = rig.session_with(context, 4096);
-    Lending { rig, session, hits }
+    Lending {
+        rig,
+        session,
+        hits,
+        seen,
+    }
 }
 
 impl Lending {
@@ -107,6 +132,16 @@ impl Lending {
         tls.write_all(request).unwrap();
         tls.flush().unwrap();
         read_response(&mut tls)
+    }
+
+    /// The last request the host received.
+    fn received(&self) -> String {
+        self.seen
+            .lock()
+            .unwrap()
+            .last()
+            .cloned()
+            .unwrap_or_default()
     }
 }
 
@@ -127,11 +162,17 @@ fn a_fetch_carries_the_lent_credential_and_never_the_box_one() {
         )
         .as_bytes(),
     );
-    assert_eq!(status, 200);
-    assert!(text.contains(&format!("Authorization: {}\r\n", lent_authorization())));
-    assert_eq!(text.matches("Authorization:").count(), 1);
-    assert!(!text.contains("Ym94OmJveA=="));
-    assert!(text.contains("Git-Protocol: version=2"));
+    let received = lending.received();
+    assert!(received.contains(&format!("Authorization: {}\r\n", lent_authorization())));
+    assert_eq!(received.matches("Authorization:").count(), 1);
+    assert!(!received.contains("Ym94OmJveA=="));
+    assert!(received.contains("Git-Protocol: version=2"));
+    assert!(received.contains("Accept-Encoding: identity\r\n"));
+    // The host echoed the credential; the broker cut the response before it
+    // reached the box.
+    assert_ne!(status, 200);
+    assert!(!text.contains(&lent_authorization()));
+    assert!(!text.contains(SECRET));
     thread::sleep(std::time::Duration::from_millis(200));
     let events = lending.rig.audit.events();
     let event = events.iter().find(|e| e.route == "credential").unwrap();
@@ -164,11 +205,13 @@ fn an_upload_pack_body_is_reframed_with_the_credential() {
         )
         .as_bytes(),
     );
-    assert_eq!(status, 200);
-    assert!(text.contains(&format!("Authorization: {}\r\n", lent_authorization())));
-    assert!(text.contains("Content-Length: 13\r\n"));
-    assert!(!text.contains("Transfer-Encoding"));
-    assert!(text.ends_with("\r\n\r\n0009done\n0000"));
+    let received = lending.received();
+    assert!(received.contains(&format!("Authorization: {}\r\n", lent_authorization())));
+    assert!(received.contains("Content-Length: 13\r\n"));
+    assert!(!received.contains("Transfer-Encoding"));
+    assert!(received.ends_with("\r\n\r\n0009done\n0000"));
+    assert_ne!(status, 200);
+    assert!(!text.contains(&lent_authorization()));
 }
 
 #[test]

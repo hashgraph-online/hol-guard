@@ -80,6 +80,26 @@ fn raw_addresses_and_guard_ports_are_refused() {
 }
 
 #[test]
+fn a_port_guard_takes_after_a_session_opened_is_refused() {
+    // The daemon moves onto the pinned development port while the session
+    // lives: its own reserved ports are from when it opened, so the broker
+    // asks again on every local route.
+    let rig = rig(Config::default());
+    let session = rig.session(Profile::Strict, 4096);
+    let daemon = std::sync::Arc::new(std::sync::atomic::AtomicU16::new(0));
+    let now = daemon.clone();
+    rig.broker.reserve_live(std::sync::Arc::new(move || {
+        std::iter::once(now.load(std::sync::atomic::Ordering::SeqCst)).collect()
+    }));
+    let target = format!("localhost:{}", rig.dev_port);
+    let (status, _, _) = connect_to(&rig, &session, &target);
+    assert_eq!(status, 200);
+    daemon.store(rig.dev_port, std::sync::atomic::Ordering::SeqCst);
+    let (status, refusal, _) = connect_to(&rig, &session, &target);
+    assert_eq!((status, refusal.as_str()), (403, "broker_guard_service"));
+}
+
+#[test]
 fn a_name_that_resolves_inside_is_refused_after_the_rule_admits_the_request() {
     // The broker looks a name up only for a request the web-read rule
     // admits, so a refused request never becomes a DNS query.

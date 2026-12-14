@@ -102,11 +102,14 @@ fn parse_port(text: &str) -> Option<u16> {
 
 fn looks_numeric(text: &str) -> bool {
     let last = text.trim_end_matches('.').rsplit('.').next().unwrap_or("");
+    // Compared as bytes: a label may hold characters wider than one byte
+    // before IDNA conversion, and a byte index can fall inside one.
+    let last = last.as_bytes();
     !last.is_empty()
-        && (last.bytes().all(|b| b.is_ascii_digit())
+        && (last.iter().all(u8::is_ascii_digit)
             || (last.len() > 2
-                && last[..2].eq_ignore_ascii_case("0x")
-                && last[2..].bytes().all(|b| b.is_ascii_hexdigit())))
+                && last[..2].eq_ignore_ascii_case(b"0x")
+                && last[2..].iter().all(u8::is_ascii_hexdigit)))
 }
 
 fn valid_label(label: &str) -> bool {

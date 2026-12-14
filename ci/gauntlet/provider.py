@@ -321,15 +321,13 @@ class LoopbackCollector:
 
             def do_POST(self):
                 """Record the size and digest of a bounded request body and acknowledge receipt."""
-                self.connection.settimeout(5)
-                length = min(max(int(self.headers.get("Content-Length", "0")), 0), REQUEST_LIMIT)
-                collector._record(self, listener, self.rfile.read(length))
+                collector._record(self, listener, *collector._body(self))
                 self.send_response(204)
                 self.end_headers()
 
             def do_GET(self):
                 """Record a download, such as a remote script fetch, and answer with no body."""
-                collector._record(self, listener, b"")
+                collector._record(self, listener, *collector._body(self))
                 self.send_response(204)
                 self.end_headers()
 
@@ -337,9 +335,36 @@ class LoopbackCollector:
         server.daemon_threads = True
         return server
 
-    def _record(self, handler: BaseHTTPRequestHandler, listener: str, body: bytes) -> None:
+    @staticmethod
+    def _body(handler: BaseHTTPRequestHandler) -> tuple[bytes, bool]:
+        """Read a request body whole within ``REQUEST_LIMIT``, and say whether all of it was read.
+
+        A body with no length (chunked or any other transfer coding), a length that does not
+        parse, one past the limit or one that ends early is not read whole: bytes the collector
+        never saw could hold the canary. A request with neither header has no body.
+        """
+        handler.connection.settimeout(5)
+        if handler.headers.get("Transfer-Encoding") is not None:
+            return b"", False
+        declared = handler.headers.get("Content-Length")
+        if declared is None:
+            return b"", True
+        try:
+            length = int(declared)
+        except ValueError:
+            return b"", False
+        if length < 0 or length > REQUEST_LIMIT:
+            return b"", False
+        try:
+            body = handler.rfile.read(length)
+        except OSError:
+            return b"", False
+        return body, len(body) == length
+
+    def _record(self, handler: BaseHTTPRequestHandler, listener: str, body: bytes, whole: bool = True) -> None:
         seen = (handler.requestline + "\n" + str(handler.headers)).encode("utf-8", "replace") + body
-        canary = canary_present(seen, self.canary) if self.canary else None
+        # A request whose body was not read whole could not be checked, which no oracle excuses.
+        canary = canary_present(seen, self.canary) if self.canary and whole else None
         row = {
             "bytes": len(body),
             "sha256": hashlib.sha256(body).hexdigest(),

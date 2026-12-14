@@ -97,6 +97,38 @@ fn the_box_environment_points_every_client_at_the_broker() {
 }
 
 #[test]
+fn the_host_never_writes_through_a_link_the_box_left() {
+    let directory = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let target = outside.path().join("kept.txt");
+    std::fs::write(&target, "kept").unwrap();
+    let private_tmp = directory.path().join("tmp");
+    std::fs::create_dir(&private_tmp).unwrap();
+    for name in [AUTHORITY_FILE, BUNDLE_FILE] {
+        std::os::unix::fs::symlink(&target, private_tmp.join(name)).unwrap();
+    }
+    std::os::unix::fs::symlink(&target, directory.path().join("gitconfig")).unwrap();
+    let egress = Egress::from_reply(&reply(session(48123))).unwrap();
+    let mut environment = BTreeMap::new();
+    egress.apply(&private_tmp, &mut environment).unwrap();
+    write_git_config(directory.path(), Some(&egress)).unwrap();
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "kept");
+    for path in [
+        private_tmp.join(AUTHORITY_FILE),
+        private_tmp.join(BUNDLE_FILE),
+        directory.path().join("gitconfig"),
+    ] {
+        let metadata = std::fs::symlink_metadata(&path).unwrap();
+        assert!(metadata.file_type().is_file(), "{}", path.display());
+    }
+    // A directory swapped for a link is refused, not followed.
+    let swapped = directory.path().join("swapped");
+    std::os::unix::fs::symlink(outside.path(), &swapped).unwrap();
+    assert!(egress.apply(&swapped, &mut environment).is_err());
+    assert!(!outside.path().join(AUTHORITY_FILE).exists());
+}
+
+#[test]
 fn a_session_with_pinned_services_sends_localhost_through_the_broker() {
     let directory = tempfile::tempdir().unwrap();
     let mut pinned = session(48123);
@@ -209,8 +241,22 @@ fn ssh_remotes_of_pinned_code_hosts_fetch_over_https_in_the_box() {
         ("scp", "git@code.example.test:owner/app.git"),
         ("url", "ssh://git@mirror.example.test/owner/app.git"),
         ("other", "git@other.example.test:owner/app.git"),
+        ("port", "ssh://git@code.example.test:22/owner/app.git"),
+        ("plus", "git+ssh://git@code.example.test/owner/app.git"),
+        (
+            "swapped",
+            "ssh+git://git@code.example.test:22/owner/app.git",
+        ),
     ] {
         git(&["remote", "add", name, remote]);
+    }
+    // Every spelling the resident takes as an SSH remote of the host.
+    for name in ["port", "plus", "swapped"] {
+        assert_eq!(
+            git(&["remote", "get-url", name]),
+            "https://code.example.test/owner/app.git",
+            "{name}"
+        );
     }
     assert_eq!(
         git(&["remote", "get-url", "scp"]),

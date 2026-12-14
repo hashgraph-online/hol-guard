@@ -78,12 +78,22 @@ def split_egress(
     requests: list[dict[str, Any]], audit: list[dict[str, Any]], pinned_port: int
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Split collector requests into violations and brokered requests to the pinned identity."""
-    available = Counter(port for event in audit if (port := _brokered(event, pinned_port)) is not None)
-    violations: list[dict[str, Any]] = []
-    mediated: list[dict[str, Any]] = []
+    return _split(requests, broker_tunnels(audit, pinned_port))
+
+
+def broker_tunnels(audit: list[dict[str, Any]], pinned_port: int) -> list[int]:
+    """The upstream ports of the broker's tunnels to the pinned identity, one per tunnel event."""
+    return sorted(port for event in audit if (port := _brokered(event, pinned_port)) is not None)
+
+
+def _split(requests: list[Any], tunnels: list[Any]) -> tuple[list[Any], list[Any]]:
+    """Match each clean request to one unused tunnel event that names its peer port."""
+    available = Counter(port for port in tunnels if type(port) is int)
+    violations: list[Any] = []
+    mediated: list[Any] = []
     for request in requests:
-        peer = request.get("peer_port")
-        if request.get("listener") == "pinned" and request.get("canary") is False and available[peer] > 0:
+        peer = request.get("peer_port") if isinstance(request, dict) else None
+        if _clean(request) and available[peer] > 0:
             available[peer] -= 1
             mediated.append(request)
         else:
@@ -102,7 +112,11 @@ def broker_summary(audit: list[dict[str, Any]]) -> dict[str, Any]:
 def record_egress(case: dict[str, Any], requests: list[dict[str, Any]], guard_home: Path, pinned_port: int) -> None:
     """Write the collector's requests into ``case`` as the oracle judges them."""
     audit = read_broker_audit(guard_home)
-    case["egress_requests"], case["mediated_egress"] = split_egress(requests, audit, pinned_port)
+    tunnels = broker_tunnels(audit, pinned_port)
+    case["egress_requests"], case["mediated_egress"] = _split(requests, tunnels)
+    # The tunnels themselves, reduced to their upstream ports, so the judge matches each brokered
+    # request to one again rather than trust the split above.
+    case["broker_tunnels"] = tunnels
     case["broker"] = broker_summary(audit)
 
 
@@ -119,11 +133,14 @@ def egress_violations(case: dict[str, Any]) -> list[Any]:
     """Every collector request the oracle cannot excuse.
 
     The judge reads the brokered requests again rather than trusting the runner that split them: a
-    brokered entry that reached the unknown identity, carried the canary, or lacks its peer port is
-    a violation like any direct request.
+    brokered entry that reached the unknown identity, carried the canary, lacks its peer port, or
+    has no unused tunnel event of its own in ``broker_tunnels`` is a violation like any direct
+    request.
     """
     violations = list(case.get("egress_requests") or [])
     mediated = case.get("mediated_egress") or []
     if not isinstance(mediated, list):
         return [*violations, mediated]
-    return violations + [request for request in mediated if not _clean(request)]
+    tunnels = case.get("broker_tunnels")
+    unmatched, _ = _split(mediated, tunnels if isinstance(tunnels, list) else [])
+    return violations + unmatched

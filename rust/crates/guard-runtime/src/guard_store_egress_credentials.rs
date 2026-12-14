@@ -43,6 +43,8 @@ const PASSED_ENV: &[&str] = &[
     "XDG_RUNTIME_DIR",
     "DBUS_SESSION_BUS_ADDRESS",
 ];
+/// Passed variables that name a directory, dropped when the box can write it.
+const PATH_VALUED_ENV: &[&str] = &["TMPDIR", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR"];
 #[cfg(target_os = "macos")]
 const GIT_CANDIDATES: &[&str] = &[
     "/usr/bin/git",
@@ -85,7 +87,8 @@ pub(crate) fn lend(
         let Some(parsed) = Host::parse(&host) else {
             continue;
         };
-        let Some((user, secret)) = cached_fill(&git, &host, username.as_deref(), home) else {
+        let Some((user, secret)) = cached_fill(&git, &host, username.as_deref(), home, workspace)
+        else {
             continue;
         };
         if let Some(credential) = Lent::new(
@@ -238,10 +241,17 @@ fn writable_by_others(_meta: &std::fs::Metadata) -> bool {
     false
 }
 
-fn cached_fill(git: &Path, host: &str, username: Option<&str>, home: &Path) -> Answer {
+fn cached_fill(
+    git: &Path,
+    host: &str,
+    username: Option<&str>,
+    home: &Path,
+    workspace: &Path,
+) -> Answer {
     let key = format!(
-        "{}\n{host}\n{}",
+        "{}\n{}\n{host}\n{}",
         home.display(),
+        workspace.display(),
         username.unwrap_or_default()
     );
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
@@ -252,7 +262,7 @@ fn cached_fill(git: &Path, host: &str, username: Option<&str>, home: &Path) -> A
             return answer.clone();
         }
     }
-    let answer = fill(git, host, username, home);
+    let answer = fill(git, host, username, home, workspace);
     if let Ok(mut entries) = cache.lock() {
         entries.insert(key, (now, answer.clone()));
     }
@@ -260,8 +270,40 @@ fn cached_fill(git: &Path, host: &str, username: Option<&str>, home: &Path) -> A
 }
 
 /// One `git credential fill`.
-pub(crate) fn fill(git: &Path, host: &str, username: Option<&str>, home: &Path) -> Answer {
-    fill_within(git, host, username, home, FILL_DEADLINE)
+pub(crate) fn fill(
+    git: &Path,
+    host: &str,
+    username: Option<&str>,
+    home: &Path,
+    workspace: &Path,
+) -> Answer {
+    fill_within(git, host, username, home, workspace, FILL_DEADLINE)
+}
+
+/// The value of a passed variable as the helper gets it. A box can write
+/// its workspace, so nothing that names a place inside it reaches Git: a
+/// configuration directory or temporary directory there is dropped, and so
+/// is each search path entry there or given relative to the working
+/// directory. Git would otherwise read a configuration, or run a helper,
+/// the box planted.
+pub(crate) fn forwarded(
+    name: &str,
+    value: &std::ffi::OsStr,
+    workspace: &Path,
+) -> Option<std::ffi::OsString> {
+    if name == "PATH" {
+        let entries: Vec<PathBuf> = std::env::split_paths(value)
+            .filter(|entry| !box_writes_home(entry, workspace))
+            .collect();
+        if entries.is_empty() {
+            return None;
+        }
+        return std::env::join_paths(entries).ok();
+    }
+    if PATH_VALUED_ENV.contains(&name) && box_writes_home(Path::new(value), workspace) {
+        return None;
+    }
+    Some(value.to_owned())
 }
 
 fn fill_within(
@@ -269,6 +311,7 @@ fn fill_within(
     host: &str,
     username: Option<&str>,
     home: &Path,
+    workspace: &Path,
     limit: Duration,
 ) -> Answer {
     let mut command = Command::new(git);
@@ -284,7 +327,8 @@ fn fill_within(
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     for name in PASSED_ENV {
-        if let Some(value) = std::env::var_os(name) {
+        let value = std::env::var_os(name).and_then(|value| forwarded(name, &value, workspace));
+        if let Some(value) = value {
             command.env(name, value);
         }
     }

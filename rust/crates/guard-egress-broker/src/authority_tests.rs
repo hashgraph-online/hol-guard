@@ -66,6 +66,35 @@ fn leaves_are_cached_per_host() {
 }
 
 #[test]
+fn a_cached_leaf_is_replaced_before_it_expires() {
+    let authority = Authority::generate().unwrap();
+    let first = authority.leaf(&host("a.example.test")).unwrap();
+    let soon = OffsetDateTime::now_utc() + Duration::days(5);
+    let still = authority.leaf_at(&host("a.example.test"), soon).unwrap();
+    assert!(Arc::ptr_eq(&first, &still));
+    let late = OffsetDateTime::now_utc() + Duration::days(6) + Duration::hours(1);
+    let renewed = authority.leaf_at(&host("a.example.test"), late).unwrap();
+    assert!(!Arc::ptr_eq(&first, &renewed));
+    assert!(verifies(&authority, &renewed, "a.example.test"));
+}
+
+#[test]
+fn a_damaged_or_mismatched_certificate_does_not_load() {
+    let authority = Authority::generate().unwrap();
+    let certificate = authority.certificate_der();
+    let truncated = &certificate[..certificate.len() / 2];
+    assert_eq!(
+        Authority::load(truncated, &authority.key_der()).err(),
+        Some(AuthorityError::Load)
+    );
+    let other = Authority::generate().unwrap();
+    assert_eq!(
+        Authority::load(other.certificate_der(), &authority.key_der()).err(),
+        Some(AuthorityError::Load)
+    );
+}
+
+#[test]
 fn addresses_get_no_leaf() {
     let authority = Authority::generate().unwrap();
     let address = Host::Address("198.51.100.7".parse().unwrap());
