@@ -9,12 +9,13 @@ from dataclasses import replace
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from urllib.parse import quote
 
-from .action_report_native import native_locations
+from .action_report_native import NativeActionReportError, native_locations
 from .cli_ui import build_plain_text
 from .models import Finding, ScanResult
 from .release_diff import build_release_diff
 from .reporting import build_json_payload, format_markdown, format_sarif
 from .safe_output import write_text_atomic_no_follow
+from .sarif_projection import NativeSarifProjectionError
 
 _DIRECTORY_FIELDS = frozenset({"pluginDir", "rootPath"})
 _FILE_FIELDS = frozenset({"filePath", "manifestPath", "marketplaceFile", "sourcePath"})
@@ -241,7 +242,11 @@ def render_action_scan_output(
     if output_format == "sarif":
         if sarif_findings is None:
             _, sarif_findings = _project_findings(result, workspace, annotations=False, sarif=True)
-        return format_sarif(replace(result, findings=sarif_findings))
+
+        try:
+            return format_sarif(replace(result, findings=sarif_findings))
+        except NativeSarifProjectionError as error:
+            raise NativeActionReportError(str(error)) from None
     root = Path(result.plugin_dir)
     locations = native_locations(_scan_paths(result), root)
     if locations is None:
