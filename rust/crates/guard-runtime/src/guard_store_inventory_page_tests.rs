@@ -292,3 +292,37 @@ fn attestation_sequence_accepts_unicode_decimal_digits() {
     assert_eq!(reply["payload"], 8);
     assert_eq!(sequence_payload(&fixture), "{\"sequence\": 8}");
 }
+
+#[test]
+fn stored_export_preserves_the_real_authorized_store_page_order() {
+    use guard_command::aibom_reporting::collect_stored_inventory_pages;
+
+    let fixture = Fixture::new("stored-export-pagination");
+    // A trusted page reader already owns this fixture's authorization and
+    // response bound. The export collector must not invent a second store.
+    for (id, name) in [
+        ("id3", "first"),
+        ("id1", "duplicate"),
+        ("id2", "duplicate"),
+        ("id0", "last"),
+    ] {
+        insert_inventory(&fixture, id, name, 360 * 1024);
+    }
+    let mut count = 0;
+    let rows = collect_stored_inventory_pages(|args| {
+        count += 1;
+        assert!(count < 8, "paging must terminate");
+        let (reply, bytes) = fixture.call("list_artifact_inventory", Value::Object(args));
+        assert_eq!(reply["status"], "ok", "{reply}");
+        assert!(bytes < MAX_NATIVE_RESPONSE_BYTES);
+        Ok(reply["payload"].clone())
+    })
+    .unwrap();
+    assert!(count > 1, "synthetic rows must span resident pages");
+    assert_eq!(
+        rows.iter()
+            .map(|row| row["artifact_id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["id1", "id2", "id3", "id0"],
+    );
+}
