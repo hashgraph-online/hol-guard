@@ -609,6 +609,7 @@ pub fn git_read_only_invocation(argv: &[String]) -> bool {
     contained_git::read_only_invocation(argv).is_some()
 }
 pub mod agent_network_transport;
+pub mod contained_cache_seed;
 mod contained_node_tool;
 mod contained_package_test;
 #[cfg(unix)]

@@ -10,7 +10,7 @@ use super::plan_check::Plan;
 use super::*;
 #[path = "contained_workspace_sink_environment.rs"]
 mod environment_setup;
-pub(super) use environment_setup::restricted_environment;
+pub(super) use environment_setup::{restricted_environment, session_environment};
 
 /// Everything one contained run needs besides its argv.
 pub(super) struct Launch<'a> {
@@ -59,9 +59,7 @@ impl Launch<'_> {
         );
         environment.insert("GIT_TERMINAL_PROMPT".into(), "0".into());
         if let Some(tmp) = self.session_tmp {
-            for name in ["TMPDIR", "TMP", "TEMP"] {
-                environment.insert(name.into(), tmp.to_owned());
-            }
+            session_environment(Path::new(tmp), Path::new(self.home), &mut environment);
         }
         if let Some(git) = trusted_git(self.workspace) {
             environment.extend(identity(self.workspace, &git, self.private));

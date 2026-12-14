@@ -238,7 +238,7 @@ pub(super) fn filter(
 
 /// The cache each common package manager and build tool selects through its
 /// own environment variable, all in the run's private directory.
-pub(super) fn box_caches(private_tmp: &Path) -> [(&'static str, PathBuf); 11] {
+pub(crate) fn box_caches(private_tmp: &Path) -> [(&'static str, PathBuf); 11] {
     let cache = private_tmp.join("cache");
     [
         ("XDG_CACHE_HOME", cache.clone()),

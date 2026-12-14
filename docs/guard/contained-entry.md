@@ -62,7 +62,13 @@ data in one table (`contained_path_classes.rs`), which each backend compiles int
 - **Box-owned caches.** Every common package manager and build tool cache (npm, Yarn, pnpm, Bun,
   pip, uv, Go, Cargo, Maven, Gradle, Deno, Ruff, Python bytecode and the XDG cache) is selected in
   the run's private directory through the tool's own variable, so a contained run never writes a
-  cache that host tools later execute from.
+  cache that host tools later execute from. With contained entry on, these caches move to the
+  session's temporary directory and last for the session. On macOS, the session's first run seeds
+  the npm, Yarn, pnpm, Bun, pip, uv and Deno caches with a copy-on-write clone of the host's, so a
+  package the host already fetched installs without the network, and a write in the box never
+  changes the host cache. A host cache on another volume, with more than 100,000 entries, or
+  reached through a link is not seeded. Gradle's home is never seeded because it keeps
+  credentials. On Linux the session's caches start empty.
 
 Contained entry consults no name screen over the command text. A command that only names a file
 for a credential (`notes/release-token-rotation.txt`) enters like any other; the secret class is

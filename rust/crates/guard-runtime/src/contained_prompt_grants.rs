@@ -73,6 +73,27 @@ pub(crate) fn granted(guard_home: &Path, harness: &str, payload: &Value) -> Vec<
         .collect()
 }
 
+/// What a contained run of the session `payload` belongs to shares with
+/// the session while contained entry is on: the paths the user's own prompts
+/// named, read-only, and one `$TMPDIR`, so a file one call leaves there is
+/// still there for the next. The backends check each again. With entry off,
+/// or with no session to name, the run shares nothing.
+pub(crate) fn session_inputs(
+    entry: bool,
+    guard_home: &Path,
+    harness: &str,
+    payload: &serde_json::Map<String, Value>,
+) -> (Vec<String>, Option<String>) {
+    if !entry {
+        return (Vec::new(), None);
+    }
+    let payload = Value::Object(payload.clone());
+    let tmp = session_of(harness, &payload)
+        .and_then(|session| guard_command::contained_session_tmp::create(harness, session))
+        .and_then(|tmp| tmp.to_str().map(str::to_owned));
+    (granted(guard_home, harness, &payload), tmp)
+}
+
 #[cfg(test)]
 #[path = "contained_prompt_grants_tests.rs"]
 mod tests;

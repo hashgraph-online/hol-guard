@@ -78,8 +78,18 @@ fn an_idle_session_directory_is_pruned_and_an_active_one_kept() {
     let past = SystemTime::now() - MAX_IDLE - Duration::from_secs(60);
     File::open(&idle).unwrap().set_modified(past).unwrap();
     let active = create("claude-code", &session("active")).unwrap();
+    // A cache clone being made now keeps its source's old modification
+    // time, and is still not pruned from under its seeding.
+    let staging = idle
+        .parent()
+        .unwrap()
+        .join(format!(".seed-test-{}", std::process::id()));
+    fs::create_dir(&staging).unwrap();
+    File::open(&staging).unwrap().set_modified(past).unwrap();
     prune(idle.parent().unwrap());
     assert!(!idle.exists());
     assert!(active.exists());
+    assert!(staging.exists());
     fs::remove_dir_all(active).unwrap();
+    fs::remove_dir_all(staging).unwrap();
 }

@@ -25,6 +25,8 @@ pub const PREFIX: &str = "session-";
 const DIGEST_CHARS: usize = 32;
 /// A session directory unused for this long is removed.
 pub const MAX_IDLE: Duration = Duration::from_secs(12 * 60 * 60);
+/// A cache clone left unplaced this long is removed.
+const STAGING_IDLE: Duration = Duration::from_secs(60 * 60);
 /// The longest session id that names a directory.
 const MAX_SESSION_BYTES: usize = 256;
 /// Session directories looked at when pruning, at most.
@@ -126,14 +128,27 @@ fn prune(parent: &Path) {
             return;
         }
         let path = entry.path();
-        if checked(&path).is_none() {
+        // A cache clone a failed seeding left behind; see
+        // `contained_cache_seed`. Only this user can write this directory.
+        let staging = entry.file_name().to_string_lossy().starts_with(".seed-");
+        if !staging && checked(&path).is_none() {
             continue;
         }
+        // A clone keeps its source's modification time, so a staging
+        // directory is aged from its status change, which is its creation.
         let idle = fs::symlink_metadata(&path)
-            .and_then(|metadata| metadata.modified())
             .ok()
+            .and_then(|metadata| {
+                if staging {
+                    let changed = u64::try_from(metadata.ctime()).ok()?;
+                    Some(SystemTime::UNIX_EPOCH + Duration::from_secs(changed))
+                } else {
+                    metadata.modified().ok()
+                }
+            })
             .and_then(|modified| now.duration_since(modified).ok());
-        if idle.is_some_and(|idle| idle > MAX_IDLE) && fs::remove_dir_all(&path).is_ok() {
+        let limit = if staging { STAGING_IDLE } else { MAX_IDLE };
+        if idle.is_some_and(|idle| idle > limit) && fs::remove_dir_all(&path).is_ok() {
             removed += 1;
         }
     }

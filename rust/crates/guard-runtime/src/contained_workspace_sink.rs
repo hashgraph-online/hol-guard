@@ -372,26 +372,12 @@ fn run_workspace_contained(
         Some(&authority.arguments.guard_home),
         &authority.arguments.harness,
     );
-    // With contained entry on, what the user's own prompts named this session
-    // is readable in the box; the backends check each path again. The
-    // session's runs also share one `$TMPDIR`, so a file one call leaves
-    // there is still there for the next.
-    let session_payload = Value::Object(payload.clone());
-    let (session_reads, session_tmp) = if entry {
-        let harness = &authority.arguments.harness;
-        let reads = crate::contained_prompt_grants::granted(
-            &authority.arguments.guard_home,
-            harness,
-            &session_payload,
-        );
-        let tmp = crate::contained_prompt_grants::session_of(harness, &session_payload)
-            .and_then(|session| guard_command::contained_session_tmp::create(harness, session))
-            .map(|tmp| path_text(&tmp))
-            .transpose()?;
-        (reads, tmp)
-    } else {
-        (Vec::new(), None)
-    };
+    let (session_reads, session_tmp) = crate::contained_prompt_grants::session_inputs(
+        entry,
+        &authority.arguments.guard_home,
+        &authority.arguments.harness,
+        payload,
+    );
     let mut input = json!({
         "text": command,
         "workspace": root,
