@@ -8884,6 +8884,24 @@
       "requires_sandbox": true
     },
     {
+      "id": "python-heredoc-prints-through-an-imported-sys",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'EOF'\nimport json\nprint(json.dumps({'ok': True}), file=__import__('sys').stderr)\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "python-inline-reads-an-attribute-named-environment",
       "fix_area": "shell",
       "harnesses": [
