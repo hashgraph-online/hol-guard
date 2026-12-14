@@ -23,6 +23,7 @@ _RESULT_SCHEMA = "guard-scanner-manifest-validation-result.v1"
 _REQUEST_LIMIT = 512 * 1024
 _RESULT_LIMIT = 2 * 1024 * 1024
 _PATH_FACT_LIMIT = 4096
+_OBJECT_DEPTH_LIMIT = 96
 _TIMEOUT_SECONDS = 5.0
 _INTERFACE_FIELDS = (
     *INTERFACE_ASSET_FIELDS,
@@ -55,29 +56,55 @@ def _wire_object(manifest: dict[str, object]) -> dict[str, object]:
     return fields
 
 
+def _fits_native_json(value: object, depth: int = 0) -> bool:
+    """Check decoder representation limits before selecting the native path."""
+    if isinstance(value, dict):
+        return depth < _OBJECT_DEPTH_LIMIT and all(
+            not key.startswith("$serde_json::private::") and _fits_native_json(child, depth + 1)
+            for key, child in cast(dict[str, object], value).items()
+        )
+    if isinstance(value, list):
+        return depth < _OBJECT_DEPTH_LIMIT and all(
+            _fits_native_json(child, depth + 1) for child in cast(list[object], value)
+        )
+    return True
+
+
 def _path_facts(plugin_dir: Path, manifest: dict[str, object]) -> list[dict[str, object]] | None:
     interface = manifest.get("interface")
-    paths: dict[tuple[str, bool], None] = {}
+    icons: list[str] = []
+    screenshots: tuple[str, ...] = ()
     if isinstance(interface, dict):
         for field in INTERFACE_ASSET_FIELDS:
             value = interface.get(field)
             if isinstance(value, str):
-                paths[value, True] = None
-        paths.update(((path, True), None) for path in interface_asset_paths(interface.get("screenshots")))
+                icons.append(value)
+        screenshots = tuple(interface_asset_paths(interface.get("screenshots")))
     skills = manifest.get("skills")
-    if isinstance(skills, str):
-        paths[skills, False] = None
-    paths.update(((path, False), None) for path in interface_asset_paths(manifest.get("apps")))
-    if len(paths) > _PATH_FACT_LIMIT:
+    local = ([skills] if isinstance(skills, str) else []) + list(interface_asset_paths(manifest.get("apps")))
+    if len({(path, True) for path in (*icons, *screenshots)} | {(path, False) for path in local}) > _PATH_FACT_LIMIT:
         return None
+
+    facts: dict[tuple[str, bool], bool] = {}
+
+    def record(path: str, require_exists: bool) -> bool:
+        key = path, require_exists
+        if key not in facts:
+            facts[key] = safe_manifest_path(plugin_dir, path, require_exists=require_exists) and (
+                not require_exists or (plugin_dir / path).exists()
+            )
+        return facts[key]
+
+    for icon in icons:
+        record(icon, True)
+    for screenshot in screenshots:
+        if not record(screenshot, True):
+            break
+    for path in local:
+        record(path, False)
     return [
-        {
-            "path": path,
-            "require_exists": require_exists,
-            "allowed": safe_manifest_path(plugin_dir, path, require_exists=require_exists)
-            and (not require_exists or (plugin_dir / path).exists()),
-        }
-        for path, require_exists in paths
+        {"path": path, "require_exists": require_exists, "allowed": allowed}
+        for (path, require_exists), allowed in facts.items()
     ]
 
 
@@ -98,6 +125,9 @@ def _request(plugin_dir: Path) -> str | None:
     else:
         valid_json = True
         manifest = cast(dict[str, object], parsed) if isinstance(parsed, dict) else None
+    wire_object = _wire_object(manifest) if manifest is not None else None
+    if not _fits_native_json(wire_object):
+        return None
     path_facts = _path_facts(plugin_dir, manifest) if manifest is not None else []
     if path_facts is None:
         return None
@@ -111,7 +141,7 @@ def _request(plugin_dir: Path) -> str | None:
                 "schema": _REQUEST_SCHEMA,
                 "exists": exists,
                 "valid_json": valid_json,
-                "object": _wire_object(manifest) if manifest is not None else None,
+                "object": wire_object,
                 "rendered_name": str(manifest.get("name", "")) if manifest is not None else "",
                 "rendered_version": version,
                 "decimal_version": decimal,
@@ -193,16 +223,19 @@ def native_manifest_checks(plugin_dir: Path) -> tuple[CheckResult, ...] | None:
         nonlocal dispatched
         dispatched = True
 
+    deadline = time.monotonic() + _TIMEOUT_SECONDS
     response = runtime_answer(
         "native-scanner-manifest-validation-v1",
         "scanner-manifest-validation",
         lambda: _request(plugin_dir),
         output_limit=_RESULT_LIMIT + 1,
-        deadline=time.monotonic() + _TIMEOUT_SECONDS,
+        deadline=deadline,
         on_dispatch=mark_dispatched,
     )
     if response is None:
         if dispatched:
+            if time.monotonic() >= deadline:
+                raise NativeManifestValidationError("Native manifest validation exceeded its five-second deadline.")
             raise NativeManifestValidationError("The selected runtime did not return manifest checks.")
         return None
     if response == {"schema": _RESULT_SCHEMA, "result": "output_limit"}:

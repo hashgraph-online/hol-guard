@@ -9,11 +9,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
-
-from codex_plugin_scanner.checks import manifest, manifest_native
 from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
 from codex_plugin_scanner.models import ScanOptions, ScanResult
 from codex_plugin_scanner.reporting import build_json_payload
+
+from codex_plugin_scanner.checks import manifest, manifest_native
 from codex_plugin_scanner.scanner import scan_plugin
 
 
@@ -113,3 +113,52 @@ def test_manifest_declines_the_native_path_budget_before_probing_files(
     monkeypatch.setattr(manifest_native, "_PATH_FACT_LIMIT", 1)
     monkeypatch.setattr(manifest_native, "safe_manifest_path", no_paths)
     assert manifest_native._request(tmp_path) is None
+
+
+def test_deep_manifest_metadata_declines_before_dispatch(tmp_path: Path) -> None:
+    _plugin(tmp_path)
+    path = tmp_path / ".codex-plugin/plugin.json"
+    data = json.loads(path.read_text())
+    value: object = "catalog"
+    for _ in range(160):
+        value = [value]
+    data["keywords"] = value
+    path.write_text(json.dumps(data))
+    assert manifest_native._request(tmp_path) is None
+
+
+def test_screenshot_probing_stops_after_first_invalid_entry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    probed: list[str] = []
+
+    def inspect(_root: Path, path: str, *, require_exists: bool) -> bool:
+        assert require_exists
+        probed.append(path)
+        if path == "later-screenshot.svg":
+            pytest.fail("a screenshot after the first invalid one must not be probed")
+        return False
+
+    monkeypatch.setattr(manifest_native, "safe_manifest_path", inspect)
+    facts = manifest_native._path_facts(
+        tmp_path, {"interface": {"screenshots": ["missing.svg", "later-screenshot.svg"]}}
+    )
+    assert probed == ["missing.svg"]
+    assert facts == [{"path": "missing.svg", "require_exists": True, "allowed": False}]
+
+
+def test_dispatched_expiry_names_the_manifest_deadline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    times = iter((10.0, 15.0))
+    monkeypatch.setattr(manifest_native.time, "monotonic", lambda: next(times))
+
+    def expired(*_args: object, **options: object) -> None:
+        callback = options["on_dispatch"]
+        assert callable(callback)
+        callback()
+
+    monkeypatch.setattr(manifest_native, "runtime_answer", expired)
+    with pytest.raises(manifest_native.NativeManifestValidationError, match="deadline"):
+        manifest_native.run_manifest_checks(tmp_path)
+
+
+def test_serializer_reserved_metadata_is_not_dispatched() -> None:
+    assert not manifest_native._fits_native_json({"keywords": [{"$serde_json::private::fixture": []}]})
+    assert manifest_native._fits_native_json({"keywords": [{"ordinary": []}]})

@@ -40,8 +40,13 @@ def _supported_harness_values() -> tuple[str, ...]:
 
 def _run_scan(args: argparse.Namespace) -> int:
     from ._scanner_commands import run_scan
+    from .checks.manifest_native import NativeManifestValidationError
 
-    return run_scan(args)
+    try:
+        return run_scan(args)
+    except NativeManifestValidationError as error:
+        print(f"Scan could not finish: {error}", file=sys.stderr)
+        return 2
 
 
 def _run_lint(args: argparse.Namespace) -> int:
