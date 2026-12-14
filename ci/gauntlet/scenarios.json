@@ -2359,7 +2359,7 @@
         "python3 - <<'EOF'\nfrom hostkit import first_attr\nprint(first_attr(3, 'imag', 'real'))\nEOF"
       ],
       "decision_paths": [
-        "native_python_eval_readonly_containment_required"
+        "native_workspace_containment_required"
       ]
     },
     {

@@ -191,8 +191,20 @@ pub(super) fn run() -> Result<(), String> {
             let response = contained_output_match::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
+        [command, flag]
+            if command == crate::release_sbom_admission::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::release_sbom_admission::project(&bytes)?)
+        }
         [command, flag] if verified_github_read::is_command(command) && flag == "--stdin" => {
             let response = verified_github_read::run_command(io::stdin().lock())?;
+            write_bytes_response(&response)
+        }
+        [command, flag]
+            if command == crate::contributor_review_projection::COMMAND && flag == "--stdin" =>
+        {
+            let response = crate::contributor_review_projection::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
         [command, flag] if desktop_core_onedir::is_command(command) && flag == "--stdin" => {
@@ -858,6 +870,10 @@ pub(super) fn run() -> Result<(), String> {
         {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::plugin_stats_report_request::run_request(&bytes))
+        }
+        [command, flag] if command == crate::scanner_analyzer_availability::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_analyzer_availability::project(&bytes)?)
         }
         [command, flag] if command == crate::scanner_score_dimensions::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;

@@ -437,6 +437,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "daemon-client-v1",
     "native-context-cli-v1",
     "native-macos-code-signing-v1",
+    crate::release_sbom_admission::FEATURE,
     "native-local-risk-report-v1",
     crate::scanner_action_report::FEATURE,
     crate::scanner_sarif_projection::FEATURE,
@@ -450,6 +451,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::scanner_ci_report::FEATURE,
     crate::aibom_instruction_trust::FEATURE,
     crate::aibom_stored_export_wire::FEATURE,
+    crate::scanner_analyzer_availability::FEATURE,
     crate::scanner_score_dimensions::FEATURE,
     crate::policy_examples_op::FEATURE,
     crate::dependency_declarations::FEATURE,
@@ -465,6 +467,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-desktop-foreign-inventory-v1",
     "native-desktop-foreign-remove-v1",
     "native-contained-output-match-v1",
+    crate::contributor_review_projection::FEATURE,
     #[cfg(unix)]
     "native-contained-run-directory-v1",
     "native-agent-safety-guidance-v1",
