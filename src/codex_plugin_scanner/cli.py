@@ -430,6 +430,7 @@ def _dispatch_scanner_command(
     if args.command in {None, "scan", "lint", "submit"}:
         from .checks.manifest_native import NativeManifestValidationError
         from .contributor_review import NativeContributorReviewUnavailableError
+        from .scanner_analyzer_availability import NativeAnalyzerAvailabilityError
         from .score_registry import NativeScoreDimensionsUnavailableError
 
         command = args.command or "scan"
@@ -439,6 +440,7 @@ def _dispatch_scanner_command(
         except (
             NativeManifestValidationError,
             NativeContributorReviewUnavailableError,
+            NativeAnalyzerAvailabilityError,
             NativeScoreDimensionsUnavailableError,
         ) as error:
             print(f"{command.capitalize()} could not finish: {error}", file=sys.stderr)
