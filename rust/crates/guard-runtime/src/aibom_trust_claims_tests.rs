@@ -110,3 +110,64 @@ fn malformed_requests_are_invalid() {
         assert_eq!(dispatch(&args), Err(ERR_INVALID), "{args}");
     }
 }
+
+#[test]
+fn instruction_report_preserves_every_python_claim_and_evidence_hash() {
+    let vectors: Vec<Value> = serde_json::from_str(include_str!(
+        "../testdata/aibom_trust_claims/instruction_domain_vectors.json"
+    ))
+    .expect("instruction vectors");
+    for row in vectors {
+        let expected = &row["expected"];
+        let domain = if let Some(adapters) = expected["adapters"].as_array() {
+            json!({
+                "domain": expected["domain"],
+                "profile_id": expected["profile_id"],
+                "profile_version": expected["profile_version"],
+                "spec_id": expected["spec_id"],
+                "spec_version": expected["spec_version"],
+                "score": expected["score"],
+                "adapters": adapters,
+            })
+        } else {
+            Value::Null
+        };
+        let common = json!({
+            "captured_at": "2026-12-01T12:00:00Z",
+            "cisco_layers": [],
+            "security": null,
+        });
+        let mut original = common.clone();
+        original["domain"] = domain;
+        let mut moved = common;
+        moved["instruction"] = json!({
+            "text": row["text"], "is_json_object": row["is_json_object"],
+            "role": row["role"], "item_kind": row["item_kind"],
+        });
+        assert_eq!(
+            dispatch_instruction(&moved).expect("native claims"),
+            dispatch(&original).expect("existing claims"),
+            "{}",
+            row["case"]
+        );
+    }
+}
+
+#[test]
+fn instruction_request_refuses_ambiguous_or_unbounded_inputs() {
+    let mut request = json!({
+        "captured_at": "2026-12-01T12:00:00Z",
+        "instruction": {
+            "text": "z".repeat(256 * 1024 + 1),
+            "role": "agents_md",
+            "item_kind": "agent",
+            "is_json_object": false,
+        },
+        "cisco_layers": [],
+        "security": null,
+    });
+    assert_eq!(dispatch_instruction(&request).unwrap_err(), ERR_INVALID);
+    request["instruction"]["text"] = json!("Purpose");
+    request["domain"] = json!({});
+    assert_eq!(dispatch_instruction(&request).unwrap_err(), ERR_INVALID);
+}
