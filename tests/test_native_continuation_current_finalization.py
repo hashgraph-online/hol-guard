@@ -21,6 +21,41 @@ from tests.test_guard_continuation_runtime import NOW, _seed_request
 
 
 @pytest.mark.parametrize("resident", ["current", "older", "unanswered"])
+def test_claim_replay_never_splits_the_atomic_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, resident: str
+) -> None:
+    store = GuardStore(tmp_path / "admission")
+    request = _seed_request(store, harness="pi", request_id="admit", metadata={})
+    writes: list[str] = []
+
+    def submit(kind: str, args: dict[str, Any], *positional: Any, **keywords: Any) -> dict[str, Any]:
+        if kind == "continuation_store_begin":
+            writes.append(kind)
+            if resident == "older":
+                raise NativeRunnerAuthorityRefusalError("native_runner_authority_unknown_kind")
+            if resident == "unanswered":
+                _ = native_runner_authority(kind, args, *positional, **keywords)
+                raise NativeRunnerAuthorityError("native_runner_authority_timed_out")
+        elif kind == "continuation_authority" and args["call"] == "store_claim":
+            writes.append(args["call"])
+        return native_runner_authority(kind, args, *positional, **keywords)
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_continuation_authority.native_runner_authority", submit)
+    if resident != "current":
+        reason = "unknown_kind" if resident == "older" else "timed_out"
+        with pytest.raises(NativeRunnerAuthorityError, match=reason):
+            continue_request_after_application(store, request_row=request, action="block", now=NOW)
+        assert writes == ["continuation_store_begin"]
+        assert store.get_request_resume("admit") is None
+        return
+    first = continue_request_after_application(store, request_row=request, action="block", now=NOW)
+    second = continue_request_after_application(store, request_row=request, action="block", now=NOW)
+    assert first["continuationEvidenceId"] == second["continuationEvidenceId"]
+    assert writes == ["continuation_store_begin"] * 2
+    assert len(store.list_events(event_name="review.continuation.attempt")) == 1
+
+
+@pytest.mark.parametrize("resident", ["current", "older", "unanswered"])
 def test_finalization_uses_latest_operation_and_only_retries_a_bound_unknown(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, resident: str
 ) -> None:

@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from pathlib import Path
-from typing import Final, NamedTuple, cast
+from typing import NamedTuple, cast
 
 from .codex_app_server_target import codex_app_server_target_reachable
 from .continuation_contract import (
@@ -51,7 +51,6 @@ _SESSION_KEYS = (
     "session_id",
     "sessionId",
 )
-_CLAIM_LEASE_SECONDS: Final = 30.0
 _run_store_continuation_plan = run_store_continuation_plan
 
 
@@ -80,52 +79,41 @@ def continue_request_after_application(
         observed_at=observed_at,
         headless=headless,
     )
-    offer = offer_dto(native_runner_authority("continuation_request_offer", offer_args)["offer"])
-    offer, offer_hash, previous = _stored_continuation_replay(
-        store, request_id, offer=offer, action=normalized_action, request_row=request_row
-    )
-    if previous is not None:
-        _persist_attempt(
-            store,
-            request_id=request_id,
-            action=normalized_action,
-            offer=offer,
-            result=previous,
-            now=now,
-        )
-        return _payload(offer, previous, replayed=True)
-    notice = application_projection(
-        "notification", guard_home=store.guard_home, request_id=request_id, harness=offer.harness
-    )
-    claim_id = store.claim_continuation_attempt(
-        request_id=request_id,
-        offer_hash=offer_hash,
+    admission = continuation_store_call(
+        store,
+        "store_begin",
+        **offer_args,
         action=normalized_action,
         now=now,
-        lease_seconds=max(_CLAIM_LEASE_SECONDS, timeout_seconds + 5.0),
+        timeout_seconds=timeout_seconds,
+        snapshot_source=_snapshot_source(request_row),
     )
-    if claim_id is None:
-        deadline = time.monotonic() + max(0.0, min(timeout_seconds, 0.5))
+    offer = offer_dto(admission["offer"])
+    previous = result_dto(admission["result"])
+    claim_id = admission["claim_id"]
+    if previous is None and claim_id is None:
         answered, previous = wait_for_claim_result(
-            store.guard_home, store.path, request_id, offer, normalized_action, deadline=deadline
+            store.guard_home,
+            store.path,
+            request_id,
+            offer,
+            normalized_action,
+            deadline=time.monotonic() + admission["wait_seconds"],
         )
         if not answered:
-            # Bundles predating the standalone wait still use resident reads.
-            while True:
-                _, _, previous = _stored_continuation_replay(store, request_id, offer=offer, action=normalized_action)
-                remaining = deadline - time.monotonic()
-                if previous is not None or remaining <= 0:
-                    break
-                time.sleep(min(0.01, remaining))
-        if previous is not None:
-            _persist_attempt(
-                store, request_id=request_id, action=normalized_action, offer=offer, result=previous, now=now
+            # If the native wait cannot run, make one last bound read.
+            _, _, previous = _stored_continuation_replay(store, request_id, offer=offer, action=normalized_action)
+        if previous is None:
+            return native_runner_authority(
+                "continuation_pending_claim",
+                {"offer": offer_wire(offer), "now": observed_at.isoformat(), "action": normalized_action},
             )
-            return _payload(offer, previous, replayed=True)
-        return native_runner_authority(
-            "continuation_pending_claim",
-            {"offer": offer_wire(offer), "now": observed_at.isoformat(), "action": normalized_action},
-        )
+    if previous is not None:
+        _persist_attempt(store, request_id=request_id, action=normalized_action, offer=offer, result=previous, now=now)
+        return _payload(offer, previous, replayed=True)
+    if not isinstance(claim_id, str) or not claim_id:
+        raise ValueError("continuation claim unavailable")
+    notice = admission["notice"]
     coordinator = ContinuationCoordinator(
         record_attempt=lambda offer, action, result: _persist_attempt(
             store,
@@ -294,14 +282,7 @@ def _finalize_persist_attempt(
     return cast(bool, finalized["finalized"])
 
 
-def _stored_continuation_replay(
-    store: GuardStore,
-    request_id: str,
-    *,
-    offer: ContinuationOffer,
-    action: ContinuationAction,
-    request_row: Mapping[str, object] | None = None,
-) -> tuple[ContinuationOffer, str, ContinuationResult | None]:
+def _snapshot_source(request_row: Mapping[str, object] | None) -> str | None:
     snapshot = None
     if request_row is not None:
         snapshot = request_row.get("continuation_snapshot")
@@ -313,10 +294,21 @@ def _stored_continuation_replay(
             snapshot = json.dumps(snapshot, ensure_ascii=True, separators=(",", ":"))
         except (TypeError, ValueError, RecursionError):
             snapshot = None
+    return snapshot
+
+
+def _stored_continuation_replay(
+    store: GuardStore,
+    request_id: str,
+    *,
+    offer: ContinuationOffer,
+    action: ContinuationAction,
+    request_row: Mapping[str, object] | None = None,
+) -> tuple[ContinuationOffer, str, ContinuationResult | None]:
     replay = {
         "offer": offer_wire(offer),
         "action": action,
-        "snapshot_source": snapshot,
+        "snapshot_source": _snapshot_source(request_row),
     }
     response = store.get_request_continuation_replay(request_id, replay)
     plan = response.get("replay_plan") if response is not None else None

@@ -167,6 +167,7 @@ def continuation_authority(call: str, *, guard_home: Path | None = None, **args:
     if call.startswith("store_") and guard_home is not None:
         carrier["guard_home"] = str(guard_home)
     kind = {
+        "store_begin": "continuation_store_begin",
         "store_finalize_current": "continuation_store_finalize",
         "store_coordinate": "continuation_store_coordinate",
     }.get(call, "continuation_authority")
