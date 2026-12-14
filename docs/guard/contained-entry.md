@@ -60,6 +60,14 @@ data in one table (`contained_path_classes.rs`), which each backend compiles int
   one again at launch. A path that is missing, hidden, broad, inside or above the workspace or the
   Guard home, or secret-classed is never granted, whether the prompt names it or a link leads to
   it, and credential files inside a granted directory stay withheld.
+- **Folders you allow, read-only.** When a contained run fails and its command names a file or
+  folder under your home folder but outside the workspace, Guard queues one review per folder
+  (at most 8 per run): "Folder outside the workspace". Allow once lets contained runs of that
+  harness in that workspace read the folder until the approval expires; Always allow keeps it
+  until you remove the decision. Either answer covers that one folder in that one workspace, and
+  Block stops Guard asking about it. A folder is granted only when both receipts a run takes
+  list it, and Guard checks it again at launch by the same rules as a prompt-named path. Write
+  access outside the workspace is not granted this way; it waits for the session journal.
 - **One temporary directory per session.** With contained entry on, every contained run in a
   harness session gets the same `$TMPDIR`, so a file one call leaves there is still there for the
   next. The directory sits in a per-user directory under the system temporary directory, is open

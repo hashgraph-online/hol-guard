@@ -52,6 +52,8 @@ mod program;
 mod pytest;
 #[path = "contained_readonly_sink.rs"]
 mod readonly;
+#[path = "contained_workspace_sink_roots.rs"]
+mod roots;
 #[path = "contained_workspace_sink_launch.rs"]
 mod runner;
 #[path = "contained_workspace_sink_request.rs"]
@@ -372,7 +374,7 @@ fn run_workspace_contained(
         Some(&authority.arguments.guard_home),
         &authority.arguments.harness,
     );
-    let (session_reads, session_tmp) = crate::contained_prompt_grants::session_inputs(
+    let (mut session_reads, session_tmp) = crate::contained_prompt_grants::session_inputs(
         entry,
         &authority.arguments.guard_home,
         &authority.arguments.harness,
@@ -417,6 +419,15 @@ fn run_workspace_contained(
     if !publish {
         grant::unchanged(&decided, grant::decided(&store))?;
     }
+    let authorized = Path::new(&authority.workspace);
+    let granted_roots = roots::granted(
+        entry,
+        first_receipt,
+        &second,
+        authority.arguments,
+        authorized,
+    );
+    session_reads.extend(granted_roots.iter().cloned());
     let exec_roots = plan_paths(&plan.exec_roots)?;
     let write_denials = plan_paths(&plan.write_denials)?;
     let private = PrivateRoot::create().ok_or_else(|| {
@@ -454,6 +465,9 @@ fn run_workspace_contained(
         }
     }
     let exit_code = launch.contained(&plan.argv)?;
+    if entry && exit_code != 0 {
+        roots::propose(authority.arguments, authorized, command, &granted_roots);
+    }
     match &plan.suffix {
         Some(suffix) if exit_code == 0 => {
             split::run_publish_steps(payload, suffix, workspace, authority, signals)

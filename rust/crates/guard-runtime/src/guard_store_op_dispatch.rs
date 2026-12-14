@@ -244,6 +244,10 @@ pub(crate) fn dispatch(
         })
         .and_then(|written| stored_row(connection, guard_home, args, owner, written)),
         "queue_blocked_approvals" => queue_blocked_approvals(connection, source, args),
+        #[cfg(unix)]
+        crate::guard_store_contained_root::METHOD => {
+            crate::guard_store_contained_root::propose(connection, guard_home, args, owner)
+        }
         "add_native_review_approval_request" => queue_with_live_wait(connection, args, |args| {
             add_native_review_approval_request(connection, source, args)
         }),

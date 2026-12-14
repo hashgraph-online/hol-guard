@@ -495,6 +495,20 @@ fn answer(
                         snapshot = Some(written);
                     }
                 }
+                #[cfg(unix)]
+                if exact_command_response.is_none() {
+                    let context = saved_decision::Context {
+                        harness: &request.harness,
+                        payload: &saved_decision_payload,
+                        recorded_payload: &evidence_payload,
+                        workspace: &workspace,
+                        home_dir: &request_home,
+                        guard_home: &guard_home,
+                        binding: &binding,
+                        hint: None,
+                    };
+                    saved_decision::root_grant::attach(&mut answered["harness_response"], &context);
+                }
                 answered
             }
         },

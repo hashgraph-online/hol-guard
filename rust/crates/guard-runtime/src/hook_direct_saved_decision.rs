@@ -455,6 +455,9 @@ mod store;
 #[path = "hook_direct_saved_lookup.rs"]
 mod lookup;
 
+#[cfg(unix)]
+#[path = "hook_direct_root_grant.rs"]
+pub(crate) mod root_grant;
 #[path = "hook_direct_site_grant.rs"]
 pub(crate) mod site_grant;
 

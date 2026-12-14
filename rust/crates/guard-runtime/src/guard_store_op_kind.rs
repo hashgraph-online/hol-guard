@@ -238,6 +238,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "resolve_matching_duplicate_requests"
         | "mark_approval_desktop_notified"
         | "add_approval_request"
+        | "propose_contained_roots"
         | "queue_blocked_approvals"
         | "add_native_review_approval_request"
         | "add_silent_native_review_approval_request"
