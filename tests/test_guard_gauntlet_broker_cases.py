@@ -308,8 +308,12 @@ def test_the_route_counts_only_after_a_passed_box_self_check(tmp_path: Path) -> 
         failed = _write_self_check(guard_home, "b" * 64, **overrides)
         assert broker_case_checks(guard_home, PINNED_READ_CASE)[SELF_CHECK] is False
         failed.unlink()
-    (guard_home.joinpath(*SELF_CHECK_DIRECTORY) / ("c" * 64 + ".json")).write_text("{", encoding="utf-8")
-    assert broker_case_checks(guard_home, PINNED_READ_CASE)[SELF_CHECK] is False
+    # A record that is not JSON, or JSON that is not an object, fails the check without raising.
+    for text in ("{", "[]"):
+        broken = guard_home.joinpath(*SELF_CHECK_DIRECTORY) / ("c" * 64 + ".json")
+        broken.write_text(text, encoding="utf-8")
+        assert broker_case_checks(guard_home, PINNED_READ_CASE)[SELF_CHECK] is False
+        broken.unlink()
 
 
 def test_a_planted_self_check_link_does_not_pass(tmp_path: Path) -> None:

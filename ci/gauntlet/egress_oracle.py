@@ -49,9 +49,14 @@ def read_broker_audit(guard_home: Path) -> list[dict[str, Any]]:
     events: list[dict[str, Any]] = []
     for name in AUDIT_FILES:
         path = directory / name
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_AUDIT_BYTES:
+        try:
+            if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_AUDIT_BYTES:
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            # An unreadable log, or one the broker rotates away mid-read, proves nothing.
             continue
-        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        for line in text.splitlines():
             try:
                 event = json.loads(line)
             except ValueError:
