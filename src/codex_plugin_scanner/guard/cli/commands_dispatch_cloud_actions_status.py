@@ -134,6 +134,7 @@ def _native_offline_status(args: argparse.Namespace, reply: _Reply, guard_home: 
         RequestWithFeatures(build),
         output_limit=limit + 1,  # The line terminator is outside the JSON frame.
         timeout_seconds=5.0,
+        bounded_input=True,
     )
     if not selected or verdict == {"schema": schema, "result": "output_limit"}:
         return None

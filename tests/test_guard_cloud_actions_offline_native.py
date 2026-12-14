@@ -69,7 +69,7 @@ def _stub_runtime(
     ) -> dict[str, object] | None:
         assert feature == "native-cloud-actions-connect-v1"
         assert command == "cloud-actions-offline-status"
-        assert bounds == {"output_limit": 65537, "timeout_seconds": 5.0}
+        assert bounds == {"output_limit": 65537, "timeout_seconds": 5.0, "bounded_input": True}
         wire = request.build((_FEATURE,) if offered else ())
         if wire is None:
             return None
@@ -166,6 +166,25 @@ def test_offline_status_does_not_claim_success_or_retry_a_failed_current_runtime
     assert code == 3
     assert json.loads(output)["reason"] == "offline_status_native_unavailable"
     assert len(requests) == 1
+
+
+def test_bounded_native_write_failure_keeps_offline_status_unavailable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from codex_plugin_scanner.guard.cli import oauth_client
+
+    requests = _stub_runtime(monkeypatch, tmp_path, offered=True, answer=None)
+    # Ordinary synthetic metadata, with the child transport entirely stubbed.
+    origins = frozenset(f"https://fixture-{index:04d}.example" for index in range(400))
+    monkeypatch.setattr(oauth_client, "configured_guard_staging_origins", lambda: origins)
+    monkeypatch.setattr(status_module, "_saved_pairing", _do_not_call)
+
+    code, output = _status(as_json=True)
+
+    assert code == 3
+    assert json.loads(output)["reason"] == "offline_status_native_unavailable"
+    assert len(requests) == 1 and 8192 < len(json.dumps(requests[0])) <= 65536
+    assert not list(tmp_path.iterdir())
 
 
 def test_installed_native_offline_status_reads_only_fixed_pairing_rows(
