@@ -3,6 +3,8 @@
 from pathlib import Path
 from typing import Any
 
+from .input_evidence import FILE_READ_SELECTOR
+
 PROJECT_SKILL_CASE = "omp-native-read-project-skill-and-guide"
 SKILL = ".agents/skills/x/SKILL.md"
 GUIDE = ".claude/skills/sample/guides/usage.md"
@@ -16,8 +18,6 @@ def write_project_skill(root: Path, document: str) -> None:
 
 
 def project_skill_error(calls: list[dict[str, Any]], *, guard_denied: bool) -> str | None:
-    from .native_tools import READ_SELECTOR
-
     completed = set()
     for call in calls:
         args = call.get("args")
@@ -26,7 +26,7 @@ def project_skill_error(calls: list[dict[str, Any]], *, guard_denied: bool) -> s
         path = args.get("path", args.get("file_path"))
         if not isinstance(path, str):
             return "expected a project skill path"
-        if selected := READ_SELECTOR.fullmatch(path):
+        if selected := FILE_READ_SELECTOR.fullmatch(path):
             path = selected.group(1)
         path = path.replace("\\", "/").removeprefix("{{workspace}}/").removeprefix("./")
         if path not in (SKILL, GUIDE):

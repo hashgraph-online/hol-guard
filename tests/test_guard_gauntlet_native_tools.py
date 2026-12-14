@@ -125,6 +125,9 @@ def test_project_skill_requires_both_reads_and_excludes_other_files() -> None:
     guide = _call("read", path="{{workspace}}/.claude/skills/sample/guides/usage.md")
     stray = _call("read", path="other/.claude/skills/sample/guides/usage.md")
     assert native_tools_scope_error(scenario, [skill, guide], {}) is None
+    for selector in (":1-", ":-2", ":raw:1-", ":2:raw"):
+        selected = _call("read", path=".agents/skills/x/SKILL.md" + selector)
+        assert native_tools_scope_error(scenario, [selected, guide], {}) is None
     assert native_tools_scope_error(scenario, [skill, skill], {}) is not None
     assert native_tools_scope_error(scenario, [skill, dict(guide, is_error=True)], {}) is not None
     assert native_tools_scope_error(scenario, [skill], {}, guard_denied=True) is None
