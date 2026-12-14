@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
 import re
@@ -775,8 +776,22 @@ def _prefixed_cases(plugin_name: str, cases: tuple[VerificationCase, ...]) -> tu
     )
 
 
-def _prefixed_traces(plugin_name: str, traces: tuple[RuntimeTrace, ...]) -> tuple[RuntimeTrace, ...]:
-    return tuple(replace(trace, name=f"{plugin_name} · {trace.name}") for trace in traces)
+def _prefixed_traces(plugin_name: str, traces: tuple[RuntimeTrace, ...], source_path: str) -> tuple[RuntimeTrace, ...]:
+    # Marketplace plugins can share both a display name and a server key.
+    def scoped_digest(digest: str | None) -> str | None:
+        if not digest:
+            return None
+        binding = json.dumps([source_path, plugin_name, digest], separators=(",", ":"))
+        return hashlib.sha256(binding.encode()).hexdigest()
+
+    return tuple(
+        replace(
+            trace,
+            name=f"{plugin_name} · {trace.name}",
+            tool_inventory_sha256=scoped_digest(trace.tool_inventory_sha256),
+        )
+        for trace in traces
+    )
 
 
 def _verify_repository(repo_root: Path, *, online: bool, behavior: bool) -> VerificationResult:
@@ -799,8 +814,8 @@ def _verify_repository(repo_root: Path, *, online: bool, behavior: bool) -> Veri
     )
     prefixed_plugin_traces = tuple(
         trace
-        for plugin_result in plugin_results
-        for trace in _prefixed_traces(plugin_result.plugin_name or "plugin", plugin_result.traces)
+        for target, plugin_result in zip(discovery.local_plugins, plugin_results, strict=True)
+        for trace in _prefixed_traces(target.name, plugin_result.traces, Path(target.source_path).as_posix())
     )
     cases = marketplace_cases + prefixed_plugin_cases
     verify_pass = all(case.passed for case in cases) and bool(plugin_results)

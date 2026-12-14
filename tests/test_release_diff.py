@@ -360,6 +360,13 @@ def test_release_diff_tracks_tool_contract_changes_when_source_and_tool_count_ma
     assert diff["status"] == "changed"
     assert diff["scoreChange"] == 0
     assert build_release_diff(baseline, baseline)["mcpToolInventory"] == "unchanged"
+    mixed = report("b" * 64)
+    resources = report(None, capabilities=["resources"])["universal"]["evidence"][0]["receipts"][0]
+    del resources["toolInventorySha256"]
+    mixed["universal"]["evidence"][0]["receipts"].append(resources)
+    assert build_release_diff(mixed, baseline)["mcpToolInventory"] == "changed"
+    resources["discoveryComplete"] = False
+    assert build_release_diff(mixed, baseline)["mcpToolInventory"] == "unknown"
     for invalid in (
         report(None),
         report("invalid"),

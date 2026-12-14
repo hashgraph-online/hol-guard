@@ -138,10 +138,12 @@ def _tool_inventories(universal: Mapping[str, object]) -> list[str] | None:
                 or receipt.get("timedOut") is not False
                 or receipt.get("redacted") is not True
                 or not isinstance(capabilities, list)
-                or "tools" not in capabilities
-                or not isinstance(digest, str)
-                or not re.fullmatch("[a-f0-9]{64}", digest)
+                or any(not isinstance(value, str) for value in capabilities)
             ):
+                return None
+            if "tools" not in capabilities and digest is None:
+                continue
+            if "tools" not in capabilities or not isinstance(digest, str) or not re.fullmatch("[a-f0-9]{64}", digest):
                 return None
             inventories.append(digest)
     return sorted(inventories) or None

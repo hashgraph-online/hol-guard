@@ -10,6 +10,18 @@ import pytest
 
 from codex_plugin_scanner.mcp_stdio_protocol import _complete_list_result, _tool_inventory
 from codex_plugin_scanner.mcp_stdio_verification import probe_mcp_stdio_server
+from codex_plugin_scanner.verification import _prefixed_traces
+from codex_plugin_scanner.verification_case import RuntimeTrace
+
+
+def test_repository_detects_tool_swaps_even_with_duplicate_display_names():
+    def bound(path, digest):
+        trace = RuntimeTrace("mcp", "local", (), 0, "", "", tool_inventory_sha256=digest * 64)
+        return _prefixed_traces("same", (trace,), path)[0].tool_inventory_sha256
+
+    before = {bound("first", "a"), bound("second", "b")}
+    assert before.isdisjoint({bound("first", "b"), bound("second", "a")})
+    assert bound("first", "a") in before
 
 
 def test_contract_digest_ignores_order_and_page_boundaries_but_tracks_same_count_changes():
