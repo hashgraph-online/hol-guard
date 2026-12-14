@@ -408,6 +408,7 @@ mod continuation_resolution_copy;
 mod continuation_store;
 #[cfg(test)]
 mod contributed_mcp_catalog_test_support;
+mod contributor_review_projection;
 mod contributed_mcp_decision_op;
 #[path = "adapters/detection/copilot_detect.rs"]
 mod copilot_detect;

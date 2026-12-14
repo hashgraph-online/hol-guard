@@ -429,12 +429,13 @@ def _dispatch_scanner_command(
 ) -> int:
     if args.command in {None, "scan", "lint", "submit"}:
         from .checks.manifest_native import NativeManifestValidationError
+        from .contributor_review import NativeContributorReviewUnavailableError
 
         command = args.command or "scan"
         dispatch = {"scan": _run_scan, "lint": _run_lint, "submit": _run_submit}
         try:
             return dispatch[command](args)
-        except NativeManifestValidationError as error:
+        except (NativeManifestValidationError, NativeContributorReviewUnavailableError) as error:
             print(f"{command.capitalize()} could not finish: {error}", file=sys.stderr)
             return 2
     if args.command == "verify":

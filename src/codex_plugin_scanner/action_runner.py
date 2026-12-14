@@ -21,7 +21,7 @@ from .action_report_native import NativeActionReportError
 from .action_scan_reports import action_report_findings, prepare_action_scan_reports
 from .cli_ui import build_verification_text
 from .config import ConfigError, load_scanner_config
-from .contributor_review import contributor_review_lines
+from .contributor_review import NativeContributorReviewUnavailableError, contributor_review_lines
 from .github_reporting import (
     ScanQualitySignals,
     build_scan_pr_comment_body,
@@ -638,7 +638,7 @@ def main() -> int:
                     universal_output=universal_output,
                 )
                 output_values["universal_path"] = universal_output
-            except NativeActionReportError as error:
+            except (NativeActionReportError, NativeContributorReviewUnavailableError) as error:
                 print(str(error), file=sys.stderr)
                 return finish(2)
         elif mode == "lint":
@@ -658,14 +658,18 @@ def main() -> int:
                 return finish(1)
             verification = verify_plugin(Path(plugin_dir).resolve(), online=online)
             artifact_path = output_path or "plugin-quality.json"
-            artifact = build_quality_artifact(
-                Path(plugin_dir).resolve(),
-                result,
-                verification,
-                policy_eval,
-                resolved_profile,
-                raw_score=raw_result.score,
-            )
+            try:
+                artifact = build_quality_artifact(
+                    Path(plugin_dir).resolve(),
+                    result,
+                    verification,
+                    policy_eval,
+                    resolved_profile,
+                    raw_score=raw_result.score,
+                )
+            except NativeContributorReviewUnavailableError as error:
+                print(str(error), file=sys.stderr)
+                return finish(2)
             write_quality_artifact(Path(artifact_path), artifact)
             rendered = json.dumps(artifact, indent=2)
             print(f"Submission artifact written to {artifact_path}")
