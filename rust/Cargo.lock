@@ -1467,6 +1467,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "guard-egress-broker"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "getrandom 0.3.4",
+ "hex",
+ "idna",
+ "rcgen",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "time",
+ "url",
+ "webpki-roots",
+ "zeroize",
+]
+
+[[package]]
 name = "guard-google-identity"
 version = "0.1.0"
 dependencies = [

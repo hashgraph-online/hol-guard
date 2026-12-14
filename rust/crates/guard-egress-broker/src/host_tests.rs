@@ -1,0 +1,130 @@
+use super::*;
+
+#[test]
+fn names_are_lowercased_and_lose_one_trailing_dot() {
+    assert_eq!(
+        Host::parse("Registry.Example.TEST."),
+        Some(Host::Name("registry.example.test".into()))
+    );
+    assert_eq!(Host::parse("example.test.."), None);
+}
+
+#[test]
+fn internationalized_names_take_their_ascii_form() {
+    assert_eq!(
+        Host::parse("bücher.example"),
+        Some(Host::Name("xn--bcher-kva.example".into()))
+    );
+}
+
+#[test]
+fn addresses_stay_addresses() {
+    assert_eq!(
+        Host::parse("192.0.2.10"),
+        Some(Host::Address("192.0.2.10".parse().unwrap()))
+    );
+    assert_eq!(
+        Host::parse("[2001:db8::1]"),
+        Some(Host::Address("2001:db8::1".parse().unwrap()))
+    );
+}
+
+#[test]
+fn numeric_spellings_of_an_address_are_refused() {
+    for spelling in [
+        "2130706433",
+        "0x7f.1",
+        "127.1",
+        "0177.0.0.1",
+        "example.0x10",
+    ] {
+        assert_eq!(Host::parse(spelling), None, "{spelling}");
+    }
+}
+
+#[test]
+fn anything_but_a_bare_host_is_refused() {
+    for spelling in [
+        "",
+        "user@example.test",
+        "example.test/path",
+        "*.example.test",
+        "-bad.example.test",
+        "a..b",
+        "example test",
+    ] {
+        assert_eq!(Host::parse(spelling), None, "{spelling:?}");
+    }
+    assert_eq!(Host::parse(&"a".repeat(64)), None);
+}
+
+#[test]
+fn authorities_need_a_port() {
+    assert_eq!(
+        Destination::parse_authority("example.test:443"),
+        Some(Destination {
+            host: Host::Name("example.test".into()),
+            port: 443
+        })
+    );
+    assert_eq!(
+        Destination::parse_authority("[::1]:8080").map(|d| d.port),
+        Some(8080)
+    );
+    for text in [
+        "example.test",
+        "example.test:",
+        "example.test:0",
+        "example.test:65536",
+        "example.test:+1",
+        "::1:80",
+    ] {
+        assert_eq!(Destination::parse_authority(text), None, "{text}");
+    }
+}
+
+#[test]
+fn local_hosts_cover_every_loopback_spelling() {
+    for text in [
+        "localhost",
+        "app.localhost",
+        "127.0.0.1",
+        "[::1]",
+        "0.0.0.0",
+        "169.254.1.1",
+    ] {
+        assert!(Host::parse(text).unwrap().is_local(), "{text}");
+    }
+    let mapped: IpAddr = "::ffff:127.0.0.1".parse().unwrap();
+    assert!(is_local_address(&mapped));
+    assert!(!Host::parse("example.test").unwrap().is_local());
+}
+
+#[test]
+fn internal_addresses_include_private_and_shared_ranges() {
+    for text in [
+        "10.1.2.3",
+        "172.16.0.1",
+        "192.168.1.1",
+        "100.64.0.1",
+        "fd00::1",
+        "fe80::1",
+        "224.0.0.1",
+        "::ffff:10.0.0.1",
+    ] {
+        let address: IpAddr = text.parse().unwrap();
+        assert!(is_internal_address(&address), "{text}");
+    }
+    let public: IpAddr = "198.51.100.7".parse().unwrap();
+    assert!(!is_internal_address(&public));
+}
+
+#[test]
+fn display_round_trips() {
+    let destination = Destination::parse_authority("[2001:db8::1]:443").unwrap();
+    assert_eq!(destination.to_string(), "[2001:db8::1]:443");
+    assert_eq!(
+        Destination::parse_authority(&destination.to_string()),
+        Some(destination)
+    );
+}

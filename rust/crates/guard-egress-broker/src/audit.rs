@@ -1,0 +1,132 @@
+//! What the broker records about each connection.
+//!
+//! One event per proxied connection. A pinned host is named, because the pin
+//! itself came from the project. An unknown host is recorded only as a short
+//! digest so the audit log does not collect the hosts an agent browsed. No
+//! path, query, header or body is ever recorded.
+
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+
+use crate::host::{Destination, Host};
+use crate::pins::PinSource;
+use crate::policy::{Refusal, Route};
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Event {
+    pub session: String,
+    pub route: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<PinSource>,
+    pub host: String,
+    pub port: u16,
+    pub sent: u64,
+    pub received: u64,
+}
+
+pub trait Audit: Send + Sync {
+    fn record(&self, event: &Event);
+}
+
+/// Records nothing. For tests and for a broker started without a log.
+pub struct NoAudit;
+
+impl Audit for NoAudit {
+    fn record(&self, _event: &Event) {}
+}
+
+pub fn route_name(route: &Route) -> &'static str {
+    match route {
+        Route::Tunnel(_) => "tunnel",
+        Route::Credential(_) => "credential",
+        Route::WebRead => "web-read",
+        Route::Deny(_) => "deny",
+    }
+}
+
+pub fn route_source(route: &Route) -> Option<PinSource> {
+    match route {
+        Route::Tunnel(source) | Route::Credential(source) => Some(*source),
+        Route::WebRead | Route::Deny(_) => None,
+    }
+}
+
+/// The host as the audit log names it.
+pub fn audit_host(destination: Option<&Destination>, pinned: bool) -> String {
+    match destination {
+        None => "unparsed".to_owned(),
+        Some(destination) if pinned || destination.host.is_local() => destination.host.to_string(),
+        Some(Destination {
+            host: Host::Address(_),
+            ..
+        }) => "address".to_owned(),
+        Some(destination) => {
+            let digest = Sha256::digest(destination.host.to_string().as_bytes());
+            format!("unknown:{}", hex::encode(&digest[..6]))
+        }
+    }
+}
+
+pub fn event(
+    session: &str,
+    route: &Route,
+    destination: Option<&Destination>,
+    sent: u64,
+    received: u64,
+) -> Event {
+    let source = route_source(route);
+    Event {
+        session: session.to_owned(),
+        route: route_name(route),
+        refusal: match route {
+            Route::Deny(refusal) => Some(refusal.code()),
+            _ => None,
+        },
+        source,
+        host: audit_host(destination, source.is_some()),
+        port: destination.map_or(0, |destination| destination.port),
+        sent,
+        received,
+    }
+}
+
+pub fn refusal_event(session: &str, refusal: Refusal, destination: Option<&Destination>) -> Event {
+    event(session, &Route::Deny(refusal), destination, 0, 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_hosts_are_recorded_as_a_digest() {
+        let destination = Destination::parse_authority("unknown.example.test:443").unwrap();
+        let recorded = event("s", &Route::WebRead, Some(&destination), 10, 20);
+        assert!(recorded.host.starts_with("unknown:"));
+        assert!(!recorded.host.contains("example"));
+        assert_eq!(recorded.route, "web-read");
+    }
+
+    #[test]
+    fn pinned_hosts_are_named() {
+        let destination = Destination::parse_authority("code.example.test:443").unwrap();
+        let recorded = event(
+            "s",
+            &Route::Tunnel(PinSource::RepositoryRemote),
+            Some(&destination),
+            1,
+            2,
+        );
+        assert_eq!(recorded.host, "code.example.test");
+        assert_eq!(recorded.source, Some(PinSource::RepositoryRemote));
+    }
+
+    #[test]
+    fn refusals_carry_their_code() {
+        let recorded = refusal_event("s", Refusal::RawAddress, None);
+        assert_eq!(recorded.refusal, Some("broker_raw_address"));
+        assert_eq!(recorded.host, "unparsed");
+    }
+}

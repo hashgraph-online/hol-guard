@@ -1,0 +1,59 @@
+//! HOL Guard's egress broker (Silent Sandbox, GSB-T065 to T078).
+//!
+//! A contained command has no network of its own. Its one route out is this
+//! broker: an HTTP proxy on loopback that knows which session each
+//! connection belongs to and decides where the connection may go.
+//!
+//! - A host the project already uses (its remotes, registries, harness
+//!   provider and read catalog) is pinned and passes through as a tunnel.
+//! - Any other host gets the web-read rule under the standard profile: the
+//!   broker terminates TLS with a box-local authority and admits only a
+//!   bounded `GET` or `HEAD` with no body. The strict profile refuses it.
+//! - Local services are reached only on ports the user pinned. Guard's own
+//!   ports and the broker itself are always refused.
+//! - Names are resolved here, never in the box, and an answer that points at
+//!   a private or local address is refused whole.
+//!
+//! Every refusal is one line the box can read, and every connection leaves
+//! one audit event that names a pinned host but only digests an unknown one.
+
+pub mod audit;
+pub mod authority;
+pub mod host;
+pub mod pins;
+pub mod policy;
+pub mod request;
+pub mod resolve;
+pub mod server;
+pub mod session;
+pub mod splice;
+mod terminate;
+
+pub use audit::{Audit, Event, NoAudit};
+pub use authority::{Authority, AuthorityError};
+pub use host::{Destination, Host};
+pub use pins::{PinInputs, PinSource, Pins};
+pub use policy::{Context, Profile, Refusal, Route};
+pub use resolve::{Resolve, SystemResolver};
+pub use server::{Broker, Config, Parts};
+pub use session::Session;
+
+/// The TLS client configuration the broker uses toward real hosts: the
+/// public web roots, the ring provider, HTTP/1.1 only.
+pub fn public_upstream_tls() -> Result<std::sync::Arc<rustls::ClientConfig>, rustls::Error> {
+    upstream_tls(rustls::RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    })
+}
+
+pub fn upstream_tls(
+    roots: rustls::RootCertStore,
+) -> Result<std::sync::Arc<rustls::ClientConfig>, rustls::Error> {
+    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    let mut config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    Ok(std::sync::Arc::new(config))
+}

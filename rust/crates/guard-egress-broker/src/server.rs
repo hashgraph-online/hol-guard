@@ -1,0 +1,359 @@
+//! The broker listener (GSB-T065).
+//!
+//! One loopback listener serves every session. Each connection is one proxy
+//! request: a `CONNECT` or a plain-HTTP request in absolute form. The number
+//! of live connections is capped; past the cap the broker answers `503` and
+//! closes. Every read and write has a deadline, and every buffer is fixed.
+
+use std::collections::HashMap;
+use std::io::{self, Write};
+use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, RwLock};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use crate::audit::{self, Audit};
+use crate::authority::Authority;
+use crate::host::{Destination, Host};
+use crate::policy::{self, Refusal, Route};
+use crate::request::{read_head, Head};
+use crate::resolve::Resolve;
+use crate::session::{presented_key, Session};
+use crate::splice::splice;
+use crate::terminate;
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub max_connections: usize,
+    /// How long a connection may sit with no bytes in either direction.
+    pub idle: Duration,
+    pub connect_timeout: Duration,
+    /// The most response bytes a web-read request may return to the box.
+    pub max_web_read_response: u64,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            max_connections: 64,
+            idle: Duration::from_secs(120),
+            connect_timeout: Duration::from_secs(10),
+            max_web_read_response: 64 * 1024 * 1024,
+        }
+    }
+}
+
+pub(crate) struct Shared {
+    pub(crate) config: Config,
+    sessions: RwLock<HashMap<[u8; 32], Arc<Session>>>,
+    pub(crate) authority: Arc<Authority>,
+    pub(crate) resolver: Arc<dyn Resolve>,
+    pub(crate) audit: Arc<dyn Audit>,
+    pub(crate) upstream_tls: Arc<rustls::ClientConfig>,
+    active: AtomicUsize,
+    port: u16,
+}
+
+pub struct Broker {
+    shared: Arc<Shared>,
+    stop: Arc<AtomicBool>,
+    accept: Option<JoinHandle<()>>,
+}
+
+/// The pieces a broker is built from. `upstream_tls` verifies the real
+/// hosts the broker connects to when it terminates TLS.
+pub struct Parts {
+    pub config: Config,
+    pub authority: Arc<Authority>,
+    pub resolver: Arc<dyn Resolve>,
+    pub audit: Arc<dyn Audit>,
+    pub upstream_tls: Arc<rustls::ClientConfig>,
+}
+
+impl Broker {
+    /// Bind a loopback port and start accepting.
+    pub fn start(parts: Parts) -> io::Result<Self> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        let port = listener.local_addr()?.port();
+        let shared = Arc::new(Shared {
+            config: parts.config,
+            sessions: RwLock::new(HashMap::new()),
+            authority: parts.authority,
+            resolver: parts.resolver,
+            audit: parts.audit,
+            upstream_tls: parts.upstream_tls,
+            active: AtomicUsize::new(0),
+            port,
+        });
+        let stop = Arc::new(AtomicBool::new(false));
+        let accept = {
+            let shared = shared.clone();
+            let stop = stop.clone();
+            thread::Builder::new()
+                .name("guard-broker-accept".to_owned())
+                .spawn(move || accept_loop(listener, shared, stop))?
+        };
+        Ok(Broker {
+            shared,
+            stop,
+            accept: Some(accept),
+        })
+    }
+
+    pub fn port(&self) -> u16 {
+        self.shared.port
+    }
+
+    /// Register a session. The broker's own port is added to the session's
+    /// reserved ports so a box cannot loop a request back through it.
+    pub fn open(&self, mut session: Session) -> Arc<Session> {
+        session.context.reserved_ports.insert(self.shared.port);
+        let session = Arc::new(session);
+        if let Ok(mut sessions) = self.shared.sessions.write() {
+            sessions.insert(session.key(), session.clone());
+        }
+        session
+    }
+
+    /// Forget a session. Connections it already opened run to their end.
+    pub fn close(&self, session: &Session) {
+        if let Ok(mut sessions) = self.shared.sessions.write() {
+            sessions.remove(&session.key());
+        }
+    }
+
+    pub fn active_connections(&self) -> usize {
+        self.shared.active.load(Ordering::SeqCst)
+    }
+}
+
+impl Drop for Broker {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        // Wake the blocking accept so the loop sees the flag.
+        let _ = TcpStream::connect_timeout(
+            &SocketAddr::from((Ipv4Addr::LOCALHOST, self.shared.port)),
+            Duration::from_millis(200),
+        );
+        if let Some(accept) = self.accept.take() {
+            let _ = accept.join();
+        }
+    }
+}
+
+fn accept_loop(listener: TcpListener, shared: Arc<Shared>, stop: Arc<AtomicBool>) {
+    for stream in listener.incoming() {
+        if stop.load(Ordering::SeqCst) {
+            return;
+        }
+        let Ok(mut stream) = stream else { continue };
+        let admitted = shared
+            .active
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |active| {
+                (active < shared.config.max_connections).then_some(active + 1)
+            })
+            .is_ok();
+        if !admitted {
+            let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
+            let _ = respond(&mut stream, 503, Refusal::Busy);
+            let _ = stream.shutdown(Shutdown::Both);
+            shared
+                .audit
+                .record(&audit::refusal_event("", Refusal::Busy, None));
+            continue;
+        }
+        let worker_shared = shared.clone();
+        let spawned = thread::Builder::new()
+            .name("guard-broker-conn".to_owned())
+            .spawn(move || {
+                serve(stream, &worker_shared);
+                worker_shared.active.fetch_sub(1, Ordering::SeqCst);
+            });
+        if spawned.is_err() {
+            shared.active.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+}
+
+fn serve(mut stream: TcpStream, shared: &Shared) {
+    let idle = Some(shared.config.idle);
+    if stream.set_read_timeout(idle).is_err() || stream.set_write_timeout(idle).is_err() {
+        return;
+    }
+    let (head, rest) = match read_head(&mut stream) {
+        Ok(parsed) => parsed,
+        Err(refusal) => {
+            let _ = respond(&mut stream, 400, refusal);
+            return;
+        }
+    };
+    let Some(session) = identify(shared, &head) else {
+        let _ = respond(&mut stream, 407, Refusal::ProxyIdentity);
+        shared
+            .audit
+            .record(&audit::refusal_event("", Refusal::ProxyIdentity, None));
+        return;
+    };
+    let outcome = if head.method == "CONNECT" {
+        connect(stream, shared, &session, &head, rest)
+    } else {
+        terminate::plain(stream, shared, &session, &head, rest)
+    };
+    shared.audit.record(&outcome);
+}
+
+fn identify(shared: &Shared, head: &Head) -> Option<Arc<Session>> {
+    let presented = head.single("proxy-authorization").ok()??;
+    let key = presented_key(presented)?;
+    shared.sessions.read().ok()?.get(&key).cloned()
+}
+
+fn connect(
+    mut stream: TcpStream,
+    shared: &Shared,
+    session: &Session,
+    head: &Head,
+    rest: Vec<u8>,
+) -> audit::Event {
+    let Some(destination) = Destination::parse_authority(&head.target) else {
+        let _ = respond(&mut stream, 400, Refusal::BadRequest);
+        return audit::refusal_event(&session.id, Refusal::BadRequest, None);
+    };
+    let route = policy::route(&session.context, &destination);
+    match route {
+        Route::Deny(refusal) => {
+            let _ = respond(&mut stream, 403, refusal);
+            audit::event(&session.id, &route, Some(&destination), 0, 0)
+        }
+        Route::Tunnel(_) => {
+            let upstream = match open_upstream(shared, session, &destination, &route) {
+                Ok(upstream) => upstream,
+                Err(refusal) => {
+                    let _ = respond(&mut stream, 502, refusal);
+                    return audit::event(
+                        &session.id,
+                        &Route::Deny(refusal),
+                        Some(&destination),
+                        0,
+                        0,
+                    );
+                }
+            };
+            if stream
+                .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                .is_err()
+            {
+                return audit::event(&session.id, &route, Some(&destination), 0, 0);
+            }
+            let mut upstream = upstream;
+            if !rest.is_empty() && upstream.write_all(&rest).is_err() {
+                return audit::event(&session.id, &route, Some(&destination), 0, 0);
+            }
+            let (sent, received) = splice(stream, upstream);
+            audit::event(
+                &session.id,
+                &route,
+                Some(&destination),
+                sent + rest.len() as u64,
+                received,
+            )
+        }
+        Route::WebRead | Route::Credential(_) => {
+            terminate::tls(stream, shared, session, &destination, route, rest)
+        }
+    }
+}
+
+/// Connect to a destination the route admitted. A local destination is a
+/// pinned development service and is reached on loopback directly; a name
+/// is resolved here and refused if it lands on an internal address.
+pub(crate) fn open_upstream(
+    shared: &Shared,
+    session: &Session,
+    destination: &Destination,
+    route: &Route,
+) -> Result<TcpStream, Refusal> {
+    let addresses: Vec<SocketAddr> = if destination.host.is_local() {
+        vec![SocketAddr::from((Ipv4Addr::LOCALHOST, destination.port))]
+    } else {
+        if matches!(route, Route::WebRead) {
+            // Each lookup of an unknown name spends budget: the name itself
+            // is data leaving the box.
+            let Host::Name(name) = &destination.host else {
+                return Err(Refusal::RawAddress);
+            };
+            session.budget().charge(name.len() as u64 + 16)?;
+        }
+        shared
+            .resolver
+            .resolve(&destination.host, destination.port)?
+    };
+    let mut last = Refusal::Upstream;
+    for address in addresses {
+        match TcpStream::connect_timeout(&address, shared.config.connect_timeout) {
+            Ok(stream) => {
+                let idle = Some(shared.config.idle);
+                stream
+                    .set_read_timeout(idle)
+                    .and_then(|()| stream.set_write_timeout(idle))
+                    .map_err(|_| Refusal::Upstream)?;
+                return Ok(stream);
+            }
+            Err(_) => last = Refusal::Upstream,
+        }
+    }
+    Err(last)
+}
+
+/// The one-sentence answer a box client sees for a refusal. No link, no
+/// approval, no wait (the same rule as every in-box denial note).
+pub fn refusal_text(refusal: Refusal) -> &'static str {
+    match refusal {
+        Refusal::GuardService | Refusal::LocalService => {
+            "HOL Guard's sandbox does not reach local services the project has not declared."
+        }
+        Refusal::RawAddress => "HOL Guard's sandbox reaches the network by host name only.",
+        Refusal::UnknownHost => {
+            "HOL Guard's strict sandbox reaches only hosts this project uses."
+        }
+        Refusal::WebReadMethod | Refusal::WebReadBody | Refusal::WebReadTarget => {
+            "HOL Guard's sandbox sends only short GET and HEAD requests to hosts this project does not use."
+        }
+        Refusal::WebReadBudget => {
+            "HOL Guard's sandbox has used this session's allowance for hosts this project does not use."
+        }
+        Refusal::InternalAddress => {
+            "HOL Guard's sandbox does not reach private network addresses."
+        }
+        Refusal::Unresolved => "HOL Guard's sandbox could not resolve that host name.",
+        Refusal::BadRequest => "HOL Guard's sandbox could not read that request.",
+        Refusal::ProxyIdentity => "HOL Guard's sandbox proxy did not recognize this session.",
+        Refusal::Busy => "HOL Guard's sandbox proxy is busy; try again shortly.",
+        Refusal::Upstream => "HOL Guard's sandbox could not reach that host.",
+    }
+}
+
+pub(crate) fn respond(stream: &mut impl Write, status: u16, refusal: Refusal) -> io::Result<()> {
+    let reason = match status {
+        400 => "Bad Request",
+        403 => "Forbidden",
+        407 => "Proxy Authentication Required",
+        502 => "Bad Gateway",
+        503 => "Service Unavailable",
+        _ => "Error",
+    };
+    let body = refusal_text(refusal);
+    let challenge = if status == 407 {
+        "Proxy-Authenticate: Basic realm=\"HOL Guard\"\r\n"
+    } else {
+        ""
+    };
+    write!(
+        stream,
+        "HTTP/1.1 {status} {reason}\r\nX-Guard-Refusal: {}\r\n{challenge}Content-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        refusal.code(),
+        body.len()
+    )?;
+    stream.flush()
+}

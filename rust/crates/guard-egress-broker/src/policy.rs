@@ -1,0 +1,146 @@
+//! Where a box connection goes (GSB-T069, T072, T073).
+//!
+//! The decision is a pure function of the session's pins, its profile, the
+//! hosts the broker lends a credential to, and the destination. It never
+//! looks at the box, so nothing the box writes changes it.
+
+use std::collections::BTreeSet;
+
+use serde::Serialize;
+
+use crate::host::{Destination, Host};
+use crate::pins::{PinSource, Pins};
+
+/// The session profile. `Strict` denies every host that is not pinned.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Profile {
+    #[default]
+    Standard,
+    Strict,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Refusal {
+    /// The approval center, Guard's sockets, or the broker itself.
+    GuardService,
+    /// A local port the user has not pinned as a development service.
+    LocalService,
+    /// A raw IP address that is not local. Clients reach the network by name.
+    RawAddress,
+    /// The strict profile and a host that is not pinned.
+    UnknownHost,
+    /// A request to an unknown host that is not a bounded `GET` or `HEAD`.
+    WebReadMethod,
+    WebReadBody,
+    WebReadTarget,
+    /// The session spent its outbound budget for unknown hosts.
+    WebReadBudget,
+    /// A name that resolves to a private or local address.
+    InternalAddress,
+    /// The name did not resolve, or resolved to nothing usable.
+    Unresolved,
+    /// A malformed or oversize request head, or a bad session credential.
+    BadRequest,
+    ProxyIdentity,
+    /// The broker is at its connection limit.
+    Busy,
+    /// The upstream did not answer in time or refused.
+    Upstream,
+}
+
+impl Refusal {
+    pub fn code(self) -> &'static str {
+        match self {
+            Refusal::GuardService => "broker_guard_service",
+            Refusal::LocalService => "broker_local_service",
+            Refusal::RawAddress => "broker_raw_address",
+            Refusal::UnknownHost => "broker_unknown_host",
+            Refusal::WebReadMethod => "broker_web_read_method",
+            Refusal::WebReadBody => "broker_web_read_body",
+            Refusal::WebReadTarget => "broker_web_read_target",
+            Refusal::WebReadBudget => "broker_web_read_budget",
+            Refusal::InternalAddress => "broker_internal_address",
+            Refusal::Unresolved => "broker_unresolved",
+            Refusal::BadRequest => "broker_bad_request",
+            Refusal::ProxyIdentity => "broker_proxy_identity",
+            Refusal::Busy => "broker_busy",
+            Refusal::Upstream => "broker_upstream",
+        }
+    }
+}
+
+/// How the broker carries a connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Route {
+    /// Bytes pass through untouched. The client verifies the host itself.
+    Tunnel(PinSource),
+    /// The broker terminates TLS with the box authority because it lends a
+    /// credential to this host and must see what it lends it to.
+    Credential(PinSource),
+    /// An unknown host under the web-read rule: the broker terminates TLS and
+    /// admits only bounded `GET` and `HEAD` requests with no body.
+    WebRead,
+    Deny(Refusal),
+}
+
+/// The fixed facts a route decision needs besides the destination.
+#[derive(Clone, Debug, Default)]
+pub struct Context {
+    pub profile: Profile,
+    pub pins: Pins,
+    /// Hosts the broker holds a credential for. Empty until the credential
+    /// adapters land; a credential host is always pinned as well.
+    pub credential_hosts: BTreeSet<Host>,
+    /// Local ports that belong to Guard: the approval center, the daemon and
+    /// the broker's own listener. These are refused even if pinned.
+    pub reserved_ports: BTreeSet<u16>,
+}
+
+pub fn route(context: &Context, destination: &Destination) -> Route {
+    if destination.host.is_local() {
+        if context.reserved_ports.contains(&destination.port) {
+            return Route::Deny(Refusal::GuardService);
+        }
+        return match context.pins.service(destination.port) {
+            Some(source) => Route::Tunnel(source),
+            None => Route::Deny(Refusal::LocalService),
+        };
+    }
+    if matches!(destination.host, Host::Address(_)) {
+        return Route::Deny(Refusal::RawAddress);
+    }
+    if let Some(source) = context.pins.source(&destination.host) {
+        if context.credential_hosts.contains(&destination.host) {
+            return Route::Credential(source);
+        }
+        return Route::Tunnel(source);
+    }
+    match context.profile {
+        Profile::Strict => Route::Deny(Refusal::UnknownHost),
+        Profile::Standard => Route::WebRead,
+    }
+}
+
+/// The longest request target the web-read rule admits.
+pub const MAX_WEB_READ_TARGET: usize = 2048;
+
+/// The web-read rule for one request to an unknown host. `body` is whether
+/// the request carries any body at all, by length or by chunked encoding.
+pub fn web_read(method: &str, target_len: usize, body: bool) -> Result<(), Refusal> {
+    if method != "GET" && method != "HEAD" {
+        return Err(Refusal::WebReadMethod);
+    }
+    if body {
+        return Err(Refusal::WebReadBody);
+    }
+    if target_len > MAX_WEB_READ_TARGET {
+        return Err(Refusal::WebReadTarget);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "policy_tests.rs"]
+mod tests;
