@@ -22,6 +22,12 @@ Run it locally without an account. Use the CLI and local dashboard to manage pro
 
 <!-- hol-sponsors:start -->
 ### Sponsors
+#### Platinum sponsors
+
+<p align="center">
+<a href="https://www.godaddy.com/"><img src="https://raw.githubusercontent.com/hashgraph-online/hol-guard/6d144296a3731812ffbd9ba210abaf00b6e2de39/assets/godaddy-sponsor-platinum.svg" alt="GoDaddy" width="240" height="96" /></a>
+</p>
+
 #### Gold sponsors
 
 <p align="center">
