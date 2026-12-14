@@ -14,6 +14,9 @@
 
 use serde_json::Value;
 
+mod string_fields;
+pub use string_fields::{read_string_fields, StringFields};
+
 const MAX_DEPTH: usize = 900;
 const MAX_INT_DIGITS: usize = 4300;
 
@@ -298,18 +301,8 @@ pub const SURROGATE_ESCAPE: char = '\u{F0800}';
 /// Parse legacy JSON into strings that distinguish lone surrogates from all
 /// Unicode scalars. A lone surrogate encodes as a prefix and a mapped scalar.
 pub fn parse_escaping_lone_surrogates(text: &str) -> Result<PyVal, JsonFailure> {
-    parse_escaping_lone_surrogates_with_int_limit(text, MAX_INT_DIGITS)
-}
-
-/// Preserve the calling Python process's decimal integer limit. A zero
-/// limit means the caller has disabled its conversion limit.
-pub fn parse_escaping_lone_surrogates_with_int_limit(
-    text: &str,
-    max_int_digits: usize,
-) -> Result<PyVal, JsonFailure> {
     let mut parser = Parser::new(text, false, char::REPLACEMENT_CHARACTER, true);
     parser.escape_surrogates = true;
-    parser.max_int_digits = max_int_digits;
     parse_parser(parser).map(|(value, _)| value)
 }
 

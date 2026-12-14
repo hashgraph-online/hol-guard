@@ -16,7 +16,7 @@ class _AdvisoryStore(Protocol):
     def list_cached_advisories(self, limit: int | None = 100) -> list[dict[str, object]]: ...
 
 
-_FEATURE = "guard-store-advisory-cli-read-v3"
+_FEATURE = "guard-store-advisory-cli-read-v4"
 _INVALID_PAGE = "native_advisory_cache_invalid"
 
 
@@ -52,13 +52,14 @@ def read_advisory_command(
     # replies so an invalid page cannot loop or print a partial report.
     while True:
         page = store._native_store_call(
-            "read_cached_advisory_cli_page_v3",
+            "read_cached_advisory_cli_page_v4",
             {
                 "advisory_id_json": None if advisory_id is None else json.dumps(advisory_id),
                 "min_severity": min_severity,
                 "limit": remaining,
                 "after": after,
                 "max_int_digits": max_int_digits,
+                "validate_depth": min(128, max(1, sys.getrecursionlimit() // 2)),
             },
         )
         if not isinstance(page, dict):
@@ -91,15 +92,23 @@ def read_advisory_command(
             )
         ):
             raise sqlite3.DatabaseError(_INVALID_PAGE)
-        if advisory_id is not None and len(records) > 1:
-            raise sqlite3.DatabaseError(_INVALID_PAGE)
+        lookup_selected = False
         for record in records:
-            if not isinstance(record, list) or len(record) != 3 or not all(isinstance(value, str) for value in record):
+            if not isinstance(record, list) or not all(isinstance(value, str) for value in record):
                 raise sqlite3.DatabaseError(_INVALID_PAGE)
-            key, timestamp, payload = cast("list[str]", record)
+            values = cast("list[str]", record)
+            if len(values) == 1:
+                # Validate the active decoder's stack budget for deep rows
+                # Rust already rejected from the report. Do not select here.
+                _ = json.loads(values[0])
+                continue
+            if len(values) != 3 or (advisory_id is not None and lookup_selected):
+                raise sqlite3.DatabaseError(_INVALID_PAGE)
+            key, timestamp, payload = values
             item: object = json.loads(payload)
             if not isinstance(item, dict):
                 raise sqlite3.DatabaseError(_INVALID_PAGE)
+            lookup_selected = True
             if advisory_id is None or not items:
                 items.append({"cache_key": key, "updated_at": timestamp, **cast("dict[str, object]", item)})
         if not more:

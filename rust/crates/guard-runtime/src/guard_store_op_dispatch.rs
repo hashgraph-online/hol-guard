@@ -225,7 +225,7 @@ pub(crate) fn dispatch(
         "list_local_cli_items" => local_cli_inventory::list_items(connection, args),
         "cache_advisories" => advisory_cache::cache(connection, args),
         "list_cached_advisories" => advisory_cache::list(connection, args),
-        "read_cached_advisory_cli_page_v3" => advisory_cache::cli_page(connection, args),
+        "read_cached_advisory_cli_page_v4" => advisory_cache::cli_page(connection, args),
         "consume_native_review_approval" => native_review_consume::consume(connection, args),
         "matching_native_review_block" => native_review_consume::matching_block(connection, args),
         "settle_native_review_reuse" => crate::hook_review_pause_op::settle_reuse(connection, args),

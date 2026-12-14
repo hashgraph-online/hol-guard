@@ -2,8 +2,7 @@
 //! newest-first reads behind the advisory CLI, product view and projection.
 
 use guard_runtime_pyjson::{
-    escaped_code_points, parse_escaping_lone_surrogates,
-    parse_escaping_lone_surrogates_with_int_limit, PyVal,
+    escaped_code_points, parse_escaping_lone_surrogates, read_string_fields, PyVal,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -13,7 +12,7 @@ use crate::guard_store_args::Args;
 use crate::guard_store_db::{exec, query_all, query_each, StoreError, StoreResult};
 use crate::guard_store_json::{dumps_sorted, py_strip};
 
-pub(crate) const CLI_READ_FEATURE: &str = "guard-store-advisory-cli-read-v3";
+pub(crate) const CLI_READ_FEATURE: &str = "guard-store-advisory-cli-read-v4";
 
 const INVALID_PAYLOAD: StoreError = StoreError::Invalid("native_advisory_payload_invalid");
 const INVALID_ARGS: StoreError = StoreError::Invalid("native_guard_store_args_invalid");
@@ -168,41 +167,45 @@ pub(crate) fn cli_page(connection: &Connection, args: &Args) -> StoreResult<Valu
         })
         .transpose()?;
     let max_int_digits = usize::try_from(args.int("max_int_digits")?).map_err(|_| INVALID_ARGS)?;
+    let validate_depth = usize::try_from(args.int("validate_depth")?).map_err(|_| INVALID_ARGS)?;
     let min_rank = args.opt_str("min_severity")?.and_then(severity_rank);
     let raw = cli_raw_page(connection, args)?;
     let rows = raw["rows"].as_array().ok_or(INVALID_PAYLOAD)?;
     let mut items = Vec::new();
+    let mut found_lookup = false;
     for row in rows {
         let payload = row["payload_json"].as_str().ok_or(INVALID_PAYLOAD)?;
-        let parsed = match parse_escaping_lone_surrogates_with_int_limit(payload, max_int_digits) {
-            Ok(parsed) => parsed,
-            // Preserve the original public decoding error on corrupt cache data.
-            // This cell is never printed or treated as a usable partial result.
-            Err(_) => return Ok(json!({"invalid_payload": payload})),
-        };
-        if parsed.as_dict().is_none() {
-            continue;
-        }
-        let selected = if let Some(id) = advisory_id.as_deref() {
-            items.is_empty()
-                && ["advisory_id", "id"].iter().any(|key| {
-                    parsed
-                        .get(key)
-                        .and_then(PyVal::as_str)
-                        .is_some_and(|value| escaped_code_points(value).eq(escaped_code_points(id)))
+        let parsed =
+            match read_string_fields(payload, ["advisory_id", "id", "severity"], max_int_digits) {
+                Ok(parsed) => parsed,
+                // Preserve the original decoding error without printing partial results.
+                Err(_) => return Ok(json!({"invalid_payload": payload})),
+            };
+        let selected = parsed.values.is_some_and(|[alias, id, severity]| {
+            if let Some(requested) = advisory_id.as_deref() {
+                !found_lookup
+                    && [alias, id]
+                        .into_iter()
+                        .flatten()
+                        .any(|value| escaped_code_points(&value).eq(escaped_code_points(requested)))
+            } else {
+                min_rank.is_none_or(|rank| {
+                    severity
+                        .as_deref()
+                        .and_then(severity_rank)
+                        .is_some_and(|actual| actual >= rank)
                 })
-        } else {
-            min_rank.is_none_or(|rank| {
-                parsed
-                    .get("severity")
-                    .and_then(PyVal::as_str)
-                    .and_then(severity_rank)
-                    .is_some_and(|actual| actual >= rank)
-            })
-        };
+            }
+        });
         if !selected {
+            if parsed.depth >= validate_depth {
+                // Native still owns selection. In a deep discarded row the
+                // caller must verify its own live decoder recursion budget.
+                items.push(json!([payload]));
+            }
             continue;
         }
+        found_lookup |= advisory_id.is_some();
         // SQLite rowid tables permit NULL in a TEXT PRIMARY KEY. Match the
         // old read's str(None) before the CLI overlays the payload fields.
         let publisher_key = match &row["publisher_key"] {
@@ -246,6 +249,10 @@ mod cli_tests {
             .unwrap()
             .entry("max_int_digits")
             .or_insert(json!(4300));
+        args.as_object_mut()
+            .unwrap()
+            .entry("validate_depth")
+            .or_insert(json!(128));
         cli_page(db, &Args(args.as_object().unwrap())).unwrap()
     }
 
@@ -267,6 +274,26 @@ mod cli_tests {
                 assert_eq!(page(&db, args.clone())["items"], json!([]));
             }
         }
+    }
+
+    #[test]
+    fn deep_legacy_rows_keep_native_selection_and_decoder_validation_separate() {
+        let db = database();
+        let deep = format!(
+            r#"{{"id":"deep","severity":"low","sample":{}null{}}}"#,
+            "[".repeat(905),
+            "]".repeat(905)
+        );
+        let selected = r#"{"id":"selected","severity":"high"}"#;
+        seed(&db, "selected", selected, "z");
+        seed(&db, "deep", &deep, "a");
+        let listing = page(&db, json!({"min_severity":"high"}));
+        assert_eq!(
+            listing["items"],
+            json!([["selected", "z", selected], [&deep]])
+        );
+        let explain = page(&db, json!({"advisory_id_json":r#""deep""#}));
+        assert_eq!(explain["items"], json!([["deep", "a", deep]]));
     }
 
     #[test]

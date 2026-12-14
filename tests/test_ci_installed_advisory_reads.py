@@ -67,7 +67,7 @@ def test_advisory_probe_binds_cached_runtime_to_sealed_wheel(
         capabilities=SimpleNamespace(
             build_sha="c" * 40 if defect == "build" else cached_sha,
             runtime_version="3.62.0",
-            features=() if defect == "feature" else ("guard-store-advisory-cli-read-v3",),
+            features=() if defect == "feature" else ("guard-store-advisory-cli-read-v4",),
         ),
     )
     monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: status)

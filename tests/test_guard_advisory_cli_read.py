@@ -66,7 +66,7 @@ def test_late_capable_read_never_returns_a_partial_list_or_match(
             pytest.fail(f"a capable read must not fall back (limit={limit})")
 
         def _native_store_call(self, method: str, args: dict[str, object]) -> dict[str, object]:
-            assert method == "read_cached_advisory_cli_page_v3"
+            assert method == "read_cached_advisory_cli_page_v4"
             self.calls.append(args)
             cursor = {"rowid": 1, "updated_at": "z"}
             if len(self.calls) == 1:
@@ -101,7 +101,7 @@ def test_late_capable_read_never_returns_a_partial_list_or_match(
     assert store.calls[1]["advisory_id_json"] == ('"sample"' if lookup else None)
 
 
-@pytest.mark.parametrize("draft_feature", ["guard-store-advisory-cli-read-v1", "guard-store-advisory-cli-read-v2"])
+@pytest.mark.parametrize("draft_feature", [f"guard-store-advisory-cli-read-v{n}" for n in (1, 2, 3)])
 def test_previous_draft_runtime_does_not_receive_the_new_advisory_wire(
     draft_feature: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -197,3 +197,42 @@ def test_public_filter_cannot_hide_a_row_the_caller_cannot_decode(
             assert [item["id"] for item in json.loads(capsys.readouterr().out)["items"]] == ["selected"]
     finally:
         sys.set_int_max_str_digits(current)
+
+
+def test_public_filter_keeps_valid_deep_legacy_rows_out_of_the_report(
+    native_hook_force: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del native_hook_force
+    home = tmp_path / "guard"
+    store = GuardStore(home)
+    assert store.cache_advisories([{"id": "selected", "severity": "high"}], "z") == 1
+    nested = "[" * 905 + "null" + "]" * 905
+    with store._connect() as connection:
+        _ = connection.execute(
+            "insert into publisher_cache values (?, ?, ?)",
+            ("deep", f'{{"id":"deep","severity":"low","sample":{nested}}}', "a"),
+        )
+    status = native_runtime_status()
+    assert status.capabilities is not None
+    if advisory_cache_read._FEATURE in status.capabilities.features:
+        monkeypatch.setattr(GuardStore, "list_cached_advisories", lambda *_a, **_k: pytest.fail("legacy read"))
+
+    args = ["guard", "advisories", "--home", str(home), "list", "--severity", "high", "--json"]
+    previous = sys.getrecursionlimit()
+    try:
+        sys.setrecursionlimit(2000)
+        assert main(args) == 0
+        assert [item["id"] for item in json.loads(capsys.readouterr().out)["items"]] == ["selected"]
+        sys.setrecursionlimit(400)
+        try:
+            _ = json.loads(nested)
+        except RecursionError:
+            # Some versions bind the JSON decoder to the interpreter limit.
+            assert main(args) == 1
+            output = capsys.readouterr()
+            assert not output.out and "recursion" in output.err.lower()
+        else:
+            assert main(args) == 0
+            assert [item["id"] for item in json.loads(capsys.readouterr().out)["items"]] == ["selected"]
+    finally:
+        sys.setrecursionlimit(previous)

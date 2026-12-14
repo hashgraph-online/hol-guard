@@ -73,7 +73,7 @@ def _check_package(wheel: Path) -> Path:
         or not identity.sha256 == manifest.runtime_sha256 == expected["runtime_sha256"] == runtime_sha
         or not capabilities.build_sha == manifest.source_sha == expected["source_sha"]
         or capabilities.runtime_version != manifest.package_version
-        or "guard-store-advisory-cli-read-v3" not in capabilities.features
+        or "guard-store-advisory-cli-read-v4" not in capabilities.features
     ):
         raise RuntimeError("installed runtime identity or advisory read capability did not verify")
 
@@ -94,7 +94,7 @@ def _exercise(console: Path, root: Path) -> None:
         if method == "list_cached_advisories":
             raise AssertionError("the compatible installed runtime must not use the legacy store read")
         result: object = real_call(store, method, args, busy_timeout_seconds=busy_timeout_seconds)
-        if method == "read_cached_advisory_cli_page_v3":
+        if method == "read_cached_advisory_cli_page_v4":
             reads.append(args)
         return result
 
@@ -151,13 +151,30 @@ def _exercise(console: Path, root: Path) -> None:
         assert json.loads(_console(console, home, "explain", "null-key", "--json")) == expected_legacy
         assert "Legacy advisory sample" in _console(console, home, "explain", "null-key")
 
+        # An established decoder can accept a deep row that the native
+        # general-purpose JSON value parser cannot materialize.
+        depth = "[" * 905 + "null" + "]" * 905
+        with store._connect() as connection:
+            _ = connection.execute(
+                "insert into publisher_cache values (?, ?, ?)",
+                ("deep-legacy", f'{{"id":"deep-legacy","severity":"low","sample":{depth}}}', "2026-10-18T00:00:00Z"),
+            )
+        previous_depth = sys.getrecursionlimit()
+        try:
+            sys.setrecursionlimit(2000)
+            report = json.loads(_console(console, home, "list", "--severity", "high", "--json"))
+            assert report["items"] == [expected_legacy, visible_result]
+        finally:
+            sys.setrecursionlimit(previous_depth)
+
         # The filtered report must still report a decoding error in a later,
         # nonmatching cache row under the calling process's smaller limit.
         with store._connect() as connection:
             digits = "7" * 700
-            connection.execute(
+            payload = f'{{"id":"filtered-digits","severity":"low","sample":-{digits}}}'
+            _ = connection.execute(
                 "insert into publisher_cache values (?, ?, ?)",
-                ("filtered-digits", f'{{"id":"filtered-digits","severity":"low","sample":-{digits}}}', "a"),
+                ("filtered-digits", payload, "2026-10-19T00:00:00Z"),
             )
         previous = sys.get_int_max_str_digits()
         errors = io.StringIO()
@@ -187,6 +204,7 @@ def _exercise(console: Path, root: Path) -> None:
         (None, 100, "high", None),
         ('"null-key"', None, None, None),
         ('"null-key"', None, None, None),
+        (None, 100, "high", None),
         (None, 100, "high", None),
     ]
     assert reads[-1]["max_int_digits"] == 640
