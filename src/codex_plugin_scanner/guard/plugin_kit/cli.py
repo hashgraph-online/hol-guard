@@ -759,11 +759,10 @@ def _stats(args: argparse.Namespace) -> int:
     from . import stats
 
     try:
-        report = stats.stats_report(args.slug, as_json=args.json)
+        stats.stats_report(args.slug, as_json=args.json, emit=lambda text: print(text, end=""))
     except stats.PluginStatsError as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2
-    print(report, end="")
     return 0
 
 

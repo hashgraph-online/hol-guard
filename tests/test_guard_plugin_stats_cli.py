@@ -9,7 +9,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Mapping
 from email.message import Message
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -263,9 +263,9 @@ def test_matching_native_stats_reports_the_same_content(
     assert len(requests) == 1
 
 
-@pytest.mark.parametrize("bounded", [False, True])
+@pytest.mark.parametrize("compatibility", [None, "output_limit", "python_compatibility", "unknown"])
 def test_native_stats_does_not_repeat_the_http_request_after_reporting(
-    requests: list[urllib.request.Request], monkeypatch: pytest.MonkeyPatch, bounded: bool
+    requests: list[urllib.request.Request], monkeypatch: pytest.MonkeyPatch, compatibility: str | None
 ) -> None:
     schema = "guard.plugin-stats-report.v1"
 
@@ -281,12 +281,75 @@ def test_native_stats_does_not_repeat_the_http_request_after_reporting(
                 "max_bytes": 65536,
                 "timeout_seconds": 20,
             }
-        return {"schema": schema, "result": "output_limit"} if bounded else None
+        return {"schema": schema, "result": compatibility} if compatibility is not None else None
 
     monkeypatch.setattr(stats, "runtime_answer", native)
     code, out, err = run(["plugin", "stats", "acme/toolgate", "--json"], monkeypatch)
     assert len(requests) == 1
-    if bounded:
+    if compatibility in ("output_limit", "python_compatibility"):
         assert (code, json.loads(out), err) == (0, STATS, "")
     else:
         assert code == 2 and out == "" and "could not prepare" in err
+
+
+def test_legacy_wide_terminal_report_emits_lines_individually() -> None:
+    rows: list[dict[str, object]] = [{} for _ in range(75)]
+    data: dict[str, object] = {"attestedInstalls": {"minMachines": "x" * 32_000, "byRuntime": rows}}
+    line_count = 0
+    byte_count = 0
+
+    def emit(text: str) -> None:
+        nonlocal line_count, byte_count
+        assert len(text) < 33_000 and text.endswith("\n") and text.count("\n") == 1
+        line_count += 1
+        byte_count += len(text)
+
+    stats._legacy_render(data, as_json=False, emit=emit)
+    assert line_count == 82
+    assert byte_count > 2 * 1024 * 1024
+
+
+def test_legacy_extreme_nesting_reports_a_controlled_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def recurse(_data: bytes) -> object:
+        raise RecursionError("test interpreter recursion limit")
+
+    monkeypatch.setattr(json, "loads", recurse)
+    payload = b'{"apiVersion":"v1"}'
+    with pytest.raises(stats.PluginStatsError, match="not valid JSON"):
+        _ = stats._legacy_parse("acme/toolgate", payload)
+
+
+@pytest.mark.parametrize(
+    ("body", "as_json"),
+    [
+        (b'{"apiVersion":"v1","plugin":["\\u2028"]}', False),
+        (b'{"apiVersion":"v1","extra":{"\\udb80\\udc00":1,"\\ud800":2}}', True),
+        (b'{"apiVersion":"v1","extra":"' + bytes.fromhex("eda080") + b'"}', True),
+        ('{"apiVersion":"v1","extra":"\ud800"}'.encode("utf-16", "surrogatepass"), True),
+        (b'{"apiVersion":"v1","extra":' + b"[" * 910 + b"0" + b"]" * 910 + b"}", False),
+    ],
+    ids=["nested-text", "distinct-unicode-keys", "utf8-surrogatepass", "utf16-surrogatepass", "deep-text"],
+)
+def test_matching_native_stats_preserves_legacy_format_at_explicit_limits(
+    requests: list[urllib.request.Request],
+    monkeypatch: pytest.MonkeyPatch,
+    body: bytes,
+    as_json: bool,
+) -> None:
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+
+    if not runtime_offers("native-plugin-stats-report-v1"):
+        pytest.skip("matching native listing report is not installed")
+
+    def transport(request: urllib.request.Request, *, timeout: float) -> Reply:
+        assert request.get_header("Authorization") == "Bearer holp_abc.secret"
+        assert timeout == 20
+        requests.append(request)
+        return Reply(body)
+
+    monkeypatch.setattr(stats, "managed_urlopen", transport)
+    data = cast("Mapping[str, object]", json.loads(body))
+    expected = (json.dumps(data, indent=2, sort_keys=True) if as_json else "\n".join(stats.render_stats(data))) + "\n"
+    code, out, err = run(["plugin", "stats", "acme/toolgate", *(["--json"] if as_json else [])], monkeypatch)
+    assert (code, out, err) == (0, expected, "")
+    assert [request.full_url for request in requests] == ["https://hol.org/api/v1/guard/plugins/acme%2Ftoolgate/stats"]

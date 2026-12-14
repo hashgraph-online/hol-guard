@@ -84,6 +84,9 @@ fn evaluate(bytes: &[u8]) -> Option<Value> {
                 Ok(body) => json!({"schema": SCHEMA, "result": "report", "body": body}),
                 Err(ReportError::Message(message)) => error(&message),
                 Err(ReportError::OutputLimit) => output_limit(),
+                Err(ReportError::PythonCompatibility) => {
+                    json!({"schema": SCHEMA, "result": "python_compatibility"})
+                }
             }
         }
     };

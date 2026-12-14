@@ -14,7 +14,7 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
 from typing import cast
 
 from ...version import __version__
@@ -81,7 +81,7 @@ def _legacy_parse(slug: str, reply: bytes | int | None) -> dict[str, object]:
         raise PluginStatsError("The stats from HOL were larger than expected.")
     try:
         stats = cast("object", json.loads(reply))
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:
         raise PluginStatsError("The stats from HOL were not valid JSON.") from error
     if isinstance(stats, dict):
         result = cast("dict[str, object]", stats)
@@ -119,11 +119,19 @@ def _native_check(answer: dict[str, object] | None) -> dict[str, object]:
     return answer
 
 
-def _legacy_render(result: Mapping[str, object], *, as_json: bool) -> str:
-    return (json.dumps(result, indent=2, sort_keys=True) if as_json else "\n".join(render_stats(result))) + "\n"
+def _legacy_render(result: Mapping[str, object], *, as_json: bool, emit: Callable[[str], None]) -> None:
+    try:
+        if as_json:
+            emit(json.dumps(result, indent=2, sort_keys=True) + "\n")
+        else:
+            # Preserve the old report without retaining all repeated lines.
+            for line in _iter_stats_lines(result):
+                emit(line + "\n")
+    except RecursionError as error:
+        raise PluginStatsError("The stats from HOL were not valid JSON.") from error
 
 
-def stats_report(slug: str, *, as_json: bool) -> str:
+def stats_report(slug: str, *, as_json: bool, emit: Callable[[str], None]) -> None:
     """Use the selected native report while keeping credential-bearing I/O here."""
     # An empty key must make no HTTP request, even with an incompatible runtime.
     key = os.environ.get(KEY_ENV, "").strip()
@@ -138,7 +146,8 @@ def stats_report(slug: str, *, as_json: bool) -> str:
 
     prepared = _native_answer(RequestWithFeatures(prepare))
     if not selected:
-        return _legacy_render(fetch_stats(slug, read_key()), as_json=as_json)
+        _legacy_render(fetch_stats(slug, read_key()), as_json=as_json, emit=emit)
+        return
     request = _native_check(prepared)
     # Verify the exact first-party destination and existing I/O limits before
     # attaching a credential. Native output cannot redirect a managed request.
@@ -168,10 +177,11 @@ def stats_report(slug: str, *, as_json: bool) -> str:
             }
         )
     )
-    if answer == {"schema": _NATIVE_SCHEMA, "result": "output_limit"}:
-        # The already received response can be rendered locally without another
-        # network request, when the historical report is wider than the wire.
-        return _legacy_render(_legacy_parse(slug, reply), as_json=as_json)
+    if set(answer) == {"schema", "result"} and answer.get("result") in ("output_limit", "python_compatibility"):
+        # Reuse the received bytes only for explicit wire or Python-format
+        # compatibility limits, never for an unknown runtime failure.
+        _legacy_render(_legacy_parse(slug, reply), as_json=as_json, emit=emit)
+        return
     body = answer.get("body")
     if (
         answer.get("result") == "report"
@@ -179,7 +189,8 @@ def stats_report(slug: str, *, as_json: bool) -> str:
         and isinstance(body, str)
         and body.endswith("\n")
     ):
-        return body
+        emit(body)
+        return
     raise PluginStatsError(_NATIVE_UNAVAILABLE)
 
 
@@ -201,32 +212,35 @@ def _legacy_mapping(value: object) -> Mapping[str, object] | None:
 
 
 def render_stats(stats: Mapping[str, object]) -> list[str]:
+    return list(_iter_stats_lines(stats))
+
+
+def _iter_stats_lines(stats: Mapping[str, object]) -> Iterator[str]:
     listing = _legacy_mapping(stats.get("listing")) or {}
     window = _legacy_mapping(listing.get("window")) or {}
     start = str(window.get("from") or "")[:10]
     end = str(window.get("to") or "")[:10]
-    lines = [f"{stats.get('plugin')}", "", f"Listing, last {window.get('days', 28)} days ({start} to {end} UTC)"]
+    yield f"{stats.get('plugin')}"
+    yield ""
+    yield f"Listing, last {window.get('days', 28)} days ({start} to {end} UTC)"
     if listing.get("measured"):
-        lines += [
-            f"  views            {_count(listing.get('views'))}",
-            f"  unique visitors  {_count(listing.get('uniqueVisitors'))}",
-            f"  install clicks   {_count(listing.get('installClicks'))}",
-        ]
+        yield f"  views            {_count(listing.get('views'))}"
+        yield f"  unique visitors  {_count(listing.get('uniqueVisitors'))}"
+        yield f"  install clicks   {_count(listing.get('installClicks'))}"
     else:
-        lines.append("  not measured yet")
+        yield "  not measured yet"
     installs = _legacy_mapping(stats.get("attestedInstalls"))
-    lines.append("")
+    yield ""
     if installs is None:
-        lines.append("Attested installs: none reported yet")
-        return lines
-    minimum = installs.get("minMachines")
-    lines.append(f"Attested installs, week {installs.get('week')} (counts under {minimum} machines are withheld)")
-    lines.append(f"  machines         {_install_count(installs.get('machines'), minimum)}")
+        yield "Attested installs: none reported yet"
+        return
+    minimum = str(installs.get("minMachines"))
+    yield f"Attested installs, week {installs.get('week')} (counts under {minimum} machines are withheld)"
+    yield f"  machines         {_install_count(installs.get('machines'), minimum)}"
     if "viaGuard" in installs:
-        lines.append(f"  via hol-guard    {_install_count(installs.get('viaGuard'), minimum)}")
+        yield f"  via hol-guard    {_install_count(installs.get('viaGuard'), minimum)}"
     by_runtime = installs.get("byRuntime")
     for entry in cast("list[object]", by_runtime) if isinstance(by_runtime, list) else []:
         cell = _legacy_mapping(entry)
         if cell is not None:
-            lines.append(f"  {cell.get('runtime')!s:<16} {_install_count(cell.get('machines'), minimum)}")
-    return lines
+            yield f"  {cell.get('runtime')!s:<16} {_install_count(cell.get('machines'), minimum)}"

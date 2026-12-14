@@ -4,7 +4,7 @@
 
 use std::fmt::Write as _;
 
-use crate::hook_env_stamp::{dumps, write_string};
+use crate::hook_env_stamp::dumps;
 use crate::pyjson::{self, PyVal};
 
 pub(crate) const RESPONSE_LIMIT: usize = 64 * 1024;
@@ -45,6 +45,7 @@ pub(crate) enum Reply<'a> {
 pub(crate) enum ReportError {
     Message(String),
     OutputLimit,
+    PythonCompatibility,
 }
 
 impl From<String> for ReportError {
@@ -65,54 +66,61 @@ pub(crate) fn report(slug: &str, reply: Reply<'_>, json: bool) -> Result<String,
         }
         Reply::Unavailable => return Err(UNAVAILABLE.to_owned().into()),
         Reply::Body(bytes) if bytes.len() > RESPONSE_LIMIT => {
-            return Err(TOO_LARGE.to_owned().into())
+            return Err(TOO_LARGE.to_owned().into());
         }
         Reply::Body(bytes) => bytes,
     };
-    let body = decode_json_bytes(bytes).ok_or_else(|| INVALID_JSON.to_owned())?;
-    let parsed =
-        pyjson::parse_mapping_lone_surrogates(&body).map_err(|_| INVALID_JSON.to_owned())?;
-    if parsed.mapped && parsed.collision {
-        return Err(INVALID_JSON.to_owned().into());
-    }
-    if parsed.value.get("apiVersion").and_then(PyVal::as_str) != Some("v1") {
+    let body = decode_json_bytes(bytes)?;
+    let parsed = pyjson::parse_escaping_lone_surrogates(&body).map_err(|error| match error {
+        pyjson::JsonFailure::Unrepresentable => ReportError::PythonCompatibility,
+        _ => ReportError::Message(INVALID_JSON.to_owned()),
+    })?;
+    if parsed.get("apiVersion").and_then(PyVal::as_str) != Some("v1") {
         return Err(WRONG_SHAPE.to_owned().into());
     }
     let mut rendered = String::new();
     if json {
-        pretty_json(&parsed.value, parsed.mapped, 0, &mut rendered)?;
+        pretty_json(&parsed, 0, &mut rendered)?;
+        push_text_line(&mut rendered, "")?;
     } else {
-        rendered = render_stats(&parsed.value).join("\n");
-        if parsed.mapped {
-            rendered = crate::hook_env_stamp::backslash_surrogates(&rendered);
-        }
-    }
-    rendered.push('\n');
-    if rendered.len() >= MAX_RENDER_BYTES {
-        return Err(ReportError::OutputLimit);
+        render_stats(&parsed, &mut rendered)?;
     }
     Ok(rendered)
 }
 
 /// json.loads(bytes) detects UTF-8 (optionally BOM), UTF-16 and UTF-32.
-fn decode_json_bytes(bytes: &[u8]) -> Option<String> {
+fn decode_json_bytes(bytes: &[u8]) -> Result<String, ReportError> {
     match bytes {
         [0, 0, 0xfe, 0xff, rest @ ..] => decode_wide(rest, 4, false),
         [0xff, 0xfe, 0, 0, rest @ ..] => decode_wide(rest, 4, true),
         [0xfe, 0xff, rest @ ..] => decode_wide(rest, 2, false),
         [0xff, 0xfe, rest @ ..] => decode_wide(rest, 2, true),
-        [0xef, 0xbb, 0xbf, rest @ ..] => std::str::from_utf8(rest).ok().map(str::to_owned),
+        [0xef, 0xbb, 0xbf, rest @ ..] => decode_utf8(rest),
         [0, 0, _, _, ..] => decode_wide(bytes, 4, false),
         [0, _, _, _, ..] | [0, _] => decode_wide(bytes, 2, false),
         [_, 0, 0, 0, ..] => decode_wide(bytes, 4, true),
         [_, 0, _, _, ..] | [_, 0] => decode_wide(bytes, 2, true),
-        _ => std::str::from_utf8(bytes).ok().map(str::to_owned),
+        _ => decode_utf8(bytes),
     }
 }
 
-fn decode_wide(bytes: &[u8], width: usize, little: bool) -> Option<String> {
+fn decode_utf8(bytes: &[u8]) -> Result<String, ReportError> {
+    std::str::from_utf8(bytes).map(str::to_owned).map_err(|_| {
+        // Python decodes JSON response bytes with surrogatepass. Hand it only
+        // this known representation boundary and let it validate the full bytes.
+        if bytes.windows(3).any(|unit| {
+            unit[0] == 0xed && (0xa0..=0xbf).contains(&unit[1]) && (0x80..=0xbf).contains(&unit[2])
+        }) {
+            ReportError::PythonCompatibility
+        } else {
+            ReportError::Message(INVALID_JSON.to_owned())
+        }
+    })
+}
+
+fn decode_wide(bytes: &[u8], width: usize, little: bool) -> Result<String, ReportError> {
     if !bytes.len().is_multiple_of(width) {
-        return None;
+        return Err(INVALID_JSON.to_owned().into());
     }
     if width == 2 {
         let units = bytes.chunks_exact(2).map(|c| {
@@ -125,7 +133,7 @@ fn decode_wide(bytes: &[u8], width: usize, little: bool) -> Option<String> {
         });
         char::decode_utf16(units)
             .collect::<Result<String, _>>()
-            .ok()
+            .map_err(|_| ReportError::PythonCompatibility)
     } else {
         bytes
             .chunks_exact(4)
@@ -136,28 +144,16 @@ fn decode_wide(bytes: &[u8], width: usize, little: bool) -> Option<String> {
                 } else {
                     u32::from_be_bytes(word)
                 };
-                char::from_u32(unit)
+                if (0xd800..=0xdfff).contains(&unit) {
+                    return Err(ReportError::PythonCompatibility);
+                }
+                char::from_u32(unit).ok_or_else(|| INVALID_JSON.to_owned().into())
             })
             .collect()
     }
 }
 
-fn mapped_code_points(key: &str) -> impl Iterator<Item = u32> + '_ {
-    key.chars().map(|character| {
-        if pyjson::in_surrogate_plane(character) {
-            character as u32 - pyjson::SURROGATE_PLANE_BASE + 0xd800
-        } else {
-            character as u32
-        }
-    })
-}
-
-fn pretty_json(
-    value: &PyVal,
-    mapped: bool,
-    depth: usize,
-    out: &mut String,
-) -> Result<(), ReportError> {
+fn pretty_json(value: &PyVal, depth: usize, out: &mut String) -> Result<(), ReportError> {
     if out.len() >= MAX_RENDER_BYTES {
         return Err(ReportError::OutputLimit);
     }
@@ -169,11 +165,7 @@ fn pretty_json(
         PyVal::Dict(entries) if !entries.is_empty() => {
             let mut sorted: Vec<_> = entries.iter().collect();
             sorted.sort_by(|(left, _), (right, _)| {
-                if mapped {
-                    mapped_code_points(left).cmp(mapped_code_points(right))
-                } else {
-                    left.cmp(right)
-                }
+                pyjson::escaped_code_points(left).cmp(pyjson::escaped_code_points(right))
             });
             out.push('{');
             for (index, (key, item)) in sorted.into_iter().enumerate() {
@@ -181,9 +173,9 @@ fn pretty_json(
                     out.push(',');
                 }
                 indent(out, depth + 1);
-                write_string(key, true, mapped, out);
+                out.push_str(&crate::codex_live_operation::ascii_literal(key));
                 out.push_str(": ");
-                pretty_json(item, mapped, depth + 1, out)?;
+                pretty_json(item, depth + 1, out)?;
             }
             indent(out, depth);
             out.push('}');
@@ -195,21 +187,52 @@ fn pretty_json(
                     out.push(',');
                 }
                 indent(out, depth + 1);
-                pretty_json(item, mapped, depth + 1, out)?;
+                pretty_json(item, depth + 1, out)?;
             }
             indent(out, depth);
             out.push(']');
         }
-        _ => dumps(value, true, mapped, out),
+        PyVal::Str(text) => out.push_str(&crate::codex_live_operation::ascii_literal(text)),
+        _ => dumps(value, true, false, out),
     }
     Ok(())
 }
 
-fn python_str(value: Option<&PyVal>) -> String {
-    value.map_or_else(
-        || "None".to_owned(),
-        crate::claude_hook_bridge_render::py_str,
-    )
+fn python_str(value: Option<&PyVal>) -> Result<String, ReportError> {
+    let Some(value) = value else {
+        return Ok("None".to_owned());
+    };
+    if let PyVal::Str(text) = value {
+        return pyjson::escaped_code_points(text)
+            .map(|code| char::from_u32(code).ok_or(ReportError::PythonCompatibility))
+            .collect();
+    }
+    if matches!(value, PyVal::Dict(_) | PyVal::List(_)) && !ascii_repr(value) {
+        // CPython's nested repr distinguishes printable Unicode categories.
+        // The shared native repr helper only promises the ASCII projection.
+        return Err(ReportError::PythonCompatibility);
+    }
+    Ok(crate::claude_hook_bridge_render::py_str(value))
+}
+
+fn ascii_repr(value: &PyVal) -> bool {
+    match value {
+        PyVal::Str(value) => value.is_ascii(),
+        PyVal::List(values) => values.iter().all(ascii_repr),
+        PyVal::Dict(entries) => entries
+            .iter()
+            .all(|(key, value)| key.is_ascii() && ascii_repr(value)),
+        _ => true,
+    }
+}
+
+fn push_text_line(out: &mut String, line: &str) -> Result<(), ReportError> {
+    if out.len() + line.len() + 1 >= MAX_RENDER_BYTES {
+        return Err(ReportError::OutputLimit);
+    }
+    out.push_str(line);
+    out.push('\n');
+    Ok(())
 }
 
 fn marked_count(value: Option<&PyVal>, fallback: impl FnOnce() -> String) -> String {
@@ -233,60 +256,61 @@ fn get<'a>(parent: Option<&'a PyVal>, field: &str) -> Option<&'a PyVal> {
     parent.and_then(|value| value.get(field))
 }
 
-fn render_stats(stats: &PyVal) -> Vec<String> {
+fn render_stats(stats: &PyVal, out: &mut String) -> Result<(), ReportError> {
+    let mut line = |text: &str| push_text_line(out, text);
     let listing = stats.get("listing");
     let window = get(listing, "window");
-    let date = |field| {
-        get(window, field)
-            .filter(|v| v.truthy())
-            .map_or_else(String::new, |v| {
-                python_str(Some(v)).chars().take(10).collect()
-            })
+    let date = |field| match get(window, field).filter(|v| v.truthy()) {
+        Some(value) => Ok(python_str(Some(value))?
+            .chars()
+            .take(10)
+            .collect::<String>()),
+        None => Ok::<String, ReportError>(String::new()),
     };
-    let days = get(window, "days").map_or_else(|| "28".to_owned(), |v| python_str(Some(v)));
-    let mut lines = vec![
-        python_str(stats.get("plugin")),
-        String::new(),
-        format!(
-            "Listing, last {days} days ({} to {} UTC)",
-            date("from"),
-            date("to")
-        ),
-    ];
+    let days = match get(window, "days") {
+        Some(value) => python_str(Some(value))?,
+        None => "28".to_owned(),
+    };
+    line(&python_str(stats.get("plugin"))?)?;
+    line("")?;
+    line(&format!(
+        "Listing, last {days} days ({} to {} UTC)",
+        date("from")?,
+        date("to")?
+    ))?;
     if get(listing, "measured").is_some_and(PyVal::truthy) {
         for (field, prefix) in [
             ("views", "  views            "),
             ("uniqueVisitors", "  unique visitors  "),
             ("installClicks", "  install clicks   "),
         ] {
-            lines.push(format!(
+            line(&format!(
                 "{prefix}{}",
                 marked_count(get(listing, field), || "not measured".to_owned())
-            ));
+            ))?;
         }
     } else {
-        lines.push("  not measured yet".to_owned());
+        line("  not measured yet")?;
     }
-    lines.push(String::new());
+    line("")?;
     let installs = stats
         .get("attestedInstalls")
         .filter(|value| value.as_dict().is_some());
     let Some(installs) = installs else {
-        lines.push("Attested installs: none reported yet".to_owned());
-        return lines;
+        return line("Attested installs: none reported yet");
     };
-    let minimum = python_str(installs.get("minMachines"));
-    let week = python_str(installs.get("week"));
+    let minimum = python_str(installs.get("minMachines"))?;
+    let week = python_str(installs.get("week"))?;
     let count = |value| marked_count(value, || format!("under {minimum}"));
-    lines.push(format!(
+    line(&format!(
         "Attested installs, week {week} (counts under {minimum} machines are withheld)"
-    ));
-    lines.push(format!(
+    ))?;
+    line(&format!(
         "  machines         {}",
         count(installs.get("machines"))
-    ));
+    ))?;
     if let Some(via_guard) = installs.get("viaGuard") {
-        lines.push(format!("  via hol-guard    {}", count(Some(via_guard))));
+        line(&format!("  via hol-guard    {}", count(Some(via_guard))))?;
     }
     for cell in installs
         .get("byRuntime")
@@ -294,11 +318,11 @@ fn render_stats(stats: &PyVal) -> Vec<String> {
         .unwrap_or_default()
     {
         if cell.as_dict().is_some() {
-            let runtime = python_str(cell.get("runtime"));
-            lines.push(format!("  {runtime:<16} {}", count(cell.get("machines"))));
+            let runtime = python_str(cell.get("runtime"))?;
+            line(&format!("  {runtime:<16} {}", count(cell.get("machines"))))?;
         }
     }
-    lines
+    Ok(())
 }
 
 #[cfg(test)]
