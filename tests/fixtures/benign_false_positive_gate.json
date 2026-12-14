@@ -15773,6 +15773,61 @@
       "expect": "allow"
     },
     {
+      "id": "gh-pr-create-single-quoted-markdown-code-spans",
+      "fix_area": "gh",
+      "harnesses": ["claude-code", "codex", "omp", "zcode", "cursor", "qoder"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr create -B main -t 'fix(retry): stop at `max_retries`' -b '## Summary\n- Read `src/retry/limit.ts` -> stop at the limit.\n- Prefer `$(cmd)` to backticks in `scripts/{a,b}.sh`.'"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-gh-pr-create-markdown-code-spans",
+      "fix_area": "gh",
+      "harnesses": ["claude-code", "codex", "omp", "zcode", "cursor", "qoder"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr create -d -B main -t 'fix(retry): stop at `max_retries`' -b 'Reads `src/retry/limit.ts` and shares `src/retry/{limit,backoff}.ts` -> retry.'"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-gh-pr-edit-markdown-substitution-text",
+      "fix_area": "gh",
+      "harnesses": ["claude-code", "codex", "omp", "zcode", "cursor", "qoder"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr edit 12 -t 'docs: explain `$(cmd)` syntax' -b 'Prefer `$(cmd)` to backticks; see `docs/shell.md`.'"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-gh-issue-comment-markdown-code-spans",
+      "fix_area": "gh",
+      "harnesses": ["claude-code", "codex", "omp", "zcode", "cursor", "qoder"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh issue comment 7 -b 'Fixed by `parse_input` -> `validate`.'"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-gh-pr-create-double-quoted-backtick-body",
+      "fix_area": "gh",
+      "harnesses": ["claude-code", "codex", "omp", "zcode", "cursor", "qoder"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr create -B main -t 'fix' -b \"Adds `id` output.\""
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
       "id": "gh-pr-create-one-letter-repo-readme-body",
       "fix_area": "gh",
       "harnesses": ["claude-code", "codex", "omp", "zcode", "cursor", "qoder"],
