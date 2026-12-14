@@ -116,12 +116,24 @@ fn internal_addresses_include_private_and_shared_ranges() {
         "fe80::1",
         "224.0.0.1",
         "::ffff:10.0.0.1",
+        "192.0.0.8",
+        "198.18.0.1",
+        "198.19.255.1",
+        "::10.0.0.1",
+        "64:ff9b::a00:1",
+        "64:ff9b::7f00:1",
+        "64:ff9b:1::1",
+        "2002:a00:1::1",
+        "2002:7f00:1::1",
+        "2001:0:4136:e378::1",
     ] {
         let address: IpAddr = text.parse().unwrap();
         assert!(is_internal_address(&address), "{text}");
     }
-    let public: IpAddr = "198.51.100.7".parse().unwrap();
-    assert!(!is_internal_address(&public));
+    for text in ["198.51.100.7", "64:ff9b::c633:6407", "2002:c633:6407::1"] {
+        let public: IpAddr = text.parse().unwrap();
+        assert!(!is_internal_address(&public), "{text}");
+    }
 }
 
 #[test]
