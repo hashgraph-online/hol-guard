@@ -123,7 +123,7 @@ pub(super) fn render(
             })
             .unwrap_or(false)
     } else if params.get("record_post_tool_activity") == Some(&Value::Bool(true))
-        && matches!(event, "PostToolUse" | "PostToolUseFailure")
+        && POST_ACTIVITY.contains(&event)
     {
         store
             .and_then(|store| {
@@ -151,6 +151,17 @@ pub(super) fn render(
     ]))
 }
 
+const PERMISSION_HOSTS: &[&str] = &["codex", "copilot", "devin", "zcode", "muse"];
+const POST_ACTIVITY: &[&str] = &["PostToolUse", "PostToolUseFailure"];
+
+fn unavailable_code(event: &str) -> &'static str {
+    match event {
+        "PreToolUse" => "native_pre_tool_unavailable",
+        "PostToolUse" => "native_post_tool_unavailable",
+        _ => "native_hook_event_unavailable",
+    }
+}
+
 fn response(
     harness: &str,
     event: &str,
@@ -166,7 +177,7 @@ fn response(
                     "hookSpecificOutput": {"hookEventName": "PermissionRequest"},
                 }));
             }
-            "codex" | "copilot" | "devin" | "zcode" | "muse" => {
+            host if PERMISSION_HOSTS.contains(&host) => {
                 return Ok(json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest"}}));
             }
             _ => {}
@@ -198,11 +209,7 @@ fn response(
     let reason_code = params
         .get("reason_code")
         .and_then(Value::as_str)
-        .unwrap_or(match event {
-            "PreToolUse" => "native_pre_tool_unavailable",
-            "PostToolUse" => "native_post_tool_unavailable",
-            _ => "native_hook_event_unavailable",
-        });
+        .unwrap_or_else(|| unavailable_code(event));
     let prompt_reason = params
         .get("prompt_reason")
         .and_then(Value::as_str)

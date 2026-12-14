@@ -198,8 +198,8 @@ pub(super) fn run() -> Result<(), String> {
         [command, flag]
             if command == crate::contributor_review_projection::COMMAND && flag == "--stdin" =>
         {
-            let bytes = read_stdin_bounded()?;
-            write_json(&crate::contributor_review_projection::project(&bytes)?)
+            let response = crate::contributor_review_projection::run_command(io::stdin().lock())?;
+            write_bytes_response(&response)
         }
         [command, flag] if desktop_core_onedir::is_command(command) && flag == "--stdin" => {
             let response = desktop_core_onedir::run_command(io::stdin().lock())?;
@@ -740,6 +740,12 @@ pub(super) fn run() -> Result<(), String> {
         [command, flag, rounds] if command == "provider-decide-bench" && flag == "--iterations" => {
             write_json(&crate::provider_integration_decide_bench::run(rounds)?)
         }
+        [command, flag]
+            if command == crate::harness_scanner_coverage::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::harness_scanner_coverage::project(&bytes)?)
+        }
         [command, flag] if command == "command-model" && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             let response = oneshot::evaluate_command_model_bytes(&bytes)?;
@@ -854,6 +860,10 @@ pub(super) fn run() -> Result<(), String> {
         {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::plugin_stats_report_request::run_request(&bytes))
+        }
+        [command, flag] if command == crate::scanner_score_dimensions::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_score_dimensions::project(&bytes)?)
         }
         [command, flag] if command == crate::scanner_ci_report::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;

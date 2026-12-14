@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import time
 from collections import Counter
-from collections.abc import Sequence
-from heapq import merge
+from collections.abc import Iterator, Sequence
 from importlib.resources import files
-from itertools import groupby
 from typing import cast
 
 from .guard.mdm.runtime_request import runtime_answer
+from .guard.native_process_stop_scope import native_process_stop_requested
 from .models import SEVERITY_ORDER, Finding, ScanResult
 from .version import __version__
 
@@ -24,16 +24,14 @@ _COPY = cast(
     ),
 )
 REVIEW_STEPS = tuple(_COPY["steps"])
-_SCHEMA = "guard.scanner-contributor-review.v1"
-_FEATURE = "native-scanner-contributor-review-v1"
+_SCHEMA = "guard.scanner-contributor-review.v2"
+_FEATURE = "native-scanner-contributor-review-v2"
 _COMMAND = "scanner-contributor-review"
-# One deadline and bounded stateless frames keep report coverage complete
-# without silently switching authority on a runtime that offers this feature.
-_MAX_FRAME_ROWS = 4096
-_MAX_FRAMES = 64
-_MAX_REPLY_BYTES = 96 * 1024
-_Rank = tuple[int, ...]
-_RankedRow = tuple[_Rank, int, int]
+_MAX_ROWS = 262_144  # The historical 64 * 4096 cap.
+_RANK_BYTES = 3
+_COLUMNS = 12
+_ROW_BYTES = _RANK_BYTES * _COLUMNS
+_MAX_REPLY_BYTES = _MAX_ROWS * 9 + 128
 _ERROR = "native_scanner_contributor_review_unavailable"
 
 
@@ -73,107 +71,244 @@ def _legacy_groups(findings: tuple[Finding, ...]) -> list[tuple[Finding, int]]:
     return [(finding, counts[finding]) for finding in sorted(counts, key=_finding_key)]
 
 
-def _numeric_rows(findings: tuple[Finding, ...], deadline: float) -> list[_Rank]:
-    # Intern each column independently, including the separate nullness flags.
-    # Neither an original value nor a hash of one leaves Python. Rust receives
-    # only ordinal relationships and performs the lexicographic evidence sort.
-    columns = cast(Sequence[tuple[str | int, ...]], list(zip(*map(_finding_key, findings), strict=True)))
-    ranks: list[list[int]] = []
-    for values in columns:
-        if time.monotonic() >= deadline:
-            raise NativeContributorReviewUnavailableError(_ERROR)
+def _check_budget(deadline: float) -> None:
+    if time.monotonic() >= deadline or native_process_stop_requested():
+        raise NativeContributorReviewUnavailableError(_ERROR)
+
+
+def _pack_ranks(findings: tuple[Finding, ...], deadline: float, *, width: int = _RANK_BYTES) -> bytearray:
+    # Encode only relative order/equality, never original values or their hashes.
+    columns: list[list[str | int]] = [[] for _ in range(_COLUMNS)]
+    for index, finding in enumerate(findings):
+        if index % 4096 == 0:
+            _check_budget(deadline)
+        for column, value in zip(columns, _finding_key(finding), strict=True):
+            column.append(value)
+    stride = width * _COLUMNS
+    packed = bytearray(len(findings) * stride)
+    for column, values in enumerate(columns):
+        _check_budget(deadline)
         order = {value: rank for rank, value in enumerate(sorted(set(values)))}
-        ranks.append([order[value] for value in values])
-    return list(zip(*ranks, strict=True))
+        offset = column * width
+        for index, value in enumerate(values):
+            if index % 4096 == 0:
+                _check_budget(deadline)
+            start = index * stride + offset
+            packed[start : start + width] = order[value].to_bytes(width, "big")
+    return packed
 
 
-def _frame_groups(reply: dict[str, object], rows: Sequence[_Rank], offset: int) -> list[_RankedRow]:
+def _validated_groups(
+    reply: dict[str, object],
+    packed: bytearray,
+    findings: tuple[Finding, ...],
+    deadline: float,
+) -> list[tuple[Finding, int]]:
     groups = reply.get("groups")
     if set(reply) != {"schema", "groups"} or reply["schema"] != _SCHEMA or not isinstance(groups, list):
         raise NativeContributorReviewUnavailableError(_ERROR)
-    typed_groups = cast(list[object], groups)
-    if len(typed_groups) > len(rows):
+    members = cast(list[object], groups)
+    count = len(findings)
+    if len(members) > count:
         raise NativeContributorReviewUnavailableError(_ERROR)
-
-    projection: list[_RankedRow] = []
-    visited: set[int] = set()
-    previous: _Rank | None = None
-    for raw in typed_groups:
+    result: list[tuple[Finding, int]] = []
+    visited = bytearray(count)
+    total = 0
+    previous: bytearray | None = None
+    for raw in members:
         if not isinstance(raw, list):
             raise NativeContributorReviewUnavailableError(_ERROR)
         ordinals = cast(list[object], raw)
-        if not ordinals or len(ordinals) > len(rows):
+        if not ordinals or len(ordinals) > count - total:
             raise NativeContributorReviewUnavailableError(_ERROR)
         first = ordinals[0]
-        if type(first) is not int or not 0 <= first < len(rows):
+        if type(first) is not int or not 0 <= first < count:
             raise NativeContributorReviewUnavailableError(_ERROR)
-        rank = rows[first]
+        rank = packed[first * _ROW_BYTES : (first + 1) * _ROW_BYTES]
         if previous is not None and rank <= previous:
             raise NativeContributorReviewUnavailableError(_ERROR)
         last = -1
         for ordinal in ordinals:
+            if total % 4096 == 0:
+                _check_budget(deadline)
             if (
                 type(ordinal) is not int
-                or not last < ordinal < len(rows)
-                or ordinal in visited
-                or rows[ordinal] != rank
+                or not last < ordinal < count
+                or visited[ordinal]
+                or packed[ordinal * _ROW_BYTES : (ordinal + 1) * _ROW_BYTES] != rank
             ):
                 raise NativeContributorReviewUnavailableError(_ERROR)
-            visited.add(ordinal)
+            visited[ordinal] = 1
+            total += 1
             last = ordinal
         previous = rank
-        projection.append((rank, offset + first, len(ordinals)))
-    if len(visited) != len(rows):
+        result.append((findings[first], len(ordinals)))
+    _check_budget(deadline)
+    if total != count:
         raise NativeContributorReviewUnavailableError(_ERROR)
-    return projection
+    return result
+
+
+def _wire(packed: bytearray, count: int) -> dict[str, object]:
+    return {
+        "schema": _SCHEMA,
+        "row_count": count,
+        "ranks": base64.b64encode(packed).decode("ascii"),
+    }
+
+
+def _prefix_ranges(packed: bytearray, stride: int, count: int) -> Iterator[tuple[Sequence[int], bool]]:
+    """Split in numeric byte-prefix order; never split an equal-key range."""
+    pending: list[tuple[Sequence[int], int]] = [(range(count), 0)]
+    while pending:
+        _check_budget(float("inf"))
+        indexes, offset = pending.pop()
+        if len(indexes) <= _MAX_ROWS:
+            yield indexes, False
+        elif offset == stride:
+            # Only a complete equal key can remain larger than one frame.
+            yield indexes, True
+        else:
+            first = indexes[0] * stride
+            # Find the next differing byte with a fast contiguous comparison;
+            # no per-column walks for a large run of completely equal keys.
+            common = stride
+            for index, ordinal in enumerate(indexes):
+                if index % 4096 == 0:
+                    _check_budget(float("inf"))
+                start = ordinal * stride
+                if packed[start + offset : start + common] != packed[first + offset : first + common]:
+                    for position in range(offset, common):
+                        if packed[start + position] != packed[first + position]:
+                            common = position
+                            break
+                    if common == offset:
+                        break
+            offset = common
+            if offset == stride:
+                yield indexes, True
+                continue
+            buckets: list[list[int]] = [[] for _ in range(256)]
+            for index, ordinal in enumerate(indexes):
+                if index % 4096 == 0:
+                    _check_budget(float("inf"))
+                buckets[packed[ordinal * stride + offset]].append(ordinal)
+            pending.extend((bucket, offset + 1) for bucket in reversed(buckets) if bucket)
+
+
+def _large_frame(findings: tuple[Finding, ...]) -> list[tuple[Finding, int]]:
+    deadline = time.monotonic() + 10.0
+    packed = bytearray()
+
+    def request() -> dict[str, object]:
+        nonlocal packed
+        packed = _pack_ranks(findings, deadline)
+        return _wire(packed, len(findings))
+
+    reply = runtime_answer(_FEATURE, _COMMAND, request, output_limit=_MAX_REPLY_BYTES, deadline=deadline)
+    if reply is None:
+        raise NativeContributorReviewUnavailableError(_ERROR)
+    return _validated_groups(reply, packed, findings, deadline)
+
+
+def _oversized_equal_range(findings: tuple[Finding, ...], indexes: Sequence[int]) -> tuple[Finding, int]:
+    # Only complete equal-key leaves take this path. Each rank column is
+    # necessarily all zero after local interning; original values stay local.
+    carry: dict[str, int] | None = None
+    for start in range(0, len(indexes), _MAX_ROWS):
+        deadline = time.monotonic() + 10.0
+        end = min(start + _MAX_ROWS, len(indexes))
+
+        def request(
+            count: int = end - start,
+            first: int = indexes[start],
+            prior: dict[str, int] | None = carry,
+            frame_deadline: float = deadline,
+        ) -> dict[str, object]:
+            _check_budget(frame_deadline)
+            return {
+                **_wire(bytearray(count * _ROW_BYTES), count),
+                "uniform": {"first_ordinal": first, "prior": prior},
+            }
+
+        reply = runtime_answer(_FEATURE, _COMMAND, request, output_limit=512, deadline=deadline)
+        _check_budget(deadline)
+        if reply is None or set(reply) != {"schema", "carry"} or reply["schema"] != _SCHEMA:
+            raise NativeContributorReviewUnavailableError(_ERROR)
+        new_carry = reply["carry"]
+        if not isinstance(new_carry, dict):
+            raise NativeContributorReviewUnavailableError(_ERROR)
+        state = cast(dict[object, object], new_carry)
+        ordinal, consumed = state.get("first_ordinal"), state.get("count")
+        if set(state) != {"count", "first_ordinal"} or (
+            type(ordinal) is not int or ordinal != indexes[0] or type(consumed) is not int or consumed != end
+        ):
+            raise NativeContributorReviewUnavailableError(_ERROR)
+        carry = {"first_ordinal": ordinal, "count": consumed}
+    if carry is None:
+        raise NativeContributorReviewUnavailableError(_ERROR)
+    return findings[carry["first_ordinal"]], carry["count"]
+
+
+def _large_groups(findings: tuple[Finding, ...]) -> list[tuple[Finding, int]]:
+    # Python indexes fit in at most eight bytes on supported hosts. Partition
+    # numerically, then locally re-intern each complete frame for the dense wire.
+    width = max(1, ((len(findings) - 1).bit_length() + 7) // 8)
+    packed = _pack_ranks(findings, float("inf"), width=width)
+    output: list[tuple[Finding, int]] = []
+    frame: list[int] = []
+    for indexes, uniform in _prefix_ranges(packed, width * _COLUMNS, len(findings)):
+        if frame and (uniform or len(frame) + len(indexes) > _MAX_ROWS):
+            output.extend(_large_frame(tuple(findings[index] for index in frame)))
+            frame.clear()
+        if uniform:
+            output.append(_oversized_equal_range(findings, indexes))
+        else:
+            frame.extend(indexes)
+    if frame:
+        output.extend(_large_frame(tuple(findings[index] for index in frame)))
+    _check_budget(float("inf"))
+    return output
 
 
 def _groups(findings: tuple[Finding, ...]) -> list[tuple[Finding, int]]:
     deadline = time.monotonic() + 10.0
     selected = False
-    rows: list[_Rank] = []
-    offset = 0
+    packed = bytearray()
 
-    def request() -> dict[str, object]:
-        nonlocal selected, rows
-        if not selected:
-            selected = True
-            if len(findings) > _MAX_FRAME_ROWS * _MAX_FRAMES:
-                raise NativeContributorReviewUnavailableError(_ERROR)
-            rows = _numeric_rows(findings, deadline)
-        if time.monotonic() >= deadline:
-            raise NativeContributorReviewUnavailableError(_ERROR)
-        return {"schema": _SCHEMA, "rows": rows[offset : offset + _MAX_FRAME_ROWS]}
+    def request() -> dict[str, object] | None:
+        nonlocal selected, packed
+        selected = True
+        _check_budget(deadline)
+        if len(findings) > _MAX_ROWS:
+            return None
+        packed = _pack_ranks(findings, deadline)
+        return _wire(packed, len(findings))
 
-    partitions: list[list[_RankedRow]] = []
     try:
-        while True:
-            reply = runtime_answer(_FEATURE, _COMMAND, request, output_limit=_MAX_REPLY_BYTES, deadline=deadline)
-            if reply is None:
-                if not selected:
-                    # Older peers and standalone PyPI wheels keep exact report semantics.
-                    return _legacy_groups(findings)
+        reply = runtime_answer(
+            _FEATURE,
+            _COMMAND,
+            request,
+            output_limit=_MAX_REPLY_BYTES,
+            deadline=deadline,
+        )
+        if selected and len(findings) > _MAX_ROWS:
+            if reply is not None:
                 raise NativeContributorReviewUnavailableError(_ERROR)
-            partitions.append(_frame_groups(reply, rows[offset : offset + _MAX_FRAME_ROWS], offset))
-            offset += _MAX_FRAME_ROWS
-            if offset >= len(rows):
-                break
+            return _large_groups(findings)
+        if reply is None:
+            if not selected:
+                # Older peers and standalone PyPI wheels keep exact report semantics.
+                if native_process_stop_requested():
+                    raise NativeContributorReviewUnavailableError(_ERROR)
+                return _legacy_groups(findings)
+            raise NativeContributorReviewUnavailableError(_ERROR)
+        if not selected:
+            raise NativeContributorReviewUnavailableError(_ERROR)
+        return _validated_groups(reply, packed, findings, deadline)
     except (OSError, RuntimeError, ValueError, TypeError):
         raise NativeContributorReviewUnavailableError(_ERROR) from None
-
-    if len(partitions) == 1:
-        return [(findings[ordinal], count) for _, ordinal, count in partitions[0]]
-    # Native frames are individually sorted/reduced. Only reconcile their
-    # ordered numeric partitions; never reorder or group raw evidence here.
-    result: list[tuple[Finding, int]] = []
-    for _, partials in groupby(merge(*partitions), key=lambda row: row[0]):
-        total = 0
-        representative = 0
-        for _, ordinal, count in partials:
-            representative = ordinal
-            total += count
-        result.append((findings[representative], total))
-    return result
 
 
 def build_contributor_review(result: ScanResult) -> dict[str, object]:

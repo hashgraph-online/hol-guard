@@ -818,6 +818,7 @@ mod harness_mcp_discovery;
 #[path = "adapters/harness_mcp_discovery_tests.rs"]
 mod harness_mcp_discovery_tests;
 mod harness_protection_contract;
+mod harness_scanner_coverage;
 #[path = "adapters/harness_settings_file.rs"]
 mod harness_settings_file;
 mod harness_setup_contract;
@@ -1406,6 +1407,7 @@ mod runtime_known_vulnerable_source;
 mod runtime_transition_record;
 mod runtime_upgrade_advice;
 mod scanner_manifest_validation;
+mod scanner_score_dimensions;
 mod secrets_cli;
 mod secrets_reference_cli;
 mod sensitive_request_op;

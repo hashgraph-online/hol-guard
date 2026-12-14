@@ -38,6 +38,7 @@ from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, max_severity
 from .quality_artifact import build_quality_artifact, write_quality_artifact
 from .reporting import should_fail_for_severity
 from .safe_output import write_text_atomic_no_follow
+from .score_registry import NativeScoreDimensionsUnavailableError
 from .submission import (
     SubmissionIssue,
     build_submission_issue_body,
@@ -556,6 +557,10 @@ def main() -> int:
             _write_outputs(github_output, output_values)
         return return_code
 
+    def fail_score_report() -> int:
+        print("Could not finish report: native_scanner_score_dimensions_unavailable", file=sys.stderr)
+        return finish(2)
+
     drop_external_analyzer_credentials(online)
     if mode in {"scan", "lint", "submit"}:
         args = _build_scan_args(
@@ -589,13 +594,16 @@ def main() -> int:
                 return finish(2)
         summary_guard_coverage = build_guard_coverage_bridge(result)
         scan_now = datetime.now(timezone.utc)
-        summary_quality_signals = build_scan_quality_signals(
-            result,
-            raw_score=raw_result.score,
-            effective_score=result.score,
-            source_revision=github_sha or None,
-            now=scan_now,
-        )
+        try:
+            summary_quality_signals = build_scan_quality_signals(
+                result,
+                raw_score=raw_result.score,
+                effective_score=result.score,
+                source_revision=github_sha or None,
+                now=scan_now,
+            )
+        except NativeScoreDimensionsUnavailableError:
+            return fail_score_report()
         scan_scope = getattr(result, "scope", "plugin")
         if scan_scope == "repository":
             local_plugin_count = len(result.plugin_results)
@@ -604,6 +612,13 @@ def main() -> int:
         artifact_path = ""
         verification = None
         release_baseline = None
+        universal_output = ""
+        sidecar: str | None = None
+
+        def stage_sidecar(payload: str) -> None:
+            nonlocal sidecar
+            sidecar = payload
+
         if diff_base:
             try:
                 baseline_value = json.loads(Path(diff_base).read_text(encoding="utf-8"))
@@ -636,11 +651,13 @@ def main() -> int:
                     workspace=workspace,
                     include_annotations=include_annotations,
                     universal_output=universal_output,
+                    stage_sidecar=stage_sidecar,
                 )
-                output_values["universal_path"] = universal_output
             except (NativeActionReportError, NativeContributorReviewUnavailableError) as error:
                 print(str(error), file=sys.stderr)
                 return finish(2)
+            except NativeScoreDimensionsUnavailableError:
+                return fail_score_report()
         elif mode == "lint":
             rendered = _render_lint_output(
                 result,
@@ -670,24 +687,33 @@ def main() -> int:
             except NativeContributorReviewUnavailableError as error:
                 print(str(error), file=sys.stderr)
                 return finish(2)
+            except NativeScoreDimensionsUnavailableError:
+                return fail_score_report()
             write_quality_artifact(Path(artifact_path), artifact)
             rendered = json.dumps(artifact, indent=2)
             print(f"Submission artifact written to {artifact_path}")
             verify_pass_for_summary = verification.verify_pass
 
         if send_scan_comment and summary_findings is not None:
-            pr_comment_body = build_scan_pr_comment_body(
-                result=replace(result, findings=summary_findings),
-                profile=resolved_profile,
-                policy_pass=policy_eval.policy_pass,
-                style=pr_comment_style,
-                max_findings_to_render=pr_comment_max_findings,
-                listing_hint_repository=pr_comment_listing_repository,
-                raw_score=raw_result.score,
-                effective_score=result.score,
-                source_revision=github_sha or None,
-                now=scan_now,
-            )
+            try:
+                pr_comment_body = build_scan_pr_comment_body(
+                    result=replace(result, findings=summary_findings),
+                    profile=resolved_profile,
+                    policy_pass=policy_eval.policy_pass,
+                    style=pr_comment_style,
+                    max_findings_to_render=pr_comment_max_findings,
+                    listing_hint_repository=pr_comment_listing_repository,
+                    raw_score=raw_result.score,
+                    effective_score=result.score,
+                    source_revision=github_sha or None,
+                    now=scan_now,
+                )
+            except NativeScoreDimensionsUnavailableError:
+                return fail_score_report()
+
+        if sidecar is not None:
+            write_text_atomic_no_follow(Path(universal_output), sidecar + "\n")
+            output_values["universal_path"] = universal_output
 
         if output_path and mode != "submit":
             target = Path(output_path)
