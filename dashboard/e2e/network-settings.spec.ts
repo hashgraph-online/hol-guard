@@ -19,6 +19,45 @@ test("alpha saves Network opt-in and updates the shell immediately", async ({ pa
   expect(writes).toEqual([true, false]);
 });
 
+for (const eligible of [false, true]) {
+  test(`disabled direct entry skips Network scripts and requests (eligible=${eligible})`, async ({ page }) => {
+    await settingsFixture(page, eligible);
+    const requests: string[] = [];
+    page.on("request", request => {
+      const path = new URL(request.url()).pathname;
+      if (path.includes("/v1/agent-network/") || path.includes("network-workspace-")) requests.push(path);
+    });
+    const target = new URL(page.url());
+    target.pathname = "/networks/new";
+    target.searchParams.delete("section");
+    await page.goto(target.href);
+    await expect(page.getByText(eligible ? "Enable Agent Networks in Settings" : "Networks are unavailable in this build")).toBeVisible();
+    expect(requests).toEqual([]);
+  });
+}
+
+test("Network sections reflow at double text size on narrow screens", async ({ page }) => {
+  await openEnabledNetworks(page);
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: 1, local_networks: [
+      { network_id: "alpha", display_name: "Design", can_invite: false, mls_epoch: 3 },
+    ],
+  } }));
+  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.addStyleTag({ content: 'nav[aria-label="Network sections"] button { font-size: 28px !important; }' });
+  const tabs = page.getByRole("navigation", { name: "Network sections" }).getByRole("button");
+  for (const count of [6, 4]) {
+    if (count === 4) await page.getByRole("button", { name: "Design", exact: true }).click();
+    await expect(tabs).toHaveCount(count);
+    for (const width of [320, 375]) {
+      await page.setViewportSize({ width, height: 812 });
+      await expect.poll(() => tabs.evaluateAll(items => items.filter(item =>
+        item.scrollWidth > item.clientWidth || item.getBoundingClientRect().right > innerWidth
+      ).map(item => item.textContent))).toEqual([]);
+    }
+  }
+});
+
 for (const width of [375, 1280]) {
   test(`Networks opens local Swarm first and preserves history at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 820 });
@@ -48,7 +87,7 @@ for (const width of [375, 1280]) {
     await expect(page).toHaveURL(/\/networks(\?|$)/);
     await expect(scope.getByText("Browse Networks")).toHaveAttribute("aria-current", "location");
     await expect(page.getByRole("button", { name: "Join a Network", exact: true })).toBeInViewport({ ratio: 1 });
-    await expect.poll(() => remote.length).toBeGreaterThan(0);
+    await expect.poll(() => remote.map(url => new URL(url).pathname)).toEqual(["/v1/agent-network/status"]);
     await page.goBack();
     await expect(scope.getByText("This device")).toHaveAttribute("aria-current", "location");
     await expect(page.getByRole("heading", { name: /^Swarm/ })).toBeVisible();
@@ -67,6 +106,12 @@ for (const width of [375, 1280]) {
     await expect(page.getByRole("navigation", { name: "Network sections" })).toHaveCount(0);
     const name = page.getByLabel("Network name", { exact: true });
     await expect(name).toBeFocused();
+    await expect(name).toHaveAccessibleDescription(/Only this device will be connected/);
+    if (mobile) {
+      // On a 375 × 667 screen the software keyboard and accessory bar start at y=363.
+      const submit = page.getByRole("button", { name: "Create Network", exact: true });
+      await expect.poll(() => submit.evaluate(button => button.getBoundingClientRect().bottom)).toBeLessThanOrEqual(363);
+    }
     await expect(page.getByRole("button", { name: "Create Network", exact: true })).toBeDisabled();
     await name.fill("Research team");
     await page.getByRole("button", { name: "Join a Network", exact: true }).click();
