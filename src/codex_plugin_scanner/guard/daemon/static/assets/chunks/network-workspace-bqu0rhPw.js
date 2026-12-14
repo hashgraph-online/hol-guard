@@ -2489,7 +2489,15 @@ function NetworkProfiles({ workName }) {
   const [notice, setNotice] = reactExports.useState("");
   const generation = reactExports.useRef(0);
   const active = reactExports.useRef(false);
+  const editor = reactExports.useRef(null);
   const current = page?.profiles[0];
+  const duplicate = page?.profiles.some((profile) => profile.name.normalize("NFC") === name.trim().normalize("NFC"));
+  reactExports.useEffect(() => {
+    const form = editor.current;
+    if (!form) return;
+    form.scrollIntoView({ block: "center" });
+    form.querySelector("input")?.focus({ preventScroll: true });
+  }, [page, extra]);
   function close() {
     generation.current++;
     active.current = false;
@@ -2552,7 +2560,7 @@ function NetworkProfiles({ workName }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniComputerDesktop, { "aria-hidden": "true", className: "size-6" }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex-1 basis-48", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "font-semibold", children: "This device" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-slate-600", children: "One work profile for your local apps. No running agent needed." })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-slate-600", children: "Use one work profile across your local apps. You can set it up before opening them." })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", "aria-expanded": open, onClick: () => open ? close() : void run(), children: open ? "Close profiles" : "Set up or manage profiles" })
     ] }),
@@ -2565,11 +2573,16 @@ function NetworkProfiles({ workName }) {
         /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => void run(), children: "Refresh profiles" })
       ] }),
       page && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-          "Guard Cloud account …",
-          page.account.account_suffix,
-          " · Workspace …",
-          page.account.workspace_suffix
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "text-slate-600", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer", children: "Guard Cloud account details" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+            "Account ending in ",
+            page.account.account_suffix
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+            "Workspace ending in ",
+            page.account.workspace_suffix
+          ] })
         ] }),
         page.profiles.map((profile) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "min-w-0 break-all font-semibold", children: profile.name }),
@@ -2599,9 +2612,9 @@ function NetworkProfiles({ workName }) {
             children: "Add another profile"
           }
         ),
-        (!current || extra) && /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { className: "space-y-3", onSubmit: (event) => {
+        (!current || extra) && /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { ref: editor, className: "max-w-md space-y-3", onSubmit: (event) => {
           event.preventDefault();
-          if (!name.trim() || pending) return;
+          if (!name.trim() || pending || duplicate) return;
           const identity = { name: name.trim(), scope: page.scope };
           if (extra) void run({ ...identity, action: "create", request_id: extra });
           else void run({ ...identity, action: "setup" });
@@ -2611,8 +2624,10 @@ function NetworkProfiles({ workName }) {
             /* @__PURE__ */ jsxRuntimeExports.jsx(
               "input",
               {
-                className: "mt-1 block min-h-11 w-full rounded-lg border border-slate-300 px-3",
+                className: "mt-1 block min-h-11 w-full rounded-lg border border-slate-300 px-3 text-base",
                 value: name,
+                placeholder: "Your name or work username",
+                "aria-invalid": duplicate,
                 onChange: (event) => setName(event.target.value),
                 required: true,
                 maxLength: 80,
@@ -2620,8 +2635,9 @@ function NetworkProfiles({ workName }) {
               }
             )
           ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Guard Cloud saves this name and device connection privately. No public listing, fee or Network membership." }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "submit", disabled: pending || !name.trim(), children: extra ? "Save profile" : "Set up this device" }),
+          duplicate && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "You already have a profile with this name. Choose a different name." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Guard Cloud saves your name and device connection privately. Setup is free. You choose when to join a Network." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "submit", disabled: pending || !name.trim() || duplicate, children: extra ? "Save profile" : "Set up this device" }),
           extra && /* @__PURE__ */ jsxRuntimeExports.jsx(
             ActionButton,
             {

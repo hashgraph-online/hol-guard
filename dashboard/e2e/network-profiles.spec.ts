@@ -38,12 +38,17 @@ test("first device and additional profiles require neither a run nor a registrat
   await page.reload();
   const panel = page.getByRole("region", { name: "Device profiles" });
   await panel.getByRole("button", { name: "Set up or manage profiles" }).press("Enter");
+  await expect(panel.getByLabel("Work name")).toBeFocused();
+  await expect(panel.getByRole("button", { name: "Set up this device" })).toBeInViewport({ ratio: 1 });
   await panel.getByLabel("Work name").fill("River");
   await panel.getByRole("button", { name: "Set up this device" }).press("Enter");
   await expect(panel.getByRole("alert")).toBeVisible();
   await panel.getByRole("button", { name: "Refresh profiles" }).click();
   await expect(panel.getByText("River")).toBeVisible();
   await panel.getByRole("button", { name: "Add another profile" }).click();
+  await panel.getByLabel("Work name").fill("River ");
+  await expect(panel.getByRole("button", { name: "Save profile" })).toBeDisabled();
+  await expect(panel.getByRole("alert")).toContainText("already have a profile");
   await panel.getByLabel("Work name").fill("Research");
   await panel.getByRole("button", { name: "Save profile" }).click();
   await panel.getByRole("button", { name: "Make Research the default" }).click();

@@ -16,7 +16,16 @@ export function NetworkProfiles({ workName }: { workName?: string }) {
   const [notice, setNotice] = useState("");
   const generation = useRef(0);
   const active = useRef(false);
+  const editor = useRef<HTMLFormElement>(null);
   const current = page?.profiles[0];
+  const duplicate = page?.profiles.some(profile => profile.name.normalize("NFC") === name.trim().normalize("NFC"));
+
+  useEffect(() => {
+    const form = editor.current;
+    if (!form) return;
+    form.scrollIntoView({ block: "center" });
+    form.querySelector("input")?.focus({ preventScroll: true });
+  }, [page, extra]);
 
   function close() {
     generation.current++;
@@ -80,7 +89,7 @@ export function NetworkProfiles({ workName }: { workName?: string }) {
       <HiMiniComputerDesktop aria-hidden="true" className="size-6" />
       <div className="min-w-0 flex-1 basis-48">
         <h2 className="font-semibold">This device</h2>
-        <p className="text-slate-600">One work profile for your local apps. No running agent needed.</p>
+        <p className="text-slate-600">Use one work profile across your local apps. You can set it up before opening them.</p>
       </div>
       <ActionButton variant="quiet" aria-expanded={open} onClick={() => open ? close() : void run()}>
         {open ? "Close profiles" : "Set up or manage profiles"}
@@ -92,7 +101,11 @@ export function NetworkProfiles({ workName }: { workName?: string }) {
       {consent && <ConnectGuardCloudButton networkEnrollment label="Continue with Guard Cloud" onConnected={() => void run()} />}
       {error && <><p role="alert">{error}</p><ActionButton variant="quiet" onClick={() => void run()}>Refresh profiles</ActionButton></>}
       {page && <>
-        <p>Guard Cloud account …{page.account.account_suffix} · Workspace …{page.account.workspace_suffix}</p>
+        <details className="text-slate-600">
+          <summary className="cursor-pointer">Guard Cloud account details</summary>
+          <p>Account ending in {page.account.account_suffix}</p>
+          <p>Workspace ending in {page.account.workspace_suffix}</p>
+        </details>
         {page.profiles.map(profile => <div key={profile.id} className="flex flex-wrap items-center gap-2">
           <bdi className="min-w-0 break-all font-semibold">{profile.name}</bdi>
           {profile.isDefault && <span className="rounded-full bg-slate-100 px-2 py-1">Default</span>}
@@ -104,19 +117,21 @@ export function NetworkProfiles({ workName }: { workName?: string }) {
         {current && !current.thisDevice && <p>Use the device that set up this profile. Nothing has been transferred.</p>}
         {current?.thisDevice && !extra && <ActionButton variant="quiet" disabled={pending}
           onClick={() => { setExtra(crypto.randomUUID()); setNotice(""); }}>Add another profile</ActionButton>}
-        {(!current || extra) && <form className="space-y-3" onSubmit={event => {
+        {(!current || extra) && <form ref={editor} className="max-w-md space-y-3" onSubmit={event => {
           event.preventDefault();
-          if (!name.trim() || pending) return;
+          if (!name.trim() || pending || duplicate) return;
           const identity = { name: name.trim(), scope: page.scope };
           if (extra) void run({ ...identity, action: "create", request_id: extra });
           else void run({ ...identity, action: "setup" });
         }}>
           <label className="block font-medium">Work name
-            <input className="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 px-3" value={name}
+            <input className="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 px-3 text-base" value={name}
+              placeholder="Your name or work username" aria-invalid={duplicate}
               onChange={event => setName(event.target.value)} required maxLength={80} disabled={pending} />
           </label>
-          <p>Guard Cloud saves this name and device connection privately. No public listing, fee or Network membership.</p>
-          <ActionButton type="submit" disabled={pending || !name.trim()}>{extra ? "Save profile" : "Set up this device"}</ActionButton>
+          {duplicate && <p role="alert">You already have a profile with this name. Choose a different name.</p>}
+          <p>Guard Cloud saves your name and device connection privately. Setup is free. You choose when to join a Network.</p>
+          <ActionButton type="submit" disabled={pending || !name.trim() || duplicate}>{extra ? "Save profile" : "Set up this device"}</ActionButton>
           {extra && <ActionButton type="button" variant="quiet" disabled={pending}
             onClick={() => { setName(""); setExtra(""); }}>Cancel</ActionButton>}
         </form>}
