@@ -92,11 +92,6 @@ def _public_summary(inputs: _CIReportInputs) -> dict[str, object]:
     }
 
 
-def build_ci_report_body(**inputs: Unpack[_CIReportInputs]) -> str:
-    """Compatibility report builder for standalone scanners and existing consumers."""
-    return json.dumps(_public_summary(inputs), separators=(",", ":"), sort_keys=True)
-
-
 def prepare_ci_report(**inputs: Unpack[_CIReportInputs]) -> _PreparedCIReport | None:
     """Prepare the report without handling credentials or starting any network request."""
     from .guard.mdm.runtime_request import runtime_answer
@@ -113,14 +108,7 @@ def prepare_ci_report(**inputs: Unpack[_CIReportInputs]) -> _PreparedCIReport | 
         or any(value is not None and not -(2**63) <= value < 2**63 for value in numbers)
         or any(0xD800 <= ord(char) <= 0xDFFF for value in wire.values() if isinstance(value, str) for char in value)
     ):
-        body = json.dumps(summary, separators=(",", ":"), sort_keys=True)
-        return _PreparedCIReport(body, ci_report_audience(body))
-
-    selected = False
-
-    def dispatch() -> None:
-        nonlocal selected
-        selected = True
+        return None
 
     reply = runtime_answer(
         _NATIVE_FEATURE,
@@ -128,11 +116,7 @@ def prepare_ci_report(**inputs: Unpack[_CIReportInputs]) -> _PreparedCIReport | 
         encoded,
         deadline=time.monotonic() + 4.0,
         output_limit=128 * 1024,
-        on_dispatch=dispatch,
     )
-    if reply is None and not selected:
-        body = json.dumps(summary, separators=(",", ":"), sort_keys=True)
-        return _PreparedCIReport(body, ci_report_audience(body))
     if reply is None or reply.keys() != {"schema", "body", "audience"} or reply["schema"] != _NATIVE_SCHEMA:
         return None
     body, audience = reply["body"], reply["audience"]
@@ -186,7 +170,7 @@ def _request_oidc_token(*, request_url: str, request_token: str, audience: str, 
 
 
 def send_ci_report(
-    body: str | _PreparedCIReport | None,
+    prepared: _PreparedCIReport | None,
     *,
     request_url: str,
     request_token: str,
@@ -196,10 +180,9 @@ def send_ci_report(
     """Send the report; return a one-line status for the log. Never raises."""
     if not request_url or not request_token:
         return "skipped: the job needs `permissions: id-token: write` to report to HOL"
-    if body is None:
+    if not isinstance(prepared, _PreparedCIReport):
         return "not sent: native report unavailable"
     try:
-        prepared = body if isinstance(body, _PreparedCIReport) else _PreparedCIReport(body, ci_report_audience(body))
         token = _request_oidc_token(
             request_url=request_url,
             request_token=request_token,
