@@ -1,6 +1,5 @@
 //! Parity vectors recorded from the retired Python review ladder
-//! (`review_native_artifact_hook`, frozen in
-//! `scripts/ci/record_artifact_review_route_vectors.py`), replayed through the
+//! (`review_native_artifact_hook`, fixture at 3b8ac2e84810), replayed through the
 //! resident `hook_decide` operation.
 
 use guard_contracts::{HOOK_DECISION_ARTIFACT_REVIEW_ROUTE_FEATURE, HOOK_DECISION_REQUEST_SCHEMA};
