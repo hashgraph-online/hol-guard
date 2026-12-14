@@ -24,7 +24,9 @@ fn the_shipped_registry_compiles_with_unique_ids() {
     let registry = EffectRegistry::built_in();
     assert_eq!(registry.len(), built_in_classes().len());
     assert!(registry.get("unknown").is_some());
-    assert!(registry.classes().all(|c| c.source == EffectClassSource::BuiltIn));
+    assert!(registry
+        .classes()
+        .all(|c| c.source == EffectClassSource::BuiltIn));
     assert_eq!(registry.digest(), registry.clone().digest());
 }
 
@@ -44,7 +46,10 @@ fn every_outbox_push_class_is_in_the_registry() {
     ] {
         assert!(registry.get(id).is_some(), "{id}");
     }
-    assert_eq!(registry.tier("git.push.routine"), EffectTier::RoutineCrossing);
+    assert_eq!(
+        registry.tier("git.push.routine"),
+        EffectTier::RoutineCrossing
+    );
     assert_eq!(registry.tier("git.push.force"), EffectTier::HeldCrossing);
     assert_eq!(registry.tier("git.push.known-secret"), EffectTier::Denied);
 }
@@ -103,23 +108,38 @@ fn a_contribution_cannot_lower_a_built_in_class() {
     assert!(matches!(compile_one(class), Err(RegistryError::Lowers(_))));
     let mut class = contributed("unknown");
     class.tier = EffectTier::RoutineCrossing;
-    assert!(matches!(compile_one(class), Err(RegistryError::Class(_, _))));
+    assert!(matches!(
+        compile_one(class),
+        Err(RegistryError::Class(_, _))
+    ));
 }
 
 #[test]
 fn a_contribution_cannot_redefine_a_built_in_class() {
     let mut class = contributed("git.push.routine");
     class.conditions.retain(|c| c.id != "no-known-secret");
-    assert!(matches!(compile_one(class), Err(RegistryError::Redefines(_))));
+    assert!(matches!(
+        compile_one(class),
+        Err(RegistryError::Redefines(_))
+    ));
     let mut class = contributed("git.push.force");
     class.relaxable = true;
-    assert!(matches!(compile_one(class), Err(RegistryError::Redefines(_))));
+    assert!(matches!(
+        compile_one(class),
+        Err(RegistryError::Redefines(_))
+    ));
     let mut class = contributed("cloud.read");
     class.area = EffectArea::Message;
-    assert!(matches!(compile_one(class), Err(RegistryError::Redefines(_))));
+    assert!(matches!(
+        compile_one(class),
+        Err(RegistryError::Redefines(_))
+    ));
     let mut class = contributed("cloud.read");
     class.target = EffectTargetKind::Audience;
-    assert!(matches!(compile_one(class), Err(RegistryError::Redefines(_))));
+    assert!(matches!(
+        compile_one(class),
+        Err(RegistryError::Redefines(_))
+    ));
 }
 
 #[test]
@@ -128,7 +148,9 @@ fn a_contributed_class_cannot_grant_authority() {
     class.id = EffectClassId::try_from("cloud.read.reports".to_owned()).expect("id");
     assert_eq!(
         compile_one(class.clone()),
-        Err(RegistryError::GrantsAuthority("cloud.read.reports".to_owned()))
+        Err(RegistryError::GrantsAuthority(
+            "cloud.read.reports".to_owned()
+        ))
     );
     class.tier = EffectTier::HeldCrossing;
     class.relaxable = true;
@@ -138,7 +160,10 @@ fn a_contributed_class_cannot_grant_authority() {
     ));
     class.relaxable = false;
     let registry = compile_one(class).expect("a new held class");
-    assert_eq!(registry.tier("cloud.read.reports"), EffectTier::HeldCrossing);
+    assert_eq!(
+        registry.tier("cloud.read.reports"),
+        EffectTier::HeldCrossing
+    );
 }
 
 #[test]
@@ -147,7 +172,10 @@ fn a_contribution_must_say_it_is_one_and_appear_once() {
     class.tier = EffectTier::HeldCrossing;
     let mut built_in = class.clone();
     built_in.source = EffectClassSource::BuiltIn;
-    assert!(matches!(compile_one(built_in), Err(RegistryError::Source(_))));
+    assert!(matches!(
+        compile_one(built_in),
+        Err(RegistryError::Source(_))
+    ));
     assert!(matches!(
         EffectRegistry::compile(&built_in_classes(), &[class.clone(), class]),
         Err(RegistryError::Duplicate(_))

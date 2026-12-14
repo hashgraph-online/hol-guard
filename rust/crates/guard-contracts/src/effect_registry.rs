@@ -14,9 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::canonical_json::write_canonical_json;
-use crate::effect_model::{
-    EffectClassId, EffectClassSource, EffectClassV1, EffectTier, Sha256Hex,
-};
+use crate::effect_model::{EffectClassId, EffectClassSource, EffectClassV1, EffectTier, Sha256Hex};
 
 const BUILT_IN: &str = include_str!("../../../../contracts/effects/classes.v1.json");
 /// The most classes one registry holds, built-in and contributed together.
@@ -164,7 +162,9 @@ impl EffectRegistry {
 
 fn checked(class: &EffectClassV1, source: EffectClassSource) -> Result<(), RegistryError> {
     let id = || class.id.as_str().to_owned();
-    class.check().map_err(|reason| RegistryError::Class(id(), reason))?;
+    class
+        .check()
+        .map_err(|reason| RegistryError::Class(id(), reason))?;
     if class.source != source {
         return Err(RegistryError::Source(id()));
     }

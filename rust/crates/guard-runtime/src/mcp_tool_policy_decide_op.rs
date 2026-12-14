@@ -189,6 +189,13 @@ fn evaluate_with_catalog(
                 // payload is byte-for-byte what it was.
                 object.insert("connector_setup".to_owned(), connector);
             }
+            if let (Some(class), Some(object)) = (
+                crate::mcp_tool_policy_effect::effect_class(&request.subject),
+                payload.as_object_mut(),
+            ) {
+                // Present only for a server reached over HTTP; the action is unchanged.
+                object.insert("effect_class".to_owned(), Value::from(class));
+            }
             if let (Some(input), Some(object)) = (&request.proxy, payload.as_object_mut()) {
                 object.insert(
                     "proxy".to_owned(),

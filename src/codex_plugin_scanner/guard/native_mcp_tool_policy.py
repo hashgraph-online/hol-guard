@@ -48,6 +48,8 @@ _UNAVAILABLE = "native_mcp_tool_policy_unavailable"
 _RESIDENT_CODE = re.compile(r"^native_mcp_tool_policy_decide_[a-z_]{1,64}$")
 _CONNECTOR_SETUP_KEYS = frozenset({"reason_code", "identity_hash", "surface", "name", "queue_group_id"})
 _NON_RECOGNITION_SOURCES = frozenset({"policy", "heuristic"})
+_OPTIONAL_PAYLOAD_KEYS = frozenset({"proxy", "connector_setup", "effect_class"})
+_EFFECT_CLASS = re.compile(r"^(unknown|[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*){1,3})$")
 _IDENTITY_HASH = re.compile(r"^[0-9a-f]{64}$")
 _MAX_REQUEST_BYTES = 4 * 1024 * 1024
 _MAX_ROUNDS = 64
@@ -249,6 +251,10 @@ def _is_connector_setup(value: object) -> bool:
     )
 
 
+def _is_effect_class(value: object) -> bool:
+    return isinstance(value, str) and len(value) <= 128 and _EFFECT_CLASS.fullmatch(value) is not None
+
+
 def _is_non_recognition(payload: dict[str, Any]) -> bool:
     """Only a review that nothing but non-recognition caused may name a connector."""
     quiet = not (payload["signals"] or payload["risk_categories"] or payload["pending_approval_reuse_decision"])
@@ -264,7 +270,9 @@ def _is_non_recognition(payload: dict[str, Any]) -> bool:
 
 def _validated_decision(payload: object, *, proxy_requested: bool = False) -> dict[str, Any]:
     invalid = NativeMcpToolPolicyError("payload_invalid")
-    if not isinstance(payload, dict) or set(payload) - {"proxy", "connector_setup"} != _PAYLOAD_KEYS:
+    if not isinstance(payload, dict) or set(payload) - _OPTIONAL_PAYLOAD_KEYS != _PAYLOAD_KEYS:
+        raise invalid
+    if "effect_class" in payload and not _is_effect_class(payload["effect_class"]):
         raise invalid
     if "connector_setup" in payload and not _is_connector_setup(payload["connector_setup"]):
         raise invalid

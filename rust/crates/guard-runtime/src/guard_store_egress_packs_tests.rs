@@ -4,7 +4,11 @@ use super::*;
 fn every_shipped_declarative_action_compiles_for_the_broker() {
     let routes = routes(shipped_packs());
     assert!(!routes.is_empty());
-    assert_eq!(catalog().len(), routes.len(), "a shipped template did not compile");
+    assert_eq!(
+        catalog().len(),
+        routes.len(),
+        "a shipped template did not compile"
+    );
 }
 
 #[test]
@@ -16,7 +20,12 @@ fn shipped_code_host_actions_hold_what_the_pack_calls_irreversible() {
         Some("cloud.execute.held")
     );
     assert_eq!(
-        packs.class(host, "DELETE", "/repos/example-org/app/git/refs/heads/topic", true),
+        packs.class(
+            host,
+            "DELETE",
+            "/repos/example-org/app/git/refs/heads/topic",
+            true
+        ),
         Some("cloud.delete.held")
     );
     assert_eq!(

@@ -212,6 +212,10 @@ def _run_guard_command_inspection_command(
         print(f"Error: {error}", file=sys.stderr)
         return 2
     payload["mode"] = command_command
+    if command_command == "explain" and payload.get("status") != "native_unavailable":
+        from .command_inspection_client import effect_reach
+
+        payload["effect_reach"] = effect_reach(command_text)
     _emit("command-inspection", payload, bool(getattr(args, "json", False)))
     return 2 if payload.get("status") == "native_unavailable" else 0
 

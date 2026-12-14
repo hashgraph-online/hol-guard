@@ -256,12 +256,7 @@ pub(crate) fn plain(
 /// as received and the host name it names. `target` is the origin-form
 /// target, which a cloud action pack may name as more than a read
 /// (GSB-T101); that is refused, since nobody pinned this host.
-fn admit_web_read(
-    session: &Session,
-    head: &Head,
-    name: &str,
-    target: &str,
-) -> Result<(), Refusal> {
+fn admit_web_read(session: &Session, head: &Head, name: &str, target: &str) -> Result<(), Refusal> {
     let body = head.has_body()?;
     policy::web_read(&head.method, head.target.len(), body)?;
     if !crate::http_effect::web_read(&session.context.packs, name, &head.method, target).passes() {

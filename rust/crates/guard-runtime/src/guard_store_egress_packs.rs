@@ -38,10 +38,9 @@ pub(crate) fn routes(packs: &[CloudActionPack]) -> Vec<PackRoute> {
                 reversible: constant(facts.reversibility.as_ref()) == Some("reversible"),
                 // An environment the pack only knows from an argument may be
                 // production; only a stated other environment is not.
-                production: facts
-                    .environment
-                    .as_ref()
-                    .is_some_and(|environment| constant(Some(environment)) != Some("non-production")),
+                production: facts.environment.as_ref().is_some_and(|environment| {
+                    constant(Some(environment)) != Some("non-production")
+                }),
             })
         })
         .collect()

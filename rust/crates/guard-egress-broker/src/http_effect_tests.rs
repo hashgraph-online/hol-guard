@@ -1,6 +1,12 @@
 use super::*;
 
-fn route(host: &str, method: &str, path: &str, class: ActionClassV2, reversible: bool) -> PackRoute {
+fn route(
+    host: &str,
+    method: &str,
+    path: &str,
+    class: ActionClassV2,
+    reversible: bool,
+) -> PackRoute {
     PackRoute {
         host: host.to_owned(),
         method: method.to_owned(),
@@ -13,7 +19,13 @@ fn route(host: &str, method: &str, path: &str, class: ActionClassV2, reversible:
 
 fn catalog() -> PackCatalog {
     PackCatalog::new(&[
-        route("api.example-code.test", "GET", "/repos/{repository*}/items", ActionClassV2::Read, false),
+        route(
+            "api.example-code.test",
+            "GET",
+            "/repos/{repository*}/items",
+            ActionClassV2::Read,
+            false,
+        ),
         route(
             "api.example-code.test",
             "POST",
@@ -28,12 +40,36 @@ fn catalog() -> PackCatalog {
             ActionClassV2::Execute,
             false,
         ),
-        route("api.example-code.test", "GET", "/repos/{repository*}/export", ActionClassV2::Export, false),
-        route("{tenant}.api.example-mail.test", "POST", "/v1/lists/{id}", ActionClassV2::Update, true),
-        route("docs.example-cloud.test", "POST", "/v1/documents/{id}:batchUpdate", ActionClassV2::Update, true),
+        route(
+            "api.example-code.test",
+            "GET",
+            "/repos/{repository*}/export",
+            ActionClassV2::Export,
+            false,
+        ),
+        route(
+            "{tenant}.api.example-mail.test",
+            "POST",
+            "/v1/lists/{id}",
+            ActionClassV2::Update,
+            true,
+        ),
+        route(
+            "docs.example-cloud.test",
+            "POST",
+            "/v1/documents/{id}:batchUpdate",
+            ActionClassV2::Update,
+            true,
+        ),
         PackRoute {
             production: true,
-            ..route("deploy.example-cloud.test", "POST", "/v1/apps/{id}", ActionClassV2::Update, true)
+            ..route(
+                "deploy.example-cloud.test",
+                "POST",
+                "/v1/apps/{id}",
+                ActionClassV2::Update,
+                true,
+            )
         },
     ])
 }
@@ -63,7 +99,10 @@ fn unknown_is_held_on_a_pinned_credential_host_denied_elsewhere_and_never_contai
         unknown_tier(Crossing::Pinned { credential: true }),
         Some(EffectTier::HeldCrossing)
     );
-    assert_eq!(unknown_tier(Crossing::Pinned { credential: false }), Some(EffectTier::Denied));
+    assert_eq!(
+        unknown_tier(Crossing::Pinned { credential: false }),
+        Some(EffectTier::Denied)
+    );
     assert_eq!(unknown_tier(Crossing::Unpinned), Some(EffectTier::Denied));
 }
 
@@ -71,7 +110,14 @@ fn unknown_is_held_on_a_pinned_credential_host_denied_elsewhere_and_never_contai
 fn a_git_host_request_no_family_rule_names_is_unknown_and_held() {
     let packs = PackCatalog::empty();
     let git = CredentialFamilyV1::GitHttps;
-    let post = request(git, Use::Pass, "code.example.test", "POST", "/session", b"a=b");
+    let post = request(
+        git,
+        Use::Pass,
+        "code.example.test",
+        "POST",
+        "/session",
+        b"a=b",
+    );
     let classified = credential(&packs, &post);
     assert_eq!(classified.id, UNKNOWN);
     assert_eq!(classified.tier, EffectTier::HeldCrossing);
@@ -81,11 +127,25 @@ fn a_git_host_request_no_family_rule_names_is_unknown_and_held() {
     assert_eq!(credential(&packs, &page).id, WEB_READ_PINNED);
     assert!(credential(&packs, &page).passes());
 
-    let fetch = request(git, Use::Lend, "code.example.test", "POST", "/o/r.git/git-upload-pack", b"");
+    let fetch = request(
+        git,
+        Use::Lend,
+        "code.example.test",
+        "POST",
+        "/o/r.git/git-upload-pack",
+        b"",
+    );
     assert_eq!(credential(&packs, &fetch).id, "git.fetch.pinned");
     assert!(credential(&packs, &fetch).passes());
 
-    let push = request(git, Use::Held, "code.example.test", "POST", "/o/r.git/git-receive-pack", b"");
+    let push = request(
+        git,
+        Use::Held,
+        "code.example.test",
+        "POST",
+        "/o/r.git/git-receive-pack",
+        b"",
+    );
     assert_eq!(credential(&packs, &push).tier, EffectTier::HeldCrossing);
 }
 
@@ -96,7 +156,14 @@ fn an_lfs_batch_passes_only_when_it_only_downloads() {
     let target = "/o/r.git/info/lfs/objects/batch";
     let download = br#"{"operation":"download","objects":[]}"#;
     let upload = br#"{"operation":"upload","objects":[]}"#;
-    let fetch = request(git, Use::Pass, "code.example.test", "POST", target, download);
+    let fetch = request(
+        git,
+        Use::Pass,
+        "code.example.test",
+        "POST",
+        target,
+        download,
+    );
     assert_eq!(credential(&packs, &fetch).id, "git.fetch.pinned");
     let send = request(git, Use::Pass, "code.example.test", "POST", target, upload);
     assert_eq!(credential(&packs, &send).id, UNKNOWN);
@@ -111,16 +178,53 @@ fn registry_and_code_host_requests_take_their_family_class() {
     let api = CredentialFamilyV1::CodeHostApi;
     let host = "registry.example.test";
     let cases = [
-        (request(registry, Use::Lend, host, "GET", "/pkg", b""), "package.install.fetch"),
-        (request(registry, Use::Pass, host, "POST", "/-/npm/v1/security/audits", b"{}"), "package.install.audit"),
-        (request(registry, Use::Pass, host, "GET", "/-/ping", b""), WEB_READ_PINNED),
-        (request(registry, Use::Held, host, "PUT", "/pkg", b"{}"), "package.publish.registry"),
-        (request(registry, Use::Held, host, "DELETE", "/pkg/-rev/1", b""), UNKNOWN),
-        (request(api, Use::Lend, host, "GET", "/repos/o/r", b""), "code-host.api.read"),
-        (request(api, Use::Lend, host, "POST", "/repos/o/r/issues", b"{}"), "code-host.api.write"),
-        (request(api, Use::Held, host, "DELETE", "/repos/o/r", b""), "code-host.api.held"),
-        (request(api, Use::Pass, host, "GET", "/repos/x/y", b""), WEB_READ_PINNED),
-        (request(api, Use::Pass, host, "POST", "/graphql", b"{}"), UNKNOWN),
+        (
+            request(registry, Use::Lend, host, "GET", "/pkg", b""),
+            "package.install.fetch",
+        ),
+        (
+            request(
+                registry,
+                Use::Pass,
+                host,
+                "POST",
+                "/-/npm/v1/security/audits",
+                b"{}",
+            ),
+            "package.install.audit",
+        ),
+        (
+            request(registry, Use::Pass, host, "GET", "/-/ping", b""),
+            WEB_READ_PINNED,
+        ),
+        (
+            request(registry, Use::Held, host, "PUT", "/pkg", b"{}"),
+            "package.publish.registry",
+        ),
+        (
+            request(registry, Use::Held, host, "DELETE", "/pkg/-rev/1", b""),
+            UNKNOWN,
+        ),
+        (
+            request(api, Use::Lend, host, "GET", "/repos/o/r", b""),
+            "code-host.api.read",
+        ),
+        (
+            request(api, Use::Lend, host, "POST", "/repos/o/r/issues", b"{}"),
+            "code-host.api.write",
+        ),
+        (
+            request(api, Use::Held, host, "DELETE", "/repos/o/r", b""),
+            "code-host.api.held",
+        ),
+        (
+            request(api, Use::Pass, host, "GET", "/repos/x/y", b""),
+            WEB_READ_PINNED,
+        ),
+        (
+            request(api, Use::Pass, host, "POST", "/graphql", b"{}"),
+            UNKNOWN,
+        ),
     ];
     for (request, expected) in cases {
         assert_eq!(credential(&packs, &request).id, expected, "{request:?}");
@@ -132,7 +236,14 @@ fn a_pack_holds_what_the_family_would_lend_but_never_lends_what_it_holds() {
     let packs = catalog();
     let api = CredentialFamilyV1::CodeHostApi;
     let host = "api.example-code.test";
-    let land = request(api, Use::Lend, host, "PUT", "/repos/o/r/changes/7/land", b"{}");
+    let land = request(
+        api,
+        Use::Lend,
+        host,
+        "PUT",
+        "/repos/o/r/changes/7/land",
+        b"{}",
+    );
     let classified = credential(&packs, &land);
     assert_eq!(classified.id, "cloud.execute.held");
     assert_eq!(classified.tier, EffectTier::HeldCrossing);
@@ -142,7 +253,14 @@ fn a_pack_holds_what_the_family_would_lend_but_never_lends_what_it_holds() {
     assert_eq!(credential(&packs, &held_read).id, "code-host.api.held");
 
     // A routine pack class on a routine family class keeps the family's name.
-    let note = request(api, Use::Lend, host, "POST", "/repos/o/r/items/3/notes", b"{}");
+    let note = request(
+        api,
+        Use::Lend,
+        host,
+        "POST",
+        "/repos/o/r/items/3/notes",
+        b"{}",
+    );
     let classified = credential(&packs, &note);
     assert_eq!(classified.id, "code-host.api.write");
     assert!(classified.passes());
@@ -156,11 +274,21 @@ fn a_pack_holds_what_the_family_would_lend_but_never_lends_what_it_holds() {
 fn a_reversible_pack_write_is_routine_only_on_a_lent_non_production_target() {
     let packs = catalog();
     assert_eq!(
-        packs.class("api.example-code.test", "POST", "/repos/o/r/items/3/notes", true),
+        packs.class(
+            "api.example-code.test",
+            "POST",
+            "/repos/o/r/items/3/notes",
+            true
+        ),
         Some("cloud.write.reversible")
     );
     assert_eq!(
-        packs.class("api.example-code.test", "POST", "/repos/o/r/items/3/notes", false),
+        packs.class(
+            "api.example-code.test",
+            "POST",
+            "/repos/o/r/items/3/notes",
+            false
+        ),
         Some("message.send.held")
     );
     assert_eq!(
@@ -172,7 +300,12 @@ fn a_reversible_pack_write_is_routine_only_on_a_lent_non_production_target() {
 #[test]
 fn a_web_read_a_pack_calls_anything_but_a_read_is_denied() {
     let packs = catalog();
-    let read = web_read(&packs, "api.example-code.test", "GET", "/repos/o/r/items?state=open");
+    let read = web_read(
+        &packs,
+        "api.example-code.test",
+        "GET",
+        "/repos/o/r/items?state=open",
+    );
     assert_eq!(read.id, WEB_READ_BOUNDED);
     assert!(read.passes());
     let export = web_read(&packs, "api.example-code.test", "GET", "/repos/o/r/export");
@@ -187,11 +320,26 @@ fn a_web_read_a_pack_calls_anything_but_a_read_is_denied() {
 fn templates_match_spans_labels_affixes_and_encoded_literals() {
     let packs = catalog();
     let land = |target: &str| packs.class("api.example-code.test", "PUT", target, true);
-    assert_eq!(land("/repos/o/r/changes/7/land"), Some("cloud.execute.held"));
-    assert_eq!(land("/repos/group/sub/r/changes/7/land"), Some("cloud.execute.held"));
-    assert_eq!(land("/REPOS/o/r/changes/7/Land"), Some("cloud.execute.held"));
-    assert_eq!(land("/repos/o/r/changes/7/l%61nd"), Some("cloud.execute.held"));
-    assert_eq!(land("/repos/o/r/changes/7/land?x=1"), Some("cloud.execute.held"));
+    assert_eq!(
+        land("/repos/o/r/changes/7/land"),
+        Some("cloud.execute.held")
+    );
+    assert_eq!(
+        land("/repos/group/sub/r/changes/7/land"),
+        Some("cloud.execute.held")
+    );
+    assert_eq!(
+        land("/REPOS/o/r/changes/7/Land"),
+        Some("cloud.execute.held")
+    );
+    assert_eq!(
+        land("/repos/o/r/changes/7/l%61nd"),
+        Some("cloud.execute.held")
+    );
+    assert_eq!(
+        land("/repos/o/r/changes/7/land?x=1"),
+        Some("cloud.execute.held")
+    );
     assert_eq!(land("/repos/changes/7/land"), None);
     assert_eq!(land("/repos/o/r/changes//land"), None);
     assert_eq!(land("/repos/o/r/changes/7/land/more"), None);
@@ -201,13 +349,19 @@ fn templates_match_spans_labels_affixes_and_encoded_literals() {
     );
 
     let lists = |host: &str| packs.class(host, "POST", "/v1/lists/9", false);
-    assert_eq!(lists("us1.api.example-mail.test"), Some("cloud.update.held"));
+    assert_eq!(
+        lists("us1.api.example-mail.test"),
+        Some("cloud.update.held")
+    );
     assert_eq!(lists("api.example-mail.test"), None);
     assert_eq!(lists("a.b.api.example-mail.test"), None);
     assert_eq!(lists("us1.api.example-mail.test.evil.test"), None);
 
     let batch = |target: &str| packs.class("docs.example-cloud.test", "POST", target, false);
-    assert_eq!(batch("/v1/documents/d1:batchUpdate"), Some("cloud.update.held"));
+    assert_eq!(
+        batch("/v1/documents/d1:batchUpdate"),
+        Some("cloud.update.held")
+    );
     assert_eq!(batch("/v1/documents/:batchUpdate"), None);
     assert_eq!(batch("/v1/documents/d1"), None);
 }
@@ -215,11 +369,41 @@ fn templates_match_spans_labels_affixes_and_encoded_literals() {
 #[test]
 fn unreadable_templates_are_skipped() {
     let packs = PackCatalog::new(&[
-        route("{a}{b}.example.test", "GET", "/x", ActionClassV2::Read, false),
-        route("api.example.test", "GET", "no-slash", ActionClassV2::Read, false),
-        route("api.example.test", "GET", "/x/{a}{b}", ActionClassV2::Read, false),
-        route("api.example.test", "GET", "/x/pre{a*}", ActionClassV2::Read, false),
-        route("api.example.test", "GET", "/x/{}", ActionClassV2::Read, false),
+        route(
+            "{a}{b}.example.test",
+            "GET",
+            "/x",
+            ActionClassV2::Read,
+            false,
+        ),
+        route(
+            "api.example.test",
+            "GET",
+            "no-slash",
+            ActionClassV2::Read,
+            false,
+        ),
+        route(
+            "api.example.test",
+            "GET",
+            "/x/{a}{b}",
+            ActionClassV2::Read,
+            false,
+        ),
+        route(
+            "api.example.test",
+            "GET",
+            "/x/pre{a*}",
+            ActionClassV2::Read,
+            false,
+        ),
+        route(
+            "api.example.test",
+            "GET",
+            "/x/{}",
+            ActionClassV2::Read,
+            false,
+        ),
     ]);
     assert!(packs.is_empty());
 }
@@ -258,7 +442,9 @@ fn every_class_this_module_names_is_in_the_registry() {
     for family in families {
         for usage in [Use::Lend, Use::Held, Use::Pass] {
             for method in ["GET", "POST", "PUT"] {
-                ids.push(built_in_class(&request(family, usage, "h", method, "/", b"")));
+                ids.push(built_in_class(&request(
+                    family, usage, "h", method, "/", b"",
+                )));
             }
         }
     }

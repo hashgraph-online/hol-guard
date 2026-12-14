@@ -136,7 +136,13 @@ impl PackCatalog {
     /// The strictest class any matching action names. `lent` is whether the
     /// family lends its credential to this request, which is what pins the
     /// target a reversible write may reach without asking.
-    pub fn class(&self, host: &str, method: &str, target: &str, lent: bool) -> Option<&'static str> {
+    pub fn class(
+        &self,
+        host: &str,
+        method: &str,
+        target: &str,
+        lent: bool,
+    ) -> Option<&'static str> {
         let host = host.to_ascii_lowercase();
         let method = if method.eq_ignore_ascii_case("HEAD") {
             "GET".to_owned()
@@ -150,16 +156,19 @@ impl PackCatalog {
             .iter()
             .filter(|route| route.method == method && host_matches(route, &host))
             .filter(|route| matches(&route.pieces, &segments))
-            .map(|route| if lent { route.reversible_class } else { route.class })
+            .map(|route| {
+                if lent {
+                    route.reversible_class
+                } else {
+                    route.class
+                }
+            })
             .max_by_key(|id| registry.tier(id))
     }
 }
 
 /// The class this request ends with on the credential route.
-pub fn credential(
-    packs: &PackCatalog,
-    request: &CredentialRequest<'_>,
-) -> Classified {
+pub fn credential(packs: &PackCatalog, request: &CredentialRequest<'_>) -> Classified {
     let built_in = built_in_class(request);
     let lent = request.usage == Use::Lend;
     let pack = packs.class(request.host, request.method, request.target, lent);
@@ -171,7 +180,11 @@ pub fn credential(
 /// names anything but a read there is denied: no person can be asked about
 /// a destination nobody pinned.
 pub fn web_read(packs: &PackCatalog, host: &str, method: &str, target: &str) -> Classified {
-    stricter(WEB_READ_BOUNDED, packs.class(host, method, target, false), Crossing::Unpinned)
+    stricter(
+        WEB_READ_BOUNDED,
+        packs.class(host, method, target, false),
+        Crossing::Unpinned,
+    )
 }
 
 /// One request on the credential route, after its family decided.
@@ -245,7 +258,11 @@ fn lfs_download(request: &CredentialRequest<'_>) -> bool {
     }
     serde_json::from_slice::<serde_json::Value>(request.body)
         .ok()
-        .and_then(|body| body.get("operation").and_then(|v| v.as_str()).map(str::to_owned))
+        .and_then(|body| {
+            body.get("operation")
+                .and_then(|v| v.as_str())
+                .map(str::to_owned)
+        })
         .is_some_and(|operation| operation == "download")
 }
 
@@ -276,7 +293,11 @@ fn compile(route: &PackRoute) -> Option<Compiled> {
         Some(rest) => {
             let (label, rest) = rest.split_once("}.")?;
             let named = |c: char| c.is_ascii_alphanumeric() || c == '_';
-            if label.is_empty() || !label.chars().all(named) || rest.contains('{') || !rest.contains('.') {
+            if label.is_empty()
+                || !label.chars().all(named)
+                || rest.contains('{')
+                || !rest.contains('.')
+            {
                 return None;
             }
             (rest.to_owned(), true)
