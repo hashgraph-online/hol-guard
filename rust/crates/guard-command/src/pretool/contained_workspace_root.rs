@@ -40,5 +40,17 @@ pub(super) fn sink_plans_from(
     let Some(cwd) = cwd.map(Path::new).filter(|cwd| cwd.is_dir()) else {
         return true;
     };
-    crate::restricted_pytest::contained_workspace_accepted(cwd, home_dir.map(Path::new))
+    planner_accepts(cwd, home_dir.map(Path::new))
+}
+
+#[cfg(unix)]
+fn planner_accepts(cwd: &Path, home: Option<&Path>) -> bool {
+    crate::restricted_pytest::contained_workspace_accepted(cwd, home)
+}
+
+/// The read-only planner exists only on Unix hosts; elsewhere the route is
+/// left exactly as it was.
+#[cfg(not(unix))]
+fn planner_accepts(_cwd: &Path, _home: Option<&Path>) -> bool {
+    true
 }
