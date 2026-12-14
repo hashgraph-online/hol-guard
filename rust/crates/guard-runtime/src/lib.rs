@@ -971,6 +971,7 @@ mod cloud_receipt_upload_rows;
 mod cloud_runtime_session_sync;
 mod codex_hook_identity_op;
 mod command_pack_record_op;
+mod dependency_declarations;
 mod hook_connector_facts_op;
 #[allow(dead_code)]
 mod hook_evidence_activity;
@@ -1244,8 +1245,9 @@ mod pi_hook_bridge;
 mod pi_vectors_tests;
 mod relay_approved_call;
 mod relay_session_handoff;
+mod scanner_action_report;
 mod scanner_artifact_graph;
-mod scanner_score_dimensions;
+mod scanner_integration_summary;
 mod update_release_candidate_plan;
 #[cfg(test)]
 use guard_policy_bundle::delivery as policy_bundle_delivery;
@@ -1402,6 +1404,7 @@ mod runtime_known_vulnerable_source;
 mod runtime_transition_record;
 mod runtime_upgrade_advice;
 mod scanner_manifest_validation;
+mod scanner_score_dimensions;
 mod secrets_cli;
 mod secrets_reference_cli;
 mod sensitive_request_op;

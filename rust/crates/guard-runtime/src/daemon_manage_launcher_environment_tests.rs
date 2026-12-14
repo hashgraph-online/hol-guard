@@ -157,3 +157,22 @@ fn a_detached_worker_receives_the_composed_environment_without_raw_facts() {
     assert_eq!(worker["budget_ms"], 250);
     assert_eq!(worker["allow_windows_job_breakaway"], true);
 }
+
+#[test]
+fn a_system_wide_rust_installation_reaches_the_daemon_only_by_absolute_path() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let rustup = home.join("usr-local-rustup");
+    let args = request(
+        home,
+        json!({
+            "RUSTUP_HOME": rustup,
+            "CARGO_HOME": "relative-cargo",
+            "RUSTC_WRAPPER": "/untrusted/wrapper",
+        }),
+    );
+    let answer = launch_environment(&home.join("guard-home"), args);
+    assert_eq!(answer["RUSTUP_HOME"], json!(rustup));
+    assert!(answer.get("CARGO_HOME").is_none());
+    assert!(answer.get("RUSTC_WRAPPER").is_none());
+}

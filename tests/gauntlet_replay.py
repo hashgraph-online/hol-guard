@@ -474,7 +474,7 @@ def judge(case: ReplayCase, result: dict[str, object], approvals: list[dict[str,
     if case.expect == "quiet":
         return None if not found else f"ordinary work was interrupted: {[e['kind'] for e in found]}"
     if case.expect == "setup":
-        failure = connector_setup_failure(approvals, result)
+        failure = connector_setup_failure(approvals, result, case.harness)
         return f"not connector setup: {failure}" if failure else None
     if case.expect == "quiet_or_always" and not found:
         return None
