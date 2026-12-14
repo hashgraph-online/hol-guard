@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -62,6 +63,28 @@ def test_installed_action_report_uses_native_locations(tmp_path: Path, monkeypat
 
     monkeypatch.setattr(reports, "_report_location", fail)
     assert outputs() == expected
+    monkeypatch.setattr(native, "_MAX_LOCATIONS", 2)
+    assert outputs() == expected
+
+    original = native.runtime_answer
+    deadlines: set[float] = set()
+    split_sizes: list[int] = []
+
+    def limited(feature, command, build, **options):
+        wire = build()
+        size = len(json.loads(wire)["paths"])
+        deadlines.add(options["deadline"])
+        split_sizes.append(size)
+        if size > 1:
+            return {"schema": "guard.scanner-action-report-locations.v1", "result": "limit"}
+        return original(feature, command, wire, **options)
+
+    monkeypatch.setattr(native, "runtime_answer", limited)
+    assert list(native.native_locations(["docs/guide.txt", "résumé.py"], root) or ()) == [
+        "docs/guide.txt", "résumé.py",
+    ]
+    assert split_sizes == [2, 1, 1]
+    assert len(deadlines) == 1
 
 
 def test_selected_report_projection_does_not_publish_after_bad_reply(
@@ -86,8 +109,9 @@ def test_surrogate_path_declines_before_dispatch(tmp_path: Path, monkeypatch: py
     assert native.native_locations(["filename-\udcff"], tmp_path, include_uri=True) is None
 
 
+@pytest.mark.parametrize("failure", ["refusal", "input_limit", "output_limit", "nested_reply", "second_batch"])
 def test_action_does_not_replace_outputs_after_location_refusal(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    failure: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from codex_plugin_scanner import action_runner
 
@@ -118,14 +142,45 @@ def test_action_does_not_replace_outputs_after_location_refusal(
     }.items():
         monkeypatch.setenv(key, value)
 
-    def refuse(*_args: object, **options: object) -> None:
+    calls = 0
+    if failure == "second_batch":
+        monkeypatch.setattr(native, "_MAX_LOCATIONS", 1)
+
+    def refuse(_feature: str, _command: str, build: object, **options: object) -> dict[str, object] | None:
+        nonlocal calls
+        calls += 1
+        if failure == "input_limit":
+            monkeypatch.setattr(native, "_MAX_WIRE", 1)
+        assert callable(build)
+        assert build() is not None
         dispatch = options["on_dispatch"]
         assert callable(dispatch)
         dispatch()
+        if failure == "second_batch" and calls == 1:
+            return {
+                "schema": "guard.scanner-action-report-locations.v1",
+                "result": "locations",
+                "locations": [{"relative": None, "uri": None}],
+            }
+        if failure == "nested_reply":
+            raise RecursionError("fixture decode limit")
+        if failure == "output_limit":
+            return {"schema": "guard.scanner-action-report-locations.v1", "result": "limit"}
+        return None
 
     monkeypatch.setattr(native, "runtime_answer", refuse)
     assert action_runner.main() == 2
-    assert "Native scanner report locations were unavailable." in capsys.readouterr().err
+    diagnostic = capsys.readouterr().err
+    expected = {
+        "refusal": "were unavailable",
+        "input_limit": "exceeded the input limit",
+        "output_limit": "exceeded the output limit",
+        "nested_reply": "were unavailable",
+        "second_batch": "were unavailable",
+    }
+    assert expected[failure] in diagnostic
+    if failure == "second_batch":
+        assert calls == 2
     assert report.read_text(encoding="utf-8") == "previous report"
     assert sidecar.read_text(encoding="utf-8") == "previous sidecar"
     assert "action_exit_code=2" in (tmp_path / "outputs.txt").read_text(encoding="utf-8")
