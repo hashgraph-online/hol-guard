@@ -15,7 +15,11 @@ use serde_json::Value;
 /// Leaves `response` alone for any other app, a call Guard did not allow, a
 /// result with an unknown shape, or output with too little to save.
 pub(super) fn compact_bash_output(response: &mut Value, payload: &Value, harness: &str) {
-    if harness != "claude-code" || !passes_output(response) || prints_banner_text_later(payload) {
+    if harness != "claude-code"
+        || !passes_output(response)
+        || prints_banner_text_later(payload)
+        || carries_binary_patch(payload)
+    {
         return;
     }
     let Some(updated) = payload.as_object().and_then(compacted_bash_result) else {
@@ -56,6 +60,19 @@ fn prints_banner_text_later(payload: &Value) -> bool {
                 !in_header && BANNER_PREFIXES.iter().any(|p| line.starts_with(p))
             })
         })
+}
+
+/// Whether a stream holds a `git diff --binary` patch. Such a patch only
+/// applies with its `index` line, which the library drops, so the output is
+/// left exactly as printed.
+fn carries_binary_patch(payload: &Value) -> bool {
+    let Some(result) = payload.get("tool_response") else {
+        return false;
+    };
+    ["stdout", "stderr"]
+        .iter()
+        .filter_map(|stream| result.get(stream).and_then(Value::as_str))
+        .any(|text| text.lines().any(|line| line == "GIT binary patch"))
 }
 
 /// Whether Guard's answer lets the original output through: an allow or a

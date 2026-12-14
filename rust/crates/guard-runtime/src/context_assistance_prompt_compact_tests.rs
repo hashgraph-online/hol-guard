@@ -126,3 +126,29 @@ fn banner_shaped_text_printed_by_a_test_keeps_the_output_untouched() {
     compact_bash_output(&mut header_only, &payload("Bash", PYTEST), "claude-code");
     assert!(updated_stdout(&header_only).is_some());
 }
+
+#[test]
+fn a_binary_patch_keeps_its_index_line() {
+    let index = "index 0123456789abcdef0123456789abcdef01234567..89abcdef0123456789abcdef0123456789abcdef 100644";
+    let text_diff = format!(
+        "diff --git a/a.txt b/a.txt\n{index}\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+new"
+    );
+    let binary = format!(
+        "diff --git a/logo.png b/logo.png\n{index}\nGIT binary patch\nliteral 4\nLcmZ?wbYK7g0Am0Q\n\nliteral 0\nHcmV?d00001\n"
+    );
+
+    let mut response = allowed();
+    compact_bash_output(
+        &mut response,
+        &payload("Bash", &format!("{text_diff}\n{binary}")),
+        "claude-code",
+    );
+    assert!(updated_stdout(&response).is_none());
+
+    let mut text_only = allowed();
+    let repeated = [text_diff.as_str(); 3].join("\n");
+    compact_bash_output(&mut text_only, &payload("Bash", &repeated), "claude-code");
+    assert!(!updated_stdout(&text_only)
+        .unwrap_or(&repeated)
+        .contains("index 0123"));
+}
