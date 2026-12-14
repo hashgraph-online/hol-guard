@@ -193,11 +193,14 @@ def test_selected_reply_must_conserve_exact_ordinals(monkeypatch: pytest.MonkeyP
         _ = review.build_contributor_review(result)
 
 
-def test_historical_single_wire_fits_launcher_and_pure_larger_input(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("windows_limit", [False, True])
+def test_platform_single_wire_fits_launcher_and_pure_larger_input(
+    monkeypatch: pytest.MonkeyPatch, windows_limit: bool
 ) -> None:
+    if windows_limit:
+        monkeypatch.setattr(review, "_MAX_ROWS", 32_768)
     sample = Finding("EXAMPLE", Severity.LOW, "example", "Example", "Example finding")
-    count = 262_144
+    count = review._MAX_ROWS
     scan = ScanResult(100, "A", (), "2026-01-01T00:00:00Z", "example", findings=(sample,) * count)
 
     def full(
