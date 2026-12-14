@@ -25,6 +25,7 @@
   },
   "riskClasses": [
     "external-filesystem-read",
+    "external-code-egress",
     "package-or-source-installation"
   ],
   "tools": [
