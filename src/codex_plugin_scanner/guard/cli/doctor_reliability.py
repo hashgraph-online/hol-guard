@@ -1,8 +1,7 @@
 """`hol-guard doctor reliability`: the native daemon reliability report, rendered.
 
-The native runtime reads the lifecycle journal, the failed-launch log and the
-crash reports and does all of the counting; this module only names the crash
-report directory for the platform and turns the answer into text.
+The current local runtime owns the report and human text. Older compatible
+executables still return the original JSON report for the legacy renderer.
 """
 
 from __future__ import annotations
@@ -15,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TextIO, cast
 
-from ..native_daemon_manage import daemon_reliability_report
+from ..native_daemon_reliability import daemon_reliability_report, daemon_reliability_text_or_legacy
 
 DEFAULT_DAYS = 30
 _COUNTED_CRASH_STATUSES = frozenset({"ok", "scan_limit", "incomplete"})
@@ -134,12 +133,16 @@ def run_reliability_command(
 ) -> int:
     """Reads only: nothing is started, repaired or signalled, so it runs before the lifecycle gate."""
 
-    report = reliability_report(guard_home, home_dir=home_dir, days=int(getattr(args, "days", DEFAULT_DAYS)))
+    days = int(getattr(args, "days", DEFAULT_DAYS))
     stream = output_stream if output_stream is not None else sys.stdout
     if getattr(args, "json", False):
+        report = reliability_report(guard_home, home_dir=home_dir, days=days)
         _ = stream.write(json.dumps(report, indent=2, sort_keys=True) + "\n")
     else:
-        _ = stream.write(render_reliability_report(report))
+        answer = daemon_reliability_text_or_legacy(
+            guard_home, days=days, crash_reports_dir=crash_reports_directory(home_dir)
+        )
+        _ = stream.write(render_reliability_report(answer) if isinstance(answer, dict) else answer)
     return 0
 
 

@@ -44,18 +44,26 @@ fn local_remotes_name_no_host() {
 fn derive_keeps_the_first_source_for_a_host() {
     let pins = Pins::derive(&PinInputs {
         remotes: vec!["https://code.example.test/example-org/app.git".into()],
-        registries: vec!["https://registry.example.test/npm/".into()],
+        user_registries: vec!["https://registry.example.test/npm/".into()],
+        project_registries: vec![
+            "https://docs.example.test/npm/".into(),
+            "https://project.example.test/npm/".into(),
+        ],
         provider_hosts: vec!["api.provider.example".into()],
         catalog_hosts: vec!["code.example.test".into(), "docs.example.test".into()],
         development_ports: vec![5173],
     });
+    assert_eq!(
+        pins.source(&name("project.example.test")),
+        Some(PinSource::ProjectRegistry)
+    );
     assert_eq!(
         pins.source(&name("code.example.test")),
         Some(PinSource::RepositoryRemote)
     );
     assert_eq!(
         pins.source(&name("registry.example.test")),
-        Some(PinSource::ProjectRegistry)
+        Some(PinSource::UserRegistry)
     );
     assert_eq!(
         pins.source(&name("api.provider.example")),
@@ -67,7 +75,7 @@ fn derive_keeps_the_first_source_for_a_host() {
     );
     assert_eq!(pins.service(5173), Some(PinSource::DevelopmentService));
     assert_eq!(pins.service(5174), None);
-    assert_eq!(pins.len(), 5);
+    assert_eq!(pins.len(), 6);
 }
 
 #[test]
@@ -87,7 +95,7 @@ fn local_and_address_hosts_are_never_pinned_by_name() {
 #[test]
 fn registries_need_a_network_scheme() {
     let pins = Pins::derive(&PinInputs {
-        registries: vec![
+        user_registries: vec![
             "file:///srv/npm".into(),
             "not a url".into(),
             "javascript:alert(1)".into(),

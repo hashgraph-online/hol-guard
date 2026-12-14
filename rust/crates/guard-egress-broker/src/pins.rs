@@ -18,6 +18,12 @@ use crate::host::Host;
 #[serde(rename_all = "kebab-case")]
 pub enum PinSource {
     RepositoryRemote,
+    /// A registry the user's own package-manager configuration names.
+    UserRegistry,
+    /// A registry a file in the workspace names. A repository can carry
+    /// that file, so the host is read under the web-read rule and never
+    /// tunnelled: it gets no body, no method but `GET` and `HEAD`, and no
+    /// port of its own choosing.
     ProjectRegistry,
     HarnessProvider,
     ReadCatalog,
@@ -43,7 +49,8 @@ pub const MAX_PINS: usize = 256;
 #[derive(Clone, Debug, Default)]
 pub struct PinInputs {
     pub remotes: Vec<String>,
-    pub registries: Vec<String>,
+    pub user_registries: Vec<String>,
+    pub project_registries: Vec<String>,
     pub provider_hosts: Vec<String>,
     pub catalog_hosts: Vec<String>,
     pub development_ports: Vec<u16>,
@@ -59,9 +66,9 @@ impl Pins {
                 pins.add(host, PinSource::RepositoryRemote);
             }
         }
-        for registry in &inputs.registries {
+        for registry in &inputs.user_registries {
             if let Some(host) = url_host(registry) {
-                pins.add(host, PinSource::ProjectRegistry);
+                pins.add(host, PinSource::UserRegistry);
             }
         }
         for name in &inputs.provider_hosts {
@@ -72,6 +79,12 @@ impl Pins {
         for name in &inputs.catalog_hosts {
             if let Some(host) = Host::parse(name) {
                 pins.add(host, PinSource::ReadCatalog);
+            }
+        }
+        // Last, so a host any other source names keeps that source.
+        for registry in &inputs.project_registries {
+            if let Some(host) = url_host(registry) {
+                pins.add(host, PinSource::ProjectRegistry);
             }
         }
         for port in &inputs.development_ports {

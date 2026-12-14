@@ -201,3 +201,23 @@ fn a_brokered_script_whose_local_module_reads_a_secret_keeps_its_review() {
     assert_eq!(result.decision, "deny", "{command}");
     assert_ne!(result.reason_code, CONTAINED, "{command}");
 }
+
+#[test]
+fn a_brokered_command_with_an_unread_program_keeps_its_review() {
+    // The second program is past the size a source is read up to, so it is
+    // never screened: the first one alone cannot lift the command's review.
+    let fixture = Fixture::new();
+    fixture.broker_on("omp");
+    fixture.write("scripts/fetch.py", FETCH);
+    let filler = "# synthetic padding line for an oversized program\n".repeat(6_000);
+    fixture.write("scripts/large.py", &format!("{FETCH}{filler}"));
+    let command = "python3 scripts/fetch.py https://example.com/; python3 scripts/large.py https://example.com/";
+    let result = fixture.classify("omp", command);
+    assert_eq!(result.decision, "deny", "{command}");
+    assert_ne!(result.reason_code, CONTAINED, "{command}");
+    if cfg!(target_os = "macos") {
+        // Each one read whole runs contained.
+        let command = "python3 scripts/fetch.py https://example.com/; python3 scripts/fetch.py https://example.com/";
+        contained(&fixture.classify("omp", command), command);
+    }
+}

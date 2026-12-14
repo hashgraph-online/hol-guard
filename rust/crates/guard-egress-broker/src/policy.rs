@@ -134,6 +134,11 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
         };
     }
     if let Some(source) = context.pins.source(&destination.host) {
+        if source == PinSource::ProjectRegistry {
+            // A file the repository carries named this host: package reads
+            // work, and nothing goes up to it (GSB-T067).
+            return Route::WebRead;
+        }
         if destination.port == 443 && context.credentials.lends_for(&destination.host) {
             return Route::Credential(source);
         }

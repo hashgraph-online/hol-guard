@@ -33,6 +33,7 @@ pub mod gate;
 pub mod host;
 pub mod known_secret;
 mod lend;
+mod limits;
 pub mod outbox;
 mod outbox_classify;
 mod outbox_http;
@@ -62,7 +63,7 @@ pub use outbox_remote::{PinnedRemote, Remote, OUTBOX_HOST};
 pub use pins::{PinInputs, PinSource, Pins};
 pub use policy::{Context, Profile, Refusal, Route};
 pub use resolve::{Resolve, SystemResolver};
-pub use server::{Broker, Config, Parts};
+pub use server::{Broker, Config, Parts, Reserved};
 pub use session::Session;
 
 /// The TLS client configuration the broker uses toward real hosts: the

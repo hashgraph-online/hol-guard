@@ -80,6 +80,26 @@ fn raw_addresses_and_guard_ports_are_refused() {
 }
 
 #[test]
+fn a_port_guard_takes_after_a_session_opened_is_refused() {
+    // The daemon moves onto the pinned development port while the session
+    // lives: its own reserved ports are from when it opened, so the broker
+    // asks again on every local route.
+    let rig = rig(Config::default());
+    let session = rig.session(Profile::Strict, 4096);
+    let daemon = std::sync::Arc::new(std::sync::atomic::AtomicU16::new(0));
+    let now = daemon.clone();
+    rig.broker.reserve_live(std::sync::Arc::new(move || {
+        std::iter::once(now.load(std::sync::atomic::Ordering::SeqCst)).collect()
+    }));
+    let target = format!("localhost:{}", rig.dev_port);
+    let (status, _, _) = connect_to(&rig, &session, &target);
+    assert_eq!(status, 200);
+    daemon.store(rig.dev_port, std::sync::atomic::Ordering::SeqCst);
+    let (status, refusal, _) = connect_to(&rig, &session, &target);
+    assert_eq!((status, refusal.as_str()), (403, "broker_guard_service"));
+}
+
+#[test]
 fn a_name_that_resolves_inside_is_refused_after_the_rule_admits_the_request() {
     // The broker looks a name up only for a request the web-read rule
     // admits, so a refused request never becomes a DNS query.
@@ -221,6 +241,38 @@ fn past_the_connection_cap_the_broker_answers_busy() {
     let mut stream = rig.connect();
     let (status, refusal, _) = read_response(&mut stream);
     assert_eq!((status, refusal.as_str()), (503, "broker_busy"));
+}
+
+#[test]
+fn silent_connections_fill_only_the_unidentified_pool() {
+    // A deadline long enough that the silent connection still holds its place
+    // when the second one arrives, however slowly the test host runs.
+    let rig = rig(Config {
+        max_unidentified: 1,
+        head_deadline: Duration::from_secs(2),
+        ..Config::default()
+    });
+    let _silent = rig.connect();
+    // Wait for the silent connection's worker to take the only place, not just
+    // for the accept loop to count it.
+    for _ in 0..50 {
+        if rig.broker.unidentified_connections() == 1 {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(rig.broker.unidentified_connections(), 1);
+    let mut stream = rig.connect();
+    let (status, refusal, _) = read_response(&mut stream);
+    assert_eq!((status, refusal.as_str()), (503, "broker_busy"));
+    // The silent connection runs out of time and gives its place back.
+    for _ in 0..250 {
+        if rig.broker.active_connections() == 0 {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(rig.broker.active_connections(), 0);
 }
 
 #[test]

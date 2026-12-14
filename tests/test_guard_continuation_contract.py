@@ -209,13 +209,15 @@ def test_failure_evidence_needs_no_second_runtime_call(monkeypatch: pytest.Monke
 
 def test_bounded_adapter_cancels_a_hung_worker_and_records_timeout() -> None:
     adapter = HangingAdapter()
+    finished = NOW + timedelta(seconds=1)
+    clock = iter((NOW, finished))
     attempts: list[ContinuationResult] = []
     coordinator = ContinuationCoordinator(
         record_attempt=lambda _offer, _action, result: attempts.append(result),
         notify_manual_retry=lambda _offer, _result: None,
-        now=lambda: NOW,
         isolated_plan=adapter,
         isolated_runner=_run_test_adapter,
+        now=lambda: next(clock),
     )
     offer = capability_offer(
         correlation_id=CORRELATION_ID,
@@ -232,6 +234,7 @@ def test_bounded_adapter_cancels_a_hung_worker_and_records_timeout() -> None:
     assert monotonic() - started < 0.2 * under_coverage_scale(5.0)
     assert result.status == "failed"
     assert result.reason == "continuation_adapter_timeout"
+    assert result.completed_at == finished
     assert attempts == [result]
     assert all(child.name != "hol-guard-continuation" for child in multiprocessing.active_children())
 

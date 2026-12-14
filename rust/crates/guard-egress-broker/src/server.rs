@@ -3,9 +3,12 @@
 //! One loopback listener serves every session. Each connection is one proxy
 //! request: a `CONNECT` or a plain-HTTP request in absolute form. The number
 //! of live connections is capped; past the cap the broker answers `503` and
-//! closes. Every read and write has a deadline, and every buffer is fixed.
+//! closes. Connections that have not named a session yet, and each session's
+//! own connections, have smaller caps inside it, so one client cannot hold
+//! every place. Every read and write has a deadline, the request head has an
+//! overall one, and every buffer is fixed.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io::{self, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -16,6 +19,7 @@ use std::time::Duration;
 use crate::audit::{self, Audit};
 use crate::authority::Authority;
 use crate::host::{Destination, Host};
+use crate::limits::{Deadline, Slot};
 use crate::policy::{self, Refusal, Route};
 use crate::request::{read_head, Head};
 use crate::resolve::Resolve;
@@ -26,6 +30,13 @@ use crate::terminate;
 #[derive(Clone, Debug)]
 pub struct Config {
     pub max_connections: usize,
+    /// Connections still sending their request head, before they name a
+    /// session. Kept below `max_connections` so they cannot fill it.
+    pub max_unidentified: usize,
+    /// Connections one session may hold at once.
+    pub max_per_session: usize,
+    /// How long a client has to send its whole request head.
+    pub head_deadline: Duration,
     /// How long a connection may sit with no bytes in either direction.
     pub idle: Duration,
     pub connect_timeout: Duration,
@@ -37,6 +48,9 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             max_connections: 64,
+            max_unidentified: 16,
+            max_per_session: 16,
+            head_deadline: Duration::from_secs(10),
             idle: Duration::from_secs(120),
             connect_timeout: Duration::from_secs(10),
             max_web_read_response: 64 * 1024 * 1024,
@@ -52,8 +66,16 @@ pub(crate) struct Shared {
     pub(crate) audit: Arc<dyn Audit>,
     pub(crate) upstream_tls: Arc<rustls::ClientConfig>,
     active: AtomicUsize,
+    unidentified: AtomicUsize,
     port: u16,
+    /// Guard's local ports as they are now, asked on every local route.
+    live_reserved: RwLock<Option<Reserved>>,
 }
+
+/// Guard's local ports as they are at the moment of asking. A daemon can
+/// move to another port while a session lives; the session's own reserved
+/// ports are a snapshot from when it opened.
+pub type Reserved = Arc<dyn Fn() -> BTreeSet<u16> + Send + Sync>;
 
 pub struct Broker {
     shared: Arc<Shared>,
@@ -84,7 +106,9 @@ impl Broker {
             audit: parts.audit,
             upstream_tls: parts.upstream_tls,
             active: AtomicUsize::new(0),
+            unidentified: AtomicUsize::new(0),
             port,
+            live_reserved: RwLock::new(None),
         });
         let stop = Arc::new(AtomicBool::new(false));
         let accept = {
@@ -103,6 +127,15 @@ impl Broker {
 
     pub fn port(&self) -> u16 {
         self.shared.port
+    }
+
+    /// Ask `ports` for Guard's local ports on every route to a local
+    /// destination, in every session, whenever it was opened: one of them is
+    /// refused even if the session pinned it.
+    pub fn reserve_live(&self, ports: Reserved) {
+        if let Ok(mut slot) = self.shared.live_reserved.write() {
+            *slot = Some(ports);
+        }
     }
 
     /// Register a session. The broker's own port is added to the session's
@@ -125,6 +158,12 @@ impl Broker {
 
     pub fn active_connections(&self) -> usize {
         self.shared.active.load(Ordering::SeqCst)
+    }
+
+    /// Connections holding a place in the unidentified pool: accepted, and
+    /// not yet past their request head.
+    pub fn unidentified_connections(&self) -> usize {
+        self.shared.unidentified.load(Ordering::SeqCst)
     }
 
     /// Replay a push the session's outbox holds, now that it is
@@ -172,12 +211,7 @@ fn accept_loop(listener: TcpListener, shared: Arc<Shared>, stop: Arc<AtomicBool>
             })
             .is_ok();
         if !admitted {
-            let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
-            let _ = respond(&mut stream, 503, Refusal::Busy);
-            let _ = stream.shutdown(Shutdown::Both);
-            shared
-                .audit
-                .record(&audit::refusal_event("", Refusal::Busy, None));
+            busy(&mut stream, &shared, "");
             continue;
         }
         let worker_shared = shared.clone();
@@ -198,7 +232,23 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
     if stream.set_read_timeout(idle).is_err() || stream.set_write_timeout(idle).is_err() {
         return;
     }
-    let (head, rest) = match read_head(&mut stream) {
+    // A connection that has not named its session yet holds a place in a
+    // smaller pool, and must send its whole head before the deadline.
+    let Some(unidentified) = Slot::take(&shared.unidentified, shared.config.max_unidentified)
+    else {
+        busy(&mut stream, shared, "");
+        return;
+    };
+    let read = read_head(&mut Deadline::new(
+        &stream,
+        shared.config.head_deadline,
+        shared.config.idle,
+    ));
+    drop(unidentified);
+    if stream.set_read_timeout(idle).is_err() {
+        return;
+    }
+    let (head, rest) = match read {
         Ok(parsed) => parsed,
         Err(refusal) => {
             let _ = respond(&mut stream, 400, refusal);
@@ -210,6 +260,10 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
         shared
             .audit
             .record(&audit::refusal_event("", Refusal::ProxyIdentity, None));
+        return;
+    };
+    let Some(_held) = Slot::take(&session.connections, shared.config.max_per_session) else {
+        busy(&mut stream, shared, &session.id);
         return;
     };
     // A lent value is refused wherever it appears in what the broker reads:
@@ -231,10 +285,39 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
     shared.audit.record(&outcome);
 }
 
+/// Answer `503` and close: the broker, the unidentified pool or the
+/// session's own share is full.
+fn busy(stream: &mut TcpStream, shared: &Shared, session: &str) {
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
+    let _ = respond(stream, 503, Refusal::Busy);
+    let _ = stream.shutdown(Shutdown::Both);
+    shared
+        .audit
+        .record(&audit::refusal_event(session, Refusal::Busy, None));
+}
+
 fn identify(shared: &Shared, head: &Head) -> Option<Arc<Session>> {
     let presented = head.single("proxy-authorization").ok()??;
     let key = presented_key(presented)?;
     shared.sessions.read().ok()?.get(&key).cloned()
+}
+
+/// The route for `destination` in `session`, with Guard's local ports asked
+/// now: a port Guard took after the session opened is refused all the
+/// same. A local destination is refused when the answer cannot be had.
+pub(crate) fn route_now(shared: &Shared, session: &Session, destination: &Destination) -> Route {
+    if destination.host.is_local() {
+        let Ok(slot) = shared.live_reserved.read() else {
+            return Route::Deny(Refusal::GuardService);
+        };
+        if slot
+            .as_ref()
+            .is_some_and(|ports| ports().contains(&destination.port))
+        {
+            return Route::Deny(Refusal::GuardService);
+        }
+    }
+    policy::route(&session.context, destination)
 }
 
 fn connect(
@@ -248,7 +331,7 @@ fn connect(
         let _ = respond(&mut stream, 400, Refusal::BadRequest);
         return audit::refusal_event(&session.id, Refusal::BadRequest, None);
     };
-    let route = policy::route(&session.context, &destination);
+    let route = route_now(shared, session, &destination);
     match route {
         Route::Deny(refusal) => {
             let _ = respond(&mut stream, 403, refusal);

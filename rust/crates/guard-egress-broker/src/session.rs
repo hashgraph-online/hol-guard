@@ -4,7 +4,7 @@
 //! requests that present one, so another host process cannot borrow a
 //! session's pins, and one session cannot spend another's budget.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use base64::Engine;
 use sha2::{Digest, Sha256};
@@ -24,6 +24,8 @@ pub struct Session {
     token: Zeroizing<String>,
     pub context: Context,
     budget: Budget,
+    /// Connections this session holds open now.
+    pub(crate) connections: AtomicUsize,
 }
 
 pub struct Budget {
@@ -68,6 +70,7 @@ impl Session {
             token: Zeroizing::new(hex::encode(token.as_ref())),
             context,
             budget: Budget::new(budget),
+            connections: AtomicUsize::new(0),
         })
     }
 
