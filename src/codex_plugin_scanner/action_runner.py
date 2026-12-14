@@ -684,9 +684,6 @@ def main() -> int:
                     resolved_profile,
                     raw_score=raw_result.score,
                 )
-            except NativeContributorReviewUnavailableError as error:
-                print(str(error), file=sys.stderr)
-                return finish(2)
             except NativeScoreDimensionsUnavailableError:
                 return fail_score_report()
             write_quality_artifact(Path(artifact_path), artifact)

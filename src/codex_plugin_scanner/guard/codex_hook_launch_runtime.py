@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TypedDict
 
+from .launcher_input_pipe import open_pipe_writer, write_to_pipe
 from .native_process_stop_scope import scoped_native_stop_event
 
 _HOOK_SUBPROCESS_OUTPUT_LIMIT = 1_000_000
@@ -109,6 +110,10 @@ def native_launcher_path(launcher: str | os.PathLike[str] | None = None) -> str 
     if not status.available or not status.compatible or status.identity is None:
         return None
     return os.fspath(status.identity.path)
+
+
+class _ExchangeOptions(TypedDict, total=False):
+    bounded_input: bool
 
 
 class PopenOptions(TypedDict, total=False):
@@ -276,7 +281,7 @@ def _close_stdin(process: subprocess.Popen[bytes]) -> None:
             process.stdin.close()
 
 
-def _reap_launcher(process: subprocess.Popen[bytes], *, graceful_seconds: float) -> None:
+def _reap_launcher(process: subprocess.Popen[bytes], *, graceful_seconds: float, close_stdout: bool = True) -> None:
     """End the launcher after its stdin closed; kill it only once it will not leave."""
     _close_stdin(process)
     try:
@@ -286,7 +291,7 @@ def _reap_launcher(process: subprocess.Popen[bytes], *, graceful_seconds: float)
             process.kill()
         with suppress(subprocess.TimeoutExpired):
             _ = process.wait(timeout=1.0)
-    if process.stdout is not None:
+    if close_stdout and process.stdout is not None:
         with suppress(OSError, ValueError):
             process.stdout.close()
 
@@ -341,8 +346,14 @@ def _exchange(
     environment: Mapping[str, str],
     deadline: float,
     stop_event: threading.Event | None,
+    bounded_input: bool = False,
 ) -> tuple[dict[str, object] | None, bool]:
     """Run one ``launch`` request: the answer (``None`` when none came) and whether the launcher started."""
+    # For bounded writes, an incomplete JSON object is harmless even if
+    # stdin closes: the launcher treats EOF as an end-of-frame marker.
+    prefix = (json.dumps(dict(launch))[:-1]).encode("utf-8") if bounded_input else b""
+    if bounded_input and (time.monotonic() >= deadline or (stop_event is not None and stop_event.is_set())):
+        return None, False
     try:
         process = subprocess.Popen(
             [launcher, *LAUNCHER_ARGS],
@@ -365,38 +376,86 @@ def _exchange(
         except (OSError, ValueError):
             pass
         finally:
+            if bounded_input and process.stdout is not None:
+                # The reader owns its buffered stream in bounded mode. Closing
+                # it from the supervisor could wait on an unresolved read.
+                with suppress(OSError, ValueError):
+                    process.stdout.close()
             answered.set()
 
     reader = threading.Thread(target=read_answer, daemon=True)
     reader.start()
+    may_have_launched = not bounded_input
+    interrupted = False
     try:
-        body = dict(launch)
-        body["timeout_millis"] = max(0, math.ceil((deadline - time.monotonic()) * 1000))
         if process.stdin is None:
             raise OSError("hook launcher stdin is unavailable")
-        process.stdin.write(json.dumps(body).encode("utf-8") + b"\n")
-        process.stdin.flush()
         hard_deadline = deadline + _ANSWER_GRACE_SECONDS
-        while not answered.wait(_STOP_POLL_SECONDS):
-            if stop_event is not None and stop_event.is_set():
-                # EOF is the stop signal; the launcher still owes the answer.
+        if bounded_input:
+            descriptor = process.stdin.fileno()
+            write = open_pipe_writer(descriptor)
+            if write_to_pipe(write, prefix, deadline=deadline, stop_event=stop_event, descriptor=descriptor):
+                timeout = max(0, math.ceil((deadline - time.monotonic()) * 1000))
+                tail = f', "timeout_millis": {timeout}'.encode("ascii")
+                if write_to_pipe(write, tail, deadline=deadline, stop_event=stop_event, descriptor=descriptor):
+                    # Only this byte can make the object parseable.
+                    may_have_launched = True
+                    may_have_launched = write_to_pipe(
+                        write, b"}", deadline=deadline, stop_event=stop_event, descriptor=descriptor
+                    )
+            if not may_have_launched or not write_to_pipe(
+                write, b"\n", deadline=deadline, stop_event=stop_event, descriptor=descriptor
+            ):
+                interrupted = True
                 _close_stdin(process)
+                hard_deadline = min(hard_deadline, time.monotonic() + _ANSWER_GRACE_SECONDS)
+        else:
+            body = dict(launch)
+            body["timeout_millis"] = max(0, math.ceil((deadline - time.monotonic()) * 1000))
+            process.stdin.write(json.dumps(body).encode("utf-8") + b"\n")
+            process.stdin.flush()
+        while not answered.wait(max(0.0, min(_STOP_POLL_SECONDS, hard_deadline - time.monotonic()))):
+            if (stop_event is not None and stop_event.is_set()) or (bounded_input and time.monotonic() >= deadline):
+                # EOF is the stop signal; the launcher still owes the answer.
+                if not interrupted:
+                    _close_stdin(process)
+                    interrupted = True
+                    if bounded_input:
+                        hard_deadline = min(hard_deadline, time.monotonic() + _ANSWER_GRACE_SECONDS)
                 stop_event = None
             if time.monotonic() >= hard_deadline:
                 break
     except OSError:
-        pass
+        if bounded_input and may_have_launched:
+            interrupted = True
+            _close_stdin(process)
+            answered.wait(_ANSWER_GRACE_SECONDS)
     except BaseException:
-        # An interrupt must not leave the child running with nobody enforcing
-        # its deadline: end the launcher through its own stop path.
-        _reap_launcher(process, graceful_seconds=2.0)
+        # Do not infer containment from a missing launcher answer after the
+        # request could have committed. Allow the native stop path to settle.
+        _close_stdin(process)
+        if bounded_input and may_have_launched and not answered.wait(_ANSWER_GRACE_SECONDS):
+            _track_survivors(None)
+        if bounded_input:
+            _reap_launcher(process, graceful_seconds=2.0, close_stdout=False)
+        else:
+            _reap_launcher(process, graceful_seconds=2.0)
         raise
     got_answer = answered.is_set()
-    _reap_launcher(process, graceful_seconds=1.0 if got_answer else 0.0)
+    graceful = 1.0 if got_answer else 0.0
+    if bounded_input:
+        _reap_launcher(process, graceful_seconds=graceful, close_stdout=False)
+    else:
+        _reap_launcher(process, graceful_seconds=graceful)
     reader.join(timeout=1.0)
+    if not may_have_launched:
+        return None, False
     if not got_answer or process.returncode != 0 or not chunks:
         return None, True
-    return _decode_answer(chunks[0]), True
+    answer = _decode_answer(chunks[0])
+    if answer is not None and bounded_input and (interrupted or time.monotonic() >= deadline):
+        answer["timed_out"] = True
+    return answer, True
 
 
 def run_isolated_hook_process(
@@ -416,6 +475,7 @@ def run_isolated_hook_process(
     parent_liveness: bool = False,
     deadline_monotonic: float | None = None,
     launcher: str | os.PathLike[str] | None = None,
+    bounded_input: bool = False,
 ) -> BoundedHookProcessResult:
     """Run one child through the native launcher with bounded input lifetime and output bytes.
 
@@ -448,6 +508,7 @@ def run_isolated_hook_process(
     path = native_launcher_path(launcher)
     if path is None:
         return BoundedHookProcessResult(None, "", False, False)
+    exchange_options: _ExchangeOptions = {"bounded_input": True} if bounded_input else {}
     answer, started = _exchange(
         path,
         {
@@ -468,11 +529,12 @@ def run_isolated_hook_process(
         environment=environment,
         deadline=deadline,
         stop_event=stop_event,
+        **exchange_options,
     )
     if answer is None and not started:
         # The launcher never ran: the child never started, the same "could not
         # start" result a failed spawn always was.
-        return BoundedHookProcessResult(None, "", False, False)
+        return BoundedHookProcessResult(None, "", False, bounded_input and time.monotonic() >= deadline)
     if answer is None and time.monotonic() >= deadline + _ANSWER_GRACE_SECONDS:
         # The launcher itself stopped answering: nothing vouches for its child.
         _track_survivors(None)

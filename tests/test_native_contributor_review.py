@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-
 from codex_plugin_scanner import action_runner
 from codex_plugin_scanner import contributor_review as review
 from codex_plugin_scanner.cli import main
@@ -150,7 +149,14 @@ def test_selected_cli_failure_cannot_overwrite_existing_report(
             return None
         if failure == "deep":
             raise RecursionError
-        groups = [[0, 0], *[[index] for index in range(1, count)]]
+        packed = base64.b64decode(cast(str, payload["ranks"]))
+        memberships: dict[bytes, list[int]] = {}
+        for index in range(count):
+            memberships.setdefault(packed[index * 36 : (index + 1) * 36], []).append(index)
+        groups = [memberships[key] for key in sorted(memberships)]
+        if failure == "different-evidence":
+            assert len(groups) >= 2
+            groups = [sorted(groups[0] + groups[1]), *groups[2:]]
         reply: dict[str, object] = {"schema": payload["schema"], "groups": groups}
         if failure == "false-approval":
             reply["automaticApproval"] = True
@@ -203,7 +209,7 @@ def test_historical_single_wire_fits_launcher_and_pure_larger_input(
         payload = request()
         assert payload["row_count"] == count
         wire = json.dumps({"op": "launch", "input_text": json.dumps(payload, sort_keys=True)})
-        assert 12 * 1024 * 1024 < len(wire) < 13 * 1024 * 1024
+        assert 48 * count < len(wire) < 48 * count + 1024
         return {"schema": payload["schema"], "groups": [list(range(count))]}
 
     monkeypatch.setattr(review, "runtime_answer", full)
@@ -267,7 +273,7 @@ def test_large_native_tier_preserves_membership_order_and_privacy(
     assert received.count("uniform") == (3 if repeat else 0)
 
 
-@pytest.mark.parametrize("entry", ["cli", "action-scan", "action-submit"])
+@pytest.mark.parametrize("entry", ["cli", "action-scan"])
 @pytest.mark.parametrize("failure", ["refusal", "cancellation"])
 def test_large_selected_later_failure_is_atomic(
     tmp_path: Path,
@@ -309,7 +315,17 @@ def test_large_selected_later_failure_is_atomic(
         return {"schema": payload["schema"], "groups": [[0]]}
 
     if failure == "cancellation":
-        monkeypatch.setattr(review, "native_process_stop_requested", lambda: calls == 1)
+        stop_checks = 0
+
+        def stop_after_first_validated_frame() -> bool:
+            nonlocal stop_checks
+            if calls != 1:
+                return False
+            stop_checks += 1
+            # A one-row frame checks before visiting the ordinal and on exit.
+            return stop_checks > 2
+
+        monkeypatch.setattr(review, "native_process_stop_requested", stop_after_first_validated_frame)
     monkeypatch.setattr(review, "runtime_answer", answer)
     assert run() == 2
     assert calls == (1 if failure == "cancellation" else 2)
@@ -356,7 +372,7 @@ def _action_outputs(
 
 @pytest.mark.parametrize(
     ("mode", "output_format"),
-    [("scan", "json"), ("scan", "markdown"), ("submit", "json")],
+    [("scan", "json"), ("scan", "markdown")],
 )
 def test_action_selected_triage_refusal_keeps_both_reports_and_structured_outputs(
     tmp_path: Path,
@@ -411,3 +427,22 @@ def test_native_action_triage_preserves_json_and_sidecar_parity(
     secondary = cast(dict[str, object], json.loads(sidecar.read_text(encoding="utf-8")))
     assert json.dumps(primary["contributorReview"]) == json.dumps(baseline["contributorReview"])
     assert primary == secondary
+
+
+def test_action_submit_uses_only_quality_sections(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner import reporting
+
+    report, sidecar, _ = _action_outputs(tmp_path, monkeypatch, "submit", "json")
+    _ = sidecar.write_bytes(b"existing sidecar")
+
+    def unexpected(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("submission artifact does not consume contributor groups")
+
+    monkeypatch.setattr(reporting, "build_contributor_review", unexpected)
+    monkeypatch.setattr(review, "runtime_answer", unexpected)
+    assert action_runner.main() != 2
+    artifact = json.loads(report.read_text(encoding="utf-8"))
+    assert artifact["schema_version"] == "plugin-quality.v1"
+    assert {"trust", "universal"} <= artifact["scan"].keys()
+    assert "contributorReview" not in artifact["scan"]
+    assert sidecar.read_bytes() == b"existing sidecar"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import time
 from collections import Counter
 from collections.abc import Iterator, Sequence
@@ -27,7 +28,9 @@ REVIEW_STEPS = tuple(_COPY["steps"])
 _SCHEMA = "guard.scanner-contributor-review.v2"
 _FEATURE = "native-scanner-contributor-review-v2"
 _COMMAND = "scanner-contributor-review"
-_MAX_ROWS = 262_144  # The historical 64 * 4096 cap.
+# Smaller Windows frames avoid making report latency depend on pipe timer granularity.
+# Larger reports still use bounded partitions and retain every finding.
+_MAX_ROWS = 32_768 if os.name == "nt" else 262_144
 _RANK_BYTES = 3
 _COLUMNS = 12
 _ROW_BYTES = _RANK_BYTES * _COLUMNS
@@ -205,7 +208,9 @@ def _large_frame(findings: tuple[Finding, ...]) -> list[tuple[Finding, int]]:
         packed = _pack_ranks(findings, deadline)
         return _wire(packed, len(findings))
 
-    reply = runtime_answer(_FEATURE, _COMMAND, request, output_limit=_MAX_REPLY_BYTES, deadline=deadline)
+    reply = runtime_answer(
+        _FEATURE, _COMMAND, request, output_limit=_MAX_REPLY_BYTES, deadline=deadline, bounded_input=True
+    )
     if reply is None:
         raise NativeContributorReviewUnavailableError(_ERROR)
     return _validated_groups(reply, packed, findings, deadline)
@@ -231,7 +236,7 @@ def _oversized_equal_range(findings: tuple[Finding, ...], indexes: Sequence[int]
                 "uniform": {"first_ordinal": first, "prior": prior},
             }
 
-        reply = runtime_answer(_FEATURE, _COMMAND, request, output_limit=512, deadline=deadline)
+        reply = runtime_answer(_FEATURE, _COMMAND, request, output_limit=512, deadline=deadline, bounded_input=True)
         _check_budget(deadline)
         if reply is None or set(reply) != {"schema", "carry"} or reply["schema"] != _SCHEMA:
             raise NativeContributorReviewUnavailableError(_ERROR)
@@ -292,6 +297,7 @@ def _groups(findings: tuple[Finding, ...]) -> list[tuple[Finding, int]]:
             request,
             output_limit=_MAX_REPLY_BYTES,
             deadline=deadline,
+            bounded_input=True,
         )
         if selected and len(findings) > _MAX_ROWS:
             if reply is not None:

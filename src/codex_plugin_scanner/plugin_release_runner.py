@@ -25,6 +25,7 @@ from .plugin_release_evidence import (
 )
 from .plugin_release_registration import DEFAULT_ENDPOINT, register_plugin_release_evidence
 from .plugin_release_sbom import build_plugin_release_sbom
+from .plugin_release_sbom_admission import NativeReleaseSbomAdmissionError
 
 
 def _env(name: str, default: str = "") -> str:
@@ -346,7 +347,11 @@ def main(argv: list[str] | None = None) -> int:
     if len(args) != 1 or args[0] not in _STEPS:
         print(f"usage: plugin_release_runner {{{','.join(_STEPS)}}}", file=sys.stderr)
         return 2
-    return _STEPS[args[0]]()
+    try:
+        return _STEPS[args[0]]()
+    except NativeReleaseSbomAdmissionError as error:
+        print(f"Could not build release SBOM: {error}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
