@@ -315,6 +315,7 @@ mod safe_writes;
 pub(crate) use safe_writes::protected_checkout_destination;
 mod script_content;
 pub(crate) use script_content::{argv_script, ArgvScript};
+pub use script_content::{register_network_broker_probe, NetworkBrokerProbe};
 mod decompress_reads;
 mod dump_filter_options;
 mod name_pattern_text;

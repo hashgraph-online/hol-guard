@@ -808,6 +808,7 @@
       "src/pretool/safe_writes.rs",
       "src/pretool/script_content.rs",
       "src/pretool/script_content/argv.rs",
+      "src/pretool/script_content/brokered.rs",
       "src/pretool/script_content/constant_import.rs",
       "src/pretool/script_content/docstrings.rs",
       "src/pretool/script_content/docstrings_formatted.rs",

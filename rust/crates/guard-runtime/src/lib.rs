@@ -1613,6 +1613,12 @@ fn write_bytes_response(response: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether the egress broker gate under `guard_home` lists `harness`.
+#[cfg(unix)]
+fn network_broker_serves(guard_home: &std::path::Path, harness: &str) -> bool {
+    guard_egress_broker::gate::enabled(guard_home, harness).is_some()
+}
+
 fn run() -> Result<(), String> {
     runtime_cli::run()
 }
@@ -1629,6 +1635,10 @@ pub fn launch() {
     guard_command::keychain_interaction::register_search_list_unlocked_probe(
         guard_seatbelt::search_list_unlocked,
     );
+    // A network script runs contained, not reviewed, only where the user has
+    // turned the egress broker on for its harness.
+    #[cfg(unix)]
+    guard_command::pretool::register_network_broker_probe(network_broker_serves);
     #[cfg(windows)]
     if windows_readonly::is_command(&arguments) {
         std::process::exit(windows_readonly::main(&arguments));
