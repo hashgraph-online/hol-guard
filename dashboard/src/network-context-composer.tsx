@@ -9,7 +9,7 @@ import { initialWork, validWork, workDocument, WorkFields } from "./network-work
 type DeliveryState = "accepted" | "acknowledged" | "expired";
 const deliveryLabels: Record<DeliveryState, string> = {
   accepted: "Accepted by the relay",
-  acknowledged: "Received by the recipient",
+  acknowledged: "Relay reports an acknowledgement",
   expired: "Expired",
 };
 const noteByteLimit = 32 * 1024;
@@ -117,7 +117,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         };
         const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, ...content });
         packet = draft.envelope;
-        if (currentEpoch.current !== epoch || (work && (packet.epoch !== epoch || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId))) {
+        if (currentEpoch.current !== epoch || (epoch != null && packet.epoch !== epoch) || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId) {
           throw new Error("Network keys changed. Refresh the Network before sending.");
         }
         const relayExpiry = typeof packet.expires_at === "string" ? packet.expires_at : "";
@@ -223,9 +223,23 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
           {fits ? `Expires in 24 hours · ${size.toLocaleString()} of 32,768 bytes` : "This note is too large after encoding. Shorten it or split it into notes."}
         </span>
       </label>}
+      {!work && !text && <div className="sm:col-span-2">
+        <ActionButton variant="quiet" onClick={() => {
+          setError(null);
+          document.getElementById(id + "-note")?.focus();
+          setText("Hello from Guard. Can you confirm you received this encrypted note?");
+        }}>Draft a connection check</ActionButton>
+        <p className="mt-1 text-sm text-slate-600">Review the note before sending. It requests a reply and gives no permission to run work.</p>
+      </div>}
     </fieldset>}
     {error && <p role="alert" className="text-sm text-amber-800">{error}</p>}
-    {message && <div role="status"><Badge tone={state === "acknowledged" ? "success" : "info"}>{message}</Badge></div>}
+    {message && <div role="status">
+      <Badge tone="info">{message}</Badge>
+      {(state === "accepted" || state === "acknowledged") && <p className="mt-1 text-sm text-slate-700">
+        {state === "accepted" ? "Waiting for an acknowledgement." : "This relay update does not verify who read the message."}
+        {" "}Saving context and running work require separate approval.
+      </p>}
+    </div>}
     <div className="flex flex-wrap items-center gap-3">
       {!binding && rekeyRequired && !envelope && <p role="status">Update Network keys before preparing another send.</p>}
       {!binding && recipients.length > 0 && <ActionButton disabled={busy || !canPrepare} onClick={() => {

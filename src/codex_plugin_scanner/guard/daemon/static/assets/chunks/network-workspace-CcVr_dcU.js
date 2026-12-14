@@ -347,7 +347,7 @@ function WorkFields({ draft, onChange }) {
 }
 const deliveryLabels = {
   accepted: "Accepted by the relay",
-  acknowledged: "Received by the recipient",
+  acknowledged: "Relay reports an acknowledgement",
   expired: "Expired"
 };
 const noteByteLimit = 32 * 1024;
@@ -438,7 +438,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         };
         const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, ...content });
         packet = draft.envelope;
-        if (currentEpoch.current !== epoch || work && (packet.epoch !== epoch || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId)) {
+        if (currentEpoch.current !== epoch || epoch != null && packet.epoch !== epoch || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId) {
           throw new Error("Network keys changed. Refresh the Network before sending.");
         }
         const relayExpiry = typeof packet.expires_at === "string" ? packet.expires_at : "";
@@ -574,10 +574,25 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
           }
         ),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { id: `${id}-limit`, className: "text-xs font-normal text-slate-600", children: fits ? `Expires in 24 hours · ${size.toLocaleString()} of 32,768 bytes` : "This note is too large after encoding. Shorten it or split it into notes." })
+      ] }),
+      !work && !text && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "sm:col-span-2", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => {
+          setError(null);
+          document.getElementById(id + "-note")?.focus();
+          setText("Hello from Guard. Can you confirm you received this encrypted note?");
+        }, children: "Draft a connection check" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-slate-600", children: "Review the note before sending. It requests a reply and gives no permission to run work." })
       ] })
     ] }),
     error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-sm text-amber-800", children: error }),
-    message && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: state === "acknowledged" ? "success" : "info", children: message }) }),
+    message && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "info", children: message }),
+      (state === "accepted" || state === "acknowledged") && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-slate-700", children: [
+        state === "accepted" ? "Waiting for an acknowledgement." : "This relay update does not verify who read the message.",
+        " ",
+        "Saving context and running work require separate approval."
+      ] })
+    ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-3", children: [
       !binding && rekeyRequired && !envelope && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Update Network keys before preparing another send." }),
       !binding && recipients.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: busy || !canPrepare, onClick: () => {
