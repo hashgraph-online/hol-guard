@@ -47,6 +47,8 @@ pub enum AuthorityError {
     Generate,
     Load,
     Issue,
+    /// The stored authority could not be read or written safely.
+    Custody,
 }
 
 fn authority_params(not_before: OffsetDateTime) -> Result<CertificateParams, AuthorityError> {

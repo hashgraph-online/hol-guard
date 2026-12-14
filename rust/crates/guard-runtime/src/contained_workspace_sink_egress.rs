@@ -1,0 +1,231 @@
+//! The broker session a contained run reaches the network through
+//! (GSB-T065, T070, T071).
+//!
+//! With the egress broker on for the harness, the sink asks the resident for
+//! the session of this agent session and workspace before it starts the
+//! box. The reply names the broker's loopback port, the proxy URL with the
+//! session's secret, and the box authority's certificate. The box gets them
+//! through its environment only:
+//!
+//! - the proxy URL in every proxy variable the common clients read;
+//! - a trust bundle in the box's private directory, the host's public roots
+//!   with the box authority appended, named by every CA variable those
+//!   clients read. The authority is never added to the host's trust store.
+//!
+//! The box profile then allows exactly the broker's port. A client that
+//! ignores the proxy settings has no other route and fails.
+//!
+//! Every miss is the network the box had before the broker: none. The gate
+//! is off, the resident is not running, it answered late or it refused, and
+//! the sink starts the box with no egress session at all (S7).
+
+use std::io::Read;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Map, Value};
+use zeroize::Zeroizing;
+
+use super::Arguments;
+use crate::codex_hook_bridge_direct::STATE_DIRECTORY;
+use crate::guard_store_egress_session::METHOD;
+use crate::local_store_read::STORE_FILE_NAME;
+
+/// How long the sink waits for the session. The first session of a resident
+/// starts the broker and may create its authority.
+const SESSION_BUDGET_MS: u64 = 1500;
+const SOURCE: &str = "contained-workspace-sink";
+/// The box's trust bundle and the authority alone, inside the box's private
+/// temporary directory.
+const BUNDLE_FILE: &str = "guard-egress-bundle.pem";
+const AUTHORITY_FILE: &str = "guard-egress-authority.pem";
+const MAX_SYSTEM_BUNDLE_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_CERTIFICATE_BYTES: usize = 8 * 1024;
+/// The host's public roots, by platform layout, first readable one wins.
+const SYSTEM_BUNDLES: &[&str] = &[
+    "/etc/ssl/cert.pem",
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+    "/etc/ssl/ca-bundle.pem",
+];
+/// Proxy variables, in both spellings clients read.
+const PROXY_VARIABLES: &[&str] = &[
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "npm_config_proxy",
+    "npm_config_https_proxy",
+    "YARN_HTTP_PROXY",
+    "YARN_HTTPS_PROXY",
+    "CARGO_HTTP_PROXY",
+];
+/// Variables that replace a client's trust store: they get the full bundle.
+const BUNDLE_VARIABLES: &[&str] = &[
+    "SSL_CERT_FILE",
+    "REQUESTS_CA_BUNDLE",
+    "CURL_CA_BUNDLE",
+    "PIP_CERT",
+    "GIT_SSL_CAINFO",
+    "CARGO_HTTP_CAINFO",
+    "YARN_CA_FILE_PATH",
+    "DENO_CERT",
+];
+/// Variables that add to a client's trust store: they get the authority.
+const EXTRA_VARIABLES: &[&str] = &["NODE_EXTRA_CA_CERTS"];
+/// The box's own listeners are reached directly, never through the broker.
+const NO_PROXY: &str = "localhost,127.0.0.1,::1";
+
+/// One run's egress session.
+pub(super) struct Egress {
+    pub(super) port: u16,
+    proxy_url: Zeroizing<String>,
+    certificate_pem: String,
+}
+
+impl Egress {
+    /// The session from a resident reply, when the reply turns it on.
+    pub(super) fn from_reply(reply: &[u8]) -> Option<Self> {
+        let reply: Value = serde_json::from_slice(reply).ok()?;
+        if reply.get("status").and_then(Value::as_str) != Some("ok") {
+            return None;
+        }
+        let payload = reply.get("payload")?;
+        if payload.get("enabled") != Some(&Value::Bool(true)) {
+            return None;
+        }
+        let port = u16::try_from(payload.get("port")?.as_u64()?)
+            .ok()
+            .filter(|port| *port != 0)?;
+        let proxy_url = payload.get("proxy_url")?.as_str()?;
+        let expected = format!("@127.0.0.1:{port}");
+        if !proxy_url.starts_with("http://") || !proxy_url.ends_with(&expected) {
+            return None;
+        }
+        let certificate_pem = payload.get("certificate_pem")?.as_str()?;
+        if certificate_pem.len() > MAX_CERTIFICATE_BYTES
+            || !certificate_pem.starts_with("-----BEGIN CERTIFICATE-----")
+        {
+            return None;
+        }
+        Some(Self {
+            port,
+            proxy_url: Zeroizing::new(proxy_url.to_owned()),
+            certificate_pem: certificate_pem.to_owned(),
+        })
+    }
+
+    /// Write the trust files into the box's temporary directory and point
+    /// the environment at the broker and at them.
+    pub(super) fn apply(
+        &self,
+        private_tmp: &Path,
+        environment: &mut std::collections::BTreeMap<String, String>,
+    ) -> std::io::Result<()> {
+        let authority = private_tmp.join(AUTHORITY_FILE);
+        let bundle = private_tmp.join(BUNDLE_FILE);
+        std::fs::write(&authority, self.certificate_pem.as_bytes())?;
+        let mut roots = system_bundle().unwrap_or_default();
+        if !roots.is_empty() && !roots.ends_with(b"\n") {
+            roots.push(b'\n');
+        }
+        roots.extend_from_slice(self.certificate_pem.as_bytes());
+        std::fs::write(&bundle, roots)?;
+        let (authority, bundle) = (text(&authority)?, text(&bundle)?);
+        for name in PROXY_VARIABLES {
+            environment.insert((*name).to_owned(), self.proxy_url.as_str().to_owned());
+        }
+        for name in ["NO_PROXY", "no_proxy"] {
+            environment.insert(name.to_owned(), NO_PROXY.to_owned());
+        }
+        for name in BUNDLE_VARIABLES {
+            environment.insert((*name).to_owned(), bundle.clone());
+        }
+        for name in EXTRA_VARIABLES {
+            environment.insert((*name).to_owned(), authority.clone());
+        }
+        Ok(())
+    }
+}
+
+fn text(path: &Path) -> std::io::Result<String> {
+    path.to_str()
+        .map(str::to_owned)
+        .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))
+}
+
+/// The host's public roots, when one of the usual bundles is readable.
+fn system_bundle() -> Option<Vec<u8>> {
+    SYSTEM_BUNDLES.iter().find_map(|path| {
+        let file = std::fs::File::open(path).ok()?;
+        if file.metadata().ok()?.len() > MAX_SYSTEM_BUNDLE_BYTES {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_SYSTEM_BUNDLE_BYTES)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        Some(bytes)
+    })
+}
+
+/// The session for this run, or `None` for no network.
+pub(super) fn open(
+    arguments: &Arguments,
+    payload: &Map<String, Value>,
+    workspace: &str,
+) -> Option<Egress> {
+    // The resident reads the gate again; this read only saves the round trip.
+    guard_egress_broker::gate::enabled(&arguments.guard_home, &arguments.harness)?;
+    let body = request(arguments, payload, workspace)?;
+    let state_base = arguments.guard_home.join(STATE_DIRECTORY);
+    let deadline = Instant::now() + Duration::from_millis(SESSION_BUDGET_MS);
+    let reply = crate::codex_hook_bridge_direct_resident::send_to_live_resident(
+        &state_base,
+        &body,
+        deadline,
+    )?;
+    Egress::from_reply(&reply)
+}
+
+/// The resident request for this run's session.
+pub(super) fn request(
+    arguments: &Arguments,
+    payload: &Map<String, Value>,
+    workspace: &str,
+) -> Option<Vec<u8>> {
+    let mut id = [0u8; 16];
+    getrandom::fill(&mut id).ok()?;
+    let guard_home = arguments.guard_home.to_str()?;
+    let store_path = Path::new(guard_home).join(STORE_FILE_NAME);
+    let session = payload
+        .get("session_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    serde_json::to_vec(&json!({
+        "operation": "guard_store",
+        "deadline_budget_ms": SESSION_BUDGET_MS,
+        "request": {
+            "schema": guard_contracts::GUARD_STORE_REQUEST_SCHEMA,
+            "request_id": hex::encode(id),
+            "store_path": store_path.to_str()?,
+            "guard_home": guard_home,
+            "method": METHOD,
+            "source": SOURCE,
+            "busy_timeout_ms": SESSION_BUDGET_MS,
+            "args": {
+                "harness": arguments.harness,
+                "session": session,
+                "workspace": workspace,
+                "home": arguments.home.to_str()?,
+            },
+        },
+    }))
+    .ok()
+}
+
+#[cfg(test)]
+#[path = "contained_workspace_sink_egress_tests.rs"]
+mod tests;

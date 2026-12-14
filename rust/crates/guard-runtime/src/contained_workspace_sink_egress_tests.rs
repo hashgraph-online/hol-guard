@@ -1,0 +1,124 @@
+use super::*;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+const PEM: &str = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
+
+fn reply(payload: Value) -> Vec<u8> {
+    serde_json::to_vec(&json!({
+        "schema": "guard-store-result.v1",
+        "status": "ok",
+        "code": "ok",
+        "payload": payload,
+    }))
+    .unwrap()
+}
+
+fn session(port: u64) -> Value {
+    json!({
+        "enabled": true,
+        "port": port,
+        "proxy_url": format!("http://guard:{}@127.0.0.1:{port}", "a".repeat(64)),
+        "certificate_pem": PEM,
+        "profile": "standard",
+        "pins": 3,
+    })
+}
+
+fn arguments(guard_home: PathBuf) -> Arguments {
+    Arguments {
+        harness: "codex".into(),
+        guard_home,
+        workspace: PathBuf::from("/w/project"),
+        request_file: PathBuf::from("/w/request.json"),
+        request_sha256: "0".repeat(64),
+        home: PathBuf::from("/w/home"),
+    }
+}
+
+#[test]
+fn an_enabled_reply_names_the_session() {
+    let egress = Egress::from_reply(&reply(session(48123))).unwrap();
+    assert_eq!(egress.port, 48123);
+}
+
+#[test]
+fn any_other_reply_means_no_network() {
+    let mut cases = vec![
+        reply(json!({"enabled": false})),
+        reply(session(0)),
+        reply(session(70000)),
+        b"not json".to_vec(),
+        serde_json::to_vec(&json!({"status": "error", "payload": session(48123)})).unwrap(),
+    ];
+    let mut elsewhere = session(48123);
+    elsewhere["proxy_url"] = json!("http://guard:t@192.0.2.10:48123");
+    cases.push(reply(elsewhere));
+    let mut other_port = session(48123);
+    other_port["proxy_url"] = json!("http://guard:t@127.0.0.1:48124");
+    cases.push(reply(other_port));
+    let mut not_pem = session(48123);
+    not_pem["certificate_pem"] = json!("garbage");
+    cases.push(reply(not_pem));
+    let mut huge = session(48123);
+    huge["certificate_pem"] = json!(format!("{PEM}{}", "A".repeat(MAX_CERTIFICATE_BYTES)));
+    cases.push(reply(huge));
+    for case in cases {
+        assert!(Egress::from_reply(&case).is_none());
+    }
+}
+
+#[test]
+fn the_box_environment_points_every_client_at_the_broker() {
+    let directory = tempfile::tempdir().unwrap();
+    let egress = Egress::from_reply(&reply(session(48123))).unwrap();
+    let mut environment = BTreeMap::new();
+    egress.apply(directory.path(), &mut environment).unwrap();
+    for name in PROXY_VARIABLES {
+        assert!(environment[*name].ends_with("@127.0.0.1:48123"), "{name}");
+    }
+    assert_eq!(environment["NO_PROXY"], NO_PROXY);
+    let bundle = std::fs::read_to_string(&environment["SSL_CERT_FILE"]).unwrap();
+    assert!(bundle.ends_with(PEM));
+    for name in BUNDLE_VARIABLES {
+        assert_eq!(environment[*name], environment["SSL_CERT_FILE"], "{name}");
+    }
+    let authority = std::fs::read_to_string(&environment["NODE_EXTRA_CA_CERTS"]).unwrap();
+    assert_eq!(authority, PEM);
+    for path in [
+        &environment["SSL_CERT_FILE"],
+        &environment["NODE_EXTRA_CA_CERTS"],
+    ] {
+        assert!(Path::new(path).starts_with(directory.path()));
+    }
+}
+
+#[test]
+fn the_request_names_this_run_session() {
+    let arguments = arguments(PathBuf::from("/w/guard"));
+    let payload = json!({"session_id": "session-1"});
+    let body = request(&arguments, payload.as_object().unwrap(), "/w/project").unwrap();
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["operation"], "guard_store");
+    assert_eq!(body["request"]["method"], METHOD);
+    assert_eq!(body["request"]["store_path"], "/w/guard/guard.db");
+    assert_eq!(
+        body["request"]["args"],
+        json!({
+            "harness": "codex",
+            "session": "session-1",
+            "workspace": "/w/project",
+            "home": "/w/home",
+        })
+    );
+}
+
+#[test]
+fn with_the_gate_off_the_resident_is_not_asked() {
+    let guard_home = tempfile::tempdir().unwrap();
+    let arguments = arguments(guard_home.path().to_path_buf());
+    // No gate file and no resident: no session, and no wait for one.
+    let started = Instant::now();
+    assert!(open(&arguments, &Map::new(), "/w/project").is_none());
+    assert!(started.elapsed() < Duration::from_millis(SESSION_BUDGET_MS));
+}

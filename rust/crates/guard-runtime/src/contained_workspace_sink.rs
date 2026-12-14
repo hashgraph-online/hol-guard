@@ -24,6 +24,8 @@ use serde_json::{json, Map, Value};
 mod daemon;
 #[path = "contained_workspace_sink_directory.rs"]
 mod directory;
+#[path = "contained_workspace_sink_egress.rs"]
+mod egress;
 #[path = "contained_esbuild_image.rs"]
 mod esbuild_image;
 #[path = "contained_workspace_sink_failure_record.rs"]
@@ -414,6 +416,7 @@ fn run_workspace_contained(
     })?;
     signals.clean_up(private.path.clone());
     grant::link_state(&private.path, expected.as_ref(), &plan.capabilities)?;
+    let egress = egress::open(&authority.arguments, payload, &root);
     let launch = Launch {
         plan: &plan,
         workspace,
@@ -424,6 +427,7 @@ fn run_workspace_contained(
         write_denials: &write_denials,
         signals,
         loopback: grant::LoopbackNote::new(&store, decided.as_ref()),
+        egress: egress.as_ref(),
     };
     if let Some(prefix) = &plan.prefix {
         // `prefix && git init && rest`: a failed prefix ends the command.

@@ -23,5 +23,12 @@ url = "=2.5.9"
 webpki-roots = "=1.0.10"
 zeroize = "1.9.0"
 
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+nix = { workspace = true, features = ["user"] }
+
+[dev-dependencies]
+tempfile = "3.10"
+
 [lints]
 workspace = true

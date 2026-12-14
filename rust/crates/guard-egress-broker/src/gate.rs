@@ -1,0 +1,174 @@
+//! The egress-broker gate.
+//!
+//! The broker gives a contained run a mediated network: pinned hosts, bounded
+//! reads from unknown hosts, and nothing else. It stays off until the user
+//! turns it on for a harness. With it off, a contained run keeps the sandbox's
+//! deny-everything network, as before.
+//!
+//! The gate is one small file in the Guard home, `egress-broker-v1.json`:
+//!
+//! ```json
+//! {"schema": "guard.egress-broker.v1", "harnesses": ["claude-code"],
+//!  "profile": "standard", "development_ports": [5173]}
+//! ```
+//!
+//! The sandbox denies the Guard home to every contained run, and the file is
+//! read without following links. A file that is missing, linked, larger than
+//! the cap, writable by another user, owned by another user, or malformed
+//! reads as off. Off is the network the sandbox already had, so a damaged gate
+//! never widens what a box can reach.
+
+use std::collections::BTreeSet;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::policy::Profile;
+
+/// The gate file's name inside the Guard home.
+pub const GATE_FILE: &str = "egress-broker-v1.json";
+/// The gate file's schema.
+pub const GATE_SCHEMA: &str = "guard.egress-broker.v1";
+const MAX_GATE_BYTES: u64 = 4096;
+/// The most development ports one gate pins (T073).
+pub const MAX_DEVELOPMENT_PORTS: usize = 16;
+/// The longest harness key the gate accepts.
+const MAX_HARNESS_BYTES: usize = 64;
+
+/// The gate document.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gate {
+    pub schema: String,
+    pub harnesses: BTreeSet<String>,
+    #[serde(default)]
+    pub profile: Profile,
+    #[serde(default)]
+    pub development_ports: BTreeSet<u16>,
+}
+
+impl Gate {
+    /// A gate for `harnesses`, or `None` when a harness key or a port is not
+    /// one the gate can hold.
+    pub fn new(
+        harnesses: BTreeSet<String>,
+        profile: Profile,
+        development_ports: BTreeSet<u16>,
+    ) -> Option<Self> {
+        let keys = harnesses.iter().all(|harness| harness_key(harness));
+        let ports =
+            development_ports.len() <= MAX_DEVELOPMENT_PORTS && !development_ports.contains(&0);
+        (keys && ports).then(|| Self {
+            schema: GATE_SCHEMA.to_owned(),
+            harnesses,
+            profile,
+            development_ports,
+        })
+    }
+
+    /// The profile and development ports for `harness`, when the broker is on
+    /// for it.
+    pub fn for_harness(&self, harness: &str) -> Option<(Profile, Vec<u16>)> {
+        self.harnesses.contains(harness).then(|| {
+            (
+                self.profile,
+                self.development_ports.iter().copied().collect(),
+            )
+        })
+    }
+}
+
+/// A harness key as hooks report it: short, lowercase-safe ASCII.
+pub fn harness_key(harness: &str) -> bool {
+    !harness.is_empty()
+        && harness.len() <= MAX_HARNESS_BYTES
+        && harness
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+}
+
+/// The gate file's path under `guard_home`.
+pub fn gate_path(guard_home: &Path) -> PathBuf {
+    guard_home.join(GATE_FILE)
+}
+
+/// The gate as stored, or `None` when it is absent or fails any check.
+pub fn read(guard_home: &Path) -> Option<Gate> {
+    let text = read_private(&gate_path(guard_home), MAX_GATE_BYTES)?;
+    let gate: Gate = serde_json::from_str(&text).ok()?;
+    (gate.schema == GATE_SCHEMA).then_some(())?;
+    Gate::new(gate.harnesses, gate.profile, gate.development_ports)
+}
+
+/// The profile and development ports for `harness` under `guard_home`, or
+/// `None` when the broker is off for it.
+pub fn enabled(guard_home: &Path, harness: &str) -> Option<(Profile, Vec<u16>)> {
+    read(guard_home)?.for_harness(harness)
+}
+
+/// Store `gate` under `guard_home`, readable and writable by the owner only.
+/// The write goes to a new file beside the gate and is renamed over it, so a
+/// reader sees the old gate or the new one, never a partial file.
+pub fn write(guard_home: &Path, gate: &Gate) -> std::io::Result<()> {
+    let mut text = serde_json::to_vec(gate).map_err(std::io::Error::other)?;
+    text.push(b'\n');
+    let target = gate_path(guard_home);
+    let staged = guard_home.join(format!(".{GATE_FILE}.{}", std::process::id()));
+    let _ = std::fs::remove_file(&staged);
+    let written = crate::custody::create_private(&staged).and_then(|mut file| {
+        file.write_all(&text)?;
+        file.sync_all()
+    });
+    match written.and_then(|()| std::fs::rename(&staged, &target)) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            let _ = std::fs::remove_file(&staged);
+            Err(error)
+        }
+    }
+}
+
+/// Remove the gate. Removing a gate that is not there succeeds.
+pub fn clear(guard_home: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(gate_path(guard_home)) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// The file's bytes when it is a regular file of the current user that no
+/// other user can write, within `cap` bytes, opened without following links.
+pub(crate) fn read_private_bytes(path: &Path, cap: u64) -> Option<Vec<u8>> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = options.open(path).ok()?;
+    let metadata = file.metadata().ok()?;
+    if !metadata.is_file() || metadata.len() > cap {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let user = nix::unistd::geteuid().as_raw();
+        if metadata.uid() != user || metadata.mode() & 0o022 != 0 {
+            return None;
+        }
+    }
+    let mut bytes = Vec::new();
+    file.take(cap + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= cap).then_some(bytes)
+}
+
+fn read_private(path: &Path, cap: u64) -> Option<String> {
+    String::from_utf8(read_private_bytes(path, cap)?).ok()
+}
+
+#[cfg(test)]
+#[path = "gate_tests.rs"]
+mod tests;

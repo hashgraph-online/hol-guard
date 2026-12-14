@@ -30,6 +30,9 @@ struct Input {
     /// `workspace-contained-grant-v1` only: the home a state directory must
     /// sit in; without it no state capability composes.
     home: Option<PathBuf>,
+    /// `workspace-contained-v1` only: the egress broker's loopback port, the
+    /// one network route a run with a broker session gets.
+    broker_port: Option<u16>,
 }
 
 #[path = "collection_links.rs"]

@@ -27,6 +27,9 @@ pub(super) struct Launch<'a> {
     pub(super) signals: &'a process::Signals,
     /// Kept when the run failed on a blocked connection to this machine.
     pub(super) loopback: grant::LoopbackNote<'a>,
+    /// The broker session, when the egress broker is on for the harness.
+    /// Without one the box has no network.
+    pub(super) egress: Option<&'a super::egress::Egress>,
 }
 
 impl Launch<'_> {
@@ -58,6 +61,16 @@ impl Launch<'_> {
         if let Some(git) = trusted_git(self.workspace) {
             environment.extend(identity(self.workspace, &git, self.private));
         }
+        if let Some(egress) = self.egress {
+            egress
+                .apply(&self.private.path.join("tmp"), &mut environment)
+                .map_err(|_| {
+                    Failure::new(
+                        SANDBOX_UNAVAILABLE,
+                        "The workspace sandbox directory is unavailable.",
+                    )
+                })?;
+        }
         self.sandboxed(argv, &environment)
     }
 
@@ -81,6 +94,7 @@ impl Launch<'_> {
                 "linked_git": self.plan.linked_git,
                 "command": argv,
                 "backend_executable": wire_path(Path::new(&self.plan.backend_executable)),
+                "broker_port": self.egress.map(|egress| egress.port),
             }),
         )?;
         let Value::String(profile) = profile else {

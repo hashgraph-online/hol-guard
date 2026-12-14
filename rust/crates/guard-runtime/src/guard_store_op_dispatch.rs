@@ -91,6 +91,9 @@ pub(crate) fn dispatch(
 ) -> StoreResult<Value> {
     let (source, guard_home) = (request.source.as_str(), request.guard_home.as_str());
     match method {
+        crate::guard_store_egress_session::METHOD => {
+            crate::guard_store_egress_session::open(connection, guard_home, args, owner)
+        }
         "upsert_policy" => upsert_policy(connection, args),
         "clear_policy_decisions" => clear_policy_decisions(connection, args),
         "import_policy_rows" => policy_import::import_policy_rows(connection, args),

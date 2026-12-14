@@ -22,6 +22,8 @@ pub(crate) const SELF_COMMITTING_READS: &[&str] = &[
     "complete_codex_live_review",
     "record_codex_live_completion",
     "run_storage_housekeeping",
+    // Opens a broker session in the resident; never answered in isolation.
+    crate::guard_store_egress_session::METHOD,
 ];
 
 /// Whether a call can run inside a transaction that is always rolled back
@@ -132,6 +134,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         // Its lookup runs on the shared connection and its claim takes the
         // write lock itself, so no transaction is held around them.
         "settle_claimed_native_allow" => Kind::Read,
+        crate::guard_store_egress_session::METHOD => Kind::Read,
         // The same, followed by an approve-once spend that takes the write
         // lock itself once the claim has committed.
         "settle_claimed_native_review" | "finish_claimed_native_review" => Kind::Read,

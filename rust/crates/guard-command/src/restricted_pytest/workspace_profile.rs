@@ -523,6 +523,13 @@ pub(super) fn compose_with(
         home.as_deref(),
     )));
     lines.extend(grant.network.iter().cloned());
+    // The egress broker, when the run has a session: its port is the one
+    // route out of the box, and only by address (GSB-T066).
+    if let Some(port) = input.broker_port.filter(|port| *port != 0) {
+        lines.push(format!(
+            "(allow network-outbound (remote ip \"localhost:{port}\"))"
+        ));
+    }
     // Last, so no earlier allow can reopen a credential for reading or writing.
     for pattern in patterns() {
         lines.push(regex_rule("file-read* file-write*", &pattern));

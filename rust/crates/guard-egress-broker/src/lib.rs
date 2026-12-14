@@ -19,6 +19,9 @@
 
 pub mod audit;
 pub mod authority;
+pub mod custody;
+pub mod discover;
+pub mod gate;
 pub mod host;
 pub mod pins;
 pub mod policy;

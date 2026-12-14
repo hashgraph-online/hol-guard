@@ -1,0 +1,94 @@
+use super::*;
+use std::collections::BTreeSet;
+
+fn harnesses(names: &[&str]) -> BTreeSet<String> {
+    names.iter().map(|name| (*name).to_owned()).collect()
+}
+
+#[test]
+fn a_missing_gate_is_off() {
+    let home = tempfile::tempdir().unwrap();
+    assert_eq!(read(home.path()), None);
+    assert_eq!(enabled(home.path(), "codex"), None);
+}
+
+#[test]
+fn a_written_gate_is_on_only_for_its_harnesses() {
+    let home = tempfile::tempdir().unwrap();
+    let gate = Gate::new(
+        harnesses(&["codex"]),
+        Profile::Strict,
+        [5173].into_iter().collect(),
+    )
+    .unwrap();
+    write(home.path(), &gate).unwrap();
+    assert_eq!(
+        enabled(home.path(), "codex"),
+        Some((Profile::Strict, vec![5173]))
+    );
+    assert_eq!(enabled(home.path(), "cursor"), None);
+    clear(home.path()).unwrap();
+    assert_eq!(enabled(home.path(), "codex"), None);
+    clear(home.path()).unwrap();
+}
+
+#[test]
+fn the_profile_defaults_to_standard() {
+    let home = tempfile::tempdir().unwrap();
+    let text = r#"{"schema":"guard.egress-broker.v1","harnesses":["omp"]}"#;
+    write_raw(home.path(), text, 0o600);
+    assert_eq!(
+        enabled(home.path(), "omp"),
+        Some((Profile::Standard, vec![]))
+    );
+}
+
+#[test]
+fn a_damaged_gate_reads_as_off() {
+    for text in [
+        "not json",
+        r#"{"schema":"guard.egress-broker.v2","harnesses":["omp"]}"#,
+        r#"{"schema":"guard.egress-broker.v1","harnesses":["omp"],"extra":1}"#,
+        r#"{"schema":"guard.egress-broker.v1","harnesses":["bad key"]}"#,
+        r#"{"schema":"guard.egress-broker.v1","harnesses":["omp"],"development_ports":[0]}"#,
+        r#"{"schema":"guard.egress-broker.v1","harnesses":["omp"],"profile":"open"}"#,
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        write_raw(home.path(), text, 0o600);
+        assert_eq!(enabled(home.path(), "omp"), None, "{text}");
+    }
+}
+
+#[test]
+fn too_many_development_ports_are_refused() {
+    let ports: BTreeSet<u16> = (1..=(MAX_DEVELOPMENT_PORTS as u16 + 1)).collect();
+    assert!(Gate::new(harnesses(&["omp"]), Profile::Standard, ports).is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_gate_others_can_write_or_a_link_reads_as_off() {
+    let home = tempfile::tempdir().unwrap();
+    let text = r#"{"schema":"guard.egress-broker.v1","harnesses":["omp"]}"#;
+    write_raw(home.path(), text, 0o666);
+    assert_eq!(enabled(home.path(), "omp"), None);
+
+    let other = tempfile::tempdir().unwrap();
+    let target = other.path().join("target.json");
+    std::fs::write(&target, text).unwrap();
+    let linked = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(&target, gate_path(linked.path())).unwrap();
+    assert_eq!(enabled(linked.path(), "omp"), None);
+}
+
+fn write_raw(home: &Path, text: &str, mode: u32) {
+    let path = gate_path(home);
+    std::fs::write(&path, text).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+    #[cfg(not(unix))]
+    let _ = mode;
+}

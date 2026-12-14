@@ -1,0 +1,130 @@
+use std::collections::BTreeSet;
+use std::io::{Read, Write};
+use std::net::TcpStream;
+
+use base64::Engine;
+use serde_json::Map;
+
+use super::*;
+use crate::guard_store_cmd_vectors_tests::temp_home;
+
+fn args(harness: &str, session: &str, workspace: &Path, home: &Path) -> Map<String, Value> {
+    json!({
+        "harness": harness,
+        "session": session,
+        "workspace": workspace.to_str().unwrap(),
+        "home": home.to_str().unwrap(),
+    })
+    .as_object()
+    .unwrap()
+    .clone()
+}
+
+fn turn_on(guard_home: &Path, harness: &str, profile: Profile) {
+    let harnesses: BTreeSet<String> = [harness.to_owned()].into_iter().collect();
+    let gate = gate::Gate::new(harnesses, profile, BTreeSet::new()).unwrap();
+    gate::write(guard_home, &gate).unwrap();
+}
+
+#[test]
+fn outside_the_resident_there_is_no_broker() {
+    let guard_home = temp_home("egress-owner");
+    turn_on(&guard_home, "codex", Profile::Standard);
+    let connection = Connection::open_in_memory().unwrap();
+    let map = args("codex", "s1", &guard_home, &guard_home);
+    let result = open(&connection, guard_home.to_str().unwrap(), &Args(&map), None);
+    assert!(matches!(
+        result,
+        Err(StoreError::Invalid("egress_session_unavailable"))
+    ));
+}
+
+#[test]
+fn the_gate_off_answers_disabled() {
+    let guard_home = temp_home("egress-off");
+    let map = args("codex", "s1", &guard_home, &guard_home);
+    let reply = open_session(&guard_home, &Args(&map)).unwrap();
+    assert_eq!(reply, json!({"enabled": false}));
+    turn_on(&guard_home, "cursor", Profile::Standard);
+    let reply = open_session(&guard_home, &Args(&map)).unwrap();
+    assert_eq!(reply, json!({"enabled": false}));
+}
+
+#[test]
+fn a_malformed_request_is_refused() {
+    let guard_home = temp_home("egress-invalid");
+    turn_on(&guard_home, "codex", Profile::Standard);
+    for map in [
+        args("bad harness", "s1", &guard_home, &guard_home),
+        args("codex", "s1", Path::new("relative"), &guard_home),
+        args(
+            "codex",
+            &"s".repeat(MAX_SESSION_ID_BYTES + 1),
+            &guard_home,
+            &guard_home,
+        ),
+    ] {
+        assert!(matches!(
+            open_session(&guard_home, &Args(&map)),
+            Err(StoreError::Invalid("egress_session_invalid"))
+        ));
+    }
+}
+
+#[test]
+fn a_session_is_reused_within_its_key_and_is_live_on_the_broker() {
+    let guard_home = temp_home("egress-on");
+    let workspace = guard_home.join("work");
+    std::fs::create_dir_all(&workspace).unwrap();
+    turn_on(&guard_home, "omp", Profile::Strict);
+    let first = open_session(
+        &guard_home,
+        &Args(&args("omp", "a", &workspace, &guard_home)),
+    )
+    .unwrap();
+    let again = open_session(
+        &guard_home,
+        &Args(&args("omp", "a", &workspace, &guard_home)),
+    )
+    .unwrap();
+    let other = open_session(
+        &guard_home,
+        &Args(&args("omp", "b", &workspace, &guard_home)),
+    )
+    .unwrap();
+    assert_eq!(first["enabled"], json!(true));
+    assert_eq!(first["profile"], json!("strict"));
+    assert_eq!(first["proxy_url"], again["proxy_url"]);
+    assert_ne!(first["proxy_url"], other["proxy_url"]);
+    assert!(first["certificate_pem"]
+        .as_str()
+        .unwrap()
+        .starts_with("-----BEGIN CERTIFICATE-----"));
+    assert!(first["pins"].as_u64().unwrap() > 0);
+
+    // The session answers on the broker: a raw address is refused with the
+    // broker's own refusal, not the 407 an unknown identity gets.
+    let proxy = first["proxy_url"].as_str().unwrap();
+    let credential = proxy
+        .strip_prefix("http://")
+        .and_then(|rest| rest.split_once('@'))
+        .map(|(credential, _)| credential)
+        .unwrap();
+    let port = first["port"].as_u64().unwrap();
+    let mut stream = TcpStream::connect(("127.0.0.1", port as u16)).unwrap();
+    let header = base64::engine::general_purpose::STANDARD.encode(credential);
+    write!(
+        stream,
+        "CONNECT 192.0.2.10:443 HTTP/1.1\r\nHost: 192.0.2.10:443\r\nProxy-Authorization: Basic {header}\r\n\r\n"
+    )
+    .unwrap();
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).unwrap();
+    assert!(reply.starts_with("HTTP/1.1 403"), "{reply}");
+}
+
+#[test]
+fn session_keys_do_not_collide_across_name_boundaries() {
+    assert_ne!(session_key("ab", "c", "/w"), session_key("a", "bc", "/w"));
+    assert_eq!(session_key("a", "b", "/w"), session_key("a", "b", "/w"));
+}

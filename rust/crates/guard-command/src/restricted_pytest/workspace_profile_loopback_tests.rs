@@ -116,3 +116,89 @@ fn a_workspace_script_earns_its_ports_again_at_launch() {
     .unwrap();
     assert!(lines("node server.js").is_empty());
 }
+
+#[test]
+fn a_broker_session_opens_only_the_broker_port_outbound() {
+    let mut with_broker = input("npm install");
+    with_broker.broker_port = Some(48123);
+    let lines: Vec<String> = workspace_profile::compose(&with_broker, &[], &[])
+        .unwrap()
+        .lines()
+        .filter(|line| line.contains("network"))
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(
+        lines,
+        ["(allow network-outbound (remote ip \"localhost:48123\"))"]
+    );
+    assert!(network_lines("npm install").is_empty());
+    with_broker.broker_port = Some(0);
+    let none = workspace_profile::compose(&with_broker, &[], &[]).unwrap();
+    assert!(!none.lines().any(|line| line.contains("network")));
+}
+
+/// A loopback listener that answers every connection with an empty `200`.
+#[cfg(target_os = "macos")]
+fn answering_listener() -> u16 {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut buffer = [0u8; 1024];
+            let _ = stream.read(&mut buffer);
+            let _ = stream.write_all(b"HTTP/1.0 200 OK\r\nContent-Length: 0\r\n\r\n");
+        }
+    });
+    port
+}
+
+/// Escape attempts from a box whose only route is the broker (GSB-T066):
+/// the broker's port answers; another loopback service, a raw address, an
+/// IPv6 address, a direct name lookup, a host daemon socket and a raw ICMP
+/// socket all fail.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_box_with_a_broker_session_reaches_only_the_broker() {
+    let root = std::env::temp_dir().join(format!("guard-wp-broker-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("ws")).unwrap();
+    std::fs::create_dir_all(root.join("private/tmp")).unwrap();
+    let root = root.canonicalize().unwrap();
+    let workspace = root.join("ws");
+    let (broker, service) = (answering_listener(), answering_listener());
+    let mut value = input("curl");
+    value.workspace = workspace.clone();
+    value.cwd = workspace.clone();
+    value.private_root = root.join("private");
+    value.broker_port = Some(broker);
+    let profile =
+        workspace_profile::compose(&value, &existing(MAC_ROOTS), &existing(MAC_FILES)).unwrap();
+    let run = |script: &str| {
+        std::process::Command::new("/usr/bin/sandbox-exec")
+            .arg("-p")
+            .arg(&profile)
+            .args(["/bin/sh", "-c", script])
+            .current_dir(&workspace)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    };
+    let curl = "/usr/bin/curl -fsS --max-time 5 -o /dev/null";
+    assert!(run(&format!("{curl} http://127.0.0.1:{broker}/")));
+    for script in [
+        format!("{curl} http://127.0.0.1:{service}/"),
+        format!("{curl} http://localhost:{service}/"),
+        format!("{curl} http://192.0.2.10/"),
+        format!("{curl} -6 http://[2001:db8::10]/"),
+        format!("{curl} https://example.com/"),
+        format!("{curl} --unix-socket /var/run/mDNSResponder http://local/"),
+        "/sbin/ping -c 1 -t 2 127.0.0.1".to_owned(),
+    ] {
+        assert!(!run(&script), "{script}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
