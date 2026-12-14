@@ -128,3 +128,12 @@ fn session_keys_do_not_collide_across_name_boundaries() {
     assert_ne!(session_key("ab", "c", "/w"), session_key("a", "bc", "/w"));
     assert_eq!(session_key("a", "b", "/w"), session_key("a", "b", "/w"));
 }
+
+#[test]
+fn the_daemon_port_the_state_file_records_is_never_a_broker_destination() {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(home.path().join("daemon-state.json"), r#"{"port": 61234}"#).unwrap();
+    let reserved = super::reserved_ports(home.path());
+    assert!(reserved.contains(&61234) && reserved.contains(&5474));
+    assert!(!reserved.contains(&3000));
+}

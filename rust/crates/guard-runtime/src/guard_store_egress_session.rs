@@ -49,6 +49,15 @@ const MAX_SESSION_ID_BYTES: usize = 256;
 /// user pins it as a development service.
 const DEFAULT_DAEMON_PORT: u16 = 5474;
 
+/// The ports a box may never reach through the broker, pinned or not: every
+/// port this Guard's daemon may answer on, which serves the approval center
+/// (GSB-T073), and its default port in any case.
+fn reserved_ports(guard_home: &Path) -> std::collections::BTreeSet<u16> {
+    let mut ports = guard_command::pretool::guard_daemon_ports(guard_home);
+    ports.insert(DEFAULT_DAEMON_PORT);
+    ports
+}
+
 struct Entry {
     session: Arc<Session>,
     opened: Instant,
@@ -118,7 +127,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
             profile,
             pins: Pins::derive(&inputs),
             credential_hosts: Default::default(),
-            reserved_ports: [DEFAULT_DAEMON_PORT].into_iter().collect(),
+            reserved_ports: reserved_ports(guard_home),
         };
         let session = Session::new(context, WEB_READ_BUDGET).map_err(|_| UNAVAILABLE)?;
         let session = hub.broker.open(session);
