@@ -2115,6 +2115,14 @@
    "body": "ac0d58312b36"
   },
   {
+   "file": "rust/crates/guard-runtime/src/guard_store_egress_credentials.rs",
+   "item": "fn writable_by_others(_meta: &std::fs::Metadata) -> bool",
+   "verdict": "windows-permissive",
+   "note": "Windows does not read the Git executable's ACL, so the credential lookup does not refuse a Git another user can write there. The egress broker has no route on Windows, so no session lends a credential there and this lookup is never reached; the Unix arm is covered by the broker's credential tests.",
+   "cfg": "not(unix)",
+   "body": "ec02029fcc1d"
+  },
+  {
    "file": "rust/crates/guard-runtime/src/guard_store_write_cache.rs",
    "item": "fn file_key(_store_path: &Path) -> Option<FileKey>",
    "verdict": "windows-unsupported",
