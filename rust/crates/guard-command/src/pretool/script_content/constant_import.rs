@@ -131,10 +131,17 @@ fn import_functions_unshadowed(code: &str) -> bool {
 /// gives after `import sys`, which the import path screen already accepts
 /// (`python_path_entries::plain_sys_use`). The module itself is never bound
 /// or passed on, so it cannot reach `sys.modules` or the import path; any
-/// other use (`s = __import__('sys')`, `.modules`, `.path`) stays dynamic.
+/// other use (`s = __import__('sys')`, `.modules`, `.path`) stays dynamic,
+/// as does a read whose line goes on (a trailing `\\` or a next line that
+/// starts with `.`), since the check sees one line at a time.
 fn plain_sys_read(module: &str, rest: &str) -> bool {
+    let line = rest.split(['\n', ';']).next().unwrap_or("");
     module == "sys"
-        && super::python_path_entries::plain_sys_use(rest.split(['\n', ';']).next().unwrap_or(""))
+        && super::python_path_entries::plain_sys_use(line)
+        && !line.trim_end().ends_with('\\')
+        && !rest[line.len()..]
+            .trim_start_matches([';', '\n', '\r', ' ', '\t'])
+            .starts_with('.')
 }
 
 const STAYS_DYNAMIC: &[&str] = &[
@@ -251,6 +258,8 @@ mod tests {
             "__import__('sys').path.insert(0, 'lib')",
             "f = __import__('sys').exit",
             "c = __import__('sys').stderr.__class__",
+            "c = (__import__('sys').stderr\n    .__class__)",
+            "c = __import__('sys').stderr \\\n    .__class__",
             "n = __import__('posix')",
         ] {
             assert_eq!(as_statements(code), "", "{code}");
