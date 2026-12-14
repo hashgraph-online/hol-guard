@@ -58,13 +58,14 @@ fn folder_of_checkouts(label: &str) -> (PathBuf, fixture::FixtureCleanup) {
 }
 
 fn outcome(home: &Path, cwd: &Path, command: &str) -> (String, String) {
-    let result = fixture::evaluate_pre_tool_envelope_with_context(
+    // Admitted Node and Python stand-ins, so the result measures the route
+    // and not where the host happens to install its runtimes.
+    let result = fixture::evaluate_with_node_and_python(
         "claude-code",
         "PreToolUse",
         &json!({"tool_name":"Bash","tool_input":{"command":command}}),
         Some(&fixture::local_admin_controls(Vec::new())),
-        None,
-        home.to_str(),
+        home,
         cwd.to_str(),
     );
     (result.minimum_action, result.reason_code)
