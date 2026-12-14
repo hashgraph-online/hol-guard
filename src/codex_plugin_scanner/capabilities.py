@@ -131,6 +131,19 @@ def _add_value(
     _state["nodes"] += 1
     if _depth >= 8 or _state["nodes"] > _MAX_TRAVERSAL_NODES:
         return
+    if category.casefold() in {"prompt", "prompts", "prompt_name"}:
+        # Strings can be entire prompts. Never traverse messages, arguments or templates.
+        if isinstance(value, Mapping):
+            name = value.get("name")
+            if (
+                isinstance(name, str)
+                and re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", name)
+                and not _SECRET_VALUE.search(name)
+            ):
+                values.add(f"prompt_name:{name}")
+            return
+        if not isinstance(value, (list, tuple, set)):
+            return
     if isinstance(value, Mapping):
         if category == "network_destinations":
             name = value.get("name")
@@ -163,6 +176,8 @@ def _add_value(
         return
     if isinstance(value, (list, tuple, set)):
         for item in value:
+            if _state["nodes"] >= _MAX_TRAVERSAL_NODES:
+                break
             _add_value(values, category, item, key=key, _depth=_depth + 1, _state=_state)
         return
     safe = _safe_scalar(value, key=key, category=category)

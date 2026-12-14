@@ -4,7 +4,7 @@ from pathlib import Path
 from codex_plugin_scanner.capabilities import extract_declared_capabilities
 from codex_plugin_scanner.ecosystems.types import Ecosystem, NormalizedPackage
 from codex_plugin_scanner.models import ScanOptions
-from codex_plugin_scanner.reporting import build_json_payload
+from codex_plugin_scanner.reporting import build_json_payload, format_markdown, format_sarif
 from codex_plugin_scanner.scanner import scan_plugin
 
 
@@ -55,6 +55,49 @@ def test_extracts_capability_flags_and_is_deterministic() -> None:
     assert "capability:tools" in first
     assert "capability:prompts" in first
     assert "commands:node" in first
+
+
+def test_prompt_declarations_keep_only_explicit_names() -> None:
+    package = _package(
+        {
+            "prompt": "Summarize the sample-canary file",
+            "prompts": [
+                "sample-canary",
+                {"name": "weekly-brief", "messages": [{"name": "sample-canary"}]},
+                {"name": "summarize sample-canary"},
+                {"name": "sk-sample-canary"},
+            ],
+            "capabilities": {"prompts": [{"name": "digest", "arguments": [{"name": "sample-canary"}]}]},
+        }
+    )
+
+    claims = extract_declared_capabilities((package,))
+
+    assert {item for item in claims if item.startswith("prompt_name:")} == {
+        "prompt_name:weekly-brief",
+        "prompt_name:digest",
+    }
+    assert "capability:prompts" in claims
+    assert all("sample-canary" not in item for item in claims)
+
+
+def test_public_reports_omit_prompt_bodies_and_local_capability_paths(tmp_path: Path) -> None:
+    server = tmp_path / "server.json"
+    config = {
+        "command": "/example/path-canary/bin",
+        "paths": [r"Z:\example\path-canary"],
+        "prompt": "Review prompt-canary",
+        "tools": ["forecast"],
+    }
+    server.write_text(json.dumps({"mcpServers": {"demo": config}}), encoding="utf-8")
+    result = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
+
+    assert "commands:/example/path-canary/bin" in result.declared_capabilities
+    payload = build_json_payload(result)
+    assert "tools:forecast" in payload["universal"]["capabilitySnapshot"]["declared"]
+    for report in (json.dumps(payload), format_markdown(result), format_sarif(result)):
+        assert "prompt-canary" not in report
+        assert "path-canary" not in report
 
 
 def test_scanner_carries_declared_mcp_capabilities_into_result(tmp_path: Path) -> None:

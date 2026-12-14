@@ -122,6 +122,18 @@ def test_release_diff_keeps_capability_changes_unknown_across_observation_modes(
     assert diff["capabilities"] == {"status": "unknown", "added": [], "removed": []}
 
 
+@pytest.mark.parametrize("label", ["prompts:canary", "commands:/example/canary", "file_paths:canary"])
+def test_release_diff_withholds_private_legacy_declarations(label: str) -> None:
+    baseline = _payload(revision="old", score=80, findings=[], capabilities=[])
+    current = _payload(revision="new", score=80, findings=[], capabilities=[])
+    baseline["universal"]["capabilitySnapshot"]["declared"] = [label]
+
+    for left, right in ((current, baseline), (baseline, current)):
+        diff = build_release_diff(left, right)
+        assert diff["capabilities"] == {"status": "unknown", "added": [], "removed": []}
+        assert "canary" not in str(diff)
+
+
 def test_release_diff_compares_two_declared_only_snapshots():
     baseline = _payload(revision="old", score=80, findings=[], capabilities=[])
     current = _payload(revision="new", score=80, findings=[], capabilities=[])

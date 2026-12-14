@@ -36,14 +36,14 @@ def _public_text(value: str | None) -> str | None:
     return value
 
 
-def _public_capabilities(capabilities: tuple[str, ...]) -> list[str]:
-    """Exclude local path operands from capability labels before publication."""
+def public_capabilities(capabilities: tuple[str, ...]) -> list[str]:
+    """Exclude local paths and ambiguous legacy prompt labels before publication."""
     public = set()
     for capability in capabilities:
         if _public_text(capability) is None:
             continue
         kind, _, operand = capability.partition(":")
-        if kind == "file_paths":
+        if kind.casefold() in {"file_paths", "prompt", "prompts"}:
             continue
         if kind == "component":
             _, _, operand = operand.partition(":")
@@ -132,7 +132,7 @@ def build_artifact_graph(result: ScanResult) -> dict[str, object]:
             package_node["version"] = version
         if package.components:
             package_node["components"] = sorted(set(package.components))
-        if capabilities := _public_capabilities(package.declared_capabilities):
+        if capabilities := public_capabilities(package.declared_capabilities):
             package_node["declaredCapabilities"] = capabilities
 
     for package_id, package in sorted(packages.items()):
@@ -142,7 +142,7 @@ def build_artifact_graph(result: ScanResult) -> dict[str, object]:
             surface_id = "surface-" + _hash([package_id, component])
             if not add(package_id, "exposes", surface_id, kind="surface", surfaceType=component):
                 break
-        for capability in _public_capabilities(package.declared_capabilities):
+        for capability in public_capabilities(package.declared_capabilities):
             capability_id = "capability-" + _hash(capability)
             if not add(package_id, "declares", capability_id, kind="capability", value=capability):
                 break
