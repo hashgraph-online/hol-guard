@@ -908,8 +908,11 @@ def test_design_guard_tools_and_unknown_tool_review() -> None:
 
 def test_design_guard_local_opt_in_and_device_local_grant_precedence(tmp_path: Path) -> None:
     """Require local-admin opt-in, review unknown tools, and let device-local grants override."""
-    from codex_plugin_scanner.guard.runtime.mcp_protection import apply_local_mcp_extension_decision
-    from codex_plugin_scanner.guard.store import GuardStore, LocalCliCommand, UnlistedCliIdentity, utc_now
+    from codex_plugin_scanner.guard.local_cli_trust import utc_now
+    from codex_plugin_scanner.guard.runtime.local_cli_commands import LocalCliCommand
+    from codex_plugin_scanner.guard.runtime.local_cli_identity import UnlistedCliIdentity
+    from codex_plugin_scanner.guard.store import GuardStore
+    from .mcp_extension_driver import apply_local_mcp_extension_decision
 
     identity = build_mcp_server_identity(
         config_path=".mcp.json",
