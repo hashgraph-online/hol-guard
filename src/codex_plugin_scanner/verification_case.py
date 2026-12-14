@@ -47,6 +47,7 @@ class RuntimeTrace:
     remote_rate_limit: RemoteRateLimit | None = None
     discovery_complete: bool | None = None
     skill_manifest_sha256: str | None = None
+    tool_inventory_sha256: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

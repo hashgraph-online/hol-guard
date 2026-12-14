@@ -133,7 +133,17 @@ def test_quality_artifact_preserves_redacted_behavior_and_remote_receipts(valida
         workspace="sample",
         traces=(
             RuntimeTrace(
-                "mcp", "stdio", (), 0, "{}", "", transport="stdio", evidence_hash="a" * 64, discovery_complete=True
+                "mcp",
+                "stdio",
+                (),
+                0,
+                "{}",
+                "",
+                transport="stdio",
+                evidence_hash="a" * 64,
+                discovery_complete=True,
+                capabilities=("tools",),
+                tool_inventory_sha256="d" * 64,
             ),
             RuntimeTrace(
                 "mcp",
@@ -153,6 +163,10 @@ def test_quality_artifact_preserves_redacted_behavior_and_remote_receipts(valida
     universal = artifact["scan"]["universal"]
     validator.validate(universal)
     assert [entry["type"] for entry in universal["evidence"]] == ["static", "behavior", "remote"]
+    envelope = json.loads((TESTS.parent / "schemas" / "scan-result.v1.json").read_text(encoding="utf-8"))
+    embedded = Draft202012Validator({"$defs": envelope["$defs"], "$ref": "#/$defs/universalResult"})
+    embedded.validate(universal)
+    assert universal["evidence"][1]["receipts"][0]["toolInventorySha256"] == "d" * 64
     assert universal["evidence"][2]["receipts"][0]["statusCode"] == 200
     digest = hashlib.sha256(b'["scanner-surfaces.v1",["mcp","skill"]]').hexdigest()
     assert universal["artifact"]["surfaceDigest"] == digest
