@@ -505,15 +505,19 @@ pub(super) fn run() -> Result<(), String> {
             let response = process_identity::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
+        [command, flag] if command == crate::scanner_release_diff::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_bytes_response(&crate::scanner_release_diff::compare(&bytes)?)
+        }
         [command, flag]
             if command == update_release_candidate_plan::COMMAND && flag == "--stdin" =>
         {
             let bytes = read_stdin_bounded()?;
             write_bytes_response(&update_release_candidate_plan::run(&bytes)?)
         }
-        [command, flag] if command == crate::scanner_release_diff::COMMAND && flag == "--stdin" => {
+        [command, flag] if command == crate::scanner_integration_summary::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
-            write_bytes_response(&crate::scanner_release_diff::compare(&bytes)?)
+            write_json(&crate::scanner_integration_summary::project(&bytes)?)
         }
         [command, flag] if command == scanner_artifact_graph::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
