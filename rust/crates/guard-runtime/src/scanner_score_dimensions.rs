@@ -1,6 +1,6 @@
 //! Deterministic public score breakdown, not scanner eligibility or enforcement.
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 pub(crate) const COMMAND: &str = "scanner-score-dimensions";
 pub(crate) const FEATURE: &str = "native-scanner-score-dimensions-v1";
